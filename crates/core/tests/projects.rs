@@ -3,9 +3,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, Colours, Crs, Drawn, LayerContent, MOST_LAYERS, Picture, PictureSize,
-    PlacedRaster, Project, ProjectLayer, Ramp, Raster, Service, Style, Tiles, VectorStyle, Web,
-    convert_points, draw_map,
+    Area, Basemap, ColourBy, Colours, Crs, Drawn, Key, LayerContent, MOST_LAYERS, Picture,
+    PictureSize, PlacedRaster, PointShape, Project, ProjectLayer, Quantity, Ramp, Raster, Service,
+    Split, Style, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -578,6 +578,7 @@ fn field_layer(folder: &Path, corners: &[(f64, f64)]) -> ProjectLayer {
                 width: 2.0,
                 size: 6.0,
                 fill: 1.0,
+                ..VectorStyle::nth(0)
             },
             assumed: None,
         },
@@ -626,6 +627,62 @@ fn a_project_keeps_its_vector_layers_and_only_then_older_programs_refuse_it() {
         fs::write(&file, document.to_string()).unwrap();
         Project::load(&file).unwrap_err().to_string()
     };
+    // The shape of its points and the rule for its colours are kept too, and only written when there are any.
+    assert!(
+        !text.contains("shape") && !text.contains("colour_by"),
+        "{text}"
+    );
+    let rules = [
+        ColourBy::Ramp {
+            of: Quantity::Height,
+            ramp: Ramp::Batlow,
+            is_reversed: true,
+            low: 0.0,
+            high: 12.5,
+        },
+        ColourBy::Classes {
+            of: Quantity::Column("yield".into()),
+            ramp: Ramp::Viridis,
+            is_reversed: false,
+            split: Split::EqualCounts,
+            limits: vec![1.0, 2.0],
+        },
+        ColourBy::Values {
+            column: "kind".into(),
+            values: vec![
+                (Key::Text("oak".into()), [1, 2, 3]),
+                (Key::Whole(7), [4, 5, 6]),
+            ],
+            others: [7, 8, 9],
+        },
+    ];
+    for rule in rules {
+        let mut shaped = project.clone();
+        let LayerContent::Vector { style, .. } = &mut shaped.layers[0].content else {
+            panic!()
+        };
+        (style.shape, style.colours) = (PointShape::Diamond, rule);
+        shaped.save(&file, true).unwrap();
+        assert_eq!(Project::load(&file).unwrap(), shaped);
+        let kept = fs::read_to_string(&file).unwrap();
+        assert!(
+            kept.contains(r#""shape": "diamond""#) && kept.contains("colour_by"),
+            "{kept}"
+        );
+    }
+    let shape = refused(&|layer| layer["vector"]["shape"] = "star".into());
+    assert!(
+        shape.contains("layer 1 has points of a shape that this version of Geotiffy does not know"),
+        "{shape}"
+    );
+    let rule = refused(&|layer| {
+        layer["vector"]["colour_by"] = serde_json::json!({"ramp": "grey", "range": [2, 1]})
+    });
+    assert!(
+        rule.contains("layer 1 gives colours by a rule that makes no sense"),
+        "{rule}"
+    );
+
     let named = refused(&|layer| layer["file"] = "field.txt".into());
     assert!(
         named.contains(

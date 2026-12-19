@@ -12,12 +12,14 @@ use serde::{Deserialize, Serialize};
 use crate::basemap::{Basemap, Service, Tiles};
 use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
+use crate::feature_colours::ColourBy;
 use crate::features::{Features, MOST_MEMORY};
 use crate::job::OnProgress;
+use crate::look_file::ColourDocument;
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
-use crate::placed_features::{PlacedFeatures, VectorStyle};
+use crate::placed_features::{PlacedFeatures, PointShape, VectorStyle};
 use crate::raster::Raster;
 use crate::style::Style;
 use crate::style_file::Document;
@@ -331,7 +333,7 @@ impl Project {
                             file.display()
                         ));
                     }
-                    shown.push(Shown::Vector(*style, layer.opacity, placed));
+                    shown.push(Shown::Vector(style.clone(), layer.opacity, placed));
                 }
                 LayerContent::Basemap(kept) => {
                     let known = own.iter().find(|known| known.is_same(kept));
@@ -453,6 +455,9 @@ impl Project {
                         line_width: style.width,
                         point_size: style.size,
                         fill: style.fill,
+                        shape: (style.shape != PointShape::Circle)
+                            .then(|| style.shape.name().to_owned()),
+                        colour_by: ColourDocument::of(&style.colours),
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                     });
@@ -557,12 +562,8 @@ fn draw_placed(
     // for their soft edge. A look without lines and points needs none.
     let reach = layers.iter().filter_map(|layer| match layer {
         Placed::Vector(features, style, _) if features.extent().is_some() => {
-            let widest = f64::from(style.width.max(style.size));
-            Some(if widest > 0.0 {
-                widest / 2.0 + 1.0
-            } else {
-                0.0
-            })
+            let reach = style.reach();
+            Some(if reach > 0.0 { reach + 1.0 } else { 0.0 })
         }
         _ => None,
     });
@@ -735,11 +736,22 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 (Some(file), None, None, Some(vector)) => {
                     let colour = VectorStyle::colour_from(&vector.colour)
                         .ok_or_else(|| wrong("has a colour that is not written as #rrggbb"))?;
+                    let shape = match &vector.shape {
+                        Some(name) => PointShape::named(name)
+                            .ok_or_else(|| wrong("has points of a shape that this version of Geotiffy does not know"))?,
+                        None => PointShape::Circle,
+                    };
+                    let colours = match vector.colour_by {
+                        Some(rule) => rule.rule().map_err(wrong)?,
+                        None => ColourBy::One,
+                    };
                     let style = VectorStyle {
                         colour,
                         width: vector.line_width,
                         size: vector.point_size,
                         fill: vector.fill,
+                        shape,
+                        colours,
                     };
                     if !style.is_possible() {
                         return Err(nonsense());
@@ -953,6 +965,12 @@ struct VectorEntry {
     point_size: f32,
     /// How much of what lies below a fill hides, from 0 to 1.
     fill: f32,
+    /// What points are drawn as. A circle without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<String>,
+    /// What the colour of each feature follows from. Without it, all have `colour`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour_by: Option<ColourDocument>,
     /// What the numbers of a file that names no coordinate system are taken to be in. Without it, that of the map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     crs: Option<System>,

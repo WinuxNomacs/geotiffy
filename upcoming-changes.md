@@ -360,7 +360,12 @@ and Python.
   their holes), the one drawn on top first, with `rings` for drawing around them and `Features::heights` (`crates/core/src/placed_features.rs`). In the window a
   click asks the vector layers that are shown too (`app/identify.rs`): "Results" lists up to ten features with their columns and heights and counts the others,
   and they are outlined in white on the map. Seen in the real window on macOS. A ring of more than 20,000 corners is outlined by every nth of them.
-- Steps 2 and 3 are not begun.
+- **Step 2, in the core, built and tested (2026-12-20):** a `VectorStyle` has a `shape` for its points (`PointShape`) and `colours` (`ColourBy` in
+  `crates/core/src/feature_colours.rs`): one colour, a ramp between two numbers, classes of a ramp, or a colour for each value of a column, by a column or by
+  the height (`Quantity`). `ColourBy::ramp`, `classes` and `values` make a rule from what a file holds, and `legend` says what it shows. Shapes that follow each
+  other in one colour are laid over the picture together. Projects keep both (`shape` and `colour_by` in the `vector` entry, written by `look_file.rs`).
+  `VectorStyle` is no longer `Copy`. A feature without a value has the colour of the layer.
+- **Next in step 2:** the panel "Style" for a vector layer and the legend under the layer, in the window. Then step 3.
 
 ### Decided by the user, 2026-12-17
 

@@ -48,6 +48,7 @@ fn vector_style((colour, width, size, fill): Looks) -> PyResult<VectorStyle> {
         width,
         size,
         fill,
+        ..VectorStyle::nth(0)
     };
     match style.is_possible() {
         true => Ok(style),

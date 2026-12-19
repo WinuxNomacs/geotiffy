@@ -4,14 +4,16 @@ use std::sync::Arc;
 
 use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
+use crate::feature_colours::ColourBy;
 use crate::features::{Features, ShapeKind, between, is_a_place};
 use crate::ink::Ink;
 use crate::picture::Picture;
 use crate::placed::{Area, MAX_DRAWING};
 
 /// How a layer of features looks. Sizes are in pixels of what is drawn.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VectorStyle {
+    /// Of all features, or of those that `colours` says nothing about.
     pub colour: [u8; 3],
     /// Of lines and outlines.
     pub width: f32,
@@ -19,6 +21,45 @@ pub struct VectorStyle {
     pub size: f32,
     /// How much of what lies below a fill hides, from 0 to 1.
     pub fill: f32,
+    pub shape: PointShape,
+    /// What the colour of each feature follows from.
+    pub colours: ColourBy,
+}
+
+/// What a point is drawn as. Each is as wide and as high as the size of points.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PointShape {
+    #[default]
+    Circle,
+    Square,
+    Triangle,
+    Diamond,
+    Cross,
+}
+
+impl PointShape {
+    pub const ALL: [PointShape; 5] = [
+        PointShape::Circle,
+        PointShape::Square,
+        PointShape::Triangle,
+        PointShape::Diamond,
+        PointShape::Cross,
+    ];
+
+    /// As files name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            PointShape::Circle => "circle",
+            PointShape::Square => "square",
+            PointShape::Triangle => "triangle",
+            PointShape::Diamond => "diamond",
+            PointShape::Cross => "cross",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|shape| shape.name() == name)
+    }
 }
 
 /// Colours that are told apart easily, also by most of those who see colours differently, and on photos and heights alike.
@@ -39,7 +80,18 @@ impl VectorStyle {
             width: 1.5,
             size: 6.0,
             fill: 0.25,
+            shape: PointShape::Circle,
+            colours: ColourBy::One,
         }
+    }
+
+    /// How far a line or a point reaches beyond its place, in pixels: half its width, or as far as the corner of a square.
+    pub fn reach(&self) -> f64 {
+        let corner = match self.shape {
+            PointShape::Square => std::f64::consts::SQRT_2,
+            _ => 1.0,
+        };
+        f64::from(self.width.max(0.0) / 2.0).max(f64::from(self.size.max(0.0)) / 2.0 * corner)
     }
 
     /// The widest line and the largest point, in pixels.
@@ -51,6 +103,7 @@ impl VectorStyle {
         (0.0..=Self::WIDEST).contains(&self.width)
             && (0.0..=Self::WIDEST).contains(&self.size)
             && (0.0..=1.0).contains(&self.fill)
+            && self.colours.is_possible()
     }
 
     /// A colour written as `#rrggbb`.
@@ -368,7 +421,7 @@ impl PlacedFeatures {
             area,
             scale: (width as f64 / area.width(), height as f64 / area.height()),
             size: (width as f64, height as f64),
-            margin: f64::from(style.width.max(style.size)) / 2.0 + 1.5,
+            margin: style.reach() + 1.5,
         };
         let reach = tile.reach();
         let mut found = Vec::new();
@@ -389,10 +442,28 @@ impl PlacedFeatures {
             let (first, end) = between(&features.shapes, shape, |shape| shape.1);
             first..end
         };
+        // Shapes that follow each other in one colour are laid over the picture together, so that they do not darken
+        // each other where they meet.
+        let painter = style.colours.painter(features);
+        let colour = |shape: usize| match painter.is_plain() {
+            true => style.colour,
+            false => {
+                let feature = features.ends.partition_point(|&end| end as usize <= shape);
+                painter.colour(feature).unwrap_or(style.colour)
+            }
+        };
+        let last = std::cell::Cell::new(style.colour);
+        let inked = |ink: &mut Ink, rgba: &mut [u8], shape: usize| {
+            let colour = colour(shape);
+            if colour != last.get() {
+                ink.print(rgba, last.replace(colour));
+            }
+        };
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Polygon)
         {
+            inked(&mut ink, &mut picture.rgba, shape);
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, true, &mut |from, to| {
                     tile.side(&mut ink, from, to);
@@ -400,12 +471,14 @@ impl PlacedFeatures {
             }
             ink.fill(style.fill);
         }
-        ink.print(&mut picture.rgba, style.colour);
+        // The lines lie over all fills.
+        ink.print(&mut picture.rgba, last.get());
 
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) != ShapeKind::Points)
         {
+            inked(&mut ink, &mut picture.rgba, shape);
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, false, &mut |from, to| {
                     tile.line(&mut ink, from, to, style.width);
@@ -416,14 +489,15 @@ impl PlacedFeatures {
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Points)
         {
+            inked(&mut ink, &mut picture.rgba, shape);
             for ring in rings(shape) {
                 let (first, end) = between(&features.rings, ring, |&end| end);
                 for &point in &self.corners()[first..end] {
-                    tile.line(&mut ink, point, point, style.size);
+                    tile.point(&mut ink, point, style.size, style.shape);
                 }
             }
         }
-        ink.print(&mut picture.rgba, style.colour);
+        ink.print(&mut picture.rgba, last.get());
         Ok(picture)
     }
 
@@ -557,6 +631,47 @@ impl Tile {
         }
     }
 
+    /// Draws a point of the map, as wide and as high as `size`.
+    fn point(&self, ink: &mut Ink, at: (f64, f64), size: f32, shape: PointShape) {
+        if shape == PointShape::Circle {
+            self.line(ink, at, at, size);
+            return;
+        }
+        let (x, y) = self.pixel(at);
+        let half = f64::from(size) / 2.0;
+        // Far outside, nothing of it is seen, and nearer the numbers stay small enough to be exact.
+        let edge = half + 2.0;
+        if !(-edge..=self.size.0 + edge).contains(&x) || !(-edge..=self.size.1 + edge).contains(&y)
+        {
+            return;
+        }
+        let on_map = |(across, down): (f64, f64)| {
+            (
+                at.0 + across * half / self.scale.0,
+                at.1 - down * half / self.scale.1,
+            )
+        };
+        let corners: &[(f64, f64)] = match shape {
+            PointShape::Square => &[(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)],
+            PointShape::Triangle => &[(0.0, -1.0), (1.0, 1.0), (-1.0, 1.0)],
+            PointShape::Diamond => &[(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)],
+            PointShape::Cross => {
+                let width = (size / 4.0).max(1.0).min(size);
+                // The round ends of the lines stay within the size.
+                let arm = (1.0 - f64::from(width) / f64::from(size)).max(0.0);
+                self.line(ink, on_map((-arm, 0.0)), on_map((arm, 0.0)), width);
+                self.line(ink, on_map((0.0, -arm)), on_map((0.0, arm)), width);
+                return;
+            }
+            PointShape::Circle => return,
+        };
+        for (index, &from) in corners.iter().enumerate() {
+            let to = corners[(index + 1) % corners.len()];
+            self.side(ink, on_map(from), on_map(to));
+        }
+        ink.fill(1.0);
+    }
+
     /// Draws a line from one place on the map to another, with what lies far outside the tile cut off first.
     fn line(&self, ink: &mut Ink, from: (f64, f64), to: (f64, f64), width: f32) {
         let (from, to) = (self.pixel(from), self.pixel(to));
@@ -659,6 +774,7 @@ mod tests {
             width: 2.0,
             size: 6.0,
             fill: 1.0,
+            ..VectorStyle::nth(0)
         }
     }
 
@@ -944,6 +1060,155 @@ mod tests {
             .collect();
         assert_eq!(kinds, [(ShapeKind::Polygon, 5); 3]);
         assert_eq!(features.rings(9).count(), 0);
+    }
+
+    #[test]
+    fn each_feature_is_drawn_in_the_colour_that_the_rule_gives_it() {
+        let square = |west: f64| {
+            let east = west + 2.0;
+            vec![
+                (west, 4.0),
+                (east, 4.0),
+                (east, 6.0),
+                (west, 6.0),
+                (west, 4.0),
+            ]
+        };
+        let shapes: Vec<crate::features::Shapes> = vec![
+            vec![(ShapeKind::Polygon, vec![square(1.0)])],
+            vec![(ShapeKind::Polygon, vec![square(4.0)])],
+            vec![(ShapeKind::Polygon, vec![square(7.0)])],
+            vec![(ShapeKind::Line, vec![vec![(0.0, 2.0), (10.0, 2.0)]])],
+            vec![(ShapeKind::Points, vec![vec![(5.0, 8.0)]])],
+        ];
+        let mut features = Features::from_shapes(None, &shapes);
+        features.set_columns_for_tests(&[
+            (Some("oak"), None, Some(0.0)),
+            (Some("ash"), None, Some(10.0)),
+            (None, None, None),
+            (Some("oak"), None, Some(10.0)),
+            (Some("elm"), None, Some(0.0)),
+        ]);
+        let features = Arc::new(features);
+        let placed = PlacedFeatures::new(features.clone(), None, None).unwrap();
+        let draw = |colours: ColourBy| {
+            let style = VectorStyle { colours, ..style() };
+            placed
+                .draw(&style, area(0.0, 0.0, 10.0, 10.0), 100, 100)
+                .unwrap()
+        };
+        let pixel = |picture: &Picture, x: usize, y: usize| {
+            let at = (y * 100 + x) * 4;
+            [
+                picture.rgba[at],
+                picture.rgba[at + 1],
+                picture.rgba[at + 2],
+                picture.rgba[at + 3],
+            ]
+        };
+        let solid = |[red, green, blue]: [u8; 3]| [red, green, blue, 255];
+
+        let by_size = ColourBy::ramp(
+            &features,
+            crate::Quantity::Column("size".into()),
+            crate::Ramp::Grey,
+        );
+        let picture = draw(by_size);
+        // The squares, the middle of the line and the point; a feature without a number has the colour of the layer.
+        assert_eq!(pixel(&picture, 20, 50), solid([0; 3]));
+        assert_eq!(pixel(&picture, 50, 50), solid([255; 3]));
+        assert_eq!(pixel(&picture, 80, 50), solid([255, 0, 0]));
+        assert_eq!(pixel(&picture, 50, 80), solid([255; 3]));
+        assert_eq!(pixel(&picture, 50, 20), solid([0; 3]));
+
+        let (by_name, _) = ColourBy::values(&features, "name").unwrap();
+        let ColourBy::Values { values, .. } = &by_name else {
+            panic!()
+        };
+        let (ash, elm, oak) = (values[0].1, values[1].1, values[2].1);
+        let picture = draw(by_name.clone());
+        assert_eq!(pixel(&picture, 20, 50), solid(oak));
+        assert_eq!(pixel(&picture, 50, 50), solid(ash));
+        assert_eq!(pixel(&picture, 80, 50), solid([255, 0, 0]));
+        assert_eq!(pixel(&picture, 50, 80), solid(oak));
+        assert_eq!(pixel(&picture, 50, 20), solid(elm));
+
+        // In one colour it is as it was before there were rules.
+        let plain = draw(ColourBy::One);
+        assert_eq!(pixel(&plain, 20, 50), solid([255, 0, 0]));
+        assert_eq!(
+            plain.rgba,
+            placed
+                .draw(&style(), area(0.0, 0.0, 10.0, 10.0), 100, 100)
+                .unwrap()
+                .rgba
+        );
+    }
+
+    #[test]
+    fn points_are_drawn_in_the_shape_that_is_asked_for() {
+        let features = placed(&[vec![(ShapeKind::Points, vec![vec![(5.0, 5.0)]])]]);
+        let draw = |shape: PointShape| {
+            let style = VectorStyle {
+                size: 40.0,
+                shape,
+                ..style()
+            };
+            features
+                .draw(&style, area(0.0, 0.0, 10.0, 10.0), 100, 100)
+                .unwrap()
+        };
+        let is_drawn =
+            |picture: &Picture, x: usize, y: usize| picture.rgba[(y * 100 + x) * 4 + 3] > 127;
+        // The middle, the top left corner of the square around it, the middle of its top, and a place between both.
+        let seen = |shape: PointShape| {
+            let picture = draw(shape);
+            let at =
+                [(50, 50), (32, 32), (50, 32), (38, 38)].map(|(x, y)| is_drawn(&picture, x, y));
+            (at, covered(&picture))
+        };
+        let (circle, area_of_circle) = seen(PointShape::Circle);
+        assert_eq!(circle, [true, false, true, true]);
+        assert!((area_of_circle - 1257.0).abs() < 15.0, "{area_of_circle}");
+        let (square, area_of_square) = seen(PointShape::Square);
+        assert_eq!(square, [true, true, true, true]);
+        assert!((area_of_square - 1600.0).abs() < 1.0, "{area_of_square}");
+        let (triangle, area_of_triangle) = seen(PointShape::Triangle);
+        assert_eq!(triangle, [true, false, true, false]);
+        assert!((area_of_triangle - 800.0).abs() < 1.0, "{area_of_triangle}");
+        let (diamond, area_of_diamond) = seen(PointShape::Diamond);
+        assert_eq!(diamond, [true, false, true, false]);
+        assert!((area_of_diamond - 800.0).abs() < 1.0, "{area_of_diamond}");
+        let (cross, area_of_cross) = seen(PointShape::Cross);
+        assert_eq!(cross, [true, false, true, false]);
+        assert!(
+            area_of_cross > 500.0 && area_of_cross < 760.0,
+            "{area_of_cross}"
+        );
+        // No shape reaches beyond the size of the point.
+        for shape in PointShape::ALL {
+            let picture = draw(shape);
+            let beyond = (0..100).filter(|&at| {
+                picture.rgba[(at * 100 + 28) * 4 + 3] > 0
+                    || picture.rgba[(28 * 100 + at) * 4 + 3] > 0
+            });
+            assert_eq!(beyond.count(), 0, "{shape:?}");
+            assert_eq!(PointShape::named(shape.name()), Some(shape));
+        }
+        // A point at the edge of a tile is cut there, and one far away adds nothing.
+        let edge = placed(&[vec![(
+            ShapeKind::Points,
+            vec![vec![(0.0, 5.0)], vec![(-50.0, 5.0)]],
+        )]]);
+        let style = VectorStyle {
+            size: 40.0,
+            shape: PointShape::Square,
+            ..style()
+        };
+        let half = edge
+            .draw(&style, area(0.0, 0.0, 10.0, 10.0), 100, 100)
+            .unwrap();
+        assert!((covered(&half) - 800.0).abs() < 1.0);
     }
 
     #[test]

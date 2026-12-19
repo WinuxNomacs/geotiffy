@@ -567,7 +567,14 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `vector` is how points, lines and polygons look: `colour` as `#rrggbb`, `line_width` (0 to 100 pixels) for lines and outlines,
   `point_size` (0 to 100 pixels) across a point, and `fill`, how much of what lies below a polygon hides, from 0 to 1. For a file
   that names no coordinate system, `crs` (as that of the map) says what its numbers are in; without it they are taken to be in the
-  system of the map.
+  system of the map. `shape` is what points are drawn as: `circle` (also without it), `square`, `triangle`, `diamond` or `cross`.
+- `colour_by` in `vector` gives each feature a colour by what it holds; without it all have `colour`, as do features that have no
+  value. It names a `column`, or none for the heights, and one of three ways:
+  `"ramp": "viridis", "range": [0, 10]` (from the first colour of a ramp to its last, `"reversed": true` to turn it round),
+  `"ramp": "viridis", "classes": { "split": "equal_steps", "limits": [2.5, 5] }` (one colour of the ramp below the first limit, from
+  each limit to the next, and from the last one on, at most 32; `split` says how the limits were found: `equal_steps`, `equal_counts`
+  or `typed`), or `"values": [{ "value": "oak", "colour": "#e6194b" }], "others": "#808080"` (a colour for each text or whole
+  number of the column, at most 100, and one for all others).
 - A basemap names a service Geotiffy lists by its word in `service`
   (`openstreetmap` or `sentinel-2-cloudless`), or another by `name`, `address`, `finest_level` (at most 22, 19 when left out)
   and `credit`. The address is kept without what follows its `?`, so a key there never goes into the project. A key before the `?`, as in a path, does.

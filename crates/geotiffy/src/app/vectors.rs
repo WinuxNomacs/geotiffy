@@ -245,7 +245,7 @@ impl App {
         let Some(LayerData::Vector(vector)) = self.map.layer(layer).map(|it| &it.data) else {
             return;
         };
-        let style = vector.style;
+        let style = vector.style.clone();
         let Some(shown) = self.vectors.get_mut(&layer) else {
             return;
         };

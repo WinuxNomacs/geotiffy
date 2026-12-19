@@ -19,6 +19,7 @@ mod description;
 mod edit;
 mod engine;
 mod error;
+mod feature_colours;
 mod features;
 mod finish;
 mod formula;
@@ -28,6 +29,7 @@ mod ink;
 mod job;
 mod licences;
 mod lines;
+mod look_file;
 mod map;
 mod map_picture;
 mod new_file;
@@ -86,6 +88,9 @@ pub use description::{BandDescription, Description};
 pub use edit::{Change, Edit, Edited, Editing, NewMarking, Spot};
 pub use engine::{engine_version, proj_version};
 pub use error::{Error, Result};
+pub use feature_colours::{
+    ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
+};
 pub use features::{Column, Entry, FeatureShape, Features, Holds, ShapeKind, VectorInfo};
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
@@ -106,7 +111,7 @@ pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
-pub use placed_features::{Found, PlacedFeatures, VectorStyle};
+pub use placed_features::{Found, PlacedFeatures, PointShape, VectorStyle};
 pub use profile::{Profile, ProfilePoint, ProfileValues};
 pub use project::{
     LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project, ProjectLayer,

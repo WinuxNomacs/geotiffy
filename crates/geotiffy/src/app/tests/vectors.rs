@@ -226,13 +226,14 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
         width: 3.0,
         size: 9.0,
         fill: 0.5,
+        ..VectorStyle::nth(0)
     };
     let crs = Crs::from_epsg(UTM).unwrap();
     let layers = vec![
         ProjectLayer {
             content: LayerContent::Vector {
                 file: areas,
-                style,
+                style: style.clone(),
                 assumed: Some(crs.clone()),
             },
             name: "Fields".into(),
@@ -330,7 +331,7 @@ fn a_vector_layer_whose_file_is_missing_keeps_its_look_until_the_file_is_found()
         panic!("still missing");
     };
     assert_eq!(
-        (data.info.path.clone(), data.style),
+        (data.info.path.clone(), data.style.clone()),
         (at("moved.shp"), style)
     );
     assert_eq!(layer.opacity, 0.75);
@@ -340,7 +341,7 @@ fn a_vector_layer_whose_file_is_missing_keeps_its_look_until_the_file_is_found()
 #[test]
 fn a_tile_is_drawn_with_lines_as_wide_as_asked_in_the_middle_of_its_sizes() {
     let style = VectorStyle::nth(0);
-    let drawn = crate::app::vectors::for_tiles(style, 2.0);
+    let drawn = crate::app::vectors::for_tiles(style.clone(), 2.0);
     // A tile is shown at between half its size and all of it.
     let (narrowest, widest) = (drawn.width * 0.5, drawn.width);
     let asked = style.width * 2.0;
@@ -538,7 +539,7 @@ fn a_file_of_the_wrong_kind_leaves_a_missing_layer_as_it_was() {
         panic!("not the look of a vector layer")
     };
     assert_eq!(
-        (*kept, assumed.as_ref().unwrap().epsg),
+        (kept.clone(), assumed.as_ref().unwrap().epsg),
         (style, Some(32617))
     );
     window.get_by_label_contains("wrong.geojson");

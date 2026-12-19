@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::ffi::{CStr, c_int};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gdal::vector::{
     Geometry, LayerAccess, OGRFieldType, OGRwkbGeometryType, geometry_type_flatten,
@@ -127,6 +127,8 @@ pub struct Features {
     entries: Vec<Entries>,
     /// What all of it takes, in bytes, as it was counted while reading.
     memory: usize,
+    /// The lowest and the highest corner of each feature, NaN without one, once somebody has asked for them.
+    feature_heights: OnceLock<Vec<(f64, f64)>>,
 }
 
 #[derive(Debug)]
@@ -183,15 +185,19 @@ impl Features {
         self.ends.is_empty()
     }
 
-    /// The lowest and the highest corner of a feature. `None` when the file gives it no height.
+    /// The lowest and the highest corner of a feature. `None` when the file gives it no height. They are looked for
+    /// once, for all features, since a rule for colours asks for each of them again with every tile.
     pub fn heights(&self, feature: usize) -> Option<(f64, f64)> {
-        let heights = (self.shapes(feature).flat_map(|shape| shape.rings()))
-            .flat_map(|(_, heights)| heights.iter().copied())
-            .filter(|height| height.is_finite());
-        heights.fold(None, |all, height| match all {
-            None => Some((height, height)),
-            Some((low, high)) => Some((f64::min(low, height), f64::max(high, height))),
-        })
+        let of = |feature: usize| {
+            let heights = (self.shapes(feature).flat_map(|shape| shape.rings()))
+                .flat_map(|(_, heights)| heights.iter().copied())
+                .filter(|height| height.is_finite());
+            heights.fold((f64::NAN, f64::NAN), |(low, high), height| {
+                (f64::min(low, height), f64::max(high, height))
+            })
+        };
+        let all = (self.feature_heights).get_or_init(|| (0..self.len()).map(of).collect());
+        all.get(feature).copied().filter(|(low, _)| !low.is_nan())
     }
 
     /// What a feature has in a column, both counted from 0. `None` when the file does not say.
@@ -339,6 +345,7 @@ fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
             shapes: Vec::new(),
             ends: Vec::new(),
             memory: 0,
+            feature_heights: OnceLock::new(),
         },
     };
     let expected = layer.try_feature_count().unwrap_or(0) as usize;
@@ -361,6 +368,34 @@ pub(crate) type Shapes = Vec<(ShapeKind, Vec<Vec<(f64, f64)>>)>;
 
 #[cfg(test)]
 impl Features {
+    /// Gives the features the columns `name`, `count` and `size`, with a row for each feature.
+    pub(crate) fn set_columns_for_tests(
+        &mut self,
+        rows: &[(Option<&str>, Option<i64>, Option<f64>)],
+    ) {
+        assert_eq!(rows.len(), self.len());
+        let column = |name: &str, holds: Holds| Column {
+            name: name.to_owned(),
+            holds,
+        };
+        self.info.columns = vec![
+            column("name", Holds::Text),
+            column("count", Holds::Whole),
+            column("size", Holds::Number),
+        ];
+        self.entries = vec![
+            Entries::Text(rows.iter().map(|row| row.0.map(Arc::from)).collect()),
+            Entries::Whole(rows.iter().map(|row| row.1).collect()),
+            Entries::Number(rows.iter().map(|row| row.2).collect()),
+        ];
+    }
+
+    /// Gives each corner a height, by its number.
+    pub(crate) fn set_heights_for_tests(&mut self, height: impl Fn(usize) -> f64) {
+        self.heights = (0..self.corners.len()).map(height).collect();
+        self.feature_heights = OnceLock::new();
+    }
+
     /// Features made in memory: for each one its shapes, and for each shape its rings.
     pub(crate) fn from_shapes(crs: Option<Crs>, features: &[Shapes]) -> Features {
         let mut reading = Reading {
@@ -387,6 +422,7 @@ impl Features {
                 ends: Vec::new(),
                 entries: Vec::new(),
                 memory: 0,
+                feature_heights: OnceLock::new(),
             },
             shared: Vec::new(),
             memory: 0,

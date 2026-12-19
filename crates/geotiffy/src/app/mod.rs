@@ -1551,7 +1551,7 @@ impl App {
                 }
                 LayerData::Vector(vector) => {
                     let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-                    let style = vectors::in_pixels(vector.style, pixels_per_point);
+                    let style = vectors::in_pixels(vector.style.clone(), pixels_per_point);
                     saving::Content::Vector(placed.clone(), style)
                 }
                 _ => return None,
