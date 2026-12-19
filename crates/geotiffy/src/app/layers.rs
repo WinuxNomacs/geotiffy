@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
-use geotiffy_core::{Crs, LayerData, LayerId, Map, RasterInfo, Style, Table, VectorInfo};
+use geotiffy_core::{
+    Crs, LayerData, LayerId, Map, RasterInfo, Style, Table, VectorInfo, VectorStyle,
+};
 
 use super::basemaps::{self, Basemaps};
 use super::editing::{Editor, Step};
@@ -38,6 +40,7 @@ pub enum Action {
     /// Opens the panel with the style of a layer.
     ShowStyle(LayerId),
     ChangeStyle(LayerId, Box<Style>),
+    ChangeVectorStyle(LayerId, Box<VectorStyle>),
     /// Gives a layer a style that was made for another one.
     UseStyle(LayerId, Box<Style>),
     /// Writes the style beside the file, which opens with it from then on.
@@ -172,6 +175,7 @@ impl Panel<'_> {
                     // What works on pixels is not offered for points, lines and polygons.
                     let for_vectors = [
                         "Zoom to layer",
+                        "Style",
                         "Move up",
                         "Move down",
                         "Reload",
@@ -181,7 +185,7 @@ impl Panel<'_> {
                         ("Find the file", is_missing.then_some(Action::FindFile(id))),
                         ("Zoom to layer", any_file.map(Action::ZoomTo)),
                         ("Actual size", file.map(Action::ActualSize)),
-                        ("Style", file.map(Action::ShowStyle)),
+                        ("Style", any_file.map(Action::ShowStyle)),
                         ("Analyse", file.map(Action::ShowAnalysis)),
                         ("Edit", file.map(Action::ShowEditor)),
                         ("Export", file.map(Action::ShowExport)),
@@ -268,6 +272,7 @@ impl Panel<'_> {
                     ui.add(egui::Label::new(text).wrap())
                         .on_hover_text(vector.info.path.display().to_string());
                 });
+                legend::show_vector(ui, &vector.style);
                 let is_placed_as_the_map = vector.crs().is_none() && crs.is_some();
                 if let Some(shown) = self.vectors.get(&id) {
                     match &shown.placed {

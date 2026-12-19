@@ -112,6 +112,9 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
   A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
+  "Style" in the "..." menu of such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
+  triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
+  along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.

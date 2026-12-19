@@ -35,6 +35,7 @@ mod summing;
 #[cfg(test)]
 mod tests;
 mod tiles;
+mod vector_styling;
 mod vectors;
 mod view;
 
@@ -486,7 +487,9 @@ impl App {
                 let finding: Vec<_> = finding
                     .chain(self.to_find.iter().map(|(it, _)| it))
                     .collect();
-                return self.styling.show(ui, &self.map, &finding, actions);
+                return self
+                    .styling
+                    .show(ui, &self.map, &self.vectors, &finding, actions);
             }
             EXPORT => {
                 let rasters = candidates(&self.map, &self.shown);
@@ -981,8 +984,8 @@ impl App {
         }
         self.read_anew(layer);
         // What was found out at the clicked place may be different now.
-        if let Some((identified, view)) = self.identified.as_ref().zip(self.view) {
-            self.identify(identified.place(), view, context);
+        if let Some(identified) = &self.identified {
+            self.identify(identified.place(), identified.scale(), context);
         }
         context.request_repaint();
     }
@@ -1099,6 +1102,7 @@ impl App {
             Action::ChoosePolygons(purpose) => self.choose_polygons(purpose, context, frame),
             Action::LoadTable => self.load_table(context, frame),
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
+            Action::ChangeVectorStyle(layer, style) => self.change_vector_style(layer, *style),
             Action::LookAgain(layer) => self.find_ranges(layer),
             Action::UseStyle(layer, style) => self.use_style(layer, *style),
             Action::SaveStyle(layer) => self.save_style(layer, context),
@@ -1492,33 +1496,36 @@ impl App {
     }
 
     /// Looks up what the files hold at a place on the map.
-    fn identify(&mut self, place: (f64, f64), view: View, context: &egui::Context) {
+    /// `scale` is what a point of the window is on the map, which says how near to the place counts as there.
+    fn identify(&mut self, place: (f64, f64), scale: f64, context: &egui::Context) {
         let layers = self.visible().map(|(layer, shown)| Asked {
             layer: layer.id(),
             file: shown.file.clone(),
         });
         let layers = layers.collect();
-        // A point or a line is hit within a few points of it, and of its own width.
+        // A point is hit within a few points of it and of its own size, a line within a few points and its own width.
         let asked = |layer: &geotiffy_core::Layer| {
             let LayerData::Vector(vector) = &layer.data else {
                 return None;
             };
             let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-            let widest = vector.style.width.max(vector.style.size);
+            let reach = |across: f32| f64::from(CLICK_REACH + across / 2.0) * scale;
             Some(AskedFeatures {
                 layer: layer.id(),
                 placed: placed.clone(),
-                reach: f64::from(CLICK_REACH + widest / 2.0) * view.scale,
+                reach: geotiffy_core::Reach {
+                    points: reach(vector.style.size),
+                    lines: reach(vector.style.width),
+                },
             })
         };
         let is_seen = |layer: &&geotiffy_core::Layer| layer.is_visible && layer.opacity > 0.0;
         let vectors = (self.map.layers().iter().filter(is_seen)).filter_map(asked);
         let vectors = vectors.collect();
         let degrees = (self.ruler.as_ref()).and_then(|(_, ruler)| ruler.longitude_latitude(place));
-        let text = status::place_text(place, view.scale);
         let map = self.map.crs().cloned();
         self.identified = Some(Identified::start(
-            context, place, text, degrees, layers, vectors, map,
+            context, place, scale, degrees, layers, vectors, map,
         ));
     }
 

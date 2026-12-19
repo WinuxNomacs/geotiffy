@@ -1,8 +1,10 @@
 //! The panel to choose the style of a layer in.
 
+use std::collections::HashMap;
+
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
 use geotiffy_core::{
-    BandInfo, Channel, Classes, Colours, Finish, LayerData, LayerId, Light, MOST_CLASSES,
+    BandInfo, Channel, Classes, Colours, Finish, Layer, LayerData, LayerId, Light, MOST_CLASSES,
     MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Smoothing, Split, Style,
     UniqueValues, Within,
 };
@@ -12,6 +14,8 @@ use super::legend::{class_names, class_spread, number, show_ramp, texts, value_n
 use super::panels;
 use super::sources::conversion;
 use super::status::number_text;
+use super::vector_styling::Others;
+use super::vectors::VectorShown;
 
 #[derive(Default)]
 pub struct Styling {
@@ -22,6 +26,8 @@ pub struct Styling {
     added: String,
     /// The values to hide that the user is typing, and whether they make no sense.
     hidden: Option<(LayerId, String, bool)>,
+    /// What was counted for a vector layer whose values each have a colour.
+    pub(super) others: Option<Others>,
 }
 
 /// The ends of a range that the user is typing.
@@ -76,25 +82,38 @@ impl Styling {
         &mut self,
         ui: &mut Ui,
         map: &Map,
+        vectors: &HashMap<LayerId, VectorShown>,
         finding: &[&LayerId],
         actions: &mut Vec<Action>,
     ) {
-        let rasters = map.layers().iter().map(|layer| match &layer.data {
+        let has_style =
+            |layer: &&Layer| matches!(layer.data, LayerData::Raster(_) | LayerData::Vector(_));
+        let styled: Vec<&Layer> = map.layers().iter().filter(has_style).collect();
+        let chosen = styled.iter().find(|layer| Some(layer.id()) == self.layer);
+        let Some(layer) = chosen.or(styled.first()) else {
+            ui.weak("No layers with a style yet.");
+            return;
+        };
+        let (id, name) = (layer.id(), layer.name.as_str());
+        self.layer = Some(id);
+        choice(ui, "Layer:", name, |ui| {
+            for other in &styled {
+                ui.selectable_value(&mut self.layer, Some(other.id()), &other.name);
+            }
+        });
+        let raster = match &layer.data {
+            LayerData::Raster(raster) => &**raster,
+            LayerData::Vector(vector) => {
+                let features = vectors.get(&id).map(|shown| &shown.features);
+                return self.show_vector(ui, id, vector, features, actions);
+            }
+            _ => return,
+        };
+        let rasters = styled.iter().filter_map(|layer| match &layer.data {
             LayerData::Raster(raster) => Some((layer.id(), layer.name.as_str(), &**raster)),
             _ => None,
         });
-        let rasters: Vec<(LayerId, &str, &RasterLayer)> = rasters.flatten().collect();
-        let chosen = rasters.iter().find(|(id, ..)| Some(*id) == self.layer);
-        let Some(&(id, name, raster)) = chosen.or(rasters.first()) else {
-            ui.weak("No raster layers yet.");
-            return;
-        };
-        self.layer = Some(id);
-        choice(ui, "Layer:", name, |ui| {
-            for (other, name, _) in &rasters {
-                ui.selectable_value(&mut self.layer, Some(*other), *name);
-            }
-        });
+        let rasters: Vec<(LayerId, &str, &RasterLayer)> = rasters.collect();
         let mut style = raster.style.clone();
         self.show_kind(ui, &raster.info, &mut style);
         ui.separator();
@@ -856,7 +875,7 @@ fn holds_bytes(info: &RasterInfo, number: usize) -> bool {
     (info.bands.get(number - 1)).is_some_and(|band| band.data_type == "Byte")
 }
 
-fn choose_ramp(ui: &mut Ui, chosen: &mut Ramp) {
+pub fn choose_ramp(ui: &mut Ui, chosen: &mut Ramp) {
     choice(ui, "Colours:", chosen.name(), |ui| {
         list_ramps(ui, |ui, ramp| {
             ui.selectable_value(chosen, ramp, ramp.name());

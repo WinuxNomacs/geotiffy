@@ -365,7 +365,19 @@ and Python.
   the height (`Quantity`). `ColourBy::ramp`, `classes` and `values` make a rule from what a file holds, and `legend` says what it shows. Shapes that follow each
   other in one colour are laid over the picture together. Projects keep both (`shape` and `colour_by` in the `vector` entry, written by `look_file.rs`).
   `VectorStyle` is no longer `Copy`. A feature without a value has the colour of the layer.
-- **Next in step 2:** the panel "Style" for a vector layer and the legend under the layer, in the window. Then step 3.
+- **Step 2, in the window, built and tested (2026-12-19):** the panel "Style" lists vector layers too (`app/vector_styling.rs`): colour, line width, point size,
+  shape, fill, and "Colour by" (one colour, the height, or a column) as a ramp with its two limits, as classes (equal steps, equal numbers of features, or typed
+  limits) or with a colour for each value, and says how many values share the colour of the others. The legend is under the layer in "Layers"
+  (`legend::show_vector`). Tests in `app/tests/vectors.rs`.
+- **A review of steps 1 and 2 (2026-12-19) found, and these are repaired with a test each:** many features at one place were counted in quadratic time; a
+  polygon hit on its outline now ranks as a line does, as it is drawn; points and lines have a reach of their own (`Reach`); the reach stays that of the click
+  when a layer is refreshed; the count of features that are not told is kept for each layer; the outline of a clicked feature is bounded in parts and corners
+  and left out when off the window; names of columns and texts are cut and cleaned; a shape that the map cannot show whole is not drawn around; with a colour
+  rule each feature is laid over the picture on its own, so that tiles agree where they meet; rules that `ColourBy::values`, `ramp` and `classes` make can
+  always be kept (long texts share the colour of the others, a column with a name of more than 1000 characters gives one colour); a frequent lowest number gets
+  a class of its own; a ramp between the largest numbers; legend texts with the digits that matter; a value listed twice, or values with a ramp, are refused.
+- **Next:** step 3 (look files, `picture --style`, Python: the Python package still drops the shape and the colour rule of a project's vector layer, which
+  must be built before the merge).
 
 ### Decided by the user, 2026-12-17
 

@@ -140,7 +140,7 @@ impl ColourDocument {
             Ramp::named(name).ok_or("names a ramp that this version of Geotiffy does not know")
         };
         let rule = match (self.values, self.classes, self.range) {
-            (Some(values), None, None) => {
+            (Some(values), None, None) if self.ramp.is_none() && !self.reversed => {
                 let key = |value: &Value| match value {
                     Value::String(text) => Ok(Key::Text(text.clone())),
                     Value::Number(number) => (number.as_i64().map(Key::Whole))
@@ -266,6 +266,18 @@ mod tests {
                 "at once",
             ),
             (r##"{"ramp": "rainbow", "range": [0, 1]}"##, "does not know"),
+            (
+                r##"{"column": "a", "ramp": "grey", "values": []}"##,
+                "more than one way",
+            ),
+            (
+                r##"{"column": "a", "reversed": true, "values": []}"##,
+                "more than one way",
+            ),
+            (
+                r##"{"column": "a", "values": [{"value": "x", "colour": "#000000"}, {"value": "x", "colour": "#ffffff"}]}"##,
+                "makes no sense",
+            ),
             (r##"{"ramp": "grey", "range": [2, 1]}"##, "makes no sense"),
             (
                 r##"{"ramp": "grey", "classes": {"split": "typed", "limits": [2, 1]}}"##,

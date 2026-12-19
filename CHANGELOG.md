@@ -16,6 +16,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and basemaps. Projects keep them, which makes such a project one that Geotiffy 0.1.0 cannot open, and saved pictures show them.
   `geotiffy picture areas.geojson map.png` draws such a file, and the lines that "Contours" writes become a layer.
   A click on the map tells what each feature there holds in its columns, and its height, and draws around it.
+  The panel "Style" gives such a layer its colour, the width of its lines, the size and the shape of its points and how much its fills hide, and
+  colours the features by a column or by their height: along a ramp, in classes, or with a colour for each value. The legend is under the layer.
   In Python, `geotiffy.open_vector` says what such a file holds and draws it, and `geotiffy.Layer("areas.geojson")` puts it on the map of a
   project, with a `geotiffy.VectorStyle` for its look.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.

@@ -158,8 +158,12 @@ fn column(features: &Features, name: &str) -> Option<usize> {
 }
 
 impl ColourBy {
-    /// A ramp over all the numbers that the features have. From 0 to 1 when they have none.
+    /// A ramp over all the numbers that the features have. From 0 to 1 when they have none. One colour for a column whose
+    /// name is longer than a rule keeps.
     pub fn ramp(features: &Features, of: Quantity, ramp: Ramp) -> Self {
+        if !is_short(of.name()) {
+            return ColourBy::One;
+        }
         let (low, high) = of.range(features).unwrap_or((0.0, 1.0));
         ColourBy::Ramp {
             of,
@@ -171,7 +175,8 @@ impl ColourBy {
     }
 
     /// Classes of the numbers that the features have: in equal steps from the lowest to the highest, or with as many
-    /// features in each as can be. Fewer than `count` when the numbers do not differ enough.
+    /// features in each as can be. Fewer than `count` when the numbers do not differ enough. One colour for a column
+    /// whose name is longer than a rule keeps.
     pub fn classes(
         features: &Features,
         of: Quantity,
@@ -179,6 +184,9 @@ impl ColourBy {
         count: usize,
         ramp: Ramp,
     ) -> Self {
+        if !is_short(of.name()) {
+            return ColourBy::One;
+        }
         let count = count.clamp(1, MOST_FEATURE_CLASSES);
         let numbers = Numbers::new(&of, features);
         let mut limits: Vec<f64> = match split {
@@ -187,7 +195,14 @@ impl ColourBy {
                     .filter_map(|it| numbers.of(it))
                     .collect();
                 all.sort_unstable_by(f64::total_cmp);
-                let limit = |class: usize| all.get(class * all.len() / count).copied();
+                // Where one number is so frequent that a limit would lie at the lowest, the next number is the limit,
+                // so that the frequent one has a class of its own.
+                let lowest = all.first().copied();
+                let next = all.iter().find(|&&number| Some(number) > lowest).copied();
+                let limit = |class: usize| {
+                    let limit = all.get(class * all.len() / count).copied()?;
+                    Some(limit.max(next?))
+                };
                 (1..count).filter_map(limit).collect()
             }
             Split::EqualSteps | Split::Typed => match of.range(features) {
@@ -215,27 +230,34 @@ impl ColourBy {
     }
 
     /// A colour for each value that a column of text or of whole numbers holds, the most frequent ones when there are more
-    /// than [`MOST_FEATURE_VALUES`]. Also says how many values share the colour of the others. `None` for a column
-    /// that is not there, or that holds numbers with decimals.
+    /// than [`MOST_FEATURE_VALUES`]. Also says how many values share the colour of the others: the less frequent ones,
+    /// and texts that are longer than a rule keeps. `None` for a column that is not there, that holds numbers with
+    /// decimals, or whose name is longer than a rule keeps.
     pub fn values(features: &Features, name: &str) -> Option<(Self, usize)> {
         let index = column(features, name)?;
-        if features.info().columns[index].holds == Holds::Number {
+        if features.info().columns[index].holds == Holds::Number || !is_short(name) {
             return None;
         }
-        let mut counts: BTreeMap<Key, usize> = BTreeMap::new();
+        // Counted without a copy of each text: a file can hold millions of them.
+        let (mut texts, mut wholes) = (BTreeMap::<&str, usize>::new(), BTreeMap::new());
         for feature in 0..features.len() {
-            if let Some(key) = key(features, feature, index) {
-                *counts.entry(key).or_default() += 1;
+            match features.entry(feature, index) {
+                Some(Entry::Text(text)) => *texts.entry(text).or_default() += 1,
+                Some(Entry::Whole(number)) => *wholes.entry(number).or_default() += 1,
+                Some(Entry::Number(_)) | None => {}
             }
         }
-        let mut found: Vec<(Key, usize)> = counts.into_iter().collect();
-        let more = found.len().saturating_sub(MOST_FEATURE_VALUES);
-        if more > 0 {
-            // The most frequent ones, and of those that are as frequent the first.
-            found.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-            found.truncate(MOST_FEATURE_VALUES);
-            found.sort_by(|one, other| one.0.cmp(&other.0));
-        }
+        let distinct = texts.len() + wholes.len();
+        texts.retain(|text, _| is_short(text));
+        let wholes = wholes
+            .into_iter()
+            .map(|(number, count)| (Key::Whole(number), count));
+        let texts = texts
+            .into_iter()
+            .map(|(text, count)| (Key::Text(text.to_owned()), count));
+        let mut found = most_frequent(wholes.chain(texts).collect());
+        found.sort_by(|one, other| one.0.cmp(&other.0));
+        let more = distinct - found.len();
         let values = found.into_iter().enumerate();
         let values = values.map(|(index, (key, _))| (key, DISTINCT[index % DISTINCT.len()]));
         let rule = ColourBy::Values {
@@ -246,10 +268,9 @@ impl ColourBy {
         Some((rule, more))
     }
 
-    /// Whether it can be drawn, and kept in a file: numbers that are numbers, limits that rise, and not more of anything
-    /// than a rule may hold.
+    /// Whether it can be drawn, and kept in a file: numbers that are numbers, limits that rise, each value once, and not
+    /// more of anything than a rule may hold.
     pub fn is_possible(&self) -> bool {
-        let is_short = |text: &str| text.chars().count() <= LONGEST_TEXT;
         match self {
             ColourBy::One => true,
             ColourBy::Ramp { of, low, high, .. } => {
@@ -266,9 +287,13 @@ impl ColourBy {
                     Key::Text(text) => is_short(text),
                     Key::Whole(_) => true,
                 };
+                let mut keys: Vec<&Key> = values.iter().map(|(key, _)| key).collect();
+                keys.sort_unstable();
                 is_short(column)
                     && values.len() <= MOST_FEATURE_VALUES
                     && values.iter().all(is_short_key)
+                    // A value has one colour.
+                    && keys.windows(2).all(|pair| pair[0] != pair[1])
             }
         }
     }
@@ -287,7 +312,6 @@ impl ColourBy {
 
     /// What says which colour stands for what. `None` for one colour.
     pub fn legend(&self) -> Option<Legend> {
-        let text = |number: f64| crate::Number::Real(number).to_string();
         match self {
             ColourBy::One => None,
             ColourBy::Ramp {
@@ -309,6 +333,15 @@ impl ColourBy {
                 ..
             } => {
                 let colours = Self::class_colours(*ramp, *is_reversed, limits.len() + 1);
+                // With the digits that tell the limits apart, and not all that a number holds.
+                let gaps = limits.windows(2).map(|pair| pair[1] - pair[0]);
+                let gap = gaps.fold(f64::INFINITY, f64::min);
+                let gap = match (gap.is_finite(), limits.first()) {
+                    (true, _) => gap,
+                    (false, Some(only)) => only.abs(),
+                    (false, None) => 0.0,
+                };
+                let text = |number: f64| limit_text(number, gap);
                 let name = |class: usize| match (class.checked_sub(1), limits.get(class)) {
                     (None, None) => "All".to_owned(),
                     (None, Some(above)) => format!("Below {}", text(*above)),
@@ -386,6 +419,39 @@ fn along(ramp: Ramp, is_reversed: bool, part: f64) -> [u8; 3] {
     ramp.colours()[(part.clamp(0.0, 1.0) * 255.0).round() as usize]
 }
 
+fn is_short(text: &str) -> bool {
+    text.chars().count() <= LONGEST_TEXT
+}
+
+/// The [`MOST_FEATURE_VALUES`] that are counted most often, and of those that are as frequent the first.
+fn most_frequent(mut counted: Vec<(Key, usize)>) -> Vec<(Key, usize)> {
+    if counted.len() > MOST_FEATURE_VALUES {
+        counted.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
+        counted.truncate(MOST_FEATURE_VALUES);
+    }
+    counted
+}
+
+/// A limit among others that lie `gap` apart, with three digits more than tell them apart.
+fn limit_text(number: f64, gap: f64) -> String {
+    let whole = crate::Number::Real(number).to_string();
+    if gap.is_nan() || gap <= 1e-9 || number.abs() >= 1e15 {
+        return whole;
+    }
+    let digits = (3.0 - gap.log10().floor()).clamp(0.0, 12.0) as usize;
+    let text = format!("{number:.digits$}");
+    let text = match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.'),
+        false => &text,
+    };
+    // Never longer than the number as it is.
+    match text {
+        "-0" => "0".to_owned(),
+        _ if text.len() < whole.len() => text.to_owned(),
+        _ => whole,
+    }
+}
+
 fn key(features: &Features, feature: usize, column: usize) -> Option<Key> {
     match features.entry(feature, column)? {
         Entry::Text(text) => Some(Key::Text(text.to_owned())),
@@ -439,8 +505,9 @@ impl Painter<'_> {
                 high,
             } => {
                 let number = numbers.of(feature)?;
+                // In halves, since the highest less the lowest can be more than a number holds.
                 let part = match high > low {
-                    true => (number - low) / (high - low),
+                    true => (number / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0),
                     false => 0.5,
                 };
                 Some(along(*ramp, *is_reversed, part))
@@ -663,6 +730,97 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_that_is_made_can_always_be_kept() {
+        // A text and a name of a column that are longer than a rule keeps.
+        let long = "x".repeat(LONGEST_TEXT + 1);
+        let mut texts = features(&[
+            (Some(&long), Some(1), Some(1.0)),
+            (Some("oak"), Some(2), Some(2.0)),
+        ]);
+        let (rule, more) = ColourBy::values(&texts, "name").unwrap();
+        assert!(rule.is_possible());
+        let ColourBy::Values { values, .. } = &rule else {
+            panic!()
+        };
+        assert_eq!(values.len(), 1);
+        // The long one has the colour of the others, and is counted among them.
+        assert_eq!(more, 1);
+        assert_eq!(colours(&rule, &texts), [Some(OTHERS), Some(DISTINCT[0])]);
+
+        texts.set_column_name_for_tests(1, &long);
+        assert!(ColourBy::values(&texts, &long).is_none());
+        let of = || Quantity::Column(long.clone());
+        assert_eq!(ColourBy::ramp(&texts, of(), Ramp::Grey), ColourBy::One);
+        let classes = ColourBy::classes(&texts, of(), Split::EqualSteps, 2, Ramp::Grey);
+        assert_eq!(classes, ColourBy::One);
+    }
+
+    #[test]
+    fn a_number_that_most_features_have_gets_a_class_of_its_own() {
+        let rows: Vec<_> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0]
+            .iter()
+            .map(|&size| (None, None, Some(size)))
+            .collect();
+        let sizes = features(&rows);
+        let of = Quantity::Column("size".into());
+        let rule = ColourBy::classes(&sizes, of, Split::EqualCounts, 2, Ramp::Grey);
+        let ColourBy::Classes { limits, .. } = &rule else {
+            panic!()
+        };
+        assert_eq!(limits, &[1.0]);
+        let found = colours(&rule, &sizes);
+        assert_eq!((found[0], found[7]), (Some([0; 3]), Some([255; 3])));
+    }
+
+    #[test]
+    fn a_ramp_between_the_largest_numbers_still_tells_them_apart() {
+        let ends = features(&[
+            (None, None, Some(-f64::MAX)),
+            (None, None, Some(0.0)),
+            (None, None, Some(f64::MAX)),
+        ]);
+        let rule = ColourBy::ramp(&ends, Quantity::Column("size".into()), Ramp::Grey);
+        assert!(rule.is_possible());
+        assert_eq!(
+            colours(&rule, &ends),
+            [Some([0; 3]), Some([128; 3]), Some([255; 3])]
+        );
+    }
+
+    #[test]
+    fn the_legend_of_classes_has_the_digits_that_tell_the_limits_apart() {
+        let names = |limits: &[f64]| {
+            let rule = ColourBy::Classes {
+                of: Quantity::Height,
+                ramp: Ramp::Grey,
+                is_reversed: false,
+                split: Split::Typed,
+                limits: limits.to_vec(),
+            };
+            let Some(Legend::Entries(entries)) = rule.legend() else {
+                panic!()
+            };
+            let names: Vec<String> = entries.into_iter().map(|(_, name)| name).collect();
+            names.join(", ")
+        };
+        assert_eq!(
+            names(&[1.0 / 3.0, 2.0 / 3.0]),
+            "Below 0.3333, 0.3333 to 0.6667, 0.6667 and more"
+        );
+        assert_eq!(names(&[0.1 + 0.2]), "Below 0.3, 0.3 and more");
+        assert_eq!(
+            names(&[1000.0, 2500.0]),
+            "Below 1000, 1000 to 2500, 2500 and more"
+        );
+        // Limits that are closer than the digits would show stay whole.
+        assert_eq!(
+            names(&[1.0, 1.000_000_000_000_1]),
+            "Below 1, 1 to 1.0000000000001, 1.0000000000001 and more"
+        );
+        assert_eq!(names(&[]), "All");
+    }
+
+    #[test]
     fn rules_that_make_no_sense_are_not_possible() {
         let of = || Quantity::Column("size".into());
         let ramp = |low: f64, high: f64| ColourBy::Ramp {
@@ -685,6 +843,16 @@ mod tests {
         };
         assert!(classes(vec![1.0, 2.0]).is_possible());
         assert!(!classes(vec![2.0, 1.0]).is_possible());
+        let twice = ColourBy::Values {
+            column: "name".into(),
+            values: vec![
+                (Key::Text("oak".into()), [1; 3]),
+                (Key::Whole(1), [2; 3]),
+                (Key::Text("oak".into()), [3; 3]),
+            ],
+            others: OTHERS,
+        };
+        assert!(!twice.is_possible());
         assert!(!classes(vec![1.0, 1.0]).is_possible());
         assert!(!classes(vec![f64::NAN]).is_possible());
         assert!(!classes((0..MOST_FEATURE_CLASSES).map(|it| it as f64).collect()).is_possible());

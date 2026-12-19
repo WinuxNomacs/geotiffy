@@ -234,10 +234,23 @@ impl App {
         }
         self.draw_vector_anew(layer);
         // What lies at the clicked place may be different now, or lie elsewhere on the map.
-        if let Some((identified, view)) = self.identified.as_ref().zip(self.view) {
-            self.identify(identified.place(), view, context);
+        if let Some(identified) = &self.identified {
+            self.identify(identified.place(), identified.scale(), context);
         }
         context.request_repaint();
+    }
+
+    /// Gives a layer another look, and draws it in that.
+    pub(super) fn change_vector_style(&mut self, layer: LayerId, style: VectorStyle) {
+        let Some(LayerData::Vector(vector)) = self.map.layer_mut(layer).map(|it| &mut it.data)
+        else {
+            return;
+        };
+        if vector.style == style || !style.is_possible() {
+            return;
+        }
+        vector.style = style;
+        self.draw_vector_anew(layer);
     }
 
     /// Has the reader draw a vector layer again, as it looks and lies now.

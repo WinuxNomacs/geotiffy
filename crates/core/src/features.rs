@@ -390,6 +390,10 @@ impl Features {
         ];
     }
 
+    pub(crate) fn set_column_name_for_tests(&mut self, column: usize, name: &str) {
+        self.info.columns[column].name = name.to_owned();
+    }
+
     /// Gives each corner a height, by its number.
     pub(crate) fn set_heights_for_tests(&mut self, height: impl Fn(usize) -> f64) {
         self.heights = (0..self.corners.len()).map(height).collect();

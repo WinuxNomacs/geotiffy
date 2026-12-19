@@ -150,6 +150,24 @@ pub struct PlacedFeatures {
     missing: usize,
 }
 
+/// How far from a place something may lie to be found there, in the units of the map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reach {
+    pub points: f64,
+    /// Lines, and the outlines of polygons.
+    pub lines: f64,
+}
+
+impl Reach {
+    /// As far for everything.
+    pub fn all(reach: f64) -> Self {
+        Reach {
+            points: reach,
+            lines: reach,
+        }
+    }
+}
+
 /// The features at a place, as [`PlacedFeatures::find`] gives them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Found {
@@ -296,16 +314,20 @@ impl PlacedFeatures {
 
     /// The features at a place on the map: those with a point or a line within `reach` of it, and those with a polygon
     /// around it. The one that is drawn on top comes first, and at most `most` are named.
-    pub fn find(&self, at: (f64, f64), reach: f64, most: usize) -> Found {
-        let reach = reach.max(0.0);
+    pub fn find(&self, at: (f64, f64), reach: Reach, most: usize) -> Found {
+        let reach = Reach {
+            points: reach.points.max(0.0),
+            lines: reach.lines.max(0.0),
+        };
+        let widest = reach.points.max(reach.lines);
         let near = Area {
-            west: at.0 - reach,
-            south: at.1 - reach,
-            east: at.0 + reach,
-            north: at.1 + reach,
+            west: at.0 - widest,
+            south: at.1 - widest,
+            east: at.0 + widest,
+            north: at.1 + widest,
         };
         let mut shapes = Vec::new();
-        if is_a_place(at) && reach.is_finite() {
+        if is_a_place(at) && widest.is_finite() {
             self.shapes.visit(&mut |level, index, around| {
                 let is_in = overlaps(around, &near);
                 if is_in && level == 0 {
@@ -315,30 +337,31 @@ impl PlacedFeatures {
             });
         }
         let features = &*self.features;
-        shapes.retain(|&shape| self.touches(shape, at, reach));
-        // As they are drawn: points over lines over polygons, and later ones over earlier ones.
-        let rank = |shape: usize| match features.shapes[shape].0 {
-            ShapeKind::Polygon => 0,
-            ShapeKind::Line => 1,
-            ShapeKind::Points => 2,
-        };
-        shapes.sort_unstable_by_key(|&shape| std::cmp::Reverse((rank(shape), shape)));
-        let mut found: Vec<usize> = Vec::new();
-        for shape in shapes {
+        // As they are drawn: points over lines and outlines over fills, and later ones over earlier ones.
+        let hit = |&shape: &usize| Some((self.touches(shape, at, reach)?, shape));
+        let mut hits: Vec<(u8, usize)> = shapes.iter().filter_map(hit).collect();
+        hits.sort_unstable_by_key(|&hit| std::cmp::Reverse(hit));
+        let (mut found, mut more) = (Vec::new(), 0);
+        let mut seen = std::collections::HashSet::new();
+        for (_, shape) in hits {
             let feature = features.ends.partition_point(|&end| end as usize <= shape);
-            if !found.contains(&feature) {
-                found.push(feature);
+            if !seen.insert(feature) {
+                continue;
+            }
+            match found.len() < most {
+                true => found.push(feature),
+                false => more += 1,
             }
         }
-        let more = found.len().saturating_sub(most);
-        found.truncate(most);
         Found {
             features: found,
             more,
         }
     }
 
-    fn touches(&self, shape: usize, at: (f64, f64), reach: f64) -> bool {
+    /// Whether a shape lies at a place, and in which of the passes of [`Self::draw`] what lies there is drawn: 0 for
+    /// the inside of a polygon, 1 for a line or an outline, 2 for a point.
+    fn touches(&self, shape: usize, at: (f64, f64), reach: Reach) -> Option<u8> {
         let features = &*self.features;
         let kind = features.shapes[shape].0;
         let (first, end) = between(&features.shapes, shape, |shape| shape.1);
@@ -347,9 +370,15 @@ impl PlacedFeatures {
         for ring in first..end {
             let (first, end) = between(&features.rings, ring, |&end| end);
             let corners = &self.corners()[first..end];
-            if kind == ShapeKind::Points || corners.len() == 1 {
-                if corners.iter().any(|&point| far(point) <= reach) {
-                    return true;
+            if kind == ShapeKind::Points {
+                if corners.iter().any(|&point| far(point) <= reach.points) {
+                    return Some(2);
+                }
+                continue;
+            }
+            if let [alone] = corners {
+                if far(*alone) <= reach.lines {
+                    return Some(1);
                 }
                 continue;
             }
@@ -364,8 +393,8 @@ impl PlacedFeatures {
                     }
                     false => 0.0,
                 };
-                if far((from.0 + part * along, from.1 + part * up)) <= reach {
-                    return true;
+                if far((from.0 + part * along, from.1 + part * up)) <= reach.lines {
+                    return Some(1);
                 }
                 // A line from the place to the east crosses the outline once more for each time it enters or leaves.
                 if (from.1 > at.1) != (to.1 > at.1) && at.0 < from.0 + (at.1 - from.1) / up * along
@@ -374,11 +403,11 @@ impl PlacedFeatures {
                 }
             }
         }
-        kind == ShapeKind::Polygon && is_inside
+        (kind == ShapeKind::Polygon && is_inside).then_some(0)
     }
 
     /// The parts of a feature as they lie on the map: its points, its lines, and the outlines and holes of its polygons.
-    /// Parts that the map cannot show are left out.
+    /// A shape that the map cannot show whole is left out, as it is when the map is drawn.
     pub fn rings(&self, feature: usize) -> impl Iterator<Item = (ShapeKind, &[(f64, f64)])> {
         let features = &*self.features;
         let (first, end) = match feature < features.ends.len() {
@@ -388,11 +417,14 @@ impl PlacedFeatures {
         (first..end).flat_map(move |shape| {
             let kind = features.shapes[shape].0;
             let (first, end) = between(&features.shapes, shape, |shape| shape.1);
-            (first..end).filter_map(move |ring| {
+            let corners = move |ring: usize| {
                 let (first, end) = between(&features.rings, ring, |&end| end);
-                let corners = &self.corners()[first..end];
-                (corners.iter().all(|&point| is_a_place(point))).then_some((kind, corners))
-            })
+                &self.corners()[first..end]
+            };
+            let is_whole = (first..end).all(|ring| corners(ring).iter().all(|&it| is_a_place(it)));
+            (first..end)
+                .filter(move |_| is_whole)
+                .map(move |ring| (kind, corners(ring)))
         })
     }
 
@@ -442,21 +474,20 @@ impl PlacedFeatures {
             let (first, end) = between(&features.shapes, shape, |shape| shape.1);
             first..end
         };
-        // Shapes that follow each other in one colour are laid over the picture together, so that they do not darken
-        // each other where they meet.
+        // In one colour, all shapes of a pass are laid over the picture together, so that they do not darken each other
+        // where they meet. With a colour for each feature, each feature is laid on its own: whether two of them are
+        // laid together must not depend on what else a tile holds, or tiles would differ where they meet.
         let painter = style.colours.painter(features);
-        let colour = |shape: usize| match painter.is_plain() {
-            true => style.colour,
-            false => {
-                let feature = features.ends.partition_point(|&end| end as usize <= shape);
-                painter.colour(feature).unwrap_or(style.colour)
-            }
-        };
-        let last = std::cell::Cell::new(style.colour);
+        let last = std::cell::Cell::new((style.colour, usize::MAX));
         let inked = |ink: &mut Ink, rgba: &mut [u8], shape: usize| {
-            let colour = colour(shape);
-            if colour != last.get() {
-                ink.print(rgba, last.replace(colour));
+            if painter.is_plain() {
+                return;
+            }
+            let feature = features.ends.partition_point(|&end| end as usize <= shape);
+            let (colour, before) = last.get();
+            if feature != before {
+                ink.print(rgba, colour);
+                last.set((painter.colour(feature).unwrap_or(style.colour), feature));
             }
         };
         for &shape in found
@@ -472,7 +503,7 @@ impl PlacedFeatures {
             ink.fill(style.fill);
         }
         // The lines lie over all fills.
-        ink.print(&mut picture.rgba, last.get());
+        ink.print(&mut picture.rgba, last.get().0);
 
         for &shape in found
             .iter()
@@ -497,7 +528,7 @@ impl PlacedFeatures {
                 }
             }
         }
-        ink.print(&mut picture.rgba, last.get());
+        ink.print(&mut picture.rgba, last.get().0);
         Ok(picture)
     }
 
@@ -1036,7 +1067,7 @@ mod tests {
                 vec![vec![(2.0, 2.0)], vec![(50.0, 50.0)]],
             )],
         ]);
-        let at = |x: f64, y: f64, reach: f64| features.find((x, y), reach, 10).features;
+        let at = |x: f64, y: f64, reach: f64| features.find((x, y), Reach::all(reach), 10).features;
         // Point over line over the later polygon over the earlier one.
         assert_eq!(at(2.0, 2.1, 0.5), [3, 2, 1, 0]);
         assert_eq!(at(2.0, 2.1, 0.05), [1, 0]);
@@ -1052,7 +1083,7 @@ mod tests {
         assert_eq!(at(f64::NAN, 2.0, 0.5), [0_usize; 0]);
         assert_eq!(at(2.0, 2.0, f64::INFINITY), [0_usize; 0]);
 
-        let few = features.find((2.0, 2.1), 0.5, 3);
+        let few = features.find((2.0, 2.1), Reach::all(0.5), 3);
         assert_eq!((few.features, few.more), (vec![3, 2, 1], 1));
         let kinds: Vec<_> = features
             .rings(0)
@@ -1060,6 +1091,122 @@ mod tests {
             .collect();
         assert_eq!(kinds, [(ShapeKind::Polygon, 5); 3]);
         assert_eq!(features.rings(9).count(), 0);
+    }
+
+    #[test]
+    fn an_outline_lies_over_an_earlier_line_and_points_have_a_reach_of_their_own() {
+        let square = vec![
+            (4.0, 0.0),
+            (14.0, 0.0),
+            (14.0, 10.0),
+            (4.0, 10.0),
+            (4.0, 0.0),
+        ];
+        let features = placed(&[
+            vec![(ShapeKind::Line, vec![vec![(0.0, 5.0), (20.0, 5.0)]])],
+            vec![(ShapeKind::Polygon, vec![square])],
+            vec![(ShapeKind::Points, vec![vec![(9.0, 7.0)]])],
+        ]);
+        let at = |x: f64, y: f64, reach: Reach| features.find((x, y), reach, 10).features;
+        // Where the outline crosses the line it is drawn later, and so on top. Inside, the line lies over the fill.
+        assert_eq!(at(4.0, 5.0, Reach::all(0.2)), [1, 0]);
+        assert_eq!(at(9.0, 5.0, Reach::all(0.2)), [0, 1]);
+        // A large point is hit further away than a thin line, and the other way round.
+        let (wide, thin) = (1.5, 0.2);
+        let points = Reach {
+            points: wide,
+            lines: thin,
+        };
+        assert_eq!(at(9.0, 6.0, points), [2, 1]);
+        let lines = Reach {
+            points: thin,
+            lines: wide,
+        };
+        assert_eq!(at(9.0, 6.0, lines), [0, 1]);
+    }
+
+    #[test]
+    fn of_many_features_at_one_place_each_is_counted_once() {
+        // Two shapes each, so that every feature is hit twice.
+        let point = || (ShapeKind::Points, vec![vec![(1.0, 1.0)]]);
+        let spot = vec![point(), point()];
+        let features = placed(&vec![spot; 5000]);
+        let found = features.find((1.0, 1.0), Reach::all(0.1), 3);
+        assert_eq!(found.features, [4999, 4998, 4997]);
+        assert_eq!(found.more, 4997);
+        assert_eq!(features.find((1.0, 1.0), Reach::all(0.1), 0).more, 5000);
+    }
+
+    #[test]
+    fn a_shape_that_the_map_cannot_show_whole_has_no_rings_to_draw_around() {
+        let square = |west: f64| {
+            let east = west + 2.0;
+            vec![
+                (west, 0.0),
+                (east, 0.0),
+                (east, 2.0),
+                (west, 2.0),
+                (west, 0.0),
+            ]
+        };
+        let hole = vec![(0.5, 0.5), (1.5, 0.5), (1.5, 1.5), (0.5, 0.5)];
+        let mut features = placed(&[vec![
+            (ShapeKind::Polygon, vec![square(0.0), hole]),
+            (ShapeKind::Polygon, vec![square(10.0)]),
+        ]]);
+        assert_eq!(features.rings(0).count(), 3);
+        // A corner of the hole has no place on another map: the map is drawn without the whole polygon then.
+        let mut corners = features.corners().to_vec();
+        corners[6] = (f64::NAN, f64::NAN);
+        features.corners = Some(corners);
+        let left: Vec<_> = features.rings(0).map(|(_, ring)| ring[0]).collect();
+        assert_eq!(left, [(10.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_tile_shows_coloured_features_as_the_whole_picture_does() {
+        let square = |west: f64, south: f64, side: f64| {
+            let (east, north) = (west + side, south + side);
+            vec![
+                (west, south),
+                (east, south),
+                (east, north),
+                (west, north),
+                (west, south),
+            ]
+        };
+        // Two of one colour that overlap in the east, and one of another colour between them in the file, in the west.
+        let shapes: Vec<crate::features::Shapes> = vec![
+            vec![(ShapeKind::Polygon, vec![square(12.0, 2.0, 5.0)])],
+            vec![(ShapeKind::Polygon, vec![square(1.0, 1.0, 3.0)])],
+            vec![(ShapeKind::Polygon, vec![square(14.0, 4.0, 5.0)])],
+        ];
+        let mut features = Features::from_shapes(None, &shapes);
+        features.set_columns_for_tests(&[
+            (Some("oak"), None, None),
+            (Some("ash"), None, None),
+            (Some("oak"), None, None),
+        ]);
+        let features = Arc::new(features);
+        let (colours, _) = ColourBy::values(&features, "name").unwrap();
+        let placed = PlacedFeatures::new(features, None, None).unwrap();
+        let style = VectorStyle {
+            fill: 0.5,
+            width: 0.0,
+            colours,
+            ..style()
+        };
+        let whole = placed
+            .draw(&style, area(0.0, 0.0, 20.0, 10.0), 200, 100)
+            .unwrap();
+        let east = placed
+            .draw(&style, area(10.0, 0.0, 20.0, 10.0), 100, 100)
+            .unwrap();
+        for row in 0..100 {
+            let of_whole = &whole.rgba[(row * 200 + 100) * 4..(row + 1) * 200 * 4];
+            let of_tile = &east.rgba[row * 100 * 4..(row + 1) * 100 * 4];
+            assert_eq!(of_whole, of_tile, "row {row}");
+        }
     }
 
     #[test]

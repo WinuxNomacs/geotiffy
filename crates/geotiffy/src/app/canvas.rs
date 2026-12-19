@@ -153,7 +153,7 @@ impl App {
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
         {
-            self.identify(view.to_map(window, pointer), view, context);
+            self.identify(view.to_map(window, pointer), view.scale, context);
         } else {
             self.use_escape(context, has_keys);
         }

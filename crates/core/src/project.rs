@@ -245,8 +245,12 @@ impl Project {
                     style,
                 } => {
                     if !style.is_possible() {
+                        let wrong = match style.colours.is_possible() {
+                            true => "its lines, points or fill have a size that makes no sense",
+                            false => "the rule for its colours makes no sense",
+                        };
                         return Err(Error::new(format!(
-                            "cannot draw {}: its lines, points or fill have a size that makes no sense",
+                            "cannot draw {}: {wrong}",
                             file.display()
                         )));
                     }

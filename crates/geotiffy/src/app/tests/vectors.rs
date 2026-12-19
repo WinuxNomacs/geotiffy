@@ -1,6 +1,9 @@
 //! Layers of points, lines and polygons: opening them, their place on the map, projects and pictures.
 
-use geotiffy_core::{LayerContent, MissingLook, Project, ProjectLayer, VectorStyle};
+use geotiffy_core::{
+    ColourBy, Key as ValueKey, LayerContent, MissingLook, PointShape, Project, ProjectLayer,
+    Quantity, Ramp, Split, VectorStyle,
+};
 
 use super::*;
 
@@ -58,7 +61,7 @@ fn a_vector_file_alone_is_shown_whole_with_its_description() {
 
     // Nothing that works on pixels is offered.
     click(&mut window, "More for areas");
-    for missing in ["Export", "Style", "Edit", "Analyse"] {
+    for missing in ["Export", "Edit", "Analyse"] {
         assert!(window.query_by_label(missing).is_none(), "{missing}");
     }
     window.get_by_label("Zoom to layer");
@@ -747,4 +750,233 @@ fn of_many_features_at_a_place_ten_are_told_and_the_others_counted() {
         .len();
     assert_eq!(found, 10);
     window.get_by_label("And 3 more features here.");
+}
+
+fn found_at_the_click(window: &mut Window) -> Vec<usize> {
+    let identified = app(window).identified.as_ref().unwrap();
+    let found = identified.features().iter();
+    found.map(|found| found.features.len()).collect()
+}
+
+#[test]
+fn features_that_are_not_told_are_counted_only_for_layers_that_are_still_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    write_geojson(&at("stack.geojson"), &[SQUARE; 13]);
+    write_geojson(&at("pile.geojson"), &[SQUARE; 2]);
+    let mut window = open(&[&at("stack.geojson"), &at("pile.geojson")]);
+    assert_eq!(layers(&mut window), ["pile", "stack"]);
+    click_at(&mut window, (3.012, 44.99));
+    assert_eq!(found_at_the_click(&mut window), [2, 8]);
+    window.get_by_label("And 5 more features here.");
+
+    click(&mut window, "More for stack");
+    click(&mut window, "Remove from the map");
+    window.run_steps(2);
+    assert!(window.query_by_label("And 5 more features here.").is_none());
+}
+
+#[test]
+fn what_lies_near_enough_to_a_click_follows_from_the_map_as_it_was_clicked() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("spots.geojson");
+    let other = r#"{"type": "Point", "coordinates": [3.012, 44.99]}"#;
+    write_geojson(&file, &[POINT, other]);
+    let mut window = open(&[&file]);
+    click_at(&mut window, (3.01, 44.99));
+    assert_eq!(found_at_the_click(&mut window), [1]);
+
+    // Seen from far away, the other point is a few points of the window from the place. It was not when the click was made.
+    let state = app(&mut window);
+    let mut view = state.view.unwrap();
+    view.scale *= 300.0;
+    state.view = Some(view);
+    click(&mut window, "More for spots");
+    click(&mut window, "Reload");
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [1]);
+}
+
+#[test]
+fn a_point_is_hit_by_its_size_and_not_by_the_width_of_lines_and_long_names_are_cut() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("spot.geojson");
+    let name = "n".repeat(400);
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{{"type": "Feature", "properties": {{"{name}": "a\tb"}}, "geometry": {POINT}}}]}}"#
+    );
+    fs::write(&file, text).unwrap();
+    let mut window = open(&[&file]);
+    let layer = vector(&mut window, 0);
+    let wide_lines = VectorStyle {
+        width: 80.0,
+        size: 2.0,
+        ..look(&mut window)
+    };
+    app(&mut window).change_vector_style(layer, wide_lines);
+    wait(&mut window, "the tiles", is_quiet);
+    let (x, y) = from_middle(&mut window, (3.01, 44.99));
+    click_map(&mut window, x + 20.0, y);
+    wait(&mut window, "what lies there", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [0]);
+
+    click_map(&mut window, x + 3.0, y);
+    wait(&mut window, "what lies there", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [1]);
+    // The name of a column up to 300 characters, and a text without what is not printed.
+    window.get_by_label(&format!("{}...", "n".repeat(300)));
+    window.get_by_label("a b");
+}
+
+/// Three squares side by side, with a text, a whole number and a number with decimals each.
+fn write_fields(path: &Path) {
+    let field = |west: f64, kind: &str, trees: u32, share: f64| {
+        let east = west + 0.004;
+        format!(
+            r#"{{"type": "Feature", "properties": {{"kind": "{kind}", "trees": {trees}, "share": {share}}}, "geometry": {{"type": "Polygon", "coordinates": [[[{west}, 44.985], [{east}, 44.985], [{east}, 44.995], [{west}, 44.995], [{west}, 44.985]]]}}}}"#
+        )
+    };
+    let all = [
+        field(3.005, "wood", 10, 0.25),
+        field(3.010, "field", 20, 0.5),
+        field(3.015, "wood", 40, 1.0),
+    ];
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        all.join(", ")
+    );
+    fs::write(path, text).unwrap();
+}
+
+fn look(window: &mut Window) -> VectorStyle {
+    match &app(window).map.layers()[0].data {
+        LayerData::Vector(vector) => vector.style.clone(),
+        _ => panic!("not a vector"),
+    }
+}
+
+fn open_fields(folder: &Path) -> Window {
+    let file = folder.join("fields.geojson");
+    write_fields(&file);
+    let mut window = open(&[&file]);
+    click(&mut window, "More for fields");
+    click(&mut window, "Style");
+    window
+}
+
+#[test]
+fn the_panel_gives_a_vector_layer_its_width_size_shape_and_fill_and_draws_it_anew() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let layer = vector(&mut window, 0);
+    let drawn = |window: &mut Window| app(window).vectors[&layer].version.style;
+    let (before, first) = (drawn(&mut window), look(&mut window));
+    assert_eq!(first.shape, PointShape::Circle);
+
+    choose(&mut window, "Points as:", "Squares");
+    type_number(&mut window, "Line width:", "3");
+    type_number(&mut window, "Point size:", "9");
+    type_number(&mut window, "Fill:", "60");
+    let chosen = look(&mut window);
+    assert_eq!(chosen.shape, PointShape::Square);
+    assert_eq!((chosen.width, chosen.size, chosen.fill), (3.0, 9.0, 0.6));
+    assert_eq!(chosen.colour, first.colour);
+    assert!(drawn(&mut window) > before);
+    assert!(app(&mut window).tiles.pictures(layer) > 0);
+
+    // More than can be drawn is not taken.
+    type_number(&mut window, "Line width:", "500");
+    assert_eq!(look(&mut window).width, VectorStyle::WIDEST);
+    // Looking at the panel changes nothing.
+    let settled = drawn(&mut window);
+    window.run_steps(5);
+    assert_eq!(drawn(&mut window), settled);
+}
+
+#[test]
+fn features_are_coloured_by_a_column_as_a_ramp_as_classes_or_one_by_one_with_a_legend() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    assert_eq!(look(&mut window).colours, ColourBy::One);
+    // Flat features have no heights to go by.
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Colour by:");
+    list.click();
+    window.run_steps(4);
+    assert!(window.query_by_label("The height").is_none());
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    assert!(window.query_by_label("By trees").is_none());
+
+    choose(&mut window, "Colour by:", "trees");
+    let trees = || Quantity::Column("trees".into());
+    let ramp = |low, high| ColourBy::Ramp {
+        of: trees(),
+        ramp: Ramp::Viridis,
+        is_reversed: false,
+        low,
+        high,
+    };
+    assert_eq!(look(&mut window).colours, ramp(10.0, 40.0));
+    // Under the layer.
+    window.get_by_label("By trees");
+    window.get_by_label("40");
+    type_number(&mut window, "To:", "30");
+    assert_eq!(look(&mut window).colours, ramp(10.0, 30.0));
+    click(&mut window, "All numbers");
+    assert_eq!(look(&mut window).colours, ramp(10.0, 40.0));
+
+    choose(&mut window, "Show as:", "Classes");
+    let limits = |window: &mut Window| match look(window).colours {
+        ColourBy::Classes { limits, split, .. } => (limits, split),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        limits(&mut window),
+        (vec![16.0, 22.0, 28.0, 34.0], Split::EqualSteps)
+    );
+    window.get_by_label("5 classes");
+    window.get_by_label("16 to 22");
+    type_number(&mut window, "Classes:", "2");
+    assert_eq!(limits(&mut window).0, [25.0]);
+    choose(&mut window, "Limits:", "Equal numbers of features");
+    assert_eq!(limits(&mut window), (vec![20.0], Split::EqualCounts));
+    // Typed limits begin as what was there, and stay between their neighbours.
+    choose(&mut window, "Limits:", "Typed in");
+    assert_eq!(limits(&mut window), (vec![20.0], Split::Typed));
+    type_number(&mut window, "Lower limit of class 2", "33");
+    assert_eq!(limits(&mut window), (vec![33.0], Split::Typed));
+
+    choose(&mut window, "Show as:", "A colour for each value");
+    let values = |window: &mut Window| match look(window).colours {
+        ColourBy::Values { column, values, .. } => {
+            let keys = values.into_iter().map(|(key, _)| key);
+            (column, keys.collect::<Vec<_>>())
+        }
+        other => panic!("{other:?}"),
+    };
+    let whole = [10, 20, 40].map(ValueKey::Whole).to_vec();
+    assert_eq!(values(&mut window), ("trees".to_owned(), whole));
+
+    choose(&mut window, "Colour by:", "kind");
+    let texts = ["field", "wood"]
+        .map(|it| ValueKey::Text(it.into()))
+        .to_vec();
+    assert_eq!(values(&mut window), ("kind".to_owned(), texts));
+    window.get_by_label("By kind");
+    // Text is not a number.
+    assert!(window.query_by_label("Show as:").is_none());
+    window.get_by_label("Colour of wood");
+
+    // Numbers with decimals are too many to have a colour each.
+    choose(&mut window, "Colour by:", "share");
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Show as:");
+    list.click();
+    window.run_steps(4);
+    assert!(window.query_by_label("A colour for each value").is_none());
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+
+    choose(&mut window, "Colour by:", "One colour");
+    assert_eq!(look(&mut window).colours, ColourBy::One);
+    assert!(window.query_by_label("By share").is_none());
 }
