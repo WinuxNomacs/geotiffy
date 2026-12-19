@@ -85,7 +85,7 @@ geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp
 geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
-geotiffy picture fields.geojson fields.png            # points, lines and polygons
+geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
 ```
 
@@ -111,6 +111,11 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
 - GeoJSON, Shapefile and DXF files open as layers of points, lines and polygons, each in a colour of its own, over and under rasters
   and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
+  A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
+  Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
+  "Style" in the "..." menu of such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
+  triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
+  along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.

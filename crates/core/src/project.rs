@@ -14,6 +14,7 @@ use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
 use crate::features::{Features, MOST_MEMORY};
 use crate::job::OnProgress;
+use crate::look_file::{ColourDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
@@ -243,8 +244,12 @@ impl Project {
                     style,
                 } => {
                     if !style.is_possible() {
+                        let wrong = match style.colours.is_possible() {
+                            true => "its lines, points or fill have a size that makes no sense",
+                            false => "the rule for its colours makes no sense",
+                        };
                         return Err(Error::new(format!(
-                            "cannot draw {}: its lines, points or fill have a size that makes no sense",
+                            "cannot draw {}: {wrong}",
                             file.display()
                         )));
                     }
@@ -331,7 +336,7 @@ impl Project {
                             file.display()
                         ));
                     }
-                    shown.push(Shown::Vector(*style, layer.opacity, placed));
+                    shown.push(Shown::Vector(style.clone(), layer.opacity, placed));
                 }
                 LayerContent::Basemap(kept) => {
                     let known = own.iter().find(|known| known.is_same(kept));
@@ -448,11 +453,14 @@ impl Project {
                     assumed,
                 } => {
                     entry.file = Some(name(file)?);
+                    let look = LookDocument::of(style);
                     entry.vector = Some(VectorEntry {
-                        colour: style.colour_text(),
-                        line_width: style.width,
-                        point_size: style.size,
-                        fill: style.fill,
+                        colour: look.colour,
+                        line_width: look.line_width,
+                        point_size: look.point_size,
+                        fill: look.fill,
+                        shape: look.shape,
+                        colour_by: look.colour_by,
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                     });
@@ -557,12 +565,8 @@ fn draw_placed(
     // for their soft edge. A look without lines and points needs none.
     let reach = layers.iter().filter_map(|layer| match layer {
         Placed::Vector(features, style, _) if features.extent().is_some() => {
-            let widest = f64::from(style.width.max(style.size));
-            Some(if widest > 0.0 {
-                widest / 2.0 + 1.0
-            } else {
-                0.0
-            })
+            let reach = style.reach();
+            Some(if reach > 0.0 { reach + 1.0 } else { 0.0 })
         }
         _ => None,
     });
@@ -733,14 +737,15 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
             }
             let content = match (entry.file, entry.style, entry.basemap, entry.vector) {
                 (Some(file), None, None, Some(vector)) => {
-                    let colour = VectorStyle::colour_from(&vector.colour)
-                        .ok_or_else(|| wrong("has a colour that is not written as #rrggbb"))?;
-                    let style = VectorStyle {
-                        colour,
-                        width: vector.line_width,
-                        size: vector.point_size,
+                    let look = LookDocument {
+                        colour: vector.colour,
+                        line_width: vector.line_width,
+                        point_size: vector.point_size,
                         fill: vector.fill,
+                        shape: vector.shape,
+                        colour_by: vector.colour_by,
                     };
+                    let style = look.style().map_err(wrong)?;
                     if !style.is_possible() {
                         return Err(nonsense());
                     }
@@ -953,6 +958,12 @@ struct VectorEntry {
     point_size: f32,
     /// How much of what lies below a fill hides, from 0 to 1.
     fill: f32,
+    /// What points are drawn as. A circle without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<String>,
+    /// What the colour of each feature follows from. Without it, all have `colour`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    colour_by: Option<ColourDocument>,
     /// What the numbers of a file that names no coordinate system are taken to be in. Without it, that of the map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     crs: Option<System>,

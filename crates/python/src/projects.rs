@@ -30,32 +30,11 @@ struct GivenLayer {
     file: Option<PathBuf>,
     style: Look,
     basemap: Option<Service>,
-    /// How points, lines and polygons look. Without it, in the next of the usual colours.
-    vector: Option<Looks>,
+    /// How points, lines and polygons look, as the text of a style file. Without it, as the style kept beside the file says, or
+    /// else in the next of the usual colours.
+    vector: Option<String>,
     /// What the numbers of a vector file that names no coordinate system are in.
     assumed: Option<String>,
-}
-
-/// The colour as `#rrggbb`, the width of lines, the size of points, and how much a fill hides.
-type Looks = (String, f32, f32, f32);
-
-fn vector_style((colour, width, size, fill): Looks) -> PyResult<VectorStyle> {
-    let colour = VectorStyle::colour_from(&colour).ok_or_else(|| {
-        Error::new_err(format!("a colour is written as #rrggbb, and not {colour}"))
-    })?;
-    let style = VectorStyle {
-        colour,
-        width,
-        size,
-        fill,
-    };
-    match style.is_possible() {
-        true => Ok(style),
-        false => Err(Error::new_err(format!(
-            "lines and points are from 0 to {} pixels wide, and a fill hides from 0 to 1",
-            VectorStyle::WIDEST
-        ))),
-    }
 }
 
 /// A map, as a file holds it.
@@ -75,8 +54,8 @@ struct LoadedLayer {
     /// As the text of a style file.
     style: Option<String>,
     basemap: Option<Service>,
-    /// The colour, and the numbers as a project file writes them.
-    vector: Option<(String, f64, f64, f64)>,
+    /// As the text of a style file for points, lines and polygons.
+    vector: Option<String>,
     assumed: Option<Described>,
 }
 
@@ -96,9 +75,13 @@ impl Given {
                             file.display()
                         )));
                     }
-                    let style = match layer.vector {
-                        Some(looks) => vector_style(looks)?,
-                        None => VectorStyle::nth(vectors),
+                    let style = match &layer.vector {
+                        Some(text) => VectorStyle::from_json(text).map_err(failed)?,
+                        // As a raster opens with the style kept beside it.
+                        None => match VectorStyle::kept_beside(&file) {
+                            Some(kept) => kept.map_err(failed)?,
+                            None => VectorStyle::nth(vectors),
+                        },
                     };
                     vectors += 1;
                     LayerContent::Vector {
@@ -169,14 +152,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
                 style,
                 assumed: crs,
             } => {
-                // As the project file writes them: 1.1 comes back as 1.1, and not as the nearest number of 32 bits.
-                let short = |number: f32| number.to_string().parse().unwrap_or(f64::from(number));
-                vector = Some((
-                    style.colour_text(),
-                    short(style.width),
-                    short(style.size),
-                    short(style.fill),
-                ));
+                vector = Some(style.to_json().map_err(failed)?);
                 assumed = crs.as_ref().map(describe);
                 (Some(file), None, None)
             }

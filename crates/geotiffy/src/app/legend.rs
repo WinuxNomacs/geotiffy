@@ -3,7 +3,10 @@
 use super::sources::conversion;
 use super::status::number_text;
 use eframe::egui::{self, Color32, Mesh, Rect, RichText, Sense, Shape, Ui, Vec2, vec2};
-use geotiffy_core::{Channel, Classes, Colours, Finish, Ramp, Range, RasterInfo, Style};
+use geotiffy_core::{
+    Channel, Classes, ColourBy, Colours, Finish, Legend, Quantity, Ramp, Range, RasterInfo, Style,
+    VectorStyle,
+};
 
 /// More colours than this are shown only when the user asks for them.
 const MOST_UNASKED: usize = 12;
@@ -87,6 +90,50 @@ pub fn show(ui: &mut Ui, info: &RasterInfo, style: &Style) {
                     });
                 });
         }
+    }
+}
+
+/// What the colours of a layer of points, lines and polygons stand for. Nothing for a layer of one colour.
+pub fn show_vector(ui: &mut Ui, style: &VectorStyle) {
+    let (of, one, many) = match &style.colours {
+        ColourBy::One => return,
+        ColourBy::Ramp { of, .. } => (of, "", ""),
+        ColourBy::Classes { of, .. } => (of, "class", "classes"),
+        ColourBy::Values { column, .. } => (&Quantity::Column(column.clone()), "colour", "colours"),
+    };
+    let by = match of {
+        Quantity::Column(name) => format!("By {name}"),
+        Quantity::Height => "By height".to_owned(),
+    };
+    ui.add(egui::Label::new(RichText::new(by).weak().small()).truncate());
+    let finish = Finish::default();
+    match style.colours.legend() {
+        Some(Legend::Ramp {
+            ramp,
+            is_reversed,
+            low,
+            high,
+        }) => {
+            let size = vec2(ui.available_width(), 10.0);
+            show_ramp(ui, ramp, is_reversed, &finish, size);
+            let [low, high] = [low, high].map(|value| number(value, high - low));
+            if low == high {
+                ui.small(low);
+                return;
+            }
+            ui.horizontal(|ui| {
+                ui.small(low);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.small(high);
+                });
+            });
+        }
+        Some(Legend::Entries(entries)) => {
+            let entries = entries.into_iter();
+            let entries = entries.map(|([red, green, blue], text)| ([red, green, blue, 255], text));
+            show_entries(ui, one, many, &finish, entries.collect());
+        }
+        None => {}
     }
 }
 

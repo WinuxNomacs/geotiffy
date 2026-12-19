@@ -1,8 +1,10 @@
 //! The panel to choose the style of a layer in.
 
+use std::collections::HashMap;
+
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
 use geotiffy_core::{
-    BandInfo, Channel, Classes, Colours, Finish, LayerData, LayerId, Light, MOST_CLASSES,
+    BandInfo, Channel, Classes, Colours, Finish, Layer, LayerData, LayerId, Light, MOST_CLASSES,
     MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Smoothing, Split, Style,
     UniqueValues, Within,
 };
@@ -12,6 +14,8 @@ use super::legend::{class_names, class_spread, number, show_ramp, texts, value_n
 use super::panels;
 use super::sources::conversion;
 use super::status::number_text;
+use super::vector_styling::{Asked, Others};
+use super::vectors::VectorShown;
 
 #[derive(Default)]
 pub struct Styling {
@@ -22,6 +26,10 @@ pub struct Styling {
     added: String,
     /// The values to hide that the user is typing, and whether they make no sense.
     hidden: Option<(LayerId, String, bool)>,
+    /// What was counted for a vector layer whose values each have a colour.
+    pub(super) others: Option<Others>,
+    /// What was last asked of the numbers of a vector layer to divide them into classes.
+    pub(super) asked: Option<Asked>,
 }
 
 /// The ends of a range that the user is typing.
@@ -76,25 +84,45 @@ impl Styling {
         &mut self,
         ui: &mut Ui,
         map: &Map,
+        vectors: &HashMap<LayerId, VectorShown>,
         finding: &[&LayerId],
         actions: &mut Vec<Action>,
     ) {
-        let rasters = map.layers().iter().map(|layer| match &layer.data {
+        let has_style =
+            |layer: &&Layer| matches!(layer.data, LayerData::Raster(_) | LayerData::Vector(_));
+        let styled: Vec<&Layer> = map.layers().iter().filter(has_style).collect();
+        let chosen = styled.iter().find(|layer| Some(layer.id()) == self.layer);
+        let Some(layer) = chosen.or(styled.first()) else {
+            ui.weak("No layers with a style yet.");
+            return;
+        };
+        let (id, name) = (layer.id(), layer.name.as_str());
+        self.layer = Some(id);
+        choice(ui, "Layer:", name, |ui| {
+            for other in &styled {
+                ui.selectable_value(&mut self.layer, Some(other.id()), &other.name);
+            }
+        });
+        let raster = match &layer.data {
+            LayerData::Raster(raster) => &**raster,
+            LayerData::Vector(vector) => {
+                let features = vectors.get(&id).map(|shown| &shown.features);
+                let is_other = |layer: &&&Layer| {
+                    layer.id() != id && matches!(layer.data, LayerData::Vector(_))
+                };
+                let others = styled.iter().filter(is_other);
+                let others: Vec<(LayerId, &str)> = others
+                    .map(|layer| (layer.id(), layer.name.as_str()))
+                    .collect();
+                return self.show_vector(ui, id, vector, features, &others, actions);
+            }
+            _ => return,
+        };
+        let rasters = styled.iter().filter_map(|layer| match &layer.data {
             LayerData::Raster(raster) => Some((layer.id(), layer.name.as_str(), &**raster)),
             _ => None,
         });
-        let rasters: Vec<(LayerId, &str, &RasterLayer)> = rasters.flatten().collect();
-        let chosen = rasters.iter().find(|(id, ..)| Some(*id) == self.layer);
-        let Some(&(id, name, raster)) = chosen.or(rasters.first()) else {
-            ui.weak("No raster layers yet.");
-            return;
-        };
-        self.layer = Some(id);
-        choice(ui, "Layer:", name, |ui| {
-            for (other, name, _) in &rasters {
-                ui.selectable_value(&mut self.layer, Some(*other), *name);
-            }
-        });
+        let rasters: Vec<(LayerId, &str, &RasterLayer)> = rasters.collect();
         let mut style = raster.style.clone();
         self.show_kind(ui, &raster.info, &mut style);
         ui.separator();
@@ -189,32 +217,7 @@ impl Styling {
             .show(ui, |ui| self.show_finish(ui, id, &mut style.finish));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            for (text, hint, action) in [
-                (
-                    "Save",
-                    "Keeps the style beside the file, which opens in it from then on",
-                    Action::SaveStyle(id),
-                ),
-                (
-                    "Save as",
-                    "Writes the style to a file of your choice",
-                    Action::SaveStyleAs(id),
-                ),
-                (
-                    "Load",
-                    "Gives the layer a style that was saved",
-                    Action::LoadStyle(id),
-                ),
-                (
-                    "First look",
-                    "Shows the layer as if nothing had been chosen",
-                    Action::FirstStyle(id),
-                ),
-            ] {
-                if ui.button(text).on_hover_text(hint).clicked() {
-                    actions.push(action);
-                }
-            }
+            file_buttons(ui, id, actions);
             if rasters.len() > 1 {
                 ui.menu_button("Copy to", |ui| {
                     for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
@@ -792,6 +795,36 @@ fn choose_value_colours(ui: &mut Ui, values: &mut UniqueValues, palette: Option<
 
 /// A row whose fields keep what is being typed when something appears or goes above it: egui tells fields apart by counting
 /// what comes before them. `name` has to be the only one of its kind beside the others.
+/// What keeps a style, brings one back, or starts over.
+pub fn file_buttons(ui: &mut Ui, id: LayerId, actions: &mut Vec<Action>) {
+    for (text, hint, action) in [
+        (
+            "Save",
+            "Keeps the style beside the file, which opens in it from then on",
+            Action::SaveStyle(id),
+        ),
+        (
+            "Save as",
+            "Writes the style to a file of your choice",
+            Action::SaveStyleAs(id),
+        ),
+        (
+            "Load",
+            "Gives the layer a style that was saved",
+            Action::LoadStyle(id),
+        ),
+        (
+            "First look",
+            "Shows the layer as if nothing had been chosen",
+            Action::FirstStyle(id),
+        ),
+    ] {
+        if ui.button(text).on_hover_text(hint).clicked() {
+            actions.push(action);
+        }
+    }
+}
+
 pub fn steady(ui: &mut Ui, name: impl egui::AsIdSalt, show: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with("steady").with(name);
     ui.horizontal(|ui| ui.scope_builder(egui::UiBuilder::new().scope_id(id), show));
@@ -856,7 +889,7 @@ fn holds_bytes(info: &RasterInfo, number: usize) -> bool {
     (info.bands.get(number - 1)).is_some_and(|band| band.data_type == "Byte")
 }
 
-fn choose_ramp(ui: &mut Ui, chosen: &mut Ramp) {
+pub fn choose_ramp(ui: &mut Ui, chosen: &mut Ramp) {
     choice(ui, "Colours:", chosen.name(), |ui| {
         list_ramps(ui, |ui, ramp| {
             ui.selectable_value(chosen, ramp, ramp.name());

@@ -716,9 +716,51 @@ fn picture_draws_a_vector_file_whole_in_its_own_coordinate_system() {
     );
     assert_eq!(size_of_png(&at("nowhere.png")), (100, 54));
 
-    let (code, errors) = draw(&["square.geojson", "no.png", "--style", "look.json"]);
+    // A style that is named, or else the one kept beside the file, says how it looks.
+    let look = |colour: &str| {
+        format!(
+            r#"{{"geotiffy_vector_style": 1, "vector": {{"colour": "{colour}", "line_width": 0, "point_size": 6, "fill": 1}}}}"#
+        )
+    };
+    fs::write(at("blue.style.json"), look("#0000ff")).unwrap();
+    let middle = |name: &str| {
+        let (width, height, rgba) = pixels(&at(name));
+        rgba[(height / 2 * width + width / 2) * 4..][..4].to_vec()
+    };
+    let styled = ["square.geojson", "blue.png", "--style", "blue.style.json"];
+    assert_eq!(draw(&styled), (Some(0), String::new()));
+    assert_eq!(middle("blue.png"), [0, 0, 255, 255]);
+    fs::write(at("square.geojson.style.json"), look("#00ff00")).unwrap();
+    assert_eq!(draw(&["square.geojson", "green.png"]).0, Some(0));
+    assert_eq!(middle("green.png"), [0, 255, 0, 255]);
+    assert_eq!(
+        draw(&[&styled[..1], &["bluer.png"], &styled[2..]].concat()).0,
+        Some(0)
+    );
+    assert_eq!(middle("bluer.png"), [0, 0, 255, 255]);
+    // The style is never written over, also under a name that a picture may have, and one that cannot be used is an
+    // error that names it.
+    fs::write(at("look.png"), look("#0000ff")).unwrap();
+    let (code, errors) = draw(&[
+        "square.geojson",
+        "look.png",
+        "--style",
+        "look.png",
+        "--overwrite",
+    ]);
+    assert_eq!(code, Some(1), "{errors}");
+    assert_eq!(fs::read_to_string(at("look.png")).unwrap(), look("#0000ff"));
+    fs::write(at("square.geojson.style.json"), r#"{"geotiffy_style": 1}"#).unwrap();
+    let (code, errors) = draw(&["square.geojson", "no.png"]);
     assert_eq!(code, Some(1));
-    assert!(errors.contains("--style is for a raster only"), "{errors}");
+    assert!(
+        errors.contains("square.geojson.style.json") && errors.contains("the style of a raster"),
+        "{errors}"
+    );
+    fs::remove_file(at("square.geojson.style.json")).unwrap();
+    let (code, errors) = draw(&["square.geojson", "no.png", "--style", "gone.json"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("gone.json"), "{errors}");
     let (code, errors) = draw(&["square.geojson", "square.geojson", "--overwrite"]);
     assert_eq!(code, Some(1), "{errors}");
     assert!(fs::read_to_string(at("square.geojson")).unwrap() == square);

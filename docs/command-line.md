@@ -502,9 +502,10 @@ Given a [project](#projects) (a name ending in `.geotiffy`), it draws the projec
 and opacity, over the part of the map the project shows, in the map's coordinate system. `--style` is then an error. A layer whose file
 is missing or cannot be read is an error too, which names the file.
 
-Given a GeoJSON, Shapefile or DXF file, it draws all its points, lines and polygons in one colour, in the file's own coordinate
+Given a GeoJSON, Shapefile or DXF file, it draws all its points, lines and polygons, in the file's own coordinate
 system, or by its bare numbers when it names none. `--size` is then the longer side itself, with a margin of a few pixels in it, so
-that points and outlines at the edge are whole, and `--style` is an error. The file is read whole, so one that would take more than
+that points and outlines at the edge are whole. `--style` is then a style that the window saved for such a file: that of a raster is
+an error, and the other way round. The file is read whole, so one that would take more than
 1 GB of memory is an error, and so is one that holds nothing with a place. A project without a view is drawn with the same margin
 around its vector layers.
 
@@ -512,8 +513,8 @@ On Windows, a project can name files on other computers (`\\server\maps\a.tif`),
 project is an error that names the computers, also when the layer is not shown, unless `--other-computers` is given. The computer that
 the project itself lies on does not count.
 
-- `--style`: a style saved in the window. Without it, the style kept beside the file (`map.tif.style.json`) is used, and
-  without that one the look in which the window first opens the file.
+- `--style`: a style saved in the window. Without it, the style kept beside the file (`map.tif.style.json`, `fields.geojson.style.json`)
+  is used, and without that one the look in which the window first opens the file.
 - `--size`: the longer side of the picture in pixels, 2000 by default and at most 10000. The picture never has more pixels
   than the file, or than the finest layer of a project.
 - `--basemap`: map tiles downloaded from a service and drawn under everything, in the coordinate system of the file or the map:
@@ -567,7 +568,14 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `vector` is how points, lines and polygons look: `colour` as `#rrggbb`, `line_width` (0 to 100 pixels) for lines and outlines,
   `point_size` (0 to 100 pixels) across a point, and `fill`, how much of what lies below a polygon hides, from 0 to 1. For a file
   that names no coordinate system, `crs` (as that of the map) says what its numbers are in; without it they are taken to be in the
-  system of the map.
+  system of the map. `shape` is what points are drawn as: `circle` (also without it), `square`, `triangle`, `diamond` or `cross`.
+- `colour_by` in `vector` gives each feature a colour by what it holds; without it all have `colour`, as do features that have no
+  value. It names a `column`, or none for the heights, and one of three ways:
+  `"ramp": "viridis", "range": [0, 10]` (from the first colour of a ramp to its last, `"reversed": true` to turn it round),
+  `"ramp": "viridis", "classes": { "split": "equal_steps", "limits": [2.5, 5] }` (one colour of the ramp below the first limit, from
+  each limit to the next, and from the last one on, at most 32; `split` says how the limits were found: `equal_steps`, `equal_counts`
+  or `typed`), or `"values": [{ "value": "oak", "colour": "#e6194b" }], "others": "#808080"` (a colour for each text or whole
+  number of the column, at most 100, and one for all others).
 - A basemap names a service Geotiffy lists by its word in `service`
   (`openstreetmap` or `sentinel-2-cloudless`), or another by `name`, `address`, `finest_level` (at most 22, 19 when left out)
   and `credit`. The address is kept without what follows its `?`, so a key there never goes into the project. A key before the `?`, as in a path, does.

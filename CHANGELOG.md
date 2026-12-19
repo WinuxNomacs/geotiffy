@@ -15,8 +15,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Points, lines and polygons on the map:** GeoJSON, Shapefile and DXF files open as layers in the window, in one colour each, with rasters
   and basemaps. Projects keep them, which makes such a project one that Geotiffy 0.1.0 cannot open, and saved pictures show them.
   `geotiffy picture areas.geojson map.png` draws such a file, and the lines that "Contours" writes become a layer.
-  In Python, `geotiffy.open_vector` says what such a file holds and draws it, and `geotiffy.Layer("areas.geojson")` puts it on the map of a
-  project, with a `geotiffy.VectorStyle` for its look.
+  A click on the map tells what each feature there holds in its columns, and its height, and draws around it.
+  The panel "Style" gives such a layer its colour, the width of its lines, the size and the shape of its points and how much its fills hide, and
+  colours the features by a column or by their height: along a ramp, in classes, or with a colour for each value. The legend is under the layer.
+  Such a style is kept beside its file (`areas.geojson.style.json`), where the file opens with it from then on, saved elsewhere, loaded, and
+  copied to other such layers, and `geotiffy picture areas.geojson map.png --style blue.style.json` draws with it.
+  In Python, `geotiffy.open_vector` says what such a file holds, draws it and tells what lies at a place (`fields.at(x, y)`), and
+  `geotiffy.Layer("areas.geojson")` puts it on the map of a project, with a `geotiffy.VectorStyle` for its look: colour, sizes, the shape of
+  points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

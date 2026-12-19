@@ -186,6 +186,136 @@ def test_a_look_comes_back_from_a_project_as_it_was_given(field, tmp_path):
         geotiffy.open_project(tmp_path / "renamed.geotiffy")
 
 
+def test_points_have_a_shape_and_features_the_colours_of_a_rule_which_a_project_keeps(tmp_path):
+    path = tmp_path / "crops.geojson"
+    left, right = square(0, 0, 4, 10), square(6, 0, 10, 10)
+    path.write_text(collection((left, {"crop": "wheat", "yield": 2.0}), (right, {"crop": "rye", "yield": 8.0})))
+    crops = geotiffy.open_vector(path)
+    plain = {"line_width": 0, "point_size": 0, "fill": 1}
+
+    # Each value has its colour, and what is not listed that of the others.
+    rule = {"column": "crop", "values": [{"value": "wheat", "colour": "#FFE119"}], "others": "#808080"}
+    by_crop = geotiffy.VectorStyle(colour_by=rule, **plain)
+    picture = crops.picture((100, 100), by_crop)
+    assert tuple(picture[50, 20]) == (255, 225, 25, 255) and tuple(picture[50, 80]) == (128, 128, 128, 255)
+    # A ramp between two numbers, from its first colour to its last, and classes with a limit between them.
+    ramp = geotiffy.VectorStyle(colour_by={"column": "yield", "ramp": "grey", "range": [2, 8]}, **plain)
+    picture = crops.picture((100, 100), ramp)
+    assert tuple(picture[50, 20, :3]) == (0, 0, 0) and tuple(picture[50, 80, :3]) == (255, 255, 255)
+    classes = {"column": "yield", "ramp": "grey", "reversed": True, "classes": {"split": "typed", "limits": [5]}}
+    picture = crops.picture((100, 100), geotiffy.VectorStyle(colour_by=classes, **plain))
+    assert picture[50, 20, 0] > picture[50, 80, 0]
+
+    # A look says its rule as a file holds it, and a project gives it back with the shape.
+    look = geotiffy.VectorStyle("#0082c8", shape="cross", colour_by=rule)
+    assert look.colour_by == {**rule, "values": [{"value": "wheat", "colour": "#ffe119"}]}
+    assert look == geotiffy.VectorStyle("#0082c8", shape="cross", colour_by=look.colour_by)
+    assert look != geotiffy.VectorStyle("#0082c8", shape="cross") and hash(look) == hash(
+        geotiffy.VectorStyle("#0082c8", shape="cross", colour_by=look.colour_by)
+    )
+    geotiffy.Project([geotiffy.Layer(path, style=look)]).save(tmp_path / "crops.geotiffy")
+    kept = json.loads((tmp_path / "crops.geotiffy").read_text())["layers"][0]["vector"]
+    assert kept["shape"] == "cross" and kept["colour_by"] == look.colour_by
+    again = geotiffy.open_project(tmp_path / "crops.geotiffy")
+    assert again.layers[0].style == look
+    assert np.array_equal(again.picture(100), geotiffy.Project([geotiffy.Layer(path, style=look)]).picture(100))
+
+    # Points are drawn as the shape says: a cross leaves the corners of its square free, and its middle not.
+    spot = tmp_path / "spot.geojson"
+    spot.write_text(collection(({"type": "Point", "coordinates": [5, 5]}, {})))
+    crosses = geotiffy.open_vector(spot).picture((60, 60), geotiffy.VectorStyle(point_size=40, shape="cross"))
+    circles = geotiffy.open_vector(spot).picture((60, 60), geotiffy.VectorStyle(point_size=40))
+    assert crosses[30, 30, 3] == circles[30, 30, 3] == 255
+    assert crosses[30, 14, 3] == 255 and crosses[20, 20, 3] == 0 and circles[20, 20, 3] == 255
+
+    for wrong in [
+        {"shape": "star"},
+        {"shape": 5},
+        {"colour_by": {"column": "yield", "ramp": "no such ramp", "range": [0, 1]}},
+        {"colour_by": {"column": "yield", "ramp": "grey", "classes": {"split": "typed", "limits": [5, 2]}}},
+        {"colour_by": {"column": "yield", "ramp": "grey", "range": [0, float("nan")]}},
+        {"colour_by": {"column": "crop", "values": [{"value": 1.5, "colour": "#000000"}], "others": "#808080"}},
+        {"colour_by": {"colum": "crop"}},
+    ]:
+        with pytest.raises(ValueError):
+            geotiffy.VectorStyle(**wrong)
+    with pytest.raises(TypeError, match="dictionary"):
+        geotiffy.VectorStyle(colour_by="yield")
+
+
+def test_a_look_is_saved_as_a_file_and_a_layer_without_one_takes_the_look_kept_beside_its_file(field, hills, tmp_path):
+    fields = geotiffy.open_vector(field)
+    assert fields.kept_style() is None
+    usual = fields.picture(100)
+    look = geotiffy.VectorStyle(
+        "#0082c8", line_width=1.1, shape="diamond", colour_by={"ramp": "viridis", "range": [0, 20]}
+    )
+    look.save(tmp_path / "blue.style.json")
+    assert geotiffy.VectorStyle.load(tmp_path / "blue.style.json") == look
+    # Sizes are kept as a file holds them, so that a look that is read equals the one given.
+    odd = geotiffy.VectorStyle(line_width=0.1 + 0.2, fill=1 / 3)
+    odd.save(tmp_path / "odd.style.json")
+    assert odd.line_width == 0.3 and geotiffy.VectorStyle.load(tmp_path / "odd.style.json") == odd
+    assert same(fields.picture(100), usual)
+    with pytest.raises(geotiffy.Error, match="exists already"):
+        look.save(tmp_path / "blue.style.json")
+    geotiffy.VectorStyle().save(tmp_path / "blue.style.json", overwrite=True)
+    assert geotiffy.VectorStyle.load(tmp_path / "blue.style.json") == geotiffy.VectorStyle()
+
+    # Beside the file, it is the look of the file wherever no other is given.
+    blue = geotiffy.VectorStyle("#0082c8", line_width=0, point_size=0, fill=1)
+    blue.save(f"{field}.style.json")
+    assert fields.kept_style() == blue
+    assert (fields.picture((50, 20)) == (0, 130, 200, 255)).all()
+    assert not same(fields.picture(100, geotiffy.VectorStyle()), fields.picture(100))
+    project = geotiffy.Project([geotiffy.Layer(field), geotiffy.Layer(field, style=geotiffy.VectorStyle())])
+    project.save(tmp_path / "site.geotiffy")
+    looks = [layer.style for layer in geotiffy.open_project(tmp_path / "site.geotiffy").layers]
+    assert looks == [blue, geotiffy.VectorStyle()]
+
+    # One that cannot be used is named, and never passed over.
+    (tmp_path / "field.geojson.style.json").write_text('{"geotiffy_vector_style": 1, "vector": {')
+    for refused in [
+        fields.kept_style,
+        lambda: fields.picture(100),
+        lambda: geotiffy.Project([geotiffy.Layer(field)]).picture(50),
+    ]:
+        with pytest.raises(geotiffy.Error, match=r"field\.geojson\.style\.json"):
+            refused()
+    assert fields.picture(100, geotiffy.VectorStyle()).any()
+    (tmp_path / "hills.style.json").write_text(json.dumps(geotiffy.open(hills).style()))
+    with pytest.raises(geotiffy.Error, match="style of a raster"):
+        geotiffy.VectorStyle.load(tmp_path / "hills.style.json")
+
+
+def test_a_vector_file_tells_what_lies_at_a_place(field, tmp_path):
+    fields = geotiffy.open_vector(field)
+    # In the square and on the point in it: the point is drawn on top, and comes first.
+    well, north = fields.at(3.019, 44.9955)
+    assert (well.index, well.shapes, well.heights) == (1, ("points",), (12.5, 12.5))
+    assert well.values == {"name": "Well", "trees": None, "yield": None}
+    assert (north.index, north.shapes, north.heights) == (0, ("polygons",), None)
+    assert north.values == {"name": "North", "trees": 12, "yield": 3.5}
+    assert type(north.values["trees"]) is int and type(north.values["yield"]) is float
+    # Beside the point, only what is around; near enough, the point again.
+    assert [feature.index for feature in fields.at(3.0195, 44.9955)] == [0]
+    assert [feature.index for feature in fields.at(3.0195, 44.9955, reach=0.001)] == [1, 0]
+    # Outside, nothing, and the outline within a reach.
+    assert fields.at(3.0, 44.9955) == []
+    assert [feature.index for feature in fields.at(3.011, 44.9955, reach=0.002)] == [0]
+    for wrong in [-1, float("nan"), float("inf")]:
+        with pytest.raises(ValueError, match="reach"):
+            fields.at(3.019, 44.9955, reach=wrong)
+    assert fields.at(float("nan"), 44.9955) == []
+
+    # The file as it was at the first question, also once it has gone.
+    os.remove(field)
+    assert len(fields.at(3.019, 44.9955)) == 2
+    with pytest.raises(geotiffy.Error, match=r"field\.geojson"):
+        geotiffy.open_vector(field)
+    assert len({well, north, fields.at(3.019, 44.9955)[0]}) == 2
+
+
 def test_a_picture_of_a_file_names_it_when_it_holds_nothing_to_draw(tmp_path):
     empty = tmp_path / "empty.geojson"
     empty.write_text(collection((None, {"name": "nowhere"})))

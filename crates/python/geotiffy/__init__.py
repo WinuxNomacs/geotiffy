@@ -40,7 +40,7 @@ from ._results import (
     Zone,
 )
 from ._tools import calculate, merge, stack
-from ._vector import Column, Vector, open_vector
+from ._vector import Column, Feature, Vector, open_vector
 from ._writing import NewRaster, create, write
 
 __all__ = [
@@ -58,6 +58,7 @@ __all__ = [
     "Edited",
     "Editing",
     "Error",
+    "Feature",
     "Histogram",
     "IncompletePicture",
     "InexactConversion",

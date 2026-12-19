@@ -43,7 +43,8 @@ class Layer:
         name: without it, that of the file or the basemap.
         opacity: from 0, which is see-through, to 1.
         style: of a raster, without it the one kept beside the file, or else the first look. Points, lines and polygons take
-            a `VectorStyle`, and without it each such layer of a project has another colour.
+            a `VectorStyle`; without it they have the look kept beside the file, or else each such layer of a project has
+            another colour.
         basemap: as for `Raster.picture`, in place of a file.
         crs: what the numbers of a GeoJSON, Shapefile or DXF file are in when the file names no coordinate system. Without
             it, they are taken to be in that of the map.
@@ -191,7 +192,7 @@ def to_layer(about: dict[str, Any]) -> Layer:
     basemap = about["basemap"]
     style: Style | VectorStyle | None = None if about["style"] is None else json.loads(about["style"])
     if about["vector"] is not None:
-        style = VectorStyle(*about["vector"])
+        style = VectorStyle._of(about["vector"])
     layer = Layer(
         about["file"],
         name=about["name"],

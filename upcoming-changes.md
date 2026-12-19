@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 and 2 of 8 are done and merged; part 3 (clicks, style,
-   colour by column or height) is next, to be planned with the user.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
+   is next, to be planned with the user.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed
@@ -33,11 +33,16 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): macOS is merged into `main`, not released yet. Next: vector layers (1 above). Still to try on the Mac by a
-person: the trackpad and light mode.
+**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: plan part 4, points from CSV, with the user. macOS is
+merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
+- Vector layers, part 3 (2026-12-19): a click tells what the features there hold, the panel "Style" gives a vector layer its colour, widths, shape of
+  points and fill, colours by a column or the height (a ramp, classes, or a colour for each value) with a legend, and styles are kept as files, in
+  `picture --style` and in Python. Not released yet. Code in `crates/core/src` (`feature_colours.rs`, `look_file.rs`, `placed_features.rs`) and
+  `crates/geotiffy/src/app` (`vector_styling.rs`, `vectors.rs`, `identify.rs`), tests beside them, in `app/tests/vectors.rs`,
+  `crates/geotiffy/tests/command_line.rs` and `crates/python/tests/test_vectors.py`, results [below](#part-3-clicks-style-colour-by-column-or-height).
 - macOS (2026-12-19): Geotiffy builds, passes its tests and runs on Apple silicon, as `Geotiffy.app` in a signed and notarized disk image made by
   the release workflow, or by hand with the skill `macos-release-by-hand`. Cmd+Q and logging out ask before edits are lost, files open from the
   Finder, the menu bar has the usual items. Not released yet. Code in `crates/geotiffy/src/app/macos` and `app/shutdown`, packaging in
@@ -201,7 +206,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 
 1. Measurements, reader, limits, `info` (done)
 2. Drawing in one colour, coordinate system, window, projects, `picture`, `view`, Python (done, merged 2026-12-19)
-3. Clicks, style, colour by column or height
+3. Clicks, style, colour by column or height (done, merged 2026-12-19)
 4. Points from CSV
 5. Labels, the same in window, pictures and Python
 6. GeoPackage
@@ -235,7 +240,7 @@ nearest piece, and fills need only a small pass over the rows (`ink.rs`).
 
 ### Results of part 2
 
-On the branch `vector-map`, in the worktree `../geotiffy-vector` on the Mac. Not merged.
+Built on the Mac on the branch `vector-map`, merged 2026-12-19.
 
 - **Built and tested (2026-12-19):** features placed on a map and drawn into a tile (`PlacedFeatures` and `VectorStyle` in `crates/core/src/placed_features.rs`, tests beside
   it). The corners are converted to the coordinate system of the map once. A tile finds its shapes in a tree of boxes, and of a ring with more than 256 corners it reads only
@@ -333,6 +338,105 @@ None has an advisory on GitHub.
   - In the window: a system chosen while a project without one opens is a change; when the last raster goes and vector layers stay, the tiles follow them.
   - Left as it is: the window remembers for the whole session in which system it wrote a drawing of contours, also after the layer is removed, since opening that
     file again by hand then lands on its raster. Not tested: the memory of placements, which needs files of hundreds of megabytes.
+
+### Part 3: clicks, style, colour by column or height
+
+Planned with the user on 2026-12-20. Branch `vector-style`.
+
+- **Clicks (map, then panel "Results"):** a click finds the features under the pointer, within a few pixels, in the core. "Results" shows for each the layer's name,
+  the kind of shape, every column with its value, and the height; the features are outlined on the map. Raster values at that spot stay as they are.
+- **Panel "Style" for a vector layer:** colour, line width, point size, shape of points (circle, square, triangle, diamond, cross), opacity of the fill.
+- **Colour by:** one colour, a column, or the height. Numbers and heights by a ramp between two limits or by classes; text, and whole numbers with few values, by
+  one colour for each value, with one colour for all beyond a limit, which the panel says. A legend under the layer in "Layers".
+- **Projects:** the `vector` entry gains the shape and the rule for colours, and stays version 3, which no release has written yet.
+- **Python:** `VectorStyle` gains the same, and a `Vector` says what lies at a place.
+
+Decided by the user, 2026-12-20:
+
+- **A click shows all features under the pointer,** the top one first, up to about ten, with a line that says how many more there are.
+- **Numbers are coloured by a ramp or by classes** (limits typed, in equal steps or with equal counts), as rasters have both.
+- **A look is kept as a raster's style is:** beside the file, where it opens with it from then on, saved elsewhere, loaded, and copied to other vector layers; and
+  `picture --style` takes it for a vector file.
+
+Steps: 1. finding features and clicks; 2. shapes and the rule for colours, in the core, projects and the panel "Style", with the legend; 3. look files, `picture --style`
+and Python.
+
+- **Step 1, built and tested (2026-12-20):** `PlacedFeatures::find` gives the features at a place (points and lines within a reach, polygons around it, without
+  their holes), the one drawn on top first, with `rings` for drawing around them and `Features::heights` (`crates/core/src/placed_features.rs`). In the window a
+  click asks the vector layers that are shown too (`app/identify.rs`): "Results" lists up to ten features with their columns and heights and counts the others,
+  and they are outlined in white on the map. Seen in the real window on macOS. A ring of more than 20,000 corners is outlined by every nth of them.
+- **Step 2, in the core, built and tested (2026-12-20):** a `VectorStyle` has a `shape` for its points (`PointShape`) and `colours` (`ColourBy` in
+  `crates/core/src/feature_colours.rs`): one colour, a ramp between two numbers, classes of a ramp, or a colour for each value of a column, by a column or by
+  the height (`Quantity`). `ColourBy::ramp`, `classes` and `values` make a rule from what a file holds, and `legend` says what it shows. Shapes that follow each
+  other in one colour are laid over the picture together. Projects keep both (`shape` and `colour_by` in the `vector` entry, written by `look_file.rs`).
+  `VectorStyle` is no longer `Copy`. A feature without a value has the colour of the layer.
+- **Step 2, in the window, built and tested (2026-12-19):** the panel "Style" lists vector layers too (`app/vector_styling.rs`): colour, line width, point size,
+  shape, fill, and "Colour by" (one colour, the height, or a column) as a ramp with its two limits, as classes (equal steps, equal numbers of features, or typed
+  limits) or with a colour for each value, and says how many values share the colour of the others. The legend is under the layer in "Layers"
+  (`legend::show_vector`). Tests in `app/tests/vectors.rs`.
+- **A review of steps 1 and 2 (2026-12-19) found, and these are repaired with a test each:** many features at one place were counted in quadratic time; a
+  polygon hit on its outline now ranks as a line does, as it is drawn; points and lines have a reach of their own (`Reach`); the reach stays that of the click
+  when a layer is refreshed; the count of features that are not told is kept for each layer; the outline of a clicked feature is bounded in parts and corners
+  and left out when off the window; names of columns and texts are cut and cleaned; a shape that the map cannot show whole is not drawn around; with a colour
+  rule each feature is laid over the picture on its own, so that tiles agree where they meet; rules that `ColourBy::values`, `ramp` and `classes` make can
+  always be kept (long texts share the colour of the others, a column with a name of more than 1000 characters gives one colour); a frequent lowest number gets
+  a class of its own; a ramp between the largest numbers; legend texts with the digits that matter; a value listed twice, or values with a ramp, are refused.
+- **Step 3, built and tested (2026-12-19), on the branch `vector-style`:** a vector style is a file as a raster's is (`VectorStyle::save`, `load`, `kept_beside`
+  and `of_file` in `crates/core/src/look_file.rs`; `{"geotiffy_vector_style": 1, "vector": {...}}`, the same `vector` entry as in a project). Each kind of style
+  file names the other when it is given in its place. In the window the panel "Style" has "Save", "Save as", "Load", "First look" and "Copy to" for a vector
+  layer (`app/vectors.rs`, `app/vector_styling.rs`), a file opens with the style beside it, and a damaged one is named under the layer, which then has its first
+  look. `picture --style` takes such a file for a vector file (`crates/geotiffy/src/picture.rs`). In Python (`crates/python/src/vectors.rs`, `_looks.py`,
+  `_vector.py`) a `VectorStyle` has `shape` and `colour_by`, `load` and `save`, a layer without a style takes the one beside its file, projects keep all of
+  it, and `Vector.at(x, y, reach)` tells the features at a place and `Vector.kept_style()` the style beside the file. Tests in `look_file.rs`,
+  `crates/geotiffy/tests/command_line.rs`, `app/tests/vectors.rs` and `crates/python/tests/test_vectors.py`.
+- **A second review (2026-12-19) found, and these are repaired with a test each:** with a colour rule, the ink is laid over the picture in the order of the
+  passes, and only over the rows and spans that were drawn (`ink.rs`); a ramp between the smallest numbers; legend digits from the smallest gap; typed limits
+  stay between their neighbours; a rule for a column that is missing or holds text is kept and explained; what a click told is asked again when a layer goes or
+  its sizes change; a small part beside a very long one keeps its shape when drawn around. 52 changes that break the code on purpose (two batches of 26) each
+  made a test fail.
+- **Seen in the real window on macOS (2026-12-19):** a project with a layer coloured by a column shows its legend under the layer and the features in their
+  colours, with the point as a diamond; the panel "Style" shows every field of the layer; "Save" writes `fields.geojson.style.json` and says so; the file
+  opened alone then has that style.
+- **Where it stood when the work came back from the Mac (2026-12-19; all of it is done since, see "On Windows" below).** The user moved development from the Mac back to Windows and asked for
+  the rest to be done there. On the Mac: the whole suite, clippy, the format check, the Python tests with ruff and mypy all pass, and 59 deliberate breaks each
+  made a test fail. **Owed on Windows before the merge into `main`:** the whole suite and the Python tests on Windows; the tests in the Linux container (el9);
+  the repairs of the third review below, and a look at whether they hold; the real window on Windows
+  with the skill `check-window` (a vector layer's "Style" panel, legend and saved style); then part 3 moves to "Done" and the branch is merged with `--no-ff`.
+  After that, part 4 (points from CSV) is planned with the user first.
+- **A third review (2026-12-19), of everything after e856425.** Five reviewers, each with a verifier; nothing found in the drawing of the core. Repaired on the
+  Mac, in Python: the guide's two new examples were inside lists, where its test did not run them (now 16 examples run); the sizes of a `VectorStyle` are kept
+  as a file holds them, so that a look read back equals the one given; a `Feature` can be hashed; two assertions that could not fail. **Confirmed and still to
+  repair, each with a test seen to fail:**
+  1. `app/vector_styling.rs`, `show_classes`: the cache `asked` (layer, features, split, count) does not notice limits replaced from elsewhere. Classes with equal
+     counts, then "A ramp of colours", then "Classes" again and "Equal numbers of features": the split changes and the limits stay those of equal steps. Let
+     the cache hold the limits it found too.
+  2. `app/vectors.rs`, `write_look` ("Save as"): only the layer's own file is protected, and a name ending in `.json` is written over, so the GeoJSON file of
+     another open layer named `.json` can be replaced by a style. Give the files of all open layers as sources, for raster styles too.
+  3. `app/vectors.rs`: `style_problem` ("Shown in its first look: ...") stays after the layer got another look by "Load", "Copy to" or by hand. Clear it in
+     `change_vector_style` once the look is no longer the first one.
+  4. `app/vector_styling.rs`, `count_others`: the cached count is taken when layer, column, features and the number of listed values match, so a loaded rule
+     with as many other values keeps the old count. Compare the listed values.
+  5. `crates/geotiffy/tests/command_line.rs`, under "The style is never written over": the result is refused for its name, not for being the style. Name the
+     style `look.png`, draw into it with `--overwrite`, and expect it unchanged.
+  6. To decide: `VectorStyle.save(path, overwrite=True)` in Python replaces whatever file is named, a vector file too, since a style there knows no file. The
+     text of `save` says so now. Refusing a name that does not end in `.style.json` would be stricter.
+  Refuted: that the features told at a click are stale after a layer with unsaved edits is removed.
+- **On Windows (2026-12-19), done:**
+  - [x] Whole suite on Windows, with the repairs below: 845 of 845 pass, clippy and the format check are clean.
+  - [x] Faults 1 to 5 are repaired, each with a test that fails when its repair is broken on purpose (`app/tests/vectors.rs`,
+    `crates/geotiffy/tests/command_line.rs`). "Save as" of a style protects the files of all layers, for raster styles too (`write_style` in
+    `app/vectors.rs`); the classes remember the limits they found; the count of other values remembers which values are listed; the message of a
+    style that could not be used goes once the layer looks otherwise; the test of `picture --style` names the style `look.png`.
+  - [x] Number 6, decided by the user on 2026-12-19: it stays. `VectorStyle.save` replaces a file only with `overwrite`, as the other `save`
+    functions of the package do, and its text says so.
+  - [x] Python on Windows: 163 passed, 7 skipped (those that fork a process), ruff and mypy clean.
+  - [x] Linux container (el9) on the Windows machine: 842 of 842 pass, and Python's 169 (1 skipped). The test of the file dialog that failed on the
+    Mac under emulation, `a_desktop_without_a_file_dialog_is_not_taken_for_a_user_who_chose_nothing`, passes here: it needs no branch of its own.
+  - [x] The real window on Windows, with the new `vectors.ps1` of the skill `check-window`: three fields, a path and a well coloured by a column as a
+    ramp, as five classes and one by one, the legend under the layer, the well as a diamond, a clicked field outlined with its columns under
+    "Results", the style saved, and the file opening in it again. Exit code 0x0. Seen on the way, as with rasters: the map keeps its view when the
+    panel "Style" opens, so what lay at its right edge is then under the panel.
+  - [x] Part 3 is under "Done", and the branch is merged into `main`.
 
 ### Decided by the user, 2026-12-17
 

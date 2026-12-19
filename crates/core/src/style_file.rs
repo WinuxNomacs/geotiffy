@@ -121,6 +121,11 @@ fn parse(text: &[u8]) -> Result<Style> {
     };
     let header: Header = serde_json::from_slice(text).map_err(damaged)?;
     match header.geotiffy_style {
+        None if header.geotiffy_vector_style.is_some() => {
+            return Err(Error::new(
+                "it is the style of points, lines and polygons, and not one of a raster",
+            ));
+        }
         None => return Err(Error::new("it is not a style made by Geotiffy")),
         Some(version) if version > VERSION => {
             return Err(Error::new("it was made by a later version of Geotiffy"));
@@ -138,6 +143,8 @@ fn parse(text: &[u8]) -> Result<Style> {
 struct Header {
     #[serde(alias = "geotiffication_style")]
     geotiffy_style: Option<u32>,
+    /// Of the style of points, lines and polygons, which is another kind of file.
+    geotiffy_vector_style: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Serialize, Deserialize)]

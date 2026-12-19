@@ -169,7 +169,7 @@ impl App {
                 style,
                 assumed,
             } => {
-                let look = Some((*style, assumed.clone()));
+                let look = Some((style.clone(), assumed.clone()));
                 self.open_vector(file.clone(), look, context);
                 self.opening_layer = Some(queued);
                 return;
@@ -246,7 +246,7 @@ impl App {
             } => LayerData::Missing(Box::new(MissingLayer {
                 file: file.clone(),
                 look: MissingLook::Vector {
-                    style: *style,
+                    style: style.clone(),
                     assumed: assumed.clone(),
                 },
                 reason,
@@ -331,7 +331,7 @@ impl App {
                     },
                     MissingLook::Vector { style, assumed } => LayerContent::Vector {
                         file,
-                        style: *style,
+                        style: style.clone(),
                         assumed: assumed.clone(),
                     },
                 },
@@ -683,14 +683,14 @@ fn content(layer: &Layer) -> Option<LayerContent> {
             MissingLook::Raster(style) => file(&missing.file, style),
             MissingLook::Vector { style, assumed } => LayerContent::Vector {
                 file: missing.file.clone(),
-                style: *style,
+                style: style.clone(),
                 assumed: assumed.clone(),
             },
         },
         LayerData::Basemap(basemap) => LayerContent::Basemap(basemap.service.clone()),
         LayerData::Vector(vector) => LayerContent::Vector {
             file: vector.info.path.clone(),
-            style: vector.style,
+            style: vector.style.clone(),
             assumed: vector.assumed.clone(),
         },
         _ => return None,

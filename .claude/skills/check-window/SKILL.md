@@ -94,6 +94,13 @@ bash .claude/skills/check-window/check-macos.sh "$out/view.png" "$out/hills.tif"
 bash .claude/skills/check-window/check-macos.sh "$out/empty.png"
 ```
 
+`vectors.ps1` styles a vector layer, after `python -I .claude/skills/check-window/make_fields.py "$out\fields.geojson"` and with that file as
+`-File`: it colours three fields, a path and a well by the column "trees" as a ramp (`vector-ramp.png`) and as five classes
+(`vector-classes.png`, with the legend under the layer), then by "kind" with a colour for each value and the well as a diamond
+(`vector-values.png`), saves the style beside the file (`vector-kept.png`) and clicks on the right field, which is outlined in white with
+its columns under "Results" (`vector-clicked.png`). Expect "style file exists: True". `check-windows.ps1` with the same file then shows it
+in the saved colours.
+
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its
 shapes in one colour, its line under "Layers") and a project of a raster with a vector layer above it (the shapes on the raster, in the
 raster's coordinate system). The Python package writes such a project: `geotiffy.Project([geotiffy.Layer(shapes), geotiffy.Layer(raster)]).save(...)`.

@@ -35,6 +35,7 @@ mod summing;
 #[cfg(test)]
 mod tests;
 mod tiles;
+mod vector_styling;
 mod vectors;
 mod view;
 
@@ -58,7 +59,7 @@ use comparing::Comparing;
 use editing::Editor;
 use exporting::Exporting;
 use files::LayerFile;
-use identify::{Asked, Identified};
+use identify::{Asked, AskedFeatures, Identified};
 use jobs::{Build, Built, Job, Opened, Position, Progress};
 use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making, Polygons};
@@ -242,6 +243,8 @@ struct App {
     saving_files: Vec<Saving>,
     /// Styles that are being loaded or looked for, with the layers they are for.
     fetching_styles: Vec<(LayerId, Job<Fetched>)>,
+    /// The same for layers of points, lines and polygons.
+    fetching_looks: Vec<(LayerId, Job<vectors::FetchedLook>)>,
 }
 
 struct Saving {
@@ -313,6 +316,9 @@ enum Overviews {
 
 /// Why a layer has no place on the map for a moment, after the map has got another coordinate system.
 const PLACING: &str = "It is being placed on the map.";
+
+/// How far from a point or a line a click may be and still mean it, in points of the window.
+const CLICK_REACH: f32 = 4.0;
 
 /// Blocks wider than this are decoded for a whole row of tiles at once.
 const WIDE: usize = 2048;
@@ -391,6 +397,7 @@ impl App {
             saving: None,
             saving_files: Vec::new(),
             fetching_styles: Vec::new(),
+            fetching_looks: Vec::new(),
         }
     }
 
@@ -483,7 +490,9 @@ impl App {
                 let finding: Vec<_> = finding
                     .chain(self.to_find.iter().map(|(it, _)| it))
                     .collect();
-                return self.styling.show(ui, &self.map, &finding, actions);
+                return self
+                    .styling
+                    .show(ui, &self.map, &self.vectors, &finding, actions);
             }
             EXPORT => {
                 let rasters = candidates(&self.map, &self.shown);
@@ -643,7 +652,7 @@ impl App {
         self.receive_vector_jobs(context);
         self.receive_overviews(context);
         self.receive_edits(context);
-        self.receive_styles();
+        self.receive_styles(context);
         self.receive_ranges(context);
         self.receive_made(context);
         self.receive_projects(context);
@@ -855,6 +864,10 @@ impl App {
             self.identified = identified.and_then(|it| it.moved(old, crs));
         }
         self.view = self.view.and_then(|view| view.moved(&old?, crs));
+        // Without a view, the scale at which the place was clicked has no meaning in the new system.
+        if self.view.is_none() {
+            self.identified = None;
+        }
         if let Some((identified, view)) = self.identified.as_mut().zip(self.view) {
             identified.name_place(view.scale);
         }
@@ -978,8 +991,8 @@ impl App {
         }
         self.read_anew(layer);
         // What was found out at the clicked place may be different now.
-        if let Some((identified, view)) = self.identified.as_ref().zip(self.view) {
-            self.identify(identified.place(), view, context);
+        if let Some(identified) = &self.identified {
+            self.identify(identified.place(), identified.scale(), context);
         }
         context.request_repaint();
     }
@@ -1033,7 +1046,13 @@ impl App {
             }
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::Move(layer, place) => self.map.move_to(layer, place),
-            Action::Remove(layer) => self.leave(Leaving::Remove(layer), context),
+            Action::Remove(layer) => {
+                self.leave(Leaving::Remove(layer), context);
+                // What the layers that are left hold at the clicked place, of which fewer may have been told.
+                if self.map.layer(layer).is_none() {
+                    self.identify_again(context);
+                }
+            }
             Action::Reload(layer) => self.leave(Leaving::Reload(layer), context),
             Action::BuildAgain(layer) => {
                 if let Some(shown) = self.shown.get_mut(&layer) {
@@ -1096,13 +1115,30 @@ impl App {
             Action::ChoosePolygons(purpose) => self.choose_polygons(purpose, context, frame),
             Action::LoadTable => self.load_table(context, frame),
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
+            Action::ChangeVectorStyle(layer, style) => {
+                self.change_vector_style(layer, *style, context);
+            }
             Action::LookAgain(layer) => self.find_ranges(layer),
             Action::UseStyle(layer, style) => self.use_style(layer, *style),
-            Action::SaveStyle(layer) => self.save_style(layer, context),
-            Action::SaveStyleAs(layer) => self.save_style_as(layer, context, frame),
-            Action::LoadStyle(layer) => self.load_style(layer, context, frame),
+            Action::SaveStyle(layer) => {
+                if !self.save_look(layer, context) {
+                    self.save_style(layer, context);
+                }
+            }
+            Action::SaveStyleAs(layer) => {
+                if !self.save_look_as(layer, context, frame) {
+                    self.save_style_as(layer, context, frame);
+                }
+            }
+            Action::LoadStyle(layer) => {
+                if !self.load_look(layer, context, frame) {
+                    self.load_style(layer, context, frame);
+                }
+            }
             Action::FirstStyle(layer) => {
-                if let Some(shown) = self.shown.get(&layer) {
+                if !self.first_look(layer, context)
+                    && let Some(shown) = self.shown.get(&layer)
+                {
                     let file = shown.file.clone();
                     let find = move || jobs::first_style(&file).map(Some);
                     self.fetching_styles
@@ -1140,6 +1176,7 @@ impl App {
         self.reloading.retain(|(other, _)| *other != layer);
         self.to_find.retain(|(other, _)| *other != layer);
         self.fetching_styles.retain(|(other, _)| *other != layer);
+        self.fetching_looks.retain(|(other, _)| *other != layer);
         if self
             .finding
             .as_ref()
@@ -1246,7 +1283,7 @@ impl App {
         }
     }
 
-    fn receive_styles(&mut self) {
+    fn receive_styles(&mut self, context: &egui::Context) {
         let mut finished = Vec::new();
         self.saving_files
             .retain(|saving| match saving.job.result() {
@@ -1277,6 +1314,7 @@ impl App {
                 Err(message) => self.messages.push(message),
             }
         }
+        self.receive_looks(context);
     }
 
     /// Writes the style beside the file. It is ours to replace there.
@@ -1315,25 +1353,27 @@ impl App {
         else {
             return;
         };
-        let raster = shown.file.path().to_owned();
-        let name = raster.file_stem().unwrap_or_default().to_string_lossy();
+        let name = shown.file.path().file_stem().unwrap_or_default();
+        let name = name.to_string_lossy();
         let dialog = style_dialog(frame).set_file_name(format!("{name}{STYLE_SUFFIX}"));
-        let is_writing = Arc::new(AtomicBool::new(false));
-        let writing = is_writing.clone();
         let folders = self.folders.clone();
-        let job = Job::start(context, move || {
-            let Some(chosen) = open_dialog::ask_where_to_save(dialog, "Save the style", &folders)?
-            else {
-                return Ok(None);
-            };
-            writing.store(true, Ordering::Relaxed);
-            let (file, overwrite) = saving::style_name(chosen);
-            match style.save(&file, &[&raster], overwrite) {
-                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
-                Err(error) => Err(error.to_string()),
-            }
-        });
-        self.saving_files.push(Saving { job, is_writing });
+        let ask = move || open_dialog::ask_where_to_save(dialog, "Save the style", &folders);
+        self.write_raster_style(style, context, ask);
+    }
+
+    /// `ask` finds out where to write, in the thread that does the work.
+    fn write_raster_style(
+        &mut self,
+        style: Style,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let save = move |file: &Path, sources: &[&Path], overwrite| {
+            style
+                .save(file, sources, overwrite)
+                .map_err(|it| it.to_string())
+        };
+        self.write_style(save, context, ask);
     }
 
     fn save_table(
@@ -1489,17 +1529,43 @@ impl App {
     }
 
     /// Looks up what the files hold at a place on the map.
-    fn identify(&mut self, place: (f64, f64), view: View, context: &egui::Context) {
+    /// Asks again what lies at the clicked place, after the layers or their looks have changed.
+    fn identify_again(&mut self, context: &egui::Context) {
+        if let Some(identified) = &self.identified {
+            self.identify(identified.place(), identified.scale(), context);
+        }
+    }
+
+    /// `scale` is what a point of the window is on the map, which says how near to the place counts as there.
+    fn identify(&mut self, place: (f64, f64), scale: f64, context: &egui::Context) {
         let layers = self.visible().map(|(layer, shown)| Asked {
             layer: layer.id(),
             file: shown.file.clone(),
         });
         let layers = layers.collect();
+        // A point is hit within a few points of it and of its own size, a line within a few points and its own width.
+        let asked = |layer: &geotiffy_core::Layer| {
+            let LayerData::Vector(vector) = &layer.data else {
+                return None;
+            };
+            let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
+            let reach = |across: f32| f64::from(CLICK_REACH + across / 2.0) * scale;
+            Some(AskedFeatures {
+                layer: layer.id(),
+                placed: placed.clone(),
+                reach: geotiffy_core::Reach {
+                    points: reach(vector.style.size),
+                    lines: reach(vector.style.width),
+                },
+            })
+        };
+        let is_seen = |layer: &&geotiffy_core::Layer| layer.is_visible && layer.opacity > 0.0;
+        let vectors = (self.map.layers().iter().filter(is_seen)).filter_map(asked);
+        let vectors = vectors.collect();
         let degrees = (self.ruler.as_ref()).and_then(|(_, ruler)| ruler.longitude_latitude(place));
-        let text = status::place_text(place, view.scale);
         let map = self.map.crs().cloned();
         self.identified = Some(Identified::start(
-            context, place, text, degrees, layers, map,
+            context, place, scale, degrees, layers, vectors, map,
         ));
     }
 
@@ -1532,7 +1598,7 @@ impl App {
                 }
                 LayerData::Vector(vector) => {
                     let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-                    let style = vectors::in_pixels(vector.style, pixels_per_point);
+                    let style = vectors::in_pixels(vector.style.clone(), pixels_per_point);
                     saving::Content::Vector(placed.clone(), style)
                 }
                 _ => return None,
