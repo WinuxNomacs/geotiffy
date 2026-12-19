@@ -11,9 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 and 2 of 8 are done and merged; part 3 (clicks, style,
-   colour by column or height) is built on the branch `vector-style`, which is pushed and not merged: what is owed before the merge is listed in the plan
-   under "Where it stands".
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
+   is next, to be planned with the user.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed
@@ -34,13 +33,16 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): development moved from the Mac back to Windows. Check out the branch `vector-style` and finish part 3 of the vector
-layers as "Where it stands" in its plan says (tests on Windows and in the Linux container, a review, the real window, the merge). macOS is merged into
-`main`, not released yet. Still to try on the Mac by a person: the trackpad and light mode. The test of the file dialog that failed in the Linux container on the Mac passes on the Windows
-machine (2026-12-19): it was the emulation.
+**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: plan part 4, points from CSV, with the user. macOS is
+merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
+- Vector layers, part 3 (2026-12-19): a click tells what the features there hold, the panel "Style" gives a vector layer its colour, widths, shape of
+  points and fill, colours by a column or the height (a ramp, classes, or a colour for each value) with a legend, and styles are kept as files, in
+  `picture --style` and in Python. Not released yet. Code in `crates/core/src` (`feature_colours.rs`, `look_file.rs`, `placed_features.rs`) and
+  `crates/geotiffy/src/app` (`vector_styling.rs`, `vectors.rs`, `identify.rs`), tests beside them, in `app/tests/vectors.rs`,
+  `crates/geotiffy/tests/command_line.rs` and `crates/python/tests/test_vectors.py`, results [below](#part-3-clicks-style-colour-by-column-or-height).
 - macOS (2026-12-19): Geotiffy builds, passes its tests and runs on Apple silicon, as `Geotiffy.app` in a signed and notarized disk image made by
   the release workflow, or by hand with the skill `macos-release-by-hand`. Cmd+Q and logging out ask before edits are lost, files open from the
   Finder, the menu bar has the usual items. Not released yet. Code in `crates/geotiffy/src/app/macos` and `app/shutdown`, packaging in
@@ -204,7 +206,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 
 1. Measurements, reader, limits, `info` (done)
 2. Drawing in one colour, coordinate system, window, projects, `picture`, `view`, Python (done, merged 2026-12-19)
-3. Clicks, style, colour by column or height (built on the branch `vector-style`, 2026-12-19; not merged)
+3. Clicks, style, colour by column or height (done, merged 2026-12-19)
 4. Points from CSV
 5. Labels, the same in window, pictures and Python
 6. GeoPackage
@@ -238,7 +240,7 @@ nearest piece, and fills need only a small pass over the rows (`ink.rs`).
 
 ### Results of part 2
 
-On the branch `vector-map`, in the worktree `../geotiffy-vector` on the Mac. Not merged.
+Built on the Mac on the branch `vector-map`, merged 2026-12-19.
 
 - **Built and tested (2026-12-19):** features placed on a map and drawn into a tile (`PlacedFeatures` and `VectorStyle` in `crates/core/src/placed_features.rs`, tests beside
   it). The corners are converted to the coordinate system of the map once. A tile finds its shapes in a tree of boxes, and of a ring with more than 256 corners it reads only
@@ -395,7 +397,7 @@ and Python.
 - **Seen in the real window on macOS (2026-12-19):** a project with a layer coloured by a column shows its legend under the layer and the features in their
   colours, with the point as a diamond; the panel "Style" shows every field of the layer; "Save" writes `fields.geojson.style.json` and says so; the file
   opened alone then has that style.
-- **Where it stands (2026-12-19): the branch `vector-style` is pushed and not merged.** The user moved development from the Mac back to Windows and asked for
+- **Where it stood when the work came back from the Mac (2026-12-19; all of it is done since, see "On Windows" below).** The user moved development from the Mac back to Windows and asked for
   the rest to be done there. On the Mac: the whole suite, clippy, the format check, the Python tests with ruff and mypy all pass, and 59 deliberate breaks each
   made a test fail. **Owed on Windows before the merge into `main`:** the whole suite and the Python tests on Windows; the tests in the Linux container (el9);
   the repairs of the third review below, and a look at whether they hold; the real window on Windows
@@ -419,13 +421,14 @@ and Python.
   6. To decide: `VectorStyle.save(path, overwrite=True)` in Python replaces whatever file is named, a vector file too, since a style there knows no file. The
      text of `save` says so now. Refusing a name that does not end in `.style.json` would be stricter.
   Refuted: that the features told at a click are stale after a layer with unsaved edits is removed.
-- **On Windows (2026-12-19), in hand.** This list is kept as the work goes:
+- **On Windows (2026-12-19), done:**
   - [x] Whole suite on Windows, with the repairs below: 845 of 845 pass, clippy and the format check are clean.
   - [x] Faults 1 to 5 are repaired, each with a test that fails when its repair is broken on purpose (`app/tests/vectors.rs`,
     `crates/geotiffy/tests/command_line.rs`). "Save as" of a style protects the files of all layers, for raster styles too (`write_style` in
     `app/vectors.rs`); the classes remember the limits they found; the count of other values remembers which values are listed; the message of a
     style that could not be used goes once the layer looks otherwise; the test of `picture --style` names the style `look.png`.
-  - [ ] Number 6: asked of the user on 2026-12-19. It is all that the merge waits for.
+  - [x] Number 6, decided by the user on 2026-12-19: it stays. `VectorStyle.save` replaces a file only with `overwrite`, as the other `save`
+    functions of the package do, and its text says so.
   - [x] Python on Windows: 163 passed, 7 skipped (those that fork a process), ruff and mypy clean.
   - [x] Linux container (el9) on the Windows machine: 842 of 842 pass, and Python's 169 (1 skipped). The test of the file dialog that failed on the
     Mac under emulation, `a_desktop_without_a_file_dialog_is_not_taken_for_a_user_who_chose_nothing`, passes here: it needs no branch of its own.
@@ -433,7 +436,7 @@ and Python.
     ramp, as five classes and one by one, the legend under the layer, the well as a diamond, a clicked field outlined with its columns under
     "Results", the style saved, and the file opening in it again. Exit code 0x0. Seen on the way, as with rasters: the map keeps its view when the
     panel "Style" opens, so what lay at its right edge is then under the panel.
-  - [ ] Part 3 to "Done", merge.
+  - [x] Part 3 is under "Done", and the branch is merged into `main`.
 
 ### Decided by the user, 2026-12-17
 
