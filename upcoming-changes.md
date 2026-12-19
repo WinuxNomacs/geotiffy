@@ -334,6 +334,28 @@ None has an advisory on GitHub.
   - Left as it is: the window remembers for the whole session in which system it wrote a drawing of contours, also after the layer is removed, since opening that
     file again by hand then lands on its raster. Not tested: the memory of placements, which needs files of hundreds of megabytes.
 
+### Part 3: clicks, style, colour by column or height
+
+Planned with the user on 2026-12-20. Branch `vector-style`.
+
+- **Clicks (map, then panel "Results"):** a click finds the features under the pointer, within a few pixels, in the core. "Results" shows for each the layer's name,
+  the kind of shape, every column with its value, and the height; the features are outlined on the map. Raster values at that spot stay as they are.
+- **Panel "Style" for a vector layer:** colour, line width, point size, shape of points (circle, square, triangle, diamond, cross), opacity of the fill.
+- **Colour by:** one colour, a column, or the height. Numbers and heights by a ramp between two limits or by classes; text, and whole numbers with few values, by
+  one colour for each value, with one colour for all beyond a limit, which the panel says. A legend under the layer in "Layers".
+- **Projects:** the `vector` entry gains the shape and the rule for colours, and stays version 3, which no release has written yet.
+- **Python:** `VectorStyle` gains the same, and a `Vector` says what lies at a place.
+
+Decided by the user, 2026-12-20:
+
+- **A click shows all features under the pointer,** the top one first, up to about ten, with a line that says how many more there are.
+- **Numbers are coloured by a ramp or by classes** (limits typed, in equal steps or with equal counts), as rasters have both.
+- **A look is kept as a raster's style is:** beside the file, where it opens with it from then on, saved elsewhere, loaded, and copied to other vector layers; and
+  `picture --style` takes it for a vector file.
+
+Steps: 1. finding features and clicks; 2. shapes and the rule for colours, in the core, projects and the panel "Style", with the legend; 3. look files, `picture --style`
+and Python. Nothing is built yet.
+
 ### Decided by the user, 2026-12-17
 
 - **KML, KMZ and GPX** come in this phase.
