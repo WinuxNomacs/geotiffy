@@ -447,7 +447,20 @@ and Python.
 
 ### Part 4: points from CSV
 
-Planned with the user on 2026-12-19. Branch `vector-csv`. Not begun.
+Planned with the user on 2026-12-19. Branch `vector-csv`.
+
+**Progress (2026-12-19):**
+
+- **Step 1, built:** the reader `crates/core/src/features/points.rs` (`PointTable`, `TableGuess`, `TableLayout`), tests in
+  `crates/core/tests/point_tables.rs`; `geotiffy info points.csv` with `--columns`, `--separator` and `--decimal`
+  (`crates/geotiffy/src/table.rs`, which `picture` and `view` will share), test `info_reads_a_table_of_points_and_says_how`, and its section in
+  `docs/command-line.md`. `info --json` has three new fields for every vector file: `left_out`, `first_left_out` and `table`.
+  Each test was seen failing: 24 of 25 breaks made on purpose were noticed, and the last one changed nothing (a case was added for it all the same).
+- **Step 2, next:** projects, `picture`, `view` and Python.
+- **Step 3, then:** the dialog in the window, and the real window.
+- Found while building: a file that is not UTF-8 is read as Windows-1252 (UTF-16 by its mark), and a file with a NUL character is refused as no
+  table of text. A table of one column of words takes its first row for a header, which only shows in the message that lists the columns.
+- For the later 3D view: a point keeps its height from the height column in `Features`, as the points of other files do; nothing else is needed here.
 
 - **A reader of our own in the core** (GDAL's knows no decimal commas), which fills the same `Features` as the other files, so that drawing, clicks, styles,
   colours by a column or the height, projects, pictures and Python need no new code. Files named `.csv` and `.txt`.

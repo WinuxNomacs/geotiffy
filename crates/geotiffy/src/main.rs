@@ -13,6 +13,7 @@ mod picture;
 mod profile;
 mod progress;
 mod stats;
+mod table;
 mod terrain;
 mod validate;
 mod zones;
@@ -39,12 +40,14 @@ struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Show what a raster, or a file with points, lines and polygons, contains and where it lies
+    /// Show what a raster, or a file with points, lines and polygons, or a table of points, contains and where it lies
     Info {
         file: PathBuf,
         /// Print JSON, for scripts
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        table: table::HowToRead,
     },
     /// Show the lowest, highest and mean value of each band, and how much they vary
     Stats(stats::Arguments),
@@ -106,7 +109,7 @@ fn main() -> ExitCode {
     let arguments = Arguments::parse();
     open_files::allow_many();
     let outcome = match arguments.command {
-        Some(Command::Info { file, json }) => info::run(&file, json),
+        Some(Command::Info { file, json, table }) => info::run(&file, json, &table),
         Some(Command::Stats(arguments)) => stats::run(&arguments),
         Some(Command::Profile(arguments)) => profile::run(&arguments),
         Some(Command::Zones(arguments)) => zones::zones(&arguments),

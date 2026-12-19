@@ -5,6 +5,7 @@ geotiffy                                 opens an empty window
 geotiffy map.tif                         opens a file in the window, also a GeoJSON, Shapefile or DXF file
 geotiffy map.geotiffy                    opens a project in the window
 geotiffy info map.tif [--json]
+geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
@@ -42,7 +43,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, which they know by their names. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files, which they know by their names, and `info` reads tables of points (`.csv`, `.txt`). New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
 
 ## info
 
@@ -77,9 +78,27 @@ instead of pixels, and has other fields. It is read whole:
 | `features` | How many there are |
 | `points`, `lines`, `polygons` | How many of them have points, how many lines, and how many polygons. One can have several of these |
 | `without_place` | How many have no shape, or corners that are not numbers or lie farther away than any map reaches |
+| `left_out`, `first_left_out` | Of a table: how many rows are no points, and the line of the first, or `null`. 0 and `null` for other files |
+| `table` | How a table was read (below), or `null` for other files |
 | `corners` | Points, and corners of lines and polygons, all together |
 | `heights` | The `lowest` and the `highest`, or `null` without heights |
 | `columns` | What the file knows about each: `name`, and `type`, which is `text`, `whole number` or `number` |
+
+A table of text (`.csv`, `.txt`) is read as points, one for each row: `format` is `CSV`, and it never names a coordinate system. What stands
+between its fields (commas, semicolons, tabs or spaces), whether its numbers have decimal points or decimal commas, and whether its first row
+is a header are guessed from its rows. The columns of the place are known from the names in the header: `x`, `e`, `east`, `easting`, `lon`,
+`long`, `lng` or `longitude`, then `y`, `n`, `north`, `northing`, `lat` or `latitude`, and for the height `z`, `h`, `height`, `elev`,
+`elevation`, `ele`, `alt`, `altitude` or `level`, in small or capital letters. The other columns are the columns of the points.
+
+- `--columns EAST,NORTH` or `--columns EAST,NORTH,HEIGHT`: the columns of the place, by their names in the header or counted from 1. Needed
+  when there is no header, or when it does not name them or names two alike: the command then ends with exit code 1 and lists the columns.
+- `--separator comma`, `semicolon`, `tab` or `spaces`, and `--decimal point` or `comma`: for when the guess is wrong.
+
+Coordinates are plain numbers, as in `500010.5` or `-3,25`. A row with anything else there, or with too few fields, is no point: it is
+left out and counted. A table without any point is an error. Text that is not UTF-8 is read as Windows-1252, as spreadsheets write it.
+
+`table` holds `separator` and `decimal` in the words of the options, `header` (whether the first row is one), and the columns `east`,
+`north` and `height`, counted from 1, with `null` for no height. These options are refused for other files.
 
 More than 1 GB, as a file or in memory, is an error, as is a drawing that asks for more than a million copies of its blocks.
 

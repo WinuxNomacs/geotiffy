@@ -90,6 +90,32 @@ impl TableGuess {
             (1..=self.names.len()).contains(&number).then(|| number - 1)
         })
     }
+
+    /// How to read the table with the columns that somebody names, as [`TableGuess::column`] knows them.
+    pub fn with_columns(
+        &self,
+        east: &str,
+        north: &str,
+        height: Option<&str>,
+    ) -> Result<TableLayout> {
+        let find = |named: &str| {
+            self.column(named).ok_or_else(|| {
+                Error::new(format!(
+                    "it has no column {}. It has: {}",
+                    printable(named.trim()),
+                    self.names.join(", ")
+                ))
+            })
+        };
+        Ok(TableLayout {
+            separator: self.separator,
+            decimal: self.decimal,
+            has_header: self.has_header,
+            east: find(east)?,
+            north: find(north)?,
+            height: height.map(find).transpose()?,
+        })
+    }
 }
 
 /// A table of text, held whole.
@@ -298,7 +324,7 @@ impl PointTable {
                 continue;
             }
             seen += 1;
-            if seen % ROWS_AT_ONCE == 0 {
+            if seen.is_multiple_of(ROWS_AT_ONCE) {
                 report(on_progress, rows.at / 2, total)?;
             }
             for (holds, &column) in holds.iter_mut().zip(&kept) {
@@ -376,7 +402,7 @@ impl PointTable {
                 continue;
             }
             seen += 1;
-            if seen % ROWS_AT_ONCE == 0 {
+            if seen.is_multiple_of(ROWS_AT_ONCE) {
                 report(on_progress, (total + rows.at) / 2, total)?;
             }
             let read = |column: usize| number(fields.get(column)?, layout.decimal);
@@ -514,7 +540,7 @@ fn read(path: &Path) -> Result<PointTable> {
 }
 
 fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units = bytes.chunks_exact(2).map(|pair| unit([pair[0], pair[1]]));
+    let units = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair));
     char::decode_utf16(units)
         .map(|it| it.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()

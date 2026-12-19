@@ -175,6 +175,14 @@ fn a_table_without_a_header_does_not_say_where_its_places_are() {
     assert_eq!(named.column("0"), None);
     assert_eq!(found.column("3"), Some(2));
     assert_eq!(found.column("column 3"), None);
+    let layout = named.with_columns("3", "NORTH", Some("nr")).unwrap();
+    assert_eq!((layout.east, layout.north, layout.height), (2, 2, Some(0)));
+    assert!(layout.has_header && layout.separator == Separator::Comma);
+    let error = named
+        .with_columns("east", "up", None)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, "it has no column up. It has: Nr, East, North");
 
     // Given by somebody, it is read.
     let (_folder, table) = table("points.csv", b"1,4980020.25,500010.5,120.5,oak\n");
