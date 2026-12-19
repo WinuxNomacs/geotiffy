@@ -22,7 +22,14 @@ pub struct VectorShown {
     pub version: Version,
     /// Why what is shown may be old, or cannot be drawn.
     pub problem: Option<String>,
+    /// Why the style kept beside the file is not the one that shows it.
+    pub style_problem: Option<String>,
+    /// The look in which it would have opened with nothing kept and nothing chosen.
+    pub first: VectorStyle,
 }
+
+/// A style that was asked for, or `None` when no file was chosen.
+pub type FetchedLook = Result<Option<VectorStyle>, String>;
 
 /// A vector file as it has just been read, or placed again.
 pub struct OpenedVector {
@@ -30,6 +37,8 @@ pub struct OpenedVector {
     pub placed: Result<PlacedFeatures, String>,
     /// The coordinate system of the map that it was placed on.
     pub map: Option<Crs>,
+    /// The style kept beside the file, when it has just been read and has one.
+    pub saved: Option<Result<VectorStyle, String>>,
 }
 
 /// A vector file that is being read to become a layer.
@@ -53,7 +62,12 @@ pub fn open(
 ) -> Result<OpenedVector, String> {
     let features = Features::open(file, &mut |done| progress.report(done));
     let features = features.map_err(|error| error.to_string())?;
-    Ok(place(Arc::new(features), assumed, map))
+    let saved = VectorStyle::kept_beside(file);
+    let saved = saved.map(|style| style.map_err(|error| error.to_string()));
+    Ok(OpenedVector {
+        saved,
+        ..place(Arc::new(features), assumed, map)
+    })
 }
 
 /// Places features that are in memory already. Converting millions of corners is not for the thread of the window either.
@@ -63,6 +77,7 @@ pub fn place(features: Arc<Features>, assumed: Option<&Crs>, map: Option<&Crs>) 
         features,
         placed: placed.map_err(|error| error.to_string()),
         map: map.cloned(),
+        saved: None,
     }
 }
 
@@ -159,7 +174,7 @@ impl App {
     /// Adds a vector file that has been read as a layer.
     fn add_vector(
         &mut self,
-        opened: OpenedVector,
+        mut opened: OpenedVector,
         look: Option<(VectorStyle, Option<Crs>)>,
         written_in: Option<Crs>,
         context: &egui::Context,
@@ -176,7 +191,18 @@ impl App {
         let others = self.map.layers().iter().filter(is_vector).count();
         // A file that names its coordinate system needs no other.
         let written_in = written_in.filter(|_| info.crs.is_none());
-        let (style, assumed) = look.unwrap_or((VectorStyle::nth(others), written_in));
+        let first = VectorStyle::nth(others);
+        // A project says how its layers look. Otherwise the style kept beside the file does.
+        let mut style_problem = None;
+        let (style, assumed) = match (look, opened.saved.take()) {
+            (Some(look), _) => look,
+            (None, Some(Ok(saved))) => (saved, written_in),
+            (None, Some(Err(problem))) => {
+                style_problem = Some(problem);
+                (first.clone(), written_in)
+            }
+            (None, None) => (first.clone(), written_in),
+        };
         let data = LayerData::Vector(Box::new(VectorLayer {
             info,
             style,
@@ -188,6 +214,8 @@ impl App {
             placed: Err(PLACING.into()),
             version: Version { file: 0, style: 0 },
             problem: None,
+            style_problem,
+            first,
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
@@ -240,8 +268,160 @@ impl App {
         context.request_repaint();
     }
 
+    fn look(&self, layer: LayerId) -> Option<(&VectorStyle, &Path)> {
+        match &self.map.layer(layer)?.data {
+            LayerData::Vector(vector) => Some((&vector.style, &vector.info.path)),
+            _ => None,
+        }
+    }
+
+    /// Writes the style of a vector layer beside its file, where it is ours to replace. Says whether it is such a layer.
+    pub(super) fn save_look(&mut self, layer: LayerId, context: &egui::Context) -> bool {
+        let Some((style, file)) = self.look(layer) else {
+            return false;
+        };
+        let (style, source) = (style.clone(), file.to_owned());
+        if let Some(shown) = self.vectors.get_mut(&layer) {
+            shown.style_problem = None;
+        }
+        let job = Job::start(context, move || {
+            let file = VectorStyle::beside(&source);
+            match style.save(&file, &[&source], true) {
+                Ok(()) => Ok(Some(format!(
+                    "Saved {}. The file opens in this style from now on.",
+                    file.display()
+                ))),
+                Err(error) => Err(format!(
+                    "{error}. The layer keeps its style until the window closes. To keep it, choose \"Save as\" and another folder."
+                )),
+            }
+        });
+        self.keep_saving(job, true);
+        true
+    }
+
+    /// Writes the style of a vector layer where the user says. Says whether it is such a layer.
+    pub(super) fn save_look_as(
+        &mut self,
+        layer: LayerId,
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+    ) -> bool {
+        let Some((style, file)) = self.look(layer) else {
+            return false;
+        };
+        let (style, source) = (style.clone(), file.to_owned());
+        let name = source.file_stem().unwrap_or_default().to_string_lossy();
+        let dialog = super::style_dialog(frame)
+            .set_file_name(format!("{name}{}", geotiffy_core::STYLE_SUFFIX));
+        let folders = self.folders.clone();
+        let ask = move || super::open_dialog::ask_where_to_save(dialog, "Save the style", &folders);
+        self.write_look(style, source, context, ask);
+        true
+    }
+
+    /// `ask` finds out where to write, in the thread that does the work.
+    pub(super) fn write_look(
+        &mut self,
+        style: VectorStyle,
+        source: PathBuf,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, std::sync::atomic::Ordering::Relaxed);
+            let (file, overwrite) = super::saving::style_name(chosen);
+            match style.save(&file, &[&source], overwrite) {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(error.to_string()),
+            }
+        });
+        self.saving_files.push(super::Saving { job, is_writing });
+    }
+
+    fn keep_saving(&mut self, job: Job<Result<Option<String>, String>>, is_writing: bool) {
+        let is_writing = Arc::new(std::sync::atomic::AtomicBool::new(is_writing));
+        self.saving_files.push(super::Saving { job, is_writing });
+    }
+
+    /// Asks for a style file and gives its style to a vector layer. Says whether it is such a layer.
+    pub(super) fn load_look(
+        &mut self,
+        layer: LayerId,
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+    ) -> bool {
+        if self.look(layer).is_none() {
+            return false;
+        }
+        let dialog = super::style_dialog(frame);
+        let folders = self.folders.clone();
+        let ask = move || {
+            let chosen = super::open_dialog::ask(dialog, "Load a style", &folders)?;
+            Ok(chosen.into_iter().next())
+        };
+        self.fetch_look(layer, context, ask);
+        true
+    }
+
+    /// `ask` finds out which file to read, in the thread that does the work.
+    pub(super) fn fetch_look(
+        &mut self,
+        layer: LayerId,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let job = Job::start(context, move || match ask()? {
+            Some(file) => VectorStyle::load(&file)
+                .map(Some)
+                .map_err(|error| error.to_string()),
+            None => Ok(None),
+        });
+        self.fetching_looks.push((layer, job));
+    }
+
+    /// Shows a vector layer as if nothing had been chosen or kept. Says whether it is such a layer.
+    pub(super) fn first_look(&mut self, layer: LayerId, context: &egui::Context) -> bool {
+        let Some(first) = self.vectors.get(&layer).map(|shown| shown.first.clone()) else {
+            return false;
+        };
+        self.change_vector_style(layer, first, context);
+        true
+    }
+
+    /// Takes in the styles that were asked for.
+    pub(super) fn receive_looks(&mut self, context: &egui::Context) {
+        let mut fetched = Vec::new();
+        self.fetching_looks
+            .retain(|(layer, job)| match job.result() {
+                None => true,
+                Some(result) => {
+                    let stopped = || Err("Loading the style stopped unexpectedly".into());
+                    fetched.push((*layer, result.unwrap_or_else(stopped)));
+                    false
+                }
+            });
+        for (layer, result) in fetched {
+            match result {
+                Ok(Some(style)) => self.change_vector_style(layer, style, context),
+                Ok(None) => {}
+                Err(message) => self.messages.push(message),
+            }
+        }
+    }
+
     /// Gives a layer another look, and draws it in that.
-    pub(super) fn change_vector_style(&mut self, layer: LayerId, style: VectorStyle) {
+    pub(super) fn change_vector_style(
+        &mut self,
+        layer: LayerId,
+        style: VectorStyle,
+        context: &egui::Context,
+    ) {
         let Some(LayerData::Vector(vector)) = self.map.layer_mut(layer).map(|it| &mut it.data)
         else {
             return;
@@ -249,8 +429,13 @@ impl App {
         if vector.style == style || !style.is_possible() {
             return;
         }
+        // What lies near enough to a clicked place follows from how large points and how wide lines are.
+        let reaches = (vector.style.size, vector.style.width) != (style.size, style.width);
         vector.style = style;
         self.draw_vector_anew(layer);
+        if reaches {
+            self.identify_again(context);
+        }
     }
 
     /// Has the reader draw a vector layer again, as it looks and lies now.

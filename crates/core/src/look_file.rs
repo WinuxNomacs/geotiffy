@@ -1,12 +1,206 @@
-//! How the rule for the colours of features is written down, in projects and in files of their own.
+//! How the look of points, lines and polygons is written down, in projects and in style files of its own.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::classes::Split;
+use crate::error::{Error, Result, printable};
 use crate::feature_colours::{ColourBy, Key, Quantity};
-use crate::placed_features::VectorStyle;
+use crate::new_file::{NewFile, with_suffix};
+use crate::placed_features::{PointShape, VectorStyle};
 use crate::ramps::Ramp;
+use crate::style_file::STYLE_SUFFIX;
+
+/// Raised when an older program could not read the file any more.
+const VERSION: u32 = 1;
+
+/// Far more than the largest look that can be made.
+const MOST_BYTES: u64 = 4 * 1024 * 1024;
+
+impl VectorStyle {
+    /// Where the style of a file of points, lines and polygons is kept, so that the file opens with it.
+    pub fn beside(file: &Path) -> PathBuf {
+        with_suffix(file, STYLE_SUFFIX)
+    }
+
+    /// Writes the style as a file. A failure leaves an existing one as it was. `sources` are never replaced.
+    pub fn save(&self, file: &Path, sources: &[&Path], overwrite: bool) -> Result<()> {
+        let save = || {
+            let text = self.to_json()?;
+            let new = NewFile::create(file, sources, overwrite)?;
+            File::create_new(new.path())
+                .and_then(|mut file| {
+                    file.write_all(text.as_bytes())?;
+                    file.write_all(b"\n")
+                })
+                .map_err(|error| Error::new(error.to_string()))?;
+            new.finish()
+        };
+        save().map_err(|error: Error| {
+            error.context(format_args!("cannot save the style {}", file.display()))
+        })
+    }
+
+    /// What a file with the style holds.
+    pub fn to_json(&self) -> Result<String> {
+        if !self.is_possible() {
+            return Err(Error::new(
+                "cannot write the style: its sizes or the rule for its colours make no sense",
+            ));
+        }
+        let document = FileDocument {
+            geotiffy_vector_style: VERSION,
+            vector: LookDocument::of(self),
+        };
+        serde_json::to_string_pretty(&document).map_err(|error| Error::new(error.to_string()))
+    }
+
+    /// Reads what a file with such a style holds.
+    pub fn from_json(text: &str) -> Result<VectorStyle> {
+        parse(text.as_bytes()).map_err(|error| error.context("cannot use the style"))
+    }
+
+    /// Reads such a style from a file.
+    pub fn load(file: &Path) -> Result<VectorStyle> {
+        read(file)
+            .map_err(|error| error.context(format_args!("cannot use the style {}", file.display())))
+    }
+
+    /// The style kept beside a file of points, lines and polygons. `None` when there is none.
+    pub fn kept_beside(file: &Path) -> Option<Result<VectorStyle>> {
+        let style = Self::beside(file);
+        style.exists().then(|| Self::load(&style))
+    }
+
+    /// The style for a file of points, lines and polygons: the one in `style`, or without it the one kept beside the
+    /// file, or else the first look.
+    pub fn of_file(file: &Path, style: Option<&Path>) -> Result<VectorStyle> {
+        match style {
+            Some(style) => Self::load(style),
+            // Another style than the one that was saved would go unnoticed in a script.
+            None => Self::kept_beside(file).unwrap_or_else(|| Ok(VectorStyle::nth(0))),
+        }
+    }
+}
+
+fn read(file: &Path) -> Result<VectorStyle> {
+    let cannot = |error: std::io::Error| Error::new(error.to_string());
+    let about = fs::metadata(file).map_err(cannot)?;
+    if !about.is_file() {
+        return Err(Error::new("it is not a file"));
+    }
+    let mut text = Vec::new();
+    // One byte more than allowed, since the file can grow after it has been looked at.
+    let reader = File::open(file).map_err(cannot)?;
+    (reader.take(MOST_BYTES + 1).read_to_end(&mut text)).map_err(cannot)?;
+    if text.len() as u64 > MOST_BYTES {
+        return Err(Error::new("it is too large for a style"));
+    }
+    parse(&text)
+}
+
+fn parse(text: &[u8]) -> Result<VectorStyle> {
+    let damaged = |error: serde_json::Error| {
+        Error::new(format!("it is damaged: {}", printable(&error.to_string())))
+    };
+    let header: Header = serde_json::from_slice(text).map_err(damaged)?;
+    match header.geotiffy_vector_style {
+        None if header.geotiffy_style.is_some() || header.geotiffication_style.is_some() => {
+            return Err(Error::new(
+                "it is the style of a raster, and not one of points, lines and polygons",
+            ));
+        }
+        None => return Err(Error::new("it is not a style made by Geotiffy")),
+        Some(version) if version > VERSION => {
+            return Err(Error::new("it was made by a later version of Geotiffy"));
+        }
+        Some(_) => {}
+    }
+    let document: FileDocument = serde_json::from_slice(text).map_err(damaged)?;
+    let style = (document.vector.style())
+        .map_err(|wrong| Error::new(format!("it is damaged: it {wrong}")))?;
+    match style.is_possible() {
+        true => Ok(style),
+        false => Err(Error::new(
+            "it is damaged: some of its numbers make no sense",
+        )),
+    }
+}
+
+/// Read first, since a later version may say the rest in another way.
+#[derive(Deserialize)]
+struct Header {
+    geotiffy_vector_style: Option<u32>,
+    /// Of the style of a raster, which is another kind of file.
+    geotiffy_style: Option<serde::de::IgnoredAny>,
+    geotiffication_style: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileDocument {
+    geotiffy_vector_style: u32,
+    vector: LookDocument,
+}
+
+/// How the points, lines and polygons of a file look. Sizes are in pixels.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LookDocument {
+    /// As `#rrggbb`.
+    pub(crate) colour: String,
+    pub(crate) line_width: f32,
+    pub(crate) point_size: f32,
+    /// How much of what lies below a fill hides, from 0 to 1.
+    pub(crate) fill: f32,
+    /// What points are drawn as. A circle without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shape: Option<String>,
+    /// What the colour of each feature follows from. Without it, all have `colour`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) colour_by: Option<ColourDocument>,
+}
+
+impl LookDocument {
+    pub(crate) fn of(style: &VectorStyle) -> Self {
+        LookDocument {
+            colour: style.colour_text(),
+            line_width: style.width,
+            point_size: style.size,
+            fill: style.fill,
+            shape: (style.shape != PointShape::Circle).then(|| style.shape.name().to_owned()),
+            colour_by: ColourDocument::of(&style.colours),
+        }
+    }
+
+    /// The look that it holds, whose sizes are still to be checked. Says what is wrong with it otherwise, to follow the
+    /// name of what holds it.
+    pub(crate) fn style(self) -> std::result::Result<VectorStyle, &'static str> {
+        let colour = VectorStyle::colour_from(&self.colour)
+            .ok_or("has a colour that is not written as #rrggbb")?;
+        let shape = match &self.shape {
+            Some(name) => PointShape::named(name)
+                .ok_or("has points of a shape that this version of Geotiffy does not know")?,
+            None => PointShape::Circle,
+        };
+        let colours = match self.colour_by {
+            Some(rule) => rule.rule()?,
+            None => ColourBy::One,
+        };
+        Ok(VectorStyle {
+            colour,
+            width: self.line_width,
+            size: self.point_size,
+            fill: self.fill,
+            shape,
+            colours,
+        })
+    }
+}
 
 /// What the colours of features follow from: the numbers of a column or the heights by a ramp, or by classes when there
 /// are `classes`, or the values of a column each by its own colour.
@@ -129,7 +323,7 @@ impl ColourDocument {
     }
 
     /// The rule that it holds. Says what is wrong with it otherwise, to follow the name of what holds it.
-    pub(crate) fn rule(self) -> Result<ColourBy, &'static str> {
+    pub(crate) fn rule(self) -> std::result::Result<ColourBy, &'static str> {
         let colour = |text: &str| {
             VectorStyle::colour_from(text).ok_or("has a colour that is not written as #rrggbb")
         };
@@ -156,7 +350,7 @@ impl ColourDocument {
                     values: values
                         .iter()
                         .map(value)
-                        .collect::<Result<_, &'static str>>()?,
+                        .collect::<std::result::Result<_, &'static str>>()?,
                     others: colour(self.others.as_deref().unwrap_or("#808080"))?,
                 }
             }
@@ -254,6 +448,126 @@ mod tests {
             text,
             r#"{"ramp":"grey","classes":{"split":"typed","limits":[5.0]}}"#
         );
+    }
+
+    #[test]
+    fn a_style_is_kept_beside_its_file_and_read_again_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("fields.geojson");
+        fs::write(&file, "{}").unwrap();
+        assert!(VectorStyle::kept_beside(&file).is_none());
+        assert_eq!(
+            VectorStyle::of_file(&file, None).unwrap(),
+            VectorStyle::nth(0)
+        );
+
+        let style = VectorStyle {
+            colour: [1, 2, 3],
+            width: 2.5,
+            size: 12.0,
+            fill: 0.75,
+            shape: PointShape::Diamond,
+            colours: ColourBy::Classes {
+                of: Quantity::Column("yield".into()),
+                ramp: Ramp::Batlow,
+                is_reversed: true,
+                split: Split::Typed,
+                limits: vec![1.0, 2.5],
+            },
+        };
+        let beside = VectorStyle::beside(&file);
+        assert_eq!(beside, folder.path().join("fields.geojson.style.json"));
+        style.save(&beside, &[&file], true).unwrap();
+        assert_eq!(VectorStyle::kept_beside(&file).unwrap().unwrap(), style);
+        assert_eq!(VectorStyle::of_file(&file, None).unwrap(), style);
+        assert_eq!(
+            VectorStyle::from_json(&style.to_json().unwrap()).unwrap(),
+            style
+        );
+        // Another one is asked for by its name.
+        let other = folder.path().join("other.style.json");
+        VectorStyle::nth(3).save(&other, &[&file], false).unwrap();
+        assert_eq!(
+            VectorStyle::of_file(&file, Some(&other)).unwrap(),
+            VectorStyle::nth(3)
+        );
+
+        // The file it belongs to is never written over, and neither is another style unless that is asked for.
+        let refused = style.save(&file, &[&file], true).unwrap_err().to_string();
+        assert!(refused.starts_with("cannot save the style"), "{refused}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "{}");
+        assert!(style.save(&other, &[&file], false).is_err());
+        assert_eq!(VectorStyle::load(&other).unwrap(), VectorStyle::nth(3));
+        // What cannot be drawn is not written.
+        let wide = VectorStyle {
+            width: 500.0,
+            ..VectorStyle::nth(0)
+        };
+        assert!(wide.to_json().is_err());
+    }
+
+    #[test]
+    fn a_style_file_that_cannot_be_used_says_why() {
+        let problem = |text: &str| VectorStyle::from_json(text).unwrap_err().to_string();
+        let look =
+            r##""vector": {"colour": "#102030", "line_width": 1, "point_size": 2, "fill": 0.5}"##;
+        let good = format!(r#"{{"geotiffy_vector_style": 1, {look}}}"#);
+        assert_eq!(VectorStyle::from_json(&good).unwrap().colour, [16, 32, 48]);
+        for (text, wrong) in [
+            ("{".to_owned(), "it is damaged"),
+            ("{}".to_owned(), "it is not a style made by Geotiffy"),
+            (
+                r#"{"geotiffy_style": 1, "show": {}}"#.to_owned(),
+                "it is the style of a raster",
+            ),
+            (
+                format!(r#"{{"geotiffy_vector_style": 2, {look}}}"#),
+                "a later version",
+            ),
+            (
+                format!(r#"{{"geotiffy_vector_style": 1, {look}, "more": 1}}"#),
+                "it is damaged",
+            ),
+            (
+                good.replace("#102030", "red"),
+                "it has a colour that is not written as #rrggbb",
+            ),
+            (
+                good.replace(r#""fill": 0.5"#, r#""fill": 0.5, "shape": "star""#),
+                "it has points of a shape",
+            ),
+            (
+                good.replace(r#""fill": 0.5"#, r#""fill": 7"#),
+                "some of its numbers make no sense",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r#""fill": 0.5, "colour_by": {"column": "a"}"#,
+                ),
+                "without a ramp",
+            ),
+        ] {
+            let said = problem(&text);
+            assert!(
+                said.starts_with("cannot use the style: ") && said.contains(wrong),
+                "{text}: {said}"
+            );
+        }
+        // A style of the other kind says so both ways.
+        let raster = crate::Style::from_json(&good).unwrap_err().to_string();
+        assert!(
+            raster.contains("the style of points, lines and polygons"),
+            "{raster}"
+        );
+
+        let folder = tempfile::tempdir().unwrap();
+        let said = VectorStyle::load(folder.path()).unwrap_err().to_string();
+        assert!(said.ends_with("it is not a file"), "{said}");
+        let large = folder.path().join("large.style.json");
+        fs::write(&large, vec![b' '; MOST_BYTES as usize + 1]).unwrap();
+        let said = VectorStyle::load(&large).unwrap_err().to_string();
+        assert!(said.ends_with("it is too large for a style"), "{said}");
     }
 
     #[test]

@@ -12,14 +12,13 @@ use serde::{Deserialize, Serialize};
 use crate::basemap::{Basemap, Service, Tiles};
 use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
-use crate::feature_colours::ColourBy;
 use crate::features::{Features, MOST_MEMORY};
 use crate::job::OnProgress;
-use crate::look_file::ColourDocument;
+use crate::look_file::{ColourDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
-use crate::placed_features::{PlacedFeatures, PointShape, VectorStyle};
+use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
 use crate::style::Style;
 use crate::style_file::Document;
@@ -454,14 +453,14 @@ impl Project {
                     assumed,
                 } => {
                     entry.file = Some(name(file)?);
+                    let look = LookDocument::of(style);
                     entry.vector = Some(VectorEntry {
-                        colour: style.colour_text(),
-                        line_width: style.width,
-                        point_size: style.size,
-                        fill: style.fill,
-                        shape: (style.shape != PointShape::Circle)
-                            .then(|| style.shape.name().to_owned()),
-                        colour_by: ColourDocument::of(&style.colours),
+                        colour: look.colour,
+                        line_width: look.line_width,
+                        point_size: look.point_size,
+                        fill: look.fill,
+                        shape: look.shape,
+                        colour_by: look.colour_by,
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                     });
@@ -738,25 +737,15 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
             }
             let content = match (entry.file, entry.style, entry.basemap, entry.vector) {
                 (Some(file), None, None, Some(vector)) => {
-                    let colour = VectorStyle::colour_from(&vector.colour)
-                        .ok_or_else(|| wrong("has a colour that is not written as #rrggbb"))?;
-                    let shape = match &vector.shape {
-                        Some(name) => PointShape::named(name)
-                            .ok_or_else(|| wrong("has points of a shape that this version of Geotiffy does not know"))?,
-                        None => PointShape::Circle,
-                    };
-                    let colours = match vector.colour_by {
-                        Some(rule) => rule.rule().map_err(wrong)?,
-                        None => ColourBy::One,
-                    };
-                    let style = VectorStyle {
-                        colour,
-                        width: vector.line_width,
-                        size: vector.point_size,
+                    let look = LookDocument {
+                        colour: vector.colour,
+                        line_width: vector.line_width,
+                        point_size: vector.point_size,
                         fill: vector.fill,
-                        shape,
-                        colours,
+                        shape: vector.shape,
+                        colour_by: vector.colour_by,
                     };
+                    let style = look.style().map_err(wrong)?;
                     if !style.is_possible() {
                         return Err(nonsense());
                     }

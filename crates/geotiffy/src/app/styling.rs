@@ -14,7 +14,7 @@ use super::legend::{class_names, class_spread, number, show_ramp, texts, value_n
 use super::panels;
 use super::sources::conversion;
 use super::status::number_text;
-use super::vector_styling::Others;
+use super::vector_styling::{Asked, Others};
 use super::vectors::VectorShown;
 
 #[derive(Default)]
@@ -28,6 +28,8 @@ pub struct Styling {
     hidden: Option<(LayerId, String, bool)>,
     /// What was counted for a vector layer whose values each have a colour.
     pub(super) others: Option<Others>,
+    /// What was last asked of the numbers of a vector layer to divide them into classes.
+    pub(super) asked: Option<Asked>,
 }
 
 /// The ends of a range that the user is typing.
@@ -105,7 +107,14 @@ impl Styling {
             LayerData::Raster(raster) => &**raster,
             LayerData::Vector(vector) => {
                 let features = vectors.get(&id).map(|shown| &shown.features);
-                return self.show_vector(ui, id, vector, features, actions);
+                let is_other = |layer: &&&Layer| {
+                    layer.id() != id && matches!(layer.data, LayerData::Vector(_))
+                };
+                let others = styled.iter().filter(is_other);
+                let others: Vec<(LayerId, &str)> = others
+                    .map(|layer| (layer.id(), layer.name.as_str()))
+                    .collect();
+                return self.show_vector(ui, id, vector, features, &others, actions);
             }
             _ => return,
         };
@@ -208,32 +217,7 @@ impl Styling {
             .show(ui, |ui| self.show_finish(ui, id, &mut style.finish));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            for (text, hint, action) in [
-                (
-                    "Save",
-                    "Keeps the style beside the file, which opens in it from then on",
-                    Action::SaveStyle(id),
-                ),
-                (
-                    "Save as",
-                    "Writes the style to a file of your choice",
-                    Action::SaveStyleAs(id),
-                ),
-                (
-                    "Load",
-                    "Gives the layer a style that was saved",
-                    Action::LoadStyle(id),
-                ),
-                (
-                    "First look",
-                    "Shows the layer as if nothing had been chosen",
-                    Action::FirstStyle(id),
-                ),
-            ] {
-                if ui.button(text).on_hover_text(hint).clicked() {
-                    actions.push(action);
-                }
-            }
+            file_buttons(ui, id, actions);
             if rasters.len() > 1 {
                 ui.menu_button("Copy to", |ui| {
                     for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
@@ -811,6 +795,36 @@ fn choose_value_colours(ui: &mut Ui, values: &mut UniqueValues, palette: Option<
 
 /// A row whose fields keep what is being typed when something appears or goes above it: egui tells fields apart by counting
 /// what comes before them. `name` has to be the only one of its kind beside the others.
+/// What keeps a style, brings one back, or starts over.
+pub fn file_buttons(ui: &mut Ui, id: LayerId, actions: &mut Vec<Action>) {
+    for (text, hint, action) in [
+        (
+            "Save",
+            "Keeps the style beside the file, which opens in it from then on",
+            Action::SaveStyle(id),
+        ),
+        (
+            "Save as",
+            "Writes the style to a file of your choice",
+            Action::SaveStyleAs(id),
+        ),
+        (
+            "Load",
+            "Gives the layer a style that was saved",
+            Action::LoadStyle(id),
+        ),
+        (
+            "First look",
+            "Shows the layer as if nothing had been chosen",
+            Action::FirstStyle(id),
+        ),
+    ] {
+        if ui.button(text).on_hover_text(hint).clicked() {
+            actions.push(action);
+        }
+    }
+}
+
 pub fn steady(ui: &mut Ui, name: impl egui::AsIdSalt, show: impl FnOnce(&mut Ui)) {
     let id = ui.scope_id().with("steady").with(name);
     ui.horizontal(|ui| ui.scope_builder(egui::UiBuilder::new().scope_id(id), show));

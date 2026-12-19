@@ -12,7 +12,8 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 and 2 of 8 are done and merged; part 3 (clicks, style,
-   colour by column or height) is next, to be planned with the user.
+   colour by column or height) is built on the branch `vector-style`, which is pushed and not merged: what is owed before the merge is listed in the plan
+   under "Where it stands".
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed
@@ -33,8 +34,10 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): macOS is merged into `main`, not released yet. Next: vector layers (1 above). Still to try on the Mac by a
-person: the trackpad and light mode.
+**Where to go on** (2026-12-19): development moved from the Mac back to Windows. Check out the branch `vector-style` and finish part 3 of the vector
+layers as "Where it stands" in its plan says (tests on Windows and in the Linux container, a review, the real window, the merge). macOS is merged into
+`main`, not released yet. Still to try on the Mac by a person: the trackpad and light mode. One test of the file dialog fails in the Linux container, on
+`main` too: it gets a branch of its own.
 
 **Done**
 
@@ -201,7 +204,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 
 1. Measurements, reader, limits, `info` (done)
 2. Drawing in one colour, coordinate system, window, projects, `picture`, `view`, Python (done, merged 2026-12-19)
-3. Clicks, style, colour by column or height
+3. Clicks, style, colour by column or height (built on the branch `vector-style`, 2026-12-19; not merged)
 4. Points from CSV
 5. Labels, the same in window, pictures and Python
 6. GeoPackage
@@ -376,8 +379,46 @@ and Python.
   rule each feature is laid over the picture on its own, so that tiles agree where they meet; rules that `ColourBy::values`, `ramp` and `classes` make can
   always be kept (long texts share the colour of the others, a column with a name of more than 1000 characters gives one colour); a frequent lowest number gets
   a class of its own; a ramp between the largest numbers; legend texts with the digits that matter; a value listed twice, or values with a ramp, are refused.
-- **Next:** step 3 (look files, `picture --style`, Python: the Python package still drops the shape and the colour rule of a project's vector layer, which
-  must be built before the merge).
+- **Step 3, built and tested (2026-12-19), on the branch `vector-style`:** a vector style is a file as a raster's is (`VectorStyle::save`, `load`, `kept_beside`
+  and `of_file` in `crates/core/src/look_file.rs`; `{"geotiffy_vector_style": 1, "vector": {...}}`, the same `vector` entry as in a project). Each kind of style
+  file names the other when it is given in its place. In the window the panel "Style" has "Save", "Save as", "Load", "First look" and "Copy to" for a vector
+  layer (`app/vectors.rs`, `app/vector_styling.rs`), a file opens with the style beside it, and a damaged one is named under the layer, which then has its first
+  look. `picture --style` takes such a file for a vector file (`crates/geotiffy/src/picture.rs`). In Python (`crates/python/src/vectors.rs`, `_looks.py`,
+  `_vector.py`) a `VectorStyle` has `shape` and `colour_by`, `load` and `save`, a layer without a style takes the one beside its file, projects keep all of
+  it, and `Vector.at(x, y, reach)` tells the features at a place and `Vector.kept_style()` the style beside the file. Tests in `look_file.rs`,
+  `crates/geotiffy/tests/command_line.rs`, `app/tests/vectors.rs` and `crates/python/tests/test_vectors.py`.
+- **A second review (2026-12-19) found, and these are repaired with a test each:** with a colour rule, the ink is laid over the picture in the order of the
+  passes, and only over the rows and spans that were drawn (`ink.rs`); a ramp between the smallest numbers; legend digits from the smallest gap; typed limits
+  stay between their neighbours; a rule for a column that is missing or holds text is kept and explained; what a click told is asked again when a layer goes or
+  its sizes change; a small part beside a very long one keeps its shape when drawn around. 52 changes that break the code on purpose (two batches of 26) each
+  made a test fail.
+- **Seen in the real window on macOS (2026-12-19):** a project with a layer coloured by a column shows its legend under the layer and the features in their
+  colours, with the point as a diamond; the panel "Style" shows every field of the layer; "Save" writes `fields.geojson.style.json` and says so; the file
+  opened alone then has that style.
+- **Where it stands (2026-12-19): the branch `vector-style` is pushed and not merged.** The user moved development from the Mac back to Windows and asked for
+  the rest to be done there. On the Mac: the whole suite, clippy, the format check, the Python tests with ruff and mypy all pass, and 59 deliberate breaks each
+  made a test fail. **Owed on Windows before the merge into `main`:** the whole suite and the Python tests on Windows; the tests in the Linux container (el9);
+  the repairs of the third review below, and a look at whether they hold; the real window on Windows
+  with the skill `check-window` (a vector layer's "Style" panel, legend and saved style); then part 3 moves to "Done" and the branch is merged with `--no-ff`.
+  After that, part 4 (points from CSV) is planned with the user first.
+- **A third review (2026-12-19), of everything after e856425.** Five reviewers, each with a verifier; nothing found in the drawing of the core. Repaired on the
+  Mac, in Python: the guide's two new examples were inside lists, where its test did not run them (now 16 examples run); the sizes of a `VectorStyle` are kept
+  as a file holds them, so that a look read back equals the one given; a `Feature` can be hashed; two assertions that could not fail. **Confirmed and still to
+  repair, each with a test seen to fail:**
+  1. `app/vector_styling.rs`, `show_classes`: the cache `asked` (layer, features, split, count) does not notice limits replaced from elsewhere. Classes with equal
+     counts, then "A ramp of colours", then "Classes" again and "Equal numbers of features": the split changes and the limits stay those of equal steps. Let
+     the cache hold the limits it found too.
+  2. `app/vectors.rs`, `write_look` ("Save as"): only the layer's own file is protected, and a name ending in `.json` is written over, so the GeoJSON file of
+     another open layer named `.json` can be replaced by a style. Give the files of all open layers as sources, for raster styles too.
+  3. `app/vectors.rs`: `style_problem` ("Shown in its first look: ...") stays after the layer got another look by "Load", "Copy to" or by hand. Clear it in
+     `change_vector_style` once the look is no longer the first one.
+  4. `app/vector_styling.rs`, `count_others`: the cached count is taken when layer, column, features and the number of listed values match, so a loaded rule
+     with as many other values keeps the old count. Compare the listed values.
+  5. `crates/geotiffy/tests/command_line.rs`, under "The style is never written over": the result is refused for its name, not for being the style. Name the
+     style `look.png`, draw into it with `--overwrite`, and expect it unchanged.
+  6. To decide: `VectorStyle.save(path, overwrite=True)` in Python replaces whatever file is named, a vector file too, since a style there knows no file. The
+     text of `save` says so now. Refusing a name that does not end in `.style.json` would be stricter.
+  Refuted: that the features told at a click are stale after a layer with unsaved edits is removed.
 
 ### Decided by the user, 2026-12-17
 

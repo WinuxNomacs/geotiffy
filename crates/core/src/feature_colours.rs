@@ -333,13 +333,14 @@ impl ColourBy {
                 ..
             } => {
                 let colours = Self::class_colours(*ramp, *is_reversed, limits.len() + 1);
-                // With the digits that tell the limits apart, and not all that a number holds.
+                // With the digits that tell the limits apart, and not all that a number holds: by the smallest step between
+                // them, or the smallest of them when that is less. A limit alone keeps all but its last few digits.
                 let gaps = limits.windows(2).map(|pair| pair[1] - pair[0]);
-                let gap = gaps.fold(f64::INFINITY, f64::min);
-                let gap = match (gap.is_finite(), limits.first()) {
-                    (true, _) => gap,
-                    (false, Some(only)) => only.abs(),
-                    (false, None) => 0.0,
+                let sizes = (limits.iter().map(|limit| limit.abs())).filter(|size| *size > 0.0);
+                let gap = match limits.len() {
+                    0 => 0.0,
+                    1 => sizes.fold(0.0, f64::max) * 1e-8,
+                    _ => gaps.chain(sizes).fold(f64::INFINITY, f64::min),
                 };
                 let text = |number: f64| limit_text(number, gap);
                 let name = |class: usize| match (class.checked_sub(1), limits.get(class)) {
@@ -435,10 +436,15 @@ fn most_frequent(mut counted: Vec<(Key, usize)>) -> Vec<(Key, usize)> {
 /// A limit among others that lie `gap` apart, with three digits more than tell them apart.
 fn limit_text(number: f64, gap: f64) -> String {
     let whole = crate::Number::Real(number).to_string();
-    if gap.is_nan() || gap <= 1e-9 || number.abs() >= 1e15 {
+    if !gap.is_finite() || gap <= 0.0 || number.abs() >= 1e15 {
         return whole;
     }
-    let digits = (3.0 - gap.log10().floor()).clamp(0.0, 12.0) as usize;
+    let digits = 3.0 - gap.log10().floor();
+    // More than a number shows anyway.
+    if digits > 15.0 {
+        return whole;
+    }
+    let digits = digits.max(0.0) as usize;
     let text = format!("{number:.digits$}");
     let text = match text.contains('.') {
         true => text.trim_end_matches('0').trim_end_matches('.'),
@@ -505,10 +511,12 @@ impl Painter<'_> {
                 high,
             } => {
                 let number = numbers.of(feature)?;
-                // In halves, since the highest less the lowest can be more than a number holds.
-                let part = match high > low {
-                    true => (number / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0),
-                    false => 0.5,
+                let span = high - low;
+                let part = match (high > low, span.is_finite()) {
+                    (false, _) => 0.5,
+                    (true, true) => (number - low) / span,
+                    // The highest less the lowest is more than a number holds. Numbers so large lose nothing in halves.
+                    (true, false) => (number / 2.0 - low / 2.0) / (high / 2.0 - low / 2.0),
                 };
                 Some(along(*ramp, *is_reversed, part))
             }
@@ -788,6 +796,14 @@ mod tests {
     }
 
     #[test]
+    fn a_ramp_between_the_smallest_numbers_still_tells_them_apart() {
+        let tiny = f64::from_bits(1);
+        let ends = features(&[(None, None, Some(0.0)), (None, None, Some(tiny))]);
+        let rule = ColourBy::ramp(&ends, Quantity::Column("size".into()), Ramp::Grey);
+        assert_eq!(colours(&rule, &ends), [Some([0; 3]), Some([255; 3])]);
+    }
+
+    #[test]
     fn the_legend_of_classes_has_the_digits_that_tell_the_limits_apart() {
         let names = |limits: &[f64]| {
             let rule = ColourBy::Classes {
@@ -808,6 +824,16 @@ mod tests {
             "Below 0.3333, 0.3333 to 0.6667, 0.6667 and more"
         );
         assert_eq!(names(&[0.1 + 0.2]), "Below 0.3, 0.3 and more");
+        // A limit alone is not cut to a few digits, and a small one beside a large step is not shown as 0.
+        assert_eq!(names(&[1234.5]), "Below 1234.5, 1234.5 and more");
+        assert_eq!(
+            names(&[0.4, 2000.0]),
+            "Below 0.4, 0.4 to 2000, 2000 and more"
+        );
+        assert_eq!(
+            names(&[-0.0004, 0.0, 7.0]),
+            "Below -0.0004, -0.0004 to 0, 0 to 7, 7 and more"
+        );
         assert_eq!(
             names(&[1000.0, 2500.0]),
             "Below 1000, 1000 to 2500, 2500 and more"

@@ -75,6 +75,9 @@ class VectorStyle:
     """How the points, lines and polygons of a layer look. Sizes are in pixels of the picture.
 
     geotiffy.Layer("fields.geojson", style=geotiffy.VectorStyle("#0082c8", line_width=3, fill=0))
+
+    The window keeps such a look beside its file, as `fields.geojson.style.json`, and a layer without a style takes it from
+    there. `load` reads such a file, and `save` writes one.
     """
 
     colour: str = "#e6194b"
@@ -85,6 +88,18 @@ class VectorStyle:
     """Across a point, from 0 to 100."""
     fill: float = 0.25
     """How much of what lies below a polygon hides, from 0 to 1."""
+    shape: str = "circle"
+    """What points are drawn as: "circle", "square", "triangle", "diamond" or "cross"."""
+    colour_by: Mapping[str, Any] | None = field(default=None, hash=False)
+    """What the colour of each feature follows from, as a style file says it. Without it, all have `colour`.
+
+    - By the numbers of a column along a ramp: `{"column": "yield", "ramp": "viridis", "range": [0, 10]}`.
+    - In classes: `{"column": "yield", "ramp": "viridis", "classes": {"split": "typed", "limits": [2, 5]}}`.
+    - One colour for each value of a column of texts or whole numbers:
+      `{"column": "crop", "values": [{"value": "wheat", "colour": "#ffe119"}], "others": "#808080"}`.
+
+    Without `column`, a ramp and classes follow the heights. `"reversed": True` turns a ramp around.
+    """
 
     def __post_init__(self) -> None:
         colour = self.colour
@@ -98,9 +113,51 @@ class VectorStyle:
             if not 0 <= number <= most:
                 raise ValueError(f"{name} goes from 0 to {most:g}, and is not {number}")
             object.__setattr__(self, name, number)
+        if not isinstance(self.shape, str):
+            raise ValueError(f"the shape of points is a word, and not {self.shape!r}")
+        if self.colour_by is not None and not isinstance(self.colour_by, Mapping):
+            raise TypeError(f"colour_by is a dictionary, and not {type(self.colour_by).__name__}")
+        # The engine checks the rest, and says the rule as a file would hold it, so that a look that is read equals the one saved.
+        checked = json.loads(_engine.vector_style(self._given()))["vector"]
+        object.__setattr__(self, "colour_by", checked.get("colour_by"))
+        for name in ["line_width", "point_size", "fill"]:
+            object.__setattr__(self, name, float(checked[name]))
 
-    def _given(self) -> tuple[str, float, float, float]:
-        return self.colour, self.line_width, self.point_size, self.fill
+    @classmethod
+    def load(cls, path: Path) -> VectorStyle:
+        """Reads a style file for points, lines and polygons, as the window saves it."""
+        return cls._of(_engine.load_vector_style(to_path(path)))
+
+    def save(self, path: Path, *, overwrite: bool = False) -> None:
+        """Writes it as a style file. Beside a file of points, lines and polygons, under its whole name with `.style.json`
+        after it, the file opens with it from then on. With `overwrite`, whatever file has that name is replaced."""
+        _engine.save_vector_style(self._given(), to_path(path), overwrite)
+
+    @classmethod
+    def _of(cls, text: str) -> VectorStyle:
+        """From the text of a style file."""
+        look = json.loads(text)["vector"]
+        return cls(
+            look["colour"],
+            look["line_width"],
+            look["point_size"],
+            look["fill"],
+            look.get("shape", "circle"),
+            look.get("colour_by"),
+        )
+
+    def _given(self) -> str:
+        """As the text of a style file."""
+        look: dict[str, Any] = {
+            "colour": self.colour,
+            "line_width": self.line_width,
+            "point_size": self.point_size,
+            "fill": self.fill,
+            "shape": self.shape,
+        }
+        if self.colour_by is not None:
+            look["colour_by"] = dict(self.colour_by)
+        return json.dumps({"geotiffy_vector_style": 1, "vector": look}, default=to_plain, allow_nan=False)
 
 
 def basemaps() -> list[Basemap]:

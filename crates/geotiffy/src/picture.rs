@@ -70,12 +70,6 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         (picture, files.map(Path::to_path_buf).collect())
     } else if Features::is_named_so(&arguments.file) {
-        if arguments.style.is_some() {
-            return Err(
-                "points, lines and polygons have no style file, so --style is for a raster only"
-                    .into(),
-            );
-        }
         // A map of this one layer, which sets its coordinate system. The engine reads the file whole, within its limits.
         let file = ProjectLayer {
             name: String::new(),
@@ -83,7 +77,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             opacity: 1.0,
             content: LayerContent::Vector {
                 file: std::path::absolute(&arguments.file)?,
-                style: VectorStyle::nth(0),
+                style: VectorStyle::of_file(&arguments.file, arguments.style.as_deref())?,
                 assumed: None,
             },
         };

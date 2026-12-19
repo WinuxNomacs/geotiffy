@@ -10,6 +10,7 @@ mod measuring;
 mod options;
 mod projects;
 mod raster;
+mod vectors;
 mod writing;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -145,6 +146,10 @@ mod _engine {
     };
     #[pymodule_export]
     use super::raster::Raster;
+    #[pymodule_export]
+    use super::vectors::{
+        Placed, kept_vector_style, load_vector_style, place_vector, save_vector_style, vector_style,
+    };
     #[pymodule_export]
     use super::writing::NewRaster;
 

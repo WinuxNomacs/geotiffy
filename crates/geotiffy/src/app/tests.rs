@@ -79,6 +79,7 @@ fn is_quiet(app: &App) -> bool {
         && app.to_find.is_empty()
         && app.saving_files.is_empty()
         && app.fetching_styles.is_empty()
+        && app.fetching_looks.is_empty()
         && app.choosing_polygons.is_none()
         && app.loading_table.is_none()
         && app.editing.is_idle()

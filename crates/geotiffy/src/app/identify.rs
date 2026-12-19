@@ -386,12 +386,12 @@ fn rings(placed: &PlacedFeatures, feature: usize) -> Vec<Ring> {
     let corners: usize = kept().map(|(_, ring)| ring.len()).sum();
     let step = corners.div_ceil(MOST_CORNERS).max(1);
     let ring = |(kind, ring): (ShapeKind, &[(f64, f64)])| {
+        // A small part beside a very long one keeps its shape.
+        let step = step.min(ring.len() / 8).max(1);
         let mut corners: Vec<(f64, f64)> = ring.iter().copied().step_by(step).collect();
         // The last corner closes an outline.
-        if step > 1
-            && let Some(&last) = ring.last()
-        {
-            corners.push(last);
+        if (ring.len() - 1) % step != 0 {
+            corners.push(ring[ring.len() - 1]);
         }
         let around = |pick: fn(f64, f64) -> f64, start: f64| {
             let fold =
@@ -601,6 +601,25 @@ mod tests {
         // From end to end all the same.
         assert_eq!((line[0].from, line[0].to), ((0.0, 2.0), (50_000.0, 2.0)));
         assert_eq!(line[0].corners.last(), Some(&(50_000.0, 2.0)));
+    }
+
+    #[test]
+    fn a_small_part_beside_a_very_long_one_keeps_its_shape() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("parts.geojson");
+        let long: Vec<String> = (0..=50_000).map(|it| format!("[{it}, 2]")).collect();
+        let text = format!(
+            r#"{{"type": "FeatureCollection", "features": [{{"type": "Feature", "properties": {{}}, "geometry":
+                {{"type": "MultiLineString", "coordinates": [[{}], [[0, 5], [1, 5], [1, 6], [0, 6], [0, 5]]]}}}}]}}"#,
+            long.join(", ")
+        );
+        std::fs::write(&file, text).unwrap();
+        let features = Features::open(&file, &mut |_| std::ops::ControlFlow::Continue(())).unwrap();
+        let placed = PlacedFeatures::new(Arc::new(features), None, None).unwrap();
+        let parts = rings(&placed, 0);
+        assert!(parts[0].corners.len() <= MOST_CORNERS + 1);
+        let square = [(0.0, 5.0), (1.0, 5.0), (1.0, 6.0), (0.0, 6.0), (0.0, 5.0)];
+        assert_eq!(parts[1].corners, square);
     }
 
     #[test]

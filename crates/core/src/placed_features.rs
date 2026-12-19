@@ -516,6 +516,11 @@ impl PlacedFeatures {
                 });
             }
         }
+        // With a colour for each feature, the points lie over all lines, as the lines lie over all fills: whether the points
+        // of a feature share the ink of its lines must not depend on what else the tile holds.
+        if !painter.is_plain() {
+            ink.print(&mut picture.rgba, last.get().0);
+        }
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Points)
@@ -1176,23 +1181,32 @@ mod tests {
             ]
         };
         // Two of one colour that overlap in the east, and one of another colour between them in the file, in the west.
+        // Then a feature whose point lies on its own thin line in the east, and a line after it in the west.
         let shapes: Vec<crate::features::Shapes> = vec![
             vec![(ShapeKind::Polygon, vec![square(12.0, 2.0, 5.0)])],
             vec![(ShapeKind::Polygon, vec![square(1.0, 1.0, 3.0)])],
             vec![(ShapeKind::Polygon, vec![square(14.0, 4.0, 5.0)])],
+            vec![
+                (ShapeKind::Line, vec![vec![(11.0, 8.0), (19.0, 8.0)]]),
+                (ShapeKind::Points, vec![vec![(15.0, 8.0)]]),
+            ],
+            vec![(ShapeKind::Line, vec![vec![(1.0, 8.0), (5.0, 8.0)]])],
         ];
         let mut features = Features::from_shapes(None, &shapes);
         features.set_columns_for_tests(&[
             (Some("oak"), None, None),
             (Some("ash"), None, None),
             (Some("oak"), None, None),
+            (Some("elm"), None, None),
+            (Some("ash"), None, None),
         ]);
         let features = Arc::new(features);
         let (colours, _) = ColourBy::values(&features, "name").unwrap();
         let placed = PlacedFeatures::new(features, None, None).unwrap();
         let style = VectorStyle {
             fill: 0.5,
-            width: 0.0,
+            width: 0.4,
+            size: 9.0,
             colours,
             ..style()
         };

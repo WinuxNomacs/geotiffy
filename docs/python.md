@@ -255,10 +255,35 @@ print([(column.name, column.kind) for column in fields.columns])
 fields.save_picture("fields.png", 1000, style=geotiffy.VectorStyle("#0082c8", line_width=3, fill=0.5))
 ```
 
-- A `VectorStyle` is one colour, as `#rrggbb`, the width of lines and outlines and the size of points in pixels, and how much of what
-  lies below a polygon its fill hides, from 0 to 1.
+- A `VectorStyle` is one colour, as `#rrggbb`, the width of lines and outlines and the size of points in pixels, how much of what
+  lies below a polygon its fill hides, from 0 to 1, and the `shape` of points: "circle", "square", "triangle", "diamond" or "cross".
 - The file is read again for each picture, as it is on the disk then. One that would take more than 1 GB of memory is an error.
 - On a map with rasters, such a file is a layer of a project, as below.
+
+`colour_by` gives each feature a colour of its own, by a column or by its height, as the panel "Style" of the window does:
+
+```python
+ramp = geotiffy.VectorStyle(colour_by={"column": "yield", "ramp": "viridis", "range": [0, 10]})
+classes = geotiffy.VectorStyle(colour_by={"ramp": "batlow", "classes": {"split": "typed", "limits": [100, 200]}})   # by height
+crops = geotiffy.VectorStyle(colour_by={
+    "column": "crop",
+    "values": [{"value": "wheat", "colour": "#ffe119"}, {"value": "rye", "colour": "#f58231"}],
+    "others": "#808080",
+})
+```
+
+A feature without a value has the colour of the style, and `"reversed": True` turns a ramp around. The window keeps the style of such a
+file beside it, as `fields.geojson.style.json`. A picture or a layer without a style takes that one, and `fields.kept_style()` gives it,
+or `None`. `VectorStyle.load("blue.style.json")` reads such a file, and `style.save("fields.geojson.style.json")` writes one.
+
+`at` tells which features lie at a place in the coordinates of the file, the one drawn on top first: those with a polygon around it, and
+those with a point or a line within `reach`, in the same units. The first call reads the file again and keeps its features in memory for
+the later ones.
+
+```python
+for feature in fields.at(393250.0, 5817250.0, reach=2):
+    print(feature.index, feature.shapes, feature.values, feature.heights)
+```
 
 ## Projects
 
@@ -282,7 +307,8 @@ picture = again.picture((1000, 1000))
 
 - `crs` is the coordinate system of the map. Without it, the map has that of the lowest raster, or else of the lowest file of points,
   lines and polygons.
-- A GeoJSON, Shapefile or DXF file is known by its name. Without a `VectorStyle`, each such layer has another colour. For a file that
+- A GeoJSON, Shapefile or DXF file is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
+  such layer has another colour. For a file that
   names no coordinate system, `Layer("plan.dxf", crs=25833)` says what its numbers are in; without it they are taken to be in the system
   of the map.
 - A project file names its files and holds their styles, not their pixels or shapes.

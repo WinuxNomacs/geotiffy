@@ -11,7 +11,7 @@ use geotiffy_core::{
 use super::layers::{Action, note};
 use super::legend::{number, show_ramp};
 use super::panels;
-use super::styling::{Styling, choice, choose_ramp, labelled, steady};
+use super::styling::{Styling, choice, choose_ramp, file_buttons, labelled, steady};
 
 /// The colours that numbers get until others are chosen.
 const FIRST_RAMP: Ramp = Ramp::Viridis;
@@ -87,13 +87,14 @@ pub struct Others {
 }
 
 impl Styling {
-    /// `features` are those of the layer, once the window has them.
+    /// `features` are those of the layer, once the window has them, and `others` the other layers of the kind.
     pub(super) fn show_vector(
         &mut self,
         ui: &mut Ui,
         id: LayerId,
         vector: &VectorLayer,
         features: Option<&Arc<Features>>,
+        others: &[(LayerId, &str)],
         actions: &mut Vec<Action>,
     ) {
         let mut style = vector.style.clone();
@@ -102,6 +103,21 @@ impl Styling {
         if let Some(features) = features {
             self.show_colours(ui, id, vector, features, &mut style);
         }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            file_buttons(ui, id, actions);
+            if !others.is_empty() {
+                ui.menu_button("Copy to", |ui| {
+                    for (other, name) in others {
+                        if ui.button(*name).clicked() {
+                            let copied = Box::new(vector.style.clone());
+                            actions.push(Action::ChangeVectorStyle(*other, copied));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
         // Drawn anew only when something is different, and never as something that cannot be drawn.
         if style != vector.style && style.is_possible() {
             actions.push(Action::ChangeVectorStyle(id, Box::new(style)));
@@ -127,18 +143,29 @@ impl Styling {
             }
             for column in columns {
                 let other = By::Column(column.name.clone());
-                ui.selectable_value(&mut by, other, &column.name);
+                // A rule keeps names up to a length.
+                if is_kept(&column.name) {
+                    ui.selectable_value(&mut by, other, &column.name);
+                } else {
+                    let entry = egui::Button::selectable(false, &column.name);
+                    ui.add_enabled(false, entry)
+                        .on_disabled_hover_text("The name is too long to colour by");
+                }
             }
         });
         if by != before {
             style.colours = match &by {
                 By::One => ColourBy::One,
                 By::Height => ColourBy::ramp(features, Quantity::Height, FIRST_RAMP),
-                By::Column(name) if holds(name) == Some(Holds::Text) => values(features, name),
+                By::Column(name) if holds(name) == Some(Holds::Text) => {
+                    (self.values(id, features, name)).unwrap_or_else(|| style.colours.clone())
+                }
                 By::Column(name) => {
                     ColourBy::ramp(features, Quantity::Column(name.clone()), FIRST_RAMP)
                 }
             };
+            // What could not be made leaves what was there.
+            by = By::of(&style.colours);
         }
         let (of, has_numbers, has_values) = match &by {
             By::One => return,
@@ -154,7 +181,7 @@ impl Styling {
                 (
                     Quantity::Column(name.clone()),
                     holds != Some(Holds::Text),
-                    holds != Some(Holds::Number),
+                    matches!(holds, Some(Holds::Text | Holds::Whole)),
                 )
             }
         };
@@ -176,6 +203,17 @@ impl Styling {
                     ui.selectable_value(&mut kind, other, other.name());
                 }
             });
+        } else if kind_before != Kind::Values {
+            // A rule from elsewhere, for a column that held numbers there.
+            note(
+                ui,
+                "The column holds text, so that all features have the colour of the layer.",
+            );
+            choice(ui, "Show as:", kind.name(), |ui| {
+                for other in [kind_before, Kind::Values] {
+                    ui.selectable_value(&mut kind, other, other.name());
+                }
+            });
         }
         if kind != kind_before {
             let (ramp, is_reversed) = match &style.colours {
@@ -193,8 +231,10 @@ impl Styling {
                     ColourBy::classes(features, of.clone(), Split::EqualSteps, FIRST_CLASSES, ramp)
                 }
                 Kind::Values => match &of {
-                    Quantity::Column(name) => values(features, name),
-                    Quantity::Height => ColourBy::One,
+                    Quantity::Column(name) => {
+                        (self.values(id, features, name)).unwrap_or_else(|| style.colours.clone())
+                    }
+                    Quantity::Height => style.colours.clone(),
                 },
             };
             set_reversed(&mut style.colours, is_reversed);
@@ -212,7 +252,7 @@ impl Styling {
                 let size = vec2(ui.available_width(), 14.0);
                 show_ramp(ui, *ramp, *is_reversed, &Finish::default(), size);
                 ui.checkbox(is_reversed, "The other way round");
-                let speed = ((*high - *low).abs() / 200.0).max(f64::MIN_POSITIVE);
+                let speed = speed(*low, *high);
                 let (lowest, highest) = (*low, *high);
                 labelled(ui, "From:", |ui, label| {
                     let field = DragValue::new(low).speed(speed).range(f64::MIN..=highest);
@@ -229,7 +269,10 @@ impl Styling {
                     (*low, *high) = all;
                 }
             }
-            ColourBy::Classes { .. } => show_classes(ui, features, &mut style.colours),
+            ColourBy::Classes { .. } => {
+                let counted = (id, Arc::as_ptr(features) as usize);
+                show_classes(ui, features, &mut style.colours, counted, &mut self.asked);
+            }
             ColourBy::Values {
                 column,
                 values,
@@ -264,6 +307,29 @@ impl Styling {
         }
     }
 
+    /// A colour for each value of a column, with how many values share the colour of the others kept for the panel.
+    /// `None` when the column has no values that can each have one.
+    fn values(
+        &mut self,
+        layer: LayerId,
+        features: &Arc<Features>,
+        column: &str,
+    ) -> Option<ColourBy> {
+        let (rule, count) = ColourBy::values(features, column)?;
+        let listed = match &rule {
+            ColourBy::Values { values, .. } => values.len(),
+            _ => 0,
+        };
+        self.others = Some(Others {
+            layer,
+            column: column.to_owned(),
+            features: Arc::as_ptr(features) as usize,
+            listed,
+            count,
+        });
+        Some(rule)
+    }
+
     /// How many values the column holds that the rule gives no colour of their own. Counted once: it reads every feature.
     fn count_others(
         &mut self,
@@ -281,6 +347,7 @@ impl Styling {
         }
         let count = match ColourBy::values(features, column) {
             Some((ColourBy::Values { values, .. }, more)) => {
+                // Counted here for a rule that came from elsewhere.
                 let is_left_out =
                     |(key, _): &&(Key, [u8; 3])| !listed.iter().any(|it| it.0 == *key);
                 more + values.iter().filter(is_left_out).count()
@@ -298,10 +365,28 @@ impl Styling {
     }
 }
 
-/// A colour for each value of a column, or one colour when it has no values to tell apart.
-fn values(features: &Features, column: &str) -> ColourBy {
-    ColourBy::values(features, column).map_or(ColourBy::One, |(rule, _)| rule)
+/// Whether a rule can name a column.
+fn is_kept(column: &str) -> bool {
+    let rule = ColourBy::Values {
+        column: column.to_owned(),
+        values: Vec::new(),
+        others: [0; 3],
+    };
+    rule.is_possible()
 }
+
+/// How far a drag of one point moves a number between two others: a part of what lies between them, or of the numbers
+/// themselves when nothing does. In parts, since the highest less the lowest can be more than a number holds.
+fn speed(low: f64, high: f64) -> f64 {
+    let speed = (high / 200.0 - low / 200.0).abs();
+    match speed > 0.0 {
+        true => speed,
+        false => low.abs().max(1.0) / 200.0,
+    }
+}
+
+/// What was last asked of the numbers of a layer: its features, how they were split, and into how many classes.
+pub type Asked = ((LayerId, usize), Split, usize);
 
 fn set_reversed(colours: &mut ColourBy, reversed: bool) {
     if let ColourBy::Ramp { is_reversed, .. } | ColourBy::Classes { is_reversed, .. } = colours {
@@ -349,7 +434,15 @@ fn show_marks(ui: &mut Ui, style: &mut VectorStyle) {
     });
 }
 
-fn show_classes(ui: &mut Ui, features: &Features, colours: &mut ColourBy) {
+/// `counted` are the layer and its features, and `asked` what was last found out for them: numbers that do not differ
+/// enough give fewer classes than asked for, and are not read again for the same count while the pointer moves.
+fn show_classes(
+    ui: &mut Ui,
+    features: &Features,
+    colours: &mut ColourBy,
+    counted: (LayerId, usize),
+    asked: &mut Option<Asked>,
+) {
     let ColourBy::Classes {
         of,
         ramp,
@@ -380,9 +473,26 @@ fn show_classes(ui: &mut Ui, features: &Features, colours: &mut ColourBy) {
     });
     choose_ramp(ui, ramp);
     ui.checkbox(is_reversed, "The other way round");
-    // Limits that are typed stay until another count is asked for.
-    let is_found_anew = count != count_before || (*split != split_before && *split != Split::Typed);
-    if is_found_anew {
+    if *split == Split::Typed {
+        // Limits that are typed stay: fewer classes lose the highest ones, and more go on in the last step.
+        *asked = None;
+        limits.truncate(count - 1);
+        while limits.len() < count - 1 {
+            let next = match limits[..] {
+                [.., before, last] => last + (last - before),
+                [only] => only + 1.0,
+                [] => (of.range(features)).map_or(0.0, |(low, high)| low / 2.0 + high / 2.0),
+            };
+            let rises = limits.last().is_none_or(|last| next > *last);
+            if !(rises && next.is_finite()) {
+                break;
+            }
+            limits.push(next);
+        }
+    } else if (count != count_before || *split != split_before)
+        && *asked != Some((counted, *split, count))
+    {
+        *asked = Some((counted, *split, count));
         let found = ColourBy::classes(features, of.clone(), *split, count, *ramp);
         if let ColourBy::Classes { limits: found, .. } = found {
             *limits = found;
@@ -409,9 +519,13 @@ fn show_classes(ui: &mut Ui, features: &Features, colours: &mut ColourBy) {
             // Between its neighbours.
             let least = below.checked_sub(1).map_or(f64::MIN, |it| around[it]);
             let most = around.get(class).copied().unwrap_or(f64::MAX);
+            // And never at one of them, which would leave a class without numbers.
             let field = DragValue::new(&mut limits[below])
-                .speed(spread / 200.0)
-                .range(least..=most)
+                .speed(speed(
+                    least.max(around[0]),
+                    most.min(around[around.len() - 1]),
+                ))
+                .range(least.next_up()..=most.next_down())
                 .prefix("from ");
             let field = ui.add(field);
             let value = limits[below];
@@ -437,4 +551,24 @@ fn show_colour(ui: &mut Ui, [red, green, blue]: [u8; 3]) {
 fn choose_colour(ui: &mut Ui, colour: &mut [u8; 3], of: &str) {
     let button = ui.color_edit_button_srgb(colour);
     panels::name(&button, &format!("Colour of {of}"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_moves_a_number_also_when_nothing_or_too_much_lies_between_the_limits() {
+        assert_eq!(speed(0.0, 10.0), 0.05);
+        assert_eq!(speed(3.0, 3.0), 0.015);
+        assert_eq!(speed(0.0, 0.0), 0.005);
+        let widest = speed(-f64::MAX, f64::MAX);
+        assert!(widest.is_finite() && widest > 1e305, "{widest}");
+    }
+
+    #[test]
+    fn a_rule_names_columns_up_to_a_length() {
+        assert!(is_kept("trees") && is_kept(&"n".repeat(1000)));
+        assert!(!is_kept(&"n".repeat(1001)));
+    }
 }

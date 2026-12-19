@@ -243,6 +243,8 @@ struct App {
     saving_files: Vec<Saving>,
     /// Styles that are being loaded or looked for, with the layers they are for.
     fetching_styles: Vec<(LayerId, Job<Fetched>)>,
+    /// The same for layers of points, lines and polygons.
+    fetching_looks: Vec<(LayerId, Job<vectors::FetchedLook>)>,
 }
 
 struct Saving {
@@ -395,6 +397,7 @@ impl App {
             saving: None,
             saving_files: Vec::new(),
             fetching_styles: Vec::new(),
+            fetching_looks: Vec::new(),
         }
     }
 
@@ -649,7 +652,7 @@ impl App {
         self.receive_vector_jobs(context);
         self.receive_overviews(context);
         self.receive_edits(context);
-        self.receive_styles();
+        self.receive_styles(context);
         self.receive_ranges(context);
         self.receive_made(context);
         self.receive_projects(context);
@@ -861,6 +864,10 @@ impl App {
             self.identified = identified.and_then(|it| it.moved(old, crs));
         }
         self.view = self.view.and_then(|view| view.moved(&old?, crs));
+        // Without a view, the scale at which the place was clicked has no meaning in the new system.
+        if self.view.is_none() {
+            self.identified = None;
+        }
         if let Some((identified, view)) = self.identified.as_mut().zip(self.view) {
             identified.name_place(view.scale);
         }
@@ -1039,7 +1046,13 @@ impl App {
             }
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::Move(layer, place) => self.map.move_to(layer, place),
-            Action::Remove(layer) => self.leave(Leaving::Remove(layer), context),
+            Action::Remove(layer) => {
+                self.leave(Leaving::Remove(layer), context);
+                // What the layers that are left hold at the clicked place, of which fewer may have been told.
+                if self.map.layer(layer).is_none() {
+                    self.identify_again(context);
+                }
+            }
             Action::Reload(layer) => self.leave(Leaving::Reload(layer), context),
             Action::BuildAgain(layer) => {
                 if let Some(shown) = self.shown.get_mut(&layer) {
@@ -1102,14 +1115,30 @@ impl App {
             Action::ChoosePolygons(purpose) => self.choose_polygons(purpose, context, frame),
             Action::LoadTable => self.load_table(context, frame),
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
-            Action::ChangeVectorStyle(layer, style) => self.change_vector_style(layer, *style),
+            Action::ChangeVectorStyle(layer, style) => {
+                self.change_vector_style(layer, *style, context);
+            }
             Action::LookAgain(layer) => self.find_ranges(layer),
             Action::UseStyle(layer, style) => self.use_style(layer, *style),
-            Action::SaveStyle(layer) => self.save_style(layer, context),
-            Action::SaveStyleAs(layer) => self.save_style_as(layer, context, frame),
-            Action::LoadStyle(layer) => self.load_style(layer, context, frame),
+            Action::SaveStyle(layer) => {
+                if !self.save_look(layer, context) {
+                    self.save_style(layer, context);
+                }
+            }
+            Action::SaveStyleAs(layer) => {
+                if !self.save_look_as(layer, context, frame) {
+                    self.save_style_as(layer, context, frame);
+                }
+            }
+            Action::LoadStyle(layer) => {
+                if !self.load_look(layer, context, frame) {
+                    self.load_style(layer, context, frame);
+                }
+            }
             Action::FirstStyle(layer) => {
-                if let Some(shown) = self.shown.get(&layer) {
+                if !self.first_look(layer, context)
+                    && let Some(shown) = self.shown.get(&layer)
+                {
                     let file = shown.file.clone();
                     let find = move || jobs::first_style(&file).map(Some);
                     self.fetching_styles
@@ -1147,6 +1176,7 @@ impl App {
         self.reloading.retain(|(other, _)| *other != layer);
         self.to_find.retain(|(other, _)| *other != layer);
         self.fetching_styles.retain(|(other, _)| *other != layer);
+        self.fetching_looks.retain(|(other, _)| *other != layer);
         if self
             .finding
             .as_ref()
@@ -1253,7 +1283,7 @@ impl App {
         }
     }
 
-    fn receive_styles(&mut self) {
+    fn receive_styles(&mut self, context: &egui::Context) {
         let mut finished = Vec::new();
         self.saving_files
             .retain(|saving| match saving.job.result() {
@@ -1284,6 +1314,7 @@ impl App {
                 Err(message) => self.messages.push(message),
             }
         }
+        self.receive_looks(context);
     }
 
     /// Writes the style beside the file. It is ours to replace there.
@@ -1496,6 +1527,13 @@ impl App {
     }
 
     /// Looks up what the files hold at a place on the map.
+    /// Asks again what lies at the clicked place, after the layers or their looks have changed.
+    fn identify_again(&mut self, context: &egui::Context) {
+        if let Some(identified) = &self.identified {
+            self.identify(identified.place(), identified.scale(), context);
+        }
+    }
+
     /// `scale` is what a point of the window is on the map, which says how near to the place counts as there.
     fn identify(&mut self, place: (f64, f64), scale: f64, context: &egui::Context) {
         let layers = self.visible().map(|(layer, shown)| Asked {

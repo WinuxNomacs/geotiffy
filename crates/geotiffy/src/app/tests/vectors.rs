@@ -813,7 +813,8 @@ fn a_point_is_hit_by_its_size_and_not_by_the_width_of_lines_and_long_names_are_c
         size: 2.0,
         ..look(&mut window)
     };
-    app(&mut window).change_vector_style(layer, wide_lines);
+    let context = window.ctx.clone();
+    app(&mut window).change_vector_style(layer, wide_lines, &context);
     wait(&mut window, "the tiles", is_quiet);
     let (x, y) = from_middle(&mut window, (3.01, 44.99));
     click_map(&mut window, x + 20.0, y);
@@ -826,6 +827,99 @@ fn a_point_is_hit_by_its_size_and_not_by_the_width_of_lines_and_long_names_are_c
     // The name of a column up to 300 characters, and a text without what is not printed.
     window.get_by_label(&format!("{}...", "n".repeat(300)));
     window.get_by_label("a b");
+}
+
+#[test]
+fn a_rule_from_elsewhere_for_a_column_that_is_missing_or_holds_text_is_kept_and_explained() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let (layer, context) = (vector(&mut window, 0), window.ctx.clone());
+    let ramp = |column: &str| ColourBy::Ramp {
+        of: Quantity::Column(column.into()),
+        ramp: Ramp::Magma,
+        is_reversed: false,
+        low: 0.0,
+        high: 1.0,
+    };
+    let give = |window: &mut Window, colours: ColourBy| {
+        let style = VectorStyle {
+            colours,
+            ..look(window)
+        };
+        app(window).change_vector_style(layer, style, &context);
+        wait(window, "the tiles", is_quiet);
+    };
+    let offered = |window: &mut Window, entry: &str| {
+        let list = window.get_by_role_and_label(egui::Role::ComboBox, "Show as:");
+        list.click();
+        window.run_steps(4);
+        let is_there = window
+            .query_by_role_and_label(egui::Role::Button, entry)
+            .is_some();
+        window.key_press(Key::Escape);
+        window.run_steps(2);
+        is_there
+    };
+
+    give(&mut window, ramp("gone"));
+    window.get_by_label_contains("The file has no such column");
+    // Nothing that would need its values, which would lose the rule.
+    assert!(!offered(&mut window, "A colour for each value"));
+    choose(&mut window, "Show as:", "Classes");
+    assert!(matches!(
+        look(&mut window).colours,
+        ColourBy::Classes { of: Quantity::Column(name), .. } if name == "gone"
+    ));
+
+    give(&mut window, ramp("kind"));
+    window.get_by_label_contains("The column holds text");
+    assert!(offered(&mut window, "A colour for each value"));
+    choose(&mut window, "Show as:", "A colour for each value");
+    assert!(matches!(
+        look(&mut window).colours,
+        ColourBy::Values { column, values, .. } if column == "kind" && values.len() == 2
+    ));
+    assert!(
+        window
+            .query_by_label_contains("The column holds text")
+            .is_none()
+    );
+}
+
+#[test]
+fn what_is_told_at_a_click_follows_the_layers_and_their_sizes_as_they_change() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    write_geojson(&at("pile.geojson"), &[SQUARE; 2]);
+    write_geojson(&at("stack.geojson"), &[SQUARE; 13]);
+    write_geojson(&at("spot.geojson"), &[POINT]);
+    let mut window = open(&[
+        &at("spot.geojson"),
+        &at("pile.geojson"),
+        &at("stack.geojson"),
+    ]);
+    assert_eq!(layers(&mut window), ["stack", "pile", "spot"]);
+    // Twelve points beside the point, inside the squares: the top layer uses up what is told.
+    let (x, y) = from_middle(&mut window, (3.01, 44.99));
+    click_map(&mut window, x + 12.0, y);
+    wait(&mut window, "what lies there", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [10, 0, 0]);
+    window.get_by_label("And 5 more features here.");
+
+    click(&mut window, "More for stack");
+    click(&mut window, "Remove from the map");
+    wait(&mut window, "what lies there", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [2, 0]);
+
+    // A point that grows comes within reach of the place.
+    let (spot, context) = (vector(&mut window, 1), window.ctx.clone());
+    let large = VectorStyle {
+        size: 30.0,
+        ..VectorStyle::nth(0)
+    };
+    app(&mut window).change_vector_style(spot, large, &context);
+    wait(&mut window, "what lies there", is_quiet);
+    assert_eq!(found_at_the_click(&mut window), [2, 1]);
 }
 
 /// Three squares side by side, with a text, a whole number and a number with decimals each.
@@ -945,6 +1039,18 @@ fn features_are_coloured_by_a_column_as_a_ramp_as_classes_or_one_by_one_with_a_l
     assert_eq!(limits(&mut window), (vec![20.0], Split::Typed));
     type_number(&mut window, "Lower limit of class 2", "33");
     assert_eq!(limits(&mut window), (vec![33.0], Split::Typed));
+    // More classes go on from the typed ones, and a limit never meets the one below it.
+    type_number(&mut window, "Classes:", "3");
+    assert_eq!(limits(&mut window).0, [33.0, 34.0]);
+    type_number(&mut window, "Lower limit of class 3", "20");
+    let (typed, _) = limits(&mut window);
+    assert!(typed[1] > 33.0 && typed[1] < 33.001, "{typed:?}");
+    type_number(&mut window, "Classes:", "2");
+    assert_eq!(limits(&mut window), (vec![33.0], Split::Typed));
+    // Found anew from the numbers, also when the same was asked before the limits were typed.
+    choose(&mut window, "Limits:", "Equal numbers of features");
+    assert_eq!(limits(&mut window), (vec![20.0], Split::EqualCounts));
+    choose(&mut window, "Limits:", "Typed in");
 
     choose(&mut window, "Show as:", "A colour for each value");
     let values = |window: &mut Window| match look(window).colours {
@@ -979,4 +1085,132 @@ fn features_are_coloured_by_a_column_as_a_ramp_as_classes_or_one_by_one_with_a_l
     choose(&mut window, "Colour by:", "One colour");
     assert_eq!(look(&mut window).colours, ColourBy::One);
     assert!(window.query_by_label("By share").is_none());
+}
+
+#[test]
+fn a_vector_style_that_is_saved_is_there_when_the_file_is_opened_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let first = look(&mut window);
+    choose(&mut window, "Colour by:", "trees");
+    choose(&mut window, "Points as:", "Crosses");
+    let chosen = look(&mut window);
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    let kept = folder.path().join("fields.geojson.style.json");
+    assert_eq!(VectorStyle::load(&kept).unwrap(), chosen);
+    window.get_by_label_contains("The file opens in this style from now on");
+
+    let file = folder.path().join("fields.geojson");
+    let mut window = open(&[&file]);
+    assert_eq!(look(&mut window), chosen);
+    click(&mut window, "More for fields");
+    click(&mut window, "Style");
+    click(&mut window, "First look");
+    wait(&mut window, "the first look", is_quiet);
+    assert_eq!(look(&mut window), first);
+    // It is still the saved one that counts next time. A project says how its own layers look.
+    let mut window = open(&[&file]);
+    assert_eq!(look(&mut window), chosen);
+}
+
+#[test]
+fn a_damaged_vector_style_is_named_and_the_file_opens_in_its_first_look() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("fields.geojson");
+    write_fields(&file);
+    let kept = VectorStyle::beside(&file);
+    // That of a raster.
+    fs::write(&kept, r#"{"geotiffy_style": 1}"#).unwrap();
+    let mut window = open(&[&file]);
+    window.get_by_label_contains("fields.geojson.style.json");
+    window.get_by_label_contains("the style of a raster");
+    assert_eq!(look(&mut window), VectorStyle::nth(0));
+    assert!(app(&mut window).messages.is_empty());
+
+    click(&mut window, "More for fields");
+    click(&mut window, "Style");
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(VectorStyle::load(&kept).unwrap(), VectorStyle::nth(0));
+    click(&mut window, "Close");
+    assert!(
+        window
+            .query_by_label_contains("the style of a raster")
+            .is_none()
+    );
+
+    // One that cannot be written leaves the layer as it looks, and says so.
+    fs::remove_file(&kept).unwrap();
+    fs::create_dir(&kept).unwrap();
+    choose(&mut window, "Points as:", "Squares");
+    click(&mut window, "Save");
+    wait(&mut window, "the message", is_quiet);
+    window.get_by_label_contains("The layer keeps its style until the window closes");
+    assert_eq!(look(&mut window).shape, PointShape::Square);
+}
+
+#[test]
+fn a_vector_style_is_copied_to_another_layer_saved_elsewhere_and_loaded() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    write_fields(&at("fields.geojson"));
+    write_geojson(&at("areas.geojson"), &[SQUARE]);
+    let mut window = open(&[&at("areas.geojson"), &at("fields.geojson")]);
+    assert_eq!(layers(&mut window), ["fields", "areas"]);
+    let of = |window: &mut Window, place: usize| match &app(window).map.layers()[place].data {
+        LayerData::Vector(vector) => vector.style.clone(),
+        _ => panic!("not a vector"),
+    };
+    assert_ne!(of(&mut window, 0).colour, of(&mut window, 1).colour);
+    click(&mut window, "More for fields");
+    click(&mut window, "Style");
+    choose(&mut window, "Points as:", "Diamonds");
+    let chosen = of(&mut window, 0);
+    click(&mut window, "Copy to");
+    window
+        .get_by_role_and_label(egui::Role::Button, "areas")
+        .click();
+    window.run_steps(4);
+    wait(&mut window, "the style", is_quiet);
+    assert_eq!(of(&mut window, 1), chosen);
+
+    // Where the user says, with the ending of a style.
+    let context = window.ctx.clone();
+    let [fields, areas] = [0, 1].map(|place| vector(&mut window, place));
+    let source = at("fields.geojson");
+    let chosen_name = at("mine");
+    app(&mut window).write_look(chosen.clone(), source.clone(), &context, move || {
+        Ok(Some(chosen_name))
+    });
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(VectorStyle::load(&at("mine.style.json")).unwrap(), chosen);
+    // The name of the file itself gets the ending too, so that the file stays what it is.
+    let before = fs::read(&source).unwrap();
+    let itself = source.clone();
+    app(&mut window).write_look(chosen.clone(), source.clone(), &context, move || {
+        Ok(Some(itself))
+    });
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(fs::read(&source).unwrap(), before);
+    assert_eq!(
+        VectorStyle::load(&VectorStyle::beside(&source)).unwrap(),
+        chosen
+    );
+
+    let other = VectorStyle {
+        fill: 1.0,
+        ..VectorStyle::nth(4)
+    };
+    other.save(&at("other.style.json"), &[], false).unwrap();
+    let loaded = at("other.style.json");
+    app(&mut window).fetch_look(areas, &context, move || Ok(Some(loaded)));
+    wait(&mut window, "the style", is_quiet);
+    assert_eq!(of(&mut window, 1), other);
+    assert_eq!(of(&mut window, 0), chosen);
+    // A file that holds no such style leaves the layer as it is, with the reason.
+    app(&mut window).fetch_look(fields, &context, move || Ok(Some(source)));
+    wait(&mut window, "the message", is_quiet);
+    assert_eq!(of(&mut window, 0), chosen);
+    window.get_by_label_contains("cannot use the style");
 }

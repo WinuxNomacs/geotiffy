@@ -9,8 +9,11 @@ pub(crate) struct Ink {
     sums: Vec<f32>,
     /// The rows that outlines have touched since they were last added up.
     rows: Option<(usize, usize)>,
-    /// The part that is not empty: from a column and a row up to others.
-    touched: Option<[usize; 4]>,
+    /// The rows that are not empty, from one up to another.
+    touched: Option<(usize, usize)>,
+    /// For each row, the columns that are not empty, from one up to another. Laying the ink over a picture then costs
+    /// what was drawn, and not the box around it, which for a slanted line is far more.
+    spans: Vec<(u32, u32)>,
 }
 
 impl Ink {
@@ -22,19 +25,24 @@ impl Ink {
             sums: Vec::new(),
             rows: None,
             touched: None,
+            spans: vec![(0, 0); height],
         }
     }
 
-    fn touch(&mut self, [left, top, right, bottom]: [usize; 4]) {
+    /// Notes that a row has ink from a column up to another.
+    fn touch(&mut self, row: usize, first: usize, end: usize) {
+        if first >= end {
+            return;
+        }
         self.touched = Some(match self.touched {
-            None => [left, top, right, bottom],
-            Some(all) => [
-                all[0].min(left),
-                all[1].min(top),
-                all[2].max(right),
-                all[3].max(bottom),
-            ],
+            None => (row, row + 1),
+            Some((top, bottom)) => (top.min(row), bottom.max(row + 1)),
         });
+        let span = &mut self.spans[row];
+        *span = match span.0 < span.1 {
+            true => (span.0.min(first as u32), span.1.max(end as u32)),
+            false => (first as u32, end as u32),
+        };
     }
 
     /// Draws from one point to another with round ends. From a point to itself, that is a dot. Where a line meets itself or
@@ -59,7 +67,6 @@ impl Ink {
         ) else {
             return;
         };
-        self.touch([left, top, right, bottom]);
         let along = (to.0 - from.0, to.1 - from.1);
         let squared = along.0 * along.0 + along.1 * along.1;
         let inverse = if squared > 0.0 { 1.0 / squared } else { 0.0 };
@@ -78,6 +85,7 @@ impl Ink {
             if first >= end {
                 continue;
             }
+            self.touch(row, first, end);
             let cover = &mut self.cover[row * self.width..][first..end];
             for (column, cover) in (first..).zip(cover) {
                 let place = (column as f32 + 0.5 - from.0, y - from.1);
@@ -160,30 +168,34 @@ impl Ink {
         let Some((first, end)) = self.rows.take() else {
             return;
         };
-        self.touch([0, first, self.width, end]);
         for row in first..end {
             let sums = &mut self.sums[row * (self.width + 1)..][..=self.width];
             let cover = &mut self.cover[row * self.width..][..self.width];
             let mut sum = 0.0;
-            for (cover, added) in cover.iter_mut().zip(&*sums) {
+            let (mut left, mut right) = (self.width, 0);
+            for (column, (cover, added)) in cover.iter_mut().zip(&*sums).enumerate() {
                 sum += added;
                 let turns = sum.abs() % 2.0;
                 let inside = 1.0 - (1.0 - turns).abs();
                 // Rounding leaves next to nothing where there is nothing.
                 if inside > 1e-3 {
                     *cover = cover.max(inside * strength);
+                    (left, right) = (left.min(column), column + 1);
                 }
             }
             sums.fill(0.0);
+            self.touch(row, left, right);
         }
     }
 
     /// Lays all of it over a picture in one colour, and starts over.
     pub(crate) fn print(&mut self, rgba: &mut [u8], colour: [u8; 3]) {
-        let Some([left, top, right, bottom]) = self.touched.take() else {
+        let Some((top, bottom)) = self.touched.take() else {
             return;
         };
         for row in top..bottom {
+            let (left, right) = std::mem::take(&mut self.spans[row]);
+            let (left, right) = (left as usize, right as usize);
             let cover = &mut self.cover[row * self.width..][left..right];
             let pixels = &mut rgba[(row * self.width + left) * 4..][..(right - left) * 4];
             for (cover, pixel) in cover.iter_mut().zip(pixels.as_chunks_mut::<4>().0) {
@@ -305,6 +317,27 @@ mod tests {
                 close(*cover, whole.cover[row * 100 + column], 2e-3);
             }
         }
+    }
+
+    #[test]
+    fn laying_the_ink_over_a_picture_takes_all_of_it_and_walks_only_what_was_drawn() {
+        let mut ink = Ink::new(100, 100);
+        ink.line((5.5, 3.2), (94.1, 97.7), 2.0);
+        // A slanted line is far less than the box around it.
+        let walked: u32 = ink.spans.iter().map(|span| span.1 - span.0).sum();
+        assert!(walked > 300 && walked < 1000, "{walked}");
+        outline(&mut ink, &[(60.5, 10.0), (90.0, 10.0), (90.0, 30.25)]);
+        ink.fill(0.5);
+        ink.line((20.0, 80.0), (20.0, 80.0), 6.0);
+        let cover = ink.cover.clone();
+        assert!(cover[80 * 100 + 20] == 1.0 && cover[15 * 100 + 85] == 0.5);
+        let mut rgba = vec![0; 100 * 100 * 4];
+        ink.print(&mut rgba, [10, 20, 30]);
+        for (pixel, cover) in rgba.as_chunks::<4>().0.iter().zip(&cover) {
+            assert_eq!(pixel[3], (cover * 255.0).round() as u8);
+        }
+        assert_eq!(total(&ink), 0.0);
+        assert!(ink.touched.is_none() && ink.spans.iter().all(|span| *span == (0, 0)));
     }
 
     #[test]

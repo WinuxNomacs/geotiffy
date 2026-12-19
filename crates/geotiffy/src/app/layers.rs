@@ -295,6 +295,9 @@ impl Panel<'_> {
                             "The file names no coordinate system. It is placed as if it had that of the map.",
                         );
                     }
+                    if let Some(problem) = &shown.style_problem {
+                        warning(ui, &format!("Shown in its first look: {problem}"));
+                    }
                     if let Some(problem) = &shown.problem {
                         warning(ui, problem);
                         if ui.small_button("Reload").clicked() {

@@ -502,9 +502,10 @@ Given a [project](#projects) (a name ending in `.geotiffy`), it draws the projec
 and opacity, over the part of the map the project shows, in the map's coordinate system. `--style` is then an error. A layer whose file
 is missing or cannot be read is an error too, which names the file.
 
-Given a GeoJSON, Shapefile or DXF file, it draws all its points, lines and polygons in one colour, in the file's own coordinate
+Given a GeoJSON, Shapefile or DXF file, it draws all its points, lines and polygons, in the file's own coordinate
 system, or by its bare numbers when it names none. `--size` is then the longer side itself, with a margin of a few pixels in it, so
-that points and outlines at the edge are whole, and `--style` is an error. The file is read whole, so one that would take more than
+that points and outlines at the edge are whole. `--style` is then a style that the window saved for such a file: that of a raster is
+an error, and the other way round. The file is read whole, so one that would take more than
 1 GB of memory is an error, and so is one that holds nothing with a place. A project without a view is drawn with the same margin
 around its vector layers.
 
@@ -512,8 +513,8 @@ On Windows, a project can name files on other computers (`\\server\maps\a.tif`),
 project is an error that names the computers, also when the layer is not shown, unless `--other-computers` is given. The computer that
 the project itself lies on does not count.
 
-- `--style`: a style saved in the window. Without it, the style kept beside the file (`map.tif.style.json`) is used, and
-  without that one the look in which the window first opens the file.
+- `--style`: a style saved in the window. Without it, the style kept beside the file (`map.tif.style.json`, `fields.geojson.style.json`)
+  is used, and without that one the look in which the window first opens the file.
 - `--size`: the longer side of the picture in pixels, 2000 by default and at most 10000. The picture never has more pixels
   than the file, or than the finest layer of a project.
 - `--basemap`: map tiles downloaded from a service and drawn under everything, in the coordinate system of the file or the map:
