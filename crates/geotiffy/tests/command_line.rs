@@ -738,19 +738,18 @@ fn picture_draws_a_vector_file_whole_in_its_own_coordinate_system() {
         Some(0)
     );
     assert_eq!(middle("bluer.png"), [0, 0, 255, 255]);
-    // The style is never written over, and one that cannot be used is an error that names it.
+    // The style is never written over, also under a name that a picture may have, and one that cannot be used is an
+    // error that names it.
+    fs::write(at("look.png"), look("#0000ff")).unwrap();
     let (code, errors) = draw(&[
         "square.geojson",
-        "blue.style.json",
+        "look.png",
         "--style",
-        "blue.style.json",
+        "look.png",
         "--overwrite",
     ]);
     assert_eq!(code, Some(1), "{errors}");
-    assert_eq!(
-        fs::read_to_string(at("blue.style.json")).unwrap(),
-        look("#0000ff")
-    );
+    assert_eq!(fs::read_to_string(at("look.png")).unwrap(), look("#0000ff"));
     fs::write(at("square.geojson.style.json"), r#"{"geotiffy_style": 1}"#).unwrap();
     let (code, errors) = draw(&["square.geojson", "no.png"]);
     assert_eq!(code, Some(1));

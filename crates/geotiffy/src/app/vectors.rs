@@ -310,24 +310,36 @@ impl App {
         let Some((style, file)) = self.look(layer) else {
             return false;
         };
-        let (style, source) = (style.clone(), file.to_owned());
-        let name = source.file_stem().unwrap_or_default().to_string_lossy();
+        let style = style.clone();
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
         let dialog = super::style_dialog(frame)
             .set_file_name(format!("{name}{}", geotiffy_core::STYLE_SUFFIX));
         let folders = self.folders.clone();
         let ask = move || super::open_dialog::ask_where_to_save(dialog, "Save the style", &folders);
-        self.write_look(style, source, context, ask);
+        let save = move |file: &Path, sources: &[&Path], overwrite| {
+            style
+                .save(file, sources, overwrite)
+                .map_err(|it| it.to_string())
+        };
+        self.write_style(save, context, ask);
         true
     }
 
-    /// `ask` finds out where to write, in the thread that does the work.
-    pub(super) fn write_look(
+    /// Writes a style where the user says. `ask` finds that out, and `save` writes, both in the thread that does the
+    /// work. The file of no layer is replaced: a style may be called `.json`, which a GeoJSON file may be too.
+    pub(super) fn write_style(
         &mut self,
-        style: VectorStyle,
-        source: PathBuf,
+        save: impl FnOnce(&Path, &[&Path], bool) -> Result<(), String> + Send + 'static,
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        let rasters = self
+            .shown
+            .values()
+            .map(|shown| shown.file.path().to_owned());
+        let sources: Vec<PathBuf> = rasters
+            .chain(self.vector_files().map(|(_, file)| file))
+            .collect();
         let is_writing = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writing = is_writing.clone();
         let job = Job::start(context, move || {
@@ -336,10 +348,9 @@ impl App {
             };
             writing.store(true, std::sync::atomic::Ordering::Relaxed);
             let (file, overwrite) = super::saving::style_name(chosen);
-            match style.save(&file, &[&source], overwrite) {
-                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
-                Err(error) => Err(error.to_string()),
-            }
+            let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+            save(&file, &sources, overwrite)?;
+            Ok(Some(format!("Saved {}.", file.display())))
         });
         self.saving_files.push(super::Saving { job, is_writing });
     }
@@ -432,6 +443,12 @@ impl App {
         // What lies near enough to a clicked place follows from how large points and how wide lines are.
         let reaches = (vector.style.size, vector.style.width) != (style.size, style.width);
         vector.style = style;
+        // The style that could not be used is no longer why the layer looks as it does.
+        if let Some(shown) = self.vectors.get_mut(&layer)
+            && shown.first != vector.style
+        {
+            shown.style_problem = None;
+        }
         self.draw_vector_anew(layer);
         if reaches {
             self.identify_again(context);

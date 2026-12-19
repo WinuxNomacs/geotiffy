@@ -1180,17 +1180,20 @@ fn a_vector_style_is_copied_to_another_layer_saved_elsewhere_and_loaded() {
     let [fields, areas] = [0, 1].map(|place| vector(&mut window, place));
     let source = at("fields.geojson");
     let chosen_name = at("mine");
-    app(&mut window).write_look(chosen.clone(), source.clone(), &context, move || {
-        Ok(Some(chosen_name))
-    });
+    let write = |window: &mut Window, to: PathBuf| {
+        let style = chosen.clone();
+        let save = move |file: &Path, sources: &[&Path], overwrite| {
+            let saved = style.save(file, sources, overwrite);
+            saved.map_err(|it| it.to_string())
+        };
+        app(window).write_style(save, &context, move || Ok(Some(to)));
+    };
+    write(&mut window, chosen_name);
     wait(&mut window, "the file", is_quiet);
     assert_eq!(VectorStyle::load(&at("mine.style.json")).unwrap(), chosen);
     // The name of the file itself gets the ending too, so that the file stays what it is.
     let before = fs::read(&source).unwrap();
-    let itself = source.clone();
-    app(&mut window).write_look(chosen.clone(), source.clone(), &context, move || {
-        Ok(Some(itself))
-    });
+    write(&mut window, source.clone());
     wait(&mut window, "the file", is_quiet);
     assert_eq!(fs::read(&source).unwrap(), before);
     assert_eq!(
@@ -1213,4 +1216,110 @@ fn a_vector_style_is_copied_to_another_layer_saved_elsewhere_and_loaded() {
     wait(&mut window, "the message", is_quiet);
     assert_eq!(of(&mut window, 0), chosen);
     window.get_by_label_contains("cannot use the style");
+}
+
+#[test]
+fn a_style_saved_elsewhere_never_replaces_the_file_of_a_layer() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    write_fields(&at("fields.geojson"));
+    // A GeoJSON file may be called as a style may.
+    write_geojson(&at("areas.json"), &[SQUARE]);
+    test_files::write(&at("heights.tif"), "ZSTD");
+    let mut window = open(&[&at("areas.json"), &at("fields.geojson")]);
+    app(&mut window).waiting.push_back(at("heights.tif"));
+    wait(&mut window, "the raster", is_quiet);
+    assert_eq!(layers(&mut window), ["heights", "fields", "areas"]);
+    let before = fs::read(at("areas.json")).unwrap();
+    let context = window.ctx.clone();
+
+    // That of a vector layer, over the file of another one.
+    let fields = vector(&mut window, 1);
+    let style = match &app(&mut window).map.layer(fields).unwrap().data {
+        LayerData::Vector(vector) => vector.style.clone(),
+        _ => panic!("not a vector"),
+    };
+    let save = move |file: &Path, sources: &[&Path], overwrite| {
+        let saved = style.save(file, sources, overwrite);
+        saved.map_err(|it| it.to_string())
+    };
+    let chosen = at("areas.json");
+    app(&mut window).write_style(save, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the message", is_quiet);
+    assert_eq!(fs::read(at("areas.json")).unwrap(), before);
+    assert_eq!(app(&mut window).messages.len(), 1);
+
+    // And that of a raster.
+    let heights = app(&mut window).map.layers()[0].id();
+    let style = app(&mut window).style(heights).unwrap().clone();
+    let chosen = at("areas.json");
+    app(&mut window).write_raster_style(style, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the message", is_quiet);
+    assert_eq!(fs::read(at("areas.json")).unwrap(), before);
+    assert_eq!(app(&mut window).messages.len(), 2);
+}
+
+#[test]
+fn a_style_that_could_not_be_used_is_no_longer_named_once_the_layer_looks_otherwise() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("fields.geojson");
+    write_fields(&file);
+    fs::write(VectorStyle::beside(&file), r#"{"geotiffy_style": 1}"#).unwrap();
+    let mut window = open(&[&file]);
+    window.get_by_label_contains("Shown in its first look");
+    click(&mut window, "More for fields");
+    click(&mut window, "Style");
+    choose(&mut window, "Points as:", "Squares");
+    assert!(
+        window
+            .query_by_label_contains("Shown in its first look")
+            .is_none()
+    );
+}
+
+#[test]
+fn classes_are_found_anew_when_their_limits_came_from_elsewhere_since_they_were_asked_for() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    choose(&mut window, "Colour by:", "trees");
+    choose(&mut window, "Show as:", "Classes");
+    let limits = |window: &mut Window| match look(window).colours {
+        ColourBy::Classes { limits, split, .. } => (limits, split),
+        other => panic!("{other:?}"),
+    };
+    let steps = limits(&mut window);
+    choose(&mut window, "Limits:", "Equal numbers of features");
+    let counts = limits(&mut window);
+    assert_eq!(counts.1, Split::EqualCounts);
+    assert_ne!(counts.0, steps.0);
+    // The same again, with a ramp in between, which begins the classes in equal steps.
+    choose(&mut window, "Show as:", "A ramp of colours");
+    choose(&mut window, "Show as:", "Classes");
+    assert_eq!(limits(&mut window), steps);
+    choose(&mut window, "Limits:", "Equal numbers of features");
+    assert_eq!(limits(&mut window), counts);
+}
+
+#[test]
+fn the_values_without_a_colour_are_counted_anew_for_a_rule_that_lists_as_many_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let (layer, context) = (vector(&mut window, 0), window.ctx.clone());
+    choose(&mut window, "Colour by:", "kind");
+    assert!(window.query_by_label_contains("more value").is_none());
+    // From elsewhere: as many values, of which the file holds one.
+    let text = |it: &str| ValueKey::Text(it.into());
+    let colours = ColourBy::Values {
+        column: "kind".into(),
+        values: vec![(text("field"), [1, 2, 3]), (text("meadow"), [4, 5, 6])],
+        others: [7, 8, 9],
+    };
+    let style = VectorStyle {
+        colours,
+        ..look(&mut window)
+    };
+    app(&mut window).change_vector_style(layer, style, &context);
+    wait(&mut window, "the tiles", is_quiet);
+    window.run_steps(3);
+    window.get_by_label("1 more value has the colour of the others.");
 }

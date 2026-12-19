@@ -1353,25 +1353,27 @@ impl App {
         else {
             return;
         };
-        let raster = shown.file.path().to_owned();
-        let name = raster.file_stem().unwrap_or_default().to_string_lossy();
+        let name = shown.file.path().file_stem().unwrap_or_default();
+        let name = name.to_string_lossy();
         let dialog = style_dialog(frame).set_file_name(format!("{name}{STYLE_SUFFIX}"));
-        let is_writing = Arc::new(AtomicBool::new(false));
-        let writing = is_writing.clone();
         let folders = self.folders.clone();
-        let job = Job::start(context, move || {
-            let Some(chosen) = open_dialog::ask_where_to_save(dialog, "Save the style", &folders)?
-            else {
-                return Ok(None);
-            };
-            writing.store(true, Ordering::Relaxed);
-            let (file, overwrite) = saving::style_name(chosen);
-            match style.save(&file, &[&raster], overwrite) {
-                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
-                Err(error) => Err(error.to_string()),
-            }
-        });
-        self.saving_files.push(Saving { job, is_writing });
+        let ask = move || open_dialog::ask_where_to_save(dialog, "Save the style", &folders);
+        self.write_raster_style(style, context, ask);
+    }
+
+    /// `ask` finds out where to write, in the thread that does the work.
+    fn write_raster_style(
+        &mut self,
+        style: Style,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let save = move |file: &Path, sources: &[&Path], overwrite| {
+            style
+                .save(file, sources, overwrite)
+                .map_err(|it| it.to_string())
+        };
+        self.write_style(save, context, ask);
     }
 
     fn save_table(

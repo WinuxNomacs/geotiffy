@@ -419,6 +419,17 @@ and Python.
   6. To decide: `VectorStyle.save(path, overwrite=True)` in Python replaces whatever file is named, a vector file too, since a style there knows no file. The
      text of `save` says so now. Refusing a name that does not end in `.style.json` would be stricter.
   Refuted: that the features told at a click are stale after a layer with unsaved edits is removed.
+- **On Windows (2026-12-19), in hand.** This list is kept as the work goes:
+  - [x] Whole suite on Windows, with the repairs below: 845 of 845 pass, clippy and the format check are clean.
+  - [x] Faults 1 to 5 are repaired, each with a test that fails when its repair is broken on purpose (`app/tests/vectors.rs`,
+    `crates/geotiffy/tests/command_line.rs`). "Save as" of a style protects the files of all layers, for raster styles too (`write_style` in
+    `app/vectors.rs`); the classes remember the limits they found; the count of other values remembers which values are listed; the message of a
+    style that could not be used goes once the layer looks otherwise; the test of `picture --style` names the style `look.png`.
+  - [ ] Number 6: the user's decision.
+  - [ ] Python tests, ruff, mypy; clippy and the format check.
+  - [ ] Linux container (el9).
+  - [ ] The real window on Windows (`check-window`).
+  - [ ] Part 3 to "Done", merge.
 
 ### Decided by the user, 2026-12-17
 

@@ -82,7 +82,8 @@ pub struct Others {
     column: String,
     /// The features that were counted, which a reload replaces.
     features: usize,
-    listed: usize,
+    /// The values that have a colour of their own: a style from elsewhere can list as many, and others.
+    listed: Vec<Key>,
     count: usize,
 }
 
@@ -317,8 +318,8 @@ impl Styling {
     ) -> Option<ColourBy> {
         let (rule, count) = ColourBy::values(features, column)?;
         let listed = match &rule {
-            ColourBy::Values { values, .. } => values.len(),
-            _ => 0,
+            ColourBy::Values { values, .. } => keys(values),
+            _ => Vec::new(),
         };
         self.others = Some(Others {
             layer,
@@ -341,7 +342,8 @@ impl Styling {
         let counted = Arc::as_ptr(features) as usize;
         if let Some(others) = &self.others
             && (others.layer, others.column.as_str()) == (layer, column)
-            && (others.features, others.listed) == (counted, listed.len())
+            && others.features == counted
+            && (others.listed.iter()).eq(listed.iter().map(|(key, _)| key))
         {
             return others.count;
         }
@@ -358,11 +360,15 @@ impl Styling {
             layer,
             column: column.to_owned(),
             features: counted,
-            listed: listed.len(),
+            listed: keys(listed),
             count,
         });
         count
     }
+}
+
+fn keys(values: &[(Key, [u8; 3])]) -> Vec<Key> {
+    values.iter().map(|(key, _)| key.clone()).collect()
 }
 
 /// Whether a rule can name a column.
@@ -385,8 +391,9 @@ fn speed(low: f64, high: f64) -> f64 {
     }
 }
 
-/// What was last asked of the numbers of a layer: its features, how they were split, and into how many classes.
-pub type Asked = ((LayerId, usize), Split, usize);
+/// What was last asked of the numbers of a layer: its features, how they were split, and into how many classes, with the
+/// limits that were found. Limits that came from elsewhere since are no answer to it.
+pub type Asked = ((LayerId, usize), Split, usize, Vec<f64>);
 
 fn set_reversed(colours: &mut ColourBy, reversed: bool) {
     if let ColourBy::Ramp { is_reversed, .. } | ColourBy::Classes { is_reversed, .. } = colours {
@@ -490,13 +497,15 @@ fn show_classes(
             limits.push(next);
         }
     } else if (count != count_before || *split != split_before)
-        && *asked != Some((counted, *split, count))
+        && !(asked.as_ref()).is_some_and(|(of, split_then, count_then, found)| {
+            (*of, *split_then, *count_then) == (counted, *split, count) && found == limits
+        })
     {
-        *asked = Some((counted, *split, count));
         let found = ColourBy::classes(features, of.clone(), *split, count, *ramp);
         if let ColourBy::Classes { limits: found, .. } = found {
             *limits = found;
         }
+        *asked = Some((counted, *split, count, limits.clone()));
     }
     ui.separator();
     let shown = ColourBy::class_colours(*ramp, *is_reversed, limits.len() + 1);
