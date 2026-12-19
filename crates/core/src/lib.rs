@@ -106,7 +106,7 @@ pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
-pub use placed_features::{PlacedFeatures, VectorStyle};
+pub use placed_features::{Found, PlacedFeatures, VectorStyle};
 pub use profile::{Profile, ProfilePoint, ProfileValues};
 pub use project::{
     LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project, ProjectLayer,

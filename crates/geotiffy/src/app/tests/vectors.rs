@@ -612,3 +612,138 @@ fn the_tiles_follow_the_vector_layers_once_the_last_raster_has_gone() {
     assert_eq!(corner, (square.west, square.north));
     assert!(app.tiles.pictures(app.map.layers()[0].id()) > 0);
 }
+
+/// Where a place on the map lies in the window, from the middle of the map.
+fn from_middle(window: &mut Window, place: (f64, f64)) -> (f32, f32) {
+    let app = app(window);
+    let at = app.view.unwrap().to_window(app.canvas, place) - app.canvas.center();
+    (at.x, at.y)
+}
+
+fn click_at(window: &mut Window, place: (f64, f64)) {
+    let (x, y) = from_middle(window, place);
+    click_map(window, x, y);
+    wait(window, "what lies there", is_quiet);
+}
+
+#[test]
+fn a_click_tells_what_each_feature_there_holds_from_the_top_down() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let square = |west: f64, south: f64, side: f64| {
+        let (east, north) = (west + side, south + side);
+        format!(
+            r#"{{"type": "Polygon", "coordinates": [[[{west}, {south}], [{east}, {south}], [{east}, {north}], [{west}, {north}], [{west}, {south}]]]}}"#
+        )
+    };
+    let feature = |geometry: &str, properties: &str| {
+        format!(r#"{{"type": "Feature", "properties": {properties}, "geometry": {geometry}}}"#)
+    };
+    let fields = [
+        feature(
+            &square(3.0, 45.0, 0.02),
+            r#"{"name": "North", "trees": 12, "yield": 3.5}"#,
+        ),
+        feature(
+            &square(3.005, 45.005, 0.01),
+            r#"{"name": "Garden", "trees": null, "yield": 0.25}"#,
+        ),
+    ];
+    let text = |features: &[String]| {
+        format!(
+            r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+            features.join(", ")
+        )
+    };
+    fs::write(at("fields.geojson"), text(&fields)).unwrap();
+    let well = feature(
+        r#"{"type": "Point", "coordinates": [3.01, 45.01, 12.5]}"#,
+        r#"{"depth": 8}"#,
+    );
+    fs::write(at("wells.geojson"), text(&[well])).unwrap();
+    let mut window = open(&[&at("fields.geojson"), &at("wells.geojson")]);
+    assert_eq!(layers(&mut window), ["wells", "fields"]);
+
+    // On the well, which lies in the garden, which lies in the field.
+    click_at(&mut window, (3.01, 45.01));
+    let told = |window: &mut Window| -> Vec<(String, Vec<String>)> {
+        let app = app(window);
+        let found = app.identified.as_ref().unwrap().features().iter();
+        found
+            .map(|found| {
+                let name = app.map.layer(found.layer).unwrap().name.clone();
+                let features = found.features.iter();
+                let features = features.map(|feature| {
+                    let entries = feature.entries.iter();
+                    let entries: Vec<String> = entries
+                        .map(|(name, entry)| format!("{name}={}", entry.as_deref().unwrap_or("-")))
+                        .collect();
+                    let height = feature.height.as_ref();
+                    let height = height
+                        .map(|(name, text)| format!(" {name} {text}"))
+                        .unwrap_or_default();
+                    format!("{}: {}{height}", feature.kind, entries.join(" "))
+                });
+                (name, features.collect())
+            })
+            .collect()
+    };
+    assert_eq!(
+        told(&mut window),
+        [
+            (
+                "wells".to_owned(),
+                vec!["Points: depth=8 Height 12.5".to_owned()]
+            ),
+            (
+                "fields".to_owned(),
+                vec![
+                    "Polygon: name=Garden trees=- yield=0.25".to_owned(),
+                    "Polygon: name=North trees=12 yield=3.5".to_owned()
+                ]
+            ),
+        ]
+    );
+    for shown in [
+        "wells", "Points", "depth", "Height", "12.5", "Garden", "North", "nothing",
+    ] {
+        assert!(window.query_all_by_label(shown).next().is_some(), "{shown}");
+    }
+
+    // Near the well, but not within a few points of it: the fields alone. Beside all of it: nothing.
+    click_at(&mut window, (3.0115, 45.0115));
+    assert_eq!(told(&mut window)[0].1.len(), 0);
+    assert_eq!(told(&mut window)[1].1.len(), 2);
+    click_at(&mut window, (3.002, 45.002));
+    assert_eq!(
+        told(&mut window)[1].1,
+        ["Polygon: name=North trees=12 yield=3.5"]
+    );
+    click_at(&mut window, (2.9995, 45.01));
+    assert!(
+        told(&mut window)
+            .iter()
+            .all(|(_, features)| features.is_empty())
+    );
+    window.get_by_label("No layer here.");
+
+    // A hidden layer is not asked.
+    let fields = vector(&mut window, 1);
+    app(&mut window).map.layer_mut(fields).unwrap().is_visible = false;
+    click_at(&mut window, (3.01, 45.01));
+    assert_eq!(told(&mut window).len(), 1);
+}
+
+#[test]
+fn of_many_features_at_a_place_ten_are_told_and_the_others_counted() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("stack.geojson");
+    write_geojson(&file, &[SQUARE; 13]);
+    let mut window = open(&[&file]);
+    click_at(&mut window, (3.012, 44.99));
+    let found = app(&mut window).identified.as_ref().unwrap().features()[0]
+        .features
+        .len();
+    assert_eq!(found, 10);
+    window.get_by_label("And 3 more features here.");
+}

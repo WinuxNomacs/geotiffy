@@ -1,8 +1,11 @@
 //! The values of the layers at a place on the map.
 
-use eframe::egui::{self, Color32, Painter, Rect, Stroke, Ui};
+use std::sync::Arc;
+
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke, Ui};
 use geotiffy_core::{
-    BandValue, Crs, LayerData, LayerId, Map, Number, Pixel, PlacedRaster, convert_points,
+    BandValue, Crs, Entry, Features, LayerData, LayerId, Map, Number, Pixel, PlacedFeatures,
+    PlacedRaster, ShapeKind, convert_points,
 };
 
 use super::files::LayerFile;
@@ -19,14 +22,61 @@ pub struct Asked {
 
 pub type Answer = (LayerId, Result<Option<Pixel>, String>);
 
+/// What the rasters hold, the features by layer, and how many more features there are than are told.
+type Answers = (Vec<Answer>, Vec<FoundIn>, usize);
+
+/// A vector layer to be asked.
+pub struct AskedFeatures {
+    pub layer: LayerId,
+    pub placed: Arc<PlacedFeatures>,
+    /// How far from the place a point or a line may lie, in the units of the map.
+    pub reach: f64,
+}
+
+/// Of so many features at a place, each is told. More would fill the panel with what nobody reads.
+pub const MOST_FEATURES: usize = 10;
+
+/// Of a feature with more columns, the first ones are shown.
+const MOST_COLUMNS: usize = 200;
+
+/// A text that is longer is shown up to here.
+const LONGEST_TEXT: usize = 300;
+
+/// Of a ring with more corners, only so many are drawn around a feature that was clicked.
+const MOST_CORNERS: usize = 20_000;
+
+/// A feature that lies at the clicked place.
+pub struct FoundFeature {
+    /// Such as "Polygon", or "Points and line".
+    pub kind: String,
+    /// What its columns hold. `None` where the file does not say.
+    pub entries: Vec<(String, Option<String>)>,
+    /// How many columns are not shown.
+    pub more_columns: usize,
+    /// "Height" or "Heights", and what they are.
+    pub height: Option<(&'static str, String)>,
+    /// Where it lies on the map, to be drawn around.
+    rings: Vec<(ShapeKind, Vec<(f64, f64)>)>,
+}
+
+/// The features of one layer at the clicked place, the one on top first.
+pub struct FoundIn {
+    pub layer: LayerId,
+    pub features: Vec<FoundFeature>,
+}
+
 pub struct Identified {
     place: (f64, f64),
     /// In degrees, when the map is on the earth.
     longitude_latitude: Option<(f64, f64)>,
     /// The place as text, with as many digits as the map showed.
     place_text: String,
-    job: Option<Job<Vec<Answer>>>,
+    job: Option<Job<Answers>>,
     answers: Vec<Answer>,
+    /// Of the vector layers, from the top down.
+    features: Vec<FoundIn>,
+    /// How many more features lie there than are told.
+    more_features: usize,
     has_failed: bool,
 }
 
@@ -37,11 +87,13 @@ impl Identified {
         place_text: String,
         longitude_latitude: Option<(f64, f64)>,
         layers: Vec<Asked>,
+        vectors: Vec<AskedFeatures>,
         map: Option<Crs>,
     ) -> Self {
         let job = Job::start(context, move || {
+            let (features, more) = find(&vectors, place);
             let answer = |asked: Asked| (asked.layer, ask(&asked, place, map.as_ref()));
-            layers.into_iter().map(answer).collect()
+            (layers.into_iter().map(answer).collect(), features, more)
         });
         Identified {
             place,
@@ -49,6 +101,8 @@ impl Identified {
             place_text,
             job: Some(job),
             answers: Vec::new(),
+            features: Vec::new(),
+            more_features: 0,
             has_failed: false,
         }
     }
@@ -57,7 +111,7 @@ impl Identified {
         if let Some(result) = self.job.as_ref().and_then(Job::result) {
             self.job = None;
             self.has_failed = result.is_none();
-            self.answers = result.unwrap_or_default();
+            (self.answers, self.features, self.more_features) = result.unwrap_or_default();
         }
     }
 
@@ -82,7 +136,44 @@ impl Identified {
         self.place_text = place_text(self.place, scale);
     }
 
-    pub fn draw(&self, painter: &Painter, window: Rect, view: View) {
+    /// The features that were found, by layer.
+    #[cfg(test)]
+    pub fn features(&self) -> &[FoundIn] {
+        &self.features
+    }
+
+    /// Draws around the features that were found, and marks the place. `is_shown` says which layers can be seen.
+    pub fn draw(
+        &self,
+        painter: &Painter,
+        window: Rect,
+        view: View,
+        is_shown: impl Fn(LayerId) -> bool,
+    ) {
+        let strokes = [(4.0, Color32::from_black_alpha(170)), (1.8, Color32::WHITE)];
+        for (width, colour) in strokes {
+            let found = self.features.iter().filter(|found| is_shown(found.layer));
+            for (kind, ring) in found
+                .flat_map(|found| &found.features)
+                .flat_map(|it| &it.rings)
+            {
+                let points = ring.iter().map(|&place| view.to_window(window, place));
+                let points: Vec<Pos2> = points.collect();
+                match kind {
+                    ShapeKind::Points => {
+                        for at in points
+                            .into_iter()
+                            .filter(|at| window.expand(20.0).contains(*at))
+                        {
+                            painter.circle_stroke(at, 9.0, Stroke::new(width, colour));
+                        }
+                    }
+                    _ => {
+                        painter.add(egui::Shape::line(points, Stroke::new(width, colour)));
+                    }
+                }
+            }
+        }
         let at = view.to_window(window, self.place);
         if !window.expand(20.0).contains(at) {
             return;
@@ -93,8 +184,11 @@ impl Identified {
         painter.circle_filled(at, 1.5, Color32::WHITE);
     }
 
-    /// Moves the mark to another coordinate system. `None` when it has no place there.
+    /// Moves the mark to another coordinate system. `None` when it has no place there. The features are asked for again
+    /// once their layers lie in it.
     pub fn moved(mut self, from: &Crs, to: &Crs) -> Option<Self> {
+        self.features.clear();
+        self.more_features = 0;
         self.place = *convert_points(from, to, &[self.place])
             .ok()?
             .first()?
@@ -143,6 +237,27 @@ impl Identified {
             warning(ui, "Reading the values stopped unexpectedly.");
         }
         let mut is_any = false;
+        for found in &self.features {
+            let Some(layer) = map
+                .layer(found.layer)
+                .filter(|_| !found.features.is_empty())
+            else {
+                continue;
+            };
+            is_any = true;
+            ui.separator();
+            ui.add(egui::Label::new(egui::RichText::new(&layer.name).strong()).truncate());
+            for (number, feature) in found.features.iter().enumerate() {
+                show_feature(ui, feature, (found.layer, number));
+            }
+        }
+        if self.more_features > 0 {
+            let more = match self.more_features {
+                1 => "And 1 more feature here.".to_owned(),
+                more => format!("And {more} more features here."),
+            };
+            ui.weak(more);
+        }
         for (id, answer) in &self.answers {
             let Some(layer) = map.layer(*id) else {
                 continue;
@@ -204,6 +319,115 @@ fn ask(asked: &Asked, place: (f64, f64), map: Option<&Crs>) -> Result<Option<Pix
     PlacedRaster::new(raster, map)
         .and_then(|raster| raster.identify(place))
         .map_err(|error| format!("It cannot be read here: {error}"))
+}
+
+/// The features at a place, from the top layer down, and how many more there are than [`MOST_FEATURES`].
+fn find(layers: &[AskedFeatures], place: (f64, f64)) -> (Vec<FoundIn>, usize) {
+    let (mut left, mut more) = (MOST_FEATURES, 0);
+    let mut all = Vec::new();
+    for asked in layers {
+        let found = asked.placed.find(place, asked.reach, left);
+        left -= found.features.len();
+        more += found.more;
+        let features = found.features.iter();
+        all.push(FoundIn {
+            layer: asked.layer,
+            features: features
+                .map(|&feature| tell(&asked.placed, feature))
+                .collect(),
+        });
+    }
+    (all, more)
+}
+
+/// What a feature is and holds, as text.
+fn tell(placed: &PlacedFeatures, feature: usize) -> FoundFeature {
+    let features: &Features = placed.features();
+    let has = |kind: ShapeKind| features.shapes(feature).any(|shape| shape.kind == kind);
+    let kinds = [
+        (ShapeKind::Points, "points"),
+        (ShapeKind::Line, "line"),
+        (ShapeKind::Polygon, "polygon"),
+    ];
+    let kinds: Vec<&str> = (kinds
+        .iter()
+        .filter(|(kind, _)| has(*kind))
+        .map(|(_, name)| *name))
+    .collect();
+    let mut kind = kinds.join(" and ");
+    if let Some(first) = kind.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    let columns = &features.info().columns;
+    let entry = |(column, described): (usize, &geotiffy_core::Column)| {
+        let text = features.entry(feature, column).map(|entry| match entry {
+            Entry::Text(text) if text.chars().count() > LONGEST_TEXT => {
+                let shown: String = text.chars().take(LONGEST_TEXT).collect();
+                format!("{shown}...")
+            }
+            Entry::Text(text) => text.to_owned(),
+            Entry::Whole(number) => number.to_string(),
+            Entry::Number(number) => number_text(number),
+        });
+        (described.name.clone(), text)
+    };
+    let height = features
+        .heights(feature)
+        .map(|(low, high)| match low == high {
+            true => ("Height", number_text(low)),
+            false => (
+                "Heights",
+                format!("{} to {}", number_text(low), number_text(high)),
+            ),
+        });
+    let rings = placed.rings(feature).map(|(kind, ring)| {
+        let step = ring.len().div_ceil(MOST_CORNERS).max(1);
+        let mut shown: Vec<(f64, f64)> = ring.iter().copied().step_by(step).collect();
+        // The last corner closes an outline.
+        if step > 1
+            && let Some(&last) = ring.last()
+        {
+            shown.push(last);
+        }
+        (kind, shown)
+    });
+    FoundFeature {
+        kind,
+        entries: columns
+            .iter()
+            .enumerate()
+            .take(MOST_COLUMNS)
+            .map(entry)
+            .collect(),
+        more_columns: columns.len().saturating_sub(MOST_COLUMNS),
+        height,
+        rings: rings.collect(),
+    }
+}
+
+fn show_feature(ui: &mut Ui, feature: &FoundFeature, id: (LayerId, usize)) {
+    ui.weak(&feature.kind);
+    egui::Grid::new(("feature", id))
+        .num_columns(2)
+        .striped(true)
+        .show(ui, |ui| {
+            for (name, entry) in &feature.entries {
+                ui.label(name);
+                match entry {
+                    Some(text) => ui.add(egui::Label::new(text).wrap()),
+                    None => ui.weak("nothing"),
+                };
+                ui.end_row();
+            }
+            if let Some((name, text)) = &feature.height {
+                ui.label(*name);
+                ui.label(text);
+                ui.end_row();
+            }
+        });
+    if feature.more_columns > 0 {
+        ui.weak(format!("And {} more columns.", feature.more_columns));
+    }
 }
 
 fn show_pixel(ui: &mut Ui, pixel: &Pixel, layer: LayerId, data: &LayerData) {

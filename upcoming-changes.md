@@ -354,7 +354,13 @@ Decided by the user, 2026-12-20:
   `picture --style` takes it for a vector file.
 
 Steps: 1. finding features and clicks; 2. shapes and the rule for colours, in the core, projects and the panel "Style", with the legend; 3. look files, `picture --style`
-and Python. Nothing is built yet.
+and Python.
+
+- **Step 1, built and tested (2026-12-20):** `PlacedFeatures::find` gives the features at a place (points and lines within a reach, polygons around it, without
+  their holes), the one drawn on top first, with `rings` for drawing around them and `Features::heights` (`crates/core/src/placed_features.rs`). In the window a
+  click asks the vector layers that are shown too (`app/identify.rs`): "Results" lists up to ten features with their columns and heights and counts the others,
+  and they are outlined in white on the map. Seen in the real window on macOS. A ring of more than 20,000 corners is outlined by every nth of them.
+- Steps 2 and 3 are not begun.
 
 ### Decided by the user, 2026-12-17
 

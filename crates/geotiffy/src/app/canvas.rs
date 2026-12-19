@@ -158,7 +158,11 @@ impl App {
             self.use_escape(context, has_keys);
         }
         if let Some(identified) = &self.identified {
-            identified.draw(&painter, window, view);
+            let is_shown = |layer: LayerId| {
+                let layer = self.map.layer(layer);
+                layer.is_some_and(|layer| layer.is_visible && layer.opacity > 0.0)
+            };
+            identified.draw(&painter, window, view, is_shown);
         }
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
         self.measured = (self.measuring.as_ref().zip(ruler))

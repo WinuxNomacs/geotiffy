@@ -174,6 +174,26 @@ impl Features {
         })
     }
 
+    /// How many features there are.
+    pub fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    /// The lowest and the highest corner of a feature. `None` when the file gives it no height.
+    pub fn heights(&self, feature: usize) -> Option<(f64, f64)> {
+        let heights = (self.shapes(feature).flat_map(|shape| shape.rings()))
+            .flat_map(|(_, heights)| heights.iter().copied())
+            .filter(|height| height.is_finite());
+        heights.fold(None, |all, height| match all {
+            None => Some((height, height)),
+            Some((low, high)) => Some((f64::min(low, height), f64::max(high, height))),
+        })
+    }
+
     /// What a feature has in a column, both counted from 0. `None` when the file does not say.
     pub fn entry(&self, feature: usize, column: usize) -> Option<Entry<'_>> {
         match &self.entries[column] {

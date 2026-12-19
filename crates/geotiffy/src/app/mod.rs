@@ -58,7 +58,7 @@ use comparing::Comparing;
 use editing::Editor;
 use exporting::Exporting;
 use files::LayerFile;
-use identify::{Asked, Identified};
+use identify::{Asked, AskedFeatures, Identified};
 use jobs::{Build, Built, Job, Opened, Position, Progress};
 use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making, Polygons};
@@ -313,6 +313,9 @@ enum Overviews {
 
 /// Why a layer has no place on the map for a moment, after the map has got another coordinate system.
 const PLACING: &str = "It is being placed on the map.";
+
+/// How far from a point or a line a click may be and still mean it, in points of the window.
+const CLICK_REACH: f32 = 4.0;
 
 /// Blocks wider than this are decoded for a whole row of tiles at once.
 const WIDE: usize = 2048;
@@ -1495,11 +1498,27 @@ impl App {
             file: shown.file.clone(),
         });
         let layers = layers.collect();
+        // A point or a line is hit within a few points of it, and of its own width.
+        let asked = |layer: &geotiffy_core::Layer| {
+            let LayerData::Vector(vector) = &layer.data else {
+                return None;
+            };
+            let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
+            let widest = vector.style.width.max(vector.style.size);
+            Some(AskedFeatures {
+                layer: layer.id(),
+                placed: placed.clone(),
+                reach: f64::from(CLICK_REACH + widest / 2.0) * view.scale,
+            })
+        };
+        let is_seen = |layer: &&geotiffy_core::Layer| layer.is_visible && layer.opacity > 0.0;
+        let vectors = (self.map.layers().iter().filter(is_seen)).filter_map(asked);
+        let vectors = vectors.collect();
         let degrees = (self.ruler.as_ref()).and_then(|(_, ruler)| ruler.longitude_latitude(place));
         let text = status::place_text(place, view.scale);
         let map = self.map.crs().cloned();
         self.identified = Some(Identified::start(
-            context, place, text, degrees, layers, map,
+            context, place, text, degrees, layers, vectors, map,
         ));
     }
 

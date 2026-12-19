@@ -111,6 +111,7 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
 - GeoJSON, Shapefile and DXF files open as layers of points, lines and polygons, each in a colour of its own, over and under rasters
   and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
+  A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.

@@ -97,6 +97,15 @@ pub struct PlacedFeatures {
     missing: usize,
 }
 
+/// The features at a place, as [`PlacedFeatures::find`] gives them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Found {
+    /// Counted from 0, as in the file. The one on top first.
+    pub features: Vec<usize>,
+    /// How many more lie there than were asked for.
+    pub more: usize,
+}
+
 /// Boxes in levels, each of which holds up to [`NODE`] of the level below. The first level holds the boxes it was made of.
 struct Boxes {
     levels: Vec<Vec<Area>>,
@@ -230,6 +239,108 @@ impl PlacedFeatures {
 
     fn corners(&self) -> &[(f64, f64)] {
         self.corners.as_deref().unwrap_or(&self.features.corners)
+    }
+
+    /// The features at a place on the map: those with a point or a line within `reach` of it, and those with a polygon
+    /// around it. The one that is drawn on top comes first, and at most `most` are named.
+    pub fn find(&self, at: (f64, f64), reach: f64, most: usize) -> Found {
+        let reach = reach.max(0.0);
+        let near = Area {
+            west: at.0 - reach,
+            south: at.1 - reach,
+            east: at.0 + reach,
+            north: at.1 + reach,
+        };
+        let mut shapes = Vec::new();
+        if is_a_place(at) && reach.is_finite() {
+            self.shapes.visit(&mut |level, index, around| {
+                let is_in = overlaps(around, &near);
+                if is_in && level == 0 {
+                    shapes.push(self.order[index] as usize);
+                }
+                is_in
+            });
+        }
+        let features = &*self.features;
+        shapes.retain(|&shape| self.touches(shape, at, reach));
+        // As they are drawn: points over lines over polygons, and later ones over earlier ones.
+        let rank = |shape: usize| match features.shapes[shape].0 {
+            ShapeKind::Polygon => 0,
+            ShapeKind::Line => 1,
+            ShapeKind::Points => 2,
+        };
+        shapes.sort_unstable_by_key(|&shape| std::cmp::Reverse((rank(shape), shape)));
+        let mut found: Vec<usize> = Vec::new();
+        for shape in shapes {
+            let feature = features.ends.partition_point(|&end| end as usize <= shape);
+            if !found.contains(&feature) {
+                found.push(feature);
+            }
+        }
+        let more = found.len().saturating_sub(most);
+        found.truncate(most);
+        Found {
+            features: found,
+            more,
+        }
+    }
+
+    fn touches(&self, shape: usize, at: (f64, f64), reach: f64) -> bool {
+        let features = &*self.features;
+        let kind = features.shapes[shape].0;
+        let (first, end) = between(&features.shapes, shape, |shape| shape.1);
+        let far = |point: (f64, f64)| (point.0 - at.0).hypot(point.1 - at.1);
+        let mut is_inside = false;
+        for ring in first..end {
+            let (first, end) = between(&features.rings, ring, |&end| end);
+            let corners = &self.corners()[first..end];
+            if kind == ShapeKind::Points || corners.len() == 1 {
+                if corners.iter().any(|&point| far(point) <= reach) {
+                    return true;
+                }
+                continue;
+            }
+            for pair in corners.windows(2) {
+                let (from, to) = (pair[0], pair[1]);
+                // How far along the piece the nearest place of it lies.
+                let (along, up) = (to.0 - from.0, to.1 - from.1);
+                let length = along * along + up * up;
+                let part = match length > 0.0 {
+                    true => {
+                        (((at.0 - from.0) * along + (at.1 - from.1) * up) / length).clamp(0.0, 1.0)
+                    }
+                    false => 0.0,
+                };
+                if far((from.0 + part * along, from.1 + part * up)) <= reach {
+                    return true;
+                }
+                // A line from the place to the east crosses the outline once more for each time it enters or leaves.
+                if (from.1 > at.1) != (to.1 > at.1) && at.0 < from.0 + (at.1 - from.1) / up * along
+                {
+                    is_inside = !is_inside;
+                }
+            }
+        }
+        kind == ShapeKind::Polygon && is_inside
+    }
+
+    /// The parts of a feature as they lie on the map: its points, its lines, and the outlines and holes of its polygons.
+    /// Parts that the map cannot show are left out.
+    pub fn rings(&self, feature: usize) -> impl Iterator<Item = (ShapeKind, &[(f64, f64)])> {
+        let features = &*self.features;
+        let (first, end) = match feature < features.ends.len() {
+            true => between(&features.ends, feature, |&end| end),
+            false => (0, 0),
+        };
+        (first..end).flat_map(move |shape| {
+            let kind = features.shapes[shape].0;
+            let (first, end) = between(&features.shapes, shape, |shape| shape.1);
+            (first..end).filter_map(move |ring| {
+                let (first, end) = between(&features.rings, ring, |&end| end);
+                let corners = &self.corners()[first..end];
+                (corners.iter().all(|&point| is_a_place(point))).then_some((kind, corners))
+            })
+        })
     }
 
     /// Draws part of the map in `width` by `height` pixels. Where there is nothing, the picture is see-through.
@@ -776,6 +887,63 @@ mod tests {
         // Each of the 100 lines in view covers 6 pixels by 1, and its round ends another one.
         let found = covered(&picture);
         assert!((690.0..730.0).contains(&found), "{found}");
+    }
+
+    #[test]
+    fn the_features_at_a_place_are_found_with_the_one_on_top_first() {
+        let square = |west: f64, south: f64, side: f64| {
+            let (east, north) = (west + side, south + side);
+            vec![
+                (west, south),
+                (east, south),
+                (east, north),
+                (west, north),
+                (west, south),
+            ]
+        };
+        let features = placed(&[
+            // A field with a hole in it, and a second part far away.
+            vec![
+                (
+                    ShapeKind::Polygon,
+                    vec![square(0.0, 0.0, 10.0), square(4.0, 4.0, 2.0)],
+                ),
+                (ShapeKind::Polygon, vec![square(100.0, 0.0, 10.0)]),
+            ],
+            vec![(ShapeKind::Polygon, vec![square(1.0, 1.0, 2.0)])],
+            vec![(
+                ShapeKind::Line,
+                vec![vec![(0.0, 2.0), (10.0, 2.0), (10.0, 20.0)]],
+            )],
+            vec![(
+                ShapeKind::Points,
+                vec![vec![(2.0, 2.0)], vec![(50.0, 50.0)]],
+            )],
+        ]);
+        let at = |x: f64, y: f64, reach: f64| features.find((x, y), reach, 10).features;
+        // Point over line over the later polygon over the earlier one.
+        assert_eq!(at(2.0, 2.1, 0.5), [3, 2, 1, 0]);
+        assert_eq!(at(2.0, 2.1, 0.05), [1, 0]);
+        // In the field, in its hole, on the edge of the hole, in its other part, and beside it.
+        assert_eq!(at(7.0, 7.0, 0.1), [0]);
+        assert_eq!(at(5.0, 5.0, 0.1), [0_usize; 0]);
+        assert_eq!(at(5.0, 5.95, 0.1), [0]);
+        assert_eq!(at(105.0, 5.0, 0.0), [0]);
+        assert_eq!(at(11.0, 5.0, 0.5), [0_usize; 0]);
+        // The end of a line, the second point of a feature, and nothing at all.
+        assert_eq!(at(10.2, 20.2, 0.5), [2]);
+        assert_eq!(at(50.0, 50.3, 0.5), [3]);
+        assert_eq!(at(f64::NAN, 2.0, 0.5), [0_usize; 0]);
+        assert_eq!(at(2.0, 2.0, f64::INFINITY), [0_usize; 0]);
+
+        let few = features.find((2.0, 2.1), 0.5, 3);
+        assert_eq!((few.features, few.more), (vec![3, 2, 1], 1));
+        let kinds: Vec<_> = features
+            .rings(0)
+            .map(|(kind, ring)| (kind, ring.len()))
+            .collect();
+        assert_eq!(kinds, [(ShapeKind::Polygon, 5); 3]);
+        assert_eq!(features.rings(9).count(), 0);
     }
 
     #[test]

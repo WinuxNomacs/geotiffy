@@ -233,6 +233,10 @@ impl App {
             self.place_vector_again(layer, context);
         }
         self.draw_vector_anew(layer);
+        // What lies at the clicked place may be different now, or lie elsewhere on the map.
+        if let Some((identified, view)) = self.identified.as_ref().zip(self.view) {
+            self.identify(identified.place(), view, context);
+        }
         context.request_repaint();
     }
 
