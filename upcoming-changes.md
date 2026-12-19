@@ -36,8 +36,8 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 **Where to go on** (2026-12-19): development moved from the Mac back to Windows. Check out the branch `vector-style` and finish part 3 of the vector
 layers as "Where it stands" in its plan says (tests on Windows and in the Linux container, a review, the real window, the merge). macOS is merged into
-`main`, not released yet. Still to try on the Mac by a person: the trackpad and light mode. One test of the file dialog fails in the Linux container, on
-`main` too: it gets a branch of its own.
+`main`, not released yet. Still to try on the Mac by a person: the trackpad and light mode. The test of the file dialog that failed in the Linux container on the Mac passes on the Windows
+machine (2026-12-19): it was the emulation.
 
 **Done**
 
@@ -425,9 +425,10 @@ and Python.
     `crates/geotiffy/tests/command_line.rs`). "Save as" of a style protects the files of all layers, for raster styles too (`write_style` in
     `app/vectors.rs`); the classes remember the limits they found; the count of other values remembers which values are listed; the message of a
     style that could not be used goes once the layer looks otherwise; the test of `picture --style` names the style `look.png`.
-  - [ ] Number 6: the user's decision.
-  - [ ] Python tests, ruff, mypy; clippy and the format check.
-  - [ ] Linux container (el9).
+  - [ ] Number 6: asked of the user on 2026-12-19. It is all that the merge waits for.
+  - [x] Python on Windows: 163 passed, 7 skipped (those that fork a process), ruff and mypy clean.
+  - [x] Linux container (el9) on the Windows machine: 842 of 842 pass, and Python's 169 (1 skipped). The test of the file dialog that failed on the
+    Mac under emulation, `a_desktop_without_a_file_dialog_is_not_taken_for_a_user_who_chose_nothing`, passes here: it needs no branch of its own.
   - [x] The real window on Windows, with the new `vectors.ps1` of the skill `check-window`: three fields, a path and a well coloured by a column as a
     ramp, as five classes and one by one, the legend under the layer, the well as a diamond, a clicked field outlined with its columns under
     "Results", the style saved, and the file opening in it again. Exit code 0x0. Seen on the way, as with rasters: the map keeps its view when the
