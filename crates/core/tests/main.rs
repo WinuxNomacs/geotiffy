@@ -21,6 +21,7 @@ mod map_tools;
 mod measuring;
 mod overviews;
 mod pixels;
+mod point_tables;
 mod projects;
 mod reading;
 mod relief;

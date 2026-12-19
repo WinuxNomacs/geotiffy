@@ -19,6 +19,10 @@ use crate::job::{OnProgress, report};
 use crate::new_file::SHAPEFILE;
 use crate::placed::Area;
 
+mod points;
+
+pub use points::{DecimalMark, PointTable, Separator, TableGuess, TableLayout};
+
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in.
 const FORMATS: [(&str, &str, &[&str]); 4] = [
     ("GeoJSON", "GeoJSON", &["geojson", "json"]),
@@ -64,6 +68,9 @@ pub struct VectorInfo {
     pub polygons: usize,
     /// How many have no place on a map.
     pub without_place: usize,
+    /// How many rows of a table were left out, since they could not be read as a point, and the line of the first.
+    pub left_out: usize,
+    pub first_left_out: Option<usize>,
     /// All points, and all corners of lines and polygons.
     pub corners: usize,
     /// The lowest and the highest, when there are any.
@@ -335,6 +342,8 @@ fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
                 lines: 0,
                 polygons: 0,
                 without_place: 0,
+                left_out: 0,
+                first_left_out: None,
                 corners: 0,
                 heights: None,
                 columns,
@@ -415,6 +424,8 @@ impl Features {
                     lines: 0,
                     polygons: 0,
                     without_place: 0,
+                    left_out: 0,
+                    first_left_out: None,
                     corners: 0,
                     heights: None,
                     columns: Vec::new(),
