@@ -15,7 +15,8 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
    is planned and not begun, on the branch `vector-csv`.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-4. Water and sight: fill with water, viewshed, watershed
+4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
+   (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
 
 **Before the next release** (the user, 2026-12-17)
 
@@ -30,6 +31,12 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 9. The raster features marked "Later"
 10. Background themes
 11. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
+
+12. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
+    ([what is known, and what to research first](#later-3d)). Nothing is decided.
+
+**For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
+Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
@@ -507,6 +514,42 @@ What can go wrong (each gets a test):
 | Saving a project, or a picture, with a vector layer | The layer is in it. Three places in the window would leave it out without a warning from the compiler |
 | Opening a GeoPackage | Its folder and checksum are as before |
 | `zones` and `volume`, which read polygons today | They give the same results and accept the same files |
+
+## Later: 3D
+
+Asked by the user on 2026-12-19. Not planned, not sized by measurement: what follows is from reading our code and from general knowledge of the formats,
+and each library and approach has to be researched and vetted from primary sources before any of it is planned.
+
+**Today:** an elevation raster is 2.5D data already (one height for each pixel), and hillshade, contours, profiles and volumes work on it. Vector files keep
+their heights. Only the view is flat.
+
+| What | Guessed size | What it needs |
+|---|---|---|
+| A 3D view of a surface: an elevation raster tilted and turned, with an orthophoto or a style draped over it | One phase | A second way to draw the map, on the graphics card. Reading, tiles, overviews and styles are reused |
+| Rasters with more dimensions (NetCDF, HDF5: steps in time, levels of depth) | A small to medium phase | More GDAL drivers, which bring C libraries into our build, and a way to choose the time or level |
+| Point clouds (LAS, LAZ, COPC, E57) | Two to three phases | A reader, a data model with levels of detail, the 3D view, and tools (classes, a surface from points) |
+| Meshes and 3D tiles (OBJ, PLY, glTF, 3D Tiles) | Two to three phases, viewing only | Readers, textures, the 3D view, and a place on the earth, which these files often lack |
+
+The 3D view of a surface comes first: it is the smallest, it makes volumes, water and sight and the change between surveys clearer, and the others need it.
+
+**To research and vet before planning:**
+
+- Which renderer the window uses today (eframe 0.38: wgpu or glow), and how custom drawing on the graphics card goes into an egui panel with it.
+- How the surface is drawn larger than memory: a mesh for each tile from the overviews, with levels of detail, and what the seams between tiles need.
+- How 3D drawing is tested: the tests draw without a window, so what a real graphics card does shows only in the checks of the skill `check-window`,
+  on Windows, Linux and macOS.
+- Point clouds: libraries in Rust for LAS, LAZ and COPC, each vetted (upkeep, licence, what it brings). PDAL is large C++, against "one file to run".
+  Plain LAS and LAZ need an index built at first opening, as rasters get overviews; COPC has one.
+- Meshes: readers for glTF, OBJ and PLY, and what 3D Tiles needs beyond them.
+- NetCDF and HDF5: what their libraries add to the build and to the size of the program, and their licences.
+
+**What it means for phases designed before it** (to be said again in each plan):
+
+- A layer keeps what a 3D view would need: heights with the features (as `Features` does), and for computed layers the surface they belong to.
+- Drawing stays in the core and gives tiles that do not know how they are shown, so that a 3D view can drape the same tiles over a surface.
+- Tools that work at a place (clicks, measuring, outlines, the brush) go through one conversion between the window and the map, which a 3D view replaces
+  with a ray onto the surface.
+- "Water and sight" and the change map give layers (a depth of water, what can be seen, cut and fill) that a 3D view shows without changes to them.
 
 ## Planned: Python SDK, concurrent and async
 
