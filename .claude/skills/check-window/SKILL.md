@@ -114,7 +114,9 @@ Expect twelve lines "ok:" and "0 failed". It edits a copy of the file through Ac
 logging out sends and closes with Cmd+W, each with an edit and without, and tries Cmd+M and Ctrl+Cmd+F. Accessibility's `AXFullScreen` can read
 false in full screen: the script looks for the windows of the menu bar's height that full screen adds instead. `ax-macos.applescript <pid> press|has|set|frame <name>` drives a widget by the name egui gives
 it (AccessKit). It works only on the frontmost window: keep other windows from coming to the front meanwhile. Accessibility's own click
-does not reach the map, so `click-macos.swift` clicks as a mouse does.
+does not reach the map, so `click-macos.swift` clicks as a mouse does. The "..." of a layer has no name of its own either: take the frame of a
+widget with a name (`frame File`), work out from a first picture where the "..." lies from there, in points (a picture has twice as many pixels
+on a Retina screen), click it with `click-macos.swift`, then `press Style` for an entry of the menu that opened.
 
 ## Linux
 
