@@ -428,7 +428,10 @@ and Python.
   - [ ] Number 6: the user's decision.
   - [ ] Python tests, ruff, mypy; clippy and the format check.
   - [ ] Linux container (el9).
-  - [ ] The real window on Windows (`check-window`).
+  - [x] The real window on Windows, with the new `vectors.ps1` of the skill `check-window`: three fields, a path and a well coloured by a column as a
+    ramp, as five classes and one by one, the legend under the layer, the well as a diamond, a clicked field outlined with its columns under
+    "Results", the style saved, and the file opening in it again. Exit code 0x0. Seen on the way, as with rasters: the map keeps its view when the
+    panel "Style" opens, so what lay at its right edge is then under the panel.
   - [ ] Part 3 to "Done", merge.
 
 ### Decided by the user, 2026-12-17
