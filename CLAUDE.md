@@ -51,6 +51,7 @@ docker run --rm -v "${PWD}:/src:ro" -v geotiffy-cargo-el9:/cache geotiffy-build:
 docker run --rm -v "${PWD}:/src:ro" -v geotiffy-cargo-el9:/cache geotiffy-build:el9 uv run --locked --no-editable --project crates/python pytest crates/python
 ```
 
+The container is for amd64 and runs poorly on a Mac with Apple silicon: do the Linux runs on the Windows machine (the user, 2026-12-19).
 The tarball for Linux is made there too: make `dist`, and add `-v "${PWD}/dist:/src/dist"` to `docker run` for `cargo xtask package`.
 
 After a change to the app, use the `check-window` skill: the tests draw without a real window and miss driver crashes.
@@ -62,7 +63,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 - `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`).
 - `crates/core/tests`: one program for all files (`main.rs` names them), since each program has GDAL in it and takes seconds to link and start.
 - `docs/command-line.md`: the commands. Scripts depend on its JSON names and exit codes, so change them with care.
-- `docs/python.md`: the guide to the Python package. A test runs its examples, and those of the README and of `crates/python/README.md`,
+- `docs/python.md`: the guide to the Python package. A test runs its examples, and those of the README and of `crates/python/README.md`
+  (only those whose fence starts at the first column, and it counts them: an example inside a list is not run),
   which is the page of the package on PyPI.
 - `CHANGELOG.md`: what changed for users. The section of a version is also the text of its release, and the tag needs one.
 - `crates/gdal-src`: builds the official releases of GDAL and PROJ, with datum grids and a newer libpng inside, and replaces the
