@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
-   is next, to be planned with the user.
+   is planned and not begun, on the branch `vector-csv`.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed
@@ -33,7 +33,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: plan part 4, points from CSV, with the user. macOS is
+**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: build part 4, points from CSV, as planned on 2026-12-19 (branch `vector-csv`). macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
@@ -437,6 +437,54 @@ and Python.
     "Results", the style saved, and the file opening in it again. Exit code 0x0. Seen on the way, as with rasters: the map keeps its view when the
     panel "Style" opens, so what lay at its right edge is then under the panel.
   - [x] Part 3 is under "Done", and the branch is merged into `main`.
+
+### Part 4: points from CSV
+
+Planned with the user on 2026-12-19. Branch `vector-csv`. Not begun.
+
+- **A reader of our own in the core** (GDAL's knows no decimal commas), which fills the same `Features` as the other files, so that drawing, clicks, styles,
+  colours by a column or the height, projects, pictures and Python need no new code. Files named `.csv` and `.txt`.
+- **Guessed from the file:** the separator (comma, semicolon, tab or spaces), the decimal mark, whether the first row is a header, and from the names in a
+  header which columns are easting, northing and height (`x`, `easting`, `lon`, `north`, `z`, `elev` and the like). How it is read is one value in the core
+  (`Reading`: separator, decimal mark, header, the three columns), guessed or given.
+- **Without a header,** point-northing-easting and point-easting-northing look alike. The window picks the one whose points fall on an open raster; the
+  command line and Python refuse to guess, and name the options to give.
+- **Every other column** becomes a column of the layer: text, whole numbers or numbers.
+- **Coordinate system:** the file names none. The dialog offers that of the map, WGS 84 when the numbers look like degrees, or another. It is the assumed
+  system that a vector layer of a project keeps already.
+- **Window:** opening or dropping such a file shows the dialog "Points from a table": the first rows, the guesses to correct, and how many rows have a place.
+  "Reload" reads the file again as the layer was read.
+- **Projects** keep how the file is read, in the `vector` entry, still version 3, which no release has written.
+- **Command line:** `info`, `picture` and `view` take such a file, with `--columns`, `--separator`, `--decimal` and `--crs` where it does not say enough.
+- **Python:** `open_points`, and a `Layer` of a project, with the same.
+- **Limits** as for other vector files (1 GB), named in the message.
+- The tables that "Reclassify" reads are chosen in its own dialog, and stay tables.
+
+Decided by the user, 2026-12-19:
+
+- **How a file is read is kept only in projects.** Nothing is written beside the CSV, and the window keeps nothing for it. A CSV opened alone shows the
+  dialog each time, with its guesses filled in, and the command line needs its options each time the header does not say enough.
+- **Coordinates are plain numbers,** with a point or a comma as the decimal mark. No degrees, minutes and seconds.
+- **Rows that cannot be read as a point are left out and counted.** The dialog and the layer say how many, and name the first.
+- **Points only.** Joining points into lines waits for vector editing.
+
+Steps: 1. the reader and its guesses in the core, with `info`; 2. projects, `picture`, `view` and Python; 3. the dialog in the window, and the real window.
+
+What can go wrong (each gets a test):
+
+| What | What happens |
+|---|---|
+| A semicolon file with decimal commas, and a comma file with quoted texts that hold commas | Both are read right |
+| A byte order mark, Windows line ends, empty lines, spaces around numbers | Read as if they were not there |
+| A file that is not UTF-8 (Windows-1252 from Excel) | The numbers are read, and the texts as Windows-1252 |
+| No header, and no raster to tell the order of the columns | The window asks; the command line refuses and names `--columns` |
+| Rows with too few fields, or text where a coordinate belongs | Left out and counted, the first one named |
+| No row can be read | An error that says so, and no layer |
+| A header only, or an empty file | An error that says so |
+| Northing and easting given the wrong way round | The points lie elsewhere: the dialog shows where they fall, before the layer is made |
+| A huge file, or one line of a gigabyte | Refused by the limit, no crash |
+| A table that holds no points (a histogram saved by the window) | The dialog finds no coordinates and says so |
+| A project whose CSV has changed its columns since | The layer says what it cannot find, and keeps its place and style |
 
 ### Decided by the user, 2026-12-17
 
