@@ -313,7 +313,7 @@ impl Computing {
             };
             match factor {
                 None => warning(ui, "The factor of reflectance has to be a number above 0."),
-                Some(factor) if factor == 1.0 => {
+                Some(1.0) => {
                     let whole = found
                         .iter()
                         .filter_map(|(_, band)| *band)

@@ -40,15 +40,21 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 4 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 5,
-indices (NDVI, NDRE, NDWI, SAVI, EVI; VARI, ExG, GLI), is being built on `see-it-change` ([design](#part-5-indices-design-2026-12-20)): the
-engine (`crates/core/src/indices.rs`, tests in `crates/core/tests/indices.rs`), parts kept in styles, `geotiffy index` and Python's
-`index` and `index_formula` are built and tested, and so is the window ("Index:" in "Calculate", in `app/computing.rs`, tests in
-`app/tests/indices.rs`). Next: the full runs on Windows and in the Linux container, the real window, then the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 5 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 6,
+shading with a height layer, then part 7, contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 5 (2026-12-20): indices, NDVI, NDRE, NDWI, SAVI, EVI, VARI, ExG and GLI
+  ([design](#part-5-indices-design-2026-12-20)): "Index:" in "Calculate", the bands that play the parts found by what files say or
+  chosen and kept in styles (style file version 2), results in a ramp that suits them, `geotiffy index`, `role` and `wavelength` in
+  `info`, and Python's `index`, `index_formula` and `Band.wavelength`. Not released yet. Code in `crates/core/src/indices.rs`,
+  `style.rs`, `style_file.rs`, `crates/geotiffy/src/compute.rs`, `app/computing.rs` and `crates/python/geotiffy/_tools.py`; tests in
+  `crates/core/tests/indices.rs`, `app/tests/indices.rs`, `crates/geotiffy/tests/command_line.rs` and `crates/python/tests/test_tools.py`.
+  Each test was seen to fail with the code it covers broken (34 breaks). Checked on Windows (981 passed), on Linux (el9: 978, and Python
+  190) and in the real window (`indices.ps1` of the skill check-window). Seen there: a file whose bands are named Blue, Green, Red and NIR
+  first shows bands 1 to 3 as red, green and blue, as before; its first style could follow the parts now (a later idea, not planned).
 - See it while you change it, part 4 (2026-12-20): live layers in projects (version 4), `picture` and Python (`Layer(formula=...,
   of=...)`, `Layer(terrain=..., of=...)`, `live_formula`, `live_terrain`). Not released yet. Code in `crates/core/src/project.rs`,
   `crates/geotiffy/src/app/projects.rs`, `crates/python/geotiffy/_projects.py` and `_tools.py`; tests in `crates/core/tests/projects.rs`,

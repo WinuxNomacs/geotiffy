@@ -111,6 +111,9 @@ pub fn calculate(
     })
 }
 
+/// The word of a part of the light, and the file and band that play it.
+pub type Played = (String, usize, usize);
+
 /// The formula of an index over `files`, which it names by their letters, and the file and band of each part.
 #[pyfunction]
 pub fn index_formula(
@@ -119,7 +122,7 @@ pub fn index_formula(
     files: Vec<(String, raster::Named)>,
     bands: Vec<(String, String)>,
     reflectance: f64,
-) -> PyResult<(String, Vec<(String, usize, usize)>)> {
+) -> PyResult<(String, Vec<Played>)> {
     let index = Index::of_word(index).ok_or_else(|| {
         let words: Vec<&str> = Index::ALL.iter().map(|index| index.word()).collect();
         PyValueError::new_err(format!("an index is one of {}", words.join(", ")))
