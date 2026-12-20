@@ -312,14 +312,26 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
     button turns and tilts, and the wheel goes towards the pointer. The keys do the same (arrows, + and -, Q and E to turn, Page Up and Page Down to
     tilt, Home). The status bar gives the height under the pointer, as it gives the place in 2D, on hover rather than on a click.
   - The app tests (`app/tests/scene3d.rs`) render the whole window through egui's renderer on WARP.
+  - A surface 500 km from the origin of its map draws as the same surface near it; a map in degrees has its sides in metres.
+  - `WGPU_ADAPTER_NAME` chooses the graphics adapter by a part of its name (WARP is "Microsoft Basic Render Driver"); a name that matches none
+    ends the program with a message.
   - Each new test was seen to fail by breaking what it covers.
-- **Seen in the real window** (`check-window/view3d.ps1`, DirectX 12): the hills, turned, tilted, nearer, moved by keys, back to 2D. A synthetic
-  drag does not reach the 3D view there, since Windows says at once that the mouse has left the window; the tests cover the drag.
+- **Seen in the real window** (`check-window/view3d.ps1`, DirectX 12 on the graphics card and on WARP): the hills, turned, tilted, nearer, moved by
+  keys, smaller and larger windows, back to 2D. A synthetic drag does not reach the 3D view there, since Windows says at once that the mouse has
+  left the window; the tests cover the drag.
+- **Frame times** (2026-12-20, the ignored test `frame_times`, optimised build, 1200 x 800, 60 frames turning and coming nearer, AMD Radeon 880M,
+  with VS Code, Docker Desktop, Discord, iCloud, Tailscale and Logitech's agent running, CPU at 4% before): median and 90th percentile.
+
+  | File | A frame of the interface | Drawing it, with reading it back | Tiles kept |
+  |---|---|---|---|
+  | hills, 2200 x 1500, no overviews | 1.8 and 1.9 ms | 3.1 and 4.4 ms | 135 |
+  | 16384 x 16384, float32, overviews 2 to 64 | 2.2 and 4.1 ms | 4.5 and 7.6 ms | 254 |
+
+  Both are well within a frame at 60 per second. The reading back is the test's, not the window's.
 - **Found on the way:** the tests start only DirectX 12 on Windows, as the window does. Starting the other graphics systems crashes inside a driver on
   this machine, as it did in the window before `choose_graphics`. A button pressed through the accessibility interface keeps the keys until a click
   on the map, in 2D as in 3D.
-- **Left:** jitter far from the origin and a file in degrees (tests); WARP and resizes in the real window; WSL; Mesa in the el9 image and the Linux
-  run; frame times; then the full checks and the merge.
+- **Left:** Mesa in the el9 image and the Linux run; WSL; then the full checks and the merge.
 
 ## Done: planning up to the release
 

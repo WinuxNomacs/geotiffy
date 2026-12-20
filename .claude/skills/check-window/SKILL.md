@@ -189,9 +189,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/
 ```
 
 Expect the hills tilted under a grey sky (`3d.png`), turned (`3d-turned.png`), tilted until the blue of the sky shows
-(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), and the 2D map
-again (`3d-off.png`). A drag sent this way leaves the view as it was (`3d-dragged.png`): Windows says at once that the mouse has
-left the window, so the drag, the wheel and hovering are checked by the tests, and by hand with the real mouse.
+(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and
+a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
+was (`3d-dragged.png`): Windows says at once that the mouse has left the window, so the drag, the wheel and hovering are checked
+by the tests, and by hand with the real mouse. Run it again with `-Warp`, which draws on Windows' software adapter (WARP, through
+`WGPU_ADAPTER_NAME`), into another `-Out` folder: the pictures should be the same.
+
+The time of a frame, on the graphics card, with an optimised build: set `GEOTIFFY_3D_FRAMES` to the files, separated by `;`, and run
+`cargo nextest run --release --locked -p geotiffy --run-ignored only --no-capture -E 'test(frame_times)'`.
 
 ## Linux
 

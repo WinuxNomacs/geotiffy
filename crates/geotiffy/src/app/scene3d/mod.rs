@@ -166,6 +166,11 @@ impl Scene {
         !self.kept.is_empty()
     }
 
+    #[cfg(test)]
+    pub fn kept_count(&self) -> usize {
+        self.kept.len()
+    }
+
     /// Whether the tile can be drawn, in whatever style.
     fn is_drawable(&self, place: TilePlace) -> bool {
         self.kept.contains_key(&self.key(place))
@@ -612,13 +617,28 @@ impl egui_wgpu::CallbackTrait for Paint {
 /// starting the others can crash inside a driver, as it does on the machine this was written on.
 #[cfg(test)]
 pub fn card() -> egui_wgpu::RenderState {
+    card_of(true)
+}
+
+/// The same, with `software` false: a graphics card, where there is one.
+#[cfg(test)]
+pub fn card_of(software: bool) -> egui_wgpu::RenderState {
     use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
 
     let mut setup = default_wgpu_setup();
-    if cfg!(windows)
-        && let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut setup
-    {
-        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+    if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut setup {
+        if cfg!(windows) {
+            setup.instance_descriptor.backends = wgpu::Backends::DX12;
+        }
+        if !software {
+            setup.native_adapter_selector = Some(Arc::new(|adapters, _| {
+                let is_card = |adapter: &&wgpu::Adapter| {
+                    adapter.get_info().device_type != wgpu::DeviceType::Cpu
+                };
+                let card = adapters.iter().find(is_card).or(adapters.first());
+                card.cloned().ok_or_else(|| "no adapter".to_owned())
+            }));
+        }
     }
     let state = create_render_state(setup, egui_wgpu::RendererOptions::PREDICTABLE);
     eprintln!("drawn with {:?}", state.adapter.get_info());

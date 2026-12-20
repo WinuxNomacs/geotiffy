@@ -10,10 +10,17 @@ fn hills() -> (TempDir, PathBuf) {
 /// The hills, offered in 3D, in a window drawn on a graphics card, and shown in 3D once their tiles are in.
 fn hills_in_3d() -> (TempDir, Window) {
     let (folder, path) = hills();
-    let state = crate::app::scene3d::card();
+    (
+        folder,
+        in_3d(&path, crate::app::scene3d::card(), [1000.0, 700.0]),
+    )
+}
+
+/// A file in 3D, in a window of a size, drawn with a renderer.
+fn in_3d(path: &Path, state: eframe::egui_wgpu::RenderState, size: [f32; 2]) -> Window {
     let on_card = crate::app::scene3d::install(&state);
     let mut window = Harness::builder()
-        .with_size([1000.0, 700.0])
+        .with_size(size)
         .with_step_dt(1.0 / 60.0)
         .renderer(WgpuTestRenderer::from_render_state(state))
         .build_ui_state(
@@ -26,13 +33,13 @@ fn hills_in_3d() -> (TempDir, Window) {
     window.step();
     app(&mut window).offers_3d = true;
     app(&mut window).scene_card = Some(on_card);
-    app(&mut window).waiting.push_back(path);
+    app(&mut window).waiting.push_back(path.to_path_buf());
     wait(&mut window, "the file", is_quiet);
     click(&mut window, "3D");
     wait(&mut window, "tiles with heights", |app| {
         app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
     });
-    (folder, window)
+    window
 }
 
 fn camera(window: &mut Window) -> geotiffy_core::Camera {
@@ -168,4 +175,42 @@ fn the_scene_follows_drags_the_wheel_and_the_keys_and_ends_with_its_layer() {
     assert!(app(&mut window).scene.is_some());
     click(&mut window, "3D");
     assert!(app(&mut window).scene.is_none());
+}
+
+/// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):
+/// the frame of the window, which works out the tiles in sight and picks, and the drawing, which here includes reading the
+/// picture back from the card.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn frame_times() {
+    let files = std::env::var("GEOTIFFY_3D_FRAMES").expect("GEOTIFFY_3D_FRAMES names the files");
+    for file in files.split(';') {
+        let state = crate::app::scene3d::card_of(false);
+        let adapter = state.adapter.get_info().name;
+        let mut window = in_3d(Path::new(file), state, [1200.0, 800.0]);
+        window.get_by_label("Map").click();
+        window.run_steps(2);
+        let (mut frames, mut drawings) = (Vec::new(), Vec::new());
+        for turn in 0..60 {
+            // Turns a full circle, a little nearer each time, and lets the tiles of each view come in.
+            window.key_press(if turn % 10 == 0 { Key::Plus } else { Key::Q });
+            let start = Instant::now();
+            window.step();
+            frames.push(start.elapsed().as_secs_f64() * 1000.0);
+            let start = Instant::now();
+            window.render().unwrap();
+            drawings.push(start.elapsed().as_secs_f64() * 1000.0);
+            wait(&mut window, "tiles", is_quiet);
+        }
+        let middle = |times: &mut Vec<f64>| {
+            times.sort_by(f64::total_cmp);
+            (times[times.len() / 2], times[times.len() * 9 / 10])
+        };
+        let kept = app(&mut window).scene.as_ref().unwrap().kept_count();
+        println!(
+            "{file} on {adapter}: frame {:.1?} ms, drawing {:.1?} ms (median, 90%), {kept} tiles kept",
+            middle(&mut frames),
+            middle(&mut drawings)
+        );
+    }
 }
