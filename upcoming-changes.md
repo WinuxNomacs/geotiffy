@@ -999,8 +999,12 @@ any point or line is refused ("it holds points or lines, and only polygons have 
 
   So the limit of 2 million corners stays as it is.
   Windows: 934 of 934, Python 177 passed, clippy and fmt clean. Next: step 2, the window.
-- **Found on the way, older than this part:** a feature of GeoJSON that GDAL takes to need more than 200 MB (about 1.3 million corners
-  in one feature) is not read, and the message says the file is not GeoJSON: GDAL's error is lost. To be fixed on a branch of its own.
+- **Found on the way, older than this part, fixed (2026-12-20, branch `fix-vector-open-messages`, merged into `main`):** the `gdal` crate
+  clears GDAL's message when a file cannot be opened, so every vector file that GDAL refused was said to be no GeoJSON, Shapefile, DXF or
+  GeoPackage. Such as a feature of GeoJSON that GDAL reckons needs more than 200 MB (about 1.3 million corners in one feature). Vector files
+  now open through `engine::open_read_only`, which keeps the first error GDAL reports (`At line 1, character 44: Unterminated object`,
+  `GeoJSON object too complex/large`). Test in `crates/core/tests/features.rs`, seen to fail with the old code and with the last error
+  instead of the first. Windows 931 of 931, Python 177.
 
 **What can go wrong (each gets a test):**
 
