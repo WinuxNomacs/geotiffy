@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Next is
-   part 5 (labels), which is planned with the user first.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Part 5
+   (labels) is planned ([plan](#part-5-labels)) and not begun, on the branch `vector-labels`.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Next: plan part 5, labels, with the user. macOS is
+**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Next: build part 5, labels, as planned on 2026-12-19 (branch `vector-labels`), step 1 first. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
@@ -538,6 +538,66 @@ What can go wrong (each gets a test):
 | A huge file, or one line of a gigabyte | Refused by the limit, no crash |
 | A table that holds no points (a histogram saved by the window) | The dialog finds no coordinates and says so |
 | A project whose CSV has changed its columns since | The layer says what it cannot find, and keeps its place and style |
+
+### Part 5: labels
+
+Planned with the user on 2026-12-19. Branch `vector-labels`. Not begun.
+
+**Decided by the user, 2026-12-19:**
+
+- **Labels that would overlap:** some are left out. A label that would cover one already placed is not drawn, and appears on zooming in. No switch.
+- **Labels of lines are turned along the line,** as on a printed contour map, and never upside down. This is a step of its own.
+- **Only the built-in font.** A letter it lacks (Chinese, Japanese, Arabic, Hebrew and others) is drawn as a small box, and the panel "Style" says so.
+  No larger font, and no fonts of the computer: a picture looks the same everywhere.
+
+**Design:**
+
+- **Where it is set:** a section "Labels" in the panel "Style" of a vector layer: the column, or the height, to label by ("None" by default), the
+  size of the text, and its colour. Every label has a thin outline in a colour that stands out against its own, so that it reads on any ground.
+- **Part of `VectorStyle`,** so that style files, projects, `picture --style` and Python's `VectorStyle` carry it, with no new option on the command
+  line. A style file without it reads as before. Projects stay version 3, which nothing released has written yet.
+- **Drawn by the core,** in two steps that are kept apart: where each label goes (text, place, direction, height), then printing it. Window,
+  pictures and Python show the same.
+- **In the window, labels are drawn for the view at its own scale, and not into the tiles.** Checked in `app/tiles.rs`: tiles are shown at 53 to
+  100 % of their size between the steps of zooming, so text in them would shrink and jump. One picture for each labelled layer, drawn in a job
+  when the view rests, and moved with the map until the next is ready. It keeps the layer's place in the order and its opacity. Pictures and
+  Python draw at their own scale anyway.
+- **Where a label goes:** beside a point; inside a polygon, at a place that is surely inside it; along a line, at the middle of its part in view.
+  Which labels are left out must not depend on the order of drawing: lower feature numbers first, as shapes are drawn.
+- **Text:** numbers as "Results" shows them. A label is cut at a fixed length, control characters are dropped, a text of several lines shows its
+  first. Left to right only.
+- **Limits (files are untrusted):** the number of labels in a view is bounded, and so is the length of each.
+- **The letters:** `skrifa` reads their outlines from the font, and our own `ink.rs` fills them, so no rasteriser comes in. Vetted on 2026-12-19
+  from crates.io and GitHub (googlefonts/fontations): MIT or Apache-2.0; 17 releases in 12 months, the newest 0.50.0 of 2026-11-10; last commit
+  2026-12-18; no advisory on GitHub (rustsec has no page for it); its README names Chromium, Skia, Servo, Typst and egui as users. It is in the
+  program already through egui, as 0.49.0, which the core pins too. It brings `read-fonts`, `bytemuck`, `once_cell`, `smallvec` and `yoke`, all
+  in the lock file already. Not chosen: `ttf-parser` (its README: maintenance mode, and recommends `skrifa`), `ab_glyph` (a second reader beside
+  the one we have). Our own reader of TrueType was weighed and is not small: outlines, composite glyphs, the tables of widths and of characters.
+- **The font:** Ubuntu Light, which the window uses and whose licence `THIRD-PARTY.txt` carries. The core takes it from `epaint_default_fonts`
+  (a crate of files only) or holds its own copy: to see in step 1 which keeps the Python package smaller. It grows by about 360 KB.
+- **For the later 3D view:** the list of labels with their places and heights is what a 3D view would stand up over the surface. Printing is
+  apart from it, so nothing is built twice.
+
+**Steps:**
+
+1. The core: letters from the font filled by `ink.rs`, checked against a reference (the widths of the font, and a picture of known text);
+   labels of points and polygons, leaving out those that overlap; the label in `VectorStyle` and its style file; `picture`.
+2. Labels along lines, turned and never upside down.
+3. The window: the section "Labels" in the panel "Style", the picture of labels for the view, projects; the real window.
+4. Python (`VectorStyle`), the documents, and the runs on Windows and in the Linux container.
+
+**What can go wrong (each gets a test):**
+
+| Case | Expected |
+|---|---|
+| A letter the font lacks | A box, and the panel says that some letters are missing |
+| A text of megabytes, or with control characters | Cut and cleaned, no crash |
+| A million points in view | The number of labels is bounded, and drawing stays fast (to measure) |
+| The column of the label is gone from the file | No labels, and the layer says which column it misses, as colours do |
+| A line that turns back on itself, or is shorter than its text | No label, or a level one: to decide in step 2 from how it looks |
+| A polygon with a hole in its middle | The label lies in the polygon, not in the hole |
+| A label at the edge of the picture | Drawn whole or not at all, the same at every size of picture |
+| A style file from before labels | Read as before, without labels |
 
 ### Decided by the user, 2026-12-17
 
