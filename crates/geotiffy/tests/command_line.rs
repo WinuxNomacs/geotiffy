@@ -85,6 +85,8 @@ fn info_gives_scripts_the_same_facts_as_json() {
         "bands": [{
             "type": "Float32",
             "name": null,
+            "role": "Gray",
+            "wavelength": null,
             "unit": null,
             "scale": 1.0,
             "offset": 0.0,
@@ -1516,6 +1518,126 @@ fn merge_stack_fill_and_overviews_make_what_they_say() {
     assert_eq!(code, Some(1));
     assert!(errors.contains("nowhere.tif"), "{errors}");
     assert!(!Path::new(&at("new.tif")).exists());
+}
+
+#[test]
+fn index_works_out_the_formula_of_the_bands_it_finds_or_is_given() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let read = |name: &str| {
+        let mut command = geotiffy();
+        let output = command
+            .args(["stats", &at(name), "--json"])
+            .output()
+            .unwrap();
+        let stats: Value = serde_json::from_slice(&output.stdout).unwrap();
+        stats["bands"][0].clone()
+    };
+    // Red and near infrared say what they are by their role, and the others by nothing.
+    let spectral = |role| test_files::Spectral {
+        role,
+        ..Default::default()
+    };
+    let bands = [
+        spectral(None),
+        spectral(Some(3)),
+        test_files::Spectral {
+            wavelength: Some(0.842),
+            ..spectral(Some(20))
+        },
+    ];
+    test_files::write_spectral(Path::new(&at("drone.tif")), &bands);
+    let drone = at("drone.tif");
+
+    let output = geotiffy()
+        .args(["info", "--json", &drone])
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let said = |band: usize| {
+        (
+            found["bands"][band]["role"].clone(),
+            found["bands"][band]["wavelength"].clone(),
+        )
+    };
+    assert_eq!(said(1), (json!("Red"), json!(null)));
+    assert_eq!(said(2), (json!("NIR"), json!(0.842)));
+
+    let (code, errors) = run(&["index", "NDVI", &drone, &at("ndvi.tif")]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert_eq!(
+        errors,
+        "NDVI: near infrared from band 3 of drone, red from band 2 of drone\n"
+    );
+    let formula = "(A@3 - A@2) / (A@3 + A@2)";
+    assert_eq!(
+        run(&["calculate", formula, &drone, &at("same.tif")]).0,
+        Some(0)
+    );
+    assert_eq!(read("ndvi.tif"), read("same.tif"));
+    assert!(read("ndvi.tif")["mean"].as_f64().is_some());
+
+    // A band that says nothing is given, in either way.
+    for given in ["green=1", "green=A@1"] {
+        let arguments = [
+            "index",
+            "ndwi",
+            &drone,
+            &at("ndwi.tif"),
+            "--band",
+            given,
+            "--overwrite",
+        ];
+        assert_eq!(run(&arguments).0, Some(0), "{given}");
+    }
+    let (code, errors) = run(&["index", "ndwi", &drone, &at("no.tif")]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("no band says that it is green: say which one is, with --band"),
+        "{errors}"
+    );
+
+    // Whole numbers are no reflectance for SAVI, until a factor makes them so.
+    test_files::write_satellite(Path::new(&at("satellite.tif")));
+    let savi = [
+        "index",
+        "savi",
+        &at("satellite.tif"),
+        &at("savi.tif"),
+        "--band",
+        "nir=4",
+        "--band",
+        "red=3",
+    ];
+    let (code, errors) = run(&savi);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("SAVI supposes reflectance"), "{errors}");
+    assert_eq!(
+        run(&[&savi[..], &["--reflectance", "0.0001"]].concat()).0,
+        Some(0)
+    );
+    assert!(!Path::new(&at("no.tif")).exists());
+
+    for wrong in [
+        &["index", "ndxi", &drone, &at("no.tif")][..],
+        &[
+            "index",
+            "ndvi",
+            &drone,
+            &at("no.tif"),
+            "--band",
+            "infrared=3",
+        ],
+        &["index", "ndvi", &drone, &at("no.tif"), "--band", "nir"],
+        &["index", "ndvi", &at("no.tif")],
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
 }
 
 #[test]

@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Formula, Named, Patches, Raster, Reclassification, Row, Task, compute, preview_computed,
+    Formula, Index, Named, Part, Patches, Raster, Reclassification, Row, Task, compute,
+    index_formula, preview_computed,
 };
 
 use crate::convert::{Changes, warn_about};
@@ -22,6 +23,27 @@ pub struct Calculation {
     sources: Vec<PathBuf>,
     /// The file to write, ending in .tif or .tiff
     result: PathBuf,
+    #[command(flatten)]
+    changes: Changes,
+}
+
+#[derive(Args)]
+pub struct Indexing {
+    /// The index: ndvi, ndre, ndwi, savi, evi (of multispectral images), vari, exg or gli (of photos in colour)
+    #[arg(value_parser = index_named)]
+    index: Index,
+    /// The files that hold its bands. They are only read
+    #[arg(required = true)]
+    sources: Vec<PathBuf>,
+    /// The file to write, ending in .tif or .tiff
+    result: PathBuf,
+    /// The band that plays a part, where the files do not say it: blue, green, red, red_edge or nir, and the band as in a
+    /// formula, such as nir=4 for the fourth band of the first file, or red=B@1. Can be given many times
+    #[arg(long, value_name = "PART=BAND", value_parser = part_and_band)]
+    band: Vec<(Part, String)>,
+    /// For savi and evi, which suppose reflectance from 0 to 1: what turns the values into it, such as 0.0001
+    #[arg(long, value_name = "FACTOR", default_value_t = 1.0)]
+    reflectance: f64,
     #[command(flatten)]
     changes: Changes,
 }
@@ -91,6 +113,62 @@ fn row(text: &str) -> Result<Row, String> {
     }
 }
 
+fn index_named(text: &str) -> Result<Index, String> {
+    Index::of_word(text).ok_or_else(|| {
+        let words: Vec<&str> = Index::ALL.iter().map(|index| index.word()).collect();
+        format!("it is one of {}", words.join(", "))
+    })
+}
+
+fn part_and_band(text: &str) -> Result<(Part, String), String> {
+    let words: Vec<&str> = Part::ALL.iter().map(|part| part.word()).collect();
+    let wrong = || {
+        format!(
+            "it is a part, one of {}, then = and a band, as in nir=4",
+            words.join(", ")
+        )
+    };
+    let (part, band) = text.split_once('=').ok_or_else(wrong)?;
+    let part = Part::of_word(part.trim()).ok_or_else(wrong)?;
+    Ok((part, band.to_owned()))
+}
+
+pub fn index(arguments: &Indexing) -> Result<(), Box<dyn Error>> {
+    let Indexing {
+        index,
+        sources,
+        result,
+        band,
+        reflectance,
+        changes,
+    } = arguments;
+    let files = open(sources)?;
+    let named: Vec<Named> = (files.iter())
+        .map(|(name, raster)| Named { name, raster })
+        .collect();
+    let given: Vec<(Part, &str)> = band
+        .iter()
+        .map(|(part, band)| (*part, band.as_str()))
+        .collect();
+    let made = index_formula(*index, &named, &given, *reflectance).map_err(|error| {
+        let text = error.to_string();
+        match text.ends_with("say which one is") {
+            true => format!("{text}, with --band"),
+            false => text,
+        }
+    })?;
+    let parts: Vec<String> = (made.bands.iter())
+        .map(|&(part, file, band)| {
+            let part = part.name().to_lowercase();
+            format!("{part} from band {band} of {}", named[file].name)
+        })
+        .collect();
+    eprintln!("{}: {}", index.name(), parts.join(", "));
+    let formula = Formula::parse(&made.text).map_err(geotiffy_core::Error::from)?;
+    let task = Task::Calculate(formula);
+    run_on(&task, &named, result, changes, "Working out the index")
+}
+
 pub fn calculate(arguments: &Calculation) -> Result<(), Box<dyn Error>> {
     let formula = Formula::parse(&arguments.formula).map_err(geotiffy_core::Error::from)?;
     let Calculation {
@@ -142,21 +220,36 @@ pub fn run(
     changes: &Changes,
     doing: &'static str,
 ) -> Result<(), Box<dyn Error>> {
-    let options = changes.options()?;
-    let files = (sources.iter())
+    let files = open(sources)?;
+    let named: Vec<Named> = (files.iter())
+        .map(|(name, raster)| Named { name, raster })
+        .collect();
+    run_on(task, &named, result, changes, doing)
+}
+
+/// Each with its name without the ending, which a formula calls it by.
+fn open(sources: &[PathBuf]) -> geotiffy_core::Result<Vec<(String, Raster)>> {
+    (sources.iter())
         .map(|file| {
             let name = file.file_stem().unwrap_or_default().to_string_lossy();
             Ok((name.into_owned(), Raster::open(file)?))
         })
-        .collect::<geotiffy_core::Result<Vec<_>>>()?;
-    let named: Vec<Named> = (files.iter())
-        .map(|(name, raster)| Named { name, raster })
-        .collect();
+        .collect()
+}
+
+fn run_on(
+    task: &Task,
+    named: &[Named],
+    result: &Path,
+    changes: &Changes,
+    doing: &'static str,
+) -> Result<(), Box<dyn Error>> {
+    let options = changes.options()?;
     let mut progress = Progress::new(doing);
-    compute(task, &named, result, &options, &mut |done| {
+    compute(task, named, result, &options, &mut |done| {
         progress.update(done)
     })?;
     drop(progress);
-    warn_about(preview_computed(task, &named, &options));
+    warn_about(preview_computed(task, named, &options));
     Ok(())
 }

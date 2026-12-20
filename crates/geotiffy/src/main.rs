@@ -81,6 +81,8 @@ enum Command {
     Fill(convert::Filled),
     /// Work out a new GeoTIFF file from the values of others, with a formula such as "A - B"
     Calculate(compute::Calculation),
+    /// Work out an index of plants or water, such as NDVI, into a new GeoTIFF file, from the bands that play its parts
+    Index(compute::Indexing),
     /// Make a new GeoTIFF file in which ranges of values have become other values, such as classes
     Reclassify(compute::Reclassifying),
     /// Make a new GeoTIFF file in which small patches of one value have taken the value around them
@@ -130,6 +132,7 @@ fn main() -> ExitCode {
         Some(Command::Stack(arguments)) => convert::join_files(&arguments, Joining::AsBands),
         Some(Command::Fill(arguments)) => convert::fill(&arguments),
         Some(Command::Calculate(arguments)) => compute::calculate(&arguments),
+        Some(Command::Index(arguments)) => compute::index(&arguments),
         Some(Command::Reclassify(arguments)) => compute::reclassify(&arguments),
         Some(Command::Sieve(arguments)) => compute::sieve(&arguments),
         Some(Command::Terrain(arguments)) => terrain::survey(&arguments),
