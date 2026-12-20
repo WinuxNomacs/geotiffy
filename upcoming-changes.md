@@ -11,7 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
+1. See it while you change it: histogram to drag, light from several sides, values between two limits, live layers, indices, shading with a
+   height layer, contour lines as a style ([plan](#next-see-it-while-you-change-it))
 2. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 3. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (11 below) should come first**
    (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
@@ -38,16 +39,16 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): the vector layers (viewing) are done, all 8 parts merged into `main`. Next is planning "See it while you
-change it" with the user. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+**Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), nothing of it
+built yet. Next is part 1, on a branch `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
-- Vector layers, viewing, parts 6 to 8 (2026-12-20): GeoPackage layers and rasters ([part 6](#next-vector-layers-viewing)), KML, KMZ and
+- Vector layers, viewing, parts 6 to 8 (2026-12-20): GeoPackage layers and rasters ([part 6](#part-6-geopackage)), KML, KMZ and
   GPX with a reader of our own ([part 7](#part-7-kml-kmz-and-gpx)), and the polygons of a layer of the map in "Export", "Edit", "Zones" and
   "Volume", with files of polygons in every format but DXF, `--polygons-layer` and Python's `polygons=` taking a vector
-  ([part 8](#part-8-polygon-layers-in-the-tools)). Not released yet. Part 8's code is in `crates/core/src/cut.rs`,
+  ([part 8](#part-8-polygon-layers-in-the-tools)). With it, the phase is complete ([design and results](#done-vector-layers-viewing)). Not released yet. Part 8's code is in `crates/core/src/cut.rs`,
   `crates/geotiffy/src/app/polygon_choice.rs`, `app/file_layers.rs`, `crates/geotiffy/src/convert.rs` (`polygons`) and
   `crates/python/src/lib.rs` (`read_polygons`); its tests in `crates/core/tests/polygon_layers.rs`, the app's `tests/analysing.rs`,
   `exporting.rs`, `editing.rs` and `file_layers.rs`, `crates/geotiffy/tests/command_line.rs` and `crates/python/tests/test_measuring.py`.
@@ -201,7 +202,94 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
 
-## Next: vector layers, viewing
+## Next: see it while you change it
+
+Planned 2026-12-20 with the user, from reading the code. Not begun.
+
+**What it is:** the map follows while a style, a limit or a formula changes. Handles on a histogram, light from several sides, values between two
+limits, layers that are computed and have no file, indices, an orthophoto shaded by a height layer, and contour lines as a style.
+
+### What the code does today
+
+- **Ranges:** two text fields for each channel (`show_range` in `app/styling.rs`). `quick_histogram` in `counting.rs` makes a histogram from samples,
+  shown only in the panel "Chart".
+- **Hiding:** `Finish.hidden` hides up to 100 typed values or ranges, as no data.
+- **Light:** `Light` in `relief.rs` comes from one direction, on Horn's slopes, and the tests compare it with `gdaldem`. The style "Relief" and the
+  shading of a ramp already compute slopes from heights while they draw.
+- **Layers:** `LayerData` in `map.rs` is a raster, a missing file, a basemap or a vector file. Each thread that draws (`app/reader.rs`) opens the file
+  of a layer for itself. A change of style keeps it open, and the tiles drawn before stay shown until the new ones come (`app/tiles.rs`), so a
+  handle can be dragged without the map flickering.
+- **Unsaved edits:** the map and the tools open the file of a layer with its edits through `LayerFile` (`app/files.rs`).
+- **Projects** are version 3 since vector layers (`crates/core/src/project.rs`).
+
+### Decided by the user, 2026-12-20
+
+- Shading an orthophoto with a height layer, and contour lines as a style, are part of this phase.
+- A live layer follows the unsaved edits of its sources as they are made.
+
+### Design
+
+- **Histogram to drag.** In "Style", under "Range:", the histogram of the band with a handle at each end of the range. Dragging one sets the range
+  (the rule becomes "Typed") and the map follows. Three bands in colour have one histogram each. The limits of classes are handles too. The text
+  fields stay, for exact numbers.
+- **Light from several sides.** "Light:" gets "From one side" and "From several sides", the latter as GDAL's multidirectional shading (several
+  directions, each weighted by the way the slope faces; the exact formula is read from GDAL's source before building). In the styles "Relief" and
+  a ramp with shading, in "Terrain", in `terrain`, in style files and in Python. Checked against `gdaldem hillshade -multidirectional`.
+- **Values between two limits.** In "Style", "Show only from ... to ...", with a second pair of handles on the same histogram. What lies outside is
+  see-through. Below it: the area of what is shown, and for heights the volume above the lower limit and the room below the upper one, worked out
+  by the engine of `volume` against a level, as a job. Kept in style files, projects, `picture --style` and Python.
+- **Live layers.** A new kind of layer, `LayerData::Live`: a formula over layers of the map (as "Calculate") or the terrain of one (slope, aspect,
+  hillshade, ruggedness, roughness, position, as "Terrain"), with a style.
+  - The engine draws it tile by tile: it reads what the tile needs of each source, from the overview that suits the zoom, and with a border of one
+    pixel for terrain. It never reads a whole raster. Zoomed out, slopes come from overviews and look gentler: the panel says so.
+  - A formula is worked out on the pixels of its first source, as `calculate` does, so that a live layer and its file agree.
+  - "Calculate" and "Terrain" in the panel "Analyse" get "Result: a file / a layer on the map". "Make a file" in the layer's menu computes it in full,
+    with the same engine as `calculate` and `terrain`.
+  - Its sources are layers of the map. One that is removed or whose file is missing leaves the live layer "missing", saying which. A live layer
+    can be the source of another, but never of itself.
+  - It follows the unsaved edits of its sources: an edit changes its version, and the tiles it touches are drawn again.
+  - A click gives its value. Projects keep it, as version 4, which earlier versions refuse with a clear message. `picture` of a project and Python
+    draw it, and Python makes one.
+- **Indices.** Presets in "Calculate": NDVI, NDRE, NDWI, SAVI and EVI for multispectral images, VARI, ExG and GLI for ordinary photos in colour.
+  The bands are found by their role (GDAL's colour interpretation, which knows near infrared), their wavelength or their name. When they cannot be,
+  Geotiffy asks once which band is which, and keeps the answer with the layer, in the project and in its style file. The result is a file or a live
+  layer, with a ramp that suits it.
+- **Shading with a height layer.** "Shade with:" in "Style" of any raster, naming a height layer of the map. The light is that of relief, and works
+  where the two overlap. It reads two files for each tile, as live layers do, so it comes after them.
+- **Contour lines as a style.** On a raster of heights, lines at an interval that follows the zoom, or a fixed one, with every fifth heavier. Traced
+  on what a tile reads plus a border, so that lines meet at the edges of tiles. The tracing of `contours.rs` is reused.
+
+### Parts
+
+1. Histogram to drag, light from several sides
+2. Values between two limits, with area and volume
+3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
+4. Live layers in projects, `picture` and Python
+5. Indices
+6. Shading with a height layer
+7. Contour lines as a style
+
+### For a 3D view later
+
+- A live layer gives values for any part of the map, not only colours, so a 3D view can use one as a surface (one survey minus another) or drape it.
+- The light stays in the engine, so a 3D view lights its surface with the same `Light`, from one side or several.
+- Limits, histograms and contour lines are styles of values, and a 3D view drapes what they draw without changes to them.
+
+### What can go wrong (each gets a test)
+
+- A handle dragged past the other: the lower end stays the lower one. A band with no data, or with one value only, shows no handles, and says why.
+- Multidirectional light differs from GDAL's beyond the tolerance written in the test.
+- The area and volume between two limits differ from `zones` and `volume` against a level on the same file.
+- A live layer and the file made from it differ at full detail.
+- A source of a live layer is removed, its file goes missing, or it would be the live layer itself, directly or through another.
+- A formula divides by zero, or reads no data: no data, as in `calculate`.
+- An edit to a source, then its undo: the live layer shows the edit, then the values before it.
+- A project with a live layer opened by 0.1.0, or one from a later version opened by this one.
+- Bands of an index that cannot be found, and an answer kept for a file whose bands have changed since.
+- A height layer for shading in another coordinate system, or covering only part of the raster.
+- Contour lines that do not meet at the edge of a tile, or so many lines zoomed out that drawing slows: the interval grows with the zoom.
+
+## Done: vector layers, viewing
 
 Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 
@@ -3316,7 +3404,7 @@ Each is planned in detail with the user before it is built.
 3. **macOS.** See [below](#macos-for-the-session-on-the-users-mac).
 4. **The phases with features of ArcGIS** (1 and 3 to 7 in the list at the top): contents, sources and what is left to decide are in
    [docs/arcgis-features.md](docs/arcgis-features.md).
-5. **Vector layers: viewing.** Begun: see [above](#next-vector-layers-viewing).
+5. **Vector layers: viewing.** Done: see [above](#done-vector-layers-viewing).
 6. **Vector layers: editing and analysis.** Needs GEOS, which is LGPL and left out today, or a replacement. Decide
    before this phase.
 7. **Remote files.** Reading by HTTP range. Needs limits on where it may connect, since a file or project could name
