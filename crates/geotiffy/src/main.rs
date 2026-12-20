@@ -25,8 +25,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use geotiffy_core::{Joining, Raster};
 
-/// View, edit and analyse GeoTIFF files. Also reads PNG, JPEG, ERDAS Imagine and ASCII grid files, and shows the
-/// points, lines and polygons of GeoJSON, Shapefile and DXF files.
+/// View, edit and analyse GeoTIFF files. Also reads PNG, JPEG, ERDAS Imagine and ASCII grid files and the rasters of
+/// GeoPackages, and shows the points, lines and polygons of GeoJSON, Shapefile, DXF and GeoPackage files.
 ///
 /// With only a file, or nothing, opens the window.
 #[derive(Parser)]
@@ -48,6 +48,9 @@ enum Command {
         json: bool,
         #[command(flatten)]
         table: table::HowToRead,
+        /// Describe this layer of a GeoPackage, which is listed with the others without it
+        #[arg(long, value_name = "NAME")]
+        layer: Option<String>,
     },
     /// Show the lowest, highest and mean value of each band, and how much they vary
     Stats(stats::Arguments),
@@ -86,7 +89,7 @@ enum Command {
     Terrain(terrain::Surveying),
     /// Make a new GeoTIFF file in colour, as a style shows another file
     Colours(terrain::Colouring),
-    /// Draw lines of equal height into a GeoJSON file, a Shapefile or a DXF drawing
+    /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
     Contours(terrain::Contouring),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
@@ -109,7 +112,12 @@ fn main() -> ExitCode {
     let arguments = Arguments::parse();
     open_files::allow_many();
     let outcome = match arguments.command {
-        Some(Command::Info { file, json, table }) => info::run(&file, json, &table),
+        Some(Command::Info {
+            file,
+            json,
+            table,
+            layer,
+        }) => info::run(&file, json, &table, layer.as_deref()),
         Some(Command::Stats(arguments)) => stats::run(&arguments),
         Some(Command::Profile(arguments)) => profile::run(&arguments),
         Some(Command::Zones(arguments)) => zones::zones(&arguments),

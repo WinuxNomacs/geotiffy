@@ -16,6 +16,7 @@ mod exporting;
 mod features;
 mod finishing;
 mod formats;
+mod geopackages;
 mod joining;
 mod labels;
 mod map_tools;

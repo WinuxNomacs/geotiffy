@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 5 of 8 are done and merged. Part 6
-   (GeoPackage) is next, and is planned with the user first.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
+   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is next, and is planned with the user first.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is to be planned next. macOS is
+**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is planned ([below](#part-6-geopackage)) and being built on the branch `vector-geopackage`, step 1 first. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
@@ -226,7 +226,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 3. Clicks, style, colour by column or height (done, merged 2026-12-19)
 4. Points from CSV (done, merged 2026-12-19)
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
-6. GeoPackage
+6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
 7. KML, KMZ and GPX. To be chosen then, after a look at their state: Expat for GDAL's readers, with KMZ unpacked by us, or a small reader of our own in Rust
 8. Polygon layers of the map in the tools
 
@@ -656,6 +656,158 @@ Planned with the user on 2026-12-19. Branch `vector-labels`.
 | A polygon with a hole in its middle | The label lies in the polygon, not in the hole |
 | A label at the edge of the picture | Cut there, as shapes are |
 | A style file from before labels | Read as before, without labels |
+
+### Part 6: GeoPackage
+
+Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3.13.4, which is the version we build.
+
+**Decided by the user, 2026-12-19:**
+
+- **A file with several layers asks with a list.** One layer opens at once. With more, a dialog lists them with their kind and how many features
+  each has, all ticked, and the ticked ones become layers of the map. The command line and Python name a layer, and `info` lists them.
+- **Rasters inside a GeoPackage are read in this part too** (I had recommended a later part). They are stored as tiles in the database.
+- **"Contours" writes a GeoPackage:** a new file with one layer, through `new_file.rs`. Geotiffy never adds a layer to a GeoPackage that exists.
+- **Styles are kept beside the file, one for each layer** (`site.gpkg.roads.style.json`). Nothing is written into the GeoPackage.
+
+**What was checked:**
+
+- GDAL's reader (`OGR_ENABLE_DRIVER_GPKG`) needs its SQLite reader and a SQLite with RTree, column metadata and mutexes. The SQLite that PROJ
+  brings (`libsqlite3-sys` 0.40.0, bundled) is compiled with all three. No new dependency. GDAL is built again on every system.
+- Opened to read, GDAL leaves the schema of the database untrusted (it trusts it only when it opens to write), and it loads extensions only
+  when built with `OGR_SQLITE_ALLOW_LOAD_EXTENSIONS`, which we do not set. No Spatialite, no PCRE.
+- A database in write-ahead mode gets two files beside it when it is opened, also to read. GDAL can open "immutable", which writes nothing and
+  takes no lock. To find out in step 1: what a file shows whose latest changes are still in its `-wal` file, and what we say then.
+- Our reader takes the first layer of a file (`dataset.layer(0)` in `features.rs`) and refuses a file over 1 GB. A GeoPackage has many layers
+  and is often large while the layer wanted is small: a layer is named, and the limit is on what is read (the memory limit of 1 GB stays).
+- Columns other than whole numbers and numbers are text already (dates, true and false). Curves have to be made lines: to check in step 1.
+- Raster tiles are JPEG, PNG or WebP for pictures, and PNG of 16 bits or TIFF for heights. We build JPEG, PNG and GeoTIFF. **WebP is not built
+  in, and would be a new library (libwebp):** such a raster is refused with a message that says so. Whether to add it is asked only if it is missed.
+
+**Design:**
+
+- **A layer of a file has a name.** `Features::open` takes the name of a layer, `VectorInfo` says it, and `Features::layers(path)` lists what a
+  file holds: name, kind of shapes, count, coordinate system, and its rasters. Tables without shapes are left out. For other formats nothing changes.
+- **Each layer of the map is one layer of the file,** with its own coordinate system, style and place in the order. Projects keep the name of
+  the layer (`layer` in the entry of a vector layer, still version 3), and so does a reload.
+- **Command line:** `info site.gpkg` lists the layers; with `--layer roads` it describes one. `picture site.gpkg map.png --layer roads`. A file
+  with one layer needs no name; with several and no name, the message lists them. Python: `geotiffy.open_vector(path, layer="roads")`,
+  `geotiffy.layers(path)`, `geotiffy.Layer(path, layer="roads")`.
+- **Window:** the dialog "Layers of a GeoPackage", built as "Points from a table" is. A project opens its layers without asking.
+- **Style beside the file:** `<file>.<layer>.style.json`, for a file with one layer too, so that a second layer added later changes nothing. A
+  layer whose name cannot be part of a file name (a slash, a colon and the like, or too long) has no style beside the file, and "Save" says so.
+- **Rasters:** a raster of a GeoPackage is a raster layer that is only read: drawn (its zoom levels are its overviews), styled, measured, used by
+  the tools, exported. Editing is refused with the reason, and "Export" makes a GeoTIFF of it that can be edited. It is named as the vector
+  layers are (`--layer`, `layer=`), and the dialog lists it with them.
+- **Writing:** "Contours" with a name that ends in `.gpkg` writes a new GeoPackage, checked by reading it again before it is put in place.
+- **Never damage the source:** every GeoPackage is opened immutable, and a test compares the folder and the checksum before and after.
+- **Untrusted input:** a database that is no GeoPackage, a broken one, one with a view or a trigger in place of a table, endless columns, a
+  layer name of any length, and geometry that is not what its table says, each end as a message.
+- **For the later 3D view:** nothing new. Heights of features come through `Features` as for other files.
+
+**Steps:**
+
+1. Build GDAL with SQLite and the GeoPackage reader on Windows and in the Linux container, and measure what the program and the Python package
+   grow by. The core reads a named layer and lists layers; the limits; the file untouched; broken files. `info`.
+2. Projects, `picture --layer`, Python, and styles for each layer.
+3. The window: the dialog, reload, a missing file, "Save" of a style. The real window.
+4. "Contours" writes a GeoPackage.
+5. Rasters of a GeoPackage in the core, on the command line and in Python.
+6. Rasters in the window, the documents, the runs on Linux, and the merge. The Mac builds GDAL anew at its next session: noted for then.
+
+**What can go wrong (each gets a test):**
+
+| What | What should happen |
+|---|---|
+| A GeoPackage in write-ahead mode, with and without changes still in its `-wal` file | Nothing is written beside it; what is said about the changes is decided in step 1 |
+| A file with 500 layers | The list shows them, and nothing is read until layers are chosen |
+| A file of 5 GB with one small layer | The layer opens; only what is read counts |
+| A layer named `../x`, or with a colon, or 10,000 letters long | It opens under its name; no style file is written outside the folder (path traversal) |
+| A database with a trigger or a view that calls functions | Nothing runs: the schema is not trusted |
+| A table that says points and holds polygons, or curves | Drawn as what it holds, curves as lines |
+| A raster in WebP | A message that names WebP, and the other layers open |
+| A project whose layer is no longer in the file | The layer keeps its place and style, and says that the file has no such layer |
+| Another program writes the file while it is read | A message, or the file as it was: never a crash |
+| "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
+
+**Done (2026-12-19):** steps 1 to 6 are built and merged into `main`. Code: `crates/core/src/features.rs` (layers), `package.rs` (rasters and
+`Contents`), `lines.rs` (contours to a GeoPackage), `crates/geotiffy/src/app/file_layers.rs` (the dialog) and `files.rs`. Tests:
+`crates/core/tests/geopackages.rs`, `crates/geotiffy/tests/command_line.rs`, `app/tests/file_layers.rs`, `crates/python/tests/test_geopackages.py`.
+Last run before the merge: Windows 910 of 910, Python 171 passed and 7 skipped; Linux container 907 of 907, Python 177 passed and 1 skipped;
+clippy, fmt, ruff, mypy, `cargo deny check` and `cargo xtask notices --check` clean. Not tested: a GeoPackage of 5 GB (too large to write in a test).
+
+- **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
+  (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
+  `VectorInfo.layer` in `crates/core/src/features.rs`; tests in `crates/core/tests/geopackages.rs` (8) and one for `info` in
+  `crates/geotiffy/tests/command_line.rs`. Windows: 896 of 896 tests, clippy and fmt clean. Breaks on purpose: 19, of which 16 noticed, 1 does
+  not compile, and 2 change nothing (a database is opened by no other reader anyway; GDAL lists tables with shapes first).
+- **Step 2, done:** a vector layer of a project names its layer (`layer` in `LayerContent::Vector` and `MissingLook::Vector`, `"layer"` in
+  the project file); `VectorStyle::beside_layer`, `kept_beside_layer` and `of_layer` in `look_file.rs` keep a style as
+  `<file>.<layer>.style.json`, and refuse a name with a slash, a colon and the like or of more than 100 letters; `Features::only_layer`;
+  `picture --layer`; Python's `geotiffy.layers`, `open_vector(path, layer=)`, `Layer(path, layer=)`, `Vector.layer` and `FileLayer`. The window
+  passes the name of a project's layer through on opening, reloading and "Save" of a style, and has no dialog yet. Tests: two more in
+  `crates/core/tests/geopackages.rs`, one in `command_line.rs`, and `crates/python/tests/test_geopackages.py`, which writes its GeoPackage
+  with Python's own `sqlite3`, so a file of another writer is read too. Windows: 899 of 899, clippy and fmt clean; Python 170 passed, 7
+  skipped, ruff and mypy clean. Breaks on purpose: 13 in Rust and 3 in Python, all noticed. The Python extension grew by 1.13 MB
+  (58,086,912 to 59,218,944 bytes).
+- **Step 3, done:** the dialog "Layers of a GeoPackage" (`crates/geotiffy/src/app/file_layers.rs`): the layers of a file are listed in a
+  job; one layer opens at once, several are asked about with all ticked ("Tick all", "Tick none", "Add 2 layers", "Cancel"), and the chosen
+  ones are opened one after the other, each a layer of the map under its own name. A second file waits for the answer. A project opens its
+  layers without asking; a reload reads the same layer; a layer that the file has lost says so and keeps its place in a project; "Save" of
+  a style writes `<file>.<layer>.style.json`, or says that the name cannot be part of a file name. Tests: three in
+  `crates/geotiffy/src/app/tests/file_layers.rs`. Windows: 902 of 902, clippy and fmt clean. Breaks on purpose: 16, of which 15 noticed
+  (4 after cases were added) and one showed a line that was not needed, which is gone. Real window: the dialog on a file with three
+  layers, and a file with one layer on the map, exit code 0x0 both times.
+- **Step 4, done:** `LineFile::GeoPackage` in `crates/core/src/lines.rs`: "Contours" in the window ("File:" has "GeoPackage"),
+  `geotiffy contours ground.tif lines.gpkg` and Python's `raster.contours("lines.gpkg", ...)` write a new GeoPackage through `new_file.rs`,
+  with the lines as its only layer `contours`, the height in the column `ELEV` and in each point, in the coordinate system of the raster;
+  it is read again before it takes its name. One that exists is replaced whole after the usual question (`--overwrite`), and refused while
+  another program has changes to the old one that it has not written (`refuse_unwritten_changes`): SQLite would take what lies in its
+  `-wal` or `-journal` file for changes to the new file. In the window the result is on the map at once, as the layer "contours". Tests:
+  one more in `crates/core/tests/geopackages.rs`, and the tests of contours in the core, the command line, the window and Python take a
+  `.gpkg` too. Windows: 903 of 903, clippy and fmt clean; Python 170 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 7, all
+  noticed. Measured once, with our own crates not optimised: 680 MB of lines took 29 s as a GeoPackage and 15 s as a Shapefile. The real
+  window is looked at again in step 6: here it gained one entry of a list.
+- **Step 5, done:** the rasters of a GeoPackage in the core (`crates/core/src/package.rs`), on the command line and in Python.
+  `Raster::open_layer(path, name)` and `Raster::layers(path)`; `RasterInfo.layer`; `Contents::of(path)` lists layers and rasters together and
+  says whether a name is a raster. `info` lists `rasters` and describes one with `--layer`; `stats`, `convert` and `picture` take `--layer`; a
+  GeoPackage with a single raster is a source for every command. A project names the raster in `layer` beside `file` and `style`, and its
+  style is kept in `site.gpkg.<name>.style.json`. Python: `geotiffy.rasters`, `geotiffy.open(path, layer=)`, `raster.layer`,
+  `Layer(path, layer=)` and `Layer(raster)`. Tests: five in `crates/core/tests/geopackages.rs`, one in `crates/geotiffy/tests/command_line.rs`,
+  one in `crates/python/tests/test_geopackages.py` (its raster is written with Python's `sqlite3`, not by the engine), and the guide's example.
+  Windows: 909 of 909, clippy and fmt clean; Python 171 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 17 in Rust, of which 3 went
+  unnoticed at first and got tests (a GeoPackage that holds only a raster, and no question about overviews for a huge one), and 4 in Python, all noticed.
+- **Step 6, done:** the rasters of a GeoPackage in the window. The dialog "Layers of a GeoPackage" lists them after the layers
+  ("raster, 300 x 200 pixels, 1 band, WGS 84 / UTM zone 31N"), from `Contents::of`; the ticked rasters are added first, so that points, lines
+  and polygons lie on top. A file that holds one raster and nothing else opens at once. The layer has the name of the raster, and
+  `LayerFile` (`app/files.rs`) carries it, so the map, every tool, "Save" of a style (`site.gpkg.<name>.style.json`), pictures and projects
+  read that raster; `MissingLook::Raster` keeps it for a layer whose raster is gone. "Edit" says "a raster of a GeoPackage is only read:
+  convert it to a GeoTIFF file, and edit that", and no overviews are asked for. Tests: one in `app/tests/file_layers.rs`, more in two core
+  tests. Windows: 910 of 910, clippy and fmt clean, `cargo deny check` and `cargo xtask notices --check` fine. Breaks on purpose: 15, of which
+  one went unnoticed at first and got a test (the style of the only raster of a file). Real window: the skill `check-window` has
+  `make_geopackage.py` (written by rasterio's GDAL, so by another program) and `geopackage.ps1`; dialog, layers and the panel "Edit" looked at.
+  The first look showed the points under the rasters, which is why rasters are now added first.
+- **Found in step 5:**
+  - GDAL's GeoPackage reader reports a tile it cannot make out ("Cannot parse tile data"), gives an empty tile and says the read went well.
+    `engine::read_outcome` now makes any failure that GDAL reported during a read an error, for every format.
+  - Such a raster is only read: `Editing::start` and `build_overviews` refuse it with the way out (convert it to a GeoTIFF file), and
+    `needs_overviews` is never true for one, since nothing is written beside a GeoPackage.
+  - Tiles that are WebP pictures are refused with a message (the extension is named in the file, or a tile begins as one): reading them
+    needs libwebp, a new library to build in, which is the user's decision if it is ever wanted.
+  - A raster that claims 1e9 x 1e9 pixels opens, and a read takes the memory of what is read. A name is only ever between quotes in SQL.
+  - A GeoPackage that holds both needs a name for `picture`, also when it has one layer and one raster: the message lists both kinds.
+  - Only `info`, `stats`, `convert` and `picture` take `--layer` for a raster. The other commands read a GeoPackage with one raster.
+- **Found in step 1:**
+  - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
+    GDAL opens the database to write when it closes it, to take them away again.
+  - Opened so, the changes that another program has not put into the file yet are not seen. So a GeoPackage with a `-wal` file that is not
+    empty, or a `-journal` file that begins as an unfinished one does, is refused: "another program has not finished writing its changes to
+    it: close it there, or open it there and close it". This happens when the file is being edited in QGIS at the same time.
+  - A view that calls one of GDAL's functions does run it (the schema is trusted that far): one that writes fails with "attempt to write a
+    readonly database", and the file stays as it was. Such a layer is listed, and the others open.
+  - Curves were lines already: `engine.rs` asks GDAL for that. Tables without shapes are left out. An empty GeoPackage says "it holds no
+    points, lines or polygons". GDAL writes no layer name with signs such as a slash, and reads them.
+  - `info` on a GeoPackage always lists its layers unless `--layer` is given, also when there is one, so that scripts get one form.
+  - The limit of 1 GB on the file does not apply to a GeoPackage (the limit on memory does). A file of 5 GB has no test: too large to write in one.
 
 ### Decided by the user, 2026-12-17
 

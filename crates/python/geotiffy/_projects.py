@@ -41,6 +41,7 @@ class Layer:
         separator: str | None = None,
         decimal: str | None = None,
         header: bool | None = None,
+        layer: str | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -55,6 +56,8 @@ class Layer:
             those of a table, which never names one. Without it, they are taken to be in that of the map.
         columns, separator, decimal, header: how a table is read as points, as for `geotiffy.open_points`. What is not
             given is guessed from the table when a picture is drawn or the project is saved.
+        layer: the name of the layer or of the raster of a file that holds several, as a GeoPackage does. One that holds
+            a single thing needs none, and neither does a `Raster` that was opened by its name.
         """
         if (file is None) == (basemap is None):
             raise ValueError("a layer is either a file or a basemap")
@@ -66,6 +69,11 @@ class Layer:
             )
         if basemap is not None and (columns, separator, decimal, header) != (None, None, None, None):
             raise ValueError("columns, a separator, a decimal mark and a header are for a table, and not for a basemap")
+        if basemap is not None and layer is not None:
+            raise ValueError("a layer is named for a file that holds several, and not for a basemap")
+        if layer is not None and not isinstance(layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+        self.layer = layer if layer is not None or not isinstance(file, Raster) else file.layer
         self._file = None if file is None else to_file(file)
         self._basemap = None if basemap is None else to_basemap(basemap)
         self.name = name if name is not None else self._usual_name()
@@ -111,6 +119,7 @@ class Layer:
             "vector": vector,
             "assumed": None if self.crs is None else definition(to_crs(self.crs)),
             "table": to_table(self.columns, self.separator, self.decimal, self.header),
+            "layer": self.layer,
         }
 
 
@@ -247,6 +256,7 @@ def to_layer(about: dict[str, Any]) -> Layer:
         basemap=None if basemap is None else Basemap._of(basemap),
     )
     layer.crs = None if about["assumed"] is None else Crs(*about["assumed"])
+    layer.layer = about["layer"]
     if about["table"] is not None:
         layer.separator, layer.decimal, layer.header, columns = about["table"]
         layer.columns = tuple(number if name is None else name for name, number in columns)

@@ -19,6 +19,9 @@ use crate::style_file::STYLE_SUFFIX;
 /// Raised when an older program could not read the file any more.
 const VERSION: u32 = 1;
 
+/// The longest name of a layer that becomes part of the name of its style file: names of files have their limits.
+const MOST_LETTERS: usize = 100;
+
 /// Far more than the largest look that can be made.
 const MOST_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -71,19 +74,47 @@ impl VectorStyle {
             .map_err(|error| error.context(format_args!("cannot use the style {}", file.display())))
     }
 
+    /// Where the style of one layer of a file is kept: beside the file, with the name of the layer in its own, also when
+    /// the file has only that one, so that a second layer changes nothing. Without a layer, as [`VectorStyle::beside`].
+    /// A name that cannot be part of the name of a file is an error: a style file is never anywhere but beside its file.
+    pub fn beside_layer(file: &Path, layer: Option<&str>) -> Result<PathBuf> {
+        let Some(layer) = layer else {
+            return Ok(Self::beside(file));
+        };
+        let fits = |c: char| !c.is_control() && !r#"<>:"/\|?*"#.contains(c);
+        let length = layer.chars().count();
+        match (1..=MOST_LETTERS).contains(&length) && layer.chars().all(fits) {
+            true => Ok(with_suffix(file, &format!(".{layer}{STYLE_SUFFIX}"))),
+            false => Err(Error::new(format!(
+                "a style cannot be kept beside {} for this layer: its name cannot be part of the name of a file",
+                file.display()
+            ))),
+        }
+    }
+
     /// The style kept beside a file of points, lines and polygons. `None` when there is none.
     pub fn kept_beside(file: &Path) -> Option<Result<VectorStyle>> {
-        let style = Self::beside(file);
+        Self::kept_beside_layer(file, None)
+    }
+
+    /// The style kept beside a file for one of its layers. `None` when there is none.
+    pub fn kept_beside_layer(file: &Path, layer: Option<&str>) -> Option<Result<VectorStyle>> {
+        let style = Self::beside_layer(file, layer).ok()?;
         style.exists().then(|| Self::load(&style))
     }
 
     /// The style for a file of points, lines and polygons: the one in `style`, or without it the one kept beside the
     /// file, or else the first look.
     pub fn of_file(file: &Path, style: Option<&Path>) -> Result<VectorStyle> {
+        Self::of_layer(file, None, style)
+    }
+
+    /// As [`VectorStyle::of_file`], for one layer of a file that holds several.
+    pub fn of_layer(file: &Path, layer: Option<&str>, style: Option<&Path>) -> Result<VectorStyle> {
         match style {
             Some(style) => Self::load(style),
             // Another style than the one that was saved would go unnoticed in a script.
-            None => Self::kept_beside(file).unwrap_or_else(|| Ok(VectorStyle::nth(0))),
+            None => Self::kept_beside_layer(file, layer).unwrap_or_else(|| Ok(VectorStyle::nth(0))),
         }
     }
 }

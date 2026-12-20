@@ -49,11 +49,19 @@ class Vector:
     fields.save_picture("fields.png", 2000)
     """
 
-    def __init__(self, path: Path, table: dict[str, Any] | None = None, crs: AnyCrs | None = None) -> None:
-        about = _engine.describe_vector(to_path(path), table)
+    def __init__(
+        self,
+        path: Path,
+        table: dict[str, Any] | None = None,
+        crs: AnyCrs | None = None,
+        layer: str | None = None,
+    ) -> None:
+        about = _engine.describe_vector(to_path(path), table, layer)
         self.path: str = os.fspath(about["path"])
         self.format: str = about["format"]
-        """The kind of file, such as "GeoJSON", "Shapefile" or "CSV"."""
+        """The kind of file, such as "GeoJSON", "Shapefile", "GeoPackage" or "CSV"."""
+        self.layer: str | None = about["layer"]
+        """The name of the layer that this is, of a file that holds several, as a GeoPackage does. `None` for other files."""
         self.file_size: int = about["file_size"]
         """In bytes, with the files that belong to it."""
         self.crs: Crs | None = None if about["crs"] is None else Crs(*about["crs"])
@@ -123,7 +131,7 @@ class Vector:
 
     def kept_style(self) -> VectorStyle | None:
         """The look kept beside the file, as the window saves it there. `None` when there is none."""
-        kept = _engine.kept_vector_style(self.path)
+        kept = _engine.kept_vector_style(self.path, self.layer)
         return None if kept is None else VectorStyle._of(kept)
 
     def at(self, x: float, y: float, reach: float = 0.0) -> list[Feature]:
@@ -140,7 +148,7 @@ class Vector:
         if not 0 <= reach < float("inf"):
             raise ValueError(f"a reach is 0 or more, and not {reach}")
         if self._placed is None:
-            self._placed = _engine.place_vector(self.path, self._table())
+            self._placed = _engine.place_vector(self.path, self._table(), self.layer)
         told = self._placed.at(float(x), float(y), reach)
         return [Feature(index, tuple(shapes), values, heights) for index, shapes, values, heights in told]
 
@@ -154,7 +162,7 @@ class Vector:
         below = [] if basemap is None else [Layer(basemap=basemap)]
         table = self._table() or {}
         table.pop("columns", None)
-        layer = Layer(self.path, style=style, crs=self._assumed, columns=self.place_columns, **table)
+        layer = Layer(self.path, style=style, crs=self._assumed, columns=self.place_columns, layer=self.layer, **table)
         return Project([layer, *below])
 
     def _table(self) -> dict[str, Any] | None:
@@ -162,10 +170,39 @@ class Vector:
         return to_table(self.place_columns, self.separator, self.decimal, self.header)
 
 
-def open_vector(path: Path) -> Vector:
-    """Reads a GeoJSON, Shapefile or DXF file whole, and says what it holds. The file is known by the ending of its name. One
-    that would take more than 1 GB of memory is an error."""
-    return Vector(path)
+def open_vector(path: Path, layer: str | None = None) -> Vector:
+    """Reads a GeoJSON, Shapefile or DXF file whole, or one layer of a GeoPackage, and says what it holds. The file is known
+    by the ending of its name. One that would take more than 1 GB of memory is an error.
+
+    layer: the name of the layer, for a GeoPackage that holds several: `geotiffy.layers` lists them. One with a single
+        layer needs no name. A GeoPackage is only read, and nothing is written into it or beside it."""
+    if layer is not None and not isinstance(layer, str):
+        raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+    return Vector(path, layer=layer)
+
+
+@dataclass(frozen=True)
+class FileLayer:
+    """One of the layers of points, lines and polygons of a file, as `geotiffy.layers` lists it."""
+
+    name: str
+    shapes: str
+    """What its features are said to be: "points", "lines", "polygons", or "shapes" when they can be any of them."""
+    feature_count: int | None
+    """`None` when the file does not tell without reading them all."""
+    crs: Crs | None
+
+
+def layers(path: Path) -> list[FileLayer]:
+    """The layers of points, lines and polygons of a file, without reading them. A GeoPackage can hold several, each with a
+    name for `geotiffy.open_vector` and `geotiffy.Layer`; tables of it that have no shapes are not listed, and its rasters
+    are those of `geotiffy.rasters`. A GeoJSON, Shapefile or DXF file has one.
+
+    for layer in geotiffy.layers("site.gpkg"):
+        print(layer.name, layer.shapes, layer.feature_count)
+    """
+    told = _engine.vector_layers(to_path(path))
+    return [FileLayer(name, shapes, count, None if crs is None else Crs(*crs)) for name, shapes, count, crs in told]
 
 
 def open_points(

@@ -565,6 +565,9 @@ impl Computing {
                 LineFile::Shapefile => {
                     "Several files that belong together. The height is in the column ELEV."
                 }
+                LineFile::GeoPackage => {
+                    "One file, with the lines as its layer \"contours\". The height is in the column ELEV."
+                }
                 LineFile::Dxf => {
                     "Lines at their heights. DXF has no place for the coordinate system, so note which one it is."
                 }

@@ -159,7 +159,7 @@ fn contours_can_be_read_back_from_every_kind_of_file() {
     test_files::write_hills(&hills, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
     let raster = Raster::open(&hills).unwrap();
     let mut corners = Vec::new();
-    for ending in ["geojson", "shp", "dxf"] {
+    for ending in ["geojson", "shp", "gpkg", "dxf"] {
         let path = folder.path().join(format!("lines.{ending}"));
         let levels = Levels::Every {
             interval: 50.0,

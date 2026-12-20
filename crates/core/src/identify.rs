@@ -198,9 +198,5 @@ fn read_one<T, const COUNT: usize>(
             0,
         )
     };
-    if outcome == gdal_sys::CPLErr::CE_None {
-        Ok(())
-    } else {
-        Err(engine::last_error())
-    }
+    engine::read_outcome(outcome)
 }

@@ -14,7 +14,8 @@ use crate::{Error, Open, failed, job};
 /// What can be opened as a raster.
 #[derive(Clone)]
 pub enum Source {
-    File(PathBuf),
+    /// With the name of the raster, in a file that holds several.
+    File(PathBuf, Option<String>),
     /// A file with edits that are not saved. Its own files go with the last of these.
     Edited(EditedView),
 }
@@ -23,16 +24,17 @@ impl Source {
     /// The raster has to go before this.
     pub fn open(&self) -> geotiffy_core::Result<geotiffy_core::Raster> {
         match self {
-            Source::File(path) => geotiffy_core::Raster::open(path),
+            Source::File(path, layer) => geotiffy_core::Raster::open_layer(path, layer.as_deref()),
             Source::Edited(view) => geotiffy_core::Raster::open_edited(view),
         }
     }
 }
 
-/// How the Python code names a raster that a tool needs beside the first one.
+/// How the Python code names a raster that a tool needs beside the first one: an open one that shows edits or is one of
+/// several in its file, or else the name of a file.
 #[derive(FromPyObject)]
 pub enum Named {
-    Edited(Py<Raster>),
+    Open(Py<Raster>),
     File(PathBuf),
 }
 
@@ -40,10 +42,10 @@ impl Named {
     /// The tool opens it again, so that no thread waits for another that has it.
     pub fn source(&self, py: Python) -> PyResult<Source> {
         Ok(match self {
-            Named::File(path) => Source::File(path.clone()),
-            Named::Edited(raster) => match &raster.get().view {
+            Named::File(path) => Source::File(path.clone(), None),
+            Named::Open(raster) => match &raster.get().view {
                 Some(view) => Source::Edited(view.with(py, |view| view.clone())?),
-                None => return Err(Error::new_err("only edited rasters have no name")),
+                None => raster.get().open.with(py, |open| open.source.clone())?,
             },
         })
     }
@@ -64,7 +66,9 @@ impl Opened {
             placed: None,
             source: match source {
                 // Whole, for a script that goes to another folder.
-                Source::File(_) => Source::File(raster.info().path.clone()),
+                Source::File(..) => {
+                    Source::File(raster.info().path.clone(), raster.info().layer.clone())
+                }
                 edited => edited,
             },
             raster,
@@ -116,8 +120,9 @@ type Position = (f64, f64, f64, f64, f64, f64);
 #[pymethods]
 impl Raster {
     #[new]
-    fn open(py: Python, path: PathBuf) -> PyResult<Self> {
-        let opened = py.detach(|| Opened::open(Source::File(path)));
+    #[pyo3(signature = (path, layer=None))]
+    fn open(py: Python, path: PathBuf, layer: Option<String>) -> PyResult<Self> {
+        let opened = py.detach(|| Opened::open(Source::File(path, layer)));
         Ok(Raster {
             open: Open::new(opened.map_err(failed)?),
             view: None,
@@ -138,6 +143,7 @@ impl Raster {
         .map_err(failed)?;
         let about = PyDict::new(py);
         about.set_item("path", &info.path)?;
+        about.set_item("layer", &info.layer)?;
         about.set_item("format", info.format)?;
         about.set_item("file_size", info.file_size)?;
         about.set_item("width", info.width)?;

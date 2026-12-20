@@ -491,6 +491,7 @@ pub fn lines_text(kind: LineFile) -> &'static str {
     match kind {
         LineFile::GeoJson => "GeoJSON",
         LineFile::Shapefile => "Shapefile",
+        LineFile::GeoPackage => "GeoPackage",
         LineFile::Dxf => "DXF, for CAD",
     }
 }

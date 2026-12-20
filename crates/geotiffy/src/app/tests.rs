@@ -18,6 +18,7 @@ mod basemaps;
 mod comparing;
 mod editing;
 mod exporting;
+mod file_layers;
 mod map;
 mod projects;
 mod settings;
@@ -70,6 +71,8 @@ fn is_quiet(app: &App) -> bool {
         && app.opening_vector.is_none()
         // The dialog of a table waits for an answer.
         && app.reading_table.is_none()
+        && app.listing_layers.is_none()
+        && app.layers_waiting.is_empty()
         && app.vector_jobs.is_empty()
         && app.waiting.is_empty()
         && app.reloading.is_empty()

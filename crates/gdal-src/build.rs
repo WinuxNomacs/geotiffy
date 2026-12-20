@@ -77,6 +77,11 @@ fn main() {
         ("GDAL_ENABLE_DRIVER_AAIGRID", "ON"),
         // For contour lines. GeoJSON and Shapefile are always there.
         ("OGR_ENABLE_DRIVER_DXF", "ON"),
+        // GeoPackage, which is a database of SQLite, and needs GDAL's reader of such databases. The SQLite is the one
+        // that PROJ has: `libsqlite3-sys` compiles it with what GDAL asks for (RTree, column metadata, mutexes).
+        ("GDAL_USE_SQLITE3", "ON"),
+        ("OGR_ENABLE_DRIVER_SQLITE", "ON"),
+        ("OGR_ENABLE_DRIVER_GPKG", "ON"),
         // Never load code from a folder on the user's machine.
         ("GDAL_AUTOLOAD_PLUGINS", "OFF"),
         ("GDAL_USE_ZSTD", "ON"),
@@ -95,7 +100,18 @@ fn main() {
             cmake_path(&static_library(&deflate, "deflate")),
         )
         .define("ZSTD_INCLUDE_DIR", cmake_path(Path::new(&zstd_include)))
-        .define("ZSTD_LIBRARY", cmake_path(&static_library(&zstd, "zstd")));
+        .define("ZSTD_LIBRARY", cmake_path(&static_library(&zstd, "zstd")))
+        .define(
+            "SQLite3_INCLUDE_DIR",
+            cmake_path(Path::new(&required_env("DEP_SQLITE3_INCLUDE"))),
+        )
+        .define(
+            "SQLite3_LIBRARY",
+            cmake_path(&static_library(
+                Path::new(&required_env("DEP_SQLITE3_LIB_DIR")),
+                "sqlite3",
+            )),
+        );
     if msvc {
         // Rust always links the release C++ runtime, also in debug builds.
         config.profile("Release");

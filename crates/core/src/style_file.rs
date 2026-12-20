@@ -10,6 +10,7 @@ use crate::classes::{Class, Classes, Split, UniqueValue, UniqueValues};
 use crate::error::{Error, Result, printable};
 use crate::finish::{Finish, Smoothing};
 use crate::new_file::{NewFile, with_suffix};
+use crate::placed_features::VectorStyle;
 use crate::ramps::Ramp;
 use crate::raster::Raster;
 use crate::relief::Light;
@@ -70,9 +71,19 @@ impl Style {
 }
 
 impl Raster {
+    /// Where the style of this raster is kept, so that it opens with it: beside its file, and for a raster of a file that
+    /// holds several under the name of the raster too, as [`VectorStyle::beside_layer`] has it.
+    pub fn style_file(&self) -> Result<PathBuf> {
+        let info = self.info();
+        match &info.layer {
+            Some(layer) => VectorStyle::beside_layer(&info.path, Some(layer)),
+            None => Ok(Style::beside(&info.path)),
+        }
+    }
+
     /// The style kept beside the file, with its ranges found again. `None` when there is none.
     pub fn saved_style(&self) -> Option<Result<Style>> {
-        let file = Style::beside(&self.info().path);
+        let file = self.style_file().ok()?;
         if !file.exists() {
             return None;
         }

@@ -4,11 +4,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use geotiffy_core::{Entry, Features, PlacedFeatures, Reach, ShapeKind, VectorStyle};
+use geotiffy_core::{
+    Contents, Entry, Features, PlacedFeatures, Raster, Reach, ShapeKind, VectorStyle,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::crs::{Described, describe};
 use crate::projects::GivenTable;
 use crate::{failed, job};
 
@@ -36,13 +39,53 @@ pub fn save_vector_style(py: Python, text: &str, file: PathBuf, overwrite: bool)
 
 /// The look kept beside a file of points, lines and polygons, when there is one.
 #[pyfunction]
-pub fn kept_vector_style(py: Python, file: PathBuf) -> PyResult<Option<String>> {
-    py.detach(|| match VectorStyle::kept_beside(&file) {
-        Some(kept) => kept?.to_json().map(Some),
-        None => Ok(None),
-    })
+#[pyo3(signature = (file, layer=None))]
+pub fn kept_vector_style(
+    py: Python,
+    file: PathBuf,
+    layer: Option<String>,
+) -> PyResult<Option<String>> {
+    py.detach(
+        || match VectorStyle::kept_beside_layer(&file, layer.as_deref()) {
+            Some(kept) => kept?.to_json().map(Some),
+            None => Ok(None),
+        },
+    )
     .map_err(failed)
 }
+
+/// The layers of points, lines and polygons of a file: the name of each, what its shapes are said to be, how many features
+/// it has when the file tells, and its coordinate system. None of them is read.
+#[pyfunction]
+pub fn vector_layers(py: Python, file: PathBuf) -> PyResult<Vec<ToldLayer>> {
+    // A GeoPackage that holds rasters only has none, which is no error.
+    let listed = || match Features::can_hold_several(&file) {
+        true => Contents::of(&file).map(|contents| contents.layers),
+        false => Features::layers(&file),
+    };
+    let layers = py.detach(listed).map_err(failed)?;
+    let told = layers.into_iter().map(|layer| {
+        let crs = layer.crs.as_ref().map(describe);
+        (layer.name, layer.shapes, layer.features, crs)
+    });
+    Ok(told.collect())
+}
+
+/// The rasters of a file that holds several, as a GeoPackage does: the name of each, its width and height in pixels when it
+/// can be opened, how many bands it has, and its coordinate system. No pixel is read.
+#[pyfunction]
+pub fn raster_layers(py: Python, file: PathBuf) -> PyResult<Vec<ToldRaster>> {
+    let rasters = py.detach(|| Raster::layers(&file)).map_err(failed)?;
+    let told = rasters.into_iter().map(|raster| {
+        let crs = raster.crs.as_ref().map(describe);
+        (raster.name, raster.size, raster.bands, crs)
+    });
+    Ok(told.collect())
+}
+
+type ToldRaster = (String, Option<(usize, usize)>, usize, Option<Described>);
+
+type ToldLayer = (String, &'static str, Option<u64>, Option<Described>);
 
 /// The features of a file, kept to be asked what lies at a place.
 #[pyclass(frozen, module = "geotiffy._engine")]
@@ -50,12 +93,17 @@ pub struct Placed(PlacedFeatures);
 
 /// Reads a file of points, lines and polygons whole, and keeps it.
 #[pyfunction]
-#[pyo3(signature = (file, table=None))]
-pub fn place_vector(py: Python, file: PathBuf, table: Option<GivenTable>) -> PyResult<Placed> {
+#[pyo3(signature = (file, table=None, layer=None))]
+pub fn place_vector(
+    py: Python,
+    file: PathBuf,
+    table: Option<GivenTable>,
+    layer: Option<String>,
+) -> PyResult<Placed> {
     py.detach(|| {
         let reading = table.map(|table| table.reading(&file)).transpose()?;
         let features = job::run(None, |on_progress| {
-            Features::open_as(&file, reading.as_ref(), on_progress)
+            Features::open_as(&file, layer.as_deref(), reading.as_ref(), on_progress)
         })?;
         (PlacedFeatures::new(Arc::new(features), None, None).map(Placed)).map_err(failed)
     })

@@ -156,6 +156,7 @@ fn project_with(service: Service) -> (TempDir, PathBuf) {
     let content = LayerContent::File {
         style: raster.first_style().unwrap(),
         file: path,
+        layer: None,
     };
     let project = Project {
         crs: raster.info().crs.clone(),

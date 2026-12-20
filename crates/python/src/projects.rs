@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer, Separator,
-    TableColumn, TableReading, VectorStyle,
+    Contents, DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer,
+    Separator, TableColumn, TableReading, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -40,6 +40,8 @@ struct GivenLayer {
     assumed: Option<String>,
     /// What is known of how a table of text is read as points.
     table: Option<GivenTable>,
+    /// Which layer of a file that holds several.
+    layer: Option<String>,
 }
 
 /// What Python knows of how a table is read. The rest is guessed from the table.
@@ -148,6 +150,7 @@ struct LoadedLayer {
     vector: Option<String>,
     assumed: Option<Described>,
     table: Option<ToldTable>,
+    layer: Option<String>,
 }
 
 impl Given {
@@ -157,8 +160,15 @@ impl Given {
         let mut layers = Vec::new();
         let mut vectors = 0;
         for layer in self.layers {
+            // A GeoPackage holds rasters too: what the name stands for says which this is.
+            let is_raster = match &layer.file {
+                Some(file) => {
+                    Contents::names_raster(file, layer.layer.as_deref()).map_err(failed)?
+                }
+                None => false,
+            };
             let content = match (layer.file, layer.basemap) {
-                (Some(file), None) if Features::is_vector_file(&file) => {
+                (Some(file), None) if Features::is_vector_file(&file) && !is_raster => {
                     if layer.style.is_given() {
                         return Err(Error::new_err(format!(
                             "{} holds points, lines and polygons, which a VectorStyle gives a look, and not the style \
@@ -166,10 +176,20 @@ impl Given {
                             file.display()
                         )));
                     }
+                    if layer.layer.is_some() && PointTable::is_named_so(&file) {
+                        return Err(Error::new_err(format!(
+                            "a layer is named for a file that holds several, as a GeoPackage does, and {} is a table of points",
+                            file.display()
+                        )));
+                    }
+                    // The style of a layer is kept under its name, also when the file has only that one. A file that
+                    // is not there yet, or has several, says so when it is drawn.
+                    let only = || Features::only_layer(&file).ok().flatten();
+                    let named = layer.layer.clone().or_else(only);
                     let style = match &layer.vector {
                         Some(text) => VectorStyle::from_json(text).map_err(failed)?,
                         // As a raster opens with the style kept beside it.
-                        None => match VectorStyle::kept_beside(&file) {
+                        None => match VectorStyle::kept_beside_layer(&file, named.as_deref()) {
                             Some(kept) => kept.map_err(failed)?,
                             None => VectorStyle::nth(vectors),
                         },
@@ -188,6 +208,7 @@ impl Given {
                         style,
                         assumed: read(layer.assumed)?,
                         table,
+                        layer: layer.layer,
                     }
                 }
                 (Some(file), None) if layer.table.is_some() => return Err(not_a_table(&file)),
@@ -199,7 +220,8 @@ impl Given {
                     )));
                 }
                 (Some(file), None) => LayerContent::File {
-                    style: layer.style.style_of(&file)?,
+                    style: layer.style.style_of(&file, layer.layer.as_deref())?,
+                    layer: layer.layer.clone(),
                     file,
                 },
                 (None, Some(basemap)) => {
@@ -242,9 +264,10 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
     let project = py.detach(|| Project::load(&file)).map_err(failed)?;
     let computers = project.other_computers(&std::path::absolute(&file)?);
     let layers = project.layers.into_iter().map(|layer| {
-        let (mut vector, mut assumed, mut table) = (None, None, None);
+        let (mut vector, mut assumed, mut table, mut named) = (None, None, None, None);
         let (file, style, basemap) = match layer.content {
-            LayerContent::File { file, style } => {
+            LayerContent::File { file, style, layer } => {
+                named = layer;
                 (Some(file), Some(style.to_json().map_err(failed)?), None)
             }
             LayerContent::Basemap(service) => (None, None, Some(Service::of(service, true))),
@@ -253,7 +276,9 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
                 style,
                 assumed: crs,
                 table: reading,
+                layer,
             } => {
+                named = layer;
                 table = reading.as_ref().map(tell_table);
                 vector = Some(style.to_json().map_err(failed)?);
                 assumed = crs.as_ref().map(describe);
@@ -270,6 +295,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             vector,
             assumed,
             table,
+            layer: named,
         })
     });
     let loaded = Loaded {
@@ -332,11 +358,12 @@ pub fn basemaps() -> Vec<Service> {
 
 /// What a file of points, lines and polygons holds. It is read whole, and then let go.
 #[pyfunction]
-#[pyo3(signature = (file, table=None))]
+#[pyo3(signature = (file, table=None, layer=None))]
 pub fn describe_vector<'py>(
     py: Python<'py>,
     file: PathBuf,
     table: Option<GivenTable>,
+    layer: Option<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     // Known by its name, as a layer of a project is: what opens here can be drawn too.
     let endings = |endings: &mut dyn Iterator<Item = &str>| {
@@ -364,7 +391,7 @@ pub fn describe_vector<'py>(
     let (features, reading) = py.detach(|| {
         let reading = table.map(|table| table.reading(&file)).transpose()?;
         let features = job::run(None, |on_progress| {
-            Features::open_as(&file, reading.as_ref(), on_progress)
+            Features::open_as(&file, layer.as_deref(), reading.as_ref(), on_progress)
         })?;
         PyResult::Ok((features, reading))
     })?;
@@ -372,6 +399,7 @@ pub fn describe_vector<'py>(
     let about = PyDict::new(py);
     about.set_item("path", &info.path)?;
     about.set_item("format", info.format)?;
+    about.set_item("layer", &info.layer)?;
     about.set_item("file_size", info.file_size)?;
     about.set_item("crs", info.crs.as_ref().map(describe))?;
     let bounds: Option<Corners> = (info.extent).map(|it| (it.west, it.south, it.east, it.north));

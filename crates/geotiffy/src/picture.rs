@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use geotiffy_core::{
-    Crs, Features, LayerContent, MapPicture, PlacedRaster, PointTable, Project, ProjectLayer,
-    Raster, Service, VectorStyle, Web,
+    Contents, Crs, Features, LayerContent, MapPicture, PlacedRaster, PointTable, Project,
+    ProjectLayer, Raster, Service, VectorStyle, Web,
 };
 
 use crate::output;
@@ -40,6 +40,9 @@ pub struct Arguments {
     crs: Option<u32>,
     #[command(flatten)]
     table: HowToRead,
+    /// The layer or the raster to draw of a GeoPackage that holds several, by its name
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -65,6 +68,16 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "--crs is for a table, or a file of points, lines and polygons that names no coordinate system".into(),
         );
     }
+    if arguments.layer.is_some() && !Features::is_named_so(&arguments.file) {
+        return Err(format!(
+            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            arguments.file.display()
+        )
+        .into());
+    }
+    let named = arguments.layer.as_deref();
+    let is_project = Project::is_project(&arguments.file);
+    let is_raster = !is_project && Contents::names_raster(&arguments.file, named)?;
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
             return Err(
@@ -85,20 +98,27 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let picture = project.draw(size, &web(), &own, &mut |_| ControlFlow::Continue(()))?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         (picture, files.map(Path::to_path_buf).collect())
-    } else if Features::is_vector_file(&arguments.file) {
+    } else if Features::is_vector_file(&arguments.file) && !is_raster {
         // A map of this one layer, which sets its coordinate system. The engine reads the file whole, within its limits.
+        // The style of a layer is kept under its name, also when the file has only that one.
+        let layer = match &arguments.layer {
+            Some(layer) => Some(layer.clone()),
+            None => Features::only_layer(&arguments.file)?,
+        };
+        let style = arguments.style.as_deref();
         let file = ProjectLayer {
             name: String::new(),
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::Vector {
                 file: std::path::absolute(&arguments.file)?,
-                style: VectorStyle::of_file(&arguments.file, arguments.style.as_deref())?,
+                style: VectorStyle::of_layer(&arguments.file, layer.as_deref(), style)?,
                 assumed: arguments.crs.map(Crs::from_epsg).transpose()?,
                 table: match is_table {
                     true => Some(arguments.table.reading(&arguments.file)?),
                     false => None,
                 },
+                layer,
             },
         };
         let project = Project {
@@ -109,7 +129,8 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let go_on = &mut |_| ControlFlow::Continue(());
         (project.draw(size, &web(), &own, go_on)?, Vec::new())
     } else {
-        let raster = Raster::open(&arguments.file)?;
+        let raster = Raster::open_layer(&arguments.file, named)?;
+        let layer = raster.info().layer.clone();
         let style = raster.style(arguments.style.as_deref())?;
         match basemap {
             None => {
@@ -136,6 +157,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                     content: LayerContent::File {
                         file: std::path::absolute(&arguments.file)?,
                         style,
+                        layer,
                     },
                 };
                 drop(raster);

@@ -27,7 +27,7 @@ pub use points::{
 };
 
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in.
-const FORMATS: [(&str, &str, &[&str]); 4] = [
+const FORMATS: [(&str, &str, &[&str]); 5] = [
     ("GeoJSON", "GeoJSON", &["geojson", "json"]),
     (
         "GeoJSONSeq",
@@ -36,7 +36,23 @@ const FORMATS: [(&str, &str, &[&str]); 4] = [
     ),
     ("ESRI Shapefile", "Shapefile", &["shp"]),
     ("DXF", "DXF", &["dxf"]),
+    (GEOPACKAGE, "GeoPackage", &["gpkg"]),
 ];
+
+/// GDAL's name for the reader of GeoPackages.
+pub(crate) const GEOPACKAGE: &str = "GPKG";
+
+/// How a database of SQLite begins, which a GeoPackage is.
+const DATABASE: &[u8] = b"SQLite format 3\0";
+
+/// A file with more layers is a mistake, or meant to do harm.
+pub(crate) const MOST_LAYERS: usize = 10_000;
+
+/// As many layers are named when a message lists those of a file.
+pub(crate) const LAYERS_NAMED: usize = 20;
+/// How the file beside a database begins that says how to undo a change, while the change is not finished.
+const UNFINISHED: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+pub(crate) const NO_SHAPES: &str = "it holds no points, lines or polygons";
 
 /// The largest file, with those that belong to it. GDAL holds some kinds in memory whole while it reads them.
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
@@ -57,6 +73,8 @@ const FEATURES_AT_ONCE: usize = 1024;
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectorInfo {
     pub path: PathBuf,
+    /// Which layer of the file it is, for a file that can hold several: a GeoPackage.
+    pub layer: Option<String>,
     /// The kind of file, such as `GeoJSON` or `Shapefile`.
     pub format: &'static str,
     /// With the files that belong to it.
@@ -79,6 +97,17 @@ pub struct VectorInfo {
     /// The lowest and the highest, when there are any.
     pub heights: Option<(f64, f64)>,
     pub columns: Vec<Column>,
+}
+
+/// One of the layers of points, lines and polygons that a file holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileLayer {
+    pub name: String,
+    /// What its features are said to be: "points", "lines", "polygons", or "shapes" when they can be any of them.
+    pub shapes: &'static str,
+    /// How many features it has, when the file tells without reading them all.
+    pub features: Option<u64>,
+    pub crs: Option<Crs>,
 }
 
 /// What a file knows about each of its features, beside its shape.
@@ -149,28 +178,65 @@ enum Entries {
 }
 
 impl Features {
-    /// Reads a GeoJSON, Shapefile or DXF file.
+    /// Reads a GeoJSON, Shapefile or DXF file, or a GeoPackage that holds one layer.
     pub fn open(path: impl AsRef<Path>, on_progress: OnProgress) -> Result<Self> {
+        Features::open_layer(path, None, on_progress)
+    }
+
+    /// Reads one layer of a file by its name, or without a name the only one it has. Only a GeoPackage holds several.
+    pub fn open_layer(
+        path: impl AsRef<Path>,
+        layer: Option<&str>,
+        on_progress: OnProgress,
+    ) -> Result<Self> {
         let path = path.as_ref();
-        open(path, on_progress)
+        open(path, layer, on_progress)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
 
-    /// Reads a file that [`Features::open`] reads, or a table of text as points: as `table` says, or else as it seems to
-    /// be. Only a table has use for one.
+    /// Whether a file is of a kind that holds several layers, each with a name: a GeoPackage.
+    pub fn can_hold_several(path: &Path) -> bool {
+        is_database(path)
+    }
+
+    /// The name of the layer that is read when none is named: the only one of a file that can hold several, which is an
+    /// error when it holds more or none. `None` for other files, whose layer has no name.
+    pub fn only_layer(path: impl AsRef<Path>) -> Result<Option<String>> {
+        let path = path.as_ref();
+        if !Features::can_hold_several(path) {
+            return Ok(None);
+        }
+        let mut layers = Features::layers(path)?;
+        match layers.len() {
+            1 => Ok(layers.pop().map(|layer| layer.name)),
+            // Its message says which there are.
+            _ => Features::open_layer(path, None, &mut |_| std::ops::ControlFlow::Continue(()))
+                .map(|_| None),
+        }
+    }
+
+    /// The layers of points, lines and polygons that a file holds, without reading their features. Tables that have no
+    /// shapes are no layers.
+    pub fn layers(path: impl AsRef<Path>) -> Result<Vec<FileLayer>> {
+        let path = path.as_ref();
+        layers(path).map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Reads a file that [`Features::open_layer`] reads, or a table of text as points: as `table` says, or else as it
+    /// seems to be. Only a table has use for one, and only other files have layers.
     pub fn open_as(
         path: impl AsRef<Path>,
+        layer: Option<&str>,
         table: Option<&TableReading>,
         on_progress: OnProgress,
     ) -> Result<Self> {
         let path = path.as_ref();
-        match (PointTable::is_named_so(path), table) {
-            (true, table) => PointTable::open(path, table, on_progress),
-            (false, None) => Features::open(path, on_progress),
-            (false, Some(_)) => Err(Error::new(format!(
-                "cannot open {}: only a table of text (.csv, .txt) is read as a table",
-                path.display()
-            ))),
+        let cannot = |why: &str| Err(Error::new(format!("cannot open {}: {why}", path.display())));
+        match (PointTable::is_named_so(path), table, layer) {
+            (true, _, Some(_)) => cannot("a table of text has no layers to name"),
+            (true, table, None) => PointTable::open(path, table, on_progress),
+            (false, None, layer) => Features::open_layer(path, layer, on_progress),
+            (false, Some(_), _) => cannot("only a table of text (.csv, .txt) is read as a table"),
         }
     }
 
@@ -277,16 +343,134 @@ pub(crate) fn open_vectors(file: &Path, drivers: &[&str], otherwise: &str) -> Re
     fs::File::open(file).map_err(cannot)?;
     // An absolute path to a file that exists is never taken for anything else by GDAL.
     let path = std::path::absolute(file).map_err(cannot)?;
+    // A database is opened by the reader of GeoPackages and no other, and so that nothing is written beside it and no
+    // lock is taken: opening one in the usual way makes files beside it when it is kept in write-ahead mode.
+    let is_database = is_database(file);
+    let geopackage = [GEOPACKAGE];
+    let (drivers, options): (&[&str], Option<&[&str]>) = match is_database {
+        true if drivers.contains(&GEOPACKAGE) => (&geopackage, Some(&["IMMUTABLE=YES"])),
+        true => return Err(Error::new(otherwise)),
+        false => (drivers, None),
+    };
+    if is_database {
+        refuse_unwritten_changes(file)?;
+    }
     engine::forget_error();
     Dataset::open_ex(
         &path,
         DatasetOptions {
             open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_VECTOR,
             allowed_drivers: Some(drivers),
+            open_options: options,
             ..Default::default()
         },
     )
-    .map_err(|_| engine::failure().unwrap_or_else(|| Error::new(otherwise)))
+    .map_err(|_| {
+        engine::failure().unwrap_or_else(|| match is_database && is_geopackage(file) {
+            // GDAL opens none that has nothing of what was asked for.
+            true => Error::new(NO_SHAPES),
+            false => Error::new(otherwise),
+        })
+    })
+}
+
+/// Whether a database says in its first bytes that it is a GeoPackage, of any version.
+fn is_geopackage(file: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; 72];
+    let read = fs::File::open(file).and_then(|mut file| file.read_exact(&mut start));
+    read.is_ok()
+        && [b"GPKG", b"GP10", b"GP11"].contains(&&[start[68], start[69], start[70], start[71]])
+}
+
+/// Whether a file begins as a database of SQLite does.
+pub(crate) fn is_database(file: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; DATABASE.len()];
+    let read = fs::File::open(file).and_then(|mut file| file.read_exact(&mut start));
+    read.is_ok() && start == DATABASE
+}
+
+/// A database in write-ahead mode keeps its latest changes in a file beside it until the program that made them puts
+/// them into the database, and in the other modes a file beside it says how to undo a change that is not finished.
+/// Opened so that nothing is written, the database shows without regard to either, which would be an old state, or half
+/// of a new one.
+pub(crate) fn refuse_unwritten_changes(file: &Path) -> Result<()> {
+    use std::io::Read;
+    let beside = |ending: &str| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(ending);
+        name
+    };
+    let is_ahead = fs::metadata(beside("-wal")).is_ok_and(|about| about.len() > 0);
+    // One that has done its work is taken away, emptied, or loses these first bytes.
+    let mut start = [0; UNFINISHED.len()];
+    let journal = fs::File::open(beside("-journal"));
+    let is_unfinished = journal.is_ok_and(|mut it| it.read_exact(&mut start).is_ok());
+    match is_ahead || (is_unfinished && start == UNFINISHED) {
+        true => Err(Error::new(
+            "another program has not finished writing its changes to it: close it there, or open it there and close it",
+        )),
+        false => Ok(()),
+    }
+}
+
+/// What the features of a layer are said to be.
+fn shapes_of(kind: OGRwkbGeometryType::Type) -> &'static str {
+    use OGRwkbGeometryType as G;
+    match geometry_type_flatten(kind) {
+        G::wkbPoint | G::wkbMultiPoint => "points",
+        G::wkbLineString
+        | G::wkbMultiLineString
+        | G::wkbCircularString
+        | G::wkbCompoundCurve
+        | G::wkbCurve
+        | G::wkbMultiCurve => "lines",
+        G::wkbPolygon
+        | G::wkbMultiPolygon
+        | G::wkbCurvePolygon
+        | G::wkbSurface
+        | G::wkbMultiSurface
+        | G::wkbTriangle
+        | G::wkbTIN
+        | G::wkbPolyhedralSurface => "polygons",
+        _ => "shapes",
+    }
+}
+
+/// Which layers of a file hold shapes, counted from 0: a table of a database that has none is no layer here.
+fn with_shapes(dataset: &Dataset) -> Result<Vec<usize>> {
+    let count = dataset.layer_count();
+    if count > MOST_LAYERS {
+        return Err(Error::new(format!(
+            "it has {count} layers, and {MOST_LAYERS} is the most"
+        )));
+    }
+    let layers = dataset.layers().enumerate();
+    Ok(layers
+        .filter(|(_, layer)| layer.defn().geometry_type() != OGRwkbGeometryType::wkbNone)
+        .map(|(index, _)| index)
+        .collect())
+}
+
+pub(crate) fn layers(path: &Path) -> Result<Vec<FileLayer>> {
+    let dataset = open_vectors(
+        path,
+        &FORMATS.map(|format| format.0),
+        "it is neither GeoJSON, a Shapefile, DXF nor a GeoPackage",
+    )?;
+    let with_shapes = with_shapes(&dataset)?;
+    let layers = with_shapes.iter().map(|&index| {
+        let layer = dataset.layer(index)?;
+        // One that cannot be read is listed with the others, and says why when it is opened.
+        Ok(FileLayer {
+            name: layer.name(),
+            shapes: shapes_of(layer.defn().geometry_type()),
+            features: layer.try_feature_count(),
+            crs: layer.spatial_ref().as_ref().map(Crs::of),
+        })
+    });
+    layers.collect()
 }
 
 /// With the files beside it that GDAL reads together with it.
@@ -313,12 +497,14 @@ pub(crate) fn is_a_place((x, y): (f64, f64)) -> bool {
     x.abs() <= FARTHEST && y.abs() <= FARTHEST
 }
 
-fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
+fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Features> {
     // As a raster does: what is drawn later is this file, wherever the program is then.
     let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
     let path = whole.as_path();
     let file_size = size_with_others(path);
-    if file_size > MOST_BYTES {
+    // A database is read row by row, and is often far larger than the one layer that is wanted of it: what is read of it
+    // has its limit in memory.
+    if file_size > MOST_BYTES && !is_database(path) {
         return Err(Error::new(format!(
             "it is too large: {file_size} bytes, and {MOST_BYTES} is the most"
         )));
@@ -327,12 +513,51 @@ fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
     let dataset = open_vectors(
         path,
         &FORMATS.map(|format| format.0),
-        "it is neither GeoJSON, a Shapefile nor DXF",
+        "it is neither GeoJSON, a Shapefile, DXF nor a GeoPackage",
     )?;
     let driver = dataset.driver().short_name();
     let format = FORMATS.iter().find(|format| format.0 == driver);
     let format = format.map_or("unknown", |format| format.1);
-    let mut layer = dataset.layer(0)?;
+    let with_shapes = with_shapes(&dataset)?;
+    // What another layer has wrong with it does not keep this one from being read.
+    engine::forget_error();
+    let count = with_shapes.len();
+    let name_of = |index: usize| dataset.layer(index).map(|layer| layer.name());
+    let names = || {
+        let names = with_shapes.iter().take(LAYERS_NAMED);
+        let names = names.filter_map(|&index| name_of(index).ok());
+        let mut names: Vec<String> = names.map(|name| printable(&name)).collect();
+        if count > LAYERS_NAMED {
+            names.push(format!("and {} more", count - LAYERS_NAMED));
+        }
+        names.join(", ")
+    };
+    let mut layer = match named {
+        _ if count == 0 => {
+            return Err(Error::new(NO_SHAPES));
+        }
+        Some(name) => {
+            match (with_shapes.iter()).find(|&&index| name_of(index).is_ok_and(|it| it == name)) {
+                Some(&index) => dataset.layer(index)?,
+                None => {
+                    return Err(Error::new(format!(
+                        "it has no layer {}: it has {}",
+                        printable(name),
+                        names()
+                    )));
+                }
+            }
+        }
+        None if count > 1 => {
+            return Err(Error::new(format!(
+                "it has {count} layers, of which one has to be named: {}",
+                names()
+            )));
+        }
+        None => dataset.layer(with_shapes[0])?,
+    };
+    // Only a file that can hold several says which one this is.
+    let layer_name = (driver == GEOPACKAGE).then(|| layer.name());
 
     let definitions: Vec<_> = layer.defn().fields().collect();
     if definitions.len() > MOST_COLUMNS {
@@ -360,6 +585,7 @@ fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
             entries: columns.iter().map(|it| Entries::new(it.holds)).collect(),
             info: VectorInfo {
                 path: path.to_owned(),
+                layer: layer_name,
                 format,
                 file_size,
                 crs: layer.spatial_ref().as_ref().map(Crs::of),
@@ -442,6 +668,7 @@ impl Features {
             found: Features {
                 info: VectorInfo {
                     path: PathBuf::new(),
+                    layer: None,
                     format: "memory",
                     file_size: 0,
                     crs,

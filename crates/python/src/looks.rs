@@ -36,12 +36,12 @@ impl Look {
     }
 
     /// As it was given, or the one that the file opens with. A file is only looked at when it has to be.
-    pub fn style_of(&self, file: &Path) -> PyResult<Style> {
+    pub fn style_of(&self, file: &Path, layer: Option<&str>) -> PyResult<Style> {
         match self {
             Look(_, Some(text)) => Style::from_json(text).map_err(failed),
             Look(Some(style), None) => Style::load(style).map_err(failed),
             Look(None, None) => {
-                let raster = geotiffy_core::Raster::open(file).map_err(failed)?;
+                let raster = geotiffy_core::Raster::open_layer(file, layer).map_err(failed)?;
                 raster.style(None).map_err(failed)
             }
         }

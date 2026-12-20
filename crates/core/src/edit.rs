@@ -181,6 +181,11 @@ impl Editing {
 
     fn start(raster: &Raster) -> Result<Self> {
         let info = raster.info();
+        if info.layer.is_some() {
+            return Err(Error::new(
+                "a raster of a GeoPackage is only read: convert it to a GeoTIFF file, and edit that",
+            ));
+        }
         let mut nodata = info.bands.iter().filter_map(|band| band.nodata);
         if let Some(first) = nodata.next()
             && let Some(other) = nodata.find(|it| !same_nodata(Some(*it), Some(first)))

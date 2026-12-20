@@ -33,6 +33,19 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   be corrected, asks what coordinate system the numbers are in, and says whether the points fall on the map. `geotiffy info points.csv` says what was found and how many rows are no points,
   `geotiffy picture points.csv map.png` draws them, and `--columns`, `--separator`, `--decimal` and `--crs` say what the table does not.
   In Python it is `geotiffy.open_points` and a `Layer` of a project, and a project keeps how its tables are read.
+- **GeoPackage:** the layers of points, lines and polygons of a GeoPackage (`.gpkg`) open in the window: a file with one layer at once,
+  and one with several after the dialog "Layers of a GeoPackage" has asked which. `geotiffy info site.gpkg` lists the layers, and with `--layer NAME` describes one.
+  `geotiffy picture site.gpkg map.png --layer NAME` draws one, and a project names the layer of each of its layers. In Python it is
+  `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
+  beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
+  or beside it. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
+- **Rasters of a GeoPackage:** the dialog "Layers of a GeoPackage" lists them with the layers, and each is a layer of the map as any
+  raster, for every tool but "Edit". `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
+  reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
+  `geotiffy.open(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. They are only read: to edit one or to build overviews,
+  convert it to a GeoTIFF file first. Tiles that are WebP pictures are not read.
+- The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage.
+- A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

@@ -416,6 +416,12 @@ def test_contours_lie_at_the_heights_that_were_asked_for(hills, tmp_path):
     assert raster.contours(tmp_path / "two.geojson", at=[100, 333.5]).highest == 333.5
     part = raster.contours(tmp_path / "part.shp", 100, area=(WEST, NORTH - 300, WEST + 600, NORTH))
     assert (part.lowest, part.highest) == (100, 100)
+    packed = raster.contours(tmp_path / "every.gpkg", 100, base=50)
+    assert packed == drawn
+    (layer,) = geotiffy.layers(tmp_path / "every.gpkg")
+    assert (layer.name, layer.shapes, layer.feature_count) == ("contours", "lines", len(lines))
+    with pytest.raises(geotiffy.Error, match="exists already"):
+        raster.contours(tmp_path / "every.gpkg", 100)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         raster.contours(tmp_path / "metres.dxf", 100)

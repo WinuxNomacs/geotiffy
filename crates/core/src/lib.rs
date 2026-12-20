@@ -37,6 +37,7 @@ mod new_file;
 mod numbers;
 mod overlay;
 mod overviews;
+mod package;
 mod parts;
 mod patches;
 mod picture;
@@ -94,8 +95,8 @@ pub use feature_colours::{
     ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
 };
 pub use features::{
-    Column, DecimalMark, Entry, FeatureShape, Features, Holds, PointTable, Separator, ShapeKind,
-    TableColumn, TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
+    Column, DecimalMark, Entry, FeatureShape, Features, FileLayer, Holds, PointTable, Separator,
+    ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
@@ -113,6 +114,7 @@ pub use map_picture::{Drawn, draw_map};
 pub use numbers::Numbers;
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};
+pub use package::{Contents, FileRaster};
 pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};

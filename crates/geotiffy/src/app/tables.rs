@@ -551,7 +551,7 @@ impl App {
             self.written_in.retain(|(known, _)| *known != dialog.file);
             let assumed = dialog.assumed();
             (self.written_in).extend(assumed.map(|crs| (dialog.file.clone(), crs)));
-            self.open_vector(dialog.file, None, Some(reading), context);
+            self.open_vector(dialog.file, None, Some(reading), None, context);
         }
         context.request_repaint();
     }

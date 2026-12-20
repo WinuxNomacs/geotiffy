@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use geotiffy_core::{EditedView, Raster, TemporaryOverviews};
+use geotiffy_core::{EditedView, Raster, Style, TemporaryOverviews, VectorStyle};
 
 /// How to open the file of a layer. It opens the same when the layer has been edited further since.
 #[derive(Clone)]
 pub struct LayerFile {
     path: PathBuf,
+    /// The name of the raster, in a file that holds several as a GeoPackage does.
+    layer: Option<String>,
     /// Tells whether two names are of the same file.
     real: PathBuf,
     overviews: Option<Arc<TemporaryOverviews>>,
@@ -20,10 +22,18 @@ pub struct LayerFile {
 
 impl LayerFile {
     /// Asks the disk, so it is not for the thread of the window.
+    #[cfg(test)]
     pub fn new(path: PathBuf) -> Self {
+        LayerFile::of(path, None)
+    }
+
+    /// The raster of this name in a file that holds several, or the only one of a file. Asks the disk, so it is not for the
+    /// thread of the window.
+    pub fn of(path: PathBuf, layer: Option<String>) -> Self {
         LayerFile {
             real: path.canonicalize().unwrap_or_else(|_| path.clone()),
             path,
+            layer,
             overviews: None,
             edits: None,
             gate: Arc::default(),
@@ -32,6 +42,26 @@ impl LayerFile {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn layer(&self) -> Option<&str> {
+        self.layer.as_deref()
+    }
+
+    /// The same file, as the raster that it turned out to be when it was opened: the only one of a file needs no name.
+    pub fn named(&self, layer: Option<String>) -> Self {
+        LayerFile {
+            layer,
+            ..self.clone()
+        }
+    }
+
+    /// Where its style is kept, so that it opens with it: beside the file, and under the name of the raster too.
+    pub fn style_file(&self) -> geotiffy_core::Result<PathBuf> {
+        match &self.layer {
+            Some(layer) => VectorStyle::beside_layer(&self.path, Some(layer)),
+            None => Ok(Style::beside(&self.path)),
+        }
     }
 
     pub fn overviews(&self) -> Option<&TemporaryOverviews> {
@@ -88,7 +118,7 @@ impl LayerFile {
         match (&self.edits, &self.overviews) {
             (Some(edits), _) => Raster::open_edited(edits),
             (None, Some(overviews)) => Raster::open_with(&self.path, overviews),
-            (None, None) => Raster::open(&self.path),
+            (None, None) => Raster::open_layer(&self.path, self.layer.as_deref()),
         }
         .map_err(|error| error.to_string())
     }

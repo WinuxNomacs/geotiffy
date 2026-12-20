@@ -155,8 +155,10 @@ impl App {
             self.add_missing(queued, reason);
             return;
         }
-        let (path, style) = match &queued.layer.content {
-            LayerContent::File { file, style } => (file.clone(), style.clone()),
+        let (path, style, named) = match &queued.layer.content {
+            LayerContent::File { file, style, layer } => {
+                (file.clone(), style.clone(), layer.clone())
+            }
             LayerContent::Basemap(service) => {
                 let data = LayerData::Basemap(Box::new(BasemapLayer {
                     service: service.clone(),
@@ -169,9 +171,10 @@ impl App {
                 style,
                 assumed,
                 table,
+                layer,
             } => {
                 let look = Some((style.clone(), assumed.clone()));
-                self.open_vector(file.clone(), look, table.clone(), context);
+                self.open_vector(file.clone(), look, table.clone(), layer.clone(), context);
                 self.opening_layer = Some(queued);
                 return;
             }
@@ -179,7 +182,11 @@ impl App {
         let map = self.crs_for_a_raster();
         let opened = path.clone();
         let job = Job::start(context, move || {
-            jobs::open(&super::LayerFile::new(opened), map.as_ref(), Some(&style))
+            jobs::open(
+                &super::LayerFile::of(opened, named),
+                map.as_ref(),
+                Some(&style),
+            )
         });
         self.opening = Some((path, job));
         self.opening_layer = Some(queued);
@@ -235,22 +242,29 @@ impl App {
     /// Keeps a layer whose file cannot be opened in its place, with its style, until its file is found.
     pub(super) fn add_missing(&mut self, queued: Queued, reason: String) {
         let data = match &queued.layer.content {
-            LayerContent::File { file, style } => LayerData::Missing(Box::new(MissingLayer {
-                file: file.clone(),
-                look: MissingLook::Raster(style.clone()),
-                reason,
-            })),
+            LayerContent::File { file, style, layer } => {
+                LayerData::Missing(Box::new(MissingLayer {
+                    file: file.clone(),
+                    look: MissingLook::Raster {
+                        style: style.clone(),
+                        layer: layer.clone(),
+                    },
+                    reason,
+                }))
+            }
             LayerContent::Vector {
                 file,
                 style,
                 assumed,
                 table,
+                layer,
             } => LayerData::Missing(Box::new(MissingLayer {
                 file: file.clone(),
                 look: MissingLook::Vector {
                     style: style.clone(),
                     assumed: assumed.clone(),
                     table: table.clone(),
+                    layer: layer.clone(),
                 },
                 reason,
             })),
@@ -328,19 +342,22 @@ impl App {
                 is_visible: found.is_visible,
                 opacity: found.opacity,
                 content: match &missing.look {
-                    MissingLook::Raster(style) => LayerContent::File {
+                    MissingLook::Raster { style, layer } => LayerContent::File {
                         file,
                         style: style.clone(),
+                        layer: layer.clone(),
                     },
                     MissingLook::Vector {
                         style,
                         assumed,
                         table,
+                        layer,
                     } => LayerContent::Vector {
                         file,
                         style: style.clone(),
                         assumed: assumed.clone(),
                         table: table.clone(),
+                        layer: layer.clone(),
                     },
                 },
             },
@@ -382,10 +399,11 @@ impl App {
         let is_same = |(one, other): (&ProjectLayer, &ProjectLayer)| {
             let is_same_content = match (&one.content, &other.content) {
                 (
-                    LayerContent::File { file, style },
+                    LayerContent::File { file, style, .. },
                     LayerContent::File {
                         file: other_file,
                         style: other_style,
+                        ..
                     },
                 ) => file == other_file && looks_alike(style, other_style),
                 // With another key it is still the same service.
@@ -497,6 +515,7 @@ impl App {
     /// Empties the map, and forgets the project.
     pub(super) fn new_map(&mut self, context: &egui::Context) {
         self.project_layers.clear();
+        self.layers_waiting.clear();
         self.basemaps.forget_question();
         self.opening = None;
         self.give_up_vector();
@@ -681,23 +700,26 @@ impl App {
 
 /// What a project says about the data of a layer.
 fn content(layer: &Layer) -> Option<LayerContent> {
-    let file = |file: &Path, style: &Style| LayerContent::File {
+    let file = |file: &Path, style: &Style, layer: &Option<String>| LayerContent::File {
         file: file.to_owned(),
         style: style.clone(),
+        layer: layer.clone(),
     };
     Some(match &layer.data {
-        LayerData::Raster(raster) => file(&raster.info.path, &raster.style),
+        LayerData::Raster(raster) => file(&raster.info.path, &raster.style, &raster.info.layer),
         LayerData::Missing(missing) => match &missing.look {
-            MissingLook::Raster(style) => file(&missing.file, style),
+            MissingLook::Raster { style, layer } => file(&missing.file, style, layer),
             MissingLook::Vector {
                 style,
                 assumed,
                 table,
+                layer,
             } => LayerContent::Vector {
                 file: missing.file.clone(),
                 style: style.clone(),
                 assumed: assumed.clone(),
                 table: table.clone(),
+                layer: layer.clone(),
             },
         },
         LayerData::Basemap(basemap) => LayerContent::Basemap(basemap.service.clone()),
@@ -706,6 +728,7 @@ fn content(layer: &Layer) -> Option<LayerContent> {
             style: vector.style.clone(),
             assumed: vector.assumed.clone(),
             table: vector.table.clone(),
+            layer: vector.info.layer.clone(),
         },
         _ => return None,
     })

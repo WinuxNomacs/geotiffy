@@ -65,7 +65,9 @@ impl Raster {
     /// Whether the raster is so large that showing all of it needs overviews, and it has none.
     pub fn needs_overviews(&self) -> bool {
         let info = self.info();
-        info.width.saturating_mul(info.height) >= MANY_PIXELS
+        // Those of a GeoPackage are in it, or it has none: nothing is written beside it.
+        info.layer.is_none()
+            && info.width.saturating_mul(info.height) >= MANY_PIXELS
             && info.bands.iter().any(|band| band.overviews == 0)
     }
 
@@ -74,6 +76,8 @@ impl Raster {
         let changed = |path: &Path| fs::metadata(path).and_then(|about| about.modified()).ok();
         let path = &self.info().path;
         match (changed(&with_suffix(path, ".ovr")), changed(path)) {
+            // Those of a GeoPackage are inside it.
+            _ if self.info().layer.is_some() => false,
             (Some(overviews), Some(file)) => overviews < file,
             _ => false,
         }
@@ -85,6 +89,11 @@ impl Raster {
     /// `replace` allows replacing overviews that are beside the file already.
     pub fn build_overviews(&self, replace: bool, on_progress: OnProgress) -> Result<NewOverviews> {
         let info = self.info();
+        if info.layer.is_some() {
+            return Err(Error::new(
+                "a GeoPackage is only read, and its overviews are inside it: convert the raster to a GeoTIFF file to build some",
+            ));
+        }
         let pixel_bytes: u64 = (1..=info.bands.len())
             .map(|number| Ok(u64::from(self.band(number)?.band_type().bits()) / 8))
             .sum::<Result<u64>>()?;

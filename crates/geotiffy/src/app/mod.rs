@@ -9,6 +9,7 @@ mod computing;
 mod downloads;
 mod editing;
 mod exporting;
+mod file_layers;
 mod files;
 #[cfg(windows)]
 mod helper_window;
@@ -179,6 +180,11 @@ struct App {
     /// A table of points that is being read, and the dialog that asks how it is read. What waits, waits for both.
     reading_table: Option<tables::ReadingTable>,
     table_dialog: Option<tables::TableDialog>,
+    /// A file whose layers are being listed, the dialog that asks which of them are wanted, and those that were chosen
+    /// and are opened next, each with its file.
+    listing_layers: Option<file_layers::ListingLayers>,
+    layers_dialog: Option<file_layers::LayersDialog>,
+    layers_waiting: VecDeque<(PathBuf, file_layers::Part)>,
     /// The layers of a project that are opened next, before what waits.
     project_layers: VecDeque<projects::Queued>,
     /// The layer of a project that is being opened.
@@ -344,6 +350,9 @@ impl App {
             opening_vector: None,
             reading_table: None,
             table_dialog: None,
+            listing_layers: None,
+            layers_dialog: None,
+            layers_waiting: VecDeque::new(),
             reader: Reader::new(context),
             tiles: Tiles::default(),
             basemaps: Basemaps::new(),
@@ -473,6 +482,7 @@ impl App {
         self.ask_before_leaving(&context);
         self.ask_about_project(&context);
         self.show_table_dialog(&context);
+        self.show_layers_dialog(&context);
         self.show_about(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
@@ -731,12 +741,15 @@ impl App {
         }
         self.receive_opened_vector(context);
         self.receive_table();
+        self.receive_layers(context);
         // While the map moves to another coordinate system, a new layer would be placed in the old one. A project replaces
         // the map, so what comes after it waits.
         let is_free = self.opening.is_none()
             && self.opening_vector.is_none()
             && self.reading_table.is_none()
             && self.table_dialog.is_none()
+            && self.listing_layers.is_none()
+            && self.layers_dialog.is_none()
             && self.moving.is_none()
             && self.loading_project.is_none()
             && self.next_project.is_none();
@@ -745,6 +758,13 @@ impl App {
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
+        } else if let Some((file, part)) = self.layers_waiting.pop_front() {
+            match part {
+                file_layers::Part::Layer(layer) => {
+                    self.open_vector(file, None, None, Some(layer), context);
+                }
+                file_layers::Part::Raster(raster) => self.open_raster(file, Some(raster), context),
+            }
         } else if let Some(file) = self.waiting.pop_front() {
             if Project::is_project(&file) {
                 return self.load_project(file, context);
@@ -753,14 +773,19 @@ impl App {
                 return self.ask_about_table(file, context);
             }
             if Features::is_named_so(&file) {
-                return self.open_vector(file, None, None, context);
+                return self.list_layers(file, context);
             }
-            let (path, map) = (file.clone(), self.crs_for_a_raster());
-            let job = Job::start(context, move || {
-                jobs::open(&LayerFile::new(path), map.as_ref(), None)
-            });
-            self.opening = Some((file, job));
+            self.open_raster(file, None, context);
         }
+    }
+
+    /// Starts opening a raster: the one of this name, in a file that holds several.
+    fn open_raster(&mut self, file: PathBuf, layer: Option<String>, context: &egui::Context) {
+        let (path, map) = (file.clone(), self.crs_for_a_raster());
+        let job = Job::start(context, move || {
+            jobs::open(&LayerFile::of(path, layer), map.as_ref(), None)
+        });
+        self.opening = Some((file, job));
     }
 
     fn receive_reloaded(&mut self, context: &egui::Context) {
@@ -912,8 +937,13 @@ impl App {
         if let Some(other) = (self.shown.values()).find(|it| it.file.is_same_file(&file)) {
             file.share_gate(&other.file);
         }
-        let name = info.path.file_stem().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
+        // A raster of a file that holds several goes by its own name, as the layers of such a file do.
+        let name = match &info.layer {
+            Some(layer) => layer.clone(),
+            None => (info.path.file_stem().unwrap_or_default())
+                .to_string_lossy()
+                .into_owned(),
+        };
         // The raster sets the system of a map that held only basemaps, so what was seen before has no meaning in it. A
         // project brings its own view.
         if self.map.crs().is_none() && basemaps::is_bare(&self.map) && self.opening_layer.is_none()
@@ -1347,11 +1377,14 @@ impl App {
             return;
         };
         shown.style_problem = None;
-        let raster = shown.file.path().to_owned();
+        let (raster, beside) = (shown.file.path().to_owned(), shown.file.style_file());
         let job = Job::start(context, move || {
-            let file = Style::beside(&raster);
-            match style.save(&file, &[&raster], true) {
-                Ok(()) => Ok(Some(format!(
+            let saved = beside.and_then(|file| {
+                style.save(&file, &[&raster], true)?;
+                Ok(file)
+            });
+            match saved {
+                Ok(file) => Ok(Some(format!(
                     "Saved {}. The file opens in this style from now on.",
                     file.display()
                 ))),

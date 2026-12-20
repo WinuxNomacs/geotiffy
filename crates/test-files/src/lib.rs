@@ -9,7 +9,8 @@ use gdal::raster::{
     RasterCreationOptions,
 };
 use gdal::spatial_ref::SpatialRef;
-use gdal::vector::{FieldDefn, LayerAccess, LayerOptions, OGRwkbGeometryType};
+pub use gdal::vector::OGRwkbGeometryType;
+use gdal::vector::{FieldDefn, LayerAccess, LayerOptions};
 use gdal::{Dataset, DatasetOptions, DriverManager, GdalOpenFlags, Metadata};
 
 pub const WIDTH: usize = 300;
@@ -740,6 +741,116 @@ pub fn write_shapefile(path: &Path, outlines: &[&[(f64, f64)]], epsg: Option<u32
         layer.create_feature(polygon).unwrap();
     }
     dataset.close().unwrap();
+}
+
+/// A layer for [`write_geopackage`]: its name, the code of its coordinate system, what its table says its shapes are, and its
+/// features, each as WKT (empty for one without a shape) with a name and a count.
+#[derive(Clone, Copy)]
+pub struct PackageLayer<'a> {
+    pub name: &'a str,
+    pub epsg: Option<u32>,
+    pub shapes: OGRwkbGeometryType::Type,
+    pub features: &'a [(&'a str, &'a str, i64)],
+}
+
+/// Writes a GeoPackage, or with `driver` "SQLite" a database that is none. A layer of the kind `wkbNone` is a table without
+/// shapes.
+pub fn write_database(path: &Path, driver: &str, layers: &[PackageLayer]) {
+    let driver = DriverManager::get_driver_by_name(driver).unwrap();
+    add_layers(driver.create_vector_only(path).unwrap(), layers);
+}
+
+/// Adds layers to a GeoPackage that is there.
+pub fn add_to_layers(path: &Path, layers: &[PackageLayer]) {
+    let options = DatasetOptions {
+        open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_VECTOR,
+        ..Default::default()
+    };
+    add_layers(Dataset::open_ex(path, options).unwrap(), layers);
+}
+
+fn add_layers(mut dataset: Dataset, layers: &[PackageLayer]) {
+    use gdal::vector::{Geometry, OGRFieldType};
+
+    // GDAL writes no name with other signs in it, and reads them: other programs write them.
+    gdal::config::set_thread_local_config_option("GPKG_NAME_CHECK", "NO").unwrap();
+    for about in layers {
+        let srs = about.epsg.map(|code| SpatialRef::from_epsg(code).unwrap());
+        let layer = dataset
+            .create_layer(LayerOptions {
+                name: about.name,
+                srs: srs.as_ref(),
+                ty: about.shapes,
+                ..Default::default()
+            })
+            .unwrap();
+        let fields = [
+            ("name", OGRFieldType::OFTString),
+            ("count", OGRFieldType::OFTInteger64),
+        ];
+        layer.create_defn_fields(&fields).unwrap();
+        for (shape, name, count) in about.features {
+            let mut feature = gdal::vector::Feature::new(layer.defn()).unwrap();
+            feature.set_field_string(0, name).unwrap();
+            feature.set_field_integer64(1, *count).unwrap();
+            if !shape.is_empty() {
+                feature
+                    .set_geometry(Geometry::from_wkt(shape).unwrap())
+                    .unwrap();
+            }
+            feature.create(&layer).unwrap();
+        }
+    }
+    gdal::config::clear_thread_local_config_option("GPKG_NAME_CHECK").unwrap();
+    dataset.close().unwrap();
+}
+
+/// Copies a raster into a GeoPackage under this name, which is made when it is not there. `tiles` is "PNG" or "JPEG" for
+/// bytes, and "TIFF" for other numbers. GDAL adds none of other numbers to a file that has layers of shapes: add those
+/// afterwards.
+pub fn add_to_geopackage(path: &Path, name: &str, tiles: &str, raster: &Path) {
+    let source = Dataset::open(raster).unwrap();
+    let driver = DriverManager::get_driver_by_name("GPKG").unwrap();
+    let mut options = RasterCreationOptions::new();
+    options.set_name_value("RASTER_TABLE", name).unwrap();
+    options.set_name_value("TILE_FORMAT", tiles).unwrap();
+    if path.exists() {
+        options.set_name_value("APPEND_SUBDATASET", "YES").unwrap();
+    }
+    let copy = source.create_copy(&driver, path, &options).unwrap();
+    copy.close().unwrap();
+}
+
+pub fn write_geopackage(path: &Path, layers: &[PackageLayer]) {
+    write_database(path, "GPKG", layers);
+}
+
+/// Runs statements on a database, as another program would: to put it in write-ahead mode, or to add what a file should not
+/// have. With `leave_open`, the database is kept open and handed back, so that its latest changes stay beside it.
+pub fn change_database(path: &Path, statements: &[&str], leave_open: bool) -> Option<Dataset> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_VECTOR,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for statement in statements {
+        // What a statement answers is of no interest.
+        drop(
+            dataset
+                .execute_sql(statement, None, gdal::vector::sql::Dialect::DEFAULT)
+                .unwrap(),
+        );
+    }
+    match leave_open {
+        true => Some(dataset),
+        false => {
+            dataset.close().unwrap();
+            None
+        }
+    }
 }
 
 /// Adds a mask that hides the left half, inside the file or beside it.

@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use geotiffy_core::{
-    Crs, DecimalMark, Description, Features, Holds, PointTable, Raster, RasterInfo, Separator,
-    TableLayout, VectorInfo,
+    Contents, Crs, DecimalMark, Description, Features, Holds, PointTable, Raster, RasterInfo,
+    Separator, TableLayout, VectorInfo,
 };
 use serde_json::{Map, Value, json};
 
@@ -12,7 +12,19 @@ use crate::output::{self, number};
 use crate::progress::Progress;
 use crate::table::HowToRead;
 
-pub fn run(file: &Path, json: bool, table: &HowToRead) -> Result<(), Box<dyn Error>> {
+pub fn run(
+    file: &Path,
+    json: bool,
+    table: &HowToRead,
+    layer: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
+    if layer.is_some() && !Features::is_named_so(file) {
+        return Err(format!(
+            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            file.display()
+        )
+        .into());
+    }
     if PointTable::is_named_so(file) {
         let (features, layout) = table.read(file)?;
         let info = features.info();
@@ -22,17 +34,28 @@ pub fn run(file: &Path, json: bool, table: &HowToRead) -> Result<(), Box<dyn Err
         };
     }
     table.refuse_for(file)?;
-    if Features::is_named_so(file) {
+    let mut is_raster = false;
+    if Features::is_named_so(file) && Features::can_hold_several(file) {
+        let contents = Contents::of(file)?;
+        if layer.is_none() {
+            return match json {
+                true => output::print_json(&layers_as_json(file, &contents)),
+                false => output::print(&describe_layers(file, &contents)),
+            };
+        }
+        is_raster = Contents::names_raster(file, layer)?;
+    }
+    if Features::is_named_so(file) && !is_raster {
         let features = {
             let mut progress = Progress::new("Reading");
-            Features::open(file, &mut |done| progress.update(done))?
+            Features::open_layer(file, layer, &mut |done| progress.update(done))?
         };
         return match json {
             true => output::print_json(&vector_as_json(features.info(), None)),
             false => output::print(&describe_vector(features.info(), None)),
         };
     }
-    let raster = Raster::open(file)?;
+    let raster = Raster::open_layer(file, layer)?;
     if json {
         output::print_json(&as_json(raster.info(), &raster.description()?))
     } else {
@@ -68,6 +91,7 @@ fn as_json(info: &RasterInfo, description: &Description) -> Value {
     json!({
         "file": info.path.display().to_string(),
         "format": info.format,
+        "layer": info.layer,
         "file_size": info.file_size,
         "width": info.width,
         "height": info.height,
@@ -114,6 +138,92 @@ fn crs_text(crs: Option<&Crs>) -> String {
     }
 }
 
+/// Text from a file, safe for a terminal.
+fn shown(text: &str) -> String {
+    let safe = |c: char| if c.is_control() { ' ' } else { c };
+    text.chars().map(safe).collect()
+}
+
+fn size_of(file: &Path) -> u64 {
+    std::fs::metadata(file).map_or(0, |about| about.len())
+}
+
+/// The names are documented in docs/command-line.md.
+fn layers_as_json(file: &Path, contents: &Contents) -> Value {
+    let rasters = contents.rasters.iter().map(|raster| {
+        json!({
+            "name": raster.name,
+            "width": raster.size.map(|size| size.0),
+            "height": raster.size.map(|size| size.1),
+            "bands": raster.bands,
+            "crs": crs_as_json(raster.crs.as_ref()),
+        })
+    });
+    let layers = contents.layers.iter().map(|layer| {
+        json!({
+            "name": layer.name,
+            "shapes": layer.shapes,
+            "features": layer.features,
+            "crs": crs_as_json(layer.crs.as_ref()),
+        })
+    });
+    json!({
+        "file": std::path::absolute(file).unwrap_or(file.into()).display().to_string(),
+        "format": "GeoPackage",
+        "file_size": size_of(file),
+        "layers": layers.collect::<Vec<_>>(),
+        "rasters": rasters.collect::<Vec<_>>(),
+    })
+}
+
+fn describe_layers(file: &Path, contents: &Contents) -> String {
+    let layers = &contents.layers;
+    let mut text = String::new();
+    let mut line = |label: &str, value: String| {
+        writeln!(text, "{label:<14}{value}").expect("a String takes any text")
+    };
+    let whole = std::path::absolute(file).unwrap_or(file.into());
+    line("File", whole.display().to_string());
+    line("Kind", "GeoPackage".into());
+    line("Size", format!("{} bytes", size_of(file)));
+    line("Layers", layers.len().to_string());
+    for (index, layer) in layers.iter().enumerate() {
+        let count = match layer.features {
+            Some(1) => "1 feature, ".to_owned(),
+            Some(count) => format!("{count} features, "),
+            None => String::new(),
+        };
+        let crs = match &layer.crs {
+            Some(_) => crs_text(layer.crs.as_ref()),
+            None => "no CRS".into(),
+        };
+        line(
+            &format!("Layer {}", index + 1),
+            format!("{}: {}, {count}{crs}", shown(&layer.name), layer.shapes),
+        );
+    }
+    if !contents.rasters.is_empty() {
+        line("Rasters", contents.rasters.len().to_string());
+    }
+    for (index, raster) in contents.rasters.iter().enumerate() {
+        let crs = match &raster.crs {
+            Some(_) => crs_text(raster.crs.as_ref()),
+            None => "no CRS".into(),
+        };
+        let size = match (raster.size, raster.bands) {
+            (Some((width, height)), 1) => format!("{width} x {height} pixels, 1 band, "),
+            (Some((width, height)), bands) => format!("{width} x {height} pixels, {bands} bands, "),
+            (None, _) => "cannot be opened, ".into(),
+        };
+        line(
+            &format!("Raster {}", index + 1),
+            format!("{}: {size}{crs}", shown(&raster.name)),
+        );
+    }
+    line("", "--layer with a name describes one of them".into());
+    text
+}
+
 /// The names are documented in docs/command-line.md, as those for rasters.
 fn vector_as_json(info: &VectorInfo, table: Option<&TableLayout>) -> Value {
     let columns = info.columns.iter().map(|column| {
@@ -129,6 +239,7 @@ fn vector_as_json(info: &VectorInfo, table: Option<&TableLayout>) -> Value {
     json!({
         "file": info.path.display().to_string(),
         "format": info.format,
+        "layer": info.layer,
         "file_size": info.file_size,
         "crs": crs_as_json(info.crs.as_ref()),
         "extent": info.extent.map(|extent| json!({
@@ -177,6 +288,9 @@ fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
 
     line("File", info.path.display().to_string());
     line("Kind", info.format.into());
+    if let Some(layer) = &info.layer {
+        line("Layer", shown(layer));
+    }
     line("Size", format!("{} bytes", info.file_size));
     line("CRS", crs_text(info.crs.as_ref()));
     line("Features", info.features.to_string());
@@ -256,6 +370,9 @@ fn describe(info: &RasterInfo) -> String {
 
     line("File", info.path.display().to_string());
     line("Kind", info.format.into());
+    if let Some(layer) = &info.layer {
+        line("Raster", shown(layer));
+    }
     line(
         "Size",
         format!(
