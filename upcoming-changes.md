@@ -52,8 +52,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 **Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
 results](#done-see-it-while-you-change-it)). The order up to the release was reassessed with the user: next is the planning pass (1 above),
 on `main` as it only changes this file and the feature lists. Done so far: the sorting of the raster features, and the renderer read from the code
-(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). Being researched: 3D drawing, and libraries for vector
-shapes. Then: a list of vector features, as the raster one, and the ordered list up to the release. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). 3D drawing is researched ([results](#later-3d)). Being researched:
+libraries for vector shapes. Then: a list of vector features, as the raster one, and the ordered list up to the release. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -1396,6 +1396,35 @@ The 3D view of a surface comes first: it is the smallest, it makes volumes, wate
   Plain LAS and LAZ need an index built at first opening, as rasters get overviews; COPC has one.
 - Meshes: readers for glTF, OBJ and PLY, and what 3D Tiles needs beyond them.
 - NetCDF and HDF5: what their libraries add to the build and to the size of the program, and their licences.
+
+**Researched on 2026-12-20** (the planning pass; from the sources of the crates we build, in the cargo registry, and from crates.io and GitHub):
+
+- **Drawing.** The window draws with wgpu 30.0.2 through egui-wgpu 0.38.0. Egui's own render pass has no depth buffer unless the whole window asks for
+  one (`depth_stencil_format`, `None` by default, in egui-wgpu's `renderer.rs`), and MSAA is for the whole window. The test renderer of egui_kittest 0.38 has
+  neither (`wgpu.rs`: one sample, no depth). So: draw the 3D view into textures of our own (colour, depth, MSAA if wanted, our own background) in
+  the `prepare` step of a paint callback, and show the result as an image in the panel. That works in the tests as in the window, and leaves egui alone.
+- **Terrain.** Chunked LOD on the tiles of the 2D map: each tile a grid of heights at the overview that suits it (a new `heights()` beside
+  `PlacedRaster::draw`, which picks the overview already), with a border of one sample and skirts against cracks; the heights in a texture over one
+  shared mesh, exaggeration as a number given to the shader; the tile's picture from `draw_map` draped over it, so styles and vectors on the ground come
+  free. Coordinates relative to a centre near the view, f64 on the CPU and f32 on the card. CDLOD and geomipmapping were weighed: the first needs more,
+  the second assumes terrain that fits in memory.
+- **Picking.** On the CPU in f64: a ray, narrowed by each tile's lowest and highest height, then the triangles of the cells it crosses. `View::to_map`
+  (`app/view.rs`, used in 8 files) becomes an answer that can be "nothing there".
+- **Vectors at their heights.** Real geometry: lines widened in the shader (wgpu draws lines one pixel wide), TIN triangles as they are, the faces of
+  polyhedral surfaces triangulated. Vectors on the ground come with the draped picture.
+- **Sky and space.** A triangle over the whole view drawn first, at the far depth, coloured by the direction of view: the place for background themes.
+- **Testing.** Today no test renders: the test renderer starts at the first `render` call, which nothing calls, and the el9 image has no Mesa. Software
+  adapters exist: WARP for DirectX 12, llvmpipe and lavapipe on Linux, and kittest prefers them. Whether AlmaLinux 9 ships lavapipe, and whether WARP is
+  on this machine, is not checked.
+- **Crates** (2026-12-20, none in our build yet): glam 0.34.3 (2026-11-08, MIT or Apache-2.0, one owner and about 100 contributors, pre-1.0 and breaks
+  between minor versions) or about 200 lines of our own matrices; georust's earcut 0.4.12 (2026-11-02, MIT or Apache-2.0, two owners) for
+  polygons, but it has `unsafe` code with two open issues, which matters for untrusted files, so our own ear clipping is to be weighed; earcutr is
+  deprecated and archived. Not vetted: nalgebra, spade, kittest's `snapshot` feature.
+
+**The 3D trial must show:** the view in a panel on DirectX 12, on WARP, in WSL with Mesa and on the Mac, through resizes; a test that renders on a software
+adapter and compares the picture with a written tolerance (Mesa in the el9 image needs the user's yes); one level of tiles with skirts and drape and no
+cracks, with the time of a frame at 1200 x 800 measured; a UTM file without jitter, and a file in degrees with its sides in metres; a click whose
+height matches the file's. Heights are read as the nearest pixel today, which may look stepped in 3D.
 
 **What it means for phases designed before it** (to be said again in each plan):
 
