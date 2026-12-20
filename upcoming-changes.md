@@ -44,6 +44,29 @@ To be ordered by the planning pass. 8, 11 and 12 come before the release; 6, 7, 
 11. The raster features marked "Later": several phases, sorted by the planning pass
 12. Background themes
 
+**Proposed order up to the release** (the planning pass, 2026-12-20; not yet agreed). Each phase takes the raster features that
+[the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go) gives it.
+
+1. The 3D trial.
+2. What changed between two surveys, with raster to polygons, aligning to one grid and statistics across rasters.
+3. 3D: the view of a surface, then the 3D shapes of GeoPackage files.
+4. Water and sight, with viewshed and hydrology.
+5. Background themes: small once the 3D view has its sky.
+6. Can I trust this surface, and hand it over.
+7. From raw surface to clean ground.
+8. Vector layers: editing and analysis ([research](#later-vector-layers-editing-and-analysis)), with interpolation, heatmaps and distance to cells.
+9. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, shown by scale.
+10. Maps for print.
+11. More formats.
+12. Remote files and folders of tiles, with WMS and WMTS.
+13. Coming from QGIS.
+14. The georeferencer.
+15. Other languages, once the text of the interface has settled.
+16. The review before the release, and 0.2.0.
+
+After the release: the Python SDK, concurrent and async (the only phase left that holds no raster feature marked "Later"); then perhaps models and
+point clouds.
+
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
@@ -52,8 +75,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 **Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
 results](#done-see-it-while-you-change-it)). The order up to the release was reassessed with the user: next is the planning pass (1 above),
 on `main` as it only changes this file and the feature lists. Done so far: the sorting of the raster features, and the renderer read from the code
-(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). 3D drawing is researched ([results](#later-3d)). Being researched:
-libraries for vector shapes. Then: a list of vector features, as the raster one, and the ordered list up to the release. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). 3D drawing and libraries for vector shapes are researched ([3D](#later-3d),
+[vector shapes](#later-vector-layers-editing-and-analysis)), and an order up to the release is proposed (above). Waiting for the user's answers on the
+order, the library for vector shapes, the asynchronous SDK and blending modes; then the 3D trial. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -1433,6 +1457,34 @@ height matches the file's. Heights are read as the nearest pixel today, which ma
 - Tools that work at a place (clicks, measuring, outlines, the brush) go through one conversion between the window and the map, which a 3D view replaces
   with a ray onto the surface.
 - "Water and sight" and the change map give layers (a depth of water, what can be seen, cut and fill) that a 3D view shows without changes to them.
+
+## Later: vector layers, editing and analysis
+
+Researched on 2026-12-20 for the planning pass (GDAL's source at v3.13.4, the QGIS 3.44 manual, crates.io and GitHub, the LGPL-2.1). Not planned yet.
+
+**What QGIS offers** (its manual, 3.44): overlay (clip, intersection, union, difference, symmetrical difference, line intersections, split with
+lines), geometry (buffer, dissolve, convex and concave hull, centroids, simplify, densify, polygons to lines and back, fix and check geometries,
+polygonize, Voronoi, Delaunay), analysis (points in polygon, distance matrix, sum of line lengths, nearest neighbour), creation (random points, grid),
+select and join by location, merge, reproject, split; and editing: digitizing, moving vertices, snapping, topological editing, undo, the attribute
+table. A list of vector features, as the raster one, is drawn up when the phase is planned.
+
+**What our GDAL does without GEOS** (`ogr/ogrgeometry.cpp`): buffer, the boolean operations, validity, simplify, convex hull, centroid, distance and the
+spatial predicates fail with "GEOS support not enabled"; MakeValid only copies what is valid already. Area, length, segmentize, reprojection and
+`GDALPolygonize` (raster to polygons, `alg/polygonize.cpp`) work.
+
+| Option | Licence fit | Covers | Robustness | Upkeep (2026-12-20) |
+|---|---|---|---|---|
+| `geo` 0.34.0 (georust) | MIT or Apache-2.0, pure Rust | Boolean operations and union (through `i_overlay`), buffer, make valid, validity, simplify (one way keeps topology), hulls, centroid, densify, DE-9IM, Voronoi, Delaunay, an R-tree | 0.34 fixed panics in boolean operations; open: panics in `interior_point` (#1578) and the hull of a line (#531) | Released 2026-11-30, about three releases a year, several maintainers |
+| `i_overlay` 9.4.0 (inside `geo`) | MIT or Apache-2.0 | Boolean operations, buffer and offset | Open: #110 (XOR of two equal regions), #47 (validity where shapes touch) | Released 2026-12-20, every few weeks; in effect one author (974 of about 1,000 commits) |
+| GEOS 3.15.1 with the `geos` crate 11.3.1 | Poor: LGPL-2.1, static linking means GEOS's source or an offer of it with every package, and a program a user can relink | Everything QGIS has: QGIS is built on it | The reference of the field | GEOS released 2026-11-23; the crate 2026-09-30 |
+| `clipper2-rust` 2.0.4 | BSL-1.0 | Boolean operations and offsets only | Not checked | Since 2026-02, one author |
+| Our own | Ours | Small: centroid, convex hull, simplify, points in polygon (the engine has the test), nearest with an R-tree, grids, random points, lengths, merge and split. Hard: boolean operations, buffer, make valid, simplify that keeps topology, snapping | Ours to test | Ours |
+
+**Proposed:** `geo` for the hard operations, our own for the small, GDAL for area, length, polygonize and reprojection, and GEOS kept out. `geo` 0.34
+takes `geo-types` 0.7.21, which our `gdal` 0.19.0 already brings, together with conversions both ways. Pin `i_overlay` exactly, since one person
+carries it, with `clipper2-rust` as the fallback for boolean operations. `geo` is 2D (`Coord` has `x` and `y`): the phase decides, operation by
+operation, whether heights are carried through or a 3D shape is refused. Shapely, which uses GEOS, could check results in the Python tests only,
+never shipped (not tried).
 
 ## Planned: Python SDK, concurrent and async
 
