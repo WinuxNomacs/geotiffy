@@ -53,20 +53,12 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 1, 3, 5 and 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**A session on the Mac: the 3D check, and nothing else** (the user, 2026-12-20). The user is pulling `main` on the Mac to test. A session there
-runs the 3D trial's check on macOS (Metal), as the skill `check-window` says under "The 3D view", and does nothing more:
-- It does not begin any development work beyond that check (no phase, no planning, no fixes of what it finds) unless the user tells it to.
-  Writing the script `view3d-macos.sh` that the check calls for is part of the check.
-- It writes the results into [the trial's results](#results-merged-2026-12-20) (what passed, what failed with its output, the pictures it looked
-  at, the frame times, what the user saw by hand), commits them on `main`, pushes, and tells the user it is done.
-- The work then passes back to the session on Windows, which goes on from there: a failure found on the Mac is fixed there, before the 3D phase.
-
-**Where to go on** (2026-12-20): the 3D trial is merged; the Mac check (above) comes first, then planning "What changed between two surveys" with
-the user. Also for the Windows session, before planning: the test
-`a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_plays_it` (`app/tests/indices.rs:225`) failed once, in the
-first full run of a fresh clone ("No nodes found" for the button "other" of the menu "Copy to"), and passed 10 times alone and in the next full
-run: find why it is flaky and fix it on its own branch. macOS is merged, and nothing since 0.1.0 is released. Also still to try on the Mac by a person, when the user chooses: the trackpad on the
-2D map, and light mode.
+**Where to go on** (2026-12-20): the 3D trial is merged and its check on the Mac (Metal) passed, by script and by hand
+([results](#results-merged-2026-12-20)); the Mac session did only that check, as the user asked. Next, on Windows: fix the flaky test
+`a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_plays_it` (`app/tests/indices.rs:225`) on its own branch. It failed
+once, in the first full run of a fresh clone ("No nodes found" for the button "other" of the menu "Copy to"), and passed 10 times alone and in
+the next full run. Then plan "What changed between two surveys" with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
