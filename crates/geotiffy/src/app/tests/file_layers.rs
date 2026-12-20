@@ -452,6 +452,8 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     // The style is kept under the name of the raster.
     click(&mut window, "More for photo");
     click(&mut window, "Style");
+    // The panel grows while it measures the raster, and a click lands where the button was.
+    wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     let kept = at("site.gpkg.photo.style.json");
@@ -508,6 +510,8 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     assert_eq!(rasters(&mut window), [Some("photo".to_owned())]);
     click(&mut window, "More for photo");
     click(&mut window, "Style");
+    // The panel grows while it measures the raster, and a click lands where the button was.
+    wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     let kept = at("alone.gpkg.photo.style.json");
