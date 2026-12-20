@@ -41,7 +41,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
 parts 1 to 5 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 6,
-shading with a height layer, then part 7, contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20), being built on `see-it-change`), then part 7,
+contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -383,8 +384,9 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   `relief.rs`, so it agrees with "Relief" and `terrain hillshade`. The heights are in their own coordinate system, and their pixel width in
   metres, as in "Terrain". Never a whole raster.
 - **Where it is kept:** the link from a layer to its height layer belongs to the map, not to the style: a style file describes one file, and
-  cannot name a layer. Projects keep it by the place of the height layer, as they keep the sources of live layers. To decide with the user:
-  whether style files keep it too, naming the height file by its path.
+  cannot name a layer. Projects keep it by the place of the height layer, as they keep the sources of live layers; style files do not
+  (the user, 2026-12-20: "Projects only"). Python's projects take it as `Layer("photo.tif", shade=heights)`, and `picture` of a project
+  draws it.
 - **Following:** an edit of the height layer, or a new style or light, draws the tiles again, as for live layers. Removing the height layer
   leaves the colours unshaded, and the panel says why. A layer never shades itself through another.
 - **For a 3D view later:** a photo and its height layer is the pair that a 3D view drapes, so the same link can say what to drape it over.
