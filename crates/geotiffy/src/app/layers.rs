@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, RasterInfo, Style, Table, VectorInfo,
+    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Style, Table, VectorInfo,
     VectorStyle,
 };
 
@@ -61,8 +61,10 @@ pub enum Action {
     ShowExport(LayerId),
     /// Writes the file that a panel describes.
     Write(Maker),
-    /// Adds a layer to the map that is worked out from others while it is drawn, with its name.
-    AddLive(Box<LiveOf>, String),
+    /// Adds a layer to the map that is worked out from others while it is drawn, with its name and the style that suits it.
+    AddLive(Box<LiveOf>, String, Option<Box<Style>>),
+    /// Keeps in the style of a layer that one of its bands plays a part of the light, which no other band plays then.
+    KeepPart(LayerId, Part, usize),
     /// Opens the panel to look into the values of a layer.
     ShowAnalysis(LayerId),
     /// Puts two layers beside each other, the first one on the left.

@@ -4,8 +4,8 @@
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Colours, Formula, Levels, Light, LineFile, LiveOf, Numbers, Patches, Reclassification, Row,
-    Task, Terrain,
+    Candidate as Signs, Channel, Choice, Colours, Formula, Index, Levels, Light, LineFile, LiveOf,
+    Numbers, Part, Patches, Reclassification, Row, Rule, Style, Task, Terrain, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -79,6 +79,12 @@ const TYPE_A_FORMULA: &str = "Type a formula, such as \"surface@1\" - \"ground@1
 /// What the user has typed for each of the tools.
 pub struct Computing {
     formula: String,
+    /// The index that the formula is made for, until it is changed by hand.
+    index: Option<Index>,
+    /// The formula as the index made it.
+    generated: String,
+    /// What the values are multiplied by to be reflectance, for the indices that need it.
+    reflectance: String,
     /// From, up to and the new value.
     rows: Vec<[String; 3]>,
     keeps_others: bool,
@@ -109,6 +115,9 @@ impl Computing {
     pub fn new() -> Self {
         Computing {
             formula: String::new(),
+            index: None,
+            generated: String::new(),
+            reflectance: String::new(),
             rows: vec![Default::default()],
             keeps_others: true,
             smallest: "10".into(),
@@ -144,7 +153,13 @@ impl Computing {
     ) {
         let names = names(rasters);
         let called: Vec<&str> = names.iter().map(String::as_str).collect();
+        self.show_index(ui, rasters, &names, actions);
         self.edit_formula(ui, rasters, &called);
+        // Changed by hand.
+        if self.index.is_some() && self.formula != self.generated {
+            self.index = None;
+        }
+        let look = self.index.map(look_of);
         let read = Formula::parse(&self.formula)
             .and_then(|formula| formula.uses(&called).map(|used| (formula, used)));
         let first = match &read {
@@ -178,13 +193,15 @@ impl Computing {
             );
             note(ui, &text);
             let formula = self.formula.trim();
-            let name = match formula.chars().count() <= 40 {
-                true => formula.to_owned(),
-                false => "Calculated".to_owned(),
+            let name = match (self.index, formula.chars().count() <= 40) {
+                (Some(index), _) => index.name().to_owned(),
+                (None, true) => formula.to_owned(),
+                (None, false) => "Calculated".to_owned(),
             };
-            return self.show_live_end(ui, live, name, actions);
+            return self.show_live_end(ui, live, name, look, actions);
         }
         self.making.begin(("calculate", None), 0);
+        self.making.look = look;
         self.show_new_file(ui, first, around, "What suits", None, actions);
         match read {
             Err(_) if self.formula.trim().is_empty() => {
@@ -208,6 +225,130 @@ impl Computing {
             }
         }
         self.show_end(ui, actions);
+    }
+
+    /// The index, the bands that play its parts, and the formula that they make.
+    fn show_index(
+        &mut self,
+        ui: &mut Ui,
+        rasters: &[Candidate],
+        names: &[String],
+        actions: &mut Vec<Action>,
+    ) {
+        let text = |index: Option<Index>| index.map_or("A formula", Index::name);
+        choice(ui, "Index:", text(self.index), |ui| {
+            for index in [None].into_iter().chain(Index::ALL.map(Some)) {
+                let option = ui.selectable_value(&mut self.index, index, text(index));
+                if let Some(index) = index {
+                    option.on_hover_text(index.about());
+                }
+            }
+        });
+        let Some(index) = self.index else {
+            return;
+        };
+        note(ui, index.about());
+        // Every band of every layer, in the order of the layers.
+        let bands: Vec<(usize, usize)> = (rasters.iter().enumerate())
+            .flat_map(|(at, raster)| (1..=raster.info.bands.len()).map(move |band| (at, band)))
+            .collect();
+        let signs: Vec<Signs> = (bands.iter())
+            .map(|&(at, band)| signs_of(&rasters[at], band))
+            .collect();
+        let label = |&(at, band): &(usize, usize)| {
+            let raster = &rasters[at];
+            match raster.info.bands.len() {
+                1 => raster.name.to_owned(),
+                _ => format!("{}, band {}", raster.name, band_name(raster.info, band)),
+            }
+        };
+        let mut found = Vec::new();
+        for (part, chosen) in choose(index, &signs) {
+            let at = match chosen {
+                Choice::Found(at, _) => Some(at),
+                _ => None,
+            };
+            let shown = at.map_or_else(|| "Choose a band".to_owned(), |at| label(&bands[at]));
+            choice(ui, &format!("{}:", part.name()), &shown, |ui| {
+                for (place, band) in bands.iter().enumerate() {
+                    if ui
+                        .selectable_label(at == Some(place), label(band))
+                        .clicked()
+                    {
+                        let layer = rasters[band.0].layer();
+                        actions.push(Action::KeepPart(layer, part, band.1));
+                    }
+                }
+            });
+            let name = part.name().to_lowercase();
+            match chosen {
+                Choice::Several(_) => note(
+                    ui,
+                    &format!("Several bands say that they are {name}: choose one."),
+                ),
+                Choice::Missing => {
+                    note(ui, &format!("No band says that it is {name}: choose one."))
+                }
+                Choice::Found(..) => {}
+            }
+            found.push((part, at.map(|at| bands[at])));
+        }
+        let mut factor = Some(1.0);
+        if index.needs_reflectance() {
+            let hint = "The formula supposes reflectance, from 0 to 1. Files of whole numbers often hold it times 10 000, \
+                        which a factor of 0.0001 undoes";
+            field(
+                ui,
+                "Reflectance is the value times:",
+                &mut self.reflectance,
+                "1",
+                hint,
+            );
+            factor = match self.reflectance.trim() {
+                "" => Some(1.0),
+                text => text
+                    .parse()
+                    .ok()
+                    .filter(|it: &f64| it.is_finite() && *it > 0.0),
+            };
+            match factor {
+                None => warning(ui, "The factor of reflectance has to be a number above 0."),
+                Some(factor) if factor == 1.0 => {
+                    let whole = found
+                        .iter()
+                        .filter_map(|(_, band)| *band)
+                        .find(|(at, band)| {
+                            let about = &rasters[*at].info.bands[band - 1];
+                            !about.data_type.contains("Float") && about.conversion.0 == 1.0
+                        });
+                    if let Some((at, band)) = whole {
+                        let text = format!(
+                            "{} holds whole numbers, which are seldom reflectance: give the factor that makes them so.",
+                            label(&(at, band))
+                        );
+                        warning(ui, &text);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        let chosen: Option<Vec<(Part, (usize, usize))>> = (found.into_iter())
+            .map(|(part, band)| Some((part, band?)))
+            .collect();
+        let formula = match (chosen, factor) {
+            (Some(chosen), Some(factor)) => {
+                let reference = |part: Part| {
+                    let (at, band) = (chosen.iter())
+                        .find_map(|(it, band)| (*it == part).then_some(*band))
+                        .unwrap_or((0, 1));
+                    format!("\"{}@{band}\"", names[at])
+                };
+                index.formula(reference, factor)
+            }
+            _ => String::new(),
+        };
+        self.formula.clone_from(&formula);
+        self.generated = formula;
     }
 
     /// The text, and buttons that put something into it where the cursor is.
@@ -538,7 +679,7 @@ impl Computing {
                 sources: vec![(raster.name.to_owned(), raster.layer())],
             };
             let name = format!("{} of {}", terrain_text(terrain).0, raster.name);
-            return self.show_live_end(ui, Ok(live), name, actions);
+            return self.show_live_end(ui, Ok(live), name, None, actions);
         }
         self.making.begin(("terrain", Some(raster.layer())), 0);
         self.show_new_file(ui, raster, around, "What suits", None, actions);
@@ -766,6 +907,7 @@ impl Computing {
         ui: &mut Ui,
         live: Result<LiveOf, String>,
         name: String,
+        look: Option<Style>,
         actions: &mut Vec<Action>,
     ) {
         self.making.rest();
@@ -781,7 +923,7 @@ impl Computing {
         if button.on_hover_text(hint).clicked()
             && let Ok(live) = live
         {
-            actions.push(Action::AddLive(Box::new(live), name));
+            actions.push(Action::AddLive(Box::new(live), name, look.map(Box::new)));
         }
     }
 
@@ -834,6 +976,28 @@ fn usual_interval(chosen: Chosen) -> Option<f64> {
         }
     });
     rounds.into_iter().find(|round| *round >= step)
+}
+
+/// The colours that suit an index.
+fn look_of(index: Index) -> Style {
+    let (ramp, is_reversed) = index.ramp();
+    Style::from(Colours::Ramp {
+        channel: Channel::new(1, Rule::USUAL),
+        ramp,
+        is_reversed,
+        light: None,
+    })
+}
+
+/// What a band says about the part of the light that it plays.
+fn signs_of<'a>(raster: &'a Candidate, band: usize) -> Signs<'a> {
+    let kept = (raster.style.parts.iter()).find_map(|(part, it)| (*it == band).then_some(*part));
+    Signs {
+        about: &raster.info.bands[band - 1],
+        file_name: raster.info.path.file_stem().and_then(|it| it.to_str()),
+        is_alone: raster.info.bands.len() == 1,
+        kept,
+    }
 }
 
 /// What a formula calls the layers: their names, changed where it could not read them or tell them apart.

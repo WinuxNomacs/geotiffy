@@ -54,8 +54,9 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
-    Area, Channel, Crs, Features, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, PointTable,
-    Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table, Within,
+    Area, Channel, Crs, Features, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, Part,
+    PointTable, Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table,
+    Within,
 };
 
 use about::About;
@@ -178,6 +179,8 @@ struct App {
     last_number: u64,
 
     waiting: VecDeque<PathBuf>,
+    /// The styles that files written by a tool open with, in place of their first one.
+    looks_waiting: HashMap<PathBuf, Style>,
     opening: Option<(PathBuf, Job<Result<Opened, String>>)>,
     /// A vector file that is being opened, in the place of `opening`.
     opening_vector: Option<vectors::Opening>,
@@ -386,6 +389,7 @@ impl App {
             canvas: Rect::ZERO,
             last_number: 0,
             waiting: VecDeque::new(),
+            looks_waiting: HashMap::new(),
             project_layers: VecDeque::new(),
             opening_layer: None,
             waiting_live: Vec::new(),
@@ -830,8 +834,9 @@ impl App {
     /// Starts opening a raster: the one of this name, in a file that holds several.
     fn open_raster(&mut self, file: PathBuf, layer: Option<String>, context: &egui::Context) {
         let (path, map) = (file.clone(), self.crs_for_a_raster());
+        let look = self.looks_waiting.remove(&file);
         let job = Job::start(context, move || {
-            jobs::open(&LayerFile::of(path, layer), map.as_ref(), None)
+            jobs::open(&LayerFile::of(path, layer), map.as_ref(), look.as_ref())
         });
         self.opening = Some((file, job));
     }
@@ -876,7 +881,13 @@ impl App {
     }
 
     /// Starts working out a new live layer, which is added to the map once it is ready.
-    fn add_live(&mut self, live: LiveOf, name: String, context: &egui::Context) {
+    fn add_live(
+        &mut self,
+        live: LiveOf,
+        name: String,
+        style: Option<Style>,
+        context: &egui::Context,
+    ) {
         let files = live
             .sources
             .iter()
@@ -892,7 +903,7 @@ impl App {
         let map = self.crs_for_a_raster();
         let (asked, called) = (live.clone(), name.clone());
         let job = Job::start(context, move || {
-            jobs::open_live(&asked, &called, files, map.as_ref(), None)
+            jobs::open_live(&asked, &called, files, map.as_ref(), style.as_ref())
         });
         self.making_live.push((live, name, job));
     }
@@ -1294,7 +1305,10 @@ impl App {
                 }
             }
             Action::Reload(layer) => self.leave(Leaving::Reload(layer), context),
-            Action::AddLive(live, name) => self.add_live(*live, name, context),
+            Action::AddLive(live, name, style) => {
+                self.add_live(*live, name, style.map(|it| *it), context);
+            }
+            Action::KeepPart(layer, part, band) => self.keep_part(layer, part, band),
             Action::BuildAgain(layer) => {
                 if let Some(shown) = self.shown.get_mut(&layer) {
                     let replace = matches!(shown.overviews, Overviews::Old);
@@ -1506,6 +1520,10 @@ impl App {
         let Some(before) = self.style(layer) else {
             return;
         };
+        // The parts of the light that its bands play belong to its file.
+        if style.parts.is_empty() {
+            style.parts.clone_from(&before.parts);
+        }
         let has_ranges = style.take_ranges(before);
         let is_drawn = style.looks_like(before);
         self.set_style(layer, style);
@@ -1514,6 +1532,22 @@ impl App {
             true if is_drawn => {}
             true => self.draw_anew(layer),
             false => self.find_ranges(layer),
+        }
+    }
+
+    /// One band of a layer plays a part of the light, and no other band of any layer plays it then. It does not change the drawing.
+    fn keep_part(&mut self, layer: LayerId, part: Part, band: usize) {
+        let layers: Vec<LayerId> = self.map.layers().iter().map(|it| it.id()).collect();
+        for other in layers {
+            if let Some(LayerData::Raster(raster)) =
+                self.map.layer_mut(other).map(|it| &mut it.data)
+            {
+                let parts = &mut raster.style.parts;
+                parts.retain(|it, number| *it != part && (other != layer || *number != band));
+                if other == layer {
+                    parts.insert(part, band);
+                }
+            }
         }
     }
 
@@ -2091,6 +2125,9 @@ impl App {
                         self.exporting.remember_joined(file.clone());
                     }
                     (self.messages).push(format!("{wrote} {}.", file.display()));
+                    if let Some(look) = writing.look {
+                        self.looks_waiting.insert(file.clone(), look);
+                    }
                     self.waiting.push_back(file);
                 }
                 Some(Some(Made::Drawn(file, contours, crs))) => {
