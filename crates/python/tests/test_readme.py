@@ -111,6 +111,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert notes == ["the basemap the service given is left ou"]
     assert tiles.asked
     results = ["both.tif", "classes.tif", "detail.png", "doubled.tif", "feet.tif", "fields.tif", "flags.tif"]
+    results += ["greenness.tif"]
     results += [
         "fields.png",
         "height.tif",
@@ -130,6 +131,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
     assert (geotiffy.open("ndvi.tif").read() == 0.5).all()
+    assert (geotiffy.open("greenness.tif").read() == 0.5).all()
     # Steep only on the side of the heap.
     steep = geotiffy.open("steep.tif").read()
     assert steep[150, 700] == 0 and steep[110, 50] == 1

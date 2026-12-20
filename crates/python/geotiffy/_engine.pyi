@@ -26,6 +26,7 @@ __all__ = [
     "draw_project",
     "engine_version",
     "histogram",
+    "index_formula",
     "join",
     "kept_vector_style",
     "licences",
@@ -172,6 +173,9 @@ def join(
 def calculate(
     formula: str, files: list[tuple[str, _Source]], result: str, options: _Options, progress: _Progress | None
 ) -> str | None: ...
+def index_formula(
+    index: str, files: list[tuple[str, _Source]], bands: list[tuple[str, str]], reflectance: float
+) -> tuple[str, list[tuple[str, int, int]]]: ...
 def live(
     formula: str | None,
     terrain: str | None,

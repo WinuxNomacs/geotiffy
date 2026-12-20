@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    ConvertOptions, FillGaps, Formula, Joining, Levels, Light, Live, Named, Outlook, Patches,
-    Recipe, Reclassification, Row, Task, Terrain,
+    ConvertOptions, FillGaps, Formula, Index, Joining, Levels, Light, Live, Named, Outlook, Part,
+    Patches, Recipe, Reclassification, Row, Task, Terrain, index_formula as formula_of_index,
 };
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::looks::Look;
@@ -107,6 +108,46 @@ pub fn calculate(
             options,
             progress,
         )
+    })
+}
+
+/// The formula of an index over `files`, which it names by their letters, and the file and band of each part.
+#[pyfunction]
+pub fn index_formula(
+    py: Python,
+    index: &str,
+    files: Vec<(String, raster::Named)>,
+    bands: Vec<(String, String)>,
+    reflectance: f64,
+) -> PyResult<(String, Vec<(String, usize, usize)>)> {
+    let index = Index::of_word(index).ok_or_else(|| {
+        let words: Vec<&str> = Index::ALL.iter().map(|index| index.word()).collect();
+        PyValueError::new_err(format!("an index is one of {}", words.join(", ")))
+    })?;
+    let given = (bands.iter())
+        .map(|(part, band)| match Part::of_word(part) {
+            Some(part) => Ok((part, band.as_str())),
+            None => {
+                let words: Vec<&str> = Part::ALL.iter().map(|part| part.word()).collect();
+                Err(PyValueError::new_err(format!(
+                    "a part of the light is one of {}, and not {part:?}",
+                    words.join(", ")
+                )))
+            }
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let (names, files): (Vec<_>, Vec<_>) = files.into_iter().unzip();
+    let files = found(py, &files)?;
+    py.detach(|| {
+        let rasters = opened(&files)?;
+        let named: Vec<Named> = (names.iter().zip(&rasters))
+            .map(|(name, raster)| Named { name, raster })
+            .collect();
+        let made = formula_of_index(index, &named, &given, reflectance).map_err(failed)?;
+        let bands = (made.bands.into_iter())
+            .map(|(part, file, band)| (part.word().to_owned(), file, band))
+            .collect();
+        Ok((made.text, bands))
     })
 }
 

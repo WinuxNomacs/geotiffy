@@ -75,7 +75,9 @@ class Band:
     """The kind of number, such as "Float32" or "Byte"."""
     name: str | None
     role: str | None
-    """Such as "Red" or "Alpha"."""
+    """Such as "Red", "NIR" or "Alpha"."""
+    wavelength: float | None
+    """The middle of the light that it measures, in micrometres, when the file says it."""
     unit: str | None
     nodata: float | None
     """The value that marks pixels without data."""
