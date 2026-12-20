@@ -957,6 +957,92 @@ fn picture_draws_a_file_in_the_style_it_is_given_or_that_is_kept_beside_it() {
 }
 
 #[test]
+fn picture_draws_the_named_layer_of_a_geopackage_in_the_style_kept_for_it() {
+    use test_files::OGRwkbGeometryType::wkbPolygon;
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let half = |name, shape| test_files::PackageLayer {
+        name,
+        epsg: Some(4326),
+        shapes: wkbPolygon,
+        features: shape,
+    };
+    let west = [("POLYGON ((0 0, 1 0, 1 2, 0 2, 0 0))", "west", 1)];
+    let east = [("POLYGON ((1 0, 2 0, 2 2, 1 2, 1 0))", "east", 2)];
+    test_files::write_geopackage(
+        &at("site.gpkg"),
+        &[half("west", &west), half("east", &east)],
+    );
+    test_files::write_geopackage(&at("alone.gpkg"), &[half("west", &west)]);
+    let draw = |arguments: &[&str]| {
+        let mut command = geotiffy();
+        command
+            .arg("picture")
+            .args(arguments)
+            .current_dir(folder.path());
+        let output = command.output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let style = |colour: &str| {
+        format!(
+            r##"{{"geotiffy_vector_style": 1, "vector": {{"colour": "{colour}", "line_width": 0, "point_size": 0, "fill": 1}}}}"##
+        )
+    };
+    fs::write(at("site.gpkg.east.style.json"), style("#0000ff")).unwrap();
+    fs::write(at("alone.gpkg.west.style.json"), style("#00ff00")).unwrap();
+    let middle = |name: &str| {
+        let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(at(name)).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let first = ((info.height / 2 * info.width + info.width / 2) * 4) as usize;
+        [
+            pixels[first],
+            pixels[first + 1],
+            pixels[first + 2],
+            pixels[first + 3],
+        ]
+    };
+
+    assert_eq!(
+        draw(&["site.gpkg", "east.png", "--layer", "east", "--size", "40"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(size_of_png(&at("east.png")), (20, 40));
+    assert_eq!(middle("east.png"), [0, 0, 255, 255]);
+    // The other layer has no style of its own, and a file with one layer needs no name.
+    assert_eq!(
+        draw(&["site.gpkg", "west.png", "--layer", "west", "--size", "40"]).0,
+        Some(0)
+    );
+    assert_ne!(middle("west.png"), [0, 0, 255, 255]);
+    assert_eq!(
+        draw(&["alone.gpkg", "alone.png", "--size", "40"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(middle("alone.png"), [0, 255, 0, 255]);
+
+    let (code, errors) = draw(&["site.gpkg", "no.png"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("it has 2 layers, of which one has to be named: west, east"),
+        "{errors}"
+    );
+    let (code, errors) = draw(&["site.gpkg", "no.png", "--layer", "north"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("it has no layer north"), "{errors}");
+    fs::write(at("points.csv"), "x,y\n1,2\n3,4\n").unwrap();
+    let (code, errors) = draw(&["points.csv", "no.png", "--layer", "west"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--layer is for files that hold layers"),
+        "{errors}"
+    );
+    assert!(!at("no.png").exists());
+}
+
+#[test]
 fn picture_draws_a_vector_file_whole_in_its_own_coordinate_system() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name);

@@ -45,7 +45,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files and GeoPackages (`.gpkg`), which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
 
 ## info
 
@@ -544,6 +544,10 @@ an error, and the other way round. The file is read whole, so one that would tak
 1 GB of memory is an error, and so is one that holds nothing with a place. A project without a view is drawn with the same margin
 around its vector layers.
 
+A layer of a GeoPackage (`.gpkg`) is drawn in the same way. `--layer NAME` says which one; a GeoPackage with a single layer needs
+no name, and with several and no name the error lists them, as [`info`](#info) does. The style of a layer is kept beside the file
+under the name of the layer (`site.gpkg.roads.style.json`), also when the file has only that one.
+
 A table of points (`.csv`, `.txt`) is drawn in the same way, read as [`info`](#info) reads it, with the same `--columns`, `--separator`
 and `--decimal`. A table whose header does not say where its places are is an error that names `--columns`.
 
@@ -561,6 +565,7 @@ the project itself lies on does not count.
   (`https://tiles.example.com/{z}/{x}/{y}.png`). A file without a coordinate system is then an error.
 - `--crs`: the EPSG code of the coordinate system that the numbers of a table are in, or those of a GeoJSON, Shapefile or DXF file
   that names none. A basemap needs it. For a raster or a project it is an error.
+- `--layer`: the name of the layer to draw of a GeoPackage. For other files and for a project it is an error.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 
@@ -603,8 +608,10 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `crs` is the map's coordinate system, as PROJJSON in `definition`, or else by its `epsg` code alone. `null` lets the first layer set it.
 - `view` is the part of the map in view, in its coordinate system, or `null`.
 - `style` is what a style file holds.
-- A layer has either `file` and `style` (a raster), or `file` and `vector` (a GeoJSON, Shapefile or DXF file or a table of points,
-  known by the ending of its name), or `basemap`.
+- A layer has either `file` and `style` (a raster), or `file` and `vector` (a GeoJSON, Shapefile or DXF file, a layer of a
+  GeoPackage or a table of points, known by the ending of its name), or `basemap`.
+- `layer` in `vector` names the layer of a GeoPackage, as in `"layer": "roads"`. A GeoPackage with a single layer needs none. A
+  layer that the file no longer has cannot be drawn, and the message lists those it has. For a table it is an error.
 - `table` in `vector` says how a table of points (`.csv`, `.txt`) is read, as in
   `"table": { "separator": "semicolon", "decimal": "comma", "header": true, "east": "x", "north": "y", "height": "z" }`:
   `separator` and `decimal` in the words of the options of [`info`](#info), whether the first row is a `header`, and the columns

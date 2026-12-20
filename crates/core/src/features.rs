@@ -199,6 +199,22 @@ impl Features {
         is_database(path)
     }
 
+    /// The name of the layer that is read when none is named: the only one of a file that can hold several, which is an
+    /// error when it holds more or none. `None` for other files, whose layer has no name.
+    pub fn only_layer(path: impl AsRef<Path>) -> Result<Option<String>> {
+        let path = path.as_ref();
+        if !Features::can_hold_several(path) {
+            return Ok(None);
+        }
+        let mut layers = Features::layers(path)?;
+        match layers.len() {
+            1 => Ok(layers.pop().map(|layer| layer.name)),
+            // Its message says which there are.
+            _ => Features::open_layer(path, None, &mut |_| std::ops::ControlFlow::Continue(()))
+                .map(|_| None),
+        }
+    }
+
     /// The layers of points, lines and polygons that a file holds, without reading their features. Tables that have no
     /// shapes are no layers.
     pub fn layers(path: impl AsRef<Path>) -> Result<Vec<FileLayer>> {

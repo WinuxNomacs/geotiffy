@@ -59,14 +59,15 @@ pub struct Opening {
 /// Reads a file whole and places it on a map. Not for the thread of the window.
 pub fn open(
     file: &Path,
+    layer: Option<&str>,
     table: Option<&TableReading>,
     assumed: Option<&Crs>,
     map: Option<&Crs>,
     progress: &Progress,
 ) -> Result<OpenedVector, String> {
-    let features = Features::open_as(file, None, table, &mut |done| progress.report(done));
+    let features = Features::open_as(file, layer, table, &mut |done| progress.report(done));
     let features = features.map_err(|error| error.to_string())?;
-    let saved = VectorStyle::kept_beside(file);
+    let saved = VectorStyle::kept_beside_layer(file, features.info().layer.as_deref());
     let saved = saved.map(|style| style.map_err(|error| error.to_string()));
     Ok(OpenedVector {
         saved,
@@ -119,6 +120,7 @@ impl App {
         file: PathBuf,
         look: Option<(VectorStyle, Option<Crs>)>,
         table: Option<TableReading>,
+        layer: Option<String>,
         context: &egui::Context,
     ) {
         let progress = Progress::default();
@@ -134,6 +136,7 @@ impl App {
         let job = Job::start(context, move || {
             open(
                 &path,
+                layer.as_deref(),
                 read_as.as_ref(),
                 assumed.as_ref(),
                 map.as_ref(),
@@ -294,26 +297,30 @@ impl App {
         context.request_repaint();
     }
 
-    fn look(&self, layer: LayerId) -> Option<(&VectorStyle, &Path)> {
+    fn look(&self, layer: LayerId) -> Option<(&VectorStyle, &geotiffy_core::VectorInfo)> {
         match &self.map.layer(layer)?.data {
-            LayerData::Vector(vector) => Some((&vector.style, &vector.info.path)),
+            LayerData::Vector(vector) => Some((&vector.style, &vector.info)),
             _ => None,
         }
     }
 
     /// Writes the style of a vector layer beside its file, where it is ours to replace. Says whether it is such a layer.
     pub(super) fn save_look(&mut self, layer: LayerId, context: &egui::Context) -> bool {
-        let Some((style, file)) = self.look(layer) else {
+        let Some((style, info)) = self.look(layer) else {
             return false;
         };
-        let (style, source) = (style.clone(), file.to_owned());
+        let (style, source, named) = (style.clone(), info.path.clone(), info.layer.clone());
         if let Some(shown) = self.vectors.get_mut(&layer) {
             shown.style_problem = None;
         }
         let job = Job::start(context, move || {
-            let file = VectorStyle::beside(&source);
-            match style.save(&file, &[&source], true) {
-                Ok(()) => Ok(Some(format!(
+            let file = VectorStyle::beside_layer(&source, named.as_deref());
+            let saved = file.and_then(|file| {
+                style.save(&file, &[&source], true)?;
+                Ok(file)
+            });
+            match saved {
+                Ok(file) => Ok(Some(format!(
                     "Saved {}. The file opens in this style from now on.",
                     file.display()
                 ))),
@@ -333,7 +340,7 @@ impl App {
         context: &egui::Context,
         frame: Option<&eframe::Frame>,
     ) -> bool {
-        let Some((style, file)) = self.look(layer) else {
+        let Some((style, file)) = self.look(layer).map(|(style, info)| (style, &info.path)) else {
             return false;
         };
         let style = style.clone();
@@ -556,14 +563,15 @@ impl App {
         let file = shown.features.info().path.clone();
         let (assumed, map) = (self.assumed(layer), self.map.crs().cloned());
         // As it was read before.
-        let table = match self.map.layer(layer).map(|layer| &layer.data) {
-            Some(LayerData::Vector(vector)) => vector.table.clone(),
-            _ => None,
+        let (table, named) = match self.map.layer(layer).map(|layer| &layer.data) {
+            Some(LayerData::Vector(vector)) => (vector.table.clone(), vector.info.layer.clone()),
+            _ => (None, None),
         };
         let job = Job::start(context, move || {
             let progress = Progress::default();
             open(
                 &file,
+                named.as_deref(),
                 table.as_ref(),
                 assumed.as_ref(),
                 map.as_ref(),

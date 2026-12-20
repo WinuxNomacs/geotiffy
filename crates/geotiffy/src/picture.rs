@@ -40,6 +40,9 @@ pub struct Arguments {
     crs: Option<u32>,
     #[command(flatten)]
     table: HowToRead,
+    /// The layer to draw of a GeoPackage that holds several, by its name
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -65,6 +68,13 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "--crs is for a table, or a file of points, lines and polygons that names no coordinate system".into(),
         );
     }
+    if arguments.layer.is_some() && !Features::is_named_so(&arguments.file) {
+        return Err(format!(
+            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            arguments.file.display()
+        )
+        .into());
+    }
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
             return Err(
@@ -87,18 +97,25 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         (picture, files.map(Path::to_path_buf).collect())
     } else if Features::is_vector_file(&arguments.file) {
         // A map of this one layer, which sets its coordinate system. The engine reads the file whole, within its limits.
+        // The style of a layer is kept under its name, also when the file has only that one.
+        let layer = match &arguments.layer {
+            Some(layer) => Some(layer.clone()),
+            None => Features::only_layer(&arguments.file)?,
+        };
+        let style = arguments.style.as_deref();
         let file = ProjectLayer {
             name: String::new(),
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::Vector {
                 file: std::path::absolute(&arguments.file)?,
-                style: VectorStyle::of_file(&arguments.file, arguments.style.as_deref())?,
+                style: VectorStyle::of_layer(&arguments.file, layer.as_deref(), style)?,
                 assumed: arguments.crs.map(Crs::from_epsg).transpose()?,
                 table: match is_table {
                     true => Some(arguments.table.reading(&arguments.file)?),
                     false => None,
                 },
+                layer,
             },
         };
         let project = Project {

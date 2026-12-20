@@ -753,7 +753,7 @@ impl App {
                 return self.ask_about_table(file, context);
             }
             if Features::is_named_so(&file) {
-                return self.open_vector(file, None, None, context);
+                return self.open_vector(file, None, None, None, context);
             }
             let (path, map) = (file.clone(), self.crs_for_a_raster());
             let job = Job::start(context, move || {

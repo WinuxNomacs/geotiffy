@@ -729,14 +729,23 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** step 1 is built and committed on `vector-geopackage`, but for the Linux container build and the growth of the
-Python package, which are measured with step 2. Step 2 is next.
+**Progress (2026-12-19):** steps 1 and 2 are built and committed on `vector-geopackage`. Step 3 (the window) is next. The Linux container
+run is still to do, and comes before the merge.
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
   (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
   `VectorInfo.layer` in `crates/core/src/features.rs`; tests in `crates/core/tests/geopackages.rs` (8) and one for `info` in
   `crates/geotiffy/tests/command_line.rs`. Windows: 896 of 896 tests, clippy and fmt clean. Breaks on purpose: 19, of which 16 noticed, 1 does
   not compile, and 2 change nothing (a database is opened by no other reader anyway; GDAL lists tables with shapes first).
+- **Step 2, done:** a vector layer of a project names its layer (`layer` in `LayerContent::Vector` and `MissingLook::Vector`, `"layer"` in
+  the project file); `VectorStyle::beside_layer`, `kept_beside_layer` and `of_layer` in `look_file.rs` keep a style as
+  `<file>.<layer>.style.json`, and refuse a name with a slash, a colon and the like or of more than 100 letters; `Features::only_layer`;
+  `picture --layer`; Python's `geotiffy.layers`, `open_vector(path, layer=)`, `Layer(path, layer=)`, `Vector.layer` and `FileLayer`. The window
+  passes the name of a project's layer through on opening, reloading and "Save" of a style, and has no dialog yet. Tests: two more in
+  `crates/core/tests/geopackages.rs`, one in `command_line.rs`, and `crates/python/tests/test_geopackages.py`, which writes its GeoPackage
+  with Python's own `sqlite3`, so a file of another writer is read too. Windows: 899 of 899, clippy and fmt clean; Python 170 passed, 7
+  skipped, ruff and mypy clean. Breaks on purpose: 13 in Rust and 3 in Python, all noticed. The Python extension grew by 1.13 MB
+  (58,086,912 to 59,218,944 bytes).
 - **Found in step 1:**
   - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
     GDAL opens the database to write when it closes it, to take them away again.

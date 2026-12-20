@@ -169,9 +169,10 @@ impl App {
                 style,
                 assumed,
                 table,
+                layer,
             } => {
                 let look = Some((style.clone(), assumed.clone()));
-                self.open_vector(file.clone(), look, table.clone(), context);
+                self.open_vector(file.clone(), look, table.clone(), layer.clone(), context);
                 self.opening_layer = Some(queued);
                 return;
             }
@@ -245,12 +246,14 @@ impl App {
                 style,
                 assumed,
                 table,
+                layer,
             } => LayerData::Missing(Box::new(MissingLayer {
                 file: file.clone(),
                 look: MissingLook::Vector {
                     style: style.clone(),
                     assumed: assumed.clone(),
                     table: table.clone(),
+                    layer: layer.clone(),
                 },
                 reason,
             })),
@@ -336,11 +339,13 @@ impl App {
                         style,
                         assumed,
                         table,
+                        layer,
                     } => LayerContent::Vector {
                         file,
                         style: style.clone(),
                         assumed: assumed.clone(),
                         table: table.clone(),
+                        layer: layer.clone(),
                     },
                 },
             },
@@ -693,11 +698,13 @@ fn content(layer: &Layer) -> Option<LayerContent> {
                 style,
                 assumed,
                 table,
+                layer,
             } => LayerContent::Vector {
                 file: missing.file.clone(),
                 style: style.clone(),
                 assumed: assumed.clone(),
                 table: table.clone(),
+                layer: layer.clone(),
             },
         },
         LayerData::Basemap(basemap) => LayerContent::Basemap(basemap.service.clone()),
@@ -706,6 +713,7 @@ fn content(layer: &Layer) -> Option<LayerContent> {
             style: vector.style.clone(),
             assumed: vector.assumed.clone(),
             table: vector.table.clone(),
+            layer: vector.info.layer.clone(),
         },
         _ => return None,
     })

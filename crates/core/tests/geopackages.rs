@@ -7,7 +7,8 @@ use std::path::Path;
 
 use gdal::vector::OGRwkbGeometryType::{wkbNone, wkbPoint, wkbPolygon, wkbUnknown};
 use geotiffy_core::{
-    DecimalMark, Entry, Error, Features, Holds, Separator, ShapeKind, TableColumn, TableReading,
+    DecimalMark, Entry, Error, Features, Holds, LayerContent, Project, ProjectLayer, Separator,
+    ShapeKind, TableColumn, TableReading, VectorStyle, Web,
 };
 use test_files::{PackageLayer, change_database, write_database, write_geopackage};
 
@@ -450,4 +451,198 @@ fn a_layer_has_any_name_and_a_view_or_a_trigger_runs_nothing() {
     // It is listed with the others, which open as before.
     assert_eq!(Features::layers(&path).unwrap().len(), 5);
     assert_eq!(read(&path, Some("watched")).unwrap().len(), 2);
+}
+
+/// A square of two degrees in two layers: its west half and its east half.
+fn halves(path: &Path) {
+    let half = |name, shape| PackageLayer {
+        name,
+        epsg: Some(4326),
+        shapes: wkbPolygon,
+        features: shape,
+    };
+    let west = [("POLYGON ((0 0, 1 0, 1 2, 0 2, 0 0))", "west", 1)];
+    let east = [("POLYGON ((1 0, 2 0, 2 2, 1 2, 1 0))", "east", 2)];
+    write_geopackage(path, &[half("west", &west), half("east", &east)]);
+}
+
+fn layer_of(file: &Path, layer: Option<&str>, colour: [u8; 3]) -> ProjectLayer {
+    ProjectLayer {
+        name: layer.unwrap_or_default().into(),
+        is_visible: true,
+        opacity: 1.0,
+        content: LayerContent::Vector {
+            file: file.to_owned(),
+            style: VectorStyle {
+                colour,
+                fill: 1.0,
+                ..VectorStyle::nth(0)
+            },
+            assumed: None,
+            table: None,
+            layer: layer.map(str::to_owned),
+        },
+    }
+}
+
+#[test]
+fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.gpkg");
+    halves(&path);
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    let project = Project {
+        crs: None,
+        view: None,
+        layers: vec![
+            layer_of(&path, Some("west"), red),
+            layer_of(&path, Some("east"), blue),
+        ],
+    };
+    let draw = |project: &Project| {
+        let go_on = &mut |_| ControlFlow::Continue(());
+        let drawn = project.draw(64, &Web::new(None), &[], go_on);
+        drawn.map(|drawn| {
+            let picture = drawn.drawing.picture;
+            let at = |x: usize| {
+                let first = (picture.height / 2 * picture.width + x) * 4;
+                [
+                    picture.rgba[first],
+                    picture.rgba[first + 1],
+                    picture.rgba[first + 2],
+                ]
+            };
+            (at(picture.width / 4), at(picture.width * 3 / 4))
+        })
+    };
+    assert_eq!(draw(&project).unwrap(), (red, blue));
+
+    let file = folder.path().join("site.geotiffy");
+    project.save(&file, false).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(r#""layer": "west""#), "{text}");
+    let loaded = Project::load(&file).unwrap();
+    assert_eq!(loaded, project);
+    assert_eq!(draw(&loaded).unwrap(), (red, blue));
+
+    // One of them alone is the whole picture.
+    let east = Project {
+        layers: vec![layer_of(&path, Some("east"), blue)],
+        ..project.clone()
+    };
+    assert_eq!(draw(&east).unwrap(), (blue, blue));
+    // A layer that the file does not have, and none named where there are two, say so.
+    let wrong = |layer| {
+        let project = Project {
+            layers: vec![layer_of(&path, layer, red)],
+            ..project.clone()
+        };
+        draw(&project).unwrap_err().to_string()
+    };
+    let gone = wrong(Some("north"));
+    assert!(
+        gone.contains("it has no layer north: it has west, east"),
+        "{gone}"
+    );
+    let unnamed = wrong(None);
+    assert!(
+        unnamed.contains("of which one has to be named"),
+        "{unnamed}"
+    );
+    // A file with one layer needs no name, and a project without one has no word for it.
+    let alone = folder.path().join("wells.gpkg");
+    write_geopackage(&alone, &[WELLS]);
+    let unnamed = Project {
+        layers: vec![layer_of(&alone, None, red)],
+        ..project.clone()
+    };
+    assert!(draw(&unnamed).is_ok());
+    unnamed.save(&file, true).unwrap();
+    assert!(!fs::read_to_string(&file).unwrap().contains("\"layer\""));
+
+    // A table of text has no layers.
+    let table = text.replace("site.gpkg", "site.csv");
+    fs::write(&file, table).unwrap();
+    let refused = Project::load(&file).unwrap_err().to_string();
+    assert!(
+        refused.contains("names a layer of its file, but a table of text has no layers"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_style_of_a_layer_is_kept_beside_the_file_under_the_name_of_the_layer() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.gpkg");
+    halves(&path);
+    let beside = |layer| VectorStyle::beside_layer(&path, layer);
+    assert_eq!(
+        beside(Some("west")).unwrap(),
+        folder.path().join("site.gpkg.west.style.json")
+    );
+    assert_eq!(beside(None).unwrap(), VectorStyle::beside(&path));
+    let odd = "\u{dc}ber w\u{e4}lder.2 \u{68ee}";
+    assert_eq!(
+        beside(Some(odd)).unwrap(),
+        folder.path().join(format!("site.gpkg.{odd}.style.json"))
+    );
+
+    let style = VectorStyle {
+        colour: [1, 2, 3],
+        ..VectorStyle::nth(0)
+    };
+    let west = beside(Some("west")).unwrap();
+    style.save(&west, &[&path], false).unwrap();
+    let kept = |layer| VectorStyle::kept_beside_layer(&path, layer).map(Result::unwrap);
+    assert_eq!(kept(Some("west")), Some(style.clone()));
+    // It is that of this layer, and of no other.
+    assert_eq!((kept(Some("east")), kept(None)), (None, None));
+    assert_eq!(
+        VectorStyle::of_layer(&path, Some("west"), None).unwrap(),
+        style
+    );
+    assert_eq!(
+        VectorStyle::of_layer(&path, Some("east"), None).unwrap(),
+        VectorStyle::nth(0)
+    );
+    assert_eq!(
+        VectorStyle::of_layer(&path, Some("east"), Some(&west)).unwrap(),
+        style
+    );
+
+    // A name that would lead out of the folder, or that no file can have, gets no style file at all.
+    let long = "n".repeat(101);
+    for name in [
+        "../up", "a/b", "a\\b", "c:d", "", "a\nb", "what?", "a*", "<a>", "a|b", "\"a\"", &long,
+    ] {
+        let refused = beside(Some(name)).unwrap_err().to_string();
+        assert!(
+            refused.ends_with("its name cannot be part of the name of a file"),
+            "{name}: {refused}"
+        );
+        assert!(kept(Some(name)).is_none());
+        assert_eq!(
+            VectorStyle::of_layer(&path, Some(name), None).unwrap(),
+            VectorStyle::nth(0)
+        );
+    }
+    assert!(beside(Some(&"n".repeat(100))).is_ok());
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+
+    // The only layer of a file is known without reading it, and where there are more or none, the message says so.
+    assert!(
+        Features::only_layer(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("it has 2 layers")
+    );
+    let alone = folder.path().join("wells.gpkg");
+    write_geopackage(&alone, &[WELLS]);
+    assert_eq!(
+        Features::only_layer(&alone).unwrap().as_deref(),
+        Some("wells")
+    );
+    let other = folder.path().join("areas.shp");
+    test_files::write_shapefile(&other, &[&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]], None);
+    assert_eq!(Features::only_layer(&other).unwrap(), None);
 }

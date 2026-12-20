@@ -94,6 +94,8 @@ pub enum MissingLook {
         style: VectorStyle,
         assumed: Option<Crs>,
         table: Option<TableReading>,
+        /// Which layer of a file that holds several.
+        layer: Option<String>,
     },
 }
 

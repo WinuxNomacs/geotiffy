@@ -143,6 +143,7 @@ fn a_project_keeps_the_labels_of_its_layers_and_draws_them() {
                 style,
                 assumed: None,
                 table: None,
+                layer: None,
             },
             name: "Wells".into(),
             is_visible: true,

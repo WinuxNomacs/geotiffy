@@ -244,6 +244,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
                 style: style.clone(),
                 assumed: Some(crs.clone()),
                 table: None,
+                layer: None,
             },
             name: "Fields".into(),
             is_visible: true,
@@ -442,7 +443,7 @@ fn a_file_placed_while_the_map_changes_ends_where_the_map_is() {
     write_geojson(&other, &[POINT]);
     let mut window = open(&[&other]);
     let context = window.ctx.clone();
-    app(&mut window).open_vector(file, None, None, &context);
+    app(&mut window).open_vector(file, None, None, None, &context);
     app(&mut window).change_crs(Crs::from_epsg(3857).unwrap(), &context);
     wait(&mut window, "the places", is_quiet);
     assert_eq!(layers(&mut window), ["areas", "first"]);

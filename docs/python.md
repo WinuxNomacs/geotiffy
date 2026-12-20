@@ -260,6 +260,23 @@ fields.save_picture("fields.png", 1000, style=geotiffy.VectorStyle("#0082c8", li
 - The file is read again for each picture, as it is on the disk then. One that would take more than 1 GB of memory is an error.
 - On a map with rasters, such a file is a layer of a project, as below.
 
+A GeoPackage (`.gpkg`) holds several layers, each with a name. `layers` lists them without reading them, and `open_vector` and
+`Layer` take the name of one:
+
+```python
+for layer in geotiffy.layers("site.gpkg"):
+    print(layer.name, layer.shapes, layer.feature_count, layer.crs)
+roads = geotiffy.open_vector("site.gpkg", layer="roads")
+both = geotiffy.Project([geotiffy.Layer("site.gpkg", layer="roads"), geotiffy.Layer("site.gpkg", layer="fields")])
+```
+
+- A GeoPackage with a single layer needs no name. With several and no name, the error lists them.
+- Tables of a GeoPackage that have no shapes are not listed.
+- The style of a layer is kept beside the file under the name of the layer (`site.gpkg.roads.style.json`), also when the file has
+  only that one.
+- A GeoPackage is only read: nothing is written into it or beside it. While another program has not finished writing its changes
+  to it, it is refused.
+
 `colour_by` gives each feature a colour of its own, by a column or by its height, as the panel "Style" of the window does:
 
 ```python

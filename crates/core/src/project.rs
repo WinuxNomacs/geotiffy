@@ -83,6 +83,8 @@ pub enum LayerContent {
         assumed: Option<Crs>,
         /// How a table of text is read as points. Other files have none.
         table: Option<TableReading>,
+        /// Which layer of a file that holds several, by its name. Without it, the only one the file has.
+        layer: Option<String>,
     },
 }
 
@@ -225,7 +227,9 @@ impl Project {
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
         // a project is a small file that only has to name large ones.
-        let mut read: HashMap<(&Path, Option<&TableReading>), Arc<Features>> = HashMap::new();
+        // A file, how it is read if it is a table, and which of its layers.
+        type ReadAs<'a> = (&'a Path, Option<&'a TableReading>, Option<&'a str>);
+        let mut read: HashMap<ReadAs, Arc<Features>> = HashMap::new();
         let too_much = || {
             Error::new(format!(
                 "the layers of points, lines and polygons hold too much together: more than {} MB of memory",
@@ -247,6 +251,7 @@ impl Project {
                     assumed,
                     style,
                     table,
+                    layer: named,
                 } => {
                     if !style.is_possible() {
                         let wrong = match style.colours.is_possible() {
@@ -264,12 +269,17 @@ impl Project {
                         ControlFlow::Break(()) => ControlFlow::Break(()),
                     };
                     // The same table read in two ways is two sets of points.
-                    let read_as = (file.as_path(), table.as_ref());
+                    let read_as = (file.as_path(), table.as_ref(), named.as_deref());
                     let features = match read.get(&read_as) {
                         Some(features) => features.clone(),
                         None => {
-                            let features =
-                                Arc::new(Features::open_as(file, None, table.as_ref(), &mut stop)?);
+                            let features = Features::open_as(
+                                file,
+                                named.as_deref(),
+                                table.as_ref(),
+                                &mut stop,
+                            )?;
+                            let features = Arc::new(features);
                             memory += features.memory();
                             if memory > MOST_MEMORY {
                                 return Err(too_much());
@@ -460,6 +470,7 @@ impl Project {
                     style,
                     assumed,
                     table,
+                    layer,
                 } => {
                     entry.file = Some(name(file)?);
                     let look = LookDocument::of(style);
@@ -474,6 +485,7 @@ impl Project {
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                         table: table.as_ref().map(TableEntry::of),
+                        layer: layer.clone(),
                     });
                 }
                 LayerContent::Basemap(service) => entry.basemap = Some(BasemapEntry::of(service)),
@@ -774,12 +786,18 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                             "says how to read a table, but its file is not named as a table of text",
                         ));
                     }
+                    if vector.layer.is_some() && PointTable::is_named_so(&file) {
+                        return Err(wrong(
+                            "names a layer of its file, but a table of text has no layers",
+                        ));
+                    }
                     let table = vector.table.map(TableEntry::reading).transpose();
                     LayerContent::Vector {
                         file,
                         style,
                         assumed: vector.crs.map(System::crs).transpose()?,
                         table: table.map_err(wrong)?,
+                        layer: vector.layer,
                     }
                 }
                 (Some(file), Some(style), None, None) => {
@@ -992,6 +1010,9 @@ struct VectorEntry {
     /// How a table of text is read as points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     table: Option<TableEntry>,
+    /// Which layer of a file that holds several, as a GeoPackage does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layer: Option<String>,
 }
 
 /// How a table of text is read as points: the words are those of the command line.

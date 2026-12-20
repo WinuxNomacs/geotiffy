@@ -148,7 +148,8 @@ mod _engine {
     use super::raster::Raster;
     #[pymodule_export]
     use super::vectors::{
-        Placed, kept_vector_style, load_vector_style, place_vector, save_vector_style, vector_style,
+        Placed, kept_vector_style, load_vector_style, place_vector, save_vector_style,
+        vector_layers, vector_style,
     };
     #[pymodule_export]
     use super::writing::NewRaster;
