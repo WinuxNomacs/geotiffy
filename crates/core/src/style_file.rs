@@ -1,5 +1,6 @@
 //! Styles as files, to be kept beside a raster or used for another one.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::classes::{Class, Classes, Split, UniqueValue, UniqueValues};
 use crate::error::{Error, Result, printable};
 use crate::finish::{Finish, Smoothing};
+use crate::indices::Part;
 use crate::new_file::{NewFile, with_suffix};
 use crate::placed_features::VectorStyle;
 use crate::ramps::Ramp;
@@ -170,6 +172,9 @@ pub(crate) struct Document {
     show: Show,
     #[serde(default)]
     finish: Finishing,
+    /// The band of each part of the light, as `{"nir": 4}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    parts: BTreeMap<String, usize>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -372,12 +377,18 @@ impl Document {
         };
         let is_from_several_sides = style.light().is_some_and(|light| light.from_several_sides);
         Document {
-            geotiffy_style: match is_from_several_sides || style.finish.only.is_some() {
+            geotiffy_style: match is_from_several_sides
+                || style.finish.only.is_some()
+                || !style.parts.is_empty()
+            {
                 true => VERSION,
                 false => VERSION_OF_0_1,
             },
             show,
             finish: Finishing::of(&style.finish),
+            parts: (style.parts.iter())
+                .map(|(part, band)| (part.word().to_owned(), *band))
+                .collect(),
         }
     }
 
@@ -466,9 +477,13 @@ impl Document {
                 found: Vec::new(),
             },
         };
+        let parts = (self.parts.into_iter())
+            .map(|(word, band)| Some((Part::of_word(&word)?, band)))
+            .collect::<Option<_>>()?;
         let style = Style {
             colours,
             finish: self.finish.finish()?,
+            parts,
         };
         style.is_possible().then_some(style)
     }
@@ -673,8 +688,10 @@ mod tests {
                     hidden: vec![Range::new(-9999.0, -9999.0).unwrap()],
                     only: Range::new(-0.5, 120.25),
                 },
+                parts: BTreeMap::from([(Part::NearInfrared, 4), (Part::RedEdge, 5)]),
             };
             let text = serde_json::to_vec(&Document::of(&style)).unwrap();
+            assert!(String::from_utf8_lossy(&text).contains(r#""parts":{"nir":4,"red_edge":5}"#));
             let read = parse(&text).unwrap();
             // How many values there were is not kept, since they are looked for again.
             match (&read.colours, &style.colours) {
@@ -685,7 +702,29 @@ mod tests {
                 (read, written) => assert_eq!(read, written),
             }
             assert_eq!(read.finish, style.finish);
+            assert_eq!(read.parts, style.parts);
         }
+    }
+
+    #[test]
+    fn the_parts_of_the_light_are_kept_by_their_words() {
+        let read = |parts: &str| {
+            parse(format!("{{\"geotiffy_style\": 2, {RELIEF}, \"parts\": {parts}}}").as_bytes())
+        };
+        let style = read(r#"{"nir": 2, "red": 1}"#).unwrap();
+        let parts = BTreeMap::from([(Part::NearInfrared, 2), (Part::Red, 1)]);
+        assert_eq!(style.parts, parts);
+        assert_eq!(Document::of(&style).geotiffy_style, VERSION);
+        assert_eq!(
+            Document::of(&Style::from(style.colours.clone())).geotiffy_style,
+            VERSION_OF_0_1
+        );
+        assert!(
+            problem(&format!(
+                "{{\"geotiffy_style\": 2, {RELIEF}, \"parts\": {{\"infrared\": 2}}}}"
+            ))
+            .starts_with("it is damaged")
+        );
     }
 
     #[test]

@@ -3,7 +3,8 @@
 use std::ops::ControlFlow;
 
 use geotiffy_core::{
-    Candidate, Choice, Formula, Index, Named, Part, Raster, Sign, Task, Window, choose, compute,
+    Candidate, Choice, Formula, Index, Made, Named, Part, Raster, Read, Sign, Task, Window,
+    check_reflectance, choose, compute, index_formula,
 };
 use test_files::{HEIGHT, Spectral, WIDTH, reflectance};
 
@@ -152,4 +153,171 @@ fn each_index_is_worked_out_from_the_bands_that_the_file_says_play_its_parts() {
             (Part::Blue, Choice::Found(0, Sign::Role)),
         ]
     );
+}
+
+#[test]
+fn indices_of_reflectance_refuse_bands_that_hold_none_until_the_factor_is_given() {
+    let folder = tempfile::tempdir().unwrap();
+    let spectral = folder.path().join("spectral.tif");
+    test_files::write_spectral(&spectral, &BANDS);
+    let satellite = folder.path().join("satellite.tif");
+    // Blue, green, red and near infrared, with 1000 times the number of the band, and the column.
+    test_files::write_satellite(&satellite);
+    let (spectral, satellite) = (
+        Raster::open(&spectral).unwrap(),
+        Raster::open(&satellite).unwrap(),
+    );
+    let read = |raster, band| Read {
+        name: "the file",
+        raster,
+        band,
+    };
+    for index in [Index::Savi, Index::Evi] {
+        assert!(check_reflectance(index, &[read(&spectral, 5), read(&spectral, 3)], 1.0).is_ok());
+        let refusal = check_reflectance(index, &[read(&satellite, 3), read(&satellite, 4)], 1.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refusal.contains("half the values of band 3 of the file lie above 3150"),
+            "{refusal}"
+        );
+        assert!(check_reflectance(index, &[read(&satellite, 4)], 0.0001).is_ok());
+        assert!(check_reflectance(index, &[read(&satellite, 4)], 0.0).is_err());
+    }
+    // A ratio is the same for any scale.
+    assert!(check_reflectance(Index::Ndvi, &[read(&satellite, 4)], 1.0).is_ok());
+}
+
+#[test]
+fn a_style_keeps_a_part_only_for_a_band_that_the_file_has() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("spectral.tif");
+    test_files::write_spectral(&path, &BANDS);
+    let raster = Raster::open(&path).unwrap();
+    let mut style = raster.first_style().unwrap();
+    style.parts.insert(Part::NearInfrared, 5);
+    assert!(style.check(raster.info()).is_ok());
+    style.parts.insert(Part::RedEdge, 6);
+    let refusal = style.check(raster.info()).unwrap_err().to_string();
+    assert_eq!(
+        refusal,
+        "the style says that band 6 is red edge, but the file does not have it"
+    );
+}
+
+#[test]
+fn the_formula_of_an_index_names_the_bands_given_found_or_kept_beside_the_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write_spectral(&at("drone.tif"), &BANDS);
+    let plain = [Spectral::default()];
+    test_files::write_spectral(&at("red.tif"), &plain);
+    test_files::write_spectral(&at("near infrared.tif"), &plain);
+    test_files::write_satellite(&at("satellite.tif"));
+    let open = |names: &[&str]| -> Vec<(String, Raster)> {
+        (names.iter())
+            .map(|name| {
+                (
+                    name.to_string(),
+                    Raster::open(at(&format!("{name}.tif"))).unwrap(),
+                )
+            })
+            .collect()
+    };
+    let made = |files: &[(String, Raster)], index, given: &[(Part, &str)], reflectance| {
+        let named: Vec<Named> = (files.iter())
+            .map(|(name, raster)| Named { name, raster })
+            .collect();
+        index_formula(index, &named, given, reflectance).map_err(|error| error.to_string())
+    };
+
+    let drone = open(&["drone"]);
+    assert_eq!(
+        made(&drone, Index::Ndvi, &[], 1.0),
+        Ok(Made {
+            text: "(A@5 - A@3) / (A@5 + A@3)".into(),
+            bands: vec![(Part::NearInfrared, 0, 5), (Part::Red, 0, 3)],
+        })
+    );
+    // Files of one band say their part by their names.
+    let apart = open(&["red", "near infrared"]);
+    assert_eq!(
+        made(&apart, Index::Ndvi, &[], 1.0).unwrap().text,
+        "(B@1 - A@1) / (B@1 + A@1)"
+    );
+    // Given bands come first, in each way of naming them.
+    for (given, text) in [
+        ("4", "(A@4 - A@3) / (A@4 + A@3)"),
+        ("A@4", "(A@4 - A@3) / (A@4 + A@3)"),
+        ("\"drone\"@4", "(A@4 - A@3) / (A@4 + A@3)"),
+        ("drone", "(A@1 - A@3) / (A@1 + A@3)"),
+    ] {
+        let found = made(&drone, Index::Ndvi, &[(Part::NearInfrared, given)], 1.0);
+        assert_eq!(found.unwrap().text, text, "{given}");
+    }
+    for (given, refusal) in [
+        (
+            vec![(Part::NearInfrared, "9")],
+            "\"9\" names no band of the files",
+        ),
+        (
+            vec![(Part::NearInfrared, "B@1")],
+            "\"B@1\" names no band of the files",
+        ),
+        (
+            vec![(Part::NearInfrared, "4x")],
+            "\"4x\" names no band of the files",
+        ),
+        (
+            vec![(Part::NearInfrared, "elsewhere@1")],
+            "names no band of the files",
+        ),
+        (vec![(Part::Blue, "1")], "NDVI reads no blue"),
+        (
+            vec![(Part::Red, "1"), (Part::Red, "2")],
+            "red is given twice",
+        ),
+    ] {
+        let found = made(&drone, Index::Ndvi, &given, 1.0).unwrap_err();
+        assert!(found.contains(refusal), "{found}");
+    }
+    let twice = open(&["drone", "red"]);
+    let found = made(&twice, Index::Ndvi, &[], 1.0).unwrap_err();
+    assert_eq!(
+        found,
+        "band 3 of drone, band 1 of red all say that they are red: say which one is"
+    );
+    let found = made(&open(&["red"]), Index::Ndvi, &[], 1.0).unwrap_err();
+    assert_eq!(
+        found,
+        "no band says that it is near infrared: say which one is"
+    );
+
+    // What a person chose, in the style beside the file, comes before what the file says.
+    let mut style = drone[0].1.first_style().unwrap();
+    style.parts.insert(Part::NearInfrared, 2);
+    style
+        .save(
+            &Raster::open(at("drone.tif")).unwrap().style_file().unwrap(),
+            &[],
+            false,
+        )
+        .unwrap();
+    let kept = open(&["drone"]);
+    assert_eq!(
+        made(&kept, Index::Ndvi, &[], 1.0).unwrap().text,
+        "(A@2 - A@3) / (A@2 + A@3)"
+    );
+
+    // Whole numbers are no reflectance, until the factor makes them so.
+    let satellite = open(&["satellite"]);
+    let given = [(Part::NearInfrared, "4"), (Part::Red, "3")];
+    let found = made(&satellite, Index::Savi, &given, 1.0).unwrap_err();
+    assert!(found.contains("SAVI supposes reflectance"), "{found}");
+    let text = made(&satellite, Index::Savi, &given, 0.0001).unwrap().text;
+    assert_eq!(
+        text,
+        "1.5 * ((A@4 * 0.0001) - (A@3 * 0.0001)) / ((A@4 * 0.0001) + (A@3 * 0.0001) + 0.5)"
+    );
+    assert!(made(&satellite, Index::Ndvi, &given, 1.0).is_ok());
 }

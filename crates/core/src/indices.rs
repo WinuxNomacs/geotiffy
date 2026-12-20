@@ -2,8 +2,12 @@
 //!
 //! An index is only the text of a formula, so a file of it comes from `calculate` and a layer of it from a live formula.
 
+use crate::error::{Error, Result};
+use crate::finish::Finish;
+use crate::formula::Named;
 use crate::ramps::Ramp;
-use crate::raster::BandInfo;
+use crate::raster::{BandInfo, Raster};
+use crate::style::Style;
 
 /// What a band shows of the light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -272,6 +276,211 @@ impl Index {
             ),
         }
     }
+}
+
+/// The formula of an index over files, which names them by their letters, A for the first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Made {
+    pub text: String,
+    /// The file, counted from 0, and the band, counted from 1, of each part.
+    pub bands: Vec<(Part, usize, usize)>,
+}
+
+/// The formula of an index over files: with the bands `given` for some parts, as `4` for a band of the first file or `B@2`, and
+/// the others found as [`choose`] finds them, also by the parts kept in the style beside each file. Refuses bands that hold
+/// no reflectance for an index that needs it, as [`check_reflectance`] does.
+pub fn index_formula(
+    index: Index,
+    files: &[Named],
+    given: &[(Part, &str)],
+    reflectance: f64,
+) -> Result<Made> {
+    if files.is_empty() {
+        return Err(Error::new("an index needs a file"));
+    }
+    if files.len() > 26 {
+        return Err(Error::new("an index reads its bands from at most 26 files"));
+    }
+    let mut chosen: Vec<(Part, Option<(usize, usize)>)> =
+        index.parts().iter().map(|&part| (part, None)).collect();
+    for (part, text) in given {
+        let Some(slot) = chosen.iter_mut().find(|(it, _)| it == part) else {
+            return Err(Error::new(format!(
+                "{} reads no {}",
+                index.name(),
+                part.name().to_lowercase()
+            )));
+        };
+        if slot.1.is_some() {
+            return Err(Error::new(format!(
+                "{} is given twice",
+                part.name().to_lowercase()
+            )));
+        }
+        slot.1 = Some(band_named(text, files)?);
+    }
+    let kept: Vec<_> = files.iter().map(|file| kept_parts(file.raster)).collect();
+    let mut candidates = Vec::new();
+    let mut places = Vec::new();
+    for (file, named) in files.iter().enumerate() {
+        let bands = &named.raster.info().bands;
+        for (index, about) in bands.iter().enumerate() {
+            let band = index + 1;
+            let kept = kept[file]
+                .iter()
+                .find(|(_, it)| *it == band)
+                .map(|(part, _)| *part);
+            candidates.push(Candidate {
+                about,
+                file_name: Some(named.name),
+                is_alone: bands.len() == 1,
+                kept,
+            });
+            places.push((file, band));
+        }
+    }
+    let found = choose(index, &candidates);
+    let place_of = |(file, band): (usize, usize)| format!("band {band} of {}", files[file].name);
+    for (part, slot) in chosen.iter_mut().filter(|(_, it)| it.is_none()) {
+        let choice = found
+            .iter()
+            .find(|(it, _)| it == part)
+            .map(|(_, choice)| choice);
+        let named = part.name().to_lowercase();
+        *slot = Some(match choice {
+            Some(Choice::Found(place, _)) => places[*place],
+            Some(Choice::Several(several)) => {
+                let all: Vec<String> = several
+                    .iter()
+                    .map(|place| place_of(places[*place]))
+                    .collect();
+                return Err(Error::new(format!(
+                    "{} all say that they are {named}: say which one is",
+                    all.join(", ")
+                )));
+            }
+            _ => {
+                return Err(Error::new(format!(
+                    "no band says that it is {named}: say which one is"
+                )));
+            }
+        });
+    }
+    let bands: Vec<(Part, usize, usize)> = (chosen.into_iter())
+        .filter_map(|(part, slot)| slot.map(|(file, band)| (part, file, band)))
+        .collect();
+    let read: Vec<Read> = (bands.iter())
+        .map(|&(_, file, band)| Read {
+            name: files[file].name,
+            raster: files[file].raster,
+            band,
+        })
+        .collect();
+    check_reflectance(index, &read, reflectance)?;
+    let letter = |file: usize| char::from(b'A' + file as u8);
+    let text = index.formula(
+        |part| {
+            let (_, file, band) = bands
+                .iter()
+                .find(|(it, _, _)| *it == part)
+                .expect("each part is chosen");
+            format!("{}@{band}", letter(*file))
+        },
+        reflectance,
+    );
+    Ok(Made { text, bands })
+}
+
+/// A band as a formula names one: `4` for a band of the first file, `B@2`, `"red.tif"@1`, or a file alone for its first band.
+fn band_named(text: &str, files: &[Named]) -> Result<(usize, usize)> {
+    let wrong = || {
+        Error::new(format!(
+            "\"{}\" names no band of the files: give a band of the first file, as 4, or a file and its band, as B@2",
+            crate::error::printable(text)
+        ))
+    };
+    let text = text.trim();
+    let (name, band) = match text.rsplit_once('@') {
+        Some((name, band)) => (
+            name.trim(),
+            band.trim().parse::<usize>().map_err(|_| wrong())?,
+        ),
+        None if text.bytes().all(|it| it.is_ascii_digit()) => {
+            ("A", text.parse::<usize>().map_err(|_| wrong())?)
+        }
+        None => (text, 1),
+    };
+    let name = name
+        .strip_prefix('"')
+        .and_then(|it| it.strip_suffix('"'))
+        .unwrap_or(name);
+    let is_letter = name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic();
+    let file = match is_letter {
+        true => usize::from(name.as_bytes()[0].to_ascii_uppercase() - b'A'),
+        false => files
+            .iter()
+            .position(|file| file.name == name)
+            .ok_or_else(wrong)?,
+    };
+    let count = files.get(file).ok_or_else(wrong)?.raster.info().bands.len();
+    if !(1..=count).contains(&band) {
+        return Err(wrong());
+    }
+    Ok((file, band))
+}
+
+/// What the style beside a file says, when there is one that can be read.
+fn kept_parts(raster: &Raster) -> Vec<(Part, usize)> {
+    let file = raster.style_file().ok().filter(|file| file.exists());
+    let style = file.and_then(|file| Style::load(&file).ok());
+    style
+        .map(|style| style.parts.into_iter().collect())
+        .unwrap_or_default()
+}
+
+/// A band of a file that an index reads, by its name as people read it.
+pub struct Read<'a> {
+    pub name: &'a str,
+    pub raster: &'a Raster,
+    /// Counted from 1.
+    pub band: usize,
+}
+
+/// Refuses bands that hold no reflectance, for an index whose constants suppose it: those of which half the values, times
+/// `reflectance`, lie above 1. Taken from samples of a large file, as a histogram is.
+pub fn check_reflectance(index: Index, bands: &[Read], reflectance: f64) -> Result<()> {
+    if !index.needs_reflectance() {
+        return Ok(());
+    }
+    if !(reflectance.is_finite() && reflectance > 0.0) {
+        return Err(Error::new("the factor of reflectance is a number above 0"));
+    }
+    for read in bands {
+        let (mut values, _) = read.raster.sampled(read.band, &Finish::default())?;
+        if values.is_empty() {
+            continue;
+        }
+        let middle = values.len() / 2;
+        let (_, median, _) = values.select_nth_unstable_by(middle, f64::total_cmp);
+        let (scale, offset) = read.raster.info().bands[read.band - 1].conversion;
+        let typical = (*median * scale + offset) * reflectance;
+        if typical > 1.0 {
+            return Err(Error::new(format!(
+                "{} supposes reflectance, from 0 to 1, but half the values of band {} of {} lie above {}: give the factor \
+                 that makes them reflectance, such as 0.0001",
+                index.name(),
+                read.band,
+                read.name,
+                printed(typical),
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn printed(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// A band that may play a part.
