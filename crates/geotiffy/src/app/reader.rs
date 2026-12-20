@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, Crs, LayerId, Picture, PlacedFeatures, PlacedRaster, Shade, Style, VectorStyle,
+    Area, CELLS, Crs, HeightGrid, LayerId, Picture, PlacedFeatures, PlacedRaster, Shade, Style,
+    VectorStyle,
 };
 
 use super::files::LayerFile;
@@ -38,10 +39,12 @@ pub struct TileKey {
 pub struct Wanted {
     pub key: TileKey,
     pub area: Area,
+    /// The band whose heights the 3D view wants with the picture, of [`CELLS`] cells.
+    pub heights: Option<usize>,
 }
 
 /// Tells what was drawn before a change from what was drawn after it. Each change gets a higher number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Version {
     /// The file is opened again when this changes.
     pub file: u64,
@@ -95,6 +98,8 @@ pub struct Drawn {
     /// Of the [`Source`] it was drawn from.
     pub version: Version,
     pub result: Result<Picture, String>,
+    /// When they were wanted and the picture could be drawn.
+    pub heights: Option<HeightGrid>,
     /// Whether it is shown smoothed when it is enlarged.
     pub is_smooth: bool,
 }
@@ -302,13 +307,20 @@ fn work(shared: &Shared, sender: &Sender<Drawn>, context: &egui::Context, draw: 
         drop(state);
 
         // A panic ends only this piece of work. The file is opened again for the next one.
-        let outcome = catch_unwind(AssertUnwindSafe(|| draw(&mut open, &source, &tiles)))
-            .unwrap_or_else(|_| Err("drawing it stopped unexpectedly".into()));
+        let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<_, String> {
+            let pictures = draw(&mut open, &source, &tiles)?;
+            Ok((pictures, heights_of(&open, &tiles)?))
+        }))
+        .unwrap_or_else(|_| Err("drawing it stopped unexpectedly".into()));
         let results: Vec<_> = match outcome {
-            Ok(pictures) => pictures.into_iter().map(Ok).collect(),
+            Ok((pictures, heights)) => pictures
+                .into_iter()
+                .zip(heights)
+                .map(|(picture, heights)| (Ok(picture), heights))
+                .collect(),
             Err(message) => {
                 open.remove(&layer);
-                tiles.iter().map(|_| Err(message.clone())).collect()
+                tiles.iter().map(|_| (Err(message.clone()), None)).collect()
             }
         };
         let mut state = shared.lock();
@@ -325,12 +337,13 @@ fn work(shared: &Shared, sender: &Sender<Drawn>, context: &egui::Context, draw: 
             state.in_work.remove(&tile.key);
         }
         drop(state);
-        for (tile, result) in tiles.iter().zip(results) {
+        for (tile, (result, heights)) in tiles.iter().zip(results) {
             // Fails only when the window is gone.
             let _ = sender.send(Drawn {
                 key: tile.key,
                 version: source.version,
                 result,
+                heights,
                 is_smooth: source.is_smooth(),
             });
         }
@@ -387,6 +400,22 @@ impl State {
             .retain(|wanted| !self.in_work.contains(&wanted.key));
         Some((source, tiles))
     }
+}
+
+/// The heights that the tiles want, from the raster that drew them.
+fn heights_of(
+    open: &HashMap<LayerId, Open>,
+    tiles: &[Wanted],
+) -> Result<Vec<Option<HeightGrid>>, String> {
+    let raster = open.get(&tiles[0].key.layer).map(|open| &open.raster);
+    let heights = |tile: &Wanted| match (tile.heights, raster) {
+        (Some(band), Some(raster)) => raster
+            .heights(band, tile.area, CELLS)
+            .map(Some)
+            .map_err(|error| format!("its heights cannot be read: {error}")),
+        _ => Ok(None),
+    };
+    tiles.iter().map(heights).collect()
 }
 
 /// Draws tiles that lie next to each other from west to east.
@@ -526,7 +555,11 @@ mod tests {
         for x in [0; MOST_THREADS + 2].into_iter().chain([1]) {
             let (level, y) = (0, 0);
             let key = TileKey { layer, level, x, y };
-            reader.want(vec![Wanted { key, area }]);
+            reader.want(vec![Wanted {
+                key,
+                area,
+                heights: None,
+            }]);
             let drawn = reader.drawn.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(drawn.key, key);
             match drawn.result {
@@ -534,6 +567,69 @@ mod tests {
                 Err(message) => assert!(x == 0 && message.contains("stopped unexpectedly")),
             }
         }
+        assert!(reader.closer().close(layer, Duration::from_secs(20)));
+        assert!(reader.stop(Duration::from_secs(20)));
+    }
+
+    #[test]
+    fn a_tile_wanted_with_heights_comes_with_those_of_its_area_and_a_missing_band_is_a_problem() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("hills.tif");
+        test_files::write_hills(&file, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+        let raster = Raster::open(&file).unwrap();
+        let layer = layer(&raster);
+        let mut reader = Reader::new(&egui::Context::default());
+        let source = Source {
+            version: Version { file: 1, style: 1 },
+            what: What::Raster {
+                style: Box::new(raster.first_style().unwrap()),
+                file: LayerFile::new(file.clone()),
+                map: None,
+                has_wide_blocks: false,
+                shading: None,
+            },
+        };
+        reader.set_source(layer, Some(source));
+        let placed = PlacedRaster::new(Raster::open(&file).unwrap(), None).unwrap();
+        let extent = placed.extent();
+        let area = Area {
+            east: extent.west + extent.width() / 2.0,
+            south: extent.north - extent.height() / 2.0,
+            ..extent
+        };
+        let wanted = |x: i64, heights: Option<usize>| Wanted {
+            key: TileKey {
+                layer,
+                level: 0,
+                x,
+                y: 0,
+            },
+            area,
+            heights,
+        };
+        let mut drawn = |wanted: Wanted| {
+            reader.want(vec![wanted]);
+            let drawn = reader.drawn.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert_eq!(drawn.key, wanted.key);
+            drawn
+        };
+        let with = drawn(wanted(0, Some(1)));
+        assert!(with.result.is_ok());
+        let heights = with.heights.unwrap();
+        let read = placed.heights(1, area, CELLS).unwrap();
+        assert_eq!((heights.area, heights.cells), (read.area, read.cells));
+        let bits = |grid: &HeightGrid| grid.heights.iter().map(|h| h.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&heights), bits(&read));
+        assert!(heights.range().unwrap().1 > heights.range().unwrap().0);
+        let without = drawn(wanted(1, None));
+        assert!(without.result.is_ok() && without.heights.is_none());
+        let wrong = drawn(wanted(2, Some(2)));
+        let problem = wrong.result.err().unwrap();
+        assert!(
+            problem.contains("heights") && problem.contains("band 2"),
+            "{problem}"
+        );
+        assert!(wrong.heights.is_none());
         assert!(reader.closer().close(layer, Duration::from_secs(20)));
         assert!(reader.stop(Duration::from_secs(20)));
     }
@@ -580,7 +676,11 @@ mod tests {
             x: 0,
             y: 0,
         };
-        let tile = [Wanted { key, area }];
+        let tile = [Wanted {
+            key,
+            area,
+            heights: None,
+        }];
         let mut open = HashMap::new();
         let shaded = draw(&mut open, &source(shading(1)), &tile).unwrap();
         let drawn = Drawn::Raster {
@@ -640,7 +740,11 @@ mod tests {
             x: 0,
             y: 0,
         };
-        let tile = [Wanted { key, area }];
+        let tile = [Wanted {
+            key,
+            area,
+            heights: None,
+        }];
         let mut open = HashMap::new();
         let lined = draw(&mut open, &source(&style), &tile).unwrap();
         let drawn = Drawn::Raster {
@@ -697,6 +801,7 @@ mod tests {
                 north: -side,
                 south: -2.0 * side,
             },
+            heights: None,
         };
         let mut open = HashMap::new();
         let together = draw(&mut open, &source, &[tile(2), tile(3), tile(4)]).unwrap();

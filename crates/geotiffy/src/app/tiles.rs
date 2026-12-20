@@ -251,7 +251,8 @@ impl Tiles {
                         // First what cannot be seen at all, and from the middle outwards.
                         let distance = (place.center() - window.center()).length();
                         let area = division.area(level, x, y);
-                        wanted.push((found.is_some(), distance, Wanted { key, area }));
+                        let heights = None;
+                        wanted.push((found.is_some(), distance, Wanted { key, area, heights }));
                     }
                 }
             }
@@ -435,6 +436,7 @@ mod tests {
                 key,
                 version: Version { file, style },
                 result: Ok(picture),
+                heights: None,
                 is_smooth: false,
             });
             tiles.take(&context, || drawn.take(), |_| Some(now));
