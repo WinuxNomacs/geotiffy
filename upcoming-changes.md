@@ -335,6 +335,33 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   `open` does; one over `edit.view()` closes with the view, since on Windows the edits could not be saved while it read them. A live
   hillshade keeps the fractions that a file of shades rounds. Every test was seen to fail with the code it covers broken.
 
+### Part 5: indices (design, 2026-12-20)
+
+- **An index is a formula over the bands that play its parts** (blue, green, red, red edge, near infrared), made by the engine
+  (`crates/core/src/indices.rs`), so a file and a live layer come from `calculate` and live formulas as they are:
+  - NDVI (NIR - red) / (NIR + red); NDRE (NIR - red edge) / (NIR + red edge); NDWI (green - NIR) / (green + NIR), McFeeters' index of
+    open water, since drone cameras have no SWIR for Gao's; SAVI 1.5 (NIR - red) / (NIR + red + 0.5); EVI 2.5 (NIR - red) /
+    (NIR + 6 red - 7.5 blue + 1); VARI (green - red) / (green + red - blue); ExG (2 green - red - blue) / (red + green + blue), on
+    chromatic coordinates as Woebbecke's, so that the brightness of a photo does not count; GLI (2 green - red - blue) / (2 green + red + blue).
+  - SAVI and EVI need reflectance, from 0 to 1 (the others are ratios, the same for any scale). The scale and offset that a file gives are
+    applied when it is read. "Reflectance is the value times" (1 unless typed, `--reflectance`, `reflectance=`) turns other values into it,
+    and a band whose mean is above 1 with the factor 1 is refused by the command and Python, and warned of in the window.
+- **Which band is which:** first what the user chose before (kept with the layer, below), then GDAL's colour interpretation (Red, Green,
+  Blue, RedEdge, NIR, which GeoTIFF keeps in GDAL's metadata tag since GDAL 3.10), then the wavelength (`CENTRAL_WAVELENGTH_UM` in the
+  domain `IMAGERY`, to the nearest of 0.49, 0.56, 0.665, 0.717 and 0.842 um, within the ranges of `gdal.h`), then the name of the band, or of a
+  file of one band (words such as "red", "nir", "near infrared", "red edge", never band numbers, which differ between satellites).
+- **The window:** "Calculate" gets "Index:" (a formula, or one of the eight). For an index, a row for each part it needs, with the band
+  found or "Choose a band" among all bands of all layers, and the formula it makes in the field, which can still be changed by hand. A
+  band chosen there is kept in the style of its layer, so it is not asked again, and style files and projects keep it (only then a later
+  version for Geotiffy 0.1.0). The result, a file or a live layer, gets a ramp that suits it: bamako reversed (sand to green) for
+  vegetation, broc (brown to blue) for NDWI.
+- **The command:** `geotiffy index NAME INPUT... OUTPUT [--band PART=REF]... [--reflectance FACTOR]` with the options of `calculate`;
+  REF as in a formula (`4`, `B@1`, `"red.tif"@1`). **Python:** `geotiffy.index(name, sources, path, bands=..., reflectance=...)`, and
+  `geotiffy.index_formula(name, sources, ...)`, whose text `calculate`, `live_formula` and `Layer(formula=...)` take.
+- **Tests:** each index against numpy on synthetic bands; bands found by each of the four ways, and refused when two bands claim a part
+  or none does; the reflectance check; the window's rows, the kept choice in a style file and a project, and a live index following an
+  edit; the command and Python against `calculate` with the same formula.
+
 ### For a 3D view later
 
 - A live layer gives values for any part of the map, not only colours, so a 3D view can use one as a surface (one survey minus another) or drape it.
