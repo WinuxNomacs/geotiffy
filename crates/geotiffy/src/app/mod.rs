@@ -1334,7 +1334,9 @@ impl App {
             .collect();
         self.remove(layer);
         for name in shaded {
-            (self.messages).push(format!("{name} is no longer shaded: {heights} was removed."));
+            (self.messages).push(format!(
+                "{name} is no longer shaded: {heights} was removed."
+            ));
         }
     }
 

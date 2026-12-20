@@ -609,7 +609,9 @@ impl App {
                     content,
                 },
                 reads: live.map(on_the_map),
-                shade: layer.shade.map(|(heights, shade)| (Read::Layer(heights), shade)),
+                shade: layer
+                    .shade
+                    .map(|(heights, shade)| (Read::Layer(heights), shade)),
             });
         }
         // A live layer that waited for those above it is opened after them.

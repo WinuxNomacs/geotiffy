@@ -240,7 +240,9 @@ impl Map {
             }
         }
         for layer in &self.layers {
-            let is_shaded = layer.shade.is_some_and(|(heights, _)| live.contains(&heights));
+            let is_shaded = layer
+                .shade
+                .is_some_and(|(heights, _)| live.contains(&heights));
             if is_shaded && layer.id != id && !readers.contains(&layer.id) {
                 readers.push(layer.id);
             }

@@ -953,7 +953,8 @@ fn show_shading(
         }
         for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
             let is_chosen = shade.is_some_and(|(heights, _)| heights == *other);
-            let hint = "Its heights light and darken the colours of this layer, as a hillshade does";
+            let hint =
+                "Its heights light and darken the colours of this layer, as a hillshade does";
             let label = ui.selectable_label(is_chosen, *name).on_hover_text(hint);
             if label.clicked() && !is_chosen {
                 // The light stays as it was.
