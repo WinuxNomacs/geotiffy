@@ -41,7 +41,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
 parts 1 to 6 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 7,
-contour lines as a style, to be designed with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20), decided with the user), to be built on
+`see-it-change`: nothing of it is built yet. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -399,6 +400,22 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Following:** an edit of the height layer, or a new style or light, draws the tiles again, as for live layers. Removing the height layer
   leaves the colours unshaded, and the panel says why. A layer never shades itself through another.
 - **For a 3D view later:** a photo and its height layer is the pair that a 3D view drapes, so the same link can say what to drape it over.
+
+### Part 7: contour lines as a style (design, 2026-12-20)
+
+- **Where:** "Contour lines" is a checkbox under any style of one band (grey, a ramp, classes, unique values, relief) in the panel "Style",
+  and the lines are drawn over its colours (the user, 2026-12-20: "Checkbox on any style"). Lines alone: the same layer with its colours
+  made see-through ("Finishing"), over the others.
+- **Settings under it:** "Every:" an interval that follows the zoom (the first choice) or a typed one, in the units of the band; the colour
+  and width of the lines; every fifth line twice as wide.
+- **Labels:** the heavier lines carry their height as text, along the line, with the label drawing of vector layers: labels that would lie
+  over others are left out (the user, 2026-12-20: "Yes, on the heavier lines").
+- **How it is drawn:** each tile reads the heights of the band for its area plus a border, traces them with the marching squares of
+  `contours.rs`, and draws the lines into the tile, so that they meet at the edges of tiles. An interval that follows the zoom is the same
+  for all tiles of one level, worked out from the range of the band and the size of a pixel on the map, never from what one tile holds.
+- **Kept:** in the style, so style files (a new version, which Geotiffy 0.1.0 cannot read), projects, saved pictures, `geotiffy picture
+  --style` and Python's styles carry them.
+- **For a 3D view later:** the lines are part of the layer's picture, so a 3D view drapes them over the surface with its colours.
 
 ### For a 3D view later
 
