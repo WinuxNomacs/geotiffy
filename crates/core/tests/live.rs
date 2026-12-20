@@ -1,9 +1,10 @@
 //! Layers that are computed while they are read.
 
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use gdal::Dataset;
-use geotiffy_core::{Formula, Live, Named, Raster, Recipe, Window};
+use geotiffy_core::{Formula, Light, Live, Named, Raster, Recipe, Task, Terrain, Window, compute};
 use test_files::{HEIGHT, WIDTH, hill};
 
 const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
@@ -136,4 +137,201 @@ fn a_live_formula_takes_what_values_stand_for_and_leaves_out_what_is_hidden() {
     let middle = size.0 / 2;
     assert!(values[..middle].iter().all(|value| value.is_nan()));
     assert_eq!(values[middle], 101.0);
+}
+
+#[test]
+fn a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does() {
+    let folder = tempfile::tempdir().unwrap();
+    let (surface, shifted) = (
+        folder.path().join("surface.tif"),
+        folder.path().join("shifted.tif"),
+    );
+    test_files::write_hills(&surface, 32631, CORNER, (10.0, -10.0));
+    // Half a pixel to the east and to the south.
+    test_files::write_hills(
+        &shifted,
+        32631,
+        (CORNER.0 + 5.0, CORNER.1 - 5.0),
+        (10.0, -10.0),
+    );
+    let live = live("surface - shifted", &[&surface, &shifted]);
+    let raster = live.open().unwrap();
+    assert_eq!((raster.info().width, raster.info().height), (WIDTH, HEIGHT));
+    let values = raster.read(1, whole(&raster), WIDTH, HEIGHT).unwrap();
+
+    let (east, south) = (
+        CORNER.0 + 10.0 * WIDTH as f64,
+        CORNER.1 - 10.0 * HEIGHT as f64,
+    );
+    let bounds = [CORNER.0, south, east, CORNER.1].map(|it| it.to_string());
+    let size = [WIDTH, HEIGHT].map(|it| it.to_string());
+    let mut options = vec!["-r", "bilinear", "-dstalpha", "-te"];
+    options.extend(bounds.iter().map(String::as_str));
+    options.push("-ts");
+    options.extend(size.iter().map(String::as_str));
+    let reference = test_files::gdalwarp(&shifted, &options);
+    let (warped, seen) = (&reference.bands[0], &reference.bands[1]);
+    let mut covered = 0;
+    for (index, &value) in values.iter().enumerate() {
+        let (x, y) = (index % WIDTH, index / WIDTH);
+        if seen[index] == 0.0 {
+            assert!(value.is_nan(), "{x}, {y}: {value}");
+            continue;
+        }
+        covered += 1;
+        let expected = f64::from(hill(x, y)) - warped[index];
+        assert!(
+            (value - expected).abs() < 1e-3,
+            "{x}, {y}: {value}, {expected}"
+        );
+    }
+    assert!(covered > WIDTH * HEIGHT * 9 / 10);
+}
+
+/// What `terrain` writes for the first band of a file, as it stores it.
+fn made(terrain: Terrain, file: &Path) -> Vec<f64> {
+    let folder = tempfile::tempdir().unwrap();
+    let result = folder.path().join("made.tif");
+    let source = Raster::open(file).unwrap();
+    let named = [Named {
+        name: "A",
+        raster: &source,
+    }];
+    let task = Task::Terrain { band: 1, terrain };
+    compute(&task, &named, &result, &Default::default(), &mut |_| {
+        ControlFlow::Continue(())
+    })
+    .unwrap();
+    let made = Raster::open(&result).unwrap();
+    made.read(1, whole(&made), made.info().width, made.info().height)
+        .unwrap()
+}
+
+#[test]
+fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("heights.tif");
+    test_files::write_hills(&heights, 32631, CORNER, (10.0, -10.0));
+    test_files::make_holes(&heights, &[(40, 40)]);
+    let source = Raster::open(&heights).unwrap();
+    let named = [Named {
+        name: "heights",
+        raster: &source,
+    }];
+    // Each kind, and a part read on its own: the pixels around it are read with it.
+    let part = Window {
+        x: 37,
+        y: 52,
+        width: 40,
+        height: 30,
+    };
+    for terrain in [
+        Terrain::Slope { in_percent: false },
+        Terrain::Aspect,
+        Terrain::Hillshade(Light::USUAL),
+        Terrain::Ruggedness,
+        Terrain::Roughness,
+        Terrain::Position,
+    ] {
+        let live = Live::new(&Recipe::Terrain { band: 1, terrain }, &named).unwrap();
+        let raster = live.open().unwrap();
+        let values = raster.read(1, whole(&raster), WIDTH, HEIGHT).unwrap();
+        let expected = made(terrain, &heights);
+        let hillshade = matches!(terrain, Terrain::Hillshade(_));
+        for (index, (&value, &expected)) in values.iter().zip(&expected).enumerate() {
+            // The file of a hillshade has no data where it is 0, below its darkest shadow.
+            let expected = if hillshade && expected == 0.0 {
+                f64::NAN
+            } else {
+                expected
+            };
+            let close = (value - expected).abs() <= 1e-4 * expected.abs().max(1.0);
+            // The file keeps whole numbers.
+            let close = close || hillshade && (value - expected).abs() <= 0.5;
+            assert!(
+                close || same(value, expected),
+                "{terrain:?} {index}: {value}, {expected}"
+            );
+        }
+        let alone = raster.read(1, part, part.width, part.height).unwrap();
+        for row in 0..part.height {
+            for column in 0..part.width {
+                let whole_index = (part.y + row) * WIDTH + part.x + column;
+                let (one, other) = (alone[row * part.width + column], values[whole_index]);
+                assert!(
+                    same(one, other),
+                    "{terrain:?} {column}, {row}: {one}, {other}"
+                );
+            }
+        }
+    }
+
+    // In degrees, a degree east is shorter the further north a row lies.
+    let degrees = folder.path().join("degrees.tif");
+    test_files::write_hills(&degrees, 4326, (5.0, 55.0), (0.1, -0.1));
+    let in_degrees = Raster::open(&degrees).unwrap();
+    let slope = Terrain::Slope { in_percent: false };
+    let named_in_degrees = [Named {
+        name: "degrees",
+        raster: &in_degrees,
+    }];
+    let live = Live::new(
+        &Recipe::Terrain {
+            band: 1,
+            terrain: slope,
+        },
+        &named_in_degrees,
+    )
+    .unwrap();
+    let raster = live.open().unwrap();
+    let values = raster.read(1, part, part.width, part.height).unwrap();
+    let expected = made(slope, &degrees);
+    for row in 0..part.height {
+        for column in 0..part.width {
+            let value = values[row * part.width + column];
+            let expected = expected[(part.y + row) * WIDTH + part.x + column];
+            let close = (value - expected).abs() <= 1e-5 * expected.abs().max(1.0);
+            assert!(close, "in degrees {column}, {row}: {value}, {expected}");
+        }
+    }
+
+    // Halved, it is worked out on the heights read at that size, whose pixels are twice as large.
+    let slope = Terrain::Slope { in_percent: false };
+    let live = Live::new(
+        &Recipe::Terrain {
+            band: 1,
+            terrain: slope,
+        },
+        &named,
+    )
+    .unwrap();
+    let raster = live.open().unwrap();
+    let (width, height) = (WIDTH / 2, HEIGHT / 2);
+    let halved = raster.read(1, whole(&raster), width, height).unwrap();
+    let coarse = folder.path().join("coarse.tif");
+    {
+        let read = source.read(1, whole(&source), width, height).unwrap();
+        let driver = gdal::DriverManager::get_driver_by_name("GTiff").unwrap();
+        let mut file = driver
+            .create_with_band_type::<f32, _>(&coarse, width, height, 1)
+            .unwrap();
+        file.set_spatial_ref(&gdal::spatial_ref::SpatialRef::from_epsg(32631).unwrap())
+            .unwrap();
+        file.set_geo_transform(&[CORNER.0, 20.0, 0.0, CORNER.1, 0.0, -20.0])
+            .unwrap();
+        let mut band = file.rasterband(1).unwrap();
+        band.set_no_data_value(source.info().bands[0].nodata)
+            .unwrap();
+        let read: Vec<f32> = read.into_iter().map(|value| value as f32).collect();
+        let mut buffer = gdal::raster::Buffer::new((width, height), read);
+        band.write((0, 0), (width, height), &mut buffer).unwrap();
+    }
+    let expected = made(slope, &coarse);
+    for (index, (&value, &expected)) in halved.iter().zip(&expected).enumerate() {
+        let close = (value - expected).abs() <= 1e-4 * expected.abs().max(1.0);
+        assert!(
+            close || same(value, expected),
+            "halved {index}: {value}, {expected}"
+        );
+    }
 }

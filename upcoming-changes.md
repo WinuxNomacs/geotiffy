@@ -289,7 +289,13 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   The processed datasets of GDAL (`vrtprocesseddataset.cpp`) know the spacing but read no border, so they do not serve.
 - **Levels for formulas too,** read from the sources reduced, so that a live layer says it has overviews and the map never draws it
   from samples.
-- **Built:** the test of what GDAL gives a pixel function (`live.rs`). **Next:** the engine of live layers in `live.rs`, then the window.
+- **Built and tested** (`crates/core/src/live.rs`, `crates/core/tests/live.rs`): `Live::new(&Recipe, &[Named])` for formulas and the six
+  kinds of terrain. Each source is first written as a VRT that names it with its mask and open options (warped VRTs keep no open
+  options, `vrtwarped.cpp`); sources on other pixels are warped per level as `calculate` would choose (bilinear, or nearest for
+  classes), from their overviews. Checked against `calculate`, `terrain` (also in degrees, where the latitude of each row counts) and
+  `gdalwarp`, zoomed out against the heights read at that size, and parts read alone against the whole. Every piece broken on purpose
+  was noticed. **Next:** reads at sizes other than a level's, then the window: "Result: a layer on the map" in "Calculate" and
+  "Terrain", the layer and its menu, "Make a file", and following unsaved edits.
 
 ### For a 3D view later
 

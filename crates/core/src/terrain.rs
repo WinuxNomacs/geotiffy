@@ -68,17 +68,37 @@ impl Survey {
         first: usize,
         found: &mut [f64],
     ) {
+        let size = (around.width, around.height);
+        self.run_from(values, size, around.y as f64, inner, first, found);
+    }
+
+    /// The same for values of a window `size` large whose first row is `top` in the grid, which can lie above it.
+    pub(crate) fn run_from(
+        &self,
+        values: &[f64],
+        (width, height): (usize, usize),
+        top: f64,
+        inner: Window,
+        first: usize,
+        found: &mut [f64],
+    ) {
         let heights = Heights {
             values,
             is_missing: &|index| values[index].is_nan(),
-            window: around,
-            width: around.width,
-            height: around.height,
+            // Only its size counts here.
+            window: Window {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            width,
+            height,
             unit: self.unit,
         };
         for (index, found) in found.chunks_mut(inner.width).enumerate() {
             let row = inner.y + first + index;
-            let steps = (self.ground).steps((around.y + row) as f64 + 0.5, (1.0, 1.0));
+            let steps = (self.ground).steps(top + row as f64 + 0.5, (1.0, 1.0));
             for (index, found) in found.iter_mut().enumerate() {
                 let Some(square) = heights.square(inner.x + index, row) else {
                     *found = f64::NAN;

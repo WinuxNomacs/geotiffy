@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use gdal::Metadata;
-use gdal_sys::{CPLErr, CSLConstList, GDALDataType};
+use gdal_sys::{CPLErr, CSLConstList, GDALDataType, GDALDerivedPixelFuncWithArgs};
 use tempfile::TempDir;
 
 use crate::convert::choose_resampling;
@@ -23,7 +23,9 @@ use crate::error::{Error, Result};
 use crate::formula::{Formula, Named, Program};
 use crate::placed::Affine;
 use crate::raster::{Raster, open_computed};
+use crate::relief::{Ground, metres_of};
 use crate::sheets::same_pixels;
+use crate::terrain::{Survey, Terrain};
 use crate::translate::{translate, warp_into};
 
 /// Levels are made until both sides are at most this long.
@@ -35,6 +37,9 @@ pub enum Recipe {
     /// Over bands of any number of rasters, on the pixels of the first one that it names. A pixel without data in one of
     /// them has none, as in `calculate`.
     Formula(Formula),
+    /// What the heights in a band of the first raster, counted from 1, say about the shape of the ground, as in `terrain`.
+    /// Zoomed out, it is worked out on the pixels of the level read, so slopes look gentler.
+    Terrain { band: usize, terrain: Terrain },
 }
 
 /// A raster that is computed while it is read, from rasters that stay as they are. Its files, and what computes it, last as
@@ -42,126 +47,234 @@ pub enum Recipe {
 pub struct Live {
     path: PathBuf,
     /// Dropped in this order: the files only after nothing can compute them any more.
-    _work: Registered,
+    _works: Vec<Registered>,
     _folder: TempDir,
+}
+
+/// What each level of a live layer is made of.
+struct Levels {
+    grid: Grid,
+    /// The coordinate system of its pixels, as GDAL writes it.
+    srs: String,
+    /// The kind of number of its band, as GDAL names it.
+    numbers: &'static str,
+    function: &'static str,
+    /// From the raster itself on: its size, its sources as a VRT names them, and what the function works out there.
+    levels: Vec<((usize, usize), String, Arc<Registered>)>,
 }
 
 impl Live {
     /// Reads nothing but what the rasters say about themselves.
     pub fn new(recipe: &Recipe, files: &[Named]) -> Result<Live> {
-        let Recipe::Formula(formula) = recipe;
-        let program = formula.bind(files)?;
-        let mut used: Vec<usize> = Vec::new();
-        for &(file, _) in &program.inputs {
-            if !used.contains(&file) {
-                used.push(file);
-            }
-        }
-        let first = files[used[0]].raster;
         let folder = tempfile::Builder::new()
             .prefix("geotiffy-live-")
             .tempdir()
             .map_err(written)?;
-        let grid = Grid::of(first);
-        let levels = grid.levels();
-        // Each raster as a VRT that names it, with its mask and what it needs to be opened.
-        let mut kept = HashMap::new();
-        for &file in &used {
-            let raster = files[file].raster;
-            let path = folder.path().join(format!("source-{file}.vrt"));
-            keep(raster, &path).map_err(|error| error.context(files[file].name))?;
-            let is_same = same_pixels(first.transform(), raster.transform(), grid.size)
-                && (raster.info().width, raster.info().height) == grid.size
-                && match (&raster.info().crs, &first.info().crs) {
-                    (Some(own), Some(wanted)) => Conversion::between(own, wanted)?.is_none(),
-                    (own, wanted) => own.is_none() && wanted.is_none(),
+        let Levels {
+            grid,
+            srs,
+            numbers,
+            function,
+            levels,
+        } = match recipe {
+            Recipe::Formula(formula) => formula_levels(formula, files, folder.path())?,
+            &Recipe::Terrain { band, terrain } => {
+                let [file, ..] = files else {
+                    return Err(Error::new("it takes one raster"));
                 };
-            kept.insert(file, (path, is_same));
-        }
-        let work = Registered::new(program);
-        let program = work.program();
-        let numbers = match (program.inputs.iter()).any(|&(file, band)| {
-            let about = &files[file].raster.info().bands[band - 1];
-            ["UInt32", "Int32", "UInt64", "Int64", "Float64"].contains(&about.data_type.as_str())
-        }) {
-            true => "Float64",
-            false => "Float32",
+                terrain_levels(file, band, terrain, folder.path())?
+            }
         };
-        let srs = first.dataset().projection();
-        let mut overviews = Vec::new();
-        for (level, size) in levels.iter().enumerate().rev() {
-            let mut sources = String::new();
-            for &(file, band) in &program.inputs {
-                let raster = files[file].raster;
-                let (kept, is_same) = &kept[&file];
-                let read = match is_same {
-                    // GDAL reads it reduced, from its overviews.
-                    true => kept.clone(),
-                    false => {
-                        let warped = folder.path().join(format!("warped-{file}-{level}.vrt"));
-                        if !warped.exists() {
-                            warp_level(raster, band, kept, &warped, &grid, *size, &srs)
-                                .map_err(|error| error.context(files[file].name))?;
-                        }
-                        warped
-                    }
-                };
-                let (width, height) = match is_same {
-                    true => grid.size,
-                    false => *size,
-                };
-                let (scale, offset) = raster.info().bands[band - 1].conversion;
-                write!(
-                    sources,
-                    "<ComplexSource><SourceFilename relativeToVRT='0'>{}</SourceFilename>\
-                     <SourceBand>{band}</SourceBand>\
-                     <SrcRect xOff='0' yOff='0' xSize='{width}' ySize='{height}'/>\
-                     <DstRect xOff='0' yOff='0' xSize='{}' ySize='{}'/>\
-                     <UseMaskBand>true</UseMaskBand><ScaleOffset>{offset}</ScaleOffset>\
-                     <ScaleRatio>{scale}</ScaleRatio></ComplexSource>",
-                    escaped(&text_of(&read)?),
-                    size.0,
-                    size.1,
-                )
-                .expect("writing to a string");
-            }
-            let path = match level {
-                0 => folder.path().join("live.vrt"),
-                _ => folder.path().join(format!("level-{level}.vrt")),
-            };
-            let band = format!(
-                "<VRTRasterBand dataType='{numbers}' band='1' subClass='VRTDerivedRasterBand'>\
-                 <NoDataValue>nan</NoDataValue><PixelFunctionType>{FORMULA}</PixelFunctionType>\
-                 <PixelFunctionArguments work='{}'/><SourceTransferType>Float64</SourceTransferType>\
-                 {sources}{}</VRTRasterBand>",
-                work.0,
-                match level {
-                    0 => overviews.iter().rev().cloned().collect::<String>(),
-                    _ => String::new(),
-                }
-            );
+        let mut overviews = String::new();
+        for (level, (size, sources, work)) in levels.iter().enumerate().skip(1) {
+            let path = folder.path().join(format!("level-{level}.vrt"));
+            let band = derived(numbers, function, work.0, sources, "");
             std::fs::write(&path, grid.dataset(*size, &srs, &band)).map_err(written)?;
-            if level > 0 {
-                overviews.push(format!(
-                    "<Overview><SourceFilename relativeToVRT='0'>{}</SourceFilename>\
-                     <SourceBand>1</SourceBand></Overview>",
-                    escaped(&text_of(&path)?)
-                ));
-                continue;
-            }
-            return Ok(Live {
-                path,
-                _work: work,
-                _folder: folder,
-            });
+            write!(
+                overviews,
+                "<Overview><SourceFilename relativeToVRT='0'>{}</SourceFilename>\
+                 <SourceBand>1</SourceBand></Overview>",
+                escaped(&text_of(&path)?)
+            )
+            .expect("writing to a string");
         }
-        unreachable!("there is always the level of the raster itself")
+        let (size, sources, work) = &levels[0];
+        let path = folder.path().join("live.vrt");
+        let band = derived(numbers, function, work.0, sources, &overviews);
+        std::fs::write(&path, grid.dataset(*size, &srs, &band)).map_err(written)?;
+        let mut works: Vec<Registered> = Vec::new();
+        for (_, _, work) in levels {
+            if let Ok(work) = Arc::try_unwrap(work) {
+                works.push(work);
+            }
+        }
+        Ok(Live {
+            path,
+            _works: works,
+            _folder: folder,
+        })
     }
 
     /// Each thread that reads it opens it for itself.
     pub fn open(&self) -> Result<Raster> {
         open_computed(&self.path)
     }
+}
+
+/// A band computed by a function of ours, which GDAL starts with no data where no source has any.
+fn derived(numbers: &str, function: &str, work: u64, sources: &str, overviews: &str) -> String {
+    format!(
+        "<VRTRasterBand dataType='{numbers}' band='1' subClass='VRTDerivedRasterBand'>\
+         <NoDataValue>nan</NoDataValue><PixelFunctionType>{function}</PixelFunctionType>\
+         <PixelFunctionArguments work='{work}'/><SourceTransferType>Float64</SourceTransferType>\
+         {sources}{overviews}</VRTRasterBand>"
+    )
+}
+
+/// A band of a file as a source of a VRT, in the values it stands for, with no data where its mask says so. `from` is the part of
+/// the file read, which may be finer, and `to` where it lies in the level.
+fn source(
+    file: &Path,
+    band: usize,
+    conversion: (f64, f64),
+    from: [f64; 4],
+    to: [f64; 4],
+) -> Result<String> {
+    let (scale, offset) = conversion;
+    let [x, y, width, height] = from;
+    let [to_x, to_y, to_width, to_height] = to;
+    Ok(format!(
+        "<ComplexSource><SourceFilename relativeToVRT='0'>{}</SourceFilename>\
+         <SourceBand>{band}</SourceBand>\
+         <SrcRect xOff='{x:e}' yOff='{y:e}' xSize='{width:e}' ySize='{height:e}'/>\
+         <DstRect xOff='{to_x:e}' yOff='{to_y:e}' xSize='{to_width:e}' ySize='{to_height:e}'/>\
+         <UseMaskBand>true</UseMaskBand><ScaleOffset>{offset:e}</ScaleOffset>\
+         <ScaleRatio>{scale:e}</ScaleRatio></ComplexSource>",
+        escaped(&text_of(file)?)
+    ))
+}
+
+fn formula_levels(formula: &Formula, files: &[Named], folder: &Path) -> Result<Levels> {
+    let program = formula.bind(files)?;
+    let mut used: Vec<usize> = Vec::new();
+    for &(file, _) in &program.inputs {
+        if !used.contains(&file) {
+            used.push(file);
+        }
+    }
+    let first = files[used[0]].raster;
+    let grid = Grid::of(first);
+    // Each raster as a VRT that names it, with its mask and what it needs to be opened.
+    let mut kept = HashMap::new();
+    for &file in &used {
+        let raster = files[file].raster;
+        let path = folder.join(format!("source-{file}.vrt"));
+        keep(raster, &path).map_err(|error| error.context(files[file].name))?;
+        let is_same = same_pixels(first.transform(), raster.transform(), grid.size)
+            && (raster.info().width, raster.info().height) == grid.size
+            && match (&raster.info().crs, &first.info().crs) {
+                (Some(own), Some(wanted)) => Conversion::between(own, wanted)?.is_none(),
+                (own, wanted) => own.is_none() && wanted.is_none(),
+            };
+        kept.insert(file, (path, is_same));
+    }
+    let numbers = match (program.inputs.iter()).any(|&(file, band)| {
+        let about = &files[file].raster.info().bands[band - 1];
+        ["UInt32", "Int32", "UInt64", "Int64", "Float64"].contains(&about.data_type.as_str())
+    }) {
+        true => "Float64",
+        false => "Float32",
+    };
+    let srs = first.dataset().projection();
+    let inputs = program.inputs.clone();
+    let work = Arc::new(Registered::new(Work::Formula(program)));
+    let mut levels = Vec::new();
+    for (level, size) in grid.levels().into_iter().enumerate() {
+        let mut sources = String::new();
+        for &(file, band) in &inputs {
+            let raster = files[file].raster;
+            let (kept, is_same) = &kept[&file];
+            let (read, (width, height)) = match is_same {
+                // GDAL reads it reduced, from its overviews.
+                true => (kept.clone(), grid.size),
+                false => {
+                    let warped = folder.join(format!("warped-{file}-{level}.vrt"));
+                    if !warped.exists() {
+                        warp_level(raster, band, kept, &warped, &grid, size, &srs)
+                            .map_err(|error| error.context(files[file].name))?;
+                    }
+                    (warped, size)
+                }
+            };
+            let from = [0.0, 0.0, width as f64, height as f64];
+            let to = [0.0, 0.0, size.0 as f64, size.1 as f64];
+            let conversion = raster.info().bands[band - 1].conversion;
+            sources += &source(&read, band, conversion, from, to)?;
+        }
+        levels.push((size, sources, work.clone()));
+    }
+    Ok(Levels {
+        grid,
+        srs,
+        numbers,
+        function: FORMULA,
+        levels,
+    })
+}
+
+fn terrain_levels(file: &Named, band: usize, terrain: Terrain, folder: &Path) -> Result<Levels> {
+    let raster = file.raster;
+    let about = raster.number_band(band)?;
+    if !terrain.is_possible() {
+        return Err(Error::new("no light can come from there"));
+    }
+    let unit = match terrain {
+        Terrain::Slope { .. } | Terrain::Hillshade(_) => metres_of(about.unit.as_deref())?,
+        Terrain::Aspect | Terrain::Ruggedness | Terrain::Roughness | Terrain::Position => 1.0,
+    };
+    let kept = folder.join("source-0.vrt");
+    keep(raster, &kept).map_err(|error| error.context(file.name))?;
+    let grid = Grid::of(raster);
+    let crs = raster.dataset().spatial_ref().ok();
+    let mut levels = Vec::new();
+    for size in grid.levels() {
+        let across = grid.size.0 as f64 / size.0 as f64;
+        let down = grid.size.1 as f64 / size.1 as f64;
+        let mut sources = String::new();
+        // Each pixel with the one above it to the left first, row by row, by one pixel of the level.
+        for shift_down in -1_i32..=1 {
+            for shift_across in -1_i32..=1 {
+                let along = |shift: i32, length: usize, scale: f64| {
+                    let cut = f64::from(shift.unsigned_abs());
+                    let kept = length as f64 - cut;
+                    let (from, to) = (f64::from(shift.max(0)), f64::from((-shift).max(0)));
+                    (from * scale, kept * scale, to, kept)
+                };
+                let (x, width, to_x, to_width) = along(shift_across, size.0, across);
+                let (y, height, to_y, to_height) = along(shift_down, size.1, down);
+                let from = [x, y, width, height];
+                let to = [to_x, to_y, to_width, to_height];
+                sources += &source(&kept, band, about.conversion, from, to)?;
+            }
+        }
+        let survey = Survey {
+            terrain,
+            ground: Ground::under(crs.as_ref(), grid.transform_of(size), size),
+            unit,
+        };
+        levels.push((
+            size,
+            sources,
+            Arc::new(Registered::new(Work::Terrain(survey))),
+        ));
+    }
+    Ok(Levels {
+        srs: raster.dataset().projection(),
+        grid,
+        numbers: "Float32",
+        function: TERRAIN,
+        levels,
+    })
 }
 
 /// The pixels of a raster.
@@ -297,40 +410,47 @@ fn escaped(text: &str) -> String {
     escaped
 }
 
-/// The name GDAL knows the function of formulas by.
+/// The names GDAL knows our functions by.
 const FORMULA: &str = "geotiffy_formula";
+const TERRAIN: &str = "geotiffy_terrain";
+
+/// What a function works out for one level.
+enum Work {
+    Formula(Program),
+    Terrain(Survey),
+}
 
 /// What the functions work out, under numbers that the VRT files name.
-static WORKS: Mutex<Vec<(u64, Arc<Program>)>> = Mutex::new(Vec::new());
+static WORKS: Mutex<Vec<(u64, Arc<Work>)>> = Mutex::new(Vec::new());
 
 /// Removes what it names when it is dropped.
 struct Registered(u64);
 
 impl Registered {
-    fn new(program: Program) -> Registered {
+    fn new(work: Work) -> Registered {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         static FUNCTIONS: Once = Once::new();
         FUNCTIONS.call_once(|| {
-            let name = CString::new(FORMULA).expect("no nul");
-            // SAFETY: the name is copied by GDAL, and the function lives as long as the program.
-            let done = unsafe {
-                gdal_sys::GDALAddDerivedBandPixelFuncWithArgs(
-                    name.as_ptr(),
-                    Some(run_formula),
-                    c"".as_ptr(),
-                )
-            };
-            assert_eq!(done, CPLErr::CE_None, "GDAL takes a pixel function");
+            let functions: [(_, GDALDerivedPixelFuncWithArgs, &CStr); 2] = [
+                (FORMULA, Some(run_formula), c""),
+                (
+                    TERRAIN,
+                    Some(run_terrain),
+                    c"<PixelFunctionArgumentsList><Argument type='builtin' value='yoff'/></PixelFunctionArgumentsList>",
+                ),
+            ];
+            for (name, function, wanted) in functions {
+                let name = CString::new(name).expect("no nul");
+                // SAFETY: GDAL copies the texts, and the functions live as long as the program.
+                let done = unsafe {
+                    gdal_sys::GDALAddDerivedBandPixelFuncWithArgs(name.as_ptr(), function, wanted.as_ptr())
+                };
+                assert_eq!(done, CPLErr::CE_None, "GDAL takes a pixel function");
+            }
         });
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        works().push((number, Arc::new(program)));
+        works().push((number, Arc::new(work)));
         Registered(number)
-    }
-
-    fn program(&self) -> Arc<Program> {
-        let works = works();
-        let found = works.iter().find(|(number, _)| *number == self.0);
-        found.expect("registered").1.clone()
     }
 }
 
@@ -341,7 +461,7 @@ impl Drop for Registered {
 }
 
 /// Nothing that can panic runs while it is held.
-fn works() -> std::sync::MutexGuard<'static, Vec<(u64, Arc<Program>)>> {
+fn works() -> std::sync::MutexGuard<'static, Vec<(u64, Arc<Work>)>> {
     WORKS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -358,35 +478,154 @@ unsafe extern "C" fn run_formula(
     line_space: c_int,
     arguments: CSLConstList,
 ) -> CPLErr::Type {
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> std::result::Result<(), String> {
-        let mut number = None;
-        let mut at = arguments;
+    let call = Call {
+        sources,
+        count,
+        out,
+        size: (width, height),
+        types: (source_type, out_type),
+        spaces: (pixel_space, line_space),
+        arguments,
+    };
+    // SAFETY: GDAL passes what it says it does.
+    unsafe { call.answer() }
+}
+
+/// What GDAL calls to compute terrain: the nine sources are the heights shifted by one pixel each way.
+unsafe extern "C" fn run_terrain(
+    sources: *mut *mut c_void,
+    count: c_int,
+    out: *mut c_void,
+    width: c_int,
+    height: c_int,
+    source_type: GDALDataType::Type,
+    out_type: GDALDataType::Type,
+    pixel_space: c_int,
+    line_space: c_int,
+    arguments: CSLConstList,
+) -> CPLErr::Type {
+    let call = Call {
+        sources,
+        count,
+        out,
+        size: (width, height),
+        types: (source_type, out_type),
+        spaces: (pixel_space, line_space),
+        arguments,
+    };
+    // SAFETY: GDAL passes what it says it does.
+    unsafe { call.answer() }
+}
+
+/// A call of GDAL to one of our functions, with what it passes.
+struct Call {
+    sources: *mut *mut c_void,
+    count: c_int,
+    out: *mut c_void,
+    size: (c_int, c_int),
+    /// Of the sources, and of `out`.
+    types: (GDALDataType::Type, GDALDataType::Type),
+    /// Between the pixels and between the rows of `out`, in bytes.
+    spaces: (c_int, c_int),
+    arguments: CSLConstList,
+}
+
+impl Call {
+    /// Works out the pixels, and tells GDAL why when it cannot.
+    ///
+    /// # Safety
+    ///
+    /// What it holds is as GDAL passes it: `count` sources of `size` numbers of their type each, an `out` of `size` numbers
+    /// of its type spaced as it says, and a list of arguments that ends with a null pointer.
+    unsafe fn answer(&self) -> CPLErr::Type {
+        // SAFETY: as the caller promises.
+        let outcome = catch_unwind(AssertUnwindSafe(|| unsafe { self.work_out() }));
+        let problem = match outcome {
+            Ok(Ok(())) => return CPLErr::CE_None,
+            Ok(Err(problem)) => problem,
+            Err(_) => "computing it stopped unexpectedly".to_owned(),
+        };
+        let message = CString::new(problem).unwrap_or_default();
+        // SAFETY: the format takes one string, which outlives the call.
+        unsafe {
+            gdal_sys::CPLError(
+                CPLErr::CE_Failure,
+                // CPLE_AppDefined
+                1,
+                c"%s".as_ptr(),
+                message.as_ptr(),
+            );
+        }
+        CPLErr::CE_Failure
+    }
+
+    /// # Safety
+    ///
+    /// As for [`Call::answer`].
+    unsafe fn work_out(&self) -> std::result::Result<(), String> {
+        let (mut number, mut top) = (None, 0.0);
+        let mut at = self.arguments;
         // SAFETY: GDAL gives a list of strings that ends with a null pointer, or none.
         while !at.is_null() && !unsafe { *at }.is_null() {
             let item = unsafe { CStr::from_ptr(*at) }.to_str().unwrap_or_default();
             if let Some(found) = item.strip_prefix("work=") {
                 number = found.parse::<u64>().ok();
+            } else if let Some(found) = item.strip_prefix("yoff=") {
+                top = found.parse::<f64>().unwrap_or_default();
             }
             at = unsafe { at.add(1) };
         }
-        let number = number.ok_or("the file names no formula")?;
-        let program = (works().iter().find(|(known, _)| *known == number))
-            .map(|(_, program)| program.clone())
-            .ok_or("the formula of this layer is no longer there")?;
-        let (width, height) = (width as usize, height as usize);
+        let number = number.ok_or("the file names nothing to work out")?;
+        let work = (works().iter().find(|(known, _)| *known == number))
+            .map(|(_, work)| work.clone())
+            .ok_or("what this layer works out is no longer there")?;
+        let (width, height) = (self.size.0 as usize, self.size.1 as usize);
         let pixels = width * height;
-        if count as usize != program.inputs.len() || source_type != GDALDataType::GDT_Float64 {
-            return Err("the file does not match its formula".into());
+        let wanted = match &*work {
+            Work::Formula(program) => program.inputs.len(),
+            Work::Terrain(_) => 9,
+        };
+        if self.count as usize != wanted || self.types.0 != GDALDataType::GDT_Float64 {
+            return Err("the file does not match what it works out".into());
         }
-        let mut inputs = Vec::with_capacity(pixels * program.inputs.len());
-        for index in 0..program.inputs.len() {
-            // SAFETY: GDAL gives as many sources as it says, each of `pixels` numbers of the type it says.
-            let source =
-                unsafe { std::slice::from_raw_parts(*sources.add(index) as *const f64, pixels) };
-            inputs.extend_from_slice(source);
-        }
+        // SAFETY: GDAL gives as many sources as it says, each of `pixels` numbers of the type it says.
+        let sources: Vec<&[f64]> = (0..wanted)
+            .map(|index| unsafe {
+                std::slice::from_raw_parts(*self.sources.add(index) as *const f64, pixels)
+            })
+            .collect();
         let mut result = vec![f64::NAN; pixels];
-        program.run(&inputs, 0, &mut result);
+        match &*work {
+            Work::Formula(program) => program.run(&sources.concat(), 0, &mut result),
+            Work::Terrain(survey) => {
+                // The heights with a border of one pixel, which comes from the sources that are shifted.
+                let wide = width + 2;
+                let mut around = vec![f64::NAN; wide * (height + 2)];
+                for (index, source) in sources.iter().enumerate() {
+                    let (down, across) = (index / 3, index % 3);
+                    for row in 0..height {
+                        let from = &source[row * width..(row + 1) * width];
+                        let start = (row + down) * wide + across;
+                        around[start..start + width].copy_from_slice(from);
+                    }
+                }
+                let inner = crate::raster::Window {
+                    x: 1,
+                    y: 1,
+                    width,
+                    height,
+                };
+                survey.run_from(
+                    &around,
+                    (wide, height + 2),
+                    top - 1.0,
+                    inner,
+                    0,
+                    &mut result,
+                );
+            }
+        }
+        let (out_type, (pixel_space, line_space)) = (self.types.1, self.spaces);
         for row in 0..height {
             // SAFETY: GDAL's buffer holds `height` rows of `width` values of its type, spaced as it says.
             unsafe {
@@ -394,7 +633,7 @@ unsafe extern "C" fn run_formula(
                     result[row * width..].as_ptr().cast(),
                     GDALDataType::GDT_Float64,
                     8,
-                    out.cast::<u8>().add(row * line_space as usize).cast(),
+                    self.out.cast::<u8>().add(row * line_space as usize).cast(),
                     out_type,
                     pixel_space,
                     width as i64,
@@ -402,24 +641,7 @@ unsafe extern "C" fn run_formula(
             }
         }
         Ok(())
-    }));
-    let problem = match outcome {
-        Ok(Ok(())) => return CPLErr::CE_None,
-        Ok(Err(problem)) => problem,
-        Err(_) => "computing it stopped unexpectedly".to_owned(),
-    };
-    let message = CString::new(problem).unwrap_or_default();
-    // SAFETY: the format takes one string, which outlives the call.
-    unsafe {
-        gdal_sys::CPLError(
-            CPLErr::CE_Failure,
-            // CPLE_AppDefined
-            1,
-            c"%s".as_ptr(),
-            message.as_ptr(),
-        );
     }
-    CPLErr::CE_Failure
 }
 
 #[cfg(test)]
