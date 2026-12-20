@@ -14,7 +14,8 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 The order of 2026-12-20, agreed by the user: a planning pass first, then a 3D trial, then the change map. The 3D view comes before water and sight: the
 depth of water, what can be seen from a place, cut and fill and background themes are what it shows best, and only it is a large unknown.
 
-1. Planning pass up to the release, no code: sort the 40 raster features marked "Later" into the phases they belong to (and mark those already built),
+1. Planning pass up to the release, no code: sort the 39 raster features marked "Later" into the phases they belong to (and mark those already built:
+   done, proposed in [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)),
    vet the 3D renderer and how a surface larger than memory is drawn and tested, and vet a library for vector shapes (GEOS is LGPL and left out today). Ends
    with one ordered list up to the release, in this file. It also decides whether 6, 7, 9 and 10 below come before the release (the user, 2026-12-20).
 2. A 3D trial, like the proof of the stack: the hills tilted and turned in the real window on Windows, Linux and the Mac. It settles the renderer.
@@ -50,7 +51,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 **Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
 results](#done-see-it-while-you-change-it)). The order up to the release was reassessed with the user: next is the planning pass (1 above),
-on `main` as it only changes this file and the feature lists. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+on `main` as it only changes this file and the feature lists. Done so far: the sorting of the raster features, and the renderer read from the code
+(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). Being researched: 3D drawing, and libraries for vector
+shapes. Then: a list of vector features, as the raster one, and the ordered list up to the release. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**

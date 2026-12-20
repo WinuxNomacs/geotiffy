@@ -59,8 +59,8 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 | Brightness, contrast, gamma, saturation | First | Ours | |
 | Legend with the colours and values | First | Ours | |
 | Copy a style to another layer, save and load it | First | Ours | In our own format |
-| Blending modes (multiply and others) | Later | Ours | |
-| Contour lines as a style | Later | Ours | |
+| Blending modes (multiply and others) | Later | Ours | "Shade with" in "Style" covers the common use (2026-12-20), as ArcGIS's theme proposed: one choice in place of blending modes |
+| Contour lines as a style | Later | Ours | Built on 2026-12-20, not released yet |
 | Raster attribute tables | Later | GDAL | |
 | Read QGIS style files (`.qml`) | Later | Ours | Helps people moving from QGIS |
 | Single colour, arrows for direction data | Out | Ours | |
@@ -141,6 +141,28 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 | Graphical model builder | Out | Ours | Scripts and commands replace it |
 | Python plugins inside the program | Out | Ours | Would mean shipping Python |
 | QGIS Server settings | Out | Ours | |
+
+## Where the features marked "Later" go
+
+Proposed on 2026-12-20 by the planning pass, not yet agreed. The user wants all of them in the next release (2026-12-20). The 39 rows go to the
+phases of [upcoming-changes.md](../upcoming-changes.md) where they are first needed, or to six new phases.
+
+| Phase | Features | 3D |
+|---|---|---|
+| Built or covered | Contour lines as a style (built); blending modes (covered by "Shade with") | |
+| 3D | 3D view | |
+| What changed between two surveys | Raster to polygons (the numbered areas), align rasters to one grid (and `--like`), statistics across several rasters | Cut and fill draped |
+| Water and sight | Viewshed, hydrology | Seen and unseen draped, water as a level |
+| Can I trust this surface | Sample values at points, zonal histogram, history of the tools run | Points at their heights |
+| From raw surface to clean ground | Ground filter and smoothing, total curvature, blur and neighbourhood filters | |
+| Vector layers: editing and analysis | Interpolate points to a raster, heatmap and line density, distance to cells | Shapes edited at their heights |
+| Remote files and folders of tiles | Virtual raster (written by us only), split into tiles and tile index, WMS and WMTS | |
+| New: the map, arranged | Bearings and angles, layer groups and map themes, bookmarks and an overview panel, several map views side by side, a layer shown by scale | A 2D and a 3D view side by side; a bookmark keeps the camera |
+| New: maps for print | Scale bar, north arrow, grid and title; print layouts | A 3D view on a page |
+| New: more formats | JPEG 2000, WebP and JPEG XL, saving as other formats, map tiles (XYZ, MBTiles), XYZ text, RGB and palette, black or white borders, pansharpening | |
+| New: coming from QGIS | QGIS styles (`.qml`), QGIS projects (`.qgs`, `.qgz`), raster attribute tables | |
+| New: georeferencer | Placing a scanned map with control points | |
+| New: other languages | The interface in other languages: last before the release, once its text has settled | |
 
 ## Decisions
 
