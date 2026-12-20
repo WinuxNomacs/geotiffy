@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use geotiffy_core::{
     Area, Basemap, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, Key, LayerContent, Light,
     Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape, Project,
-    ProjectLayer, Quantity, Ramp, Raster, Recipe, Separator, Service, Split, Style, TableColumn,
-    TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
+    ProjectLayer, Quantity, Ramp, Raster, Recipe, Separator, Service, Shade, Split, Style,
+    TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -39,6 +39,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         }),
         layers: vec![
             ProjectLayer {
+                shade: None,
                 content: LayerContent::File {
                     style: style(&top, Ramp::Batlow),
                     file: top,
@@ -49,6 +50,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 opacity: 0.5,
             },
             ProjectLayer {
+                shade: None,
                 content: LayerContent::File {
                     style: style(&below, Ramp::Viridis),
                     file: below,
@@ -292,11 +294,13 @@ fn a_project_draws_its_shown_layers_in_order_over_its_view() {
             raster: &below,
             style: &styles[1],
             opacity: 1.0,
+            shade: None,
         },
         Drawn::Raster {
             raster: &top,
             style: &styles[0],
             opacity: 0.5,
+            shade: None,
         },
     ];
     assert_eq!(
@@ -340,6 +344,7 @@ fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_
         write(&file);
         let style = Raster::open(&file).unwrap().first_style().unwrap();
         let layer = ProjectLayer {
+            shade: None,
             name: name.into(),
             is_visible: true,
             opacity: 1.0,
@@ -390,6 +395,7 @@ fn own_service(server: &TileServer) -> Service {
 
 fn basemap_layer(service: Service) -> ProjectLayer {
     ProjectLayer {
+        shade: None,
         name: service.name.clone(),
         is_visible: true,
         opacity: 1.0,
@@ -578,6 +584,7 @@ fn field_layer(folder: &Path, corners: &[(f64, f64)]) -> ProjectLayer {
     );
     fs::write(&file, text).unwrap();
     ProjectLayer {
+        shade: None,
         content: LayerContent::Vector {
             file,
             style: VectorStyle {
@@ -826,6 +833,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            shade: None,
             content: LayerContent::Vector {
                 file,
                 style: VectorStyle::nth(0),
@@ -850,6 +858,7 @@ fn one_vector_layer(file: PathBuf) -> Project {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            shade: None,
             content: LayerContent::Vector {
                 file,
                 style: VectorStyle::nth(0),
@@ -927,6 +936,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
     let table = folder.path().join("points.txt");
     fs::write(&table, "0;0\n10,0;0\n").unwrap();
     let layer = |east: usize, north: usize| ProjectLayer {
+        shade: None,
         content: LayerContent::Vector {
             file: table.clone(),
             style: VectorStyle::nth(0),
@@ -1052,6 +1062,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
 
 fn live_layer(name: &str, recipe: Recipe, sources: &[(&str, usize)]) -> ProjectLayer {
     ProjectLayer {
+        shade: None,
         name: name.into(),
         is_visible: true,
         opacity: 1.0,
@@ -1311,6 +1322,7 @@ fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_o
         raster: &placed,
         style: &style,
         opacity: 1.0,
+        shade: None,
     };
     let expected = draw_map(&[drawn], view, 200, 200).unwrap().picture;
 
@@ -1340,4 +1352,163 @@ fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_o
         error.starts_with(&format!("cannot open {}", hills.file().unwrap().display())),
         "{error}"
     );
+}
+
+#[test]
+fn a_project_keeps_the_shading_of_its_layers_and_draws_it_also_from_hidden_heights() {
+    let (folder, file, mut project) = survey();
+    project.save(&file, false).unwrap();
+    let unshaded = project
+        .draw(1000, &Web::new(None), &[], &mut go_on)
+        .unwrap();
+    // The lower hills shaded by the upper ones, which are hidden.
+    let shade = Shade {
+        band: 1,
+        light: Light {
+            direction: 300.0,
+            height: 40.0,
+            exaggeration: 2.0,
+            from_several_sides: true,
+        },
+        strength: 0.7,
+    };
+    project.layers[1].shade = Some((0, shade));
+    project.layers[0].is_visible = false;
+    project.save(&file, true).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(document["geotiffy_project"], 4);
+    let kept = serde_json::json!({"layer": 1, "band": 1, "strength": 0.7,
+        "light": {"direction": 300.0, "height": 40.0, "exaggeration": 2.0, "several_sides": true}});
+    assert_eq!(document["layers"][1]["shade"], kept);
+    assert!(document["layers"][0].get("shade").is_none());
+    assert_eq!(Project::load(&file).unwrap(), project);
+
+    let open = |place: usize| {
+        let raster = Raster::open(project.layers[place].file().unwrap()).unwrap();
+        PlacedRaster::new(raster, project.crs.as_ref()).unwrap()
+    };
+    let (heights, lower) = (open(0), open(1));
+    let view = project.view.unwrap();
+    let style = (lower.find_ranges(project.layers[1].style().unwrap(), view)).unwrap();
+    let drawn = Drawn::Raster {
+        raster: &lower,
+        style: &style,
+        opacity: 1.0,
+        shade: Some((&heights, shade)),
+    };
+    let expected = draw_map(&[drawn], view, 100, 100).unwrap().picture;
+    let picture = (project
+        .draw(1000, &Web::new(None), &[], &mut go_on)
+        .unwrap())
+    .drawing
+    .picture;
+    assert_eq!(picture.rgba, expected.rgba);
+    assert_ne!(picture.rgba, unshaded.drawing.picture.rgba);
+
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["layers"]);
+        let hostile = folder.path().join("hostile.geotiffy");
+        fs::write(&hostile, changed.to_string()).unwrap();
+        let error = Project::load(&hostile).unwrap_err().to_string();
+        let start = format!("cannot open the project {}: ", hostile.display());
+        error.strip_prefix(&start).expect(&error).to_owned()
+    };
+    let to_basemap = |layer: &mut serde_json::Value| {
+        let shade = layer.get("shade").cloned();
+        *layer = serde_json::json!({"name": "Streets", "shown": true, "opacity": 1.0, "basemap": {"service": "openstreetmap"}});
+        if let Some(shade) = shade {
+            layer["shade"] = shade;
+        }
+    };
+    let basemap_below = |layers: &mut serde_json::Value| to_basemap(&mut layers[0]);
+    let basemap_shaded = |layers: &mut serde_json::Value| {
+        layers[0]["shade"] = layers[1]["shade"].clone();
+        to_basemap(&mut layers[0]);
+    };
+    type Change<'a> = &'a dyn Fn(&mut serde_json::Value);
+    let cases: Vec<(Change, &str)> = vec![
+        (
+            &|layers| layers[1]["shade"]["layer"] = 2.into(),
+            "layer 2 is shaded by its own heights",
+        ),
+        (
+            &|layers| layers[1]["shade"]["layer"] = 3.into(),
+            "layer 2 is shaded by a layer that is not a raster of the project",
+        ),
+        (
+            &|layers| layers[1]["shade"]["layer"] = 0.into(),
+            "layer 2 is shaded by a layer that is not a raster of the project",
+        ),
+        (
+            &basemap_below,
+            "layer 2 is shaded by a layer that is not a raster of the project",
+        ),
+        (
+            &basemap_shaded,
+            "layer 1 is shaded, but only a raster can be",
+        ),
+        (
+            &|layers| layers[1]["shade"]["strength"] = 2.into(),
+            "layer 2 is shaded with a band, a light or a strength that makes no sense",
+        ),
+        (
+            &|layers| layers[1]["shade"]["band"] = 0.into(),
+            "layer 2 is shaded with a band, a light or a strength that makes no sense",
+        ),
+        (
+            &|layers| layers[1]["shade"]["light"]["height"] = 0.into(),
+            "layer 2 is shaded with a band, a light or a strength that makes no sense",
+        ),
+        (
+            &|layers| layers[1]["shade"]["more"] = 1.into(),
+            "it is damaged: unknown field",
+        ),
+    ];
+    for (change, expected) in cases {
+        let error = refused(change);
+        assert!(error.contains(expected), "{error}\nexpected: {expected}");
+    }
+
+    // What could not be opened again is not written either.
+    let mut itself = project.clone();
+    itself.layers[1].shade = Some((1, shade));
+    let error = itself.save(&file, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with("layer 2 is shaded by its own heights"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+
+    // Heights worked out while they are drawn, from hidden hills, shade too.
+    let mut steeper = live_layer("Steeper", formula("A * 3"), &[("a", 2)]);
+    steeper.is_visible = false;
+    let mut hills = project.layers[0].clone();
+    hills.is_visible = false;
+    let with_live = Project {
+        layers: vec![steeper, project.layers[1].clone(), hills],
+        ..project.clone()
+    };
+    let source = Raster::open(project.layers[0].file().unwrap()).unwrap();
+    let named = [Named {
+        name: "a",
+        raster: &source,
+    }];
+    let made = Live::new(&formula("A * 3"), &named).unwrap();
+    let steeper = PlacedRaster::new(made.open().unwrap(), project.crs.as_ref()).unwrap();
+    let drawn = Drawn::Raster {
+        raster: &lower,
+        style: &style,
+        opacity: 1.0,
+        shade: Some((&steeper, shade)),
+    };
+    let expected = draw_map(&[drawn], view, 100, 100).unwrap().picture;
+    let picture = (with_live
+        .draw(1000, &Web::new(None), &[], &mut go_on)
+        .unwrap())
+    .drawing
+    .picture;
+    assert_eq!(picture.rgba, expected.rgba);
+    assert_ne!(picture.rgba, unshaded.drawing.picture.rgba);
 }

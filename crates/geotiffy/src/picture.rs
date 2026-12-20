@@ -54,6 +54,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         .collect();
     let size = arguments.size as usize;
     let below = |service: Service| ProjectLayer {
+        shade: None,
         name: service.name.clone(),
         is_visible: true,
         opacity: 1.0,
@@ -107,6 +108,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         };
         let style = arguments.style.as_deref();
         let file = ProjectLayer {
+            shade: None,
             name: String::new(),
             is_visible: true,
             opacity: 1.0,
@@ -151,6 +153,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                     .into());
                 };
                 let file = ProjectLayer {
+                    shade: None,
                     name: String::new(),
                     is_visible: true,
                     opacity: 1.0,

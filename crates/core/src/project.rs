@@ -24,6 +24,7 @@ use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
+use crate::relief::Shade;
 use crate::style::Style;
 use crate::style_file::{Document, Lamp};
 use crate::terrain::Terrain;
@@ -73,6 +74,9 @@ pub struct ProjectLayer {
     /// From 0, which is see-through, to 1.
     pub opacity: f32,
     pub content: LayerContent,
+    /// The layer whose heights light and darken its colours, by its place in the list counted from 0, and how. Only a
+    /// raster or a live layer has one.
+    pub shade: Option<(usize, Shade)>,
 }
 
 /// What a layer of a project shows.
@@ -232,8 +236,10 @@ impl Project {
         own: &[Service],
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
+        /// Heights whose light falls on a raster.
+        type Shading = Option<(Box<PlacedRaster>, Shade)>;
         enum Shown {
-            Raster(Style, f32, Box<PlacedRaster>),
+            Raster(Style, f32, Box<PlacedRaster>, Shading),
             Basemap(Basemap, f32),
             Vector(VectorStyle, f32, Arc<PlacedFeatures>),
         }
@@ -249,8 +255,9 @@ impl Project {
             error.context(format_args!("cannot draw {}", layer.name))
         };
         // Before the rasters opened from them, which have to be closed first.
-        let shown_places: Vec<usize> = layers.iter().map(|(place, _)| *place).collect();
-        let lives = self.lives(&shown_places)?;
+        let shown_places = layers.iter().map(|(place, _)| *place);
+        let shading = layers.iter().filter_map(|(_, layer)| Some(layer.shade?.0));
+        let lives = self.lives(&shown_places.chain(shading).collect::<Vec<_>>())?;
         let mut rasters = Vec::new();
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
@@ -345,19 +352,50 @@ impl Project {
         let mut placed_before: Vec<(Arc<Features>, Option<&Crs>, Arc<PlacedFeatures>)> = Vec::new();
         let mut shown = Vec::new();
         let mut empty = None;
+        // The heights that shade a layer, which may be hidden.
+        let shading = |layer: &ProjectLayer| -> Result<Shading> {
+            let Some((source, shade)) = layer.shade else {
+                return Ok(None);
+            };
+            let heights = &self.layers[source];
+            let raster = match &heights.content {
+                LayerContent::File { file, layer, .. } => {
+                    Raster::open_layer(file, layer.as_deref())
+                        .map_err(|error| cannot(file, error))?
+                }
+                _ => lives[&source]
+                    .open()
+                    .map_err(|error| cannot_live(heights, error))?,
+            };
+            let placed = PlacedRaster::new(raster, crs.as_ref())
+                .map_err(|error| cannot_live(heights, error))?;
+            Ok(Some((placed.into(), shade)))
+        };
         for (_, layer) in layers {
             match &layer.content {
                 LayerContent::File { file, style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot(file, error))?;
-                    shown.push(Shown::Raster(style.clone(), layer.opacity, placed.into()));
+                    let shading = shading(layer)?;
+                    shown.push(Shown::Raster(
+                        style.clone(),
+                        layer.opacity,
+                        placed.into(),
+                        shading,
+                    ));
                 }
                 LayerContent::Live { style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot_live(layer, error))?;
-                    shown.push(Shown::Raster(style.clone(), layer.opacity, placed.into()));
+                    let shading = shading(layer)?;
+                    shown.push(Shown::Raster(
+                        style.clone(),
+                        layer.opacity,
+                        placed.into(),
+                        shading,
+                    ));
                 }
                 LayerContent::Vector { file, style, .. } => {
                     let (features, assumed) = vectors.next().expect("each has been opened above");
@@ -426,7 +464,10 @@ impl Project {
         }
         let placed: Vec<Placed> = (shown.iter())
             .map(|shown| match shown {
-                Shown::Raster(style, opacity, raster) => Placed::Raster(raster, style, *opacity),
+                Shown::Raster(style, opacity, raster, shading) => {
+                    let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
+                    Placed::Raster(raster, style, *opacity, shade)
+                }
                 Shown::Basemap(basemap, opacity) => Placed::Basemap(basemap, *opacity),
                 Shown::Vector(style, opacity, features) => {
                     Placed::Vector(features, style, *opacity)
@@ -457,7 +498,7 @@ impl Project {
 
     /// Works out the live layers at these places, after those that they are worked out from, each once.
     fn lives(&self, wanted: &[usize]) -> Result<HashMap<usize, Live>> {
-        if let Some((place, mistake)) = live_mistake(&self.layers) {
+        if let Some((place, mistake)) = mistake(&self.layers) {
             return Err(Error::new(format!("layer {} {mistake}", place + 1)));
         }
         let mut needed: Vec<usize> = Vec::new();
@@ -509,7 +550,7 @@ impl Project {
         if self.layers.len() > MOST_LAYERS {
             return Err(Error::new(format!("it has more than {MOST_LAYERS} layers")));
         }
-        if let Some((place, mistake)) = live_mistake(&self.layers) {
+        if let Some((place, mistake)) = mistake(&self.layers) {
             return Err(Error::new(format!("layer {} {mistake}", place + 1)));
         }
         if let Some(view) = self.view
@@ -548,6 +589,7 @@ impl Project {
                 basemap: None,
                 vector: None,
                 live: None,
+                shade: layer.shade.as_ref().map(ShadeEntry::of),
             };
             let name = |file: &Path| match relative(file, folder) {
                 Some(name) => Ok(name),
@@ -600,7 +642,9 @@ impl Project {
             self.layers.iter().any(|layer| is_one(&layer.content))
         };
         Ok(ProjectFile {
-            geotiffy_project: if has(|content| matches!(content, LayerContent::Live { .. })) {
+            geotiffy_project: if has(|content| matches!(content, LayerContent::Live { .. }))
+                || self.layers.iter().any(|layer| layer.shade.is_some())
+            {
                 VERSION
             } else if has(|content| matches!(content, LayerContent::Vector { .. })) {
                 VERSION_WITHOUT_LIVE
@@ -646,7 +690,7 @@ impl PlacedRaster {
         let basemap = Basemap::new(service.clone(), map.unwrap_or(own))?;
         let layers = [
             Placed::Basemap(&basemap, 1.0),
-            Placed::Raster(self, style, 1.0),
+            Placed::Raster(self, style, 1.0, None),
         ];
         draw_placed(
             &layers,
@@ -660,7 +704,13 @@ impl PlacedRaster {
 
 /// A layer of a picture, with its opacity.
 enum Placed<'a> {
-    Raster(&'a PlacedRaster, &'a Style, f32),
+    /// With the heights that shade it.
+    Raster(
+        &'a PlacedRaster,
+        &'a Style,
+        f32,
+        Option<(&'a PlacedRaster, Shade)>,
+    ),
     Basemap(&'a Basemap, f32),
     Vector(&'a PlacedFeatures, &'a VectorStyle, f32),
 }
@@ -744,7 +794,7 @@ fn draw_placed(
     let found = layers
         .iter()
         .map(|layer| match layer {
-            Placed::Raster(raster, style, _) => Ok((Some(raster.find_ranges(style, area)?), None)),
+            Placed::Raster(raster, style, ..) => Ok((Some(raster.find_ranges(style, area)?), None)),
             Placed::Vector(..) => Ok((None, None)),
             Placed::Basemap(basemap, _) => {
                 let service = basemap.service();
@@ -771,10 +821,11 @@ fn draw_placed(
         .collect::<Result<Vec<(Option<Style>, Option<(u8, Tiles)>)>>>()?;
     let drawn: Vec<Drawn> = (layers.iter().zip(&found))
         .filter_map(|(layer, (style, tiles))| match (layer, style, tiles) {
-            (&Placed::Raster(raster, _, opacity), Some(style), _) => Some(Drawn::Raster {
+            (&Placed::Raster(raster, _, opacity, shade), Some(style), _) => Some(Drawn::Raster {
                 raster,
                 style,
                 opacity,
+                shade,
             }),
             (&Placed::Basemap(basemap, opacity), _, Some((level, tiles))) => Some(Drawn::Basemap {
                 basemap,
@@ -864,6 +915,12 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
             if entry.name.chars().count() > LONGEST_NAME {
                 return Err(wrong("has too long a name"));
             }
+            let shade = match entry.shade {
+                Some(shade) => Some(shade.shade().ok_or_else(|| {
+                    wrong("is shaded by a layer that is not a raster of the project")
+                })?),
+                None => None,
+            };
             let named = entry.layer;
             if named.is_some() && (entry.style.is_none() || entry.live.is_some()) {
                 return Err(wrong(
@@ -946,6 +1003,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 _ => return Err(wrong("is neither a raster with its style, nor a vector file with its look, nor a basemap, nor a live layer")),
             };
             Ok(ProjectLayer {
+                shade,
                 name: printable(&entry.name),
                 is_visible: entry.shown,
                 opacity: entry.opacity,
@@ -953,10 +1011,44 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
             })
         });
     let layers: Vec<ProjectLayer> = layers.collect::<Result<_>>()?;
-    if let Some((place, mistake)) = live_mistake(&layers) {
+    if let Some((place, mistake)) = mistake(&layers) {
         return Err(Error::new(format!("layer {} {mistake}", place + 1)));
     }
     Ok(Project { crs, view, layers })
+}
+
+/// The first layer that cannot be drawn as it is, by its place, and why.
+fn mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
+    live_mistake(layers).or_else(|| shade_mistake(layers))
+}
+
+/// The first layer whose shading cannot be: on a layer that is not a raster, from a layer that is not in the list, not a
+/// raster or the layer itself, or with a band, light or strength that makes no sense.
+fn shade_mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
+    let is_raster = |content: &LayerContent| {
+        matches!(
+            content,
+            LayerContent::File { .. } | LayerContent::Live { .. }
+        )
+    };
+    for (place, layer) in layers.iter().enumerate() {
+        let Some((source, shade)) = &layer.shade else {
+            continue;
+        };
+        let mistake = if !is_raster(&layer.content) {
+            "is shaded, but only a raster can be"
+        } else if *source == place {
+            "is shaded by its own heights"
+        } else if !layers.get(*source).is_some_and(|it| is_raster(&it.content)) {
+            "is shaded by a layer that is not a raster of the project"
+        } else if !shade.is_possible() {
+            "is shaded with a band, a light or a strength that makes no sense"
+        } else {
+            continue;
+        };
+        return Some((place, mistake.into()));
+    }
+    None
 }
 
 /// The first live layer that cannot be worked out as it is, by its place, and why: a source that is not in the list or not a
@@ -1242,6 +1334,43 @@ struct LayerEntry {
     vector: Option<VectorEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     live: Option<LiveEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shade: Option<ShadeEntry>,
+}
+
+/// The layer whose heights light and darken the colours of a raster, and how.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShadeEntry {
+    /// Its place in the list, counted from 1.
+    layer: usize,
+    /// Of the heights, counted from 1.
+    band: usize,
+    /// From 0 to 1.
+    strength: f64,
+    /// As in a style file.
+    light: Lamp,
+}
+
+impl ShadeEntry {
+    fn of((source, shade): &(usize, Shade)) -> ShadeEntry {
+        ShadeEntry {
+            layer: source + 1,
+            band: shade.band,
+            strength: shade.strength,
+            light: Lamp::of(&shade.light),
+        }
+    }
+
+    /// `None` for a place before the first.
+    fn shade(self) -> Option<(usize, Shade)> {
+        let shade = Shade {
+            band: self.band,
+            light: self.light.light(),
+            strength: self.strength,
+        };
+        Some((self.layer.checked_sub(1)?, shade))
+    }
 }
 
 /// What a live layer works out, and from which layers: a formula, or a terrain with its band and settings.
@@ -1535,6 +1664,7 @@ mod tests {
     #[test]
     fn saving_a_project_does_not_connect_to_the_computers_of_its_layers() {
         let layer = |file: &str| ProjectLayer {
+            shade: None,
             content: LayerContent::File {
                 file: file.into(),
                 style: Style::grey(crate::style::Channel::new(1, crate::style::Rule::USUAL)),
@@ -1607,6 +1737,7 @@ mod tests {
     #[test]
     fn other_computers_are_those_the_project_does_not_lie_on() {
         let layer = |file: &str| ProjectLayer {
+            shade: None,
             name: String::new(),
             is_visible: true,
             opacity: 1.0,

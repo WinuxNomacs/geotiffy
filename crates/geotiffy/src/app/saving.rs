@@ -206,6 +206,7 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
                 raster,
                 style,
                 opacity: *opacity,
+                shade: None,
             },
             Ready::Basemap(basemap, level, tiles) => Drawn::Basemap {
                 basemap,

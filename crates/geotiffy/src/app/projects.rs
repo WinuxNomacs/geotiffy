@@ -360,6 +360,7 @@ impl App {
         let ready: Vec<Queued> = ready
             .map(|(layer, live, style)| Queued {
                 layer: ProjectLayer {
+                    shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
                     opacity: layer.opacity,
@@ -504,6 +505,7 @@ impl App {
         }
         let queued = Queued {
             layer: ProjectLayer {
+                shade: None,
                 name: found.name.clone(),
                 is_visible: found.is_visible,
                 opacity: found.opacity,
@@ -570,6 +572,7 @@ impl App {
                 place: (self.project_places.iter())
                     .find_map(|(place, other)| (*other == id).then_some(*place)),
                 layer: ProjectLayer {
+                    shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
                     opacity: layer.opacity,

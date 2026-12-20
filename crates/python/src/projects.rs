@@ -222,6 +222,7 @@ impl Given {
                 // Its ranges are found where it is drawn.
                 let usual = || Style::grey(Channel::new(1, Rule::USUAL));
                 layers.push(ProjectLayer {
+                    shade: None,
                     content: LayerContent::Live {
                         recipe: live.recipe()?,
                         sources: live.sources.clone(),
@@ -308,6 +309,7 @@ impl Given {
                 _ => return Err(Error::new_err("a layer is either a file or a basemap")),
             };
             layers.push(ProjectLayer {
+                shade: None,
                 name: layer.name,
                 is_visible: layer.visible,
                 opacity: layer.opacity,

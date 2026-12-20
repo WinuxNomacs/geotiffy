@@ -31,6 +31,7 @@ mod polygon_layers;
 mod projects;
 mod reading;
 mod relief;
+mod shading;
 mod styling;
 mod terrain;
 mod volumes;

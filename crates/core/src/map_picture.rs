@@ -11,6 +11,7 @@ use crate::new_file::NewFile;
 use crate::picture::Picture;
 use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
+use crate::relief::Shade;
 use crate::style::Style;
 
 /// A layer that is part of the picture. Opacity goes from 0, which is see-through, to 1.
@@ -20,6 +21,8 @@ pub enum Drawn<'a> {
         raster: &'a PlacedRaster,
         style: &'a Style,
         opacity: f32,
+        /// Heights whose light falls on its colours.
+        shade: Option<(&'a PlacedRaster, Shade)>,
     },
     /// The tiles of one level, which must hold all that the picture shows of it.
     Basemap {
@@ -114,13 +117,21 @@ impl Drawn<'_> {
                 raster,
                 style,
                 opacity,
+                shade,
             } => {
-                let drawing = (raster.draw(style, area, width, height)).map_err(|error| {
+                let cannot = |raster: &PlacedRaster, error: Error| {
                     let file = &raster.raster().info().path;
                     error.context(format_args!("cannot draw {}", file.display()))
-                })?;
+                };
+                let mut drawing = (raster.draw(style, area, width, height))
+                    .map_err(|error| cannot(raster, error))?;
+                let mut is_rough = drawing.is_rough;
+                if let Some((heights, shade)) = &shade {
+                    is_rough |= (heights.shade(&mut drawing.picture, shade, area))
+                        .map_err(|error| cannot(heights, error))?;
+                }
                 lay_over(below, &drawing.picture.rgba, opacity);
-                Ok(drawing.is_rough)
+                Ok(is_rough)
             }
             Drawn::Basemap {
                 basemap,
