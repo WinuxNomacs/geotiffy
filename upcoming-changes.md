@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Part 5
-   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): step 1 of 4 is done.
+   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): steps 1 and 2 of 4 are done, the window is next.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -561,7 +561,18 @@ Planned with the user on 2026-12-19. Branch `vector-labels`.
     shapes are, and a point outside the picture has none.
   - The font comes from `epaint_default_fonts`, which is files only and in the program already. Still to measure in step 4: what the Python
     package grows by.
-- **Step 2, next:** labels along lines.
+- **Step 2, built:** the label of a line is turned along it (`Run` and `Room` in `crates/core/src/labels.rs`). It lies on the longest part of
+  the feature's lines that the picture shows without a break, with the line through the middle of its capitals, and reads from left to right
+  (straight up, from below). It is tried in the middle of that part, then a quarter and three quarters along where another label is in the way.
+  A line that is shorter than its text, or bends so that the text would leave it (the straight way between where the text begins and ends is
+  under 0.9 of its width), has none until it is looked at nearer. Turned text takes only the squares it covers, not the box around it, so
+  labels of lines that lie side by side all show.
+  - Looked at in a sample picture: level, slanted, upright and gently waving lines, and one too short for its text.
+  - 30 breaks made on purpose: 29 noticed (8 after a case was added for each), and one that changes nothing (a part of a line that lies
+    outside ends a run, which leaving the picture has ended already; it stays as a guard). One condition that could never matter was removed.
+  - **To tell the user:** text follows a line as a straight piece, it does not bend with it letter by letter. A feature of points and lines
+    has its label at the point; one with a polygon, inside the polygon.
+- **Step 3, next:** the window.
 
 **Decided by the user, 2026-12-19:**
 

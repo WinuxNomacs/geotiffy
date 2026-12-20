@@ -7,7 +7,7 @@ use crate::identify::number_text;
 use crate::ink::Ink;
 use crate::picture::Picture;
 use crate::placed::Area;
-use crate::placed_features::{PlacedFeatures, Tile, VectorStyle};
+use crate::placed_features::{PlacedFeatures, Tile, VectorStyle, cut};
 use crate::text::{Writer, Written};
 
 /// What is written at each feature of a layer.
@@ -26,11 +26,13 @@ pub struct PlacedLabel {
     /// Counted from 0, as in the file.
     pub feature: usize,
     pub text: String,
-    /// The place on the map that it belongs to: a point, or a place inside a polygon.
+    /// The place on the map that it belongs to: a point, a place inside a polygon, or the middle of the part of a line
+    /// that the picture shows.
     pub at: (f64, f64),
     /// The height of the feature there, when its file gives one.
     pub height: Option<f64>,
-    /// Which way the text runs in the picture, one pixel long: to the right for level text.
+    /// Which way the text runs in the picture, one pixel long: to the right for level text, and along a line for the
+    /// label of one.
     pub direction: (f32, f32),
     /// Where the line that the text stands on begins, in pixels.
     from: (f32, f32),
@@ -169,8 +171,8 @@ fn tidy(text: &str) -> Option<String> {
 impl PlacedFeatures {
     /// Gives the features in a picture of `width` by `height` pixels their labels, as the style says. Features with lower
     /// numbers come first, and a label that would lie over one that has its place is left out. Polygons have theirs
-    /// inside them, in the part that the picture shows, and points to the right of them. Without a label in the style
-    /// there are none.
+    /// inside them, in the part that the picture shows, points to the right of them, and lines along them, where they
+    /// are long and straight enough for it. Without a label in the style there are none.
     pub fn labels(
         &self,
         style: &VectorStyle,
@@ -212,14 +214,27 @@ impl PlacedFeatures {
             let (_, end) = between(&features.ends, feature, |&end| end);
             let (shapes, others) = rest.split_at(rest.partition_point(|&shape| shape < end));
             rest = others;
-            let Some((at, kind)) = self.anchor(shapes, &area) else {
+            let Some(anchor) = self.anchor(shapes, &tile) else {
                 continue;
             };
-            let pixel = tile.pixel(at);
-            let pixel = (pixel.0 as f32, pixel.1 as f32);
+            let middles: [Option<(f32, f32)>; 3] = match &anchor {
+                Anchor::Point(at) | Anchor::Inside(at) => {
+                    let pixel = tile.pixel(*at);
+                    [Some((pixel.0 as f32, pixel.1 as f32)), None, None]
+                }
+                Anchor::Along(run) => PLACES.map(|part| Some(run.at(run.length * part))),
+            };
+            let is_free = |taken: &Taken, pixel: (f32, f32)| {
+                !taken.is_taken(&[[pixel.0, pixel.1, pixel.0, pixel.1]])
+            };
             // Before the text is made: with very many features in a picture, nearly all end here.
             let is_full = labels.placed.len() >= MOST;
-            if is_full || taken.is_taken([pixel.0, pixel.1, pixel.0, pixel.1]) {
+            if is_full
+                || !middles
+                    .iter()
+                    .flatten()
+                    .any(|pixel| is_free(&taken, *pixel))
+            {
                 labels.left_out += usize::from(texts.of(feature).is_some());
                 continue;
             }
@@ -230,33 +245,74 @@ impl PlacedFeatures {
             if written.width <= 0.0 {
                 continue;
             }
-            let left = match kind {
-                ShapeKind::Points => pixel.0 + style.size.max(0.0) / 2.0 + room + 1.0,
-                _ => pixel.0 - written.width / 2.0,
+            // Whether it had a place in the picture that another label has.
+            let mut is_left_out = false;
+            let mut place = None;
+            for (pixel, part) in middles.iter().zip(PLACES) {
+                let Some(pixel) = *pixel else {
+                    continue;
+                };
+                if !is_free(&taken, pixel) {
+                    is_left_out = true;
+                    continue;
+                }
+                let line = match &anchor {
+                    // On whole pixels, where the letters are sharpest.
+                    Anchor::Point(_) => {
+                        let left = pixel.0 + style.size.max(0.0) / 2.0 + room + 1.0;
+                        let from = (left.round(), (pixel.1 + writer.capital / 2.0).round());
+                        Some((from, (1.0, 0.0)))
+                    }
+                    Anchor::Inside(_) => {
+                        let left = pixel.0 - written.width / 2.0;
+                        let from = (left.round(), (pixel.1 + writer.capital / 2.0).round());
+                        Some((from, (1.0, 0.0)))
+                    }
+                    // A line that is shorter than its text, or too bent for it, has none until it is looked at nearer.
+                    Anchor::Along(run) => {
+                        run.line_for(run.length * part, written.width, writer.capital)
+                    }
+                };
+                let Some((from, direction)) = line else {
+                    continue;
+                };
+                let room_of = Room {
+                    from,
+                    direction,
+                    width: written.width,
+                    rise: writer.rise,
+                    fall: writer.fall,
+                    capital: writer.capital,
+                    room,
+                };
+                let around = room_of.around();
+                let squares = room_of.squares();
+                if !taken.is_in_picture(around) {
+                    continue;
+                }
+                if taken.is_taken(&squares) {
+                    is_left_out = true;
+                    continue;
+                }
+                taken.take(&squares);
+                let at = match &anchor {
+                    Anchor::Point(at) | Anchor::Inside(at) => *at,
+                    Anchor::Along(_) => tile.place((f64::from(pixel.0), f64::from(pixel.1))),
+                };
+                place = Some((at, from, direction, around));
+                break;
+            }
+            let Some((at, from, direction, around)) = place else {
+                labels.left_out += usize::from(is_left_out);
+                continue;
             };
-            // On whole pixels, where the letters are sharpest.
-            let from = (left.round(), (pixel.1 + writer.capital / 2.0).round());
-            let around = [
-                from.0 - room,
-                from.1 - writer.rise - room,
-                from.0 + written.width + room,
-                from.1 + writer.fall + room,
-            ];
-            if !taken.is_in_picture(around) {
-                continue;
-            }
-            if taken.is_taken(around) {
-                labels.left_out += 1;
-                continue;
-            }
-            taken.take(around);
             labels.with_unknown_letters += usize::from(written.missing > 0);
             labels.placed.push(PlacedLabel {
                 feature,
                 text,
                 at,
                 height: Quantity::Height.number(features, feature),
-                direction: (1.0, 0.0),
+                direction,
                 from,
                 written,
                 around,
@@ -265,26 +321,37 @@ impl PlacedFeatures {
         Ok(labels)
     }
 
-    /// The place on the map that the label of a feature belongs to, of which these shapes are in the picture, and what
-    /// kind of shape it is the place of: inside the polygon that is widest there, or else at its first point in the
-    /// picture.
-    fn anchor(&self, shapes: &[usize], view: &Area) -> Option<((f64, f64), ShapeKind)> {
+    /// Where the label of a feature belongs, of which these shapes are in the picture: inside the polygon that is widest
+    /// there, or else at its first point in the picture, or else along the longest of its lines there.
+    fn anchor(&self, shapes: &[usize], tile: &Tile) -> Option<Anchor> {
         let features = &**self.features();
-        let kind = |shape: usize| features.shapes[shape].0;
-        let polygons = shapes.iter().filter(|&&it| kind(it) == ShapeKind::Polygon);
-        let widest = polygons
-            .filter_map(|&shape| self.inside(shape, view))
+        let view = &tile.area;
+        let of_kind = |kind: ShapeKind| {
+            let shapes = shapes.iter().copied();
+            shapes.filter(move |&shape| features.shapes[shape].0 == kind)
+        };
+        let widest = of_kind(ShapeKind::Polygon)
+            .filter_map(|shape| self.inside(shape, view))
             .max_by(|one, other| one.1.total_cmp(&other.1));
         if let Some((at, _)) = widest {
-            return Some((at, ShapeKind::Polygon));
+            return Some(Anchor::Inside(at));
         }
         let is_in_view = |&(x, y): &(f64, f64)| {
             (view.west..=view.east).contains(&x) && (view.south..=view.north).contains(&y)
         };
-        let points = shapes.iter().filter(|&&it| kind(it) == ShapeKind::Points);
-        let mut corners = points.flat_map(|&shape| self.rings_of(shape).flatten().copied());
-        let first = corners.find(is_in_view)?;
-        Some((first, ShapeKind::Points))
+        let mut corners =
+            of_kind(ShapeKind::Points).flat_map(|shape| self.rings_of(shape).flatten().copied());
+        if let Some(first) = corners.find(is_in_view) {
+            return Some(Anchor::Point(first));
+        }
+        let lines = of_kind(ShapeKind::Line).flat_map(|shape| self.rings_of(shape));
+        let runs = lines.filter_map(|line| Run::longest(line, tile));
+        // Of two that are as long, the first.
+        let longest = runs.reduce(|longest, run| match run.length > longest.length {
+            true => run,
+            false => longest,
+        })?;
+        Some(Anchor::Along(longest))
     }
 
     /// A place that is surely inside a polygon and in the view, and how wide the polygon is there: on the level halfway
@@ -324,6 +391,196 @@ impl PlacedFeatures {
     }
 }
 
+/// Where the label of a feature belongs.
+enum Anchor {
+    /// At a point of the map, to the right of it.
+    Point((f64, f64)),
+    /// Around a place inside a polygon.
+    Inside((f64, f64)),
+    /// Along a line.
+    Along(Run),
+}
+
+/// A part of a line that lies in the picture without a break, in pixels.
+struct Run {
+    corners: Vec<(f32, f32)>,
+    length: f32,
+}
+
+/// Corners nearer than this to the last one, in pixels, are left out of a run.
+const NEAR: f32 = 0.5;
+
+/// Text follows a line when the straight way between the places where it begins and ends is at least this much of its
+/// width. Where a line bends more, the text would leave it.
+const STRAIGHT: f32 = 0.9;
+
+impl Run {
+    /// The longest part of a line that the picture shows without a break. `None` when it shows none of it.
+    fn longest(line: &[(f64, f64)], tile: &Tile) -> Option<Run> {
+        let edges = [0.0, 0.0, tile.size.0, tile.size.1];
+        let empty = || Run {
+            corners: Vec::new(),
+            length: 0.0,
+        };
+        let (mut longest, mut run) = (empty(), empty());
+        let mut keep = |run: &mut Run| {
+            let ended = std::mem::replace(run, empty());
+            if ended.length > longest.length {
+                longest = ended;
+            }
+        };
+        for [from, to] in line.array_windows() {
+            let (start, end) = (tile.pixel(*from), tile.pixel(*to));
+            let Some((one, other)) = cut(start, end, edges) else {
+                keep(&mut run);
+                continue;
+            };
+            let (first, last) = (
+                (one.0 as f32, one.1 as f32),
+                (other.0 as f32, other.1 as f32),
+            );
+            // A run that left the picture has ended there, so this begins another.
+            if run.corners.is_empty() {
+                run.corners.push(first);
+            }
+            let before = *run.corners.last().expect("a run begins with a corner");
+            let step = (last.0 - before.0).hypot(last.1 - before.1);
+            if step >= NEAR {
+                run.corners.push(last);
+                run.length += step;
+            }
+            if other != end {
+                keep(&mut run);
+            }
+        }
+        keep(&mut run);
+        (longest.length > 0.0).then_some(longest)
+    }
+
+    /// The place that lies so far along the run from its beginning.
+    fn at(&self, far: f32) -> (f32, f32) {
+        let mut left = far.max(0.0);
+        for [from, to] in self.corners.array_windows() {
+            let step = (to.0 - from.0).hypot(to.1 - from.1);
+            if left <= step && step > 0.0 {
+                let part = left / step;
+                return (
+                    from.0 + (to.0 - from.0) * part,
+                    from.1 + (to.1 - from.1) * part,
+                );
+            }
+            left -= step;
+        }
+        self.corners.last().copied().unwrap_or((0.0, 0.0))
+    }
+
+    /// Where the line begins that a text of this width stands on, and its direction, so that the middle of the text is
+    /// this far along the run, its capitals have the run through their middle, and it reads from left to right. `None`
+    /// when the run has too little on either side for the text, or bends too much there.
+    fn line_for(&self, middle: f32, width: f32, capital: f32) -> Option<((f32, f32), (f32, f32))> {
+        let half = width / 2.0 + capital / 2.0;
+        if middle < half || self.length - middle < half {
+            return None;
+        }
+        let (mut start, mut end) = (self.at(middle - width / 2.0), self.at(middle + width / 2.0));
+        // Never upside down. Straight up, it reads from below.
+        if end.0 < start.0 || (end.0 == start.0 && end.1 > start.1) {
+            (start, end) = (end, start);
+        }
+        let (across, down) = (end.0 - start.0, end.1 - start.1);
+        let straight = across.hypot(down);
+        if straight < width * STRAIGHT {
+            return None;
+        }
+        let direction = (across / straight, down / straight);
+        let centre = (start.0 / 2.0 + end.0 / 2.0, start.1 / 2.0 + end.1 / 2.0);
+        // Half the text back from its middle, and half its capitals below the line that it follows.
+        let from = (
+            centre.0 - direction.0 * width / 2.0 - direction.1 * capital / 2.0,
+            centre.1 - direction.1 * width / 2.0 + direction.0 * capital / 2.0,
+        );
+        Some((from, direction))
+    }
+}
+
+/// How far along a run its label is tried, as parts of its length: in the middle first, and where another label is, to
+/// either side.
+const PLACES: [f32; 3] = [0.5, 0.25, 0.75];
+
+/// What a label takes of a picture, whichever way it is turned.
+struct Room {
+    from: (f32, f32),
+    direction: (f32, f32),
+    width: f32,
+    rise: f32,
+    fall: f32,
+    capital: f32,
+    /// What others stay away from it, in pixels.
+    room: f32,
+}
+
+impl Room {
+    fn is_level(&self) -> bool {
+        self.direction == (1.0, 0.0)
+    }
+
+    /// The box around all of it: left, top, right and bottom.
+    fn around(&self) -> [f32; 4] {
+        let (from, direction) = (self.from, self.direction);
+        let up = (direction.1, -direction.0);
+        let corner = |along: f32, above: f32| {
+            (
+                from.0 + direction.0 * along + up.0 * above,
+                from.1 + direction.1 * along + up.1 * above,
+            )
+        };
+        let corners = [
+            corner(0.0, self.rise),
+            corner(self.width, self.rise),
+            corner(0.0, -self.fall),
+            corner(self.width, -self.fall),
+        ];
+        let low = |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::INFINITY, f32::min);
+        let high =
+            |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::NEG_INFINITY, f32::max);
+        [
+            low(|it| it.0) - self.room,
+            low(|it| it.1) - self.room,
+            high(|it| it.0) + self.room,
+            high(|it| it.1) + self.room,
+        ]
+    }
+
+    /// Boxes that together cover it. Level text is one box. Turned text is a row of small ones along it, since the box
+    /// around all of it would keep others away from far more than it covers.
+    fn squares(&self) -> Vec<[f32; 4]> {
+        if self.is_level() {
+            return vec![self.around()];
+        }
+        let (from, direction) = (self.from, self.direction);
+        let up = (direction.1, -direction.0);
+        // Around the middle of the letters, as far as most of them reach.
+        let half = self.capital / 2.0 + self.room;
+        let middle = self.capital / 2.0;
+        let steps = (self.width / SQUARE as f32).ceil().max(1.0) as usize;
+        (0..=steps)
+            .map(|step| {
+                let along = self.width * step as f32 / steps as f32;
+                let centre = (
+                    from.0 + direction.0 * along + up.0 * middle,
+                    from.1 + direction.1 * along + up.1 * middle,
+                );
+                [
+                    centre.0 - half,
+                    centre.1 - half,
+                    centre.0 + half,
+                    centre.1 + half,
+                ]
+            })
+            .collect()
+    }
+}
+
 /// Which squares of a picture have a label over them.
 struct Taken {
     across: usize,
@@ -357,17 +614,22 @@ impl Taken {
         self.squares(around).is_some()
     }
 
-    fn is_taken(&self, around: [f32; 4]) -> bool {
-        let Some([left, top, right, bottom]) = self.squares(around) else {
-            return false;
-        };
-        (top..bottom).any(|row| self.squares[row * self.across..][left..right].contains(&true))
+    /// Whether any of these boxes touches a square that is taken.
+    fn is_taken(&self, boxes: &[[f32; 4]]) -> bool {
+        boxes.iter().any(|around| {
+            let Some([left, top, right, bottom]) = self.squares(*around) else {
+                return false;
+            };
+            (top..bottom).any(|row| self.squares[row * self.across..][left..right].contains(&true))
+        })
     }
 
-    fn take(&mut self, around: [f32; 4]) {
-        if let Some([left, top, right, bottom]) = self.squares(around) {
-            for row in top..bottom {
-                self.squares[row * self.across..][left..right].fill(true);
+    fn take(&mut self, boxes: &[[f32; 4]]) {
+        for around in boxes {
+            if let Some([left, top, right, bottom]) = self.squares(*around) {
+                for row in top..bottom {
+                    self.squares[row * self.across..][left..right].fill(true);
+                }
             }
         }
     }
@@ -487,16 +749,13 @@ mod tests {
             &[
                 point(20.0, 70.0),
                 vec![(ShapeKind::Polygon, vec![square(100.0, 10.0, 60.0)])],
-                vec![(ShapeKind::Line, vec![vec![(0.0, 95.0), (200.0, 95.0)]])],
             ],
             &[
                 (Some("well"), Some(7), Some(2.5)),
                 (Some("field"), Some(-3), None),
-                (Some("path"), None, Some(1.0)),
             ],
         );
         let labels = features.labels(&by("name"), VIEW, 200, 100).unwrap();
-        // Lines get theirs along them, which is another matter.
         assert_eq!(texts(&labels), ["well", "field"]);
         assert_eq!((labels.left_out, labels.with_unknown_letters), (0, 0));
         let (well, field) = (&labels.placed[0], &labels.placed[1]);
@@ -520,7 +779,7 @@ mod tests {
                 picture.rgba[at + 3],
             ]
         };
-        // Black letters with white around them, and nothing elsewhere: where the point is, and along the line.
+        // Black letters with white around them, and nothing elsewhere: where the point is, and along the bottom.
         let within = |around: [f32; 4]| {
             let [left, top, right, bottom] = around.map(|it| it.max(0.0) as usize);
             (top..bottom).flat_map(move |y| (left..right).map(move |x| (x, y)))
@@ -665,6 +924,232 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn line(corners: &[(f64, f64)]) -> Shapes {
+        vec![(ShapeKind::Line, vec![corners.to_vec()])]
+    }
+
+    #[test]
+    fn the_label_of_a_line_runs_along_it_and_is_never_upside_down() {
+        let named = |shapes: &[Shapes]| {
+            let rows: Vec<Row> = vec![(Some("Mill Lane"), None, None); shapes.len()];
+            placed(shapes, &rows)
+        };
+        let one = |corners: &[(f64, f64)], view: Area| {
+            let labels = named(&[line(corners)]).labels(&by("name"), view, 200, 100);
+            labels.unwrap().placed.pop()
+        };
+        let writer = Writer::new(13.0);
+        let width = writer.write("Mill Lane").width;
+        let close = |one: (f32, f32), other: (f32, f32)| {
+            assert!(
+                (one.0 - other.0).abs() < 0.01 && (one.1 - other.1).abs() < 0.01,
+                "{one:?} {other:?}"
+            );
+        };
+
+        // Level, with its middle on the middle of the line, and the line through the middle of its capitals.
+        let level = one(&[(0.0, 50.0), (200.0, 50.0)], VIEW).unwrap();
+        assert_eq!((level.at, level.direction), ((100.0, 50.0), (1.0, 0.0)));
+        close(
+            level.from,
+            (100.0 - width / 2.0, 50.0 + writer.capital / 2.0),
+        );
+        // Drawn from east to west, the line has the same label, and not one that stands on its head.
+        let back = one(&[(200.0, 50.0), (0.0, 50.0)], VIEW).unwrap();
+        assert_eq!(back.direction, (1.0, 0.0));
+        close(back.from, level.from);
+
+        // Rising to the north-east, which is up and to the right in the picture, whichever way it was drawn.
+        let slant = std::f32::consts::FRAC_1_SQRT_2;
+        for corners in [[(60.0, 10.0), (140.0, 90.0)], [(140.0, 90.0), (60.0, 10.0)]] {
+            let rising = one(&corners, VIEW).unwrap();
+            close(rising.direction, (slant, -slant));
+            assert_eq!(rising.at, (100.0, 50.0));
+        }
+        // Straight up or down, it reads from below.
+        for corners in [
+            [(100.0, 0.0), (100.0, 100.0)],
+            [(100.0, 100.0), (100.0, 0.0)],
+        ] {
+            close(one(&corners, VIEW).unwrap().direction, (0.0, -1.0));
+        }
+
+        // Too short for its text, a line has none until it is looked at nearer.
+        let short = [(100.0, 50.0), (130.0, 50.0)];
+        assert!(one(&short, VIEW).is_none());
+        let near = area(90.0, 40.0, 140.0, 65.0);
+        assert_eq!(one(&short, near).unwrap().at, (115.0, 50.0));
+        // One that turns back where the text would be has it a quarter along instead, where it is straight.
+        let hairpin = [(20.0, 52.0), (180.0, 52.0), (180.0, 48.0), (20.0, 48.0)];
+        let label = one(&hairpin, VIEW).unwrap();
+        assert_eq!((label.at, label.direction), ((101.0, 52.0), (1.0, 0.0)));
+        // And one that is straight nowhere for the length of its text has none.
+        let zigzag: Vec<(f64, f64)> = (0..=20)
+            .map(|step| (f64::from(step) * 10.0, 50.0 + f64::from(step % 2) * 10.0))
+            .collect();
+        assert!(one(&zigzag, VIEW).is_none());
+        // A gentle bend is followed: the text runs between where it begins and where it ends on the line.
+        let bend = [(40.0, 40.0), (100.0, 50.0), (160.0, 40.0)];
+        let bent = one(&bend, VIEW).unwrap();
+        assert_eq!(bent.direction, (1.0, 0.0));
+        assert!(bent.from.1 > level.from.1 + 2.0);
+
+        // Of a line that leaves the picture and comes back, the longest part in it has the label, in its middle.
+        let away = [
+            (0.0, 80.0),
+            (40.0, 80.0),
+            (40.0, 300.0),
+            (60.0, 300.0),
+            (60.0, 20.0),
+            (200.0, 20.0),
+        ];
+        let label = one(&away, VIEW).unwrap();
+        // That part comes down from the top edge for 80 pixels and goes on to the east for 140: its middle is 30 along.
+        assert_eq!(label.at, (90.0, 20.0));
+        // So it is where the line comes straight back in, with no corner outside between.
+        let back = [
+            (0.0, 80.0),
+            (40.0, 80.0),
+            (50.0, 300.0),
+            (60.0, 20.0),
+            (200.0, 20.0),
+        ];
+        let label = one(&back, VIEW).unwrap();
+        let top: f64 = 60.0 - 10.0 * 80.0 / 280.0;
+        let down = (60.0 - top).hypot(80.0);
+        close(
+            (label.at.0 as f32, label.at.1 as f32),
+            ((60.0 + (down + 140.0) / 2.0 - down) as f32, 20.0),
+        );
+        // A line that ends on the edge and goes on outside has its label in the middle of what is in the picture.
+        let on_edge = [
+            (0.0, 50.0),
+            (200.0, 50.0),
+            (300.0, 400.0),
+            (100.0, 400.0),
+            (100.0, 90.0),
+        ];
+        assert_eq!(one(&on_edge, VIEW).unwrap().at, (100.0, 50.0));
+        // Of the lines of one feature, the longest has the label.
+        let lines = |lines: &[&[(f64, f64)]]| {
+            let lines = lines.iter().map(|line| line.to_vec()).collect();
+            let labels =
+                named(&[vec![(ShapeKind::Line, lines)]]).labels(&by("name"), VIEW, 200, 100);
+            labels.unwrap().placed.pop().unwrap().at
+        };
+        let (shorter, longer): (&[_], &[_]) = (
+            &[(20.0, 30.0), (120.0, 30.0)],
+            &[(20.0, 70.0), (180.0, 70.0)],
+        );
+        assert_eq!(lines(&[shorter, longer]), (100.0, 70.0));
+        assert_eq!(lines(&[longer, shorter]), (100.0, 70.0));
+        // And of a line that is longer than the picture, what the picture shows.
+        let through = one(&[(-1000.0, 50.0), (5000.0, 50.0)], VIEW).unwrap();
+        assert_eq!(through.at, (100.0, 50.0));
+    }
+
+    #[test]
+    fn a_label_that_would_lie_outside_the_picture_is_not_one_that_was_left_out() {
+        // To the right of a point at the right edge there is no picture.
+        let features = placed(&[point(199.0, 50.0)], &[(Some("well"), None, None)]);
+        let labels = features.labels(&by("name"), VIEW, 200, 100).unwrap();
+        assert_eq!((labels.placed.len(), labels.left_out), (0, 0));
+    }
+
+    #[test]
+    fn text_along_a_line_needs_the_line_under_all_of_it() {
+        let run = Run {
+            corners: vec![(10.0, 20.0), (110.0, 20.0)],
+            length: 100.0,
+        };
+        // 60 wide with capitals of 10: its middle is no nearer than 35 to either end.
+        let line = |middle: f32| run.line_for(middle, 60.0, 10.0);
+        assert_eq!(line(35.0), Some(((15.0, 25.0), (1.0, 0.0))));
+        assert_eq!(line(65.0), Some(((45.0, 25.0), (1.0, 0.0))));
+        assert_eq!((line(34.5), line(65.5)), (None, None));
+    }
+
+    #[test]
+    fn a_line_has_its_label_to_one_side_where_another_label_is_in_its_middle() {
+        let rows: Vec<Row> = vec![(Some("Mill Lane"), None, None); 3];
+        let across = [(0.0, 20.0), (400.0, 80.0)];
+        let wide = area(0.0, 0.0, 400.0, 100.0);
+        let shapes = [
+            vec![(ShapeKind::Points, vec![vec![(190.0, 50.0)]])],
+            line(&across),
+            // The same line again: the middle and the first quarter are taken, and three quarters along is free.
+            line(&across),
+            // And once more, for which nothing is left.
+            line(&across),
+        ];
+        let rows = [rows, vec![(Some("Mill Lane"), None, None)]].concat();
+        let labels = placed(&shapes, &rows)
+            .labels(&by("name"), wide, 400, 100)
+            .unwrap();
+        let places: Vec<(f64, f64)> = labels.placed.iter().map(|label| label.at).collect();
+        assert_eq!(places, [(190.0, 50.0), (100.0, 35.0), (300.0, 65.0)]);
+        assert_eq!(labels.left_out, 1);
+        // So it has where the label of a point covers only the end of its own: text along a line takes what it covers.
+        let beside = [point(212.0, 57.0), line(&across)];
+        let labels = placed(&beside, &rows[..2])
+            .labels(&by("name"), wide, 400, 100)
+            .unwrap();
+        let places: Vec<(f64, f64)> = labels.placed.iter().map(|label| label.at).collect();
+        assert_eq!(places, [(212.0, 57.0), (100.0, 35.0)]);
+        // Alone, it has its label in the middle.
+        let alone = placed(&shapes[1..2], &rows[..1]).labels(&by("name"), wide, 400, 100);
+        assert_eq!(alone.unwrap().placed[0].at, (200.0, 50.0));
+    }
+
+    #[test]
+    fn turned_labels_take_the_room_they_cover_and_no_more() {
+        // Two lines side by side, 30 pixels apart: the boxes around their labels overlap, and the labels do not.
+        let rows: Vec<Row> = vec![(Some("Mill Lane"), None, None); 3];
+        let lines = [
+            line(&[(20.0, 0.0), (120.0, 100.0)]),
+            line(&[(62.0, 0.0), (162.0, 100.0)]),
+            // This one crosses the first where its label is.
+            line(&[(20.0, 100.0), (120.0, 0.0)]),
+        ];
+        let features = placed(&lines, &rows);
+        let labels = features.labels(&by("name"), VIEW, 200, 100).unwrap();
+        let shown: Vec<usize> = labels.placed.iter().map(|label| label.feature).collect();
+        assert_eq!((shown, labels.left_out), (vec![0, 1], 1));
+        let (one, other) = (labels.placed[0].around, labels.placed[1].around);
+        assert!(one[2] > other[0] && one[3] > other[1], "{one:?} {other:?}");
+
+        // The letters lie along the line: on it they are found, and beside it there are none.
+        let picture = labels.picture();
+        let alpha = |x: usize, y: usize| picture.rgba[(y * 200 + x) * 4 + 3];
+        let on_line = (56..84).filter(|&x| alpha(x, 100 - (x - 20)) > 0).count();
+        assert!(on_line > 24, "{on_line}");
+        let beside = (45..95)
+            .filter(|&x| alpha(x + 14, 100 - (x - 20) + 14) > 0)
+            .count();
+        assert_eq!(beside, 0);
+        let label = &labels.placed[0];
+        assert!(
+            label.around[0] < 55.0 && label.around[2] > 85.0,
+            "{:?}",
+            label.around
+        );
+        // It rises to the right, so the end of the text is the highest of it.
+        let half = Writer::new(13.0).write("Mill Lane").width / 2.0;
+        let top = 50.0 - half * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            label.around[1] < top && label.around[3] > 100.0 - top,
+            "{:?}",
+            label.around
+        );
+        // A turned label is drawn in strips as in the whole picture.
+        let mut strips = vec![0; 200 * 100 * 4];
+        for (index, strip) in strips.chunks_mut(200 * 4 * 9).enumerate() {
+            labels.print(strip, index * 9, 9);
+        }
+        let furthest = (strips.iter().zip(&picture.rgba)).map(|(one, other)| one.abs_diff(*other));
+        assert!(furthest.max() <= Some(1));
     }
 
     #[test]
@@ -881,6 +1366,85 @@ mod look {
                 &[],
                 true,
             )
+            .unwrap();
+    }
+    #[test]
+    #[ignore]
+    fn look_at_labels_of_lines() {
+        let wave = |from: f64, height: f64, waves: f64| -> Vec<(f64, f64)> {
+            (0..=120)
+                .map(|step| {
+                    let x = step as f64 * 5.0;
+                    (
+                        x,
+                        from + height * (x / 600.0 * waves * std::f64::consts::TAU).sin(),
+                    )
+                })
+                .collect()
+        };
+        let lines = vec![
+            vec![(20.0, 380.0), (580.0, 380.0)],
+            vec![(580.0, 20.0), (20.0, 340.0)],
+            vec![(40.0, 20.0), (40.0, 360.0)],
+            wave(200.0, 60.0, 1.0),
+            wave(80.0, 25.0, 3.0),
+            vec![(300.0, 300.0), (330.0, 310.0)],
+            vec![(100.0, 20.0), (560.0, 60.0), (560.0, 200.0), (420.0, 330.0)],
+        ];
+        let names = [
+            "High Street",
+            "Mill Lane",
+            "Fence",
+            "River Wend",
+            "Old winding road",
+            "Too short for this",
+            "Ring Road East",
+        ];
+        let shapes: Vec<crate::features::Shapes> = lines
+            .into_iter()
+            .map(|line| vec![(ShapeKind::Line, vec![line])])
+            .collect();
+        let rows: Vec<_> = names.iter().map(|name| (Some(*name), None, None)).collect();
+        let mut features = Features::from_shapes(None, &shapes);
+        features.set_columns_for_tests(&rows);
+        let placed = PlacedFeatures::new(Arc::new(features), None, None).unwrap();
+        let view = Area {
+            west: 0.0,
+            south: 0.0,
+            east: 600.0,
+            north: 400.0,
+        };
+        let style = VectorStyle {
+            label: Some(Label::new(Quantity::Column("name".into()))),
+            ..VectorStyle::nth(0)
+        };
+        let mut rgba: Vec<u8> = [225, 230, 215, 255].repeat(600 * 400);
+        let drawn = placed.draw(&style, view, 600, 400).unwrap();
+        for (below, above) in rgba.chunks_mut(4).zip(drawn.rgba.chunks(4)) {
+            if above[3] > 0 {
+                below.copy_from_slice(above);
+            }
+        }
+        placed
+            .labels(&style, view, 600, 400)
+            .unwrap()
+            .print(&mut rgba, 0, 400);
+        let mut big = vec![0u8; 1200 * 800 * 4];
+        for y in 0..800 {
+            for x in 0..1200 {
+                let s = ((y / 2) * 600 + x / 2) * 4;
+                let d = (y * 1200 + x) * 4;
+                big[d..d + 4].copy_from_slice(&rgba[s..s + 4]);
+            }
+        }
+        let picture = Picture {
+            width: 1200,
+            height: 800,
+            rgba: big,
+        };
+        let to = std::env::var("LOOK").unwrap();
+        picture
+            .save_png(std::path::Path::new(&to), &[], true)
             .unwrap();
     }
     /// Not a test: how long the labels of a million points take, all in one picture, and a hundredth of them.

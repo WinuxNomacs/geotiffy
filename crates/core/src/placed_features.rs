@@ -628,11 +628,11 @@ fn sorted_by_place(boxes: Vec<Area>, order: Vec<u32>) -> (Vec<Area>, Vec<u32>) {
 
 /// Part of a map that is drawn.
 pub(crate) struct Tile {
-    area: Area,
+    pub(crate) area: Area,
     /// Pixels for each unit of the map, across and down.
     scale: (f64, f64),
     /// In pixels.
-    size: (f64, f64),
+    pub(crate) size: (f64, f64),
     /// How far beyond the edge something can lie and still be seen, in pixels.
     margin: f64,
 }
@@ -663,6 +663,14 @@ impl Tile {
         (
             (x - self.area.west) * self.scale.0,
             (self.area.north - y) * self.scale.1,
+        )
+    }
+
+    /// The place on the map of a pixel.
+    pub(crate) fn place(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (
+            self.area.west + x / self.scale.0,
+            self.area.north - y / self.scale.1,
         )
     }
 
@@ -793,7 +801,7 @@ fn narrow((x, y): (f64, f64)) -> (f32, f32) {
 }
 
 /// The part of a line from one point to another that lies within the edges west, north, east and south, in that direction.
-fn cut(
+pub(crate) fn cut(
     from: (f64, f64),
     to: (f64, f64),
     [left, top, right, bottom]: [f64; 4],
