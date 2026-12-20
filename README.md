@@ -63,6 +63,7 @@ gh attestation verify geotiffy-0.1.0-windows-x64.msi --repo WinuxNomacs/geotiffy
 ```
 geotiffy elevation.tif                 # shows it in a window
 geotiffy fields.geojson                # also the points, lines and polygons of a GeoJSON, Shapefile or DXF file
+geotiffy survey.csv                    # a table (.csv, .txt) as points, after asking which columns hold the places
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
@@ -115,6 +116,12 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
   A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
   Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
+- A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
+  from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
+  the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the
+  layers of the map. It asks what the numbers are in (the coordinate system of the map, longitudes and latitudes, or an EPSG code), and
+  says how many rows are points and whether they lie on the map before the layer is made. Rows that are no points are left out and
+  counted under the layer. A project keeps how each table was read, and opens it without asking.
   "Style" in the "..." menu of such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
   triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
   along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.

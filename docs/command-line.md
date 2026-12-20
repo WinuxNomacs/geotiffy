@@ -3,6 +3,7 @@
 ```
 geotiffy                                 opens an empty window
 geotiffy map.tif                         opens a file in the window, also a GeoJSON, Shapefile or DXF file
+geotiffy points.csv                      opens a table of points in the window, which asks how to read it
 geotiffy map.geotiffy                    opens a project in the window
 geotiffy info map.tif [--json]
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
@@ -44,7 +45,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, which they know by their names, and `info` and `picture` read tables of points (`.csv`, `.txt`). New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
 
 ## info
 

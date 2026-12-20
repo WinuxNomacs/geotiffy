@@ -25,7 +25,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
 - **Points from tables:** a CSV or TXT file with coordinates is read as points, one for each row, with its other columns as theirs.
   Commas, semicolons, tabs or spaces between the fields, decimal points or decimal commas, a header and the columns of easting, northing
-  and height are guessed from the table. `geotiffy info points.csv` says what was found and how many rows are no points,
+  and height are guessed from the table. In the window, the dialog "Points from a table" shows the first rows and the guesses, which can
+  be corrected, asks what coordinate system the numbers are in, and says whether the points fall on the map. `geotiffy info points.csv` says what was found and how many rows are no points,
   `geotiffy picture points.csv map.png` draws them, and `--columns`, `--separator`, `--decimal` and `--crs` say what the table does not.
   In Python it is `geotiffy.open_points` and a `Layer` of a project, and a project keeps how its tables are read.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.

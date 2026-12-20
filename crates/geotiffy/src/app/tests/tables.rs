@@ -135,7 +135,9 @@ fn a_table_without_a_header_is_read_so_that_its_points_fall_on_the_map() {
     assert!(!is_enabled(&window, "Add as a layer"));
     choose(&mut window, "Northing", "column 2");
     window.get_by_label("Eastings from 500100 to 500500, northings from 4499700 to 4499900.");
+    choose(&mut window, "Height", "column 1");
     add(&mut window);
+    assert_eq!(vector_layer(&mut window, 0).info.heights, Some((1.0, 3.0)));
     let extent = vector_layer(&mut window, 0).info.extent.unwrap();
     assert_eq!((extent.west, extent.north), (500_100.0, 4_499_900.0));
 }
@@ -230,6 +232,13 @@ fn what_the_guess_gets_wrong_can_be_corrected_and_a_table_can_be_left() {
     add(&mut window);
     assert_eq!(layers(&mut window), ["other"]);
     assert!(app(&mut window).messages.is_empty());
+    // A table that could become a layer is left too.
+    drop_table(&mut window, &at("other.csv"));
+    assert!(is_enabled(&window, "Add as a layer"));
+    click(&mut window, "Cancel");
+    wait(&mut window, "the map", is_quiet);
+    assert!(app(&mut window).table_dialog.is_none());
+    assert_eq!(layers(&mut window), ["other"]);
 
     // What is no table of text is a message, and no dialog.
     fs::write(at("picture.csv"), b"x,y\n1,\x002\n").unwrap();

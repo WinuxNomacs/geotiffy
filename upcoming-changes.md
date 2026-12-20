@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
-   is planned and not begun, on the branch `vector-csv`.
+   is built on the branch `vector-csv`, and its last runs before the merge are under way.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -464,12 +464,26 @@ Planned with the user on 2026-12-19. Branch `vector-csv`.
   reloads it as it was read, and keeps it when its file is missing. Documented in `docs/command-line.md`, `docs/python.md`, the README and the
   changelog. On Windows: 860 of 860 tests, clippy clean, Python 167 passed and 7 skipped with ruff and mypy clean; 19 breaks made on purpose, 18
   noticed and one that does not compile.
-- **Step 3, next:** the dialog "Points from a table" in the window, `geotiffy points.csv` opening it, and the real window. Until it is built, the
-  window does not open a table by itself (only as a layer of a project).
+- **Step 3, built:** the dialog "Points from a table" in the window (`crates/geotiffy/src/app/tables.rs`, tests in `app/tests/tables.rs`). A table
+  that is opened, dropped or named to `geotiffy points.csv` is read, and the dialog shows its first five rows and the guesses: separator, decimal
+  mark, header, and the columns of easting, northing and height, each of which can be changed. Where no names say which columns hold the place,
+  it takes the columns (and the system: that of the map, or WGS 84) whose first 200 points fall on the layers of the map (`PointTable::sample`
+  in the core). Columns named as longitude and latitude are taken as WGS 84. It asks what the numbers are in (the map's system, WGS 84, or an EPSG
+  code), says how many rows are points, where they lie and whether that is on the map, and makes the layer only once it has places. Several tables
+  are asked about one after the other. A project opens its tables without asking. Under the layer: how many rows are no points, and the first.
+  On Windows: 18 breaks made on purpose, all noticed (three after a case was added for each). The real window, with the new `tables.ps1` and
+  `make_points.py` of the skill `check-window`: a table without header found on the hills by itself (85 points), one with semicolons and decimal
+  commas (40 of 41 rows), read wrongly with commas (nothing to add), and left with "Cancel". Exit code 0x0.
+- **To tell the user, none of which blocks:**
+  - `view` took no options: `geotiffy points.csv` opens the dialog, which asks instead of `--columns`, `--separator`, `--decimal` and `--crs`.
+  - The command line cannot say whether the first row is a header (Python and the dialog can). It guesses, as planned.
+  - `--crs` on `picture` serves vector files that name no coordinate system too.
+  - A table whose points fall nowhere on the map can still be added: the dialog only warns, since the map may be what is wrong.
+  - A layer made through the dialog reads the file a second time (the dialog's copy is not handed on). Fast enough for now; a table of 1 GB is the limit.
+  - What the dialog chose is kept only in a project, as decided: the same table opened alone asks again.
 - Added beyond the plan: Python can say whether the first row is a header (`header=`), which a project needs to come back as it was saved. The
-  command line has no option for it yet; the dialog will.
+  command line has no option for it; the dialog has.
 - Changed from the plan: `view` (opening the window with a table) moves to step 3, since it needs the dialog.
-- Still to run before the merge: the Linux container, and the real window.
 - Found while building: a file that is not UTF-8 is read as Windows-1252 (UTF-16 by its mark), and a file with a NUL character is refused as no
   table of text. A table of one column of words takes its first row for a header, which only shows in the message that lists the columns.
 - For the later 3D view: a point keeps its height from the height column in `Features`, as the points of other files do; nothing else is needed here.

@@ -504,6 +504,13 @@ fn the_first_rows_show_where_the_points_fall_before_all_are_read() {
         (sample.rows, sample.places.as_slice()),
         (4, [(2.0, 1.0), (5.0, 4.0)].as_slice())
     );
+    // A number too large to be drawn is no place, as when all rows are read.
+    let (_folder, far) = table("far.csv", b"x,y\n1e300,2\n3,4\n");
+    let sample = far.sample(&layout_of(&far));
+    assert_eq!(
+        (sample.rows, sample.places.as_slice()),
+        (2, [(3.0, 4.0)].as_slice())
+    );
     for row in 0..500 {
         text.push_str(&format!("{row},{row}\n"));
     }
