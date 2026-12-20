@@ -60,6 +60,7 @@ fn shade(window: &mut Window) {
 fn shade_with(window: &mut Window, entry: &str) {
     (window.get_by_role_and_label(egui::Role::ComboBox, "Shade with:")).scroll_to_me();
     window.run_steps(4);
+    wait(window, "the panel", is_quiet);
     choose(window, "Shade with:", entry);
 }
 
@@ -67,6 +68,8 @@ fn shade_with(window: &mut Window, entry: &str) {
 fn open_style(window: &mut Window) {
     click(window, "More for colours");
     click(window, "Style");
+    // Its histograms are counted first, which moves what lies below them.
+    wait(window, "the panel", is_quiet);
 }
 
 /// The red of each pixel of what "Save picture" writes.

@@ -40,17 +40,22 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 5 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 6,
-shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20), being built on `see-it-change`): the engine
-(`Shade` in `relief.rs`, `PlacedRaster::shade`, `Drawn::Raster`'s `shade`) and projects (`ProjectLayer.shade`, version 4) are built and tested
-(`crates/core/tests/shading.rs`, `projects.rs`), and so is the window: "Shade with:" in "Style" (`styling.rs`), the tiles (`reader.rs`),
-following the heights and their removal (`mod.rs`), saved pictures and projects (`app/tests/shading.rs`, `reader.rs`'s test). Python
-(`Layer(shade=..., strength=...)`) and the documents are written, not yet run; next the full checks and the real window. Then part 7,
-contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 6 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 7,
+contour lines as a style, to be designed with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 6 (2026-12-20): shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20)).
+  "Shade with:" in "Style" names another raster or live layer, also a hidden one, whose heights light and darken the colours, with the light
+  of a relief and "Strength:" (60% at first); the layer follows edits of the heights and says so when they are removed. Saved pictures,
+  projects (version 4, a `shade` entry) and `geotiffy picture` of a project draw it; Python's `Layer(shade=..., strength=...)`. Style files do
+  not keep it (the user's decision). Not released yet. Code in `crates/core/src/relief.rs`, `placed.rs`, `map.rs`, `map_picture.rs`,
+  `project.rs`, `crates/geotiffy/src/app/reader.rs`, `mod.rs`, `styling.rs`, `projects.rs`, `saving.rs`, `crates/python/src/projects.rs`
+  and `geotiffy/_projects.py`; tests in `crates/core/tests/shading.rs`, `projects.rs`, `app/tests/shading.rs`, `reader.rs` and
+  `crates/python/tests/test_maps.py`. Each test was seen to fail with the code it covers broken (44 breaks). Checked on Windows (991
+  passed, Python 186), on Linux (el9: 988, Python 192) and in the real window (`shading.ps1` of the skill check-window). A window test
+  that clicked while the histograms were still counted failed now and then on Linux; it waits for the panel now.
 - See it while you change it, part 5 (2026-12-20): indices, NDVI, NDRE, NDWI, SAVI, EVI, VARI, ExG and GLI
   ([design](#part-5-indices-design-2026-12-20)): "Index:" in "Calculate", the bands that play the parts found by what files say or
   chosen and kept in styles (style file version 2), results in a ramp that suits them, `geotiffy index`, `role` and `wavelength` in
@@ -284,9 +289,9 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 1. Histogram to drag, light from several sides (done, merged)
 2. Values between two limits, with area and volume (done, merged)
 3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (done, merged)
-4. Live layers in projects, `picture` and Python
-5. Indices
-6. Shading with a height layer
+4. Live layers in projects, `picture` and Python (done, merged)
+5. Indices (done, merged)
+6. Shading with a height layer (done, merged)
 7. Contour lines as a style
 
 ### Part 3: how live layers are built (2026-12-20, from GDAL 3.13.4's source)
