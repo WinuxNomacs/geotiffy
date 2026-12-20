@@ -185,6 +185,9 @@ struct App {
     listing_layers: Option<file_layers::ListingLayers>,
     layers_dialog: Option<file_layers::LayersDialog>,
     layers_waiting: VecDeque<(PathBuf, file_layers::Part)>,
+    /// Layers of a file were added to a map that showed nothing of its own: once all are open, the map shows them whole, and not
+    /// only the first one.
+    is_whole_view_waiting: bool,
     /// The layers of a project that are opened next, before what waits.
     project_layers: VecDeque<projects::Queued>,
     /// The layer of a project that is being opened.
@@ -353,6 +356,7 @@ impl App {
             listing_layers: None,
             layers_dialog: None,
             layers_waiting: VecDeque::new(),
+            is_whole_view_waiting: false,
             reader: Reader::new(context),
             tiles: Tiles::default(),
             basemaps: Basemaps::new(),
@@ -755,6 +759,9 @@ impl App {
             && self.next_project.is_none();
         if !is_free {
             return;
+        }
+        if self.layers_waiting.is_empty() && std::mem::take(&mut self.is_whole_view_waiting) {
+            self.view = None;
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
