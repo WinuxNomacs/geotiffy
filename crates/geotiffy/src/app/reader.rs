@@ -452,6 +452,8 @@ fn draw(
         let shaded = heights.shade(&mut drawing.picture, &shading.shade, area);
         shaded.map_err(|error| format!("its heights cannot shade it: {error}"))?;
     }
+    (raster.draw_contours(&mut drawing.picture, style, area))
+        .map_err(|error| format!("its contour lines cannot be drawn: {error}"))?;
     if tiles.len() == 1 {
         return Ok(vec![drawing.picture]);
     }
@@ -475,7 +477,9 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use geotiffy_core::{Drawn, LayerData, Light, Map, Raster, RasterLayer, draw_map};
+    use geotiffy_core::{
+        ContourLines, Drawn, LayerData, Light, Map, Raster, RasterLayer, draw_map,
+    };
 
     use super::*;
 
@@ -593,6 +597,73 @@ mod tests {
         let unshaded = draw(&mut open, &source(None), &tile).unwrap();
         assert!(unshaded != shaded);
         assert!(open[&layer].heights.is_none());
+    }
+
+    /// Their labels are drawn for the whole view, and not in tiles.
+    #[test]
+    fn a_tile_has_the_contour_lines_of_its_style_over_its_shading_as_the_map_draws_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("hills.tif");
+        test_files::write_hills(&path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+        let raster = Raster::open(&path).unwrap();
+        let map = Crs::from_epsg(32631).unwrap();
+        let lines = ContourLines {
+            has_labels: false,
+            ..ContourLines::new()
+        };
+        let style = Style {
+            contours: Some(lines.clone()),
+            ..raster.first_style().unwrap()
+        };
+        let shade = Shade::new(1, Light::USUAL);
+        let source = |style: &Style| {
+            Arc::new(Source {
+                version: Version { file: 1, style: 1 },
+                what: What::Raster {
+                    file: LayerFile::new(path.clone()),
+                    style: Box::new(style.clone()),
+                    map: Some(map.clone()),
+                    has_wide_blocks: false,
+                    shading: Some(Box::new(Shading {
+                        file: LayerFile::new(path.clone()),
+                        version: 1,
+                        shade,
+                    })),
+                },
+            })
+        };
+        let placed = PlacedRaster::new(Raster::open(&path).unwrap(), Some(&map)).unwrap();
+        let area = placed.extent();
+        let key = TileKey {
+            layer: layer(&raster),
+            level: 0,
+            x: 0,
+            y: 0,
+        };
+        let tile = [Wanted { key, area }];
+        let mut open = HashMap::new();
+        let lined = draw(&mut open, &source(&style), &tile).unwrap();
+        let drawn = Drawn::Raster {
+            raster: &placed,
+            style: &style,
+            opacity: 1.0,
+            shade: Some((&placed, shade)),
+        };
+        let wanted = draw_map(&[drawn], area, TILE, TILE).unwrap().picture;
+        assert!(lined == [wanted]);
+        let plain = Style {
+            contours: None,
+            ..style.clone()
+        };
+        assert!(draw(&mut open, &source(&plain), &tile).unwrap() != lined);
+        let labelled = Style {
+            contours: Some(ContourLines {
+                has_labels: true,
+                ..lines
+            }),
+            ..style
+        };
+        assert!(draw(&mut open, &source(&labelled), &tile).unwrap() == lined);
     }
 
     #[test]

@@ -1050,8 +1050,10 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
         let mut version = shown.version;
         version.style += newer;
         let from = labels::From {
-            features: shown.placed.as_ref().unwrap(),
-            style: &data.style,
+            of: labels::Labelled::Features {
+                features: shown.placed.as_ref().unwrap(),
+                style: &data.style,
+            },
             version,
             opacity,
         };

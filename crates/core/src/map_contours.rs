@@ -11,14 +11,12 @@ use crate::picture::Picture;
 use crate::placed::{Area, PlacedRaster};
 use crate::style::{ContourLines, Style};
 
-/// The height of the text of their labels, in pixels.
-const LABEL_SIZE: f32 = 12.0;
-
 impl PlacedRaster {
-    /// The difference between two contour lines of a style in a picture of `area` that is `width` pixels wide: the one that it
-    /// gives, or one that follows the zoom, of 1, 2 or 5 times a power of ten. `None` when it draws none: without contour lines,
-    /// without data, on level ground, or when they would lie closer together than [`ContourLines::CLOSEST`] pixels.
-    pub fn contour_interval(&self, style: &Style, area: Area, width: usize) -> Result<Option<f64>> {
+    /// The difference between two contour lines of a style in a picture whose pixels are `pixel` wide on the map: the one
+    /// that it gives, or one that follows the zoom, of 1, 2 or 5 times a power of ten. `None` when it draws none: without
+    /// contour lines, without data, on level ground, or when they would lie closer together than [`ContourLines::CLOSEST`]
+    /// pixels.
+    pub fn contour_interval(&self, style: &Style, pixel: f64) -> Result<Option<f64>> {
         let (Some(lines), Some(band)) = (&style.contours, style.contour_band()) else {
             return Ok(None);
         };
@@ -28,7 +26,7 @@ impl PlacedRaster {
         };
         // Across the raster, in pixels of the picture.
         let extent = self.extent();
-        let across = extent.width().max(extent.height()) * width as f64 / area.width();
+        let across = extent.width().max(extent.height()) / pixel;
         let span = range.high() - range.low();
         if !(span > 0.0 && across.is_finite() && across > 0.0) {
             return Ok(None);
@@ -44,7 +42,7 @@ impl PlacedRaster {
     /// as wide.
     pub fn draw_contours(&self, picture: &mut Picture, style: &Style, area: Area) -> Result<()> {
         let (width, height) = (picture.width, picture.height);
-        let Some(interval) = self.contour_interval(style, area, width)? else {
+        let Some(interval) = self.contour_interval(style, area.width() / width as f64)? else {
             return Ok(());
         };
         let lines = style.contours.as_ref().expect("it has contour lines");
@@ -80,21 +78,23 @@ impl PlacedRaster {
         Ok(())
     }
 
-    /// The labels of the heavier contour lines of a style in a picture of `area` in `width` by `height` pixels. `None` when
-    /// it has none.
+    /// The labels of the heavier contour lines of a style that lie `interval` apart, as [`PlacedRaster::contour_interval`]
+    /// gives it for the picture of the lines, in a picture of `area` in `width` by `height` pixels, with text `size` pixels
+    /// high. `None` when it has none.
     pub fn contour_labels(
         &self,
         style: &Style,
+        interval: f64,
         area: Area,
-        width: usize,
-        height: usize,
+        (width, height): (usize, usize),
+        size: f32,
     ) -> Result<Option<Labels>> {
         let Some(lines) = style.contours.as_ref().filter(|lines| lines.has_labels) else {
             return Ok(None);
         };
-        let Some(interval) = self.contour_interval(style, area, width)? else {
+        if !(interval.is_finite() && interval > 0.0) || width == 0 || height == 0 {
             return Ok(None);
-        };
+        }
         let heavier = interval * ContourLines::HEAVIER as f64;
         let every = Levels::Every {
             interval: heavier,
@@ -109,7 +109,7 @@ impl PlacedRaster {
         }
         let label = Label {
             by: Quantity::Height,
-            size: LABEL_SIZE,
+            size,
             colour: lines.colour,
         };
         let labels = along_lines(&found, &label, area, width, height);

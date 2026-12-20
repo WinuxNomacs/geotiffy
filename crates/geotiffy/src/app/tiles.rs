@@ -38,6 +38,11 @@ impl Division {
         ((pixel / self.unit).log2() + 0.001).floor() as i32
     }
 
+    /// How wide a pixel of the tiles is on the map where the pixels of the window are `pixel` wide.
+    pub fn tile_pixel(&self, pixel: f64) -> f64 {
+        self.side(self.level(pixel)) / TILE as f64
+    }
+
     fn area(&self, level: i32, x: i64, y: i64) -> Area {
         let side = self.side(level);
         Area {

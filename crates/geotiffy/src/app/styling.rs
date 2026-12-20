@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
 use geotiffy_core::{
-    BandInfo, Channel, Classes, Colours, Finish, Layer, LayerData, LayerId, Light, MOST_CLASSES,
-    MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Shade, Smoothing, Split,
-    Style, UniqueValues, Within,
+    BandInfo, Channel, Classes, Colours, ContourLines, Finish, Layer, LayerData, LayerId, Light,
+    MOST_CLASSES, MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Shade,
+    Smoothing, Split, Style, UniqueValues, Within,
 };
 
 use super::files::LayerFile;
@@ -231,6 +231,11 @@ impl Styling {
         if let [band] = style.bands()[..] {
             ui.separator();
             self.show_only(ui, (id, file.as_ref()), &raster.info, band, &mut style);
+            ui.separator();
+            show_contours(ui, &raster.info, band, &mut style.contours);
+        } else {
+            // They follow one band.
+            style.contours = None;
         }
         ui.separator();
         show_shading(ui, (layer, map), &rasters, actions);
@@ -985,6 +990,64 @@ fn show_shading(
     if shade != layer.shade {
         actions.push(Action::Shade(id, shade));
     }
+}
+
+/// Lines along which the band has the same value, over its colours.
+fn show_contours(ui: &mut Ui, info: &RasterInfo, band: usize, contours: &mut Option<ContourLines>) {
+    let mut is_shown = contours.is_some();
+    let hint = "Lines along which the band has the same value, over its colours";
+    (ui.checkbox(&mut is_shown, "Contour lines")).on_hover_text(hint);
+    match (is_shown, contours.is_some()) {
+        (true, false) => *contours = Some(ContourLines::new()),
+        (false, true) => *contours = None,
+        _ => {}
+    }
+    let Some(lines) = contours else {
+        return;
+    };
+    let name = |follows: bool| match follows {
+        true => "Following the zoom",
+        false => "A typed difference",
+    };
+    let follows = lines.every.is_none();
+    choice(ui, "Every:", name(follows), |ui| {
+        let hint = "Further apart as the map shows more of the raster: about one line every 32 pixels where it rises evenly";
+        if (ui.selectable_label(follows, name(true)).on_hover_text(hint)).clicked() {
+            lines.every = None;
+        }
+        if ui.selectable_label(!follows, name(false)).clicked() && follows {
+            lines.every = Some(10.0);
+        }
+    });
+    if let Some(every) = &mut lines.every {
+        labelled(ui, "Difference:", |ui, label| {
+            let unit = (info.bands[band - 1].unit.as_deref()).filter(|unit| !unit.is_empty());
+            let speed = (*every * 0.01).max(1e-6);
+            let mut field = DragValue::new(every).range(1e-6..=1e12).speed(speed);
+            if let Some(unit) = unit {
+                field = field.suffix(format!(" {unit}"));
+            }
+            let hint = "Between two lines, in the values of the band. Lines that would lie closer together than 2 pixels are not drawn";
+            ui.add(field).labelled_by(label).on_hover_text(hint);
+        });
+    }
+    labelled(ui, "Colour:", |ui, _| {
+        let button = ui.color_edit_button_srgb(&mut lines.colour);
+        panels::name(&button, "Colour of the contour lines");
+    });
+    labelled(ui, "Width:", |ui, label| {
+        let field = DragValue::new(&mut lines.width)
+            .range(ContourLines::WIDTHS)
+            .speed(0.05)
+            .max_decimals(2)
+            .suffix(" px");
+        let hint = "Every fifth line is twice as wide";
+        ui.add(field).labelled_by(label).on_hover_text(hint);
+    });
+    let hint = "Along every fifth line, where there is room";
+    (ui.checkbox(&mut lines.has_labels, "Values on the heavier lines")).on_hover_text(hint);
+    let hint = "Without the colours of the style, over the layers below";
+    (ui.checkbox(&mut lines.is_alone, "Lines alone")).on_hover_text(hint);
 }
 
 pub fn show_light(ui: &mut Ui, light: &mut Light, info: &RasterInfo) {

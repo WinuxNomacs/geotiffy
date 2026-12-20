@@ -208,54 +208,51 @@ fn lines_meet_at_the_edges_of_tiles_also_on_a_map_in_another_coordinate_system()
     }
 }
 
+/// The difference follows from the size of a pixel alone, so that every tile of a level has the same.
 #[test]
-fn lines_that_follow_the_zoom_are_further_apart_zoomed_out_and_the_same_in_every_tile_of_a_level() {
+fn lines_that_follow_the_zoom_lie_about_as_far_apart_at_every_zoom() {
     let folder = tempfile::tempdir().unwrap();
     let raster = placed(&hills(&folder), UTM);
     let style = lined(&raster, alone(None));
     let whole = raster.extent();
-    let interval = |area: Area, width: usize| {
-        raster
-            .contour_interval(&style, area, width)
-            .unwrap()
-            .unwrap()
-    };
-    let here = interval(whole, WIDTH);
-    let power = 10_f64.powf(here.log10().floor());
-    assert!(
-        [1.0, 2.0, 5.0]
-            .iter()
-            .any(|step| (here / power - step).abs() < 1e-9),
-        "{here}"
-    );
-    assert!(interval(whole, WIDTH / 8) > here);
-    assert!(interval(whole, WIDTH * 8) < here);
-    // A quarter of the raster in a tile: the same difference wherever the tile lies.
-    let quarter = |west: f64, north: f64| Area {
-        west,
-        north,
-        east: west + whole.width() / 4.0,
-        south: north - whole.height() / 4.0,
-    };
-    let near = interval(quarter(whole.west, whole.north), 256);
-    for (west, north) in [
-        (whole.west + 300.0, whole.north),
-        (whole.east - 700.0, whole.south + 900.0),
-    ] {
-        assert_eq!(interval(quarter(west, north), 256), near);
+    let pixel = whole.width() / WIDTH as f64;
+    let interval = |pixel: f64| raster.contour_interval(&style, pixel).unwrap().unwrap();
+    // Where the hills would rise as evenly as from their lowest values to their highest, across the raster.
+    let mut heights: Vec<f64> = (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| f64::from(test_files::hill(x, y))))
+        .collect();
+    heights.sort_by(f64::total_cmp);
+    let span = heights[heights.len() * 98 / 100] - heights[heights.len() * 2 / 100];
+    for zoom in [1.0 / 64.0, 1.0 / 8.0, 1.0, 8.0, 64.0] {
+        let pixel = pixel * zoom;
+        let every = interval(pixel);
+        let power = 10_f64.powf(every.log10().floor());
+        let steps = [1.0, 2.0, 5.0];
+        assert!(
+            steps.iter().any(|step| (every / power - step).abs() < 1e-9),
+            "{every}"
+        );
+        // Rounded up to the next of those steps, which is at most two and a half times as far.
+        let across = whole.width().max(whole.height()) / pixel;
+        let apart = every * across / span;
+        let spacing = ContourLines::SPACING;
+        assert!(
+            (0.95 * spacing..2.6 * spacing).contains(&apart),
+            "{zoom}: {apart}"
+        );
     }
-    // About one line every SPACING pixels, where the hills rise as evenly as from their lowest values to their highest.
+    assert!(interval(pixel * 8.0) > interval(pixel));
     let picture = draw(&raster, &style, whole, (WIDTH, HEIGHT));
     assert!(picture.rgba.chunks(4).any(|pixel| pixel[3] > 0));
 
     // A difference that is typed is drawn as long as the lines are not too close together.
     let typed = |every| lined(&raster, alone(Some(every)));
     assert_eq!(
-        raster.contour_interval(&typed(2.5), whole, WIDTH).unwrap(),
+        raster.contour_interval(&typed(2.5), pixel).unwrap(),
         Some(2.5)
     );
     let dense = typed(0.01);
-    assert_eq!(raster.contour_interval(&dense, whole, WIDTH).unwrap(), None);
+    assert_eq!(raster.contour_interval(&dense, pixel).unwrap(), None);
     let nothing = draw(&raster, &dense, whole, (WIDTH, HEIGHT));
     assert!(nothing.rgba.iter().all(|&part| part == 0));
     // Without contour lines there is none.
@@ -263,7 +260,7 @@ fn lines_that_follow_the_zoom_are_further_apart_zoomed_out_and_the_same_in_every
         contours: None,
         ..style.clone()
     };
-    assert_eq!(raster.contour_interval(&plain, whole, WIDTH).unwrap(), None);
+    assert_eq!(raster.contour_interval(&plain, pixel).unwrap(), None);
 }
 
 /// Every fifth line is twice as wide: those at 50, 100 and 150 here.
@@ -304,8 +301,11 @@ fn the_heavier_lines_carry_their_heights_where_the_hills_are_that_high() {
     let style = lined(&raster, lines.clone());
     let whole = raster.extent();
     let (width, height) = (3 * WIDTH, 3 * HEIGHT);
+    let interval = raster.contour_interval(&style, whole.width() / width as f64);
+    assert_eq!(interval.unwrap(), Some(2.0));
+    let size = ContourLines::LABEL_SIZE;
     let labels = raster
-        .contour_labels(&style, whole, width, height)
+        .contour_labels(&style, 2.0, whole, (width, height), size)
         .unwrap()
         .unwrap();
     assert!(labels.placed.len() > 5, "{}", labels.placed.len());
@@ -341,7 +341,7 @@ fn the_heavier_lines_carry_their_heights_where_the_hills_are_that_high() {
     };
     assert_eq!(
         raster
-            .contour_labels(&without, whole, width, height)
+            .contour_labels(&without, 2.0, whole, (width, height), size)
             .unwrap(),
         None
     );

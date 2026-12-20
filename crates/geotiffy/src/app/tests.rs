@@ -17,6 +17,7 @@ use super::*;
 mod analysing;
 mod basemaps;
 mod comparing;
+mod contours;
 mod editing;
 mod exporting;
 mod file_layers;

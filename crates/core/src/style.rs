@@ -45,6 +45,8 @@ impl ContourLines {
     pub const CLOSEST: f64 = 2.0;
     /// Every so many lines is a heavier one.
     pub const HEAVIER: i64 = 5;
+    /// How high the text of their labels is, in pixels of what is drawn.
+    pub const LABEL_SIZE: f32 = 12.0;
 
     /// The lines a style gets when they are first asked for.
     pub fn new() -> Self {

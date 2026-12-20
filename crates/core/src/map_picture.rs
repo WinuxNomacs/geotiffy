@@ -12,7 +12,7 @@ use crate::picture::Picture;
 use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::relief::Shade;
-use crate::style::Style;
+use crate::style::{ContourLines, Style};
 
 /// A layer that is part of the picture. Opacity goes from 0, which is see-through, to 1.
 #[derive(Clone, Copy)]
@@ -98,8 +98,15 @@ impl Drawn<'_> {
                 Ok((!labels.is_empty()).then_some(labels))
             }
             Drawn::Raster { raster, style, .. } => {
-                let labels = raster.contour_labels(style, area, width, height);
-                labels.map_err(|error| {
+                let labels = || {
+                    let interval = raster.contour_interval(style, area.width() / width as f64)?;
+                    let Some(interval) = interval else {
+                        return Ok(None);
+                    };
+                    let size = ContourLines::LABEL_SIZE;
+                    raster.contour_labels(style, interval, area, (width, height), size)
+                };
+                labels().map_err(|error: Error| {
                     let file = &raster.raster().info().path;
                     error.context(format_args!("cannot draw {}", file.display()))
                 })
