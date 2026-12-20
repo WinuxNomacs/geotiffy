@@ -371,6 +371,24 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   or none does; the reflectance check; the window's rows, the kept choice in a style file and a project, and a live index following an
   edit; the command and Python against `calculate` with the same formula.
 
+### Part 6: shading with a height layer (design, 2026-12-20)
+
+- **What it does:** "Shade with:" in the panel "Style" of a raster layer names another layer of the map that holds heights (a raster, or a live
+  layer, with one band). The colours of the raster, whatever its style (a photo, a ramp, classes), are darkened and lit by the light of
+  those heights, as a hillshade laid over it in "multiply". Under it: the light as in "Relief" (from one side or several, its direction, height
+  and exaggeration) and "Strength:", from 0 to 100 percent, 60 by default, so that shadows do not hide the photo. Where the heights have no
+  data, or do not reach, the colours stay as they are.
+- **The engine:** drawing takes the height raster beside the style. For each tile it draws the colours as now, then reads the heights over the same
+  area, warped onto the same pixels with a border of one, from the overview that suits the zoom, and works out the light with the code of
+  `relief.rs`, so it agrees with "Relief" and `terrain hillshade`. The heights are in their own coordinate system, and their pixel width in
+  metres, as in "Terrain". Never a whole raster.
+- **Where it is kept:** the link from a layer to its height layer belongs to the map, not to the style: a style file describes one file, and
+  cannot name a layer. Projects keep it by the place of the height layer, as they keep the sources of live layers. To decide with the user:
+  whether style files keep it too, naming the height file by its path.
+- **Following:** an edit of the height layer, or a new style or light, draws the tiles again, as for live layers. Removing the height layer
+  leaves the colours unshaded, and the panel says why. A layer never shades itself through another.
+- **For a 3D view later:** a photo and its height layer is the pair that a 3D view drapes, so the same link can say what to drape it over.
+
 ### For a 3D view later
 
 - A live layer gives values for any part of the map, not only colours, so a 3D view can use one as a surface (one survey minus another) or drape it.
