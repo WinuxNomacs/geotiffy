@@ -1291,7 +1291,7 @@ impl App {
                 style: Box::new(style),
                 map: self.map.crs().cloned(),
                 has_wide_blocks: shown.has_wide_blocks,
-                shading,
+                shading: shading.map(Box::new),
             },
         });
         // While the file, or that of the heights, is being replaced it stays closed. Then the layer is read anew.
@@ -1930,7 +1930,7 @@ impl App {
                     shown.position.as_ref().ok()?;
                     let style = self.drawn_style(layer.id())?;
                     let shading = self.shading_of(layer.id());
-                    let shading = shading.map(|shading| (shading.file, shading.shade));
+                    let shading = shading.map(|shading| Box::new((shading.file, shading.shade)));
                     saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
                 }
                 LayerData::Basemap(basemap) => {

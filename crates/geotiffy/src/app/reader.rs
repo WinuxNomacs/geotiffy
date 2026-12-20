@@ -66,7 +66,7 @@ pub enum What {
         /// The file is stored in wide blocks, such as whole rows. Each is decoded whole, so neighbours are drawn together.
         has_wide_blocks: bool,
         /// The heights that light and darken its colours.
-        shading: Option<Shading>,
+        shading: Option<Box<Shading>>,
     },
     /// Points, lines and polygons that are in memory, with their place on the map. No file is open while they are drawn.
     Vector {
@@ -546,7 +546,7 @@ mod tests {
         let style = raster.first_style().unwrap();
         let map = Crs::from_epsg(32631).unwrap();
         let shade = Shade::new(1, Light::USUAL);
-        let source = |shading: Option<Shading>| {
+        let source = |shading: Option<Box<Shading>>| {
             Arc::new(Source {
                 version: Version { file: 1, style: 1 },
                 what: What::Raster {
@@ -559,11 +559,11 @@ mod tests {
             })
         };
         let shading = |version| {
-            Some(Shading {
+            Some(Box::new(Shading {
                 file: LayerFile::new(heights.clone()),
                 version,
                 shade,
-            })
+            }))
         };
         let placed =
             |path: &std::path::Path| PlacedRaster::new(Raster::open(path).unwrap(), Some(&map));

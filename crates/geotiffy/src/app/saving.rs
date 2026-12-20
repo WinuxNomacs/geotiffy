@@ -37,7 +37,7 @@ pub struct Part {
 
 pub enum Content {
     /// With the heights that shade it.
-    Raster(LayerFile, Box<Style>, Option<(LayerFile, Shade)>),
+    Raster(LayerFile, Box<Style>, Option<Box<(LayerFile, Shade)>>),
     /// With the level of the tiles that the window shows.
     Basemap(Service, u8),
     /// Features as the window has placed them on the map.
@@ -50,7 +50,7 @@ enum Ready<'a> {
         raster: Box<PlacedRaster>,
         style: &'a Style,
         _in_use: InUse,
-        heights: Option<(Box<PlacedRaster>, Shade, InUse)>,
+        heights: Option<Box<(PlacedRaster, Shade, InUse)>>,
     },
     Basemap(Basemap, u8, Tiles),
     Vector(&'a PlacedFeatures, &'a VectorStyle),
@@ -173,10 +173,10 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
                     Ok((in_use, raster.map_err(|error| error.to_string())?))
                 };
                 let (in_use, raster) = place(file)?;
-                let heights = match shading {
+                let heights = match shading.as_deref() {
                     Some((heights, shade)) => {
                         let (in_use, heights) = place(heights)?;
-                        Some((Box::new(heights), *shade, in_use))
+                        Some(Box::new((heights, *shade, in_use)))
                     }
                     None => None,
                 };
@@ -224,7 +224,7 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
                 raster,
                 style,
                 opacity: *opacity,
-                shade: (heights.as_ref()).map(|(heights, shade, _)| (&**heights, *shade)),
+                shade: (heights.as_deref()).map(|(heights, shade, _)| (heights, *shade)),
             },
             Ready::Basemap(basemap, level, tiles) => Drawn::Basemap {
                 basemap,

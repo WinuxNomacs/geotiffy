@@ -81,7 +81,7 @@ fn saved(window: &mut Window, folder: &TempDir) -> Vec<f64> {
 fn drawn(window: &mut Window, folder: &TempDir, shade: Option<Shade>) -> Vec<f64> {
     let order = app(window).order(1.0).unwrap();
     let placed = |name: &str| {
-        let raster = Raster::open(&folder.path().join(name)).unwrap();
+        let raster = Raster::open(folder.path().join(name)).unwrap();
         PlacedRaster::new(raster, order.map.as_ref()).unwrap()
     };
     let (colours, heights) = (placed("colours.tif"), placed("heights.tif"));
@@ -93,7 +93,7 @@ fn drawn(window: &mut Window, folder: &TempDir, shade: Option<Shade>) -> Vec<f64
         shade: shade.map(|shade| (&heights, shade)),
     };
     let drawing = draw_map(&[layer], order.area, order.width, order.height).unwrap();
-    let pixels = drawing.picture.rgba.chunks_exact(4);
+    let pixels = drawing.picture.rgba.as_chunks::<4>().0.iter();
     pixels.map(|pixel| f64::from(pixel[0])).collect()
 }
 
