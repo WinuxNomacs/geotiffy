@@ -13,26 +13,25 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. The 3D trial, like the proof of the stack: the hills tilted and turned in a panel of the real window on Windows, Linux and the Mac. It settles the
-   drawing, the tests and the tiles ([what it must show](#later-3d)).
-2. What changed between two surveys: change map, numbered areas of cut and fill, lining up; with raster to polygons, aligning to one grid and
+1. What changed between two surveys: change map, numbered areas of cut and fill, lining up; with raster to polygons, aligning to one grid and
    statistics across rasters.
-3. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
-   polyhedral surfaces, which are read today and drawn flat) ([what is known](#later-3d)).
-4. Water and sight: fill with water, viewshed, watershed; with hydrology.
-5. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
-6. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-7. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-8. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+2. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
+   polyhedral surfaces, which are read today and drawn flat) ([what is known](#later-3d)). It builds on the trial
+   ([what it showed](#done-the-3d-trial)), and the trial's check on the Mac must pass before it is merged.
+3. Water and sight: fill with water, viewshed, watershed; with hydrology.
+4. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+5. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+6. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+7. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-9. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-10. Maps for print: scale bar, north arrow, grid, title, print layouts.
-11. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-12. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-13. Coming from QGIS: its styles and projects, raster attribute tables.
-14. The georeferencer.
-15. Other languages, once the text of the interface has settled.
-16. The review before the release, and 0.2.0.
+8. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+9. Maps for print: scale bar, north arrow, grid, title, print layouts.
+10. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+11. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+12. Coming from QGIS: its styles and projects, raster attribute tables.
+13. The georeferencer.
+14. Other languages, once the text of the interface has settled.
+15. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -52,14 +51,17 @@ placed when it is planned.
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-2, 4, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+1, 3, 5 and 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): the 3D trial is planned with the user ([plan](#planned-the-3d-trial)); next is building it, on a branch `3d-trial`.
+**Where to go on** (2026-12-20): the 3D trial is merged; next is planning "What changed between two surveys" with the user.
 macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode, and the 3D trial's check
 (before the 3D phase is merged).
 
 **Done**
 
+- The 3D trial (2026-12-20): the hills tilted and turned in the real window, behind `GEOTIFFY_3D`, on Windows (graphics card and WARP), in the
+  Linux tests (Mesa) and in WSL; a frame in 2 to 8 ms ([plan and results](#done-the-3d-trial)). Code in `crates/core/src/scene.rs` and
+  `crates/geotiffy/src/app/scene3d/`. Still to do: the check on the Mac.
 - See it while you change it, part 7 (2026-12-20): contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20)).
   "Contour lines" under any style of one band in "Style": lines at a difference that follows the zoom (1, 2 or 5 times a power of ten, about
   32 pixels apart across the band's range) or a typed difference, their colour and width, every fifth twice as wide with its height along
@@ -252,7 +254,7 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
 
-## Planned: the 3D trial
+## Done: the 3D trial
 
 Planned with the user on 2026-12-20. Like the proof of the stack: it settles what the 3D phase rests on before that phase is designed, and builds only
 what the phase keeps. Research behind it: [Later: 3D](#later-3d).
@@ -297,6 +299,47 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
 - A UTM file far from its origin renders without jitter; a file in degrees gets its sides in metres.
 - `check-window`: a new script turns the hills in the real window on DirectX 12 and WARP, with resizes, and in WSL; on the Mac by hand.
 - The time of a frame at 1200 x 800 on the hills and on a large synthetic file with overviews, measured and written here.
+
+### Results (merged 2026-12-20)
+
+- **Built and tested:**
+  - The engine (`crates/core/src/scene.rs`): matrices, the camera, the tiles in sight, heights of a tile (`PlacedRaster::heights`, against
+    `GDALRasterInterpolateAtPoint`), picking.
+  - The renderer (`app/scene3d/gpu.rs`, `scene.wgsl`, `show.wgsl`), tested on WARP: a near ridge hides a far tile, no sky between tiles of
+    different heights, the frame follows its size.
+  - The reader reads heights with a tile's picture when asked (`Wanted::heights`).
+  - The view (`app/scene3d/mod.rs`): a "3D" button while `GEOTIFFY_3D` is set; coarser tiles stand in while finer ones load. Drags move, the right
+    button turns and tilts, and the wheel goes towards the pointer. The keys do the same (arrows, + and -, Q and E to turn, Page Up and Page Down to
+    tilt, Home). The status bar gives the height under the pointer, as it gives the place in 2D, on hover rather than on a click.
+  - The app tests (`app/tests/scene3d.rs`) render the whole window through egui's renderer on WARP.
+  - A surface 500 km from the origin of its map draws as the same surface near it; a map in degrees has its sides in metres.
+  - `WGPU_ADAPTER_NAME` chooses the graphics adapter by a part of its name (WARP is "Microsoft Basic Render Driver"); a name that matches none
+    ends the program with a message.
+  - Each new test was seen to fail by breaking what it covers.
+- **Seen in the real window** (`check-window/view3d.ps1`, DirectX 12 on the graphics card and on WARP): the hills, turned, tilted, nearer, moved by
+  keys, smaller and larger windows, back to 2D. A synthetic drag does not reach the 3D view there, since Windows says at once that the mouse has
+  left the window; the tests cover the drag.
+- **Frame times** (2026-12-20, the ignored test `frame_times`, optimised build, 1200 x 800, 60 frames turning and coming nearer, AMD Radeon 880M,
+  with VS Code, Docker Desktop, Discord, iCloud, Tailscale and Logitech's agent running, CPU at 4% before): median and 90th percentile.
+
+  | File | A frame of the interface | Drawing it, with reading it back | Tiles kept |
+  |---|---|---|---|
+  | hills, 2200 x 1500, no overviews | 1.8 and 1.9 ms | 3.1 and 4.4 ms | 135 |
+  | 16384 x 16384, float32, overviews 2 to 64 | 2.2 and 4.1 ms | 4.5 and 7.6 ms | 254 |
+
+  Both are well within a frame at 60 per second. The reading back is the test's, not the window's.
+- **Found on the way:** the tests start only DirectX 12 on Windows, as the window does. Starting the other graphics systems crashes inside a driver on
+  this machine, as it did in the window before `choose_graphics`. A button pressed through the accessibility interface keeps the keys until a click
+  on the map, in 2D as in 3D.
+- **Linux:** the el9 image has Mesa's lavapipe (Vulkan) and llvmpipe (EGL); every test passes there, the 3D ones drawing on lavapipe. In WSL,
+  `check-window/view3d-wsl.sh` turns the hills with real input through XTest: turned, tilted, dragged, nearer by the wheel towards the pointer, the
+  height under it in the status bar, and back to 2D.
+- **Found for the 3D phase:** small dark teeth hang below the surface where it ends inside a cell (the raster's edge, the hole) at a seam between
+  tiles: the skirt under the seam shows there, since no skirt stands in front of it. The phase has to give the edges of the surface their own
+  treatment.
+- **Found on the way, fixed on `main`:** a test of GeoPackage rasters failed 8 times in 9 on Linux, where it clicked "Save" while the panel "Style"
+  was still growing. It now waits for the panel.
+- **Left:** the check on the Mac (Metal), by the user, before the 3D phase is merged.
 
 ## Done: planning up to the release
 

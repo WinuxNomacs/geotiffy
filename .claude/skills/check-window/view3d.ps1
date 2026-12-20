@@ -1,0 +1,31 @@
+# The trial of the 3D view in the real window: opens the file with GEOTIFFY_3D set, presses "3D", and captures the view as it
+# loads, after keys that move, turn, tilt and zoom, after a drag, smaller and larger, and back in 2D. With -Warp it draws with WARP,
+# the software renderer of Windows, in place of the graphics card. Run from the repository root.
+# The drag goes through even while the real mouse is elsewhere, but hover and the wheel do not: Windows says at once that the
+# mouse has left the window. Keys are sent to the window, which leaves the real mouse and keyboard alone.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [switch]$Warp)
+$env:GEOTIFFY_3D = '1'
+if ($Warp) { $env:WGPU_ADAPTER_NAME = 'Microsoft Basic Render Driver' }
+. (Join-Path $PSScriptRoot 'drive-window.ps1')
+function Keys($key, $times) { for ($i = 0; $i -lt $times; $i++) { [Shot]::Key($h, $key); Start-Sleep -Milliseconds 150 } }
+try {
+  Start-Sleep -Seconds 3
+  Press '3D'; Start-Sleep 1; [Shot]::Save($h, "$Out\3d-loading.png")
+  Start-Sleep 3; [Shot]::Save($h, "$Out\3d.png")
+  # A button pressed through the accessibility interface keeps the keys, and a click on the map takes them back.
+  $map = Find 'Map'; $r = $map.Current.BoundingRectangle
+  $c = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+  Click $c.X $c.Y
+  # Q turns, Page Up tilts towards the horizon, + goes nearer, and the up arrow ahead.
+  Keys 0x51 2; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-turned.png")
+  Keys 0x21 4; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-tilted.png")
+  Keys 0xBB 2; Start-Sleep 3; [Shot]::Save($h, "$Out\3d-nearer.png")
+  Keys 0x26 2; Start-Sleep 3; [Shot]::Save($h, "$Out\3d-ahead.png")
+  [Shot]::Drag($h, $c.X, $c.Y, $c.X + 200, $c.Y + 100); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-dragged.png")
+  Keys 0x24 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-home.png")
+  [Shot]::Size($h, 900, 600); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-small.png")
+  [Shot]::Size($h, 1900, 1150); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-large.png")
+  Press '3D'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-off.png")
+} catch { "FAILED: $_"; [Shot]::Save($h, "$Out\failed.png") } finally {
+  if ($p.HasExited) { 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+}

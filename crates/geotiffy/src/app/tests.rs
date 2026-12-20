@@ -25,6 +25,7 @@ mod indices;
 mod live;
 mod map;
 mod projects;
+mod scene3d;
 mod settings;
 mod shading;
 mod styling;

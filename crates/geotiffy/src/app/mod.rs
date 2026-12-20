@@ -30,6 +30,7 @@ mod polygon_choice;
 mod projects;
 mod reader;
 mod saving;
+mod scene3d;
 mod settings;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
@@ -117,6 +118,11 @@ pub fn run(file: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
                 macos::menu::set();
             }
             let mut app = App::new(&context.egui_ctx);
+            if app.offers_3d
+                && let Some(state) = &context.wgpu_render_state
+            {
+                app.scene_card = Some(scene3d::install(state));
+            }
             let settings =
                 (context.storage).and_then(|storage| eframe::get_value(storage, settings::KEY));
             app.use_settings(settings.unwrap_or_default());
@@ -141,13 +147,27 @@ fn icon() -> egui::IconData {
 /// By default every graphics system is started, to pick the best. On Windows that can crash inside a graphics driver (seen
 /// with AMD's OpenGL driver on a laptop with two graphics cards), so only DirectX 12 is: every supported version of
 /// Windows has it, with a software version for machines without a suitable card. WGPU_BACKEND overrides this.
+///
+/// WGPU_ADAPTER_NAME chooses the adapter whose name has it, as in wgpu's own tools: "Microsoft Basic Render Driver" is the
+/// software version on Windows.
 fn choose_graphics(options: &mut eframe::NativeOptions) {
     use eframe::{egui_wgpu::WgpuSetup, wgpu::Backends};
 
-    if cfg!(windows)
-        && let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
-    {
+    let WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup else {
+        return;
+    };
+    if cfg!(windows) {
         setup.instance_descriptor.backends = Backends::DX12.with_env();
+    }
+    if let Some(name) = std::env::var_os("WGPU_ADAPTER_NAME") {
+        let name = name.to_string_lossy().to_lowercase();
+        setup.native_adapter_selector = Some(Arc::new(move |adapters, _surface| {
+            let has_name = |adapter: &&eframe::wgpu::Adapter| {
+                adapter.get_info().name.to_lowercase().contains(&name)
+            };
+            let found = adapters.iter().find(has_name).cloned();
+            found.ok_or_else(|| format!("no graphics adapter is named {name}"))
+        }));
     }
 }
 
@@ -280,6 +300,13 @@ struct App {
     fetching_styles: Vec<(LayerId, Job<Fetched>)>,
     /// The same for layers of points, lines and polygons.
     fetching_looks: Vec<(LayerId, Job<vectors::FetchedLook>)>,
+
+    /// Whether the trial of the 3D view is offered.
+    offers_3d: bool,
+    /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
+    scene_card: Option<scene3d::OnCard>,
+    /// The 3D view, in place of the map.
+    scene: Option<scene3d::Scene>,
 }
 
 struct Saving {
@@ -455,6 +482,9 @@ impl App {
             saving_files: Vec::new(),
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
+            offers_3d: std::env::var_os(scene3d::OFFERED).is_some(),
+            scene_card: None,
+            scene: None,
         }
     }
 
@@ -667,6 +697,7 @@ impl App {
         }
         let status = status::Status {
             pointer: self.pointer,
+            height: (self.scene.as_ref()).and_then(|scene| scene.pointed.map(|(_, height)| height)),
             view: self.view,
             crs: self.shown_crs(),
             ruler,
@@ -700,14 +731,19 @@ impl App {
 
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
-        let news = self.tiles.take(
-            context,
-            || self.reader.next_drawn(),
-            |layer| {
-                let raster = self.shown.get(&layer).map(|shown| shown.version);
-                raster.or_else(|| self.vectors.get(&layer).map(|shown| shown.version))
-            },
-        );
+        let (reader, scene) = (&self.reader, &mut self.scene);
+        // Those of the layer in 3D go to its scene.
+        let next = || loop {
+            let drawn = reader.next_drawn()?;
+            match scene {
+                Some(scene) if scene.layer == drawn.key.layer => scene.take(drawn),
+                _ => return Some(drawn),
+            }
+        };
+        let news = self.tiles.take(context, next, |layer| {
+            let raster = self.shown.get(&layer).map(|shown| shown.version);
+            raster.or_else(|| self.vectors.get(&layer).map(|shown| shown.version))
+        });
         for (layer, problem) in news.problems {
             if let Some(shown) = self.shown.get_mut(&layer) {
                 let problem = || format!("Part of it cannot be read: {problem}");

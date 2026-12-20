@@ -182,6 +182,22 @@ does not reach the map, so `click-macos.swift` clicks as a mouse does. The "..."
 widget with a name (`frame File`), work out from a first picture where the "..." lies from there, in points (a picture has twice as many pixels
 on a Retina screen), click it with `click-macos.swift`, then `press Style` for an entry of the menu that opened.
 
+The trial of the 3D view, offered only with `GEOTIFFY_3D` set, which the script sets:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect the hills tilted under a grey sky (`3d.png`), turned (`3d-turned.png`), tilted until the blue of the sky shows
+(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and
+a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
+was (`3d-dragged.png`): Windows says at once that the mouse has left the window, so the drag, the wheel and hovering are checked
+by the tests, and by hand with the real mouse. Run it again with `-Warp`, which draws on Windows' software adapter (WARP, through
+`WGPU_ADAPTER_NAME`), into another `-Out` folder: the pictures should be the same.
+
+The time of a frame, on the graphics card, with an optimised build: set `GEOTIFFY_3D_FRAMES` to the files, separated by `;`, and run
+`cargo nextest run --release --locked -p geotiffy --run-ignored only --no-capture -E 'test(frame_times)'`.
+
 ## Linux
 
 Build in the container, copying the program out of the cache volume to `$out`:
@@ -195,5 +211,10 @@ same picture as on Windows. After a change to what the window remembers, also
 `restart-in-wsl.sh <program> <file.tif> <picture.png>`: expect "closed when asked: good", the file in `recent`, and the picture of
 an empty map that lists it under "Opened last:". Mesa's `libEGL` warnings are normal in WSL. Don't capture WSL's windows from Windows: that
 once kept showing the first frame while the program had long gone on.
+
+The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through XTest (`press-x11.py`), which, unlike Windows,
+reaches the window as a real mouse would. Expect "still open when its time was up" and: the 2D map (`wsl-2d.png`), the hills in 3D
+(`wsl-3d.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
+(`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
 
 Delete `$out` afterwards.

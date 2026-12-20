@@ -8,6 +8,7 @@ use crate::map_picture::{Drawn, draw_map};
 use crate::picture::Picture;
 use crate::raster::{Raster, Window};
 use crate::relief::Shade;
+use crate::scene::HeightGrid;
 use crate::style::{Colours, Range, Rule, Style};
 
 /// A rectangle on a map, in the units of its coordinate system.
@@ -454,6 +455,40 @@ impl PlacedRaster {
         Ok(values)
     }
 
+    /// The heights of a band over a tile of the 3D view, from the overview that suits `cells`, each between the four pixels
+    /// around it.
+    pub fn heights(&self, band: usize, area: Area, cells: usize) -> Result<HeightGrid> {
+        self.check_band(band)?;
+        if cells == 0 || cells > MOST_CELLS || !(area.width() > 0.0 && area.height() > 0.0) {
+            return Err(Error::new(format!(
+                "cannot give the heights of {cells} cells"
+            )));
+        }
+        let side = cells + 3;
+        let sampled = HeightGrid::sampled_area(&area, cells);
+        let values = self.values_at(band, &Finish::default(), sampled, side, side)?;
+        Ok(HeightGrid {
+            area,
+            cells,
+            heights: values.into_iter().map(|value| value as f32).collect(),
+        })
+    }
+
+    /// The heights of a band between which lie all but the lowest and the highest few. `None` when it has no data.
+    pub fn height_range(&self, band: usize) -> Result<Option<(f64, f64)>> {
+        self.check_band(band)?;
+        let range = self.band_range(band, &Finish::default())?;
+        Ok(range.map(|range| (range.low(), range.high())))
+    }
+
+    fn check_band(&self, band: usize) -> Result<()> {
+        let count = self.raster.info().bands.len();
+        match (1..=count).contains(&band) {
+            true => Ok(()),
+            false => Err(Error::new(format!("it has no band {band}"))),
+        }
+    }
+
     /// The values of a band, in its units, between which lie all but the lowest and the highest few, as the finish leaves
     /// them. Found once, from the whole file or from enough of it. `None` when it has no data.
     pub(crate) fn band_range(&self, band: usize, finish: &Finish) -> Result<Option<Range>> {
@@ -591,6 +626,9 @@ impl PlacedRaster {
 
 /// The most pixels in one drawing.
 pub(crate) const MAX_DRAWING: usize = 16 * 1024 * 1024;
+
+/// Along each side of the heights of a tile.
+const MOST_CELLS: usize = 1024;
 
 /// The value at a place between the middles of values `width` to a row, at whole numbers, from the four around it.
 fn between(values: &[f64], width: usize, (x, y): (f64, f64)) -> f64 {

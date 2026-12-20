@@ -64,7 +64,9 @@ impl App {
         }
         // Also when the last layer has gone, and the view with it.
         self.check_comparing();
-        if let Some(mut view) = self.view {
+        if self.scene.is_some() {
+            self.show_scene(ui, &map, window);
+        } else if let Some(mut view) = self.view {
             let is_held = self.hold_line(ui, &map, window);
             self.follow_input(ui, &map, window, &mut view, is_held);
             self.view = Some(view);
@@ -565,6 +567,31 @@ impl App {
             if button.clicked() {
                 self.measuring = (!is_chosen).then(|| Measuring::new(kind));
                 self.stop_drawing_but(None);
+            }
+        }
+        if self.offers_3d {
+            ui.separator();
+            let is_on = self.scene.is_some();
+            let button = egui::Button::new("3D").selected(is_on);
+            let hint = "See the top layer as heights, in 3D. Drag to move, drag with the right button to turn and tilt. Keys: arrows to \
+                move, + and - to zoom, Q and E to turn, Page Up and Page Down to tilt, Home to see it all.";
+            let button = ui
+                .add_enabled(is_on || top.is_some(), button)
+                .on_hover_text(hint);
+            if button.clicked() {
+                match (is_on, top) {
+                    (true, _) => self.scene = None,
+                    (false, Some(top)) => self.start_scene(top),
+                    (false, None) => {}
+                }
+            }
+            if let Some(scene) = &mut self.scene {
+                let heights = &mut scene.ground.exaggeration;
+                let slider = egui::Slider::new(heights, super::scene3d::EXAGGERATION)
+                    .logarithmic(true)
+                    .text("× heights");
+                ui.add(slider)
+                    .on_hover_text("How much the heights are raised");
             }
         }
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);
