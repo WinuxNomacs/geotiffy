@@ -15,6 +15,7 @@ name = "engine"
 path = "tests/main.rs"
 
 [dependencies]
+epaint_default_fonts.workspace = true
 flate2.workspace = true
 gdal.workspace = true
 # For the template of a drawing. `gdal` links what it builds.
@@ -23,6 +24,7 @@ gdal-src.workspace = true
 gdal-sys.workspace = true
 png.workspace = true
 serde.workspace = true
+skrifa.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 ureq.workspace = true

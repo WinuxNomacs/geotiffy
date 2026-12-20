@@ -16,7 +16,7 @@ use crate::features::{
     DecimalMark, Features, MOST_MEMORY, PointTable, Separator, TableColumn, TableReading,
 };
 use crate::job::OnProgress;
-use crate::look_file::{ColourDocument, LookDocument};
+use crate::look_file::{ColourDocument, LabelDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
@@ -470,6 +470,7 @@ impl Project {
                         fill: look.fill,
                         shape: look.shape,
                         colour_by: look.colour_by,
+                        label: look.label,
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                         table: table.as_ref().map(TableEntry::of),
@@ -754,6 +755,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                         fill: vector.fill,
                         shape: vector.shape,
                         colour_by: vector.colour_by,
+                        label: vector.label,
                     };
                     let style = look.style().map_err(wrong)?;
                     if !style.is_possible() {
@@ -981,6 +983,9 @@ struct VectorEntry {
     /// What the colour of each feature follows from. Without it, all have `colour`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     colour_by: Option<ColourDocument>,
+    /// What is written at each feature. Nothing without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label: Option<LabelDocument>,
     /// What the numbers of a file that names no coordinate system are taken to be in. Without it, that of the map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     crs: Option<System>,

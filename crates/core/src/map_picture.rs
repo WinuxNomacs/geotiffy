@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::basemap::{Basemap, Tiles};
 use crate::error::{Error, Result};
+use crate::labels::Labels;
 use crate::new_file::NewFile;
 use crate::picture::Picture;
 use crate::placed::{Area, Drawing, PlacedRaster};
@@ -53,6 +54,9 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
             "cannot make a picture of {width} x {height} pixels"
         )));
     }
+    // Labels are given their places in the whole picture, so that none is cut where two strips meet.
+    let labels = layers.iter().map(|layer| layer.labels(area, width, height));
+    let labels = labels.collect::<Result<Vec<_>>>()?;
     let mut rgba = vec![0; width * height * 4];
     let mut is_rough = false;
     let rows = (STRIP / width).max(1);
@@ -65,8 +69,9 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
             south: at(bottom),
             ..area
         };
-        for layer in layers {
-            is_rough |= layer.draw(strip, part, width, bottom - top)?;
+        for (layer, labels) in layers.iter().zip(&labels) {
+            let labels = labels.as_ref().map(|labels| (labels, top));
+            is_rough |= layer.draw(strip, part, width, bottom - top, labels)?;
         }
     }
     Ok(Drawing {
@@ -80,8 +85,30 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
 }
 
 impl Drawn<'_> {
-    /// Draws the layer over a picture of `area`, and says whether it is rough.
-    fn draw(&self, below: &mut [u8], area: Area, width: usize, height: usize) -> Result<bool> {
+    /// The labels of the layer in a picture of `area`. `None` for a layer without any.
+    fn labels(&self, area: Area, width: usize, height: usize) -> Result<Option<Labels>> {
+        match *self {
+            Drawn::Vector {
+                features, style, ..
+            } if style.label.is_some() => {
+                let labels = features.labels(style, area, width, height)?;
+                Ok((!labels.is_empty()).then_some(labels))
+            }
+            Drawn::Part { of, .. } => of.labels(area, width, height),
+            _ => Ok(None),
+        }
+    }
+
+    /// Draws the layer over a picture of `area`, which begins at a row of the whole picture that its labels were
+    /// placed in, and says whether it is rough.
+    fn draw(
+        &self,
+        below: &mut [u8],
+        area: Area,
+        width: usize,
+        height: usize,
+        labels: Option<(&Labels, usize)>,
+    ) -> Result<bool> {
         match *self {
             Drawn::Raster {
                 raster,
@@ -115,16 +142,19 @@ impl Drawn<'_> {
                 opacity,
             } => {
                 let picture = features.draw(style, area, width, height);
-                let picture = picture.map_err(|error| {
+                let mut picture = picture.map_err(|error| {
                     let file = &features.features().info().path;
                     error.context(format_args!("cannot draw {}", file.display()))
                 })?;
+                if let Some((labels, top)) = labels {
+                    labels.print(&mut picture.rgba, top, height);
+                }
                 lay_over(below, &picture.rgba, opacity);
                 Ok(false)
             }
             Drawn::Part { of, within } => {
                 let before = below.to_vec();
-                let is_rough = of.draw(below, area, width, height)?;
+                let is_rough = of.draw(below, area, width, height, labels)?;
                 // The first pixel whose middle lies beyond an edge, so that two parts side by side share none.
                 let beyond = |distance: f64, whole: f64, count: usize| {
                     let first = (distance / whole * count as f64 - 0.5).ceil();

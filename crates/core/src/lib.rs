@@ -27,6 +27,7 @@ mod gaps;
 mod identify;
 mod ink;
 mod job;
+mod labels;
 mod licences;
 mod lines;
 mod look_file;
@@ -64,6 +65,7 @@ mod style_file;
 mod table;
 mod task;
 mod terrain;
+mod text;
 mod tile_cache;
 mod translate;
 mod volumes;
@@ -98,8 +100,9 @@ pub use features::{
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
-pub use identify::{BandValue, Number, Pixel};
+pub use identify::{BandValue, Number, Pixel, number_text};
 pub use job::OnProgress;
+pub use labels::{Label, Labels, PlacedLabel};
 pub use licences::LICENCES;
 pub use lines::LineFile;
 pub use map::{

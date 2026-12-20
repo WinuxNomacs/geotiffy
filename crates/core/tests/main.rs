@@ -17,6 +17,7 @@ mod features;
 mod finishing;
 mod formats;
 mod joining;
+mod labels;
 mod map_tools;
 mod measuring;
 mod overviews;

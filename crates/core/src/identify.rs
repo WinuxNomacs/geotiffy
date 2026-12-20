@@ -154,6 +154,12 @@ fn read(band: &RasterBand, data_type: &str, column: usize, row: usize) -> Result
     })
 }
 
+/// A number as it is shown: without the digits that only come from calculating with binary numbers.
+pub fn number_text(value: f64) -> String {
+    let rounded: f64 = format!("{value:.11e}").parse().unwrap_or(value);
+    Number::Real(rounded).to_string()
+}
+
 /// 0.1 is stored as 0.100000001490116 in 32 bits, which no one wrote.
 pub(crate) fn shortest(value: f64) -> f64 {
     (value as f32).to_string().parse().unwrap_or(value)

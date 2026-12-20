@@ -112,7 +112,7 @@ impl Quantity {
         })
     }
 
-    fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         match self {
             Quantity::Column(name) => name,
             Quantity::Height => "",
@@ -420,7 +420,7 @@ fn along(ramp: Ramp, is_reversed: bool, part: f64) -> [u8; 3] {
     ramp.colours()[(part.clamp(0.0, 1.0) * 255.0).round() as usize]
 }
 
-fn is_short(text: &str) -> bool {
+pub(crate) fn is_short(text: &str) -> bool {
     text.chars().count() <= LONGEST_TEXT
 }
 

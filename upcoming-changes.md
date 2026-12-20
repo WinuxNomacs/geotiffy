@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Part 5
-   (labels) is planned ([plan](#part-5-labels)) and not begun, on the branch `vector-labels`.
+   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): step 1 of 4 is done.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Next: build part 5, labels, as planned on 2026-12-19 (branch `vector-labels`), step 1 first. macOS is
+**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Part 5, labels, is being built on the branch `vector-labels`: step 1 (the core and `picture`) is done, step 2 (labels along lines) is next. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
@@ -541,7 +541,27 @@ What can go wrong (each gets a test):
 
 ### Part 5: labels
 
-Planned with the user on 2026-12-19. Branch `vector-labels`. Not begun.
+Planned with the user on 2026-12-19. Branch `vector-labels`.
+
+**Progress (2026-12-19):**
+
+- **Step 1, built:** `crates/core/src/text.rs` (the letters of Ubuntu Light through `skrifa`, filled by `ink.rs`) and `crates/core/src/labels.rs`
+  (`Label` in `VectorStyle`, `PlacedFeatures::labels`, `Labels::print`). A point has its label to the right, a polygon inside, in the part of it
+  that the picture shows; a label that would lie over an earlier one is left out and counted; at most 2000 in a picture; a text is cut at 40
+  characters. Style files and projects keep it (`label` with `column`, `size`, `colour`; without a column it is the height), and
+  `geotiffy picture` draws it from a style, with labels placed in the whole picture and not in each strip. Tests in both files, in
+  `crates/core/tests/labels.rs`, `look_file.rs` and `crates/geotiffy/tests/command_line.rs`.
+  - Checked against fontTools 4.55.3: the widths of letters, and the areas of the outlines of H and o, within half a percent.
+  - 880 of 880 tests on Windows, clippy clean. 34 breaks made on purpose, all noticed (5 after a case was added for each). One of them showed code
+    that could never run (closing an open outline: every reader closes them), which is removed.
+  - Measured, optimised build: the labels of a million points in one picture are placed in 0.10 s; a thousand labels are drawn in 0.05 to 0.08 s,
+    after `Ink::fill` was made to cost only the columns an outline touches (before: 0.25 to 0.39 s).
+  - **Changed from the plan:** the font is a light one, too thin at the sizes of a map, so a line of one pixel along the outlines makes the
+    letters heavier. The edge around them is white for dark letters and black for light ones. A label at the edge of a picture is cut there, as
+    shapes are, and a point outside the picture has none.
+  - The font comes from `epaint_default_fonts`, which is files only and in the program already. Still to measure in step 4: what the Python
+    package grows by.
+- **Step 2, next:** labels along lines.
 
 **Decided by the user, 2026-12-19:**
 
@@ -596,7 +616,7 @@ Planned with the user on 2026-12-19. Branch `vector-labels`. Not begun.
 | The column of the label is gone from the file | No labels, and the layer says which column it misses, as colours do |
 | A line that turns back on itself, or is shorter than its text | No label, or a level one: to decide in step 2 from how it looks |
 | A polygon with a hole in its middle | The label lies in the polygon, not in the hole |
-| A label at the edge of the picture | Drawn whole or not at all, the same at every size of picture |
+| A label at the edge of the picture | Cut there, as shapes are |
 | A style file from before labels | Read as before, without labels |
 
 ### Decided by the user, 2026-12-17
