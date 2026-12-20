@@ -40,16 +40,17 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is built and tested on `see-it-change`, with its docs; the full checks, Linux and
-the real window come before its merge. The engine keeps them as version 4 and draws them (`crates/core/src/project.rs`, tests in
-`crates/core/tests/projects.rs`, `crates/geotiffy/tests/command_line.rs`), the window saves and opens them (`app/projects.rs`, tests in
-`app/tests/live.rs`), and Python has `Layer(formula=..., of=...)`, `Layer(terrain=..., of=...)`, `live_formula` and `live_terrain`
-(`crates/python/geotiffy/_projects.py`, `_tools.py`, tests in `test_maps.py`, `test_tools.py`). Found and fixed on the way: a live
-formula that named layers by letters read the wrong ones (`Formula::for_used`). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 4 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 5,
+indices (NDVI, NDRE, NDWI, SAVI, EVI; VARI, ExG, GLI), is next, on `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 4 (2026-12-20): live layers in projects (version 4), `picture` and Python (`Layer(formula=...,
+  of=...)`, `Layer(terrain=..., of=...)`, `live_formula`, `live_terrain`). Not released yet. Code in `crates/core/src/project.rs`,
+  `crates/geotiffy/src/app/projects.rs`, `crates/python/geotiffy/_projects.py` and `_tools.py`; tests in `crates/core/tests/projects.rs`,
+  `app/tests/live.rs`, `crates/geotiffy/tests/command_line.rs`, `crates/python/tests/test_maps.py` and `test_tools.py`; what was found
+  [in the plan](#part-4-live-layers-in-projects-picture-and-python). Checked on Windows, on Linux (el9) and in the real window.
 - Vector layers, viewing, parts 6 to 8 (2026-12-20): GeoPackage layers and rasters ([part 6](#part-6-geopackage)), KML, KMZ and
   GPX with a reader of our own ([part 7](#part-7-kml-kmz-and-gpx)), and the polygons of a layer of the map in "Export", "Edit", "Zones" and
   "Volume", with files of polygons in every format but DXF, `--polygons-layer` and Python's `polygons=` taking a vector
