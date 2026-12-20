@@ -109,7 +109,7 @@ mod tests {
              <GeoTransform>{x}, {a}, {b}, {y}, {c}, {d}</GeoTransform>\
              <VRTRasterBand dataType='Float64' band='1' subClass='VRTDerivedRasterBand'>\
              <PixelFunctionType>geotiffy_probe</PixelFunctionType>\
-             <PixelFunctionArguments width='{width}' height='{height}'/>\
+             <NoDataValue>nan</NoDataValue>\
              <SourceTransferType>Float64</SourceTransferType>{sources}{overview}\
              </VRTRasterBand></VRTDataset>"
         )
@@ -175,37 +175,26 @@ mod tests {
 
         let (whole, seen) = read((0, 0), (16, 12), (16, 12));
         assert_eq!(whole[2 * 16 + 1], around(1, 2));
-        // Beyond the edge a source has nothing, which the function tells by the size of the raster.
-        assert_eq!(whole[2 * 16], 1209.0);
-        let expected = [
-            "width=16",
-            "height=12",
-            "xoff=0",
-            "yoff=0",
-            "geotransform=1000, 2, 0, 5000, 0, -2",
-        ];
+        // Beyond the edge a source has nothing, which comes as no data.
+        assert!(whole[2 * 16].is_nan());
+        let expected = ["xoff=0", "yoff=0", "geotransform=1000, 2, 0, 5000, 0, -2"];
         assert_eq!(seen, [(16, 12, arguments(&expected))]);
 
         // The pixels around a part are there, also across its edges.
         let (part, seen) = read((4, 2), (4, 4), (4, 4));
         assert_eq!(part[0], around(4, 2));
-        assert_eq!(seen[0].2[2..4], arguments(&["xoff=4", "yoff=2"]));
+        assert_eq!(seen[0].2[..2], arguments(&["xoff=4", "yoff=2"]));
 
         // Halved, it is read from the level with the pixels of an overview, one to one, which says how large they are.
         let (halved, seen) = read((0, 0), (16, 12), (8, 6));
         assert_eq!(halved[8 + 1], around(2, 2));
-        let expected = [
-            "width=8",
-            "height=6",
-            "xoff=0",
-            "yoff=0",
-            "geotransform=1000, 4, 0, 5000, 0, -4",
-        ];
+        let expected = ["xoff=0", "yoff=0", "geotransform=1000, 4, 0, 5000, 0, -4"];
         assert_eq!(seen, [(8, 6, arguments(&expected))]);
 
         // Reduced by less than half, the function is given pixels further apart than it is told: such reads go through a
         // level one to one.
         let (_, seen) = read((0, 0), (16, 12), (11, 7));
-        assert_eq!((seen[0].0, &seen[0].2[0]), (11, &"width=16".to_owned()));
+        assert_eq!(seen[0].0, 11);
+        assert_eq!(seen[0].2[2], "geotransform=1000, 2, 0, 5000, 0, -2");
     }
 }

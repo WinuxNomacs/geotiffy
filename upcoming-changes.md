@@ -280,8 +280,8 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   `calculate`). The pixel function runs the same `Program` as `calculate`. Correction to the decision above: `calculate` itself works
   on the finest pixels of its files; "Make a file" of a live layer keeps the pixels of its first source, so the two agree.
 - **Terrain:** GDAL refuses `<BufferRadius>` for pixel functions not in Python, and we do not patch it. So the band has nine sources,
-  the heights shifted by one pixel each way: the function gets each pixel with its neighbours, also across the edge of a request, and
-  takes the size of the raster from its arguments to tell where there are none (a source has 0 there). It learns where the request
+  the heights shifted by one pixel each way: the function gets each pixel with its neighbours, also across the edge of a request.
+  Where a source has nothing, beyond the edge or outside the place of a file, it gives the band's no data, which is NaN. It learns where the request
   begins (`xoff`, `yoff`) and the geotransform, but not how much the request is reduced. So the VRT names an `<Overview>` for each power
   of two, each a VRT of its own over that level of the source (its overview, or the source read reduced), shifted by one pixel of that
   level. The map reads in powers of two aligned to them (`placed.rs`), so each read is 1:1 at some level. Reads at other sizes go
