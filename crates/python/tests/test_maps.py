@@ -328,9 +328,9 @@ def test_files_on_other_computers_have_to_be_allowed(hills, tmp_path):
 
 
 def test_mistakes_in_a_project_are_refused(tiles, hills, tmp_path):
-    with pytest.raises(ValueError, match="either a file or a basemap"):
+    with pytest.raises(ValueError, match="a file, a basemap or a live layer"):
         geotiffy.Layer()
-    with pytest.raises(ValueError, match="either a file or a basemap"):
+    with pytest.raises(ValueError, match="a file, a basemap or a live layer"):
         geotiffy.Layer(hills, basemap="openstreetmap")
     with pytest.raises(ValueError, match="a basemap has none"):
         geotiffy.Layer(basemap="openstreetmap", style={})
@@ -370,3 +370,66 @@ def test_mistakes_in_a_project_are_refused(tiles, hills, tmp_path):
         with pytest.raises(geotiffy.Error, match="the file being read"):
             geotiffy.open(hills).save_picture(source, style=style, overwrite=True)
     assert names(tmp_path) == ["hills.png", "hills.tif", "style.png"]
+
+
+def test_live_layers_of_a_project_are_drawn_saved_and_opened_again(hills, tmp_path):
+    ground = geotiffy.Layer(hills, visible=False)
+    slope = geotiffy.Layer(terrain="slope", of=ground, visible=False)
+    difference = geotiffy.Layer(formula='"hills@1" - slope', of={"hills": ground, "slope": slope})
+    shade = geotiffy.Layer(terrain="hillshade", of=ground, several_sides=True, height=30, visible=False)
+    # Each lies above what it is worked out from, which a project allows.
+    project = geotiffy.Project([difference, shade, slope, ground])
+    assert (slope.name, difference.name) == ("Slope of hills", '"hills@1" - slope')
+    assert difference.of == [("hills", ground), ("slope", slope)] and difference.file is None
+
+    # As the files that the tools make, at full size.
+    raster = geotiffy.open(hills)
+    raster.terrain("slope", tmp_path / "slope.tif")
+    made = tmp_path / "difference.tif"
+    geotiffy.calculate('"hills@1" - slope', {"hills": hills, "slope": tmp_path / "slope.tif"}, made)
+    style = geotiffy.open(made).style()
+    style["show"]["ramp"]["band"] |= {"range": "typed", "low": 0, "high": 300}
+    difference.style = style
+    expected = geotiffy.Project([geotiffy.Layer(made, style=style)]).picture(300)
+    picture = project.picture(300)
+    assert np.array_equal(picture, expected)
+    assert len(np.unique(picture.reshape(-1, 4), axis=0)) > 10
+
+    path = tmp_path / "live.geotiffy"
+    project.save(path)
+    opened = geotiffy.open_project(path)
+    [difference, shade, slope, ground] = opened.layers
+    assert difference.of == [("hills", ground), ("slope", slope)] and slope.of == [("hills", ground)]
+    assert (shade.terrain, shade.name, shade.visible) == ("hillshade", "Hillshade of hills", False)
+    assert np.array_equal(opened.picture(300), expected)
+    again = tmp_path / "again.geotiffy"
+    opened.save(again)
+    assert again.read_text("utf-8") == path.read_text("utf-8")
+
+
+def test_mistakes_in_live_layers_are_refused(hills, tmp_path):
+    ground = geotiffy.Layer(hills)
+    for wrong, message in [
+        (lambda: geotiffy.Layer(hills, formula="A", of=ground), "no file of its own"),
+        (lambda: geotiffy.Layer(terrain="slope"), "both need it"),
+        (lambda: geotiffy.Layer(hills, of=ground), "both need it"),
+        (lambda: geotiffy.Layer(formula="A", terrain="slope", of=ground), "either by a formula or as a terrain"),
+        (lambda: geotiffy.Layer(terrain="slope", of=[ground, ground]), "from one layer, and not from 2"),
+        (lambda: geotiffy.Layer(terrain="aspect", of=ground, percent=True), 'percent belongs to "slope"'),
+        (lambda: geotiffy.Layer(formula="A", of=ground, band=2), "belong to a terrain"),
+        (lambda: geotiffy.Layer(formula="B", of={"B": ground}), "single letter"),
+        (lambda: geotiffy.Layer(formula="A", of=[]), "at least one layer"),
+        (lambda: geotiffy.Layer(formula="A", of=[hills]), "worked out from layers of its project"),
+        (lambda: geotiffy.Layer(terrain="slope", of=ground, style=geotiffy.VectorStyle()), "not a VectorStyle"),
+    ]:
+        with pytest.raises((ValueError, TypeError), match=message):
+            wrong()
+    path = tmp_path / "live.geotiffy"
+    slope = geotiffy.Layer(terrain="slope", of=ground)
+    with pytest.raises(ValueError, match="hills is not one of them"):
+        geotiffy.Project([slope]).save(path)
+    unused = geotiffy.Layer(formula="A * 2", of=[ground, slope])
+    with pytest.raises(geotiffy.Error, match="layer 1 is worked out from a layer that its formula does not use"):
+        geotiffy.Project([unused, slope, ground]).picture()
+    with pytest.raises(geotiffy.Error, match="no file is called nothing"):
+        geotiffy.Project([geotiffy.Layer(formula="nothing", of=ground), ground]).save(path)

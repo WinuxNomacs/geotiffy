@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import operator
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import PurePath
 from typing import Any
 
@@ -15,16 +16,19 @@ from . import _engine
 from ._basics import Bounds, Path, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
-from ._raster import Raster, to_pixels, to_sides
+from ._raster import Raster, Terrain, to_pixels, to_sides
 
 
 class Layer:
-    """A raster, a file of points, lines and polygons, or a basemap on a map.
+    """A raster, a file of points, lines and polygons, or a basemap on a map, or a live layer, which is worked out from other
+    layers of its project while it is drawn.
 
     geotiffy.Layer("dsm.tif", opacity=0.5)
     geotiffy.Layer("fields.geojson", style=geotiffy.VectorStyle("#0082c8"))
     geotiffy.Layer("points.csv", columns=("x", "y"), crs=32631)
     geotiffy.Layer(basemap="openstreetmap")
+    geotiffy.Layer(terrain="slope", of=ground)
+    geotiffy.Layer(formula="new - old", of={"new": survey, "old": ground})
     """
 
     def __init__(
@@ -42,6 +46,15 @@ class Layer:
         decimal: str | None = None,
         header: bool | None = None,
         layer: str | None = None,
+        formula: str | None = None,
+        terrain: Terrain | None = None,
+        of: Layer | Sequence[Layer] | Mapping[str, Layer] | None = None,
+        band: int = 1,
+        percent: bool = False,
+        direction: float | None = None,
+        several_sides: bool = False,
+        height: float | None = None,
+        exaggeration: float | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -58,9 +71,43 @@ class Layer:
             given is guessed from the table when a picture is drawn or the project is saved.
         layer: the name of the layer or of the raster of a file that holds several, as a GeoPackage, KML or GPX file does.
             One that holds a single thing needs none, and neither does a `Raster` that was opened by its name.
+        formula: in place of a file, a formula as for `geotiffy.calculate`, worked out on the pixels of the first layer that it
+            reads. Where one of the values is missing, the result is missing too.
+        terrain: in place of a file, what the heights in a `band` of a layer say about the shape of the ground, as for
+            `Raster.terrain`, with its `percent`, `direction`, `several_sides`, `height` and `exaggeration`. Zoomed out, it is
+            worked out on larger pixels, where slopes look gentler.
+        of: the layers of the same project that a formula or a terrain is worked out from, rasters or live layers themselves,
+            as their files are on the disk when the picture is drawn. A terrain takes one; a formula a list, where A is the
+            first, or a dictionary that gives each a name, and it uses all of them.
         """
-        if (file is None) == (basemap is None):
-            raise ValueError("a layer is either a file or a basemap")
+        live = formula is not None or terrain is not None
+        if formula is not None and terrain is not None:
+            raise ValueError("a live layer is worked out either by a formula or as a terrain")
+        if live and (file is not None or basemap is not None):
+            raise ValueError("a live layer has no file of its own, and is not a basemap")
+        if live and (crs, columns, separator, decimal, header, layer) != (None, None, None, None, None, None):
+            raise ValueError("a live layer is a raster, which has no coordinate system, columns or layers to choose")
+        if live and isinstance(style, VectorStyle):
+            raise ValueError("a live layer is a raster, which has a Style and not a VectorStyle")
+        if live != (of is not None):
+            raise ValueError("of is what a formula or a terrain is worked out from, and both need it")
+        if terrain is None and (percent, direction, several_sides, height, exaggeration, band) != (
+            False,
+            None,
+            False,
+            None,
+            None,
+            1,
+        ):
+            raise ValueError("band, percent, direction, several_sides, height and exaggeration belong to a terrain")
+        self._sources: list[tuple[str, Layer]] = [] if of is None else to_sources(of, formula is not None)
+        self.formula = formula
+        self.terrain = terrain
+        self._settings = (band, percent, direction, several_sides, height, exaggeration)
+        if terrain is not None:
+            to_light(terrain, *self._settings[1:])
+        if not live and (file is None) == (basemap is None):
+            raise ValueError("a layer is a file, a basemap or a live layer")
         if basemap is not None and style is not None:
             raise ValueError("a style is for a file, and a basemap has none")
         if basemap is not None and crs is not None:
@@ -88,7 +135,7 @@ class Layer:
 
     @property
     def file(self) -> str | None:
-        """Whole. `None` for a basemap."""
+        """Whole. `None` for a basemap and a live layer."""
         return self._file
 
     @property
@@ -96,19 +143,57 @@ class Layer:
         return self._basemap
 
     def __repr__(self) -> str:
-        shows = repr(self.file) if self.basemap is None else f"basemap={self.basemap.name!r}"
+        if self.formula is not None:
+            shows = f"formula={self.formula!r}"
+        elif self.terrain is not None:
+            shows = f"terrain={self.terrain!r}"
+        else:
+            shows = repr(self.file) if self.basemap is None else f"basemap={self.basemap.name!r}"
         hidden = "" if self.visible else ", visible=False"
         return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden})"
 
+    @property
+    def of(self) -> list[tuple[str, Layer]]:
+        """What a live layer is worked out from, each by the name that a formula calls it. Empty for other layers."""
+        return list(self._sources)
+
+    def _named(self, names: list[str]) -> Layer:
+        """With the names that a formula calls its layers by, as a project keeps them."""
+        self._sources = [(name, layer) for name, (_, layer) in zip(names, self._sources, strict=True)]
+        return self
+
     def _usual_name(self) -> str:
+        if self.terrain is not None:
+            return f"{self.terrain.capitalize()} of {self._sources[0][1].name}"
+        if self.formula is not None:
+            return self.formula if len(self.formula) <= 40 else "Calculated"
         return self._basemap.name if self._basemap is not None else PurePath(self._file or "").stem
 
-    def _given(self) -> dict[str, Any]:
+    def _given(self, layers: list[Layer]) -> dict[str, Any]:
         opacity = float(self.opacity)
         if not 0 <= opacity <= 1:
             raise ValueError(f"an opacity goes from 0 to 1, and is not {opacity}")
         style = self.style
         vector = style._given() if isinstance(style, VectorStyle) else None
+        live = None
+        if self.formula is not None or self.terrain is not None:
+            band, percent = self._settings[:2]
+            places = []
+            for name, source in self._sources:
+                place = next((place for place, layer in enumerate(layers) if layer is source), None)
+                if place is None:
+                    raise ValueError(
+                        f"{self.name} is worked out from layers of its project, and {source.name} is not one of them"
+                    )
+                places.append((name, place))
+            live = {
+                "formula": self.formula,
+                "terrain": self.terrain,
+                "band": operator.index(band),
+                "percent": bool(percent),
+                "light": None if self.terrain is None else to_light(self.terrain, *self._settings[1:]),
+                "sources": places,
+            }
         return {
             "name": str(self.name),
             "visible": bool(self.visible),
@@ -120,7 +205,58 @@ class Layer:
             "assumed": None if self.crs is None else definition(to_crs(self.crs)),
             "table": to_table(self.columns, self.separator, self.decimal, self.header),
             "layer": self.layer,
+            "live": live,
         }
+
+
+def to_sources(of: Layer | Sequence[Layer] | Mapping[str, Layer], is_formula: bool) -> list[tuple[str, Layer]]:
+    """Each with the name that a formula calls it by."""
+    if isinstance(of, Layer):
+        sources = [(of.name, of)]
+    elif isinstance(of, Mapping):
+        sources = list(of.items())
+        for index, (name, _) in enumerate(sources):
+            if not isinstance(name, str):
+                raise TypeError(f"a layer is named by a text, and not by {name!r}")
+            if len(name) == 1 and name.isascii() and name.isalpha() and ord(name.upper()) - ord("A") != index:
+                raise ValueError(
+                    f'a single letter is a layer by its order, so "{name}" cannot be the name of another one'
+                )
+    elif isinstance(of, (str, bytes)):
+        raise TypeError("of is a layer of the project, or a list or dictionary of them")
+    else:
+        sources = [(layer.name if isinstance(layer, Layer) else "", layer) for layer in of]
+    for _, layer in sources:
+        if not isinstance(layer, Layer):
+            raise TypeError(f"a live layer is worked out from layers of its project, and not from {layer!r}")
+    if not sources:
+        raise ValueError("a live layer is worked out from at least one layer")
+    if not is_formula and len(sources) != 1:
+        raise ValueError(f"a terrain is worked out from one layer, and not from {len(sources)}")
+    return sources
+
+
+def to_light(
+    terrain: str,
+    percent: bool,
+    direction: float | None,
+    several_sides: bool,
+    height: float | None,
+    exaggeration: float | None,
+) -> tuple[float, float, float, bool]:
+    """Where the light of a hillshade comes from, as `Raster.terrain` takes it."""
+    if percent and terrain != "slope":
+        raise ValueError('percent belongs to "slope"')
+    if terrain != "hillshade" and ((direction, height, exaggeration) != (None, None, None) or several_sides):
+        raise ValueError('direction, several_sides, height and exaggeration belong to "hillshade"')
+    if several_sides and direction is not None:
+        raise ValueError("light from several_sides has no direction")
+    return (
+        315.0 if direction is None else float(direction),
+        45.0 if height is None else float(height),
+        1.0 if exaggeration is None else float(exaggeration),
+        bool(several_sides),
+    )
 
 
 def to_table(
@@ -221,7 +357,7 @@ class Project:
         for layer in layers:
             if not isinstance(layer, Layer):
                 raise TypeError(f"a project has layers, and not {type(layer).__name__}: make one with geotiffy.Layer")
-        return {"crs": definition(self.crs), "view": self.view, "layers": [layer._given() for layer in layers]}
+        return {"crs": definition(self.crs), "view": self.view, "layers": [layer._given(layers) for layer in layers]}
 
 
 def open_project(path: Path, *, other_computers: bool = False) -> Project:
@@ -238,13 +374,41 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
         )
     project = Project(view=loaded["view"])
     project._crs = None if loaded["crs"] is None else Crs(*loaded["crs"])
-    project.layers = [to_layer(about) for about in loaded["layers"]]
+    abouts = loaded["layers"]
+    # A live layer after those that it is worked out from, which the engine has found to go round in no circle.
+    made: dict[int, Layer] = {}
+    while len(made) < len(abouts):
+        for place, about in enumerate(abouts):
+            live = about["live"]
+            is_ready = live is None or all(source in made for _, source in live["sources"])
+            if place not in made and is_ready:
+                made[place] = to_layer(about, made)
+    project.layers = [made[place] for place in range(len(abouts))]
     return project
 
 
-def to_layer(about: dict[str, Any]) -> Layer:
+def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
     basemap = about["basemap"]
     style: Style | VectorStyle | None = None if about["style"] is None else json.loads(about["style"])
+    live = about["live"]
+    if live is not None:
+        direction, height, exaggeration, several_sides = live["light"] or (None, None, None, False)
+        is_hillshade = live["terrain"] == "hillshade"
+        return Layer(
+            name=about["name"],
+            visible=about["visible"],
+            opacity=about["opacity"],
+            style=style,
+            formula=live["formula"],
+            terrain=live["terrain"],
+            of=[made[source] for _, source in live["sources"]],
+            band=live["band"],
+            percent=live["percent"],
+            direction=None if not is_hillshade or several_sides else direction,
+            several_sides=several_sides,
+            height=height if is_hillshade else None,
+            exaggeration=exaggeration if is_hillshade else None,
+        )._named([name for name, _ in live["sources"]])
     if about["vector"] is not None:
         style = VectorStyle._of(about["vector"])
     layer = Layer(

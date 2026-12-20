@@ -6,6 +6,7 @@ import math
 import operator
 import os
 import warnings
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
@@ -107,6 +108,9 @@ class Pixel:
 class Raster:
     """An open raster file. Threads can share it, and take turns."""
 
+    # The views of edits that close it when they are saved or given up, since it reads them.
+    _closes_with: tuple[weakref.WeakSet[Raster], ...] = ()
+
     def __init__(self, path: Path, layer: str | None = None) -> None:
         self._engine = _engine.Raster(to_path(path), layer)
         self._shows_edits = False
@@ -120,6 +124,18 @@ class Raster:
         raster._look()
         return raster
 
+    @classmethod
+    def _of_live(cls, engine: _engine.Raster, sources: Iterable[Raster | Path]) -> Raster:
+        raster = cls.__new__(cls)
+        raster._engine = engine
+        raster._shows_edits = False
+        raster._look()
+        views = {id(it): it for source in sources if isinstance(source, Raster) for it in source._closes_with}
+        raster._closes_with = tuple(views.values())
+        for it in raster._closes_with:
+            it.add(raster)
+        return raster
+
     def _look(self) -> None:
         about = self._engine.info()
         self._about = about
@@ -129,8 +145,14 @@ class Raster:
 
     @property
     def path(self) -> str:
-        """Whole, also when it was opened by a shorter one."""
+        """Whole, also when it was opened by a shorter one. That of a live raster lies in a temporary folder and lasts as long as
+        it does."""
         return str(self._about["path"])
+
+    @property
+    def is_live(self) -> bool:
+        """Whether its values are worked out as they are read, as by `geotiffy.live_formula`, without a file of its own."""
+        return bool(self._about["live"])
 
     @property
     def layer(self) -> str | None:
@@ -700,6 +722,10 @@ class Raster:
     def _check_is_file(self, done: str) -> None:
         if self._shows_edits:
             raise _engine.Error(f"unsaved edits cannot be {done}: save them first, and use the file")
+        if self.is_live:
+            raise _engine.Error(
+                f"a live raster has no file of its own to be {done}: write one with convert, and use it"
+            )
 
     def _numbers(self, band: int | Iterable[int] | None) -> list[int]:
         if band is None:
@@ -810,7 +836,7 @@ def to_source(source: Raster | Path) -> str | _engine.Raster:
     """The engine opens it again, so that no thread waits for another that has it."""
     if not isinstance(source, Raster):
         return to_path(source)
-    return source._engine if source._shows_edits or source.layer is not None else source.path
+    return source._engine if source._shows_edits or source.is_live or source.layer is not None else source.path
 
 
 def to_rows(rows: Rows) -> list[tuple[float | None, float | None, float | None]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import operator
 import os
 from collections.abc import Iterable, Mapping
 from typing import Unpack
@@ -9,7 +10,7 @@ from typing import Unpack
 from . import _engine
 from ._basics import Path, tell, to_path, to_whole
 from ._options import Changes, wanted
-from ._raster import Raster, to_source
+from ._raster import Raster, Terrain, to_source
 
 
 def merge(
@@ -60,6 +61,54 @@ def calculate(
         ending, or by the name that a dictionary gives it. Names that are not only letters, digits and _ are put in quotes.
     options: see `Changes`. Without `dtype`, fractions, or whole numbers of 8 bits for a formula that ends in a comparison.
     """
+    files = to_named(sources)
+    request, progress = wanted("calculate", options)
+    tell(_engine.calculate(formula, files, to_path(path), request, progress))
+
+
+def live_formula(formula: str, sources: Iterable[Raster | Path] | Mapping[str, Raster | Path]) -> Raster:
+    """A raster whose values a formula works out as they are read, on the pixels of the first raster that it uses, without
+    a file of its own. Its sources stay as they are, and are read as they are on the disk, or with the edits that they show.
+    It keeps their files open, as `open` does, until it is closed; and it is closed with the view of edits that it reads.
+
+        slope = geotiffy.live_terrain("slope", "ground.tif")
+        steep = geotiffy.live_formula("A > 30", [slope])
+
+    sources: as for `calculate`.
+    """
+    if not isinstance(sources, Mapping):
+        sources = to_list(sources)
+    files = to_named(sources)
+    given = sources.values() if isinstance(sources, Mapping) else sources
+    return Raster._of_live(_engine.live(formula, None, 1, False, (315.0, 45.0, 1.0, False), files), given)
+
+
+def live_terrain(
+    what: Terrain,
+    source: Raster | Path,
+    *,
+    band: int = 1,
+    percent: bool = False,
+    direction: float | None = None,
+    several_sides: bool = False,
+    height: float | None = None,
+    exaggeration: float | None = None,
+) -> Raster:
+    """A raster with the shape of the ground worked out as it is read, from the heights in a band of another, as by
+    `Raster.terrain`, without a file of its own. Read at a smaller size, it is worked out on larger pixels, where slopes look
+    gentler. Shades keep their fractions, which a file of them rounds. It keeps the file open as `live_formula` does.
+    """
+    from ._projects import to_light
+
+    light = to_light(what, percent, direction, several_sides, height, exaggeration)
+    sources = [(to_name(source), to_source(source))]
+    return Raster._of_live(_engine.live(None, what, operator.index(band), bool(percent), light, sources), [source])
+
+
+def to_named(
+    sources: Iterable[Raster | Path] | Mapping[str, Raster | Path],
+) -> list[tuple[str, str | _engine.Raster]]:
+    """Each with the name that a formula calls it by."""
     if isinstance(sources, Mapping):
         files = [(name, to_source(source)) for name, source in sources.items()]
         for index, (name, _) in enumerate(files):
@@ -67,10 +116,8 @@ def calculate(
                 raise ValueError(
                     f'a single letter is a file by its order, so "{name}" cannot be the name of another one'
                 )
-    else:
-        files = [(to_name(source), to_source(source)) for source in to_list(sources)]
-    request, progress = wanted("calculate", options)
-    tell(_engine.calculate(formula, files, to_path(path), request, progress))
+        return files
+    return [(to_name(source), to_source(source)) for source in to_list(sources)]
 
 
 def to_list(sources: Iterable[Raster | Path]) -> list[Raster | Path]:

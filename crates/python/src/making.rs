@@ -4,15 +4,15 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    ConvertOptions, FillGaps, Formula, Joining, Levels, Light, Named, Outlook, Patches,
-    Reclassification, Row, Task, Terrain,
+    ConvertOptions, FillGaps, Formula, Joining, Levels, Light, Live, Named, Outlook, Patches,
+    Reclassification, Recipe, Row, Task, Terrain,
 };
 use pyo3::prelude::*;
 
 use crate::looks::Look;
 use crate::options::{Options, unknown};
 use crate::raster::{self, Opened, Raster, Source};
-use crate::{failed, job};
+use crate::{Error, failed, job};
 
 type Progress = Option<Py<PyAny>>;
 
@@ -194,6 +194,45 @@ pub fn sieve(
     compute_one(py, raster, task, &result, options, progress)
 }
 
+/// A raster worked out while it is read, from the sources by the names that the recipe calls them. A terrain is given as
+/// [`terrain`] takes it.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn live(
+    py: Python,
+    formula: Option<String>,
+    terrain: Option<String>,
+    band: usize,
+    in_percent: bool,
+    light: (f64, f64, f64, bool),
+    sources: Vec<(String, raster::Named)>,
+) -> PyResult<raster::Raster> {
+    let recipe = match (formula, terrain) {
+        (Some(text), None) => {
+            Recipe::Formula(Formula::parse(&text).map_err(|mistake| failed(mistake.into()))?)
+        }
+        (None, Some(what)) => Recipe::Terrain {
+            band,
+            terrain: terrain_of(&what, in_percent, light)?,
+        },
+        _ => {
+            let text = "a live raster is worked out by a formula or as a terrain";
+            return Err(Error::new_err(text));
+        }
+    };
+    let (names, files): (Vec<_>, Vec<_>) = sources.into_iter().unzip();
+    let sources = found(py, &files)?;
+    py.detach(|| {
+        let rasters = opened(&sources)?;
+        let named: Vec<Named> = (names.iter().zip(&rasters))
+            .map(|(name, raster)| Named { name, raster })
+            .collect();
+        let live = Live::new(&recipe, &named).map_err(failed)?;
+        drop(rasters);
+        raster::Raster::of_live(raster::Kept { live, sources }).map_err(failed)
+    })
+}
+
 /// `light` is its direction, its height, the exaggeration of the ground, and whether it comes from several sides instead.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
@@ -208,7 +247,14 @@ pub fn terrain(
     options: Options,
     progress: Progress,
 ) -> PyResult<Option<String>> {
-    let terrain = match what {
+    let terrain = terrain_of(what, in_percent, light)?;
+    let task = |_: &Opened| Ok(Task::Terrain { band, terrain });
+    compute_one(py, raster, task, &result, options, progress)
+}
+
+/// As Python names it. `light` is as for [`terrain`].
+pub fn terrain_of(what: &str, in_percent: bool, light: (f64, f64, f64, bool)) -> PyResult<Terrain> {
+    Ok(match what {
         "slope" => Terrain::Slope { in_percent },
         "aspect" => Terrain::Aspect,
         "hillshade" => Terrain::Hillshade(Light {
@@ -224,9 +270,23 @@ pub fn terrain(
             let choices = "slope, aspect, hillshade, ruggedness, roughness or position";
             return Err(unknown("terrain", what, choices));
         }
-    };
-    let task = |_: &Opened| Ok(Task::Terrain { band, terrain });
-    compute_one(py, raster, task, &result, options, progress)
+    })
+}
+
+/// The name of a terrain as Python gives it, whether in percent, and its light.
+pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<(f64, f64, f64, bool)>) {
+    match terrain {
+        Terrain::Slope { in_percent } => ("slope", in_percent, None),
+        Terrain::Aspect => ("aspect", false, None),
+        Terrain::Hillshade(light) => (
+            "hillshade",
+            false,
+            Some((light.direction, light.height, light.exaggeration, light.from_several_sides)),
+        ),
+        Terrain::Ruggedness => ("ruggedness", false, None),
+        Terrain::Roughness => ("roughness", false, None),
+        Terrain::Position => ("position", false, None),
+    }
 }
 
 #[pyfunction]

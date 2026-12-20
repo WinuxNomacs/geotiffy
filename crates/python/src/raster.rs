@@ -1,8 +1,9 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use geotiffy_core::{
-    Area, BandInfo, Crs, EditedView, MapPicture, Number, PictureSize, PlacedRaster, Style, Window,
-    draw_map,
+    Area, BandInfo, Crs, EditedView, Live, MapPicture, Number, PictureSize, PlacedRaster, Style,
+    Window, draw_map,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyByteArray, PyDict};
@@ -18,6 +19,14 @@ pub enum Source {
     File(PathBuf, Option<String>),
     /// A file with edits that are not saved. Its own files go with the last of these.
     Edited(EditedView),
+    /// Worked out while it is read. Its files go with the last of these.
+    Live(Arc<Kept>),
+}
+
+/// A live raster, with what it reads, which lasts longer.
+pub struct Kept {
+    pub live: Live,
+    pub sources: Vec<Source>,
 }
 
 impl Source {
@@ -26,6 +35,7 @@ impl Source {
         match self {
             Source::File(path, layer) => geotiffy_core::Raster::open_layer(path, layer.as_deref()),
             Source::Edited(view) => geotiffy_core::Raster::open_edited(view),
+            Source::Live(kept) => kept.live.open(),
         }
     }
 }
@@ -136,9 +146,10 @@ impl Raster {
 
     /// Everything that the file says about itself.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let (info, position, metadata) = (self.open.with(py, |open| {
+        let (info, position, metadata, is_live) = (self.open.with(py, |open| {
             let metadata = open.raster.description()?.metadata;
-            Ok((open.raster.info().clone(), open.raster.position(), metadata))
+            let is_live = matches!(open.source, Source::Live(_));
+            Ok((open.raster.info().clone(), open.raster.position(), metadata, is_live))
         })?)
         .map_err(failed)?;
         let about = PyDict::new(py);
@@ -162,6 +173,7 @@ impl Raster {
         about.set_item("compression", &info.compression)?;
         about.set_item("opacity_band", info.opacity_band)?;
         about.set_item("has_mask", info.has_mask)?;
+        about.set_item("live", is_live)?;
         let bands: Vec<_> = (info.bands.iter())
             .map(|band| describe_band(py, band))
             .collect::<PyResult<_>>()?;
@@ -314,6 +326,13 @@ impl Raster {
 }
 
 impl Raster {
+    pub fn of_live(kept: Kept) -> geotiffy_core::Result<Self> {
+        Ok(Raster {
+            open: Open::new(Opened::open(Source::Live(Arc::new(kept)))?),
+            view: None,
+        })
+    }
+
     pub fn of_edits(view: EditedView) -> geotiffy_core::Result<Self> {
         Ok(Raster {
             open: Open::new(Opened::open(Source::Edited(view.clone()))?),

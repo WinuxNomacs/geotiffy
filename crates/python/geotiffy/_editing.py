@@ -227,9 +227,11 @@ class Editing:
     def view(self) -> Raster:
         """The raster as it is with the edits so far, to read it, draw it and use all its tools before anything is saved.
 
-        It stays as it is when more edits follow, and is closed when the edits are saved into the file or given up.
+        It stays as it is when more edits follow, and is closed when the edits are saved into the file or given up, with the
+        live rasters that read it.
         """
         view = type(self._raster)._of_edits(self._engine.view())
+        view._closes_with = (self._views,)
         self._views.add(view)
         return view
 
