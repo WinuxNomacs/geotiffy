@@ -729,7 +729,7 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** steps 1 and 2 are built and committed on `vector-geopackage`. Step 3 (the window) is next. The Linux container
+**Progress (2026-12-19):** steps 1 to 3 are built and committed on `vector-geopackage`. Step 4 ("Contours" writes a GeoPackage) is next. The Linux container
 run is still to do, and comes before the merge.
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
@@ -746,6 +746,14 @@ run is still to do, and comes before the merge.
   with Python's own `sqlite3`, so a file of another writer is read too. Windows: 899 of 899, clippy and fmt clean; Python 170 passed, 7
   skipped, ruff and mypy clean. Breaks on purpose: 13 in Rust and 3 in Python, all noticed. The Python extension grew by 1.13 MB
   (58,086,912 to 59,218,944 bytes).
+- **Step 3, done:** the dialog "Layers of a GeoPackage" (`crates/geotiffy/src/app/file_layers.rs`): the layers of a file are listed in a
+  job; one layer opens at once, several are asked about with all ticked ("Tick all", "Tick none", "Add 2 layers", "Cancel"), and the chosen
+  ones are opened one after the other, each a layer of the map under its own name. A second file waits for the answer. A project opens its
+  layers without asking; a reload reads the same layer; a layer that the file has lost says so and keeps its place in a project; "Save" of
+  a style writes `<file>.<layer>.style.json`, or says that the name cannot be part of a file name. Tests: three in
+  `crates/geotiffy/src/app/tests/file_layers.rs`. Windows: 902 of 902, clippy and fmt clean. Breaks on purpose: 16, of which 15 noticed
+  (4 after cases were added) and one showed a line that was not needed, which is gone. Real window: the dialog on a file with three
+  layers, and a file with one layer on the map, exit code 0x0 both times.
 - **Found in step 1:**
   - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
     GDAL opens the database to write when it closes it, to take them away again.

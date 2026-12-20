@@ -64,6 +64,8 @@ gh attestation verify geotiffy-0.1.0-windows-x64.msi --repo WinuxNomacs/geotiffy
 geotiffy elevation.tif                 # shows it in a window
 geotiffy fields.geojson                # also the points, lines and polygons of a GeoJSON, Shapefile or DXF file
 geotiffy survey.csv                    # a table (.csv, .txt) as points, after asking which columns hold the places
+geotiffy site.gpkg                     # a GeoPackage, after asking which of its layers to add
+geotiffy info site.gpkg                # the layers of a GeoPackage; --layer NAME describes one
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
@@ -116,6 +118,10 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
   A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
   Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
+- A GeoPackage (`.gpkg`) holds several layers. One with a single layer opens at once; with more, the dialog "Layers of a GeoPackage"
+  lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name. Each keeps its own
+  style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it. While
+  another program has not finished writing its changes to it, it is refused: close it there first.
   "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
   and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
   the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.

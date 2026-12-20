@@ -502,6 +502,7 @@ impl App {
     /// Empties the map, and forgets the project.
     pub(super) fn new_map(&mut self, context: &egui::Context) {
         self.project_layers.clear();
+        self.layers_waiting.clear();
         self.basemaps.forget_question();
         self.opening = None;
         self.give_up_vector();

@@ -208,8 +208,14 @@ impl App {
         context: &egui::Context,
     ) -> LayerId {
         let info = opened.features.info().clone();
-        let name = info.path.file_stem().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
+        // A layer of a file that holds several has its own name.
+        let name = match &info.layer {
+            Some(layer) => layer.clone(),
+            None => {
+                let name = info.path.file_stem().unwrap_or_default();
+                name.to_string_lossy().into_owned()
+            }
+        };
         // As with a raster: what was seen of a map that held only basemaps has no meaning in the system this layer sets.
         if self.map.crs().is_none() && basemaps::is_bare(&self.map) && self.opening_layer.is_none()
         {

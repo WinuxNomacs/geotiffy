@@ -33,7 +33,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   be corrected, asks what coordinate system the numbers are in, and says whether the points fall on the map. `geotiffy info points.csv` says what was found and how many rows are no points,
   `geotiffy picture points.csv map.png` draws them, and `--columns`, `--separator`, `--decimal` and `--crs` say what the table does not.
   In Python it is `geotiffy.open_points` and a `Layer` of a project, and a project keeps how its tables are read.
-- **GeoPackage:** `geotiffy info site.gpkg` lists the layers of a GeoPackage, and with `--layer NAME` describes one.
+- **GeoPackage:** the layers of points, lines and polygons of a GeoPackage (`.gpkg`) open in the window: a file with one layer at once,
+  and one with several after the dialog "Layers of a GeoPackage" has asked which. `geotiffy info site.gpkg` lists the layers, and with `--layer NAME` describes one.
   `geotiffy picture site.gpkg map.png --layer NAME` draws one, and a project names the layer of each of its layers. In Python it is
   `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
   beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
