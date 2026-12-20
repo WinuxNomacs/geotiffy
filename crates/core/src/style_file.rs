@@ -16,7 +16,7 @@ use crate::placed_features::VectorStyle;
 use crate::ramps::Ramp;
 use crate::raster::Raster;
 use crate::relief::Light;
-use crate::style::{Channel, Colours, Range, Rule, Style, Within};
+use crate::style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};
 
 /// What the name of a style file adds to that of its raster.
 pub const STYLE_SUFFIX: &str = ".style.json";
@@ -24,7 +24,8 @@ pub const STYLE_SUFFIX: &str = ".style.json";
 /// Raised when an older program could not read the file any more.
 const VERSION: u32 = 2;
 
-/// Of a style without light from several sides and without limits of what is seen. Version 0.1.0 reads it.
+/// Of a style without light from several sides, limits of what is seen, parts of the light and contour lines. Version 0.1.0
+/// reads it.
 const VERSION_OF_0_1: u32 = 1;
 
 /// Far more than the largest style that can be made.
@@ -175,6 +176,24 @@ pub(crate) struct Document {
     /// The band of each part of the light, as `{"nir": 4}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     parts: BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    contours: Option<Lines>,
+}
+
+/// Contour lines.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines {
+    /// The difference between two lines. Without it, they follow the zoom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    every: Option<f64>,
+    /// Such as `#5a3c28`.
+    colour: String,
+    width: f32,
+    labels: bool,
+    /// Without the colours under them.
+    #[serde(default, skip_serializing_if = "is_false")]
+    alone: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -380,6 +399,7 @@ impl Document {
             geotiffy_style: match is_from_several_sides
                 || style.finish.only.is_some()
                 || !style.parts.is_empty()
+                || style.contours.is_some()
             {
                 true => VERSION,
                 false => VERSION_OF_0_1,
@@ -389,6 +409,14 @@ impl Document {
             parts: (style.parts.iter())
                 .map(|(part, band)| (part.word().to_owned(), *band))
                 .collect(),
+            contours: style.contours.as_ref().map(|lines| Lines {
+                every: lines.every,
+                colour: hex([lines.colour[0], lines.colour[1], lines.colour[2], 255])[..7]
+                    .to_owned(),
+                width: lines.width,
+                labels: lines.has_labels,
+                alone: lines.is_alone,
+            }),
         }
     }
 
@@ -480,10 +508,24 @@ impl Document {
         let parts = (self.parts.into_iter())
             .map(|(word, band)| Some((Part::of_word(&word)?, band)))
             .collect::<Option<_>>()?;
+        let contours = match self.contours {
+            Some(lines) => {
+                let [red, green, blue, _] = from_hex(&lines.colour)?;
+                Some(ContourLines {
+                    every: lines.every,
+                    colour: [red, green, blue],
+                    width: lines.width,
+                    has_labels: lines.labels,
+                    is_alone: lines.alone,
+                })
+            }
+            None => None,
+        };
         let style = Style {
             colours,
             finish: self.finish.finish()?,
             parts,
+            contours,
         };
         style.is_possible().then_some(style)
     }
@@ -689,6 +731,13 @@ mod tests {
                     only: Range::new(-0.5, 120.25),
                 },
                 parts: BTreeMap::from([(Part::NearInfrared, 4), (Part::RedEdge, 5)]),
+                contours: Some(ContourLines {
+                    every: Some(2.5),
+                    colour: [1, 2, 254],
+                    width: 0.5,
+                    has_labels: false,
+                    is_alone: true,
+                }),
             };
             let text = serde_json::to_vec(&Document::of(&style)).unwrap();
             assert!(String::from_utf8_lossy(&text).contains(r#""parts":{"nir":4,"red_edge":5}"#));
@@ -703,7 +752,22 @@ mod tests {
             }
             assert_eq!(read.finish, style.finish);
             assert_eq!(read.parts, style.parts);
+            assert_eq!(read.contours, style.contours);
         }
+        // Lines that follow the zoom, and the colours under them.
+        let lines = Style {
+            contours: Some(ContourLines::new()),
+            ..Style::from(Colours::Relief {
+                band: 1,
+                light: Light::USUAL,
+            })
+        };
+        let text = serde_json::to_string(&Document::of(&lines)).unwrap();
+        assert!(
+            text.contains(r##""contours":{"colour":"#5a3c28","width":1.0,"labels":true}"##),
+            "{text}"
+        );
+        assert_eq!(parse(text.as_bytes()).unwrap().contours, lines.contours);
     }
 
     #[test]
@@ -758,7 +822,7 @@ mod tests {
 
     /// Version 0.1.0 reads styles of version 1, and says that one of version 2 is from a later version.
     #[test]
-    fn only_a_style_with_light_from_several_sides_or_limits_is_one_that_earlier_versions_cannot_read()
+    fn only_a_style_with_light_from_several_sides_limits_parts_or_contour_lines_is_one_that_earlier_versions_cannot_read()
      {
         let version =
             |light: Light| Document::of(&Colours::Relief { band: 1, light }.into()).geotiffy_style;
@@ -799,6 +863,11 @@ mod tests {
         // Limits in the wrong order make no sense.
         let wrong = text.replace("[2.0,3.0]", "[3.0,2.0]");
         assert!(parse(wrong.as_bytes()).is_err());
+        let lined = Style {
+            contours: Some(ContourLines::new()),
+            ..Style::grey(Channel::new(1, Rule::USUAL))
+        };
+        assert_eq!(Document::of(&lined).geotiffy_style, 2);
     }
 
     #[test]
@@ -857,5 +926,22 @@ mod tests {
         assert!(style(light).is_err());
         let finish = format!("{{\"geotiffy_style\": 1, {RELIEF}, \"finish\": {{\"gamma\": 0}}}}");
         assert!(problem(&finish).contains("make no sense"));
+        let lines = |lines: &str| {
+            parse(
+                format!("{{\"geotiffy_style\": 2, {RELIEF}, \"contours\": {{{lines}}}}}")
+                    .as_bytes(),
+            )
+        };
+        assert!(lines(r##""colour": "#000000", "width": 1, "labels": true"##).is_ok());
+        for wrong in [
+            r##""colour": "#000000", "width": 0, "labels": true"##,
+            r##""colour": "#000000", "width": 11, "labels": true"##,
+            r##""every": 0, "colour": "#000000", "width": 1, "labels": true"##,
+            r##""every": -5, "colour": "#000000", "width": 1, "labels": true"##,
+            r##""colour": "brown", "width": 1, "labels": true"##,
+            r##""colour": "#000000", "width": 1"##,
+        ] {
+            assert!(lines(wrong).is_err(), "{wrong}");
+        }
     }
 }

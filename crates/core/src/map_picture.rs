@@ -97,6 +97,13 @@ impl Drawn<'_> {
                 let labels = features.labels(style, area, width, height)?;
                 Ok((!labels.is_empty()).then_some(labels))
             }
+            Drawn::Raster { raster, style, .. } => {
+                let labels = raster.contour_labels(style, area, width, height);
+                labels.map_err(|error| {
+                    let file = &raster.raster().info().path;
+                    error.context(format_args!("cannot draw {}", file.display()))
+                })
+            }
             Drawn::Part { of, .. } => of.labels(area, width, height),
             _ => Ok(None),
         }
@@ -129,6 +136,11 @@ impl Drawn<'_> {
                 if let Some((heights, shade)) = &shade {
                     is_rough |= (heights.shade(&mut drawing.picture, shade, area))
                         .map_err(|error| cannot(heights, error))?;
+                }
+                (raster.draw_contours(&mut drawing.picture, style, area))
+                    .map_err(|error| cannot(raster, error))?;
+                if let Some((labels, top)) = labels {
+                    labels.print(&mut drawing.picture.rgba, top, height);
                 }
                 lay_over(below, &drawing.picture.rgba, opacity);
                 Ok(is_rough)

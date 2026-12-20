@@ -237,7 +237,7 @@ impl Raster {
     }
 }
 
-fn range(mut values: Vec<f64>, rule: Rule) -> Option<Range> {
+pub(crate) fn range(mut values: Vec<f64>, rule: Rule) -> Option<Range> {
     let (low, high) = values
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), &value| {
