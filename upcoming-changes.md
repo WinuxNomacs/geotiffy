@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 and 2 are merged. Part 3 is being built on `see-it-change` ([how](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is next. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -263,7 +263,7 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 1. Histogram to drag, light from several sides (done, merged)
 2. Values between two limits, with area and volume (done, merged)
-3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (being built on `see-it-change`)
+3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (done, merged)
 4. Live layers in projects, `picture` and Python
 5. Indices
 6. Shading with a height layer
@@ -304,8 +304,11 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   with it: `~GDALProxyPoolDataset`), and a tool reading a live layer keeps its sources from being replaced. "Export" is "Make a file" in
   its menu; editing it and keeping its style beside a file are refused, with the reason. Projects leave live layers out until part 4. A
   live layer can never read itself: its sources are layers that exist before it, and nothing changes them later (part 4 checks
-  projects). Every piece the tests cover was broken once and noticed. **Next:** the real window (`live.ps1` of `check-window`), then
-  Linux, the docs, and the merge.
+  projects). Every piece the tests cover was broken once and noticed.
+- **Results of part 3** (2026-12-20): Windows 960 Rust tests and 180 Python tests pass, Linux (el9) 957 and 186; clippy, fmt, deny and
+  notices clean. In the real window (`live.ps1`), the slope of the hills is added as a live layer, a raised triangle of the hills makes
+  it level (black) inside, "Undo" brings it back, and "Make a file" opens "Export" for it; the window closes with exit code 0. Seen there:
+  one raised pixel cannot be seen zoomed out, and Horn's slope at a pixel leaves out its own height, so the script raises an outline.
 
 ### For a 3D view later
 
