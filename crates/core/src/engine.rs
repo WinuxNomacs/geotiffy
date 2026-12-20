@@ -157,3 +157,74 @@ pub(crate) fn failure() -> Option<Error> {
     let kind = unsafe { gdal_sys::CPLGetLastErrorType() };
     (kind == gdal_sys::CPLErr::CE_Failure).then(last_error)
 }
+
+/// Opens a file to read, as the `gdal` crate's `Dataset::open_ex` does, but with the reason GDAL gives when it cannot: the
+/// first error it reports, since a reader that fails can add vaguer ones after it ("Failed to read GeoJSON data"). The crate
+/// takes the text of the last message, which can be a warning. `None` when GDAL cannot open it and gives no reason.
+pub(crate) fn open_read_only(
+    path: &std::path::Path,
+    flags: gdal::GdalOpenFlags,
+    drivers: &[&str],
+    options: &[&str],
+) -> Result<Option<gdal::Dataset>, Error> {
+    let text = |text: &str| CString::new(text).map_err(|_| Error::new("a name holds a zero byte"));
+    let path = text(&path.to_string_lossy())?;
+    let drivers: Vec<CString> = drivers
+        .iter()
+        .map(|it| text(it))
+        .collect::<Result<_, _>>()?;
+    let options: Vec<CString> = options
+        .iter()
+        .map(|it| text(it))
+        .collect::<Result<_, _>>()?;
+    let list = |all: &[CString]| {
+        let mut pointers: Vec<*const c_char> = all.iter().map(|it| it.as_ptr()).collect();
+        pointers.push(ptr::null());
+        pointers
+    };
+    let (driver_list, option_list) = (list(&drivers), list(&options));
+    let flags = (flags | gdal::GdalOpenFlags::GDAL_OF_READONLY).bits();
+    forget_error();
+    let mut first: Option<String> = None;
+    // SAFETY: every text ends with a zero, both lists end with a null, and all of them outlive the call. The handler is taken
+    // away before `first` goes, and only this thread calls it meanwhile.
+    let dataset = unsafe {
+        gdal_sys::CPLPushErrorHandlerEx(Some(keep_first_failure), (&raw mut first).cast());
+        let dataset = gdal_sys::GDALOpenEx(
+            path.as_ptr(),
+            flags,
+            driver_list.as_ptr(),
+            option_list.as_ptr(),
+            ptr::null(),
+        );
+        gdal_sys::CPLPopErrorHandler();
+        dataset
+    };
+    if !dataset.is_null() {
+        // SAFETY: GDAL has just opened it, and nothing else holds it.
+        return Ok(Some(unsafe { gdal::Dataset::from_c_dataset(dataset) }));
+    }
+    match (system_error(), first) {
+        (Some(error), _) => Err(error),
+        (None, Some(first)) => Err(Error::new(first)),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Keeps the first error that GDAL reports in the `Option<String>` that its handler was given.
+unsafe extern "C" fn keep_first_failure(
+    class: gdal_sys::CPLErr::Type,
+    _: c_int,
+    message: *const c_char,
+) {
+    if class < gdal_sys::CPLErr::CE_Failure || message.is_null() {
+        return;
+    }
+    // SAFETY: `open_read_only` gives the handler its `Option<String>`, which lives until the handler is taken away.
+    let first = unsafe { &mut *gdal_sys::CPLGetErrorHandlerUserData().cast::<Option<String>>() };
+    if first.is_none() {
+        // SAFETY: GDAL gives a text that ends with a zero.
+        let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
+        *first = Some(printable(&text));
+    }
+}

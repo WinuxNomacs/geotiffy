@@ -319,6 +319,23 @@ fn damaged_and_foreign_files_are_errors() {
     assert!(error.starts_with("cannot open missing.shp: "), "{error}");
 }
 
+/// GDAL reads each feature of a GeoJSON collection whole, and refuses one that it reckons would take more than 200 MB. Its
+/// reason was once lost, and the file said to be no GeoJSON.
+#[test]
+fn a_feature_too_large_for_gdal_is_refused_with_its_reason() {
+    let corners: Vec<String> = (0..1_500_000).map(|x| format!("[{x},{}]", x % 2)).collect();
+    let line = format!(
+        r#"{{"type": "LineString", "coordinates": [{}]}}"#,
+        corners.join(",")
+    );
+    let text = collection(&[&feature(&line, "{}")]);
+    let error = read_text("long.geojson", &text).unwrap_err().to_string();
+    assert!(
+        error.contains("long.geojson") && error.contains("GeoJSON object too complex/large"),
+        "{error}"
+    );
+}
+
 #[test]
 fn a_file_that_is_too_large_is_refused_also_for_what_lies_beside_it() {
     let folder = tempfile::tempdir().unwrap();

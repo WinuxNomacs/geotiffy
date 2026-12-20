@@ -10,7 +10,7 @@ use gdal::vector::{
     Geometry, LayerAccess, OGRFieldType, OGRwkbGeometryType, geometry_type_flatten,
     geometry_type_has_z,
 };
-use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
+use gdal::{Dataset, GdalOpenFlags};
 
 use crate::crs::Crs;
 use crate::engine;
@@ -410,22 +410,12 @@ pub(crate) fn open_vectors(file: &Path, drivers: &[&str], otherwise: &str) -> Re
     if is_database {
         refuse_unwritten_changes(file)?;
     }
-    engine::forget_error();
-    Dataset::open_ex(
-        &path,
-        DatasetOptions {
-            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_VECTOR,
-            allowed_drivers: Some(drivers),
-            open_options: options,
-            ..Default::default()
-        },
-    )
-    .map_err(|_| {
-        engine::failure().unwrap_or_else(|| match is_database && is_geopackage(file) {
-            // GDAL opens none that has nothing of what was asked for.
-            true => Error::new(NO_SHAPES),
-            false => Error::new(otherwise),
-        })
+    let flags = GdalOpenFlags::GDAL_OF_VECTOR;
+    let dataset = engine::open_read_only(&path, flags, drivers, options.unwrap_or_default())?;
+    dataset.ok_or_else(|| match is_database && is_geopackage(file) {
+        // GDAL opens none that has nothing of what was asked for.
+        true => Error::new(NO_SHAPES),
+        false => Error::new(otherwise),
     })
 }
 
