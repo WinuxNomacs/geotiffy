@@ -45,6 +45,9 @@ public static class Shot {
     for (int i = 1; i <= 20; i++) { int x = x0 + (x1 - x0) * i / 20, y = y0 + (y1 - y0) * i / 20;
       PostMessage(h, 0x200, (IntPtr)2, (IntPtr)((y << 16) | x)); System.Threading.Thread.Sleep(30); }
     PostMessage(h, 0x205, IntPtr.Zero, (IntPtr)((y1 << 16) | x1)); }
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int width, int height, uint flags);
+  // Gives the window another size, in pixels, where it is.
+  public static void Size(IntPtr h, int width, int height) { SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x16); }
   [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Point p);
   // Turns the wheel by notches over a place of the window: forward is positive. Windows gives the wheel the place on the screen.
   public static void Wheel(IntPtr h, int x, int y, int notches) { var p = new Point(x, y); ClientToScreen(h, ref p); Move(h, x, y);
