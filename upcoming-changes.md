@@ -12,7 +12,8 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
-   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is next, and is planned with the user first.
+   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is planned ([below](#part-7-kml-kmz-and-gpx)) and being built on the
+   branch `vector-kml`.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,8 +41,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is planned ([below](#part-6-geopackage)) and being built on the branch `vector-geopackage`, step 1 first. macOS is
-merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+**Where to go on** (2026-12-20): part 6 of the vector layers (GeoPackage) is merged into `main`. Part 7 (KML, KMZ and GPX) is planned
+([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`, step 1 first. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
@@ -227,7 +228,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 4. Points from CSV (done, merged 2026-12-19)
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
-7. KML, KMZ and GPX. To be chosen then, after a look at their state: Expat for GDAL's readers, with KMZ unpacked by us, or a small reader of our own in Rust
+7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (planned 2026-12-20)
 8. Polygon layers of the map in the tools
 
 ### Results of part 1
@@ -808,6 +809,85 @@ clippy, fmt, ruff, mypy, `cargo deny check` and `cargo xtask notices --check` cl
     points, lines or polygons". GDAL writes no layer name with signs such as a slash, and reads them.
   - `info` on a GeoPackage always lists its layers unless `--layer` is given, also when there is one, so that scripts get one form.
   - The limit of 1 GB on the file does not apply to a GeoPackage (the limit on memory does). A file of 5 GB has no test: too large to write in one.
+
+### Part 7: KML, KMZ and GPX
+
+Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3.13.4.
+
+**Checked 2026-12-20 (GDAL's source, GitHub, crates.io):**
+
+- GDAL reads KML and GPX only with Expat (`ogr/ogrsf_frmts/kml/CMakeLists.txt`, `gpx/CMakeLists.txt`); without it our build reads neither.
+  Expat is not part of GDAL: it would be one more C library to download and build. Its state: MIT, active (commits on 2026-12-18), last
+  release 2.11.0 on 2026-11-23, 11 releases in the past year, two of them for a vulnerability (CVE-2026-72522 in 2.8.3, CVE-2026-93990 in 2.8.5).
+- GDAL's KML reader gives each feature only `Name` and `Description` (`ogrkmllayer.cpp`): what a file keeps in `ExtendedData` is lost.
+  It does not open a KMZ; LibKML does, which is a large library of its own.
+- **quick-xml** (github.com/tafia/quick-xml): MIT, commits on 2026-12-19, last release 0.42.0 on 2026-08-22, one main maintainer
+  (Mingun, 1,169 commits) and two others, 95 open issues that get answers. Needs only `memchr`. It expands no entities of a DTD, so a
+  "billion laughs" file cannot grow. **0.41.0 is already in `Cargo.lock`** (egui's Wayland code on Linux), so `cargo deny` checks it: we pin
+  `=0.41.0`, one copy. A panic in `Text::trimmed()` was fixed on 2026-12-13 and is in no release yet: our reader does not call it.
+- KMZ is a zip. GDAL reads inside zips (`/vsizip/`) with the zlib it has for PNG, so nothing new is needed for it.
+- Turned rasters are drawn already: `sheets.rs` warps a raster that is not upright.
+
+**Decided by the user, 2026-12-20:**
+
+- **Our own reader in Rust, with quick-xml** (I recommended it), and KMZ read through GDAL's zip reader. Not Expat.
+- **Each folder of a KML is a layer** (I recommended it), listed in the dialog of part 6. A file without folders opens at once.
+- **The colours of a KML are its starting look** (I had recommended leaving them for later): each feature is drawn in the colour and width
+  its file gives, until another style is chosen in the panel "Style".
+- **The pictures of a KMZ (GroundOverlay) are raster layers** (I had recommended leaving them for later), only read, as the rasters of a GeoPackage.
+
+**Design:**
+
+- **One reader of XML events** (`crates/core/src/features/xml.rs`, or as it turns out) under the readers of KML and GPX, which fill
+  `Features` from memory as the reader of tables does. Limits as for other files: 1 GB of file (or of what is read from a KMZ), 1 GB of memory,
+  4,096 columns; and a depth of 100 nested elements. A file beyond them is refused with the limit named.
+- **KML:** points, lines, polygons with holes, `MultiGeometry`, and Google's `gx:Track` and `gx:MultiTrack` as lines. Columns: name,
+  description, time (`TimeStamp`, `TimeSpan`) and each value of `ExtendedData` (`Data` and `SchemaData`), as numbers where every value is
+  one. A folder that holds places is a layer, named by its folders from the top ("Survey - Control points", made unique with " (2)"); the
+  places outside any folder are a layer named after the document. `NetworkLink` is never followed: it is counted, and `info` says so.
+- **GPX:** the layers `waypoints`, `routes`, `tracks` (one line for each track, its segments as parts) and `track_points` (each with its time,
+  so it can be coloured by it), each with what the file gives (name, description, time, and the values of `extensions` as columns).
+  Empty ones are left out.
+- **Heights:** GPX's `ele` is a height. In KML a height counts only with `altitudeMode` `absolute`; otherwise the file lays the feature on the
+  ground, and the column `altitudeMode` keeps what it said. This is what the later 3D view needs as well.
+- **KMZ:** its main KML (`doc.kml`, or else the first `.kml` at its top) is read through GDAL's zip reader, never unpacked to disk. Reading
+  stops at the limit, whatever the zip says about sizes (a zip bomb).
+- **Colours of a KML** (`ColourBy::File`, "As the file says" in the panel "Style"): each feature takes from its `Style` (in the place, or
+  named by `styleUrl` in the same file, through a `StyleMap`'s normal style) the colour and width of its lines, the colour and opacity of
+  its fill, whether it is filled and outlined, and the colour of its icon. Icons are not drawn: points take the shape from the panel. A
+  feature without a style has the colour of the layer. A KML layer with styles starts so; style files, projects, pictures and Python keep it.
+- **Pictures (GroundOverlay):** each is a raster layer named by the overlay, listed in the dialog after the layers, and by `info`. Its
+  picture is inside the KMZ, or a file in the folder of a KML or below it; any other place, and web addresses, are refused with a message.
+  It lies where its `LatLonBox` says, in WGS 84, turned by its `rotation`. It is only read: "Edit" and overviews refuse it as for a GeoPackage,
+  and "Export" makes a GeoTIFF. A `gx:LatLonQuad` (four free corners) is refused with a message that names it.
+- **Command line and Python** as for GeoPackage: `info` lists layers and pictures, `--layer` names one, `geotiffy.layers`, `geotiffy.rasters`,
+  `open_vector(path, layer=)`, `open(path, layer=)`. Styles beside the file, one for each layer (`site.kml.roads.style.json`). Projects keep the name.
+- **For the later 3D view:** the heights and `altitudeMode` as above; nothing else.
+
+**What can go wrong (each gets a test):**
+
+| What | What should happen |
+|---|---|
+| A DOCTYPE that declares entities, also "billion laughs" | Refused with a message; nothing grows |
+| An entity that names a file or an address (XXE) | Nothing is read or fetched |
+| A KMZ whose zip says little and unpacks to gigabytes | Reading stops at the limit, with a message |
+| A picture or link at `../../x.jpg`, an absolute path or `http://...` | Refused with a message (path traversal, SSRF); the other layers open |
+| Elements nested 100,000 deep, or a coordinate list of 2 GB in one element | A message, no crash and no stack overflow |
+| Broken XML, text in another encoding, numbers that are no numbers | A message, or the feature counted as without a place |
+| A place with no geometry, or a polygon that does not close | Counted as without a place; closed as other readers do |
+| A style named in another file, or a `StyleMap` that names itself | The colour of the layer; nothing is fetched, no loop |
+| Two folders of the same name | Two layers, the second with " (2)" |
+| A project whose folder is gone from the file | The layer keeps its place and style, and says so |
+| The file is not changed | Its checksum and folder are as before |
+
+**Steps:**
+
+1. The reader in the core: KML, KMZ and GPX, folders and GPX's layers, columns, heights, limits and the hostile files above; `info` and
+   `Contents::of`. quick-xml added.
+2. Projects, `picture --layer`, Python, styles beside the file for each layer, and the window (the dialog for KML and GPX; the real window).
+3. The colours of a KML: reading styles, `ColourBy::File`, the panel "Style", style files, projects, pictures and Python.
+4. The pictures of a KMZ as rasters: in the core, on the command line, in Python and in the window.
+5. The documents, the runs on Linux, and the merge.
 
 ### Decided by the user, 2026-12-17
 
