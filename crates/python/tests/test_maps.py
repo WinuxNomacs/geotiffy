@@ -426,8 +426,10 @@ def test_mistakes_in_live_layers_are_refused(hills, tmp_path):
             wrong()
     path = tmp_path / "live.geotiffy"
     slope = geotiffy.Layer(terrain="slope", of=ground)
-    with pytest.raises(ValueError, match="hills is not one of them"):
-        geotiffy.Project([slope]).save(path)
+    # Another layer of the same file and name is not the one that it is worked out from.
+    for layers in ([slope], [slope, geotiffy.Layer(hills)]):
+        with pytest.raises(ValueError, match="hills is not one of them"):
+            geotiffy.Project(layers).save(path)
     unused = geotiffy.Layer(formula="A * 2", of=[ground, slope])
     with pytest.raises(geotiffy.Error, match="layer 1 is worked out from a layer that its formula does not use"):
         geotiffy.Project([unused, slope, ground]).picture()
