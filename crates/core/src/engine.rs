@@ -141,6 +141,16 @@ pub fn proj_version() -> String {
     format!("{major}.{minor}.{patch}")
 }
 
+/// Whether pixels were read, by what the function that read them returned. GDAL's reader of GeoPackages reports a tile that
+/// it cannot make sense of, gives an empty one in its place and says that all went well: so what was reported since
+/// [`forget_error`] counts as well.
+pub(crate) fn read_outcome(outcome: gdal_sys::CPLErr::Type) -> Result<(), Error> {
+    if outcome != gdal_sys::CPLErr::CE_None {
+        return Err(last_error());
+    }
+    failure().map_or(Ok(()), Err)
+}
+
 /// What GDAL has reported as an error since [`forget_error`], also when the function that met it went on.
 pub(crate) fn failure() -> Option<Error> {
     // SAFETY: only reads this thread's last error.

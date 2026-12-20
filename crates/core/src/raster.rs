@@ -12,9 +12,11 @@ use crate::accuracy::{Accuracy, accuracy};
 use crate::crs::{self, Crs};
 use crate::engine;
 use crate::error::{Error, Result, printable};
+use crate::features::is_database;
 use crate::identify::short;
 use crate::overlay::EditedView;
 use crate::overviews::TemporaryOverviews;
+use crate::package::{self, FileRaster};
 use crate::placed::Affine;
 use crate::relief::Ground;
 
@@ -48,6 +50,8 @@ pub struct Raster {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RasterInfo {
     pub path: PathBuf,
+    /// The name of the raster in a file that can hold several, which a GeoPackage is.
+    pub layer: Option<String>,
     /// The kind of file, such as `GeoTIFF` or `PNG`.
     pub format: &'static str,
     pub file_size: u64,
@@ -188,11 +192,32 @@ impl Raster {
         FORMATS.iter().flat_map(|format| format.2).copied()
     }
 
-    /// Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is. Reads its description, not its
-    /// pixels.
+    /// Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
+    /// GeoPackage. Reads its description, not its pixels.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        Raster::open_layer(path, None)
+    }
+
+    /// Opens one raster of a file by its name, or without a name the only one it has. Only a GeoPackage holds several,
+    /// and is only read.
+    pub fn open_layer(path: impl AsRef<Path>, layer: Option<&str>) -> Result<Self> {
         let path = path.as_ref();
-        open(path).map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+        open(path, layer)
+            .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// The rasters of a file that can hold several, each with its name, without reading their pixels. Other files have
+    /// none to name.
+    pub fn layers(path: impl AsRef<Path>) -> Result<Vec<FileRaster>> {
+        let path = path.as_ref();
+        let listed = || {
+            engine::start();
+            match is_database(path) {
+                true => package::rasters(&absolute(path)?),
+                false => Ok(Vec::new()),
+            }
+        };
+        listed().map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
 
     /// Opens a file together with overviews that could not be kept beside it.
@@ -362,17 +387,23 @@ impl Raster {
             return Err(Error::new("the area to read is not inside the raster"));
         }
         check_block_size(band.block_size())?;
+        engine::forget_error();
         let buffer = band.read_as::<f64>(
             (window.x as isize, window.y as isize),
             (window.width, window.height),
             (width, height),
             Some(ResampleAlg::NearestNeighbour),
         )?;
+        engine::read_outcome(gdal_sys::CPLErr::CE_None)?;
         Ok(buffer.into_shape_and_vec().1)
     }
 }
 
-fn open(path: &Path) -> Result<Raster> {
+fn absolute(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path).map_err(|error| Error::new(error.to_string()))
+}
+
+fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
     engine::start();
     // GDAL gives names such as "/vsizip/..." or "GTIFF_DIR:1:..." a meaning of their own. An absolute path to a file
     // that exists is only ever that file.
@@ -382,7 +413,18 @@ fn open(path: &Path) -> Result<Raster> {
     }
     // GDAL does not say when the system refuses, such as without permission or with too many files open.
     fs::File::open(path).map_err(|error| Error::new(error.to_string()))?;
-    let path = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
+    let path = absolute(path)?;
+    if is_database(&path) {
+        let (dataset, name) = package::open(&path, layer)?;
+        let mut info = describe(&dataset, path, "GeoPackage", metadata.len())?;
+        info.layer = Some(name);
+        return Ok(Raster::new(dataset, info));
+    }
+    if layer.is_some() {
+        return Err(Error::new(
+            "only the rasters of a GeoPackage have names: this file is one raster",
+        ));
+    }
     let dataset = Dataset::open_ex(
         &path,
         DatasetOptions {
@@ -408,7 +450,7 @@ fn open(path: &Path) -> Result<Raster> {
 
 /// `tie` is a file this program wrote, which points to the raster and has the overviews beside it.
 fn open_tied(path: &Path, tie: &Path) -> Result<Raster> {
-    let own = open(path)?.info;
+    let own = open(path, None)?.info;
     let dataset = Dataset::open_ex(
         tie,
         DatasetOptions {
@@ -495,6 +537,7 @@ fn describe(
     });
     Ok(RasterInfo {
         path,
+        layer: None,
         format,
         file_size,
         width,
@@ -568,11 +611,7 @@ pub(crate) fn read_raw_resized(
             0,
         )
     };
-    if outcome == gdal_sys::CPLErr::CE_None {
-        Ok(())
-    } else {
-        Err(engine::last_error())
-    }
+    engine::read_outcome(outcome)
 }
 
 /// Writes pixels as the file stores them. What goes wrong with the disk can show only when the file is closed.

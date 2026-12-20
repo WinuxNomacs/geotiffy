@@ -207,6 +207,7 @@ mod tests {
     fn data(epsg: Option<u32>) -> LayerData {
         let info = RasterInfo {
             path: "map.tif".into(),
+            layer: None,
             format: "GeoTIFF",
             file_size: 0,
             width: 1,

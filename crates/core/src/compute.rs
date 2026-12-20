@@ -899,7 +899,8 @@ pub(crate) fn read_bands(
 ) -> Result<()> {
     values.resize(bands.len() * window.width * window.height, 0.0);
     let bands: Vec<c_int> = (bands.iter().copied().map(whole)).collect::<Result<_>>()?;
-    transfer(dataset, GDALRWFlag::GF_Read, &bands, window, values)
+    transfer(dataset, GDALRWFlag::GF_Read, &bands, window, values)?;
+    engine::read_outcome(CPLErr::CE_None)
 }
 
 /// Reads or writes one band after the other. `values` holds exactly the pixels of the window in each band.

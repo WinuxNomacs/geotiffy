@@ -7,11 +7,14 @@ use std::path::Path;
 
 use gdal::vector::OGRwkbGeometryType::{wkbNone, wkbPoint, wkbPolygon, wkbUnknown};
 use geotiffy_core::{
-    ConvertOptions, DecimalMark, Entry, Error, Features, Holds, LayerContent, Levels, Project,
-    ProjectLayer, Raster, Separator, ShapeKind, TableColumn, TableReading, VectorStyle, Web,
-    write_contours,
+    ConvertOptions, DecimalMark, Editing, Entry, Error, Features, Holds, LayerContent, Levels,
+    Project, ProjectLayer, Raster, Separator, ShapeKind, TableColumn, TableReading, VectorStyle,
+    Web, Window, convert, write_contours,
 };
-use test_files::{PackageLayer, change_database, write_database, write_geopackage};
+use test_files::{
+    PackageLayer, add_to_geopackage, add_to_layers, change_database, write_database,
+    write_geopackage,
+};
 
 fn read(path: &Path, layer: Option<&str>) -> Result<Features, Error> {
     Features::open_layer(path, layer, &mut |_| ControlFlow::Continue(()))
@@ -713,4 +716,247 @@ fn contours_become_the_only_layer_of_a_new_geopackage_which_replaces_an_old_one_
     assert_eq!(names(Features::layers(&result).unwrap()), ["contours"]);
     let files: Vec<String> = folder_as_it_is(folder.path()).into_keys().collect();
     assert_eq!(files, ["hills.tif", "lines.gpkg"]);
+}
+
+const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
+
+/// Hills as numbers with a fraction, and a picture of whole numbers up to 255 that is a third as wide and as high.
+fn write_ground_and_photo(folder: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (ground, photo) = (folder.join("ground.tif"), folder.join("photo.tif"));
+    test_files::write_hills(&ground, 32631, CORNER, (10.0, -10.0));
+    let greys: Vec<u8> = (0..60 * 100).map(|index| (index % 251) as u8).collect();
+    test_files::write_numbers(&photo, (100, 60), &greys);
+    test_files::lie_at(&photo, 32631, &[CORNER.0, 30.0, 0.0, CORNER.1, 0.0, -30.0]);
+    (ground, photo)
+}
+
+/// Why a raster is not opened.
+fn refusal(path: &Path, layer: Option<&str>) -> String {
+    match Raster::open_layer(path, layer) {
+        Ok(_) => panic!("it is opened"),
+        Err(error) => error.to_string(),
+    }
+}
+
+fn whole(raster: &Raster, band: usize) -> Vec<f64> {
+    let (width, height) = (raster.info().width, raster.info().height);
+    let window = Window {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    raster.read(band, window, width, height).unwrap()
+}
+
+#[test]
+fn a_geopackage_gives_each_of_its_rasters_by_its_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let (ground, photo) = write_ground_and_photo(folder.path());
+    let site = folder.path().join("site.gpkg");
+    add_to_geopackage(&site, "ground", "TIFF", &ground);
+    add_to_geopackage(&site, "photo", "PNG", &photo);
+    add_to_layers(&site, &[WELLS]);
+    let before = folder_as_it_is(folder.path());
+
+    let rasters = Raster::layers(&site).unwrap();
+    let listed: Vec<_> = (rasters.iter())
+        .map(|raster| (raster.name.as_str(), raster.size, raster.bands))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("ground", Some((test_files::WIDTH, test_files::HEIGHT)), 1),
+            ("photo", Some((100, 60)), 1)
+        ]
+    );
+    assert!(
+        rasters
+            .iter()
+            .all(|raster| raster.crs.as_ref().unwrap().epsg == Some(32631))
+    );
+    // The layers of points, lines and polygons are listed as before, and without the rasters.
+    let layers = Features::layers(&site).unwrap();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].name, "wells");
+    assert_eq!(read(&site, None).unwrap().len(), 2);
+
+    let message = refusal(&site, None);
+    assert!(
+        message.contains("it has 2 rasters, of which one has to be named: ground, photo"),
+        "{message}"
+    );
+    let message = refusal(&site, Some("wells"));
+    assert!(
+        message.contains("it has no raster wells: it has ground, photo"),
+        "{message}"
+    );
+
+    let (source, packed) = (
+        Raster::open(&ground).unwrap(),
+        Raster::open_layer(&site, Some("ground")).unwrap(),
+    );
+    let (own, info) = (source.info(), packed.info());
+    assert_eq!(
+        (info.layer.as_deref(), info.format),
+        (Some("ground"), "GeoPackage")
+    );
+    assert_eq!(info.path, site);
+    assert_eq!((info.width, info.height), (own.width, own.height));
+    assert_eq!(info.placement, own.placement);
+    assert_eq!(info.crs.as_ref().unwrap().epsg, Some(32631));
+    assert_eq!(info.bands[0].data_type, own.bands[0].data_type);
+    assert_eq!(info.bands[0].nodata, own.bands[0].nodata);
+    assert!(whole(&packed, 1) == whole(&source, 1));
+    let (source, packed) = (
+        Raster::open(&photo).unwrap(),
+        Raster::open_layer(&site, Some("photo")).unwrap(),
+    );
+    assert!(whole(&packed, 1) == whole(&source, 1));
+    assert!(folder_as_it_is(folder.path()) == before);
+
+    // The only raster of a file needs no name, and other files have none to give.
+    let alone = folder.path().join("alone.gpkg");
+    add_to_geopackage(&alone, "heights", "TIFF", &ground);
+    let only = Raster::open(&alone).unwrap();
+    assert_eq!(only.info().layer.as_deref(), Some("heights"));
+    assert!(
+        Features::layers(&alone)
+            .unwrap_err()
+            .to_string()
+            .contains(NOTHING)
+    );
+    let message = refusal(&ground, Some("heights"));
+    assert!(
+        message.contains("only the rasters of a GeoPackage have names"),
+        "{message}"
+    );
+    assert_eq!(Raster::layers(&ground).unwrap(), []);
+    let wells = folder.path().join("wells.gpkg");
+    write_geopackage(&wells, &[WELLS]);
+    assert_eq!(Raster::layers(&wells).unwrap(), []);
+    let message = refusal(&wells, None);
+    assert!(message.contains("it holds no raster"), "{message}");
+}
+
+#[test]
+fn a_raster_of_a_geopackage_is_a_source_as_any_other_and_is_never_changed() {
+    let folder = tempfile::tempdir().unwrap();
+    let (ground, _) = write_ground_and_photo(folder.path());
+    let site = folder.path().join("site.gpkg");
+    add_to_geopackage(&site, "ground", "TIFF", &ground);
+    let before = fs::read(&site).unwrap();
+    let packed = Raster::open(&site).unwrap();
+
+    let copy = folder.path().join("copy.tif");
+    let options = ConvertOptions::default();
+    convert(&packed, &copy, &options, &mut |_| ControlFlow::Continue(())).unwrap();
+    let (copy, source) = (Raster::open(&copy).unwrap(), Raster::open(&ground).unwrap());
+    assert_eq!(copy.info().placement, source.info().placement);
+    assert!(whole(&copy, 1) == whole(&source, 1));
+    // Lines drawn from it never take the place of the file that they are read from.
+    let options = ConvertOptions {
+        overwrite: true,
+        ..Default::default()
+    };
+    let levels = Levels::At(vec![20.0]);
+    let refused = write_contours(&packed, 1, &levels, &site, &options, &mut |_| {
+        ControlFlow::Continue(())
+    });
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains("it is the file being read"), "{message}");
+
+    let message = Editing::new(&packed).err().unwrap().to_string();
+    assert!(
+        message.contains("a raster of a GeoPackage is only read"),
+        "{message}"
+    );
+    assert!(!packed.needs_overviews());
+    let built = packed.build_overviews(true, &mut |_| ControlFlow::Continue(()));
+    let message = built.err().unwrap().to_string();
+    assert!(message.contains("a GeoPackage is only read"), "{message}");
+    drop(packed);
+    let files: Vec<String> = folder_as_it_is(folder.path()).into_keys().collect();
+    assert_eq!(files, ["copy.tif", "ground.tif", "photo.tif", "site.gpkg"]);
+    assert!(fs::read(&site).unwrap() == before);
+}
+
+#[test]
+fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
+    let folder = tempfile::tempdir().unwrap();
+    let (ground, photo) = write_ground_and_photo(folder.path());
+    let site = folder.path().join("site.gpkg");
+    add_to_geopackage(&site, "ground", "TIFF", &ground);
+    for name in [
+        "plain",
+        "said",
+        "broken",
+        "endless",
+        "it's \"odd\"; DROP TABLE plain --",
+    ] {
+        add_to_geopackage(&site, name, "PNG", &photo);
+    }
+    let statements = [
+        // How a picture in WebP begins, in a file that does not say that it has such tiles, and in one that does.
+        "UPDATE plain SET tile_data = x'524946461a000000574542505650384c0d0000002f00000010071011118888fe07'",
+        "CREATE TABLE IF NOT EXISTS gpkg_extensions (table_name TEXT, column_name TEXT, extension_name TEXT NOT NULL, \
+         definition TEXT NOT NULL, scope TEXT NOT NULL)",
+        "INSERT INTO gpkg_extensions VALUES ('said', 'tile_data', 'gpkg_webp', 'http://www.geopackage.org/spec120/#extension_tiles_webp', 'read-write')",
+        "UPDATE broken SET tile_data = x'89504e470d0a1a0a00000000'",
+        "UPDATE gpkg_tile_matrix_set SET max_x = min_x + 3e10, min_y = max_y - 3e10 WHERE table_name = 'endless'",
+        "UPDATE gpkg_contents SET max_x = min_x + 3e10, min_y = max_y - 3e10 WHERE table_name = 'endless'",
+        "UPDATE gpkg_tile_matrix SET matrix_width = 4000000, matrix_height = 4000000 WHERE table_name = 'endless'",
+    ];
+    change_database(&site, &statements, false);
+
+    // All are listed.
+    let names: Vec<String> = (Raster::layers(&site).unwrap().into_iter())
+        .map(|raster| raster.name)
+        .collect();
+    assert_eq!(names.len(), 6, "{names:?}");
+    for name in ["plain", "said"] {
+        let message = refusal(&site, Some(name));
+        assert!(
+            message.contains("its tiles are WebP pictures, which are not read"),
+            "{message}"
+        );
+    }
+    let window = Window {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+    };
+    let broken = Raster::open_layer(&site, Some("broken")).unwrap();
+    let message = broken.read(1, window, 10, 10).unwrap_err().to_string();
+    assert!(message.contains("Cannot parse tile data"), "{message}");
+    // One that claims to be endless opens, and what is read of it takes the memory of what is read.
+    let endless = Raster::open_layer(&site, Some("endless")).unwrap();
+    assert_eq!(endless.info().width, 1_000_000_000);
+    let far = Window {
+        x: 999_000_000,
+        y: 999_000_000,
+        ..window
+    };
+    assert_eq!(endless.read(1, far, 10, 10).unwrap().len(), 100);
+    drop(endless);
+    // A name is only ever a name.
+    let odd = Raster::open_layer(&site, Some("it's \"odd\"; DROP TABLE plain --")).unwrap();
+    let source = Raster::open(&photo).unwrap();
+    assert!(whole(&odd, 1) == whole(&source, 1));
+    let ground_again = Raster::open_layer(&site, Some("ground")).unwrap();
+    assert_eq!(ground_again.info().width, test_files::WIDTH);
+
+    // What another program has not written yet would not be seen.
+    let wal = [
+        "PRAGMA journal_mode = WAL",
+        "UPDATE gpkg_contents SET description = 'new' WHERE table_name = 'ground'",
+    ];
+    let open = change_database(&site, &wal, true);
+    let message = refusal(&site, Some("ground"));
+    assert!(message.contains(UNFINISHED), "{message}");
+    let message = Raster::layers(&site).unwrap_err().to_string();
+    assert!(message.contains(UNFINISHED), "{message}");
+    open.unwrap().close().unwrap();
+    Raster::open_layer(&site, Some("ground")).unwrap();
 }

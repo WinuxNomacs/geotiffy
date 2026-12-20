@@ -40,16 +40,16 @@ const FORMATS: [(&str, &str, &[&str]); 5] = [
 ];
 
 /// GDAL's name for the reader of GeoPackages.
-const GEOPACKAGE: &str = "GPKG";
+pub(crate) const GEOPACKAGE: &str = "GPKG";
 
 /// How a database of SQLite begins, which a GeoPackage is.
 const DATABASE: &[u8] = b"SQLite format 3\0";
 
 /// A file with more layers is a mistake, or meant to do harm.
-const MOST_LAYERS: usize = 10_000;
+pub(crate) const MOST_LAYERS: usize = 10_000;
 
 /// As many layers are named when a message lists those of a file.
-const LAYERS_NAMED: usize = 20;
+pub(crate) const LAYERS_NAMED: usize = 20;
 /// How the file beside a database begins that says how to undo a change, while the change is not finished.
 const UNFINISHED: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
 const NO_SHAPES: &str = "it holds no points, lines or polygons";
@@ -384,7 +384,7 @@ fn is_geopackage(file: &Path) -> bool {
 }
 
 /// Whether a file begins as a database of SQLite does.
-fn is_database(file: &Path) -> bool {
+pub(crate) fn is_database(file: &Path) -> bool {
     use std::io::Read;
     let mut start = [0; DATABASE.len()];
     let read = fs::File::open(file).and_then(|mut file| file.read_exact(&mut start));

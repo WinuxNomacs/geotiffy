@@ -12,7 +12,7 @@ use crate::compute::{Computed, Marking};
 use crate::crs::{Conversion, Crs};
 use crate::cut::{Cut, Fill, Polygon, Shape};
 use crate::description::{control_points, same_nodata};
-use crate::engine::Setting;
+use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
 use crate::gaps::{FARTHEST, FillGaps, Gaps};
 use crate::job::{OnProgress, report};
@@ -1386,10 +1386,10 @@ impl Comparison<'_> {
 fn read_values(band: &RasterBand, window: Window) -> Result<Vec<f64>> {
     let size = (window.width, window.height);
     let corner = (window.x as isize, window.y as isize);
-    Ok(band
-        .read_as::<f64>(corner, size, size, None)?
-        .into_shape_and_vec()
-        .1)
+    engine::forget_error();
+    let values = band.read_as::<f64>(corner, size, size, None)?;
+    engine::read_outcome(gdal_sys::CPLErr::CE_None)?;
+    Ok(values.into_shape_and_vec().1)
 }
 
 /// Within a millionth of a pixel: the file may hold the position in another form.
