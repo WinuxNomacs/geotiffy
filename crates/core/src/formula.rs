@@ -248,6 +248,23 @@ impl Formula {
         Ok(used)
     }
 
+    /// The same formula for only the files that it uses, in the order of `used`, as [`Formula::uses`] gives them. A single
+    /// letter names a file by its place, so letters change to name the same files there. `None` when a letter cannot.
+    pub fn for_used(&self, used: &[usize]) -> Option<Formula> {
+        let mut text = self.text.clone();
+        let mut names: Vec<&Name> = self.names.iter().filter(|name| !name.is_quoted).collect();
+        names.sort_by_key(|name| std::cmp::Reverse(name.place.start));
+        for name in names {
+            let Some(before) = letter(&name.text) else {
+                continue;
+            };
+            let now = used.iter().position(|&file| file == before)?;
+            let now = u8::try_from(now).ok().filter(|now| *now < 26)?;
+            text.replace_range(name.place.clone(), &char::from(b'A' + now).to_string());
+        }
+        Formula::parse(&text).ok()
+    }
+
     /// Finds out which bands the names stand for. A single letter is a file by its order, and anything else the name of one.
     pub(crate) fn bind(&self, files: &[Named]) -> Result<Program> {
         let mut inputs: Vec<(usize, usize)> = Vec::new();
@@ -938,6 +955,31 @@ mod tests {
         assert_eq!(uses("B * 2").unwrap(), [1]);
         let problem = uses("dsm - \"dem@1\"").unwrap_err().to_string();
         assert_eq!(problem, "at character 7: no file is called dem");
+    }
+
+    #[test]
+    fn a_formula_for_the_files_it_uses_names_the_same_files_by_their_new_places() {
+        let files = ["dsm", "photo", "dtm"];
+        let narrowed = |text: &str| {
+            let formula = Formula::parse(text).unwrap();
+            let used = formula.uses(&files).unwrap();
+            let kept: Vec<&str> = used.iter().map(|&file| files[file]).collect();
+            let narrowed = formula.for_used(&used).unwrap();
+            let now = narrowed.uses(&kept).unwrap();
+            let named: Vec<&str> = now.iter().map(|&file| kept[file]).collect();
+            (narrowed.text().to_owned(), named)
+        };
+        assert_eq!(
+            narrowed("C - a@2"),
+            ("A - B@2".to_owned(), vec!["dtm", "dsm"])
+        );
+        assert_eq!(narrowed("B * 2"), ("A * 2".to_owned(), vec!["photo"]));
+        // Names stay as they are, and so does a letter in quotes, which is a name.
+        let text = "\"dtm@1\" - dsm + C";
+        assert_eq!(
+            narrowed(text),
+            ("\"dtm@1\" - dsm + A".to_owned(), vec!["dtm", "dsm"])
+        );
     }
 
     #[test]

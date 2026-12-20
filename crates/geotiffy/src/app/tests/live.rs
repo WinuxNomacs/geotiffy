@@ -95,6 +95,25 @@ fn a_formula_becomes_a_live_layer_that_its_file_agrees_with() {
 }
 
 #[test]
+fn a_live_formula_reads_the_layers_that_its_letters_name() {
+    // A is above, 20 with a hole in the fourth column, and B below, 10.
+    let (_folder, mut window) = open_two_for_export();
+    look_into(&mut window, "above");
+    choose(&mut window, "Tool:", "Calculate");
+    choose(&mut window, "Result:", "A layer on the map");
+    (window.get_by_role(egui::Role::MultilineTextInput)).focus();
+    window.step();
+    (window.get_by_role(egui::Role::MultilineTextInput)).type_text("B - A * 3");
+    window.run_steps(2);
+    click(&mut window, "Add to the map");
+    wait(&mut window, "the live layer", is_quiet);
+    assert_eq!(layers(&mut window), ["B - A * 3", "above", "below"]);
+    let live = values_of(&mut window, 0);
+    assert_eq!((live[2], live[4]), (-50.0, -50.0));
+    assert!(live[3].is_nan(), "where above has no data");
+}
+
+#[test]
 fn live_terrain_follows_the_edits_of_its_layer_also_through_another_live_layer() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);
