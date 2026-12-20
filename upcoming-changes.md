@@ -11,34 +11,46 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-2. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (10 below) should come first**
-   (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
+The order of 2026-12-20, agreed by the user: a planning pass first, then a 3D trial, then the change map. The 3D view comes before water and sight: the
+depth of water, what can be seen from a place, cut and fill and background themes are what it shows best, and only it is a large unknown.
 
-**Before the next release** (the user, 2026-12-17)
+1. Planning pass up to the release, no code: sort the 40 raster features marked "Later" into the phases they belong to (and mark those already built),
+   vet the 3D renderer and how a surface larger than memory is drawn and tested, and vet a library for vector shapes (GEOS is LGPL and left out today). Ends
+   with one ordered list up to the release, in this file. It also decides whether 6, 7, 9 and 10 below come before the release (the user, 2026-12-20).
+2. A 3D trial, like the proof of the stack: the hills tilted and turned in the real window on Windows, Linux and the Mac. It settles the renderer.
+3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
+4. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
+   polyhedral surfaces, which are read today and drawn flat) ([what is known, and what to research first](#later-3d)). Models (glTF and others) and
+   point clouds perhaps after the release (the user, 2026-12-20).
+5. Water and sight: fill with water, viewshed, watershed
+
+**Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. Starts once they accept.
+- Water and sight, and the 3D view, with the 3D shapes of GeoPackage files (the user, 2026-12-20).
+- Background themes, the raster features marked "Later", and vector layers: editing and analysis (the user, 2026-12-20).
+- Not before it: glTF and other 3D models, and point clouds. Possible later features, if they make sense to support (the user, 2026-12-20).
 
 **Later**
 
-3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
-4. From raw surface to clean ground: repairs, smoothing, slope over a distance
-5. Vector layers: editing and analysis
-6. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
-7. The raster features marked "Later"
-8. Background themes
-9. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
+To be ordered by the planning pass. 8, 11 and 12 come before the release; 6, 7, 9 and 10 are decided there.
 
-10. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
-    ([what is known, and what to research first](#later-3d)). Nothing is decided.
+6. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
+7. From raw surface to clean ground: repairs, smoothing, slope over a distance
+8. Vector layers: editing and analysis
+9. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
+10. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
+11. The raster features marked "Later": several phases, sorted by the planning pass
+12. Background themes
 
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-1 to 4 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+3, 5, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
-results](#done-see-it-while-you-change-it)). Next: plan "What changed between two surveys" with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+results](#done-see-it-while-you-change-it)). The order up to the release was reassessed with the user: next is the planning pass (1 above),
+on `main` as it only changes this file and the feature lists. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
