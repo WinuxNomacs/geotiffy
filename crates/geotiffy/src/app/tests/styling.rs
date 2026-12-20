@@ -82,7 +82,6 @@ fn drag_handle(window: &mut Window, name: &str, by: f32) {
 }
 
 const LOWER: &str = "Lower end of the range of band 1";
-const UPPER: &str = "Upper end of the range of band 1";
 
 #[test]
 fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
@@ -103,16 +102,23 @@ fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
     assert_ne!(colour(&mut window), grey);
     // A dragged end is a round number, as near as a point of the window can tell.
     assert_eq!(dragged.0, dragged.0.round(), "{dragged:?}");
+    // The keys move a handle that has been taken, as often as they are pressed: they don't move the focus to the
+    // other handle, nor then the map.
+    drag_handle(&mut window, LOWER, 0.0);
+    let view = app(&mut window).view;
+    let mut ends = vec![dragged.0];
+    for _ in 0..3 {
+        window.key_press(Key::ArrowRight);
+        window.run_steps(2);
+        wait(&mut window, "the style", is_quiet);
+        ends.push(range(&mut window, 0).0);
+    }
+    assert!(ends.windows(2).all(|it| it[1] > it[0]), "{ends:?}");
+    assert_eq!(app(&mut window).view, view);
     // Not past the other end.
     drag_handle(&mut window, LOWER, 2000.0);
     let (low, high) = range(&mut window, 0);
     assert_eq!(low, high);
-    // The keys move a handle that has been taken.
-    drag_handle(&mut window, UPPER, 0.0);
-    window.key_press(Key::ArrowRight);
-    window.run_steps(2);
-    wait(&mut window, "the style", is_quiet);
-    assert!(range(&mut window, 0).1 > high);
 }
 
 #[test]

@@ -61,6 +61,11 @@ writing that can be read and the credit at the bottom right), saves that as a pi
 shows the window for another service (`basemap-form.png`, and `basemap-form-empty.png` with what is wrong) and the world on satellite pictures
 (`basemap-world.png`). Then it opens the project with new settings, which asks (`basemap-question.png`). Expect the
 hills alone after "Leave it out" (`basemap-left-out.png`) and the map under them after "Show it" (`basemap-shown.png`).
+After a change to the panel "Style", `style-handles.ps1` (same arguments) lights the hills from several sides (`several-sides.png`: no
+"Light from:", and the legend says so) and moves the lower end of the range on its histogram with the arrow keys (`handles-before.png`,
+`handles-moved.png`: "Typed in", a lower end near 19, the handle blue and the hills still in place). Expect "direction hidden: True" and "moved".
+It clicks the handle rather than dragging it: a posted drag of a small handle is lost, since Windows says between the posted moves that the
+mouse has left the window while the real pointer is elsewhere.
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect

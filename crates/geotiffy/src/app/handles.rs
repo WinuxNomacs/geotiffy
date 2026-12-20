@@ -212,21 +212,27 @@ pub fn show(
             moved = Some(rounded(axis.value(pointer.x), axis.step()));
         }
         if handle.has_focus() {
-            let (left, right) = ui.input(|input| {
-                (
-                    input.key_pressed(Key::ArrowLeft),
-                    input.key_pressed(Key::ArrowRight),
-                )
+            // Otherwise egui takes the arrows to move the focus to the next widget, and the map then takes the rest.
+            ui.memory_mut(|memory| {
+                memory.set_focus_lock_filter(
+                    id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                );
             });
-            let by = axis.step()
-                * if ui.input(|input| input.modifiers.shift) {
-                    10.0
-                } else {
-                    1.0
-                };
-            if left != right {
-                let to = if left { value - by } else { value + by };
-                moved = Some(rounded(to, axis.step()));
+            let (steps, shift) = ui.input(|input| {
+                use egui::accesskit::Action;
+                let presses = input.num_presses(Key::ArrowRight) as f64
+                    - input.num_presses(Key::ArrowLeft) as f64;
+                let asked = input.num_accesskit_action_requests(id, Action::Increment) as f64
+                    - input.num_accesskit_action_requests(id, Action::Decrement) as f64;
+                (presses + asked, input.modifiers.shift)
+            });
+            if steps != 0.0 {
+                let by = axis.step() * if shift { 10.0 } else { 1.0 };
+                moved = Some(rounded(value + steps * by, axis.step()));
             }
         }
         if let Some(to) = moved.map(|to| to.clamp(below, above))
