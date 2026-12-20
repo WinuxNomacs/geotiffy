@@ -279,14 +279,17 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Formula:** one source band for each band the formula names, all on the pixels of the first source (warped as `sheets.rs` does for
   `calculate`). The pixel function runs the same `Program` as `calculate`. Correction to the decision above: `calculate` itself works
   on the finest pixels of its files; "Make a file" of a live layer keeps the pixels of its first source, so the two agree.
-- **Terrain:** a derived band with `<BufferRadius>1</BufferRadius>`, which reads one pixel more on each side at the size asked for, so
-  tiles meet without seams. A pixel function learns where the request begins (`xoff`, `yoff`) and the geotransform, but not how much
-  the request is reduced. So the VRT names an `<Overview>` for each overview of its source, each a VRT of its own over that level, with
-  its own geotransform. The map reads in powers of two aligned to them (`placed.rs`), so each read is 1:1 at some level and the spacing
-  is known. Reads at other sizes go through one level at 1:1 and are resampled in Rust. The processed datasets of GDAL
-  (`vrtprocesseddataset.cpp`) know the spacing but read no border, so they do not serve.
-- **Next:** a test that registers a pixel function, reads a VRT with a border at full size and halved, and checks what the function
-  is given; then the engine (`crates/core/src/live.rs`), then the window.
+- **Terrain:** GDAL refuses `<BufferRadius>` for pixel functions not in Python, and we do not patch it. So the band has nine sources,
+  the heights shifted by one pixel each way: the function gets each pixel with its neighbours, also across the edge of a request, and
+  takes the size of the raster from its arguments to tell where there are none (a source has 0 there). It learns where the request
+  begins (`xoff`, `yoff`) and the geotransform, but not how much the request is reduced. So the VRT names an `<Overview>` for each power
+  of two, each a VRT of its own over that level of the source (its overview, or the source read reduced), shifted by one pixel of that
+  level. The map reads in powers of two aligned to them (`placed.rs`), so each read is 1:1 at some level. Reads at other sizes go
+  through one level at 1:1 and are resampled in Rust. All of this is checked in `live.rs`'s first test, which an update of GDAL runs.
+  The processed datasets of GDAL (`vrtprocesseddataset.cpp`) know the spacing but read no border, so they do not serve.
+- **Levels for formulas too,** read from the sources reduced, so that a live layer says it has overviews and the map never draws it
+  from samples.
+- **Built:** the test of what GDAL gives a pixel function (`live.rs`). **Next:** the engine of live layers in `live.rs`, then the window.
 
 ### For a 3D view later
 
