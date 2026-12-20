@@ -1,5 +1,7 @@
 //! Live layers: worked out from other layers while the map is drawn, and again when those change.
 
+use geotiffy_core::Project;
+
 use super::editing::{edit, held};
 use super::*;
 
@@ -234,4 +236,111 @@ fn a_source_is_saved_only_when_nothing_reads_a_live_layer_of_it() {
     drop(reading);
     wait(&mut window, "the file", is_quiet);
     assert_eq!(held(&path, pixel), 5000.0);
+}
+
+/// A slope of the hills, and a formula over it at the bottom, so that each lies below what it reads. The map is saved as a
+/// project.
+fn save_two_lives(window: &mut Window, folder: &TempDir) -> PathBuf {
+    look_into(window, "map");
+    choose(window, "Tool:", "Terrain");
+    add_live(window);
+    look_into(window, "Slope of map");
+    choose(window, "Tool:", "Calculate");
+    choose(window, "Result:", "A layer on the map");
+    click(window, "Use the values of Slope of map");
+    click(window, "Add to the map");
+    wait(window, "the live layer", is_quiet);
+    let formula = app(window).map.layers()[0].id();
+    app(window).map.move_to(formula, 2);
+    assert_eq!(
+        layers(window),
+        ["Slope of map", "map", "\"Slope of map@1\""]
+    );
+    let file = folder.path().join("lives.geotiffy");
+    let (context, chosen) = (window.ctx.clone(), file.clone());
+    app(window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(window, "the project", is_quiet);
+    file
+}
+
+#[test]
+fn live_layers_are_kept_in_a_project_and_worked_out_again_when_it_opens() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = save_two_lives(&mut window, &folder);
+    let saved = Project::load(&file).unwrap();
+    let sources = |place: usize| match &saved.layers[place].content {
+        geotiffy_core::LayerContent::Live { sources, .. } => sources.clone(),
+        content => panic!("{content:?}"),
+    };
+    assert_eq!(sources(0), [("map".to_owned(), 1)]);
+    assert_eq!(sources(2), [("Slope of map".to_owned(), 0)]);
+    let (slopes, copied) = (values_of(&mut window, 0), values_of(&mut window, 2));
+
+    // While it opens, what is still to come belongs to the map in its place.
+    let mut window = super::window();
+    app(&mut window).waiting.push_back(file.clone());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !is_quiet(app(&mut window)) {
+        assert!(
+            !app(&mut window).project_has_changes(),
+            "{:?}",
+            layers(&mut window)
+        );
+        assert!(Instant::now() < deadline);
+        window.step();
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        layers(&mut window),
+        ["Slope of map", "map", "\"Slope of map@1\""]
+    );
+    assert!(same(&values_of(&mut window, 0), &slopes));
+    assert!(same(&values_of(&mut window, 2), &copied));
+    window.get_by_label("Worked out from map");
+    assert!(!app(&mut window).project_has_changes());
+    assert_eq!(app(&mut window).current_project().layers.len(), 3);
+
+    // They follow edits as those made in the window do.
+    edit(&mut window, "map");
+    change_middle(&mut window, "5000");
+    assert!(!same(&values_of(&mut window, 2), &copied));
+}
+
+#[test]
+fn a_live_layer_of_a_project_whose_source_is_missing_keeps_its_place_until_the_file_is_found() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = save_two_lives(&mut window, &folder);
+    let slopes = values_of(&mut window, 0);
+    drop(window);
+    let moved = folder.path().join("moved.tif");
+    fs::rename(&path, &moved).unwrap();
+
+    let mut window = super::window();
+    app(&mut window).waiting.push_back(file.clone());
+    wait(&mut window, "the project", is_quiet);
+    assert_eq!(
+        layers(&mut window),
+        ["Slope of map", "map", "\"Slope of map@1\""]
+    );
+    window.get_by_label("Not shown: map, which it is worked out from, cannot be shown");
+    window.get_by_label("Not shown: Slope of map, which it is worked out from, cannot be shown");
+    assert_eq!(window.query_all_by_label("Find the file").count(), 1);
+    // Saved again, the project is as it was.
+    assert!(!app(&mut window).project_has_changes());
+    let saved = Project::load(&file).unwrap();
+    assert_eq!(app(&mut window).current_project().layers, saved.layers);
+
+    let missing = app(&mut window).map.layers()[1].id();
+    let context = window.ctx.clone();
+    app(&mut window).find_file_with(missing, &context, move || Ok(Some(moved)));
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(
+        layers(&mut window),
+        ["Slope of map", "map", "\"Slope of map@1\""]
+    );
+    assert!(same(&values_of(&mut window, 0), &slopes));
+    assert!(same(&values_of(&mut window, 2), &slopes));
+    window.get_by_label("Worked out from Slope of map");
 }
