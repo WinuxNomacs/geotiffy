@@ -34,6 +34,22 @@ const WELLS: PackageLayer = PackageLayer {
     features: &[("POINT (3 45)", "old", 7), ("POINT (3.02 45.02)", "new", 2)],
 };
 
+const GATE: PackageLayer = PackageLayer {
+    name: "gate",
+    epsg: Some(4326),
+    shapes: wkbPoint,
+    features: &[("POINT (3.01 45.01)", "gate", 1)],
+};
+const FAR: PackageLayer = PackageLayer {
+    name: "far",
+    epsg: Some(4326),
+    shapes: wkbPoint,
+    features: &[
+        ("POINT (3.5 45.5)", "far", 1),
+        ("POINT (3.6 45.6)", "farther", 2),
+    ],
+};
+
 /// Which layer of its file each layer of the map is.
 fn named(window: &mut Window) -> Vec<Option<String>> {
     let layers = app(window).map.layers().iter();
@@ -533,4 +549,36 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
             "site.gpkg.photo.style.json"
         ]
     );
+}
+
+#[test]
+fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.gpkg");
+    // The first layer is a single point, which alone would be shown up close.
+    write_geopackage(&site, &[GATE, WEST, EAST]);
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    click(&mut window, "Add 3 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    assert_eq!(layers(&mut window).len(), 3);
+    let state = app(&mut window);
+    let seen = state.view.unwrap().area(state.canvas);
+    assert!(
+        seen.west <= 3.0 && seen.east >= 3.02 && seen.south <= 45.0 && seen.north >= 45.02,
+        "{seen:?}"
+    );
+
+    // On a map that shows something, the view stays where it is, also when they lie elsewhere.
+    let view = app(&mut window).view;
+    let other = folder.path().join("other.gpkg");
+    write_geopackage(&other, &[GATE, FAR]);
+    app(&mut window).waiting.push_back(other);
+    wait(&mut window, "the dialog", |app| app.layers_dialog.is_some());
+    click(&mut window, "Add 2 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    assert_eq!(layers(&mut window).len(), 5);
+    assert_eq!(app(&mut window).view, view);
 }

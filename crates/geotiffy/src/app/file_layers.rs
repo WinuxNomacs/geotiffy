@@ -243,6 +243,10 @@ impl App {
                 .map(|(layer, _)| layer.part())
                 .partition(|part| matches!(part, Part::Raster(_)));
             let parts = rasters.into_iter().chain(layers);
+            // The first one to open sets the view, as a file alone does, and may be a single point.
+            let is_new = self.map.layers().is_empty()
+                || (self.map.crs().is_none() && super::basemaps::is_bare(&self.map));
+            self.is_whole_view_waiting |= is_new;
             (self.layers_waiting).extend(parts.map(|part| (dialog.file.clone(), part)));
         }
         context.request_repaint();
