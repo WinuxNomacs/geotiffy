@@ -63,7 +63,10 @@ shows the window for another service (`basemap-form.png`, and `basemap-form-empt
 hills alone after "Leave it out" (`basemap-left-out.png`) and the map under them after "Show it" (`basemap-shown.png`).
 After a change to the panel "Style", `style-handles.ps1` (same arguments) lights the hills from several sides (`several-sides.png`: no
 "Light from:", and the legend says so) and moves the lower end of the range on its histogram with the arrow keys (`handles-before.png`,
-`handles-moved.png`: "Typed in", a lower end near 19, the handle blue and the hills still in place). Expect "direction hidden: True" and "moved".
+`handles-moved.png`: "Typed in", a lower end near 19, the handle blue and the hills still in place). Then it ticks "Show only values
+between two limits" (`only.png`: the hilltops and the low ground see-through, orange handles with their grips at the top, the histogram darker
+outside them, and the area and the two volumes below) and lowers the lower limit (`only-moved.png`: more ground, a larger area). Expect
+"direction hidden: True", "moved", "area shown: True" and "limit moved".
 It clicks the handle rather than dragging it: a posted drag of a small handle is lost, since Windows says between the posted moves that the
 mouse has left the window while the real pointer is elsewhere.
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.

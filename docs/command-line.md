@@ -211,7 +211,7 @@ How much lies above a base and how much is missing below it, as for stockpiles, 
 - `--against FILE`: another surface, such as the ground or an earlier survey, with `--against-band`. It is brought onto the pixels
   of the first file, or onto an upright grid if that one is rotated. The two may have other units.
 - `--between LOW,HIGH`: two heights, for the whole file. It gives the area where the heights lie from the one to the other (as the
-  window's "Show only from ... to ..." shows them), what lies above the lower one and what is missing below the upper one, which is
+  window's "Show only values between two limits" shows them), what lies above the lower one and what is missing below the upper one, which is
   what `--level` gives for each. Without `--outline` and `--polygons`.
 
 Where to measure:

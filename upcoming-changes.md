@@ -39,8 +39,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), nothing of it
-built yet. Next is part 1, on a branch `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+**Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
+parts 1 and 2 are merged. Next is part 3, on a branch `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -262,7 +262,7 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 ### Parts
 
 1. Histogram to drag, light from several sides (done, merged)
-2. Values between two limits, with area and volume (being built on `see-it-change`)
+2. Values between two limits, with area and volume (done, merged)
 3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
 4. Live layers in projects, `picture` and Python
 5. Indices
@@ -310,17 +310,25 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Checked:** the whole suite on Windows and Linux (el9), Python, clippy, fmt, deny, notices. In the real window (check-window,
   `style-handles.ps1`): the relief lit from several sides, and the lower end of a range moved by the keys with the map following.
 
-### Part 2 so far
+### Results of part 2
 
-- Built and tested: `Finish.only` (limits of what is seen: see-through outside, ranges unchanged, Float32 compared as stored), kept in
-  style files and projects as version 2; `Raster::between` (area between the limits, volume above the lower one and room below the
-  upper one, the same as `volume --level` for each; no volumes for a unit that is not of length); `volume --between LOW,HIGH`;
-  Python `raster.between` and `"only"` in a style dictionary.
-- Decided while building: the limits leave ranges alone (otherwise each drag would read the file again and the colours jump); the
-  limits are in stored values, as the style's range is, and the window converts them with the band's scale and offset for
-  `between`, whose limits are what the values stand for, as `--level` is.
-- Next: the window. "Show only from ... to ..." under the range, a second pair of handles on the histogram, and below it the area and
-  the volumes, counted as a job that starts again when the limits stop moving.
+- **Limits of what is seen** (`Finish.only` in `crates/core/src/finish.rs`): outside them a pixel is see-through, in pictures, the window
+  and `picture --style`; the colours stay as the range gives them, and ranges are worked out without the limits (otherwise each drag would
+  read the file again and the colours jump). A Float32 band is compared as it stores its values. Kept in style files and projects, which are
+  then version 2; others stay version 1.
+- **What lies between them** (`Raster::between` in `crates/core/src/volumes.rs`): the area between the limits, the volume above the lower
+  one and the room below the upper one, the same as `volume --level` for each; no volumes for a unit that is not a length. The limits are
+  in stored values, as the style's range is, and the window converts them with the band's scale and offset, as `--level` takes what the
+  values stand for. `volume --between LOW,HIGH`; `raster.between` in Python, and `"only"` in a style dictionary.
+- **In the window** (`app/styling.rs`, `app/limits.rs`, `app/handles.rs`): "Show only values between two limits" under the range of a style
+  of one band (one band, classes, unique values, relief), first set to the middle half of the histogram; two fields, and a pair of
+  orange handles with their grips at the top, the histogram darker outside them. Below, the area shown and, for heights, the two volumes,
+  measured on another thread once the pointer is let go, the old numbers shown faint meanwhile.
+- **Tests:** each piece was broken on purpose and its test failed (13 places). Not covered by a test: the shading of the histogram (the
+  tests draw no pixels; seen in the real window) and the pause while the pointer is down. The panel is now taller than the test window, so
+  the tests' `click` scrolls a button into view first.
+- **Checked:** in the real window (`style-handles.ps1`): the hilltops and the low ground see-through, the shading, and the area growing
+  as the lower limit is lowered with the arrow keys.
 
 ## Done: vector layers, viewing
 
