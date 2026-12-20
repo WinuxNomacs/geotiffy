@@ -1,4 +1,5 @@
-//! The dialog "Layers of a GeoPackage": which layers of a file that holds several become layers of the map.
+//! The dialog "Layers of a GeoPackage" (or of a KML, KMZ or GPX file): which layers of a file that holds several become layers
+//! of the map.
 
 use std::path::PathBuf;
 
@@ -55,6 +56,8 @@ impl Listed {
 /// The dialog, with the layers and rasters of the file and which of them are wanted.
 pub struct LayersDialog {
     file: PathBuf,
+    /// The kind of file, such as `GeoPackage` or `KML`.
+    format: &'static str,
     layers: Vec<Listed>,
     ticked: Vec<bool>,
 }
@@ -100,7 +103,10 @@ impl LayersDialog {
     /// Says `true` to add the ticked layers, and `false` to leave the file.
     fn show(&mut self, ui: &mut Ui) -> Option<bool> {
         ui.set_width(520.0);
-        ui.heading("Layers of a GeoPackage");
+        ui.heading(match self.format {
+            "GeoPackage" => "Layers of a GeoPackage".to_owned(),
+            format => format!("Layers of a {format} file"),
+        });
         let name = self.file.file_name().unwrap_or_default().to_string_lossy();
         ui.label(name)
             .on_hover_text(self.file.display().to_string());
@@ -198,6 +204,7 @@ impl App {
                         let ticked = vec![true; layers.len()];
                         self.layers_dialog = Some(LayersDialog {
                             file,
+                            format: contents.format,
                             layers,
                             ticked,
                         });

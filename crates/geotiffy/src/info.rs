@@ -20,7 +20,7 @@ pub fn run(
 ) -> Result<(), Box<dyn Error>> {
     if layer.is_some() && !Features::is_named_so(file) {
         return Err(format!(
-            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            "--layer is for files that hold layers, as a GeoPackage, KML or GPX file does, and {} is none",
             file.display()
         )
         .into());

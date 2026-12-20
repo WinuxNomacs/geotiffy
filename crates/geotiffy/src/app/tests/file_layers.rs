@@ -274,6 +274,99 @@ fn the_style_of_a_layer_of_a_geopackage_is_saved_under_its_name_and_found_again(
     );
 }
 
+/// A field, and two wells in a folder of a folder.
+const SITE_KML: &str = r#"<kml><Document><name>Site</name>
+    <Folder><name>Fields</name><Placemark><name>oats</name><Polygon><outerBoundaryIs><LinearRing>
+        <coordinates>3,45 3.01,45 3.01,45.02 3,45.02 3,45</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+    </Folder>
+    <Folder><name>Survey</name><Folder><name>Wells</name>
+        <Placemark><name>old</name><Point><coordinates>3,45</coordinates></Point></Placemark>
+        <Placemark><name>new</name><Point><coordinates>3.02,45.02</coordinates></Point></Placemark>
+    </Folder></Folder>
+</Document></kml>"#;
+
+#[test]
+fn the_folders_of_a_kml_and_the_kinds_of_a_gpx_are_asked_for_as_layers() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kml");
+    fs::write(&site, SITE_KML).unwrap();
+    let before = fs::read(&site).unwrap();
+
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a KML file");
+    window.get_by_label("It holds 2 layers. Each ticked one becomes a layer of the map.");
+    window.get_by_label("polygons, 1 feature, WGS 84");
+    window.get_by_label("points, 2 features, WGS 84");
+    click(&mut window, "Add 2 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    window.get_by_label("KML, 2 features, points, WGS 84");
+    assert!(app(&mut window).messages.is_empty());
+
+    // Its style is kept beside it under the name of the layer.
+    click(&mut window, "More for Fields");
+    click(&mut window, "Style");
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    assert!(folder.path().join("site.kml.Fields.style.json").exists());
+
+    // A project opens them without asking.
+    let project = app(&mut window).current_project();
+    let saved = folder.path().join("site.geotiffy");
+    project.save(&saved, false).unwrap();
+    let mut window = open(&[&saved]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    assert_eq!(app(&mut window).current_project().layers, project.layers);
+    assert_eq!(fs::read(&site).unwrap(), before);
+
+    // A folder gone from the file: the project keeps its layer in its place, and it says why.
+    fs::write(
+        &site,
+        SITE_KML.replace("<name>Wells</name>", "<name>Pumps</name>"),
+    )
+    .unwrap();
+    let mut window = open(&[&saved]);
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    let LayerData::Missing(missing) = &app(&mut window).map.layers()[0].data else {
+        panic!("not missing");
+    };
+    assert!(
+        missing
+            .reason
+            .contains("it has no layer Survey - Wells: it has Fields, Survey - Pumps"),
+        "{}",
+        missing.reason
+    );
+    assert_eq!(app(&mut window).current_project().layers, project.layers);
+
+    // A GPX file: its tracks, without the points of the tracks.
+    let trail = folder.path().join("trail.gpx");
+    let track = r#"<gpx><trk><name>Morning</name><trkseg><trkpt lat="45" lon="3"/><trkpt lat="45.01" lon="3.01"/></trkseg></trk></gpx>"#;
+    fs::write(&trail, track).unwrap();
+    let mut window = open(&[&trail]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a GPX file");
+    click(&mut window, "track_points");
+    click(&mut window, "Add 1 layer");
+    wait(&mut window, "the layer", is_quiet);
+    assert_eq!(layers(&mut window), ["tracks"]);
+
+    // A KMZ with one folder opens at once.
+    let alone = folder.path().join("alone.kmz");
+    let one = r#"<kml><Folder><name>Wells</name><Placemark><Point><coordinates>3,45</coordinates></Point></Placemark></Folder></kml>"#;
+    test_files::write_zip(&alone, &[("doc.kml", one.as_bytes())]);
+    let mut window = open(&[&alone]);
+    assert!(
+        app(&mut window).layers_dialog.is_none(),
+        "{:?}",
+        app(&mut window).messages
+    );
+    assert_eq!(named(&mut window), [Some("Wells".to_owned())]);
+}
+
 /// Which raster of its file each layer of the map is.
 fn rasters(window: &mut Window) -> Vec<Option<String>> {
     let layers = app(window).map.layers().iter();

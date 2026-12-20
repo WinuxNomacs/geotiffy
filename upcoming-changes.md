@@ -42,7 +42,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): part 6 of the vector layers (GeoPackage) is merged into `main`. Part 7 (KML, KMZ and GPX) is planned
-([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`, step 1 first. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`: steps 1 and 2 are done, and two older bugs that step 2 found are fixed first on `fix-fill-and-first-view`, then step 3. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
@@ -902,6 +902,19 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
     is what stops a zip bomb; GDAL refuses only files whose stated sizes differ more than 1,032 times.
   - GDAL reads a zip by `/vsizip/{file}/entry`, so a folder named `old.zip` is no trouble; a name with braces that do not pair is refused
     with a message.
+- **Step 2, done (2026-12-20):** the command line names KML, KMZ and GPX (`--layer` of `info` and `picture`), and `picture --layer`
+  draws a folder in the style kept beside the file for it (`site.kml.East.style.json`, also for a KMZ). The dialog of part 6 says
+  "Layers of a KML file" (or KMZ, GPX), from `Contents.format`. Python: `Vector.link_count`, and the documents name KML, KMZ and GPX.
+  Tests: one on the command line, one in the window (folders, GPX's kinds, a style saved under a folder's name, a project, a folder
+  gone from the file, a KMZ with one folder), 4 in `crates/python/tests/test_kml.py`. Windows: 921 of 921, Python 175 passed, clippy,
+  fmt, ruff and mypy clean. Breaks on purpose: 4, all noticed. The real window: the dialog for a KML and a GPX, and their layers on the
+  map (`markup.ps1` and `make_markup.py` in the skill `check-window`).
+- **Found in step 2,** both older than this part (on `main` too), fixed on the branch `fix-fill-and-first-view` before step 3:
+  - In the window, a tile of a vector layer that lies wholly inside a polygon, with none of its outline in it, is left unfilled: a
+    hole in the fill. `Tile::side` drops what lies right of a tile, and `Ink::fill` then adds up only the columns that sides touched.
+    The picture of the command line is right, since it is one tile.
+  - Layers added by the dialog open one after the other, and the first one sets the view: a GPX whose waypoints are one point opens
+    at 1:36 on it. The map should show all of them.
 
 ### Decided by the user, 2026-12-17
 

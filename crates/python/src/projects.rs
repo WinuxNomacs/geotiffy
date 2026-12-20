@@ -178,7 +178,7 @@ impl Given {
                     }
                     if layer.layer.is_some() && PointTable::is_named_so(&file) {
                         return Err(Error::new_err(format!(
-                            "a layer is named for a file that holds several, as a GeoPackage does, and {} is a table of points",
+                            "a layer is named for a file that holds several, as a GeoPackage, KML or GPX file does, and {} is a table of points",
                             file.display()
                         )));
                     }
@@ -411,6 +411,7 @@ pub fn describe_vector<'py>(
     about.set_item("without_place", info.without_place)?;
     about.set_item("left_out", info.left_out)?;
     about.set_item("first_left_out", info.first_left_out)?;
+    about.set_item("links", info.links)?;
     about.set_item("table", reading.as_ref().map(tell_table))?;
     about.set_item("corners", info.corners)?;
     about.set_item("heights", info.heights)?;

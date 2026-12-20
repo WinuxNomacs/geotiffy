@@ -26,7 +26,7 @@ use clap::{Parser, Subcommand};
 use geotiffy_core::{Joining, Raster};
 
 /// View, edit and analyse GeoTIFF files. Also reads PNG, JPEG, ERDAS Imagine and ASCII grid files and the rasters of
-/// GeoPackages, and shows the points, lines and polygons of GeoJSON, Shapefile, DXF and GeoPackage files.
+/// GeoPackages, and shows the points, lines and polygons of GeoJSON, Shapefile, DXF, GeoPackage, KML, KMZ and GPX files.
 ///
 /// With only a file, or nothing, opens the window.
 #[derive(Parser)]
@@ -48,7 +48,7 @@ enum Command {
         json: bool,
         #[command(flatten)]
         table: table::HowToRead,
-        /// Describe this layer of a GeoPackage, which is listed with the others without it
+        /// Describe this layer of a GeoPackage, KML, KMZ or GPX file, which is listed with the others without it
         #[arg(long, value_name = "NAME")]
         layer: Option<String>,
     },

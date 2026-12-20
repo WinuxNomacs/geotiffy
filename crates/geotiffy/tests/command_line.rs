@@ -1033,6 +1033,69 @@ fn picture_draws_a_file_in_the_style_it_is_given_or_that_is_kept_beside_it() {
 }
 
 #[test]
+fn picture_draws_a_folder_of_a_kml_or_a_kmz_in_the_style_kept_for_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let square = |name: &str, west: f64| {
+        let corners = format!(
+            "{west},0 {},0 {},2 {west},2 {west},0",
+            west + 1.0,
+            west + 1.0
+        );
+        format!(
+            "<Folder><name>{name}</name><Placemark><Polygon><outerBoundaryIs><LinearRing>\
+             <coordinates>{corners}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder>"
+        )
+    };
+    let kml = format!(
+        "<kml><Document>{}{}</Document></kml>",
+        square("West", 0.0),
+        square("East", 1.0)
+    );
+    fs::write(at("site.kml"), &kml).unwrap();
+    test_files::write_zip(&at("site.kmz"), &[("doc.kml", kml.as_bytes())]);
+    let style = r##"{"geotiffy_vector_style": 1, "vector": {"colour": "#0000ff", "line_width": 0, "point_size": 0, "fill": 1}}"##;
+    for file in ["site.kml", "site.kmz"] {
+        fs::write(at(&format!("{file}.East.style.json")), style).unwrap();
+    }
+    let draw = |arguments: &[&str]| {
+        let output = geotiffy()
+            .arg("picture")
+            .args(arguments)
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let middle = |name: &str| {
+        let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(at(name)).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let first = ((info.height / 2 * info.width + info.width / 2) * 4) as usize;
+        pixels[first..first + 4].to_vec()
+    };
+    for file in ["site.kml", "site.kmz"] {
+        let picture = format!("{file}.png");
+        assert_eq!(
+            draw(&[file, &picture, "--layer", "East", "--size", "40"]),
+            (Some(0), String::new())
+        );
+        assert_eq!(size_of_png(&at(&picture)), (20, 40));
+        assert_eq!(middle(&picture), [0, 0, 255, 255]);
+    }
+    let (code, errors) = draw(&["site.kml", "no.png"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("it has 2 layers, of which one has to be named: West, East"),
+        "{errors}"
+    );
+}
+
+#[test]
 fn picture_draws_the_named_layer_of_a_geopackage_in_the_style_kept_for_it() {
     use test_files::OGRwkbGeometryType::wkbPolygon;
     let folder = tempfile::tempdir().unwrap();

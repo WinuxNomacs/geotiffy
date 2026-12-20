@@ -40,7 +40,7 @@ pub struct Arguments {
     crs: Option<u32>,
     #[command(flatten)]
     table: HowToRead,
-    /// The layer or the raster to draw of a GeoPackage that holds several, by its name
+    /// The layer or the raster to draw of a GeoPackage, KML, KMZ or GPX file that holds several, by its name
     #[arg(long, value_name = "NAME")]
     layer: Option<String>,
 }
@@ -70,7 +70,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     }
     if arguments.layer.is_some() && !Features::is_named_so(&arguments.file) {
         return Err(format!(
-            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            "--layer is for files that hold layers, as a GeoPackage, KML or GPX file does, and {} is none",
             arguments.file.display()
         )
         .into());
