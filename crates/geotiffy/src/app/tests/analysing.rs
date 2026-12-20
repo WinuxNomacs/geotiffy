@@ -794,7 +794,7 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
     fs::write(&areas, text).unwrap();
     let context = window.ctx.clone();
     let load = areas.clone();
-    let job = Job::start(&context, move || Polygons::load(&load).map(Some));
+    let job = Job::start(&context, move || ChosenFile::of(&load).map(Some));
     app(&mut window).choosing_polygons = Some((PolygonsFor::Summing, job));
     wait(&mut window, "the polygons", is_quiet);
     window.get_by_label("areas.geojson");
@@ -809,8 +809,8 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
     )
     .unwrap();
     for (file, names) in [(&other, "Their numbers"), (&areas, "field")] {
-        let polygons = Polygons::load(file).unwrap();
-        app(&mut window).analysing.summing.use_polygons(polygons);
+        let polygons = Polygons::load(file, None).unwrap();
+        app(&mut window).analysing.summing.polygons().file = Some(polygons);
         window.run_steps(2);
         let list = window.get_by_role_and_label(egui::Role::ComboBox, "Names:");
         assert_eq!(
@@ -847,6 +847,92 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
     assert!(window.query_by_label("30199").is_none());
     window.get_by_label("There is no other layer");
     assert!(!is_enabled(&window, "Sum up"));
+}
+
+#[test]
+fn zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("Lower field", 10.0, 100.0, 20.0),
+        ],
+    );
+    let mut window = open(&[&path, &fields]);
+    assert_eq!(layers(&mut window), ["fields", "map"]);
+    use_tool(&mut window, "map", "Zones");
+    choose(&mut window, "Zones:", "The polygons of a layer");
+    wait(&mut window, "the polygons", is_quiet);
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Layer:");
+    assert_eq!(list.accesskit_node().value().as_deref(), Some("fields"));
+    window.get_by_label("1 feature without polygons is left out.");
+    choose(&mut window, "Names:", "field");
+    click(&mut window, "Sum up");
+    wait(&mut window, "the numbers", is_quiet);
+    window.get_by_label("Zones of map");
+    window.get_by_label("Lower field");
+    let csv = save_sums(&mut window, &folder.path().join("zones.csv"));
+    // As many pixels as each square holds.
+    assert_eq!(csv.lines().count(), 3);
+    assert!(
+        csv.lines().nth(1).unwrap().starts_with("Upper field,400,"),
+        "{csv}"
+    );
+
+    // A layer read again changes the zones, as a raster read again changes the values.
+    write_fields(&fields, &[("Upper field", 10.0, 10.0, 10.0)]);
+    click(&mut window, "More for fields");
+    click(&mut window, "Reload");
+    wait(&mut window, "the file", is_quiet);
+    window.get_by_label(
+        "The zones cannot be summed up: fields has changed, or is gone. Start again.",
+    );
+    assert!(window.query_by_label("Zones of map").is_none());
+    click(&mut window, "Sum up");
+    wait(&mut window, "the numbers", is_quiet);
+    let csv = save_sums(&mut window, &folder.path().join("again.csv"));
+    assert_eq!(csv.lines().count(), 2);
+    assert!(
+        csv.lines().nth(1).unwrap().starts_with("Upper field,100,"),
+        "{csv}"
+    );
+}
+
+#[test]
+fn a_volume_is_measured_inside_the_polygons_of_a_layer_as_inside_those_of_its_file() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("Lower field", 100.0, 60.0, 40.0),
+        ],
+    );
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Volume");
+    choose(&mut window, "Within:", "The polygons of a layer");
+    window.get_by_label("There is no layer with polygons on the map");
+    assert!(!is_enabled(&window, "Measure"));
+
+    app(&mut window).waiting.push_back(fields.clone());
+    wait(&mut window, "the layer", is_quiet);
+    window.get_by_label("1 feature without polygons is left out.");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Volume of map");
+    let csv = save_sums(&mut window, &folder.path().join("volume.csv"));
+    let raster = geotiffy_core::Raster::open(&path).unwrap();
+    let outlines = geotiffy_core::Outlines::load(&fields, None, None).unwrap();
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let base = geotiffy_core::Base::Rim(geotiffy_core::Rim::Plane);
+    let found = raster
+        .volumes(1, Some(&outlines), &base, &mut go_on)
+        .unwrap();
+    assert_eq!(csv.trim_start_matches('\u{feff}'), found.table().csv());
+    assert_eq!(csv.lines().count(), 3, "{csv}");
 }
 
 #[test]

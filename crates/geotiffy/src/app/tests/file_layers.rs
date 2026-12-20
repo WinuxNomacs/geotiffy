@@ -696,3 +696,72 @@ fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
     window.run_steps(4);
     assert!(window.query_by_label("As the file says").is_none());
 }
+
+#[test]
+fn a_file_with_several_layers_of_polygons_asks_which_one_a_tool_takes() {
+    let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    click(&mut window, "More for map");
+    click(&mut window, "Export");
+    choose(&mut window, "Keep:", "The polygons of a file");
+    let chosen = |window: &mut Window, file: &Path| {
+        let (context, file) = (window.ctx.clone(), file.to_owned());
+        let job = Job::start(&context, move || ChosenFile::of(&file).map(Some));
+        app(window).choosing_polygons = Some((PolygonsFor::File(Maker::Export), job));
+        wait(window, "the polygons", |app| {
+            is_quiet(app) || app.polygon_layers_dialog.is_some()
+        });
+    };
+    let name = |window: &mut Window| {
+        let form = app(window).making(Maker::Export).polygons();
+        form.file.as_ref().map(|polygons| polygons.name())
+    };
+
+    // Only the layers that can hold polygons are listed.
+    let fields = folder.path().join("fields.gpkg");
+    write_geopackage(&fields, &[WEST, WELLS, EAST]);
+    chosen(&mut window, &fields);
+    window.get_by_label("Layers of a GeoPackage");
+    window
+        .get_by_label("2 of its layers can hold polygons. Choose the one whose polygons are used.");
+    assert!(window.query_by_label("wells").is_none());
+    click(&mut window, "east");
+    click(&mut window, "Use it");
+    wait(&mut window, "the polygons", is_quiet);
+    assert!(app(&mut window).polygon_layers_dialog.is_none());
+    assert_eq!(
+        name(&mut window).as_deref(),
+        Some("fields.gpkg, layer east")
+    );
+    window.get_by_label("fields.gpkg, layer east");
+    // Leaving the dialog leaves the polygons as they were.
+    chosen(&mut window, &fields);
+    click(&mut window, "Cancel");
+    wait(&mut window, "the polygons", is_quiet);
+    assert!(app(&mut window).polygon_layers_dialog.is_none());
+    assert_eq!(
+        name(&mut window).as_deref(),
+        Some("fields.gpkg, layer east")
+    );
+
+    // One layer of polygons among others needs no question.
+    let west = folder.path().join("west.gpkg");
+    write_geopackage(&west, &[WELLS, WEST]);
+    chosen(&mut window, &west);
+    assert!(app(&mut window).polygon_layers_dialog.is_none());
+    assert_eq!(name(&mut window).as_deref(), Some("west.gpkg, layer west"));
+    // Without any, it says so.
+    let wells = folder.path().join("wells.gpkg");
+    write_geopackage(&wells, &[WELLS, GATE]);
+    chosen(&mut window, &wells);
+    let message = app(&mut window)
+        .messages
+        .last()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        message.ends_with("wells.gpkg: none of its layers holds polygons"),
+        "{message}"
+    );
+    assert_eq!(name(&mut window).as_deref(), Some("west.gpkg, layer west"));
+}

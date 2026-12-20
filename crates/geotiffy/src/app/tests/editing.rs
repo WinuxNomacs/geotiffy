@@ -174,7 +174,7 @@ fn an_outline_or_the_polygons_of_a_file_lose_their_data() {
     choose(&mut window, "They are:", "Set to no data");
     assert!(window.query_by_label("Value:").is_none());
     choose(&mut window, "Change:", "The polygons of a file");
-    window.get_by_label("Choose a GeoJSON file or a Shapefile.");
+    window.get_by_label("GeoJSON, a Shapefile, a GeoPackage, KML, KMZ or DXF.");
     // A part of the first column, in the system of the file.
     let areas = folder.path().join("areas.shp");
     let outline = [
@@ -185,7 +185,7 @@ fn an_outline_or_the_polygons_of_a_file_lose_their_data() {
     ];
     test_files::write_shapefile(&areas, &[&outline], Some(32631));
     let context = window.ctx.clone();
-    let job = Job::start(&context, move || Polygons::load(&areas).map(Some));
+    let job = Job::start(&context, move || ChosenFile::of(&areas).map(Some));
     app(&mut window).choosing_polygons = Some((PolygonsFor::Editing, job));
     wait(&mut window, "the polygons", is_quiet);
     press(&mut window, "Change the pixels");
@@ -199,6 +199,35 @@ fn an_outline_or_the_polygons_of_a_file_lose_their_data() {
     assert_eq!(
         [held(&path, (0, 0)), held(&path, (0, 10))],
         [missing, own((0, 10))]
+    );
+}
+
+#[test]
+fn the_polygons_of_a_layer_lose_their_data_as_they_are_when_the_pixels_change() {
+    let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let fields = folder.path().join("fields.geojson");
+    write_fields(&fields, &[("corner", 0.0, 0.0, 2.0)]);
+    let mut window = open(&[&path, &fields]);
+    edit(&mut window, "map");
+    choose(&mut window, "They are:", "Set to no data");
+    choose(&mut window, "Change:", "The polygons of a layer");
+    wait(&mut window, "the polygons", is_quiet);
+    window.get_by_label("1 feature without polygons is left out.");
+    // Changed afterwards, the layer is read again, and its polygons with it.
+    write_fields(
+        &fields,
+        &[("corner", 0.0, 0.0, 2.0), ("beside", 4.0, 0.0, 1.0)],
+    );
+    click(&mut window, "More for fields");
+    click(&mut window, "Reload");
+    wait(&mut window, "the file", is_quiet);
+    press(&mut window, "Change the pixels");
+    window.get_by_label("5 pixels without data now.");
+    press(&mut window, "Save");
+    let missing = test_files::NODATA;
+    assert_eq!(
+        [(0, 0), (1, 1), (4, 0), (2, 0), (0, 2)].map(|pixel| held(&path, pixel)),
+        [missing, missing, missing, own((2, 0)), own((0, 2))]
     );
 }
 

@@ -10,6 +10,7 @@ use geotiffy_core::LayerId;
 
 use super::{Brush, Place, Step};
 use crate::app::layers::Action;
+use crate::app::polygon_choice::polygon_layers;
 use crate::app::sources::candidates;
 use crate::app::view::View;
 use crate::app::{ANALYSE, App, EDIT, EXPORT, Leaving, Overviews, open_dialog};
@@ -20,6 +21,7 @@ impl App {
             .filter_map(|&layer| Some((layer, self.why_not_to_edit(layer)?)))
             .collect();
         let rasters = candidates(&self.map, &self.shown);
+        let polygons = polygon_layers(&self.map, &self.vectors);
         let was_drawing = self.editing.is_drawing();
         self.editing.show(
             ui,
@@ -29,7 +31,7 @@ impl App {
                 let reason = blocked.iter().find(|(other, _)| *other == layer);
                 reason.map(|(_, reason)| reason.as_str())
             },
-            self.map.crs(),
+            (self.map.crs(), &polygons),
             actions,
         );
         if !was_drawing && self.editing.is_drawing() {

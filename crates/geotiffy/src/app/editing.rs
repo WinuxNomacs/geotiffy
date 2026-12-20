@@ -16,9 +16,10 @@ use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, RasterInfo, Saving
 
 use super::jobs::Opened;
 use super::layers::{Action, PolygonsFor, note, warning};
-use super::making::{Polygons, USUAL_SMOOTHING, field, radius_of_smoothing, smoothing_of_filled};
+use super::making::{USUAL_SMOOTHING, field, radius_of_smoothing, smoothing_of_filled};
 use super::measuring::{Kind, Measuring};
 use super::panels::name_field;
+use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::sources::{Candidate, Pick};
 use super::styling::{band_name, choice, steady};
 use about::About;
@@ -31,16 +32,18 @@ enum Where {
     Pixel,
     Rectangle,
     Outline,
+    LayerPolygons,
     Polygons,
     Brush,
     Everything,
 }
 
 impl Where {
-    const ALL: [Where; 6] = [
+    const ALL: [Where; 7] = [
         Where::Pixel,
         Where::Rectangle,
         Where::Outline,
+        Where::LayerPolygons,
         Where::Polygons,
         Where::Brush,
         Where::Everything,
@@ -51,6 +54,7 @@ impl Where {
             Where::Pixel => "The pixel that you click",
             Where::Rectangle => "A drawn rectangle",
             Where::Outline => "A drawn outline",
+            Where::LayerPolygons => "The polygons of a layer",
             Where::Polygons => "The polygons of a file",
             Where::Brush => "A brush",
             Where::Everything => "Everything",
@@ -192,7 +196,7 @@ pub struct Editor {
     place: Where,
     /// What is drawn on the map to be changed.
     pub drawing: Option<Measuring>,
-    polygons: Option<Polygons>,
+    polygons: PolygonChoice,
     /// The layer that the values are for.
     layer: Option<LayerId>,
     how: How,
@@ -224,7 +228,7 @@ impl Editor {
             pick: Pick::default(),
             place: Where::Pixel,
             drawing: None,
-            polygons: None,
+            polygons: PolygonChoice::default(),
             layer: None,
             how: How::Value,
             values: Vec::new(),
@@ -251,8 +255,9 @@ impl Editor {
         self.pick.chosen(rasters, None)
     }
 
-    pub fn use_polygons(&mut self, polygons: Polygons) {
-        self.polygons = Some(polygons);
+    /// The polygons whose pixels change.
+    pub fn polygons(&mut self) -> &mut PolygonChoice {
+        &mut self.polygons
     }
 
     /// Whether clicks on the map belong to the drawing, or to the brush.
@@ -479,7 +484,7 @@ impl Editor {
         rasters: &[Candidate],
         clicked: impl Fn(LayerId) -> Option<(usize, usize)>,
         blocked: impl Fn(LayerId) -> Option<&'a str>,
-        map: Option<&Crs>,
+        (map, polygons): (Option<&Crs>, &[PolygonLayer]),
         actions: &mut Vec<Action>,
     ) {
         // Until the panel shows that it can paint on this layer.
@@ -512,7 +517,7 @@ impl Editor {
         }
         self.show_saving(ui, layer, actions);
         ui.separator();
-        self.show_pixels(ui, raster, clicked(layer), map, actions);
+        self.show_pixels(ui, raster, clicked(layer), (map, polygons), actions);
         ui.separator();
         ui.strong("What the file says");
         let Some(edits) = self.edits.get_mut(&layer) else {
@@ -616,7 +621,7 @@ impl Editor {
         ui: &mut Ui,
         raster: &Candidate,
         clicked: Option<(usize, usize)>,
-        map: Option<&Crs>,
+        around: (Option<&Crs>, &[PolygonLayer]),
         actions: &mut Vec<Action>,
     ) {
         let layer = raster.layer();
@@ -626,7 +631,7 @@ impl Editor {
             self.values = vec![(true, String::new()); bands.len()];
         }
         ui.strong("Pixels");
-        let spot = self.show_spot(ui, clicked, map, actions);
+        let spot = self.show_spot(ui, clicked, around, actions);
         let before = self.how;
         choice(ui, "They are:", self.how.name(), |ui| {
             for how in How::ALL {
@@ -665,7 +670,13 @@ impl Editor {
         if ui.add_enabled(is_possible, button).clicked()
             && let Ok((spot, (bands, change))) = edit
         {
-            let polygons = || self.polygons.as_ref().map(Polygons::cut);
+            let polygons = || {
+                let polygons = match self.place {
+                    Where::LayerPolygons => self.polygons.of_layer(),
+                    _ => self.polygons.file.as_ref(),
+                };
+                polygons.map(Polygons::cut)
+            };
             if let Some(spot) = spot.or_else(|| Some(Spot::Inside(polygons()?))) {
                 let edit = Edit {
                     spot,
@@ -708,12 +719,12 @@ impl Editor {
     }
 
     /// Lets the user choose which pixels change. Returns them, or what is still missing. `Ok(None)` stands for the polygons of
-    /// the file, which can have millions of corners.
+    /// a file or a layer, which can have millions of corners.
     fn show_spot(
         &mut self,
         ui: &mut Ui,
         clicked: Option<(usize, usize)>,
-        map: Option<&Crs>,
+        (map, layers): (Option<&Crs>, &[PolygonLayer]),
         actions: &mut Vec<Action>,
     ) -> Result<Option<Spot>, &'static str> {
         let before = self.place;
@@ -747,19 +758,16 @@ impl Editor {
                 note(ui, &format!("Column {column} and row {row}."));
                 Ok(Some(Spot::Pixel { column, row }))
             }
+            Where::LayerPolygons => {
+                let polygons =
+                    (self.polygons).show_layer(ui, PolygonsFor::Editing, layers, actions);
+                polygons.map(|_| None)
+            }
             Where::Polygons => {
-                ui.horizontal(|ui| {
-                    if ui.button("Choose a file").clicked() {
-                        actions.push(Action::ChoosePolygons(PolygonsFor::Editing));
-                    }
-                    if let Some(polygons) = &self.polygons {
-                        ui.add(egui::Label::new(polygons.name()).truncate())
-                            .on_hover_text(polygons.file().display().to_string());
-                    }
-                });
-                match self.polygons {
+                let polygons = (self.polygons).show_file(ui, PolygonsFor::Editing, "", actions);
+                match polygons {
                     Some(_) => Ok(None),
-                    None => Err("Choose a GeoJSON file or a Shapefile."),
+                    None => Err("Choose a file with polygons."),
                 }
             }
             Where::Rectangle | Where::Outline => {

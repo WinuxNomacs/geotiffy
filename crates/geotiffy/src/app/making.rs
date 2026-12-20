@@ -16,13 +16,12 @@ use super::files::{InUse, LayerFile};
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::measuring::Measuring;
+use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
 use super::sources::Source;
 use super::status::number_text;
 use form::{Form, Keep};
-pub use form::{
-    Polygons, USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled,
-};
+pub use form::{USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled};
 
 /// The panel that a new file is described in.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -258,6 +257,8 @@ pub struct Around<'a> {
     pub map: Option<&'a Crs>,
     /// The part of the map that is seen.
     pub view: Option<Area>,
+    /// The layers of the map with polygons.
+    pub polygons: &'a [PolygonLayer],
 }
 
 /// The file that the result is like where nothing else is chosen.
@@ -334,8 +335,9 @@ impl Making {
         }
     }
 
-    pub fn use_polygons(&mut self, polygons: Polygons) {
-        self.form.polygons = Some(polygons);
+    /// The polygons that it keeps what lies inside of.
+    pub fn polygons(&mut self) -> &mut PolygonChoice {
+        &mut self.form.polygons
     }
 
     #[cfg(test)]

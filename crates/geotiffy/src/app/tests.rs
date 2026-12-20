@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 use geotiffy_core::Colours;
 
+use super::file_layers::ChosenFile;
 use super::panels::Place;
 use super::*;
 
@@ -88,6 +89,7 @@ fn is_quiet(app: &App) -> bool {
         && app.fetching_styles.is_empty()
         && app.fetching_looks.is_empty()
         && app.choosing_polygons.is_none()
+        && app.reading_polygons.is_empty()
         && app.loading_table.is_none()
         && app.editing.is_idle()
         && app.exporting.making.is_idle()
@@ -109,6 +111,38 @@ fn open(files: &[&Path]) -> Window {
     app(&mut window).waiting.extend(files);
     wait(&mut window, "the files", is_quiet);
     window
+}
+
+/// GeoJSON of squares on the hills in their coordinate system, each named in the column "field", from the column and row of its
+/// top left corner and its side in pixels, and a point, which has no inside.
+fn write_fields(path: &Path, squares: &[(&str, f64, f64, f64)]) {
+    let at = |column: f64, row: f64| {
+        format!(
+            "[{}, {}]",
+            500_000.0 + column * 10.0,
+            4_983_000.0 - row * 10.0
+        )
+    };
+    let mut features: Vec<String> = (squares.iter())
+        .map(|(name, column, row, side)| {
+            let (west, east, north, south) = (*column, column + side, *row, row + side);
+            let corners = [at(west, north), at(east, north), at(east, south), at(west, south), at(west, north)];
+            format!(
+                r#"{{"type": "Feature", "properties": {{"field": "{name}"}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}}"#,
+                corners.join(", ")
+            )
+        })
+        .collect();
+    let well = at(5.0, 5.0);
+    features.push(format!(
+        r#"{{"type": "Feature", "properties": {{"field": "well"}}, "geometry": {{"type": "Point", "coordinates": {well}}}}}"#
+    ));
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [{}]}}"#,
+        features.join(", ")
+    );
+    fs::write(path, text).unwrap();
 }
 
 fn file(write: impl FnOnce(&Path)) -> (TempDir, PathBuf) {

@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 7 of 8 are done and merged
-   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is planned ([plan](#part-8-polygon-layers-in-the-tools)); step 1 is next.
+   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is planned ([plan](#part-8-polygon-layers-in-the-tools)); steps 1 and 2 are done, step 3 (command line, Python, documents) is next.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -971,7 +971,7 @@ any point or line is refused ("it holds points or lines, and only polygons have 
   the file becomes that of `Features` (1 GB). How long the tools take near the limit is measured in step 1. A file that names no coordinate
   system is still refused on the command line and in Python; a layer of the map has its assumed one.
 - **Window:** each of the four lists gets "The polygons of a layer", beside "The polygons of a file", with a "Layer:" pick of the map's vector
-  layers that hold polygons, hidden or not. It comes first when the map has such a layer. Without one, it says so, as "Zones" does when there is
+  layers that hold polygons, hidden or not. It is listed before "The polygons of a file". Without one, it says so, as "Zones" does when there is
   no other layer. "Zones" and "Volume" offer the layer's columns under "Names:". The features already in memory are used, never read again. A
   layer that changes or is removed while a tool runs stops it, with the message rasters get.
 - **Command line and Python:** `--polygons-layer NAME` for `convert`, `edit`, `zones` and `volume`; `polygons=` takes a path or a vector. The
@@ -999,6 +999,19 @@ any point or line is refused ("it holds points or lines, and only polygons have 
 
   So the limit of 2 million corners stays as it is.
   Windows: 934 of 934, Python 177 passed, clippy and fmt clean. Next: step 2, the window.
+- **Step 2, done (2026-12-20):** `app/polygon_choice.rs` holds
+  the choice of the four tools: "The polygons of a layer" with "Layer:", read in a job from the features in memory and read again when the
+  layer is, and "The polygons of a file", which now takes GeoJSON, Shapefile, GeoPackage, KML, KMZ and DXF. A file with several layers that
+  can hold polygons asks which one (`PolygonLayersDialog` in `app/file_layers.rs`); with one such layer it is taken, with none it is refused.
+  "Zones" and "Volume" stop when their layer of polygons is read again or removed, and the message names that layer. "Export" and "Edit"
+  keep the polygons they had when they were read. Tests: `zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again` and
+  `a_volume_is_measured_inside_the_polygons_of_a_layer_as_inside_those_of_its_file` (`tests/analysing.rs`),
+  `the_polygons_of_a_layer_are_exported_and_a_map_without_one_says_so` (`tests/exporting.rs`),
+  `the_polygons_of_a_layer_lose_their_data_as_they_are_when_the_pixels_change` (`tests/editing.rs`) and
+  `a_file_with_several_layers_of_polygons_asks_which_one_a_tool_takes` (`tests/file_layers.rs`). The skill `check-window` has
+  `polygon-layers.ps1`, seen on Windows: the four tools with "Layer: fields", the note of 2 features left out, the zones and volumes of the
+  three fields, exit code 0. Breaks on purpose: 10, all noticed. Windows 940 of 940, clippy and fmt clean. Next: step 3, the command line
+  and Python.
 - **Found on the way, older than this part, fixed (2026-12-20, branch `fix-vector-open-messages`, merged into `main`):** the `gdal` crate
   clears GDAL's message when a file cannot be opened, so every vector file that GDAL refused was said to be no GeoJSON, Shapefile, DXF or
   GeoPackage. Such as a feature of GeoJSON that GDAL reckons needs more than 200 MB (about 1.3 million corners in one feature). Vector files
