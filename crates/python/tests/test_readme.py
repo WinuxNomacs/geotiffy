@@ -38,6 +38,8 @@ def folder(tmp_path, monkeypatch, surface):
     field = {"name": "south", "corners": corners}
     write_polygons(tmp_path / "fields.geojson", field, epsg=25833, column="field")
     write_polygons(tmp_path / "lake.geojson", {"name": "lake", "corners": corners}, epsg=25833)
+    rows = ["nr;x;y;z", "1;391500,5;5817500;61,5", "2;392500;5818000;60", "3;;5818500;59", "4;393500;5818500;62"]
+    (tmp_path / "survey.csv").write_text("\n".join(rows) + "\n")
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -96,7 +98,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 16, **addresses)
+        script = run_examples("docs/python.md", 17, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -112,6 +114,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "map.png",
         "ndvi.tif",
         "part.tif",
+        "points.png",
     ]
     results += ["site.geotiffy", "site.png", "slope.tif", "small.tif", "surface.old.tif", "surface.png", "town.png"]
     results += ["viridis.png", "web.tif"]
@@ -127,3 +130,4 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     printed = capsys.readouterr().out
     assert "openstreetmap © OpenStreetMap contributors None" in printed and "100%" in printed
     assert "0 ('polygons',) {'field': 'south'} None" in printed
+    assert "3 1 semicolon comma ('x', 'y', 'z')" in printed

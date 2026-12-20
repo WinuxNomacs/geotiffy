@@ -456,8 +456,20 @@ Planned with the user on 2026-12-19. Branch `vector-csv`.
   (`crates/geotiffy/src/table.rs`, which `picture` and `view` will share), test `info_reads_a_table_of_points_and_says_how`, and its section in
   `docs/command-line.md`. `info --json` has three new fields for every vector file: `left_out`, `first_left_out` and `table`.
   Each test was seen failing: 24 of 25 breaks made on purpose were noticed, and the last one changed nothing (a case was added for it all the same).
-- **Step 2, next:** projects, `picture`, `view` and Python.
-- **Step 3, then:** the dialog in the window, and the real window.
+- **Step 2, built:** a vector layer of a project keeps how its table is read (`table` in its `vector` entry, still version 3): separator, decimal
+  mark, header, and the columns of the place by their names where the header has them, else by number (`TableReading` in the core, tests in
+  `crates/core/tests/projects.rs` and `point_tables.rs`). `geotiffy picture points.csv map.png` with `--columns`, `--separator`, `--decimal` and
+  `--crs` (which vector files without a coordinate system take too). Python: `geotiffy.open_points`, and `Layer(..., columns=, separator=, decimal=,
+  header=)` (`crates/python/tests/test_points.py`, and an example in `docs/python.md` that a test runs). The window opens such a layer of a project,
+  reloads it as it was read, and keeps it when its file is missing. Documented in `docs/command-line.md`, `docs/python.md`, the README and the
+  changelog. On Windows: 860 of 860 tests, clippy clean, Python 167 passed and 7 skipped with ruff and mypy clean; 19 breaks made on purpose, 18
+  noticed and one that does not compile.
+- **Step 3, next:** the dialog "Points from a table" in the window, `geotiffy points.csv` opening it, and the real window. Until it is built, the
+  window does not open a table by itself (only as a layer of a project).
+- Added beyond the plan: Python can say whether the first row is a header (`header=`), which a project needs to come back as it was saved. The
+  command line has no option for it yet; the dialog will.
+- Changed from the plan: `view` (opening the window with a table) moves to step 3, since it needs the dialog.
+- Still to run before the merge: the Linux container, and the real window.
 - Found while building: a file that is not UTF-8 is read as Windows-1252 (UTF-16 by its mark), and a file with a NUL character is refused as no
   table of text. A table of one column of words takes its first row for a header, which only shows in the message that lists the columns.
 - For the later 3D view: a point keeps its height from the height column in `Features`, as the points of other files do; nothing else is needed here.

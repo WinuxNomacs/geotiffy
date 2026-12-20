@@ -114,6 +114,10 @@ def test_what_makes_no_sense_for_a_table_is_refused(survey, bare, hills):
         geotiffy.open_points(empty)
     with pytest.raises(geotiffy.Error, match="for a table of points"):
         geotiffy.Project([geotiffy.Layer(hills, columns=(1, 2))]).picture(50)
+    other = survey.with_name("point.geojson")
+    other.write_text('{"type": "Point", "coordinates": [3.5, 45.25]}')
+    with pytest.raises(geotiffy.Error, match=r"for a table of points.*point\.geojson"):
+        geotiffy.Project([geotiffy.Layer(other, decimal="comma")]).picture(50)
     with pytest.raises(ValueError, match="not for a basemap"):
         geotiffy.Layer(basemap="openstreetmap", separator="tab")
     # A project names what a table does not say, as the opening of the table does.

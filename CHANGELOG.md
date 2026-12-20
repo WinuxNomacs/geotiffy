@@ -23,6 +23,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In Python, `geotiffy.open_vector` says what such a file holds, draws it and tells what lies at a place (`fields.at(x, y)`), and
   `geotiffy.Layer("areas.geojson")` puts it on the map of a project, with a `geotiffy.VectorStyle` for its look: colour, sizes, the shape of
   points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
+- **Points from tables:** a CSV or TXT file with coordinates is read as points, one for each row, with its other columns as theirs.
+  Commas, semicolons, tabs or spaces between the fields, decimal points or decimal commas, a header and the columns of easting, northing
+  and height are guessed from the table. `geotiffy info points.csv` says what was found and how many rows are no points,
+  `geotiffy picture points.csv map.png` draws them, and `--columns`, `--separator`, `--decimal` and `--crs` say what the table does not.
+  In Python it is `geotiffy.open_points` and a `Layer` of a project, and a project keeps how its tables are read.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

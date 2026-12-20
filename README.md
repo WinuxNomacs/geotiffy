@@ -65,6 +65,7 @@ geotiffy elevation.tif                 # shows it in a window
 geotiffy fields.geojson                # also the points, lines and polygons of a GeoJSON, Shapefile or DXF file
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
+geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
@@ -86,6 +87,7 @@ geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
+geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
 ```
 

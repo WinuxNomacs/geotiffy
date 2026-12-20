@@ -285,6 +285,27 @@ for feature in fields.at(393250.0, 5817250.0, reach=2):
     print(feature.index, feature.shapes, feature.values, feature.heights)
 ```
 
+`open_points` reads a table of text (`.csv`, `.txt`) as points, one for each row, with the other columns as the columns of the points.
+The result is the same kind of object, so it is drawn and asked in the same way:
+
+```python
+points = geotiffy.open_points("survey.csv", columns=("x", "y", "z"), crs=25833)
+print(points.feature_count, points.left_out, points.separator, points.decimal, points.place_columns)
+points.save_picture("points.png", 500, style=geotiffy.VectorStyle("#e6194b", point_size=8))
+```
+
+- What stands between the fields (`separator`: "comma", "semicolon", "tab" or "spaces"), what stands before the decimals (`decimal`:
+  "point" or "comma") and whether the first row is a `header` are guessed from the table, unless you give them. The result says how
+  the table was read.
+- `columns` are those of easting and northing, and of the height if there is one, each by its name in the header or by its number,
+  counted from 1. Without them the header has to name them (`x`, `easting`, `lon`, `y`, `northing`, `lat`, `z`, `elevation` and the
+  like). A table that does not say is an error that lists its columns.
+- Coordinates are plain numbers. A row without them is no point: `left_out` counts such rows, and `first_left_out` is the line of the
+  first. A table without any point is an error.
+- A table never names a coordinate system: `crs` says what its numbers are in, which a picture with a basemap needs.
+- In a project it is a layer with the same options: `geotiffy.Layer("survey.csv", columns=("x", "y"), crs=25833)`. The project file
+  keeps how the table is read, with the names of the header, so that the layer still finds its columns when the table gets more.
+
 ## Projects
 
 A project is a map of several layers, from the top down. The window saves and opens the same files:
@@ -307,7 +328,7 @@ picture = again.picture((1000, 1000))
 
 - `crs` is the coordinate system of the map. Without it, the map has that of the lowest raster, or else of the lowest file of points,
   lines and polygons.
-- A GeoJSON, Shapefile or DXF file is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
+- A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
   such layer has another colour. For a file that
   names no coordinate system, `Layer("plan.dxf", crs=25833)` says what its numbers are in; without it they are taken to be in the system
   of the map.
