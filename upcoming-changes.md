@@ -310,6 +310,21 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   it level (black) inside, "Undo" brings it back, and "Make a file" opens "Export" for it; the window closes with exit code 0. Seen there:
   one raised pixel cannot be seen zoomed out, and Horn's slope at a pixel leaves out its own height, so the script raises an outline.
 
+### Part 4: live layers in projects, `picture` and Python
+
+- **Decided by the user, 2026-12-20:** Python makes live layers both ways: `geotiffy.Layer` takes a formula or a terrain over other
+  layers of its project (`geotiffy.Layer(terrain="slope", of=ground)`, `geotiffy.Layer(formula='"new@1" - "old@1"', of={"new": new,
+  "old": ground})`), so a script makes the same projects as the window; and `geotiffy.live_formula` and `geotiffy.live_terrain` give a
+  `Raster` whose values are worked out as they are read, without a file.
+- **Projects, version 4:** a live layer is an entry with its style and `"live"`: the formula, or the terrain with its band and settings
+  (the light as style files write it), and its sources as places in the list of layers, counted from 1, each with the name the formula
+  calls it. Written as version 4 only when a project has a live layer; earlier versions refuse it as made by a later version. Reading
+  refuses a source that is not a raster or a live layer, a place outside the list, and a live layer that reads itself, directly or
+  through others.
+- **Drawing** (`Project::draw`, so `geotiffy picture` and Python): live layers are made from their sources' files as they are on the
+  disk, in the order that their sources need.
+- **The window** opens such a project with each live layer worked out once its sources are open, and saves them.
+
 ### For a 3D view later
 
 - A live layer gives values for any part of the map, not only colours, so a 3D view can use one as a surface (one survey minus another) or drape it.
