@@ -8,77 +8,54 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 
 **Up next**
 
-The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
-([why this order](#why-this-order)).
+The order up to the next release, agreed by the user on 2026-12-20 after a planning pass ([what it found](#done-planning-up-to-the-release)). Each step
+builds what the next needs. Each phase takes the raster features that [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)
+gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
+([why that order](#why-this-order)).
 
-The order of 2026-12-20, agreed by the user: a planning pass first, then a 3D trial, then the change map. The 3D view comes before water and sight: the
-depth of water, what can be seen from a place, cut and fill and background themes are what it shows best, and only it is a large unknown.
-
-1. Planning pass up to the release, no code: sort the 39 raster features marked "Later" into the phases they belong to (and mark those already built:
-   done, proposed in [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)),
-   vet the 3D renderer and how a surface larger than memory is drawn and tested, and vet a library for vector shapes (GEOS is LGPL and left out today). Ends
-   with one ordered list up to the release, in this file. It also decides whether 6, 7, 9 and 10 below come before the release (the user, 2026-12-20).
-2. A 3D trial, like the proof of the stack: the hills tilted and turned in the real window on Windows, Linux and the Mac. It settles the renderer.
-3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-4. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
-   polyhedral surfaces, which are read today and drawn flat) ([what is known, and what to research first](#later-3d)). Models (glTF and others) and
-   point clouds perhaps after the release (the user, 2026-12-20).
-5. Water and sight: fill with water, viewshed, watershed
-
-**Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
-
-- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. Starts once they accept.
-- Water and sight, and the 3D view, with the 3D shapes of GeoPackage files (the user, 2026-12-20).
-- Background themes, the raster features marked "Later", and vector layers: editing and analysis (the user, 2026-12-20).
-- Not before it: glTF and other 3D models, and point clouds. Possible later features, if they make sense to support (the user, 2026-12-20).
-
-**Later**
-
-To be ordered by the planning pass. 8, 11 and 12 come before the release; 6, 7, 9 and 10 are decided there.
-
-6. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
-7. From raw surface to clean ground: repairs, smoothing, slope over a distance
-8. Vector layers: editing and analysis
-9. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
-10. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
-11. The raster features marked "Later": several phases, sorted by the planning pass
-12. Background themes
-
-**Proposed order up to the release** (the planning pass, 2026-12-20; not yet agreed). Each phase takes the raster features that
-[the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go) gives it.
-
-1. The 3D trial.
-2. What changed between two surveys, with raster to polygons, aligning to one grid and statistics across rasters.
-3. 3D: the view of a surface, then the 3D shapes of GeoPackage files.
-4. Water and sight, with viewshed and hydrology.
-5. Background themes: small once the 3D view has its sky.
-6. Can I trust this surface, and hand it over.
-7. From raw surface to clean ground.
-8. Vector layers: editing and analysis ([research](#later-vector-layers-editing-and-analysis)), with interpolation, heatmaps and distance to cells.
-9. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, shown by scale.
-10. Maps for print.
-11. More formats.
-12. Remote files and folders of tiles, with WMS and WMTS.
-13. Coming from QGIS.
+1. The 3D trial, like the proof of the stack: the hills tilted and turned in a panel of the real window on Windows, Linux and the Mac. It settles the
+   drawing, the tests and the tiles ([what it must show](#later-3d)).
+2. What changed between two surveys: change map, numbered areas of cut and fill, lining up; with raster to polygons, aligning to one grid and
+   statistics across rasters.
+3. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
+   polyhedral surfaces, which are read today and drawn flat) ([what is known](#later-3d)).
+4. Water and sight: fill with water, viewshed, watershed; with hydrology.
+5. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+6. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+7. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+8. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+   (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
+9. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+10. Maps for print: scale bar, north arrow, grid, title, print layouts.
+11. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+12. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+13. Coming from QGIS: its styles and projects, raster attribute tables.
 14. The georeferencer.
 15. Other languages, once the text of the interface has settled.
 16. The review before the release, and 0.2.0.
 
-After the release: the Python SDK, concurrent and async (the only phase left that holds no raster feature marked "Later"); then perhaps models and
-point clouds.
+**Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
+
+- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. Starts once they accept.
+- Everything in "Up next".
+
+**After the release**
+
+- Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
+  ([plan](#planned-python-sdk-concurrent-and-async)). With it, assess where the engine itself would gain from working asynchronously inside (the user,
+  2026-12-20).
+- Perhaps glTF and other 3D models, and point clouds, if they make sense to support (the user, 2026-12-20).
+
+**Performance** (the user, 2026-12-20): the scope keeps growing, and heavy performance improvements are to be planned as phases throughout. Each is
+placed when it is planned.
 
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-3, 5, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+2, 4, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
-results](#done-see-it-while-you-change-it)). The order up to the release was reassessed with the user: next is the planning pass (1 above),
-on `main` as it only changes this file and the feature lists. Done so far: the sorting of the raster features, and the renderer read from the code
-(eframe 0.38 draws with wgpu 30.0.2, DirectX 12 on Windows; the tests draw with wgpu too). 3D drawing and libraries for vector shapes are researched ([3D](#later-3d),
-[vector shapes](#later-vector-layers-editing-and-analysis)), and an order up to the release is proposed (above). Waiting for the user's answers on the
-order, the library for vector shapes, the asynchronous SDK and blending modes; then the 3D trial. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
-light mode.
+**Where to go on** (2026-12-20): the planning pass is done and the order agreed. Next: plan the 3D trial with the user (1 above). macOS is merged, and
+nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
@@ -273,6 +250,20 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Done: planning up to the release
+
+Asked by the user on 2026-12-20: assess everything in the plan, given what must come before the next release. Done on `main`, as it changed only this
+file and the feature list.
+
+- **The raster features marked "Later"**: 39 rows, each given to the phase that first needs it, or to one of six new phases
+  ([the list](docs/qgis-raster-features.md#where-the-features-marked-later-go)). Contour lines as a style is built; blending modes are covered by
+  "Shade with" (the user, 2026-12-20).
+- **3D**: how it is drawn, picked and tested, and what the trial must show ([below](#later-3d)).
+- **Vector shapes**: GDAL here has no GEOS; georust's `geo` for the hard operations, our own for the small ones, GEOS kept out (the user, 2026-12-20)
+  ([below](#later-vector-layers-editing-and-analysis)).
+- **Decided by the user, 2026-12-20**: the order in "Up next"; the asynchronous SDK after the release, with an assessment of where the engine
+  would gain from working asynchronously; performance improvements as phases throughout.
 
 ## Done: see it while you change it
 
@@ -3697,8 +3688,7 @@ Each is planned in detail with the user before it is built.
 4. **The phases with features of ArcGIS** (1 and 3 to 7 in the list at the top): contents, sources and what is left to decide are in
    [docs/arcgis-features.md](docs/arcgis-features.md).
 5. **Vector layers: viewing.** Done: see [above](#done-vector-layers-viewing).
-6. **Vector layers: editing and analysis.** Needs GEOS, which is LGPL and left out today, or a replacement. Decide
-   before this phase.
+6. **Vector layers: editing and analysis.** With georust's `geo` in place of GEOS, which stays out (the user, 2026-12-20).
 7. **Remote files.** Reading by HTTP range. Needs limits on where it may connect, since a file or project could name
     an internal address.
 8. **The raster features marked "Later"** in the [feature list](docs/qgis-raster-features.md).
@@ -3758,3 +3748,6 @@ QGIS is GPL-2.0 and this program is MIT or Apache-2.0: follow its behaviour, but
 - 2026-12-16: five themes from ArcGIS become phases; a web page file for sharing does not ([details](docs/arcgis-features.md)).
 - 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing come first, in the order that the design asks for;
   macOS is tested before the next release.
+- 2026-12-20: up to the next release, in this order: a 3D trial, the change map, the 3D view with GeoPackage's 3D shapes, water and sight, background
+  themes, then the other phases and all raster features marked "Later"; vector shapes with `geo`, not GEOS; the asynchronous SDK after the release; models
+  and point clouds perhaps after it ([details](#done-planning-up-to-the-release)).

@@ -59,7 +59,7 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 | Brightness, contrast, gamma, saturation | First | Ours | |
 | Legend with the colours and values | First | Ours | |
 | Copy a style to another layer, save and load it | First | Ours | In our own format |
-| Blending modes (multiply and others) | Later | Ours | "Shade with" in "Style" covers the common use (2026-12-20), as ArcGIS's theme proposed: one choice in place of blending modes |
+| Blending modes (multiply and others) | Out | Ours | Covered by "Shade with" in "Style" (the user, 2026-12-20): one choice in place of blending modes |
 | Contour lines as a style | Later | Ours | Built on 2026-12-20, not released yet |
 | Raster attribute tables | Later | GDAL | |
 | Read QGIS style files (`.qml`) | Later | Ours | Helps people moving from QGIS |
@@ -144,12 +144,12 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 
 ## Where the features marked "Later" go
 
-Proposed on 2026-12-20 by the planning pass, not yet agreed. The user wants all of them in the next release (2026-12-20). The 39 rows go to the
-phases of [upcoming-changes.md](../upcoming-changes.md) where they are first needed, or to six new phases.
+Agreed by the user on 2026-12-20, with all of them in the next release. The 39 rows go to the phases of
+[upcoming-changes.md](../upcoming-changes.md) where they are first needed, or to six new phases.
 
 | Phase | Features | 3D |
 |---|---|---|
-| Built or covered | Contour lines as a style (built); blending modes (covered by "Shade with") | |
+| Built or covered | Contour lines as a style (built); blending modes (covered by "Shade with", so Out) | |
 | 3D | 3D view | |
 | What changed between two surveys | Raster to polygons (the numbered areas), align rasters to one grid (and `--like`), statistics across several rasters | Cut and fill draped |
 | Water and sight | Viewshed, hydrology | Seen and unseen draped, water as a level |
