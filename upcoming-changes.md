@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 5 of 8 are done and merged. Part 6
-   (GeoPackage) is planned and being built on the branch `vector-geopackage` ([plan and progress](#part-6-geopackage)).
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
+   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is next, and is planned with the user first.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -226,7 +226,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 3. Clicks, style, colour by column or height (done, merged 2026-12-19)
 4. Points from CSV (done, merged 2026-12-19)
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
-6. GeoPackage
+6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
 7. KML, KMZ and GPX. To be chosen then, after a look at their state: Expat for GDAL's readers, with KMZ unpacked by us, or a small reader of our own in Rust
 8. Polygon layers of the map in the tools
 
@@ -729,7 +729,11 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** steps 1 to 6 are built and committed on `vector-geopackage`. Left before the merge: the Linux container run.
+**Done (2026-12-19):** steps 1 to 6 are built and merged into `main`. Code: `crates/core/src/features.rs` (layers), `package.rs` (rasters and
+`Contents`), `lines.rs` (contours to a GeoPackage), `crates/geotiffy/src/app/file_layers.rs` (the dialog) and `files.rs`. Tests:
+`crates/core/tests/geopackages.rs`, `crates/geotiffy/tests/command_line.rs`, `app/tests/file_layers.rs`, `crates/python/tests/test_geopackages.py`.
+Last run before the merge: Windows 910 of 910, Python 171 passed and 7 skipped; Linux container 907 of 907, Python 177 passed and 1 skipped;
+clippy, fmt, ruff, mypy, `cargo deny check` and `cargo xtask notices --check` clean. Not tested: a GeoPackage of 5 GB (too large to write in a test).
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
   (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
