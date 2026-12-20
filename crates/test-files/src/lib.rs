@@ -146,6 +146,59 @@ pub fn write_multispectral(path: &Path) {
     dataset.close().unwrap();
 }
 
+/// What a band of [`write_spectral`] says about itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Spectral {
+    /// GDAL's colour interpretation, such as 3 for red or 20 for near infrared.
+    pub role: Option<i32>,
+    /// In micrometres, in the domain `IMAGERY`.
+    pub wavelength: Option<f64>,
+    pub name: Option<&'static str>,
+}
+
+/// The value of a pixel in a band of [`write_spectral`], counted from 1: from 0.02 to 0.9, as reflectance, and different in
+/// each band.
+pub fn reflectance(band: usize, x: usize, y: usize) -> f32 {
+    0.02 + 0.01 * ((37 * band + 3 * x + 7 * y) % 89) as f32
+}
+
+/// Writes 32-bit bands of reflectance in UTM zone 31N with 10 m pixels, which say what they show as `bands` give it.
+pub fn write_spectral(path: &Path, bands: &[Spectral]) {
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut dataset = driver
+        .create_with_band_type::<f32, _>(path, WIDTH, HEIGHT, bands.len())
+        .unwrap();
+    place(&mut dataset, 10.0, -10.0);
+    for (index, about) in bands.iter().enumerate() {
+        let number = index + 1;
+        let mut band = dataset.rasterband(number).unwrap();
+        if let Some(role) = about.role {
+            // SAFETY: the handle belongs to `band`, which outlives the call.
+            let outcome = unsafe {
+                gdal_sys::GDALSetRasterColorInterpretation(band.c_rasterband(), role as _)
+            };
+            assert_eq!(outcome, gdal_sys::CPLErr::CE_None);
+        }
+        if let Some(wavelength) = about.wavelength {
+            band.set_metadata_item("CENTRAL_WAVELENGTH_UM", &wavelength.to_string(), "IMAGERY")
+                .unwrap();
+        }
+        if let Some(name) = about.name {
+            band.set_description(name).unwrap();
+        }
+        let values = (0..HEIGHT)
+            .flat_map(|y| (0..WIDTH).map(move |x| reflectance(number, x, y)))
+            .collect();
+        band.write(
+            (0, 0),
+            (WIDTH, HEIGHT),
+            &mut Buffer::new((WIDTH, HEIGHT), values),
+        )
+        .unwrap();
+    }
+    dataset.close().unwrap();
+}
+
 /// Writes 48 MB of pixels that do not compress, so that converting them takes long enough to interrupt.
 pub fn write_large(path: &Path) {
     let (width, height) = (6000, 4000);

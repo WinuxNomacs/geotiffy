@@ -17,6 +17,7 @@ mod features;
 mod finishing;
 mod formats;
 mod geopackages;
+mod indices;
 mod joining;
 mod kml_and_gpx;
 mod labels;
