@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::basemap::Service;
 use crate::crs::Crs;
 use crate::features::{TableReading, VectorInfo};
+use crate::live::Recipe;
 use crate::placed_features::VectorStyle;
 use crate::raster::RasterInfo;
 use crate::style::Style;
@@ -75,6 +76,16 @@ pub struct BasemapLayer {
 pub struct RasterLayer {
     pub info: RasterInfo,
     pub style: Style,
+    /// What it is computed from, for a live layer, which has no file of its own.
+    pub live: Option<LiveOf>,
+}
+
+/// What a live layer works out, and from which layers of the map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveOf {
+    pub recipe: Recipe,
+    /// Each with the name that the recipe calls it by. The first one gives the pixels.
+    pub sources: Vec<(String, LayerId)>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,6 +205,28 @@ impl Map {
         self.crs.is_some() && self.is_from_vector
     }
 
+    /// The live layers that read a layer, also through other live layers, each once.
+    pub fn readers_of(&self, id: LayerId) -> Vec<LayerId> {
+        let mut readers: Vec<LayerId> = Vec::new();
+        let mut next = vec![id];
+        while let Some(read) = next.pop() {
+            for layer in &self.layers {
+                let LayerData::Raster(raster) = &layer.data else {
+                    continue;
+                };
+                let reads = |live: &LiveOf| live.sources.iter().any(|(_, source)| *source == read);
+                if raster.live.as_ref().is_some_and(reads)
+                    && layer.id != id
+                    && !readers.contains(&layer.id)
+                {
+                    readers.push(layer.id);
+                    next.push(layer.id);
+                }
+            }
+        }
+        readers
+    }
+
     /// Moves a layer to a place counted from the top, as it will be when the layer is there.
     pub fn move_to(&mut self, id: LayerId, place: usize) {
         if let Some(from) = self.layers.iter().position(|layer| layer.id == id) {
@@ -224,7 +257,24 @@ mod tests {
             placement: None,
         };
         let style = Style::grey(Channel::new(1, Rule::USUAL));
-        LayerData::Raster(Box::new(RasterLayer { info, style }))
+        LayerData::Raster(Box::new(RasterLayer {
+            info,
+            style,
+            live: None,
+        }))
+    }
+
+    fn live(data: LayerData, sources: &[LayerId]) -> LayerData {
+        let LayerData::Raster(mut raster) = data else {
+            unreachable!("made as a raster");
+        };
+        let sources = sources.iter().map(|id| (String::new(), *id)).collect();
+        let formula = crate::Formula::parse("1").unwrap();
+        raster.live = Some(LiveOf {
+            recipe: Recipe::Formula(formula),
+            sources,
+        });
+        LayerData::Raster(raster)
     }
 
     fn names(map: &Map) -> String {
@@ -339,6 +389,21 @@ mod tests {
         map.add("photo", data(Some(32631)));
         map.add("roads", vector(Some(4326)));
         assert_eq!(epsg(&map), Some(32631));
+    }
+
+    #[test]
+    fn the_readers_of_a_layer_are_the_live_layers_that_read_it_also_through_others() {
+        let mut map = Map::default();
+        let ground = map.add("ground", data(None));
+        let surface = map.add("surface", data(None));
+        let slope = map.add("slope", live(data(None), &[ground]));
+        let change = map.add("change", live(data(None), &[surface, ground]));
+        let steep = map.add("steep", live(data(None), &[slope, change]));
+        let mut readers = map.readers_of(ground);
+        readers.sort();
+        assert_eq!(readers, [slope, change, steep]);
+        assert_eq!(map.readers_of(surface), [change, steep]);
+        assert_eq!(map.readers_of(steep), []);
     }
 
     #[test]

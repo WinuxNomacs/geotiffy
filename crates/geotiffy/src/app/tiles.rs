@@ -405,7 +405,11 @@ mod tests {
         test_files::write(&file, "ZSTD");
         let raster = Raster::open(&file).unwrap();
         let (info, style) = (raster.info().clone(), raster.first_style().unwrap());
-        let data = LayerData::Raster(Box::new(RasterLayer { info, style }));
+        let data = LayerData::Raster(Box::new(RasterLayer {
+            info,
+            style,
+            live: None,
+        }));
         let layer = Map::default().add("map", data);
         let key = TileKey {
             layer,

@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, Crs, LayerId, OnProgress, PlacedRaster, Raster, RasterInfo, Style, TemporaryOverviews,
+    Area, Crs, LayerId, Live, LiveOf, Named, OnProgress, PlacedRaster, Raster, RasterInfo, Style,
+    TemporaryOverviews,
 };
 
-use super::files::LayerFile;
+use super::files::{InUse, LayerFile};
 use super::reader::Closer;
 
 pub struct Job<T> {
@@ -180,6 +181,28 @@ pub fn open(file: &LayerFile, map: Option<&Crs>, style: Option<&Style>) -> Resul
     })
 }
 
+/// Works out a live layer from the files of its sources, as they are now, and reads what the window needs to know about it.
+pub fn open_live(
+    live: &LiveOf,
+    name: &str,
+    sources: Vec<LayerFile>,
+    map: Option<&Crs>,
+    style: Option<&Style>,
+) -> Result<Opened, String> {
+    let opened: Vec<(InUse, Raster)> = sources
+        .iter()
+        .map(LayerFile::open)
+        .collect::<Result<_, _>>()?;
+    let named: Vec<Named> = (live.sources.iter().zip(&opened))
+        .map(|((name, _), (_, raster))| Named { name, raster })
+        .collect();
+    let made = Live::new(&live.recipe, &named)
+        .map_err(|error| format!("it cannot be worked out: {error}"))?;
+    drop(named);
+    drop(opened);
+    open(&LayerFile::live(made, sources, name), map, style)
+}
+
 /// Finds the ranges of a style again. `view` is the part of the map that is seen, for those that follow from it.
 pub fn find_ranges(
     file: &LayerFile,
@@ -263,14 +286,12 @@ impl Build {
         replace: bool,
         map: Option<Crs>,
         style: Option<Style>,
-        closer: Closer,
+        closing: Closing,
     ) -> Self {
         let progress = Progress::default();
         let shown = progress.clone();
         let job = Job::start(context, move || {
-            let outcome = build(&file, replace, layer, &closer, &mut |done| {
-                shown.report(done)
-            });
+            let outcome = build(&file, replace, &closing, &mut |done| shown.report(done));
             let overviews = match outcome {
                 Ok(overviews) => overviews.map(Arc::new),
                 Err(error) if error.is_cancelled() => return Built::Stopped,
@@ -298,11 +319,28 @@ impl Build {
     }
 }
 
+/// Closes the files of layers in the threads that draw, from another thread.
+pub struct Closing {
+    pub closer: Closer,
+    /// Those that show the file, and the live layers that read it.
+    pub layers: Vec<LayerId>,
+}
+
+impl Closing {
+    /// Says whether no thread has any of them open any more.
+    pub fn close(&self, within: Duration) -> bool {
+        let mut all = true;
+        for layer in &self.layers {
+            all &= self.closer.close(*layer, within);
+        }
+        all
+    }
+}
+
 fn build(
     file: &LayerFile,
     replace: bool,
-    layer: LayerId,
-    closer: &Closer,
+    closing: &Closing,
     on_progress: OnProgress,
 ) -> geotiffy_core::Result<Option<TemporaryOverviews>> {
     let raster = Raster::open_layer(file.path(), file.layer())?;
@@ -310,7 +348,7 @@ fn build(
     drop(raster);
     if replace {
         // Windows does not replace a file that is open. If one still is, that shows when the file is replaced.
-        closer.close(layer, Duration::from_secs(10));
+        closing.close(Duration::from_secs(10));
     }
     new.install()
 }

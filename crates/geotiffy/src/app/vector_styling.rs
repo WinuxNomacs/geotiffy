@@ -115,7 +115,7 @@ impl Styling {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            file_buttons(ui, id, actions);
+            file_buttons(ui, id, true, actions);
             if !others.is_empty() {
                 ui.menu_button("Copy to", |ui| {
                     for (other, name) in others {

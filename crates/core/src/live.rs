@@ -118,6 +118,11 @@ impl Live {
         })
     }
 
+    /// The file that GDAL opens. It lies in a folder that goes with this.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Each thread that reads it opens it for itself.
     pub fn open(&self) -> Result<Raster> {
         open_computed(&self.path, self.reads_by_level)

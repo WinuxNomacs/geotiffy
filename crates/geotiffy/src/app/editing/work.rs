@@ -82,7 +82,7 @@ pub struct Place {
     pub file: LayerFile,
     pub map: Option<Crs>,
     pub style: Option<Style>,
-    /// All layers that show the same file.
+    /// All layers that show the same file, and the live layers that read it.
     pub layers: Vec<LayerId>,
     pub closer: Closer,
 }

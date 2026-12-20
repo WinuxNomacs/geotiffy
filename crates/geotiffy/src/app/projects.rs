@@ -707,6 +707,8 @@ fn content(layer: &Layer) -> Option<LayerContent> {
         layer: layer.clone(),
     };
     Some(match &layer.data {
+        // Kept from the next part on.
+        LayerData::Raster(raster) if raster.live.is_some() => return None,
         LayerData::Raster(raster) => file(&raster.info.path, &raster.style, &raster.info.layer),
         LayerData::Missing(missing) => match &missing.look {
             MissingLook::Raster { style, layer } => file(&missing.file, style, layer),

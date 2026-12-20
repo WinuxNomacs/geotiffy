@@ -111,7 +111,7 @@ pub use licences::LICENCES;
 pub use lines::LineFile;
 pub use live::{Live, Recipe};
 pub use map::{
-    BasemapLayer, Layer, LayerData, LayerId, Map, MissingLayer, MissingLook, RasterLayer,
+    BasemapLayer, Layer, LayerData, LayerId, LiveOf, Map, MissingLayer, MissingLook, RasterLayer,
     VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};

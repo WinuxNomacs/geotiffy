@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Crs, LayerData, LayerId, Map, RasterInfo, Style, Table, VectorInfo, VectorStyle,
+    Crs, LayerData, LayerId, LiveOf, Map, RasterInfo, Style, Table, VectorInfo, VectorStyle,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -60,6 +60,8 @@ pub enum Action {
     ShowExport(LayerId),
     /// Writes the file that a panel describes.
     Write(Maker),
+    /// Adds a layer to the map that is worked out from others while it is drawn, with its name.
+    AddLive(Box<LiveOf>, String),
     /// Opens the panel to look into the values of a layer.
     ShowAnalysis(LayerId),
     /// Puts two layers beside each other, the first one on the left.
@@ -158,6 +160,11 @@ impl Panel<'_> {
         let is_missing = matches!(layer.data, LayerData::Missing(_));
         let is_raster = matches!(layer.data, LayerData::Raster(_));
         let is_vector = matches!(layer.data, LayerData::Vector(_));
+        let is_live = matches!(&layer.data, LayerData::Raster(raster) if raster.live.is_some());
+        let export = match is_live {
+            true => "Make a file",
+            false => "Export",
+        };
         ui.horizontal(|ui| {
             let handle = Id::unique(("handle", id));
             ui.dnd_drag_source(handle, id, show_handle)
@@ -191,7 +198,7 @@ impl Panel<'_> {
                         ("Style", any_file.map(Action::ShowStyle)),
                         ("Analyse", file.map(Action::ShowAnalysis)),
                         ("Edit", file.map(Action::ShowEditor)),
-                        ("Export", file.map(Action::ShowExport)),
+                        (export, file.map(Action::ShowExport)),
                         ("Move up", up),
                         ("Move down", down),
                         ("Reload", any_file.map(Action::Reload)),
@@ -243,9 +250,23 @@ impl Panel<'_> {
         }
         match &layer.data {
             LayerData::Raster(raster) => {
-                let text = RichText::new(summary(&raster.info)).weak().small();
-                ui.add(egui::Label::new(text).wrap())
-                    .on_hover_text(raster.info.path.display().to_string());
+                let (text, hint) = match &raster.live {
+                    Some(live) => {
+                        let names: Vec<&str> =
+                            live.sources.iter().map(|(name, _)| &name[..]).collect();
+                        let text = format!("Worked out from {}", names.join(", "));
+                        (
+                            text,
+                            "Worked out while it is drawn. It has no file of its own".to_owned(),
+                        )
+                    }
+                    None => (
+                        summary(&raster.info),
+                        raster.info.path.display().to_string(),
+                    ),
+                };
+                let text = RichText::new(text).weak().small();
+                ui.add(egui::Label::new(text).wrap()).on_hover_text(hint);
                 let lent = self.lent.iter().find(|(layer, _)| *layer == id);
                 let style = lent.map_or(&raster.style, |(_, style)| style);
                 legend::show(ui, &raster.info, style);

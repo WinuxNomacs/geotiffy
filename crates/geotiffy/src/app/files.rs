@@ -1,11 +1,11 @@
-//! The files of layers, as the map and every tool open them: with overviews that could not be kept beside them, and with
-//! edits that are not saved yet.
+//! The files of layers, as the map and every tool open them: with overviews that could not be kept beside them, with
+//! edits that are not saved yet, and those of live layers, which are worked out from others.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use geotiffy_core::{EditedView, Raster, Style, TemporaryOverviews, VectorStyle};
+use geotiffy_core::{EditedView, Live, Raster, Style, TemporaryOverviews, VectorStyle};
 
 /// How to open the file of a layer. It opens the same when the layer has been edited further since.
 #[derive(Clone)]
@@ -17,7 +17,16 @@ pub struct LayerFile {
     real: PathBuf,
     overviews: Option<Arc<TemporaryOverviews>>,
     edits: Option<EditedView>,
+    live: Option<Arc<LiveFile>>,
     gate: Arc<Gate>,
+}
+
+/// What works out a live layer, with the files that it reads, as they were when it was made.
+struct LiveFile {
+    live: Live,
+    sources: Vec<LayerFile>,
+    /// That of its layer, for the names of files made from it.
+    name: String,
 }
 
 impl LayerFile {
@@ -36,7 +45,65 @@ impl LayerFile {
             layer,
             overviews: None,
             edits: None,
+            live: None,
             gate: Arc::default(),
+        }
+    }
+
+    /// A live layer of this name, which reads these files. Its own file lies in a temporary folder.
+    pub fn live(live: Live, sources: Vec<LayerFile>, name: &str) -> Self {
+        let path = live.path().to_owned();
+        LayerFile {
+            real: path.clone(),
+            path,
+            layer: None,
+            overviews: None,
+            edits: None,
+            live: Some(Arc::new(LiveFile {
+                live,
+                sources,
+                name: name.to_owned(),
+            })),
+            gate: Arc::default(),
+        }
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.live.is_some()
+    }
+
+    /// The name of the file as the user knows it. That of a live layer, which has no file of its own.
+    pub fn file_name(&self) -> String {
+        match &self.live {
+            Some(live) => live.name.clone(),
+            None => self
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        }
+    }
+
+    /// The name without its ending, to name files made from it after. That of a live layer has only letters, digits and
+    /// hyphens.
+    pub fn stem(&self) -> String {
+        match &self.live {
+            Some(live) => {
+                let letters = live
+                    .name
+                    .chars()
+                    .map(|it| if it.is_alphanumeric() { it } else { '-' });
+                let stem: String = letters.collect();
+                let parts: Vec<&str> = stem.split('-').filter(|part| !part.is_empty()).collect();
+                parts.join("-")
+            }
+            None => self
+                .path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
         }
     }
 
@@ -102,19 +169,28 @@ impl LayerFile {
         Ok((in_use, self.open_to_draw()?))
     }
 
-    /// Says that the file is being read, for as long as it is kept. Waits while the file is being replaced.
+    /// Says that the file is being read, for as long as it is kept. Waits while the file is being replaced. A live layer
+    /// reads the files of its sources too.
     pub fn in_use(&self) -> InUse {
+        let sources = self.live.iter().flat_map(|live| &live.sources);
+        let sources = sources.map(LayerFile::in_use).collect();
         let mut state = self.gate.lock();
         while state.is_shut {
             state = (self.gate.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
         }
         state.readers += 1;
-        InUse(self.clone())
+        InUse {
+            file: self.clone(),
+            _sources: sources,
+        }
     }
 
     /// Only for the threads that draw tiles: they let go of the file when they are told to. This has to be kept until the raster
     /// is closed.
     pub fn open_to_draw(&self) -> Result<Raster, String> {
+        if let Some(live) = &self.live {
+            return live.live.open().map_err(|error| error.to_string());
+        }
         match (&self.edits, &self.overviews) {
             (Some(edits), _) => Raster::open_edited(edits),
             (None, Some(overviews)) => Raster::open_with(&self.path, overviews),
@@ -125,12 +201,16 @@ impl LayerFile {
 }
 
 /// Keeps a file from being replaced, and the temporary files that belong to it from being deleted.
-pub struct InUse(LayerFile);
+pub struct InUse {
+    file: LayerFile,
+    /// Those of the sources of a live layer, let go after its own.
+    _sources: Vec<InUse>,
+}
 
 impl Drop for InUse {
     fn drop(&mut self) {
-        self.0.gate.lock().readers -= 1;
-        self.0.gate.changed.notify_all();
+        self.file.gate.lock().readers -= 1;
+        self.file.gate.changed.notify_all();
     }
 }
 
