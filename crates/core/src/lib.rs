@@ -60,6 +60,7 @@ mod repaint;
 mod retouch;
 mod ruler;
 mod saving;
+mod scene;
 mod settings_place;
 mod sheets;
 mod shrink;
@@ -140,6 +141,10 @@ pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
 pub use ruler::{Measure, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
+pub use scene::{
+    CELLS, Camera, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT, Matrix, Ray,
+    Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+};
 pub use settings_place::settings_file;
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
