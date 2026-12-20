@@ -101,6 +101,13 @@ bash .claude/skills/check-window/check-macos.sh "$out/empty.png"
 its columns under "Results" (`vector-clicked.png`). Expect "style file exists: True". `check-windows.ps1` with the same file then shows it
 in the saved colours.
 
+`tables.ps1` opens tables of points over the hills, after `python -I .claude/skills/check-window/make_points.py $out` and with
+`-Tables $out`: through "Open" and the system's dialog it opens `points.txt`, which has no header and its northing before its easting, and
+the dialog "Points from a table" finds the two columns by where the points fall (`table-found.png`; expect "found on the map: True").
+"Add as a layer" puts 85 points on the hills (`table-layer.png`). Then `survey.csv`, with semicolons, decimal commas and a header
+(`table-named.png`: x, y and z, and 40 of its 41 rows are points), read with commas, which leaves nothing to choose and "Add as a layer"
+greyed (`table-commas.png`), with semicolons again and no height (`table-flat.png`), and left with "Cancel" (`table-left.png`, the map as before).
+
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its
 shapes in one colour, its line under "Layers") and a project of a raster with a vector layer above it (the shapes on the raster, in the
 raster's coordinate system). The Python package writes such a project: `geotiffy.Project([geotiffy.Layer(shapes), geotiffy.Layer(raster)]).save(...)`.

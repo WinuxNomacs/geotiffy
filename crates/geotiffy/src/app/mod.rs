@@ -32,6 +32,7 @@ mod sources;
 mod status;
 mod styling;
 mod summing;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod tiles;
@@ -48,8 +49,8 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
-    Area, Channel, Crs, Features, LayerData, LayerId, Map, PROJECT_ENDING, Project, RasterLayer,
-    Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table, Within,
+    Area, Channel, Crs, Features, LayerData, LayerId, Map, PROJECT_ENDING, PointTable, Project,
+    RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table, Within,
 };
 
 use about::About;
@@ -172,6 +173,9 @@ struct App {
     opening: Option<(PathBuf, Job<Result<Opened, String>>)>,
     /// A vector file that is being opened, in the place of `opening`.
     opening_vector: Option<vectors::Opening>,
+    /// A table of points that is being read, and the dialog that asks how it is read. What waits, waits for both.
+    reading_table: Option<tables::ReadingTable>,
+    table_dialog: Option<tables::TableDialog>,
     /// The layers of a project that are opened next, before what waits.
     project_layers: VecDeque<projects::Queued>,
     /// The layer of a project that is being opened.
@@ -334,6 +338,8 @@ impl App {
             division_is_of_vectors: false,
             pixels_per_point: 1.0,
             opening_vector: None,
+            reading_table: None,
+            table_dialog: None,
             reader: Reader::new(context),
             tiles: Tiles::default(),
             basemaps: Basemaps::new(),
@@ -462,6 +468,7 @@ impl App {
         }
         self.ask_before_leaving(&context);
         self.ask_about_project(&context);
+        self.show_table_dialog(&context);
         self.show_about(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
@@ -715,10 +722,13 @@ impl App {
             }
         }
         self.receive_opened_vector(context);
+        self.receive_table();
         // While the map moves to another coordinate system, a new layer would be placed in the old one. A project replaces
         // the map, so what comes after it waits.
         let is_free = self.opening.is_none()
             && self.opening_vector.is_none()
+            && self.reading_table.is_none()
+            && self.table_dialog.is_none()
             && self.moving.is_none()
             && self.loading_project.is_none()
             && self.next_project.is_none();
@@ -731,8 +741,11 @@ impl App {
             if Project::is_project(&file) {
                 return self.load_project(file, context);
             }
+            if PointTable::is_named_so(&file) {
+                return self.ask_about_table(file, context);
+            }
             if Features::is_named_so(&file) {
-                return self.open_vector(file, None, context);
+                return self.open_vector(file, None, None, context);
             }
             let (path, map) = (file.clone(), self.crs_for_a_raster());
             let job = Job::start(context, move || {

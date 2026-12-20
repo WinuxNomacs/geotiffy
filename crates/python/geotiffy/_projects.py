@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import PurePath
 from typing import Any
 
@@ -23,6 +23,7 @@ class Layer:
 
     geotiffy.Layer("dsm.tif", opacity=0.5)
     geotiffy.Layer("fields.geojson", style=geotiffy.VectorStyle("#0082c8"))
+    geotiffy.Layer("points.csv", columns=("x", "y"), crs=32631)
     geotiffy.Layer(basemap="openstreetmap")
     """
 
@@ -36,18 +37,24 @@ class Layer:
         style: Style | VectorStyle | None = None,
         basemap: Basemap | str | None = None,
         crs: AnyCrs | None = None,
+        columns: Sequence[str | int] | None = None,
+        separator: str | None = None,
+        decimal: str | None = None,
+        header: bool | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
-            file, which is known by its name.
+            file or a table of points (`.csv`, `.txt`), which are known by their names.
         name: without it, that of the file or the basemap.
         opacity: from 0, which is see-through, to 1.
         style: of a raster, without it the one kept beside the file, or else the first look. Points, lines and polygons take
             a `VectorStyle`; without it they have the look kept beside the file, or else each such layer of a project has
             another colour.
         basemap: as for `Raster.picture`, in place of a file.
-        crs: what the numbers of a GeoJSON, Shapefile or DXF file are in when the file names no coordinate system. Without
-            it, they are taken to be in that of the map.
+        crs: what the numbers of a GeoJSON, Shapefile or DXF file are in when the file names no coordinate system, and
+            those of a table, which never names one. Without it, they are taken to be in that of the map.
+        columns, separator, decimal, header: how a table is read as points, as for `geotiffy.open_points`. What is not
+            given is guessed from the table when a picture is drawn or the project is saved.
         """
         if (file is None) == (basemap is None):
             raise ValueError("a layer is either a file or a basemap")
@@ -57,6 +64,8 @@ class Layer:
             raise ValueError(
                 "a coordinate system is for a file of points, lines and polygons, and a basemap has its own"
             )
+        if basemap is not None and (columns, separator, decimal, header) != (None, None, None, None):
+            raise ValueError("columns, a separator, a decimal mark and a header are for a table, and not for a basemap")
         self._file = None if file is None else to_file(file)
         self._basemap = None if basemap is None else to_basemap(basemap)
         self.name = name if name is not None else self._usual_name()
@@ -64,6 +73,10 @@ class Layer:
         self.opacity = opacity
         self.style = style
         self.crs = None if crs is None else to_crs(crs)
+        self.columns = None if columns is None else tuple(columns)
+        self.separator = separator
+        self.decimal = decimal
+        self.header = header
 
     @property
     def file(self) -> str | None:
@@ -97,7 +110,39 @@ class Layer:
             "basemap": to_service(self._basemap),
             "vector": vector,
             "assumed": None if self.crs is None else definition(to_crs(self.crs)),
+            "table": to_table(self.columns, self.separator, self.decimal, self.header),
         }
+
+
+def to_table(
+    columns: Sequence[str | int] | None, separator: str | None, decimal: str | None, header: bool | None
+) -> dict[str, Any] | None:
+    """What is known of how a table is read, for the engine. `None` when nothing is."""
+    if (columns, separator, decimal, header) == (None, None, None, None):
+        return None
+    if isinstance(columns, (str, int)):
+        raise TypeError(
+            "columns are those of easting and northing, and of the height if there is one: give two or three"
+        )
+    columns = [] if columns is None else list(columns)
+    for column in columns:
+        if isinstance(column, bool) or not isinstance(column, (str, int)):
+            raise TypeError(f"a column is a name of the header or a number counted from 1, and not {column!r}")
+        if isinstance(column, int) and column < 1:
+            raise ValueError(f"columns are counted from 1, and {column} is none")
+    if columns and len(columns) not in (2, 3):
+        raise ValueError(
+            f"columns are those of easting and northing, and of the height if there is one: two or three, not {len(columns)}"
+        )
+    for what, word in (("separator", separator), ("decimal mark", decimal)):
+        if word is not None and not isinstance(word, str):
+            raise TypeError(f"a {what} is a word, and not {word!r}")
+    return {
+        "columns": columns,
+        "separator": separator,
+        "decimal": decimal,
+        "header": None if header is None else bool(header),
+    }
 
 
 class Project:
@@ -202,6 +247,9 @@ def to_layer(about: dict[str, Any]) -> Layer:
         basemap=None if basemap is None else Basemap._of(basemap),
     )
     layer.crs = None if about["assumed"] is None else Crs(*about["assumed"])
+    if about["table"] is not None:
+        layer.separator, layer.decimal, layer.header, columns = about["table"]
+        layer.columns = tuple(number if name is None else name for name, number in columns)
     return layer
 
 

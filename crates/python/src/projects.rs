@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Features, LayerContent, MapPicture, Project, ProjectLayer, VectorStyle};
+use geotiffy_core::{
+    DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer, Separator,
+    TableColumn, TableReading, VectorStyle,
+};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -35,6 +38,93 @@ struct GivenLayer {
     vector: Option<String>,
     /// What the numbers of a vector file that names no coordinate system are in.
     assumed: Option<String>,
+    /// What is known of how a table of text is read as points.
+    table: Option<GivenTable>,
+}
+
+/// What Python knows of how a table is read. The rest is guessed from the table.
+#[derive(FromPyObject, Default)]
+#[pyo3(from_item_all)]
+pub struct GivenTable {
+    /// Of easting and northing, and of the height if there is one: none, two or three.
+    columns: Vec<GivenColumn>,
+    separator: Option<String>,
+    decimal: Option<String>,
+    header: Option<bool>,
+}
+
+/// A number counts from 1, and a text is a name of the header.
+#[derive(FromPyObject)]
+enum GivenColumn {
+    Number(usize),
+    Name(String),
+}
+
+impl GivenTable {
+    /// How the table is read, as a layer keeps it. The table is read for it, and let go.
+    pub fn reading(&self, file: &Path) -> PyResult<TableReading> {
+        let word = |what: &str, word: &str, known: Vec<&str>| {
+            Error::new_err(format!(
+                "a {what} is one of {}, and not {word:?}",
+                known.join(", ")
+            ))
+        };
+        let separator = (self.separator.as_deref())
+            .map(|it| {
+                let known = Separator::ALL.map(Separator::word).to_vec();
+                Separator::of_word(it).ok_or_else(|| word("separator", it, known))
+            })
+            .transpose()?;
+        let decimal = (self.decimal.as_deref())
+            .map(|it| {
+                let known = DecimalMark::ALL.map(DecimalMark::word).to_vec();
+                DecimalMark::of_word(it).ok_or_else(|| word("decimal mark", it, known))
+            })
+            .transpose()?;
+        let columns = self.columns.iter().map(|column| match column {
+            GivenColumn::Number(number) => TableColumn::Numbered(*number),
+            GivenColumn::Name(name) => TableColumn::Named(name.clone()),
+        });
+        let columns: Vec<TableColumn> = columns.collect();
+        let table = PointTable::read(file).map_err(failed)?;
+        let layout = table
+            .layout_with(
+                separator,
+                decimal,
+                self.header,
+                &columns,
+                "columns=(east, north)",
+            )
+            .map_err(failed)?;
+        Ok(table.reading(&layout))
+    }
+}
+
+/// How a table is read, for Python: the words of its separator and decimal mark, whether it has a header, and each
+/// column by its name or its number.
+pub type ToldTable = (
+    &'static str,
+    &'static str,
+    bool,
+    Vec<(Option<String>, Option<usize>)>,
+);
+
+pub fn tell_table(reading: &TableReading) -> ToldTable {
+    let column = |column: &TableColumn| match column {
+        TableColumn::Named(name) => (Some(name.clone()), None),
+        TableColumn::Numbered(number) => (None, Some(*number)),
+    };
+    let places = [
+        Some(&reading.east),
+        Some(&reading.north),
+        reading.height.as_ref(),
+    ];
+    (
+        reading.separator.word(),
+        reading.decimal.word(),
+        reading.has_header,
+        places.into_iter().flatten().map(column).collect(),
+    )
 }
 
 /// A map, as a file holds it.
@@ -57,6 +147,7 @@ struct LoadedLayer {
     /// As the text of a style file for points, lines and polygons.
     vector: Option<String>,
     assumed: Option<Described>,
+    table: Option<ToldTable>,
 }
 
 impl Given {
@@ -67,7 +158,7 @@ impl Given {
         let mut vectors = 0;
         for layer in self.layers {
             let content = match (layer.file, layer.basemap) {
-                (Some(file), None) if Features::is_named_so(&file) => {
+                (Some(file), None) if Features::is_vector_file(&file) => {
                     if layer.style.is_given() {
                         return Err(Error::new_err(format!(
                             "{} holds points, lines and polygons, which a VectorStyle gives a look, and not the style \
@@ -84,12 +175,22 @@ impl Given {
                         },
                     };
                     vectors += 1;
+                    let table = match (PointTable::is_named_so(&file), &layer.table) {
+                        (true, table) => {
+                            let guessed = GivenTable::default();
+                            Some(table.as_ref().unwrap_or(&guessed).reading(&file)?)
+                        }
+                        (false, None) => None,
+                        (false, Some(_)) => return Err(not_a_table(&file)),
+                    };
                     LayerContent::Vector {
                         file,
                         style,
                         assumed: read(layer.assumed)?,
+                        table,
                     }
                 }
+                (Some(file), None) if layer.table.is_some() => return Err(not_a_table(&file)),
                 (Some(file), None) if layer.vector.is_some() || layer.assumed.is_some() => {
                     return Err(Error::new_err(format!(
                         "a VectorStyle and a coordinate system are for a file of points, lines and polygons, and {} is \
@@ -141,7 +242,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
     let project = py.detach(|| Project::load(&file)).map_err(failed)?;
     let computers = project.other_computers(&std::path::absolute(&file)?);
     let layers = project.layers.into_iter().map(|layer| {
-        let (mut vector, mut assumed) = (None, None);
+        let (mut vector, mut assumed, mut table) = (None, None, None);
         let (file, style, basemap) = match layer.content {
             LayerContent::File { file, style } => {
                 (Some(file), Some(style.to_json().map_err(failed)?), None)
@@ -151,7 +252,9 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
                 file,
                 style,
                 assumed: crs,
+                table: reading,
             } => {
+                table = reading.as_ref().map(tell_table);
                 vector = Some(style.to_json().map_err(failed)?);
                 assumed = crs.as_ref().map(describe);
                 (Some(file), None, None)
@@ -166,6 +269,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             basemap,
             vector,
             assumed,
+            table,
         })
     });
     let loaded = Loaded {
@@ -228,20 +332,42 @@ pub fn basemaps() -> Vec<Service> {
 
 /// What a file of points, lines and polygons holds. It is read whole, and then let go.
 #[pyfunction]
-pub fn describe_vector<'py>(py: Python<'py>, file: PathBuf) -> PyResult<Bound<'py, PyDict>> {
+#[pyo3(signature = (file, table=None))]
+pub fn describe_vector<'py>(
+    py: Python<'py>,
+    file: PathBuf,
+    table: Option<GivenTable>,
+) -> PyResult<Bound<'py, PyDict>> {
     // Known by its name, as a layer of a project is: what opens here can be drawn too.
-    if !Features::is_named_so(&file) {
+    let endings = |endings: &mut dyn Iterator<Item = &str>| {
+        let endings: Vec<String> = endings.map(|ending| format!(".{ending}")).collect();
+        endings.join(", ")
+    };
+    if table.is_none() && !Features::is_named_so(&file) {
+        let points = match PointTable::is_named_so(&file) {
+            true => ". A table of points is opened with open_points",
+            false => "",
+        };
         return Err(Error::new_err(format!(
-            "cannot open {}: a file of points, lines and polygons is known by its name, which ends in {}",
+            "cannot open {}: a file of points, lines and polygons is known by its name, which ends in {}{points}",
             file.display(),
-            Features::endings()
-                .map(|ending| format!(".{ending}"))
-                .collect::<Vec<_>>()
-                .join(", ")
+            endings(&mut Features::endings())
         )));
     }
-    let features =
-        py.detach(|| job::run(None, |on_progress| Features::open(&file, on_progress)))?;
+    if table.is_some() && !PointTable::is_named_so(&file) {
+        return Err(Error::new_err(format!(
+            "cannot open {}: a table of points is known by its name, which ends in {}",
+            file.display(),
+            endings(&mut PointTable::endings())
+        )));
+    }
+    let (features, reading) = py.detach(|| {
+        let reading = table.map(|table| table.reading(&file)).transpose()?;
+        let features = job::run(None, |on_progress| {
+            Features::open_as(&file, reading.as_ref(), on_progress)
+        })?;
+        PyResult::Ok((features, reading))
+    })?;
     let info = features.info();
     let about = PyDict::new(py);
     about.set_item("path", &info.path)?;
@@ -255,6 +381,9 @@ pub fn describe_vector<'py>(py: Python<'py>, file: PathBuf) -> PyResult<Bound<'p
     about.set_item("lines", info.lines)?;
     about.set_item("polygons", info.polygons)?;
     about.set_item("without_place", info.without_place)?;
+    about.set_item("left_out", info.left_out)?;
+    about.set_item("first_left_out", info.first_left_out)?;
+    about.set_item("table", reading.as_ref().map(tell_table))?;
     about.set_item("corners", info.corners)?;
     about.set_item("heights", info.heights)?;
     let columns: Vec<(&str, &str)> = (info.columns.iter())
@@ -269,4 +398,12 @@ pub fn describe_vector<'py>(py: Python<'py>, file: PathBuf) -> PyResult<Bound<'p
         .collect();
     about.set_item("columns", columns)?;
     Ok(about)
+}
+
+fn not_a_table(file: &Path) -> PyErr {
+    Error::new_err(format!(
+        "columns, a separator, a decimal mark and a header are for a table of points (.csv, .txt), and {} is not named \
+         as one",
+        file.display()
+    ))
 }

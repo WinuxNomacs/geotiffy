@@ -238,6 +238,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
                 file: areas,
                 style: style.clone(),
                 assumed: Some(crs.clone()),
+                table: None,
             },
             name: "Fields".into(),
             is_visible: true,
@@ -436,7 +437,7 @@ fn a_file_placed_while_the_map_changes_ends_where_the_map_is() {
     write_geojson(&other, &[POINT]);
     let mut window = open(&[&other]);
     let context = window.ctx.clone();
-    app(&mut window).open_vector(file, None, &context);
+    app(&mut window).open_vector(file, None, None, &context);
     app(&mut window).change_crs(Crs::from_epsg(3857).unwrap(), &context);
     wait(&mut window, "the places", is_quiet);
     assert_eq!(layers(&mut window), ["areas", "first"]);
@@ -537,6 +538,7 @@ fn a_file_of_the_wrong_kind_leaves_a_missing_layer_as_it_was() {
     let MissingLook::Vector {
         style: kept,
         assumed,
+        ..
     } = &data.look
     else {
         panic!("not the look of a vector layer")

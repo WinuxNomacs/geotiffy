@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, Crs, Features, LayerData, LayerId, PlacedFeatures, VectorLayer, VectorStyle,
+    Area, Crs, Features, LayerData, LayerId, PlacedFeatures, TableReading, VectorLayer, VectorStyle,
 };
 
 use super::jobs::{Job, Progress};
@@ -49,6 +49,8 @@ pub struct Opening {
     pub job: Job<Result<OpenedVector, String>>,
     /// How a project says the layer looks, and what its numbers are taken to be in.
     pub look: Option<(VectorStyle, Option<Crs>)>,
+    /// How a table of text is read.
+    pub table: Option<TableReading>,
     /// What this program wrote the file in, for a file that cannot say so itself.
     pub written_in: Option<Crs>,
 }
@@ -56,11 +58,12 @@ pub struct Opening {
 /// Reads a file whole and places it on a map. Not for the thread of the window.
 pub fn open(
     file: &Path,
+    table: Option<&TableReading>,
     assumed: Option<&Crs>,
     map: Option<&Crs>,
     progress: &Progress,
 ) -> Result<OpenedVector, String> {
-    let features = Features::open(file, &mut |done| progress.report(done));
+    let features = Features::open_as(file, table, &mut |done| progress.report(done));
     let features = features.map_err(|error| error.to_string())?;
     let saved = VectorStyle::kept_beside(file);
     let saved = saved.map(|style| style.map_err(|error| error.to_string()));
@@ -109,6 +112,7 @@ impl App {
         &mut self,
         file: PathBuf,
         look: Option<(VectorStyle, Option<Crs>)>,
+        table: Option<TableReading>,
         context: &egui::Context,
     ) {
         let progress = Progress::default();
@@ -120,14 +124,22 @@ impl App {
             Some(look) => look.1.clone(),
             None => written_in.clone(),
         };
+        let read_as = table.clone();
         let job = Job::start(context, move || {
-            open(&path, assumed.as_ref(), map.as_ref(), &watched)
+            open(
+                &path,
+                read_as.as_ref(),
+                assumed.as_ref(),
+                map.as_ref(),
+                &watched,
+            )
         });
         self.opening_vector = Some(Opening {
             file,
             progress,
             job,
             look,
+            table,
             written_in,
         });
     }
@@ -140,7 +152,13 @@ impl App {
         let failed = match opening.job.result() {
             None => return self.opening_vector = Some(opening),
             Some(Some(Ok(opened))) => {
-                let added = self.add_vector(opened, opening.look, opening.written_in, context);
+                let added = self.add_vector(
+                    opened,
+                    opening.look,
+                    opening.table,
+                    opening.written_in,
+                    context,
+                );
                 match self.opening_layer.take() {
                     Some(queued) => self.opened_queued(queued, Some(added)),
                     None => self.opened(&opening.file),
@@ -176,6 +194,7 @@ impl App {
         &mut self,
         mut opened: OpenedVector,
         look: Option<(VectorStyle, Option<Crs>)>,
+        table: Option<TableReading>,
         written_in: Option<Crs>,
         context: &egui::Context,
     ) -> LayerId {
@@ -207,6 +226,7 @@ impl App {
             info,
             style,
             assumed,
+            table,
         }));
         let layer = self.map.add(name, data);
         let shown = VectorShown {
@@ -529,8 +549,20 @@ impl App {
         };
         let file = shown.features.info().path.clone();
         let (assumed, map) = (self.assumed(layer), self.map.crs().cloned());
+        // As it was read before.
+        let table = match self.map.layer(layer).map(|layer| &layer.data) {
+            Some(LayerData::Vector(vector)) => vector.table.clone(),
+            _ => None,
+        };
         let job = Job::start(context, move || {
-            open(&file, assumed.as_ref(), map.as_ref(), &Progress::default())
+            let progress = Progress::default();
+            open(
+                &file,
+                table.as_ref(),
+                assumed.as_ref(),
+                map.as_ref(),
+                &progress,
+            )
         });
         self.vector_jobs.retain(|other| other.layer != layer);
         self.vector_jobs.push(VectorJob {

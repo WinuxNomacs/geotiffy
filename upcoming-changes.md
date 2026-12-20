@@ -11,11 +11,12 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
-   is next, to be planned with the user.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Next is
+   part 5 (labels), which is planned with the user first.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-4. Water and sight: fill with water, viewshed, watershed
+4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
+   (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
 
 **Before the next release** (the user, 2026-12-17)
 
@@ -31,13 +32,24 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 10. Background themes
 11. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
 
+12. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
+    ([what is known, and what to research first](#later-3d)). Nothing is decided.
+
+**For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
+Say in each plan what that means for it. What it means in general is [below](#later-3d).
+
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: plan part 4, points from CSV, with the user. macOS is
+**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Next: plan part 5, labels, with the user. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
+- Vector layers, part 4 (2026-12-19): a CSV or TXT file with coordinates is a layer of points. The window asks how it is read in the dialog "Points
+  from a table", `info` and `picture` take `--columns`, `--separator`, `--decimal` (and `picture` `--crs`), Python has `open_points`, and a project
+  keeps how each table is read. Not released yet. Code in `crates/core/src/features/points.rs`, `crates/geotiffy/src/table.rs` and
+  `crates/geotiffy/src/app/tables.rs`, tests in `crates/core/tests/point_tables.rs`, `app/tests/tables.rs`, `crates/geotiffy/tests/command_line.rs`
+  and `crates/python/tests/test_points.py`, results [below](#part-4-points-from-csv).
 - Vector layers, part 3 (2026-12-19): a click tells what the features there hold, the panel "Style" gives a vector layer its colour, widths, shape of
   points and fill, colours by a column or the height (a ramp, classes, or a colour for each value) with a legend, and styles are kept as files, in
   `picture --style` and in Python. Not released yet. Code in `crates/core/src` (`feature_colours.rs`, `look_file.rs`, `placed_features.rs`) and
@@ -438,6 +450,95 @@ and Python.
     panel "Style" opens, so what lay at its right edge is then under the panel.
   - [x] Part 3 is under "Done", and the branch is merged into `main`.
 
+### Part 4: points from CSV
+
+Planned with the user on 2026-12-19. Branch `vector-csv`.
+
+**Progress (2026-12-19):**
+
+- **Step 1, built:** the reader `crates/core/src/features/points.rs` (`PointTable`, `TableGuess`, `TableLayout`), tests in
+  `crates/core/tests/point_tables.rs`; `geotiffy info points.csv` with `--columns`, `--separator` and `--decimal`
+  (`crates/geotiffy/src/table.rs`, which `picture` and `view` will share), test `info_reads_a_table_of_points_and_says_how`, and its section in
+  `docs/command-line.md`. `info --json` has three new fields for every vector file: `left_out`, `first_left_out` and `table`.
+  Each test was seen failing: 24 of 25 breaks made on purpose were noticed, and the last one changed nothing (a case was added for it all the same).
+- **Step 2, built:** a vector layer of a project keeps how its table is read (`table` in its `vector` entry, still version 3): separator, decimal
+  mark, header, and the columns of the place by their names where the header has them, else by number (`TableReading` in the core, tests in
+  `crates/core/tests/projects.rs` and `point_tables.rs`). `geotiffy picture points.csv map.png` with `--columns`, `--separator`, `--decimal` and
+  `--crs` (which vector files without a coordinate system take too). Python: `geotiffy.open_points`, and `Layer(..., columns=, separator=, decimal=,
+  header=)` (`crates/python/tests/test_points.py`, and an example in `docs/python.md` that a test runs). The window opens such a layer of a project,
+  reloads it as it was read, and keeps it when its file is missing. Documented in `docs/command-line.md`, `docs/python.md`, the README and the
+  changelog. On Windows: 860 of 860 tests, clippy clean, Python 167 passed and 7 skipped with ruff and mypy clean; 19 breaks made on purpose, 18
+  noticed and one that does not compile.
+- **Step 3, built:** the dialog "Points from a table" in the window (`crates/geotiffy/src/app/tables.rs`, tests in `app/tests/tables.rs`). A table
+  that is opened, dropped or named to `geotiffy points.csv` is read, and the dialog shows its first five rows and the guesses: separator, decimal
+  mark, header, and the columns of easting, northing and height, each of which can be changed. Where no names say which columns hold the place,
+  it takes the columns (and the system: that of the map, or WGS 84) whose first 200 points fall on the layers of the map (`PointTable::sample`
+  in the core). Columns named as longitude and latitude are taken as WGS 84. It asks what the numbers are in (the map's system, WGS 84, or an EPSG
+  code), says how many rows are points, where they lie and whether that is on the map, and makes the layer only once it has places. Several tables
+  are asked about one after the other. A project opens its tables without asking. Under the layer: how many rows are no points, and the first.
+  On Windows: 18 breaks made on purpose, all noticed (three after a case was added for each). The real window, with the new `tables.ps1` and
+  `make_points.py` of the skill `check-window`: a table without header found on the hills by itself (85 points), one with semicolons and decimal
+  commas (40 of 41 rows), read wrongly with commas (nothing to add), and left with "Cancel". Exit code 0x0.
+- **Before the merge (2026-12-19):** Windows: 866 of 866 tests, clippy, the format check, `cargo deny` and the notices clean; Python 167 passed and
+  7 skipped, ruff and mypy clean. Linux container (el9): 863 of 863, and Python's 173 (1 skipped).
+- **To tell the user, none of which blocks:**
+  - `view` took no options: `geotiffy points.csv` opens the dialog, which asks instead of `--columns`, `--separator`, `--decimal` and `--crs`.
+  - The command line cannot say whether the first row is a header (Python and the dialog can). It guesses, as planned.
+  - `--crs` on `picture` serves vector files that name no coordinate system too.
+  - A table whose points fall nowhere on the map can still be added: the dialog only warns, since the map may be what is wrong.
+  - A layer made through the dialog reads the file a second time (the dialog's copy is not handed on). Fast enough for now; a table of 1 GB is the limit.
+  - What the dialog chose is kept only in a project, as decided: the same table opened alone asks again.
+- Added beyond the plan: Python can say whether the first row is a header (`header=`), which a project needs to come back as it was saved. The
+  command line has no option for it; the dialog has.
+- Changed from the plan: `view` (opening the window with a table) moves to step 3, since it needs the dialog.
+- Found while building: a file that is not UTF-8 is read as Windows-1252 (UTF-16 by its mark), and a file with a NUL character is refused as no
+  table of text. A table of one column of words takes its first row for a header, which only shows in the message that lists the columns.
+- For the later 3D view: a point keeps its height from the height column in `Features`, as the points of other files do; nothing else is needed here.
+
+- **A reader of our own in the core** (GDAL's knows no decimal commas), which fills the same `Features` as the other files, so that drawing, clicks, styles,
+  colours by a column or the height, projects, pictures and Python need no new code. Files named `.csv` and `.txt`.
+- **Guessed from the file:** the separator (comma, semicolon, tab or spaces), the decimal mark, whether the first row is a header, and from the names in a
+  header which columns are easting, northing and height (`x`, `easting`, `lon`, `north`, `z`, `elev` and the like). How it is read is one value in the core
+  (`Reading`: separator, decimal mark, header, the three columns), guessed or given.
+- **Without a header,** point-northing-easting and point-easting-northing look alike. The window picks the one whose points fall on an open raster; the
+  command line and Python refuse to guess, and name the options to give.
+- **Every other column** becomes a column of the layer: text, whole numbers or numbers.
+- **Coordinate system:** the file names none. The dialog offers that of the map, WGS 84 when the numbers look like degrees, or another. It is the assumed
+  system that a vector layer of a project keeps already.
+- **Window:** opening or dropping such a file shows the dialog "Points from a table": the first rows, the guesses to correct, and how many rows have a place.
+  "Reload" reads the file again as the layer was read.
+- **Projects** keep how the file is read, in the `vector` entry, still version 3, which no release has written.
+- **Command line:** `info`, `picture` and `view` take such a file, with `--columns`, `--separator`, `--decimal` and `--crs` where it does not say enough.
+- **Python:** `open_points`, and a `Layer` of a project, with the same.
+- **Limits** as for other vector files (1 GB), named in the message.
+- The tables that "Reclassify" reads are chosen in its own dialog, and stay tables.
+
+Decided by the user, 2026-12-19:
+
+- **How a file is read is kept only in projects.** Nothing is written beside the CSV, and the window keeps nothing for it. A CSV opened alone shows the
+  dialog each time, with its guesses filled in, and the command line needs its options each time the header does not say enough.
+- **Coordinates are plain numbers,** with a point or a comma as the decimal mark. No degrees, minutes and seconds.
+- **Rows that cannot be read as a point are left out and counted.** The dialog and the layer say how many, and name the first.
+- **Points only.** Joining points into lines waits for vector editing.
+
+Steps: 1. the reader and its guesses in the core, with `info`; 2. projects, `picture`, `view` and Python; 3. the dialog in the window, and the real window.
+
+What can go wrong (each gets a test):
+
+| What | What happens |
+|---|---|
+| A semicolon file with decimal commas, and a comma file with quoted texts that hold commas | Both are read right |
+| A byte order mark, Windows line ends, empty lines, spaces around numbers | Read as if they were not there |
+| A file that is not UTF-8 (Windows-1252 from Excel) | The numbers are read, and the texts as Windows-1252 |
+| No header, and no raster to tell the order of the columns | The window asks; the command line refuses and names `--columns` |
+| Rows with too few fields, or text where a coordinate belongs | Left out and counted, the first one named |
+| No row can be read | An error that says so, and no layer |
+| A header only, or an empty file | An error that says so |
+| Northing and easting given the wrong way round | The points lie elsewhere: the dialog shows where they fall, before the layer is made |
+| A huge file, or one line of a gigabyte | Refused by the limit, no crash |
+| A table that holds no points (a histogram saved by the window) | The dialog finds no coordinates and says so |
+| A project whose CSV has changed its columns since | The layer says what it cannot find, and keeps its place and style |
+
 ### Decided by the user, 2026-12-17
 
 - **KML, KMZ and GPX** come in this phase.
@@ -459,6 +560,42 @@ and Python.
 | Saving a project, or a picture, with a vector layer | The layer is in it. Three places in the window would leave it out without a warning from the compiler |
 | Opening a GeoPackage | Its folder and checksum are as before |
 | `zones` and `volume`, which read polygons today | They give the same results and accept the same files |
+
+## Later: 3D
+
+Asked by the user on 2026-12-19. Not planned, not sized by measurement: what follows is from reading our code and from general knowledge of the formats,
+and each library and approach has to be researched and vetted from primary sources before any of it is planned.
+
+**Today:** an elevation raster is 2.5D data already (one height for each pixel), and hillshade, contours, profiles and volumes work on it. Vector files keep
+their heights. Only the view is flat.
+
+| What | Guessed size | What it needs |
+|---|---|---|
+| A 3D view of a surface: an elevation raster tilted and turned, with an orthophoto or a style draped over it | One phase | A second way to draw the map, on the graphics card. Reading, tiles, overviews and styles are reused |
+| Rasters with more dimensions (NetCDF, HDF5: steps in time, levels of depth) | A small to medium phase | More GDAL drivers, which bring C libraries into our build, and a way to choose the time or level |
+| Point clouds (LAS, LAZ, COPC, E57) | Two to three phases | A reader, a data model with levels of detail, the 3D view, and tools (classes, a surface from points) |
+| Meshes and 3D tiles (OBJ, PLY, glTF, 3D Tiles) | Two to three phases, viewing only | Readers, textures, the 3D view, and a place on the earth, which these files often lack |
+
+The 3D view of a surface comes first: it is the smallest, it makes volumes, water and sight and the change between surveys clearer, and the others need it.
+
+**To research and vet before planning:**
+
+- Which renderer the window uses today (eframe 0.38: wgpu or glow), and how custom drawing on the graphics card goes into an egui panel with it.
+- How the surface is drawn larger than memory: a mesh for each tile from the overviews, with levels of detail, and what the seams between tiles need.
+- How 3D drawing is tested: the tests draw without a window, so what a real graphics card does shows only in the checks of the skill `check-window`,
+  on Windows, Linux and macOS.
+- Point clouds: libraries in Rust for LAS, LAZ and COPC, each vetted (upkeep, licence, what it brings). PDAL is large C++, against "one file to run".
+  Plain LAS and LAZ need an index built at first opening, as rasters get overviews; COPC has one.
+- Meshes: readers for glTF, OBJ and PLY, and what 3D Tiles needs beyond them.
+- NetCDF and HDF5: what their libraries add to the build and to the size of the program, and their licences.
+
+**What it means for phases designed before it** (to be said again in each plan):
+
+- A layer keeps what a 3D view would need: heights with the features (as `Features` does), and for computed layers the surface they belong to.
+- Drawing stays in the core and gives tiles that do not know how they are shown, so that a 3D view can drape the same tiles over a surface.
+- Tools that work at a place (clicks, measuring, outlines, the brush) go through one conversion between the window and the map, which a 3D view replaces
+  with a ray onto the surface.
+- "Water and sight" and the change map give layers (a depth of water, what can be seen, cut and fill) that a 3D view shows without changes to them.
 
 ## Planned: Python SDK, concurrent and async
 

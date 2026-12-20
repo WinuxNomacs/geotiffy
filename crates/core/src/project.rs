@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::basemap::{Basemap, Service, Tiles};
 use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
-use crate::features::{Features, MOST_MEMORY};
+use crate::features::{
+    DecimalMark, Features, MOST_MEMORY, PointTable, Separator, TableColumn, TableReading,
+};
 use crate::job::OnProgress;
 use crate::look_file::{ColourDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
@@ -79,6 +81,8 @@ pub enum LayerContent {
         file: PathBuf,
         style: VectorStyle,
         assumed: Option<Crs>,
+        /// How a table of text is read as points. Other files have none.
+        table: Option<TableReading>,
     },
 }
 
@@ -221,7 +225,7 @@ impl Project {
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
         // a project is a small file that only has to name large ones.
-        let mut read: HashMap<&Path, Arc<Features>> = HashMap::new();
+        let mut read: HashMap<(&Path, Option<&TableReading>), Arc<Features>> = HashMap::new();
         let too_much = || {
             Error::new(format!(
                 "the layers of points, lines and polygons hold too much together: more than {} MB of memory",
@@ -242,6 +246,7 @@ impl Project {
                     file,
                     assumed,
                     style,
+                    table,
                 } => {
                     if !style.is_possible() {
                         let wrong = match style.colours.is_possible() {
@@ -258,15 +263,18 @@ impl Project {
                         ControlFlow::Continue(()) => ControlFlow::Continue(()),
                         ControlFlow::Break(()) => ControlFlow::Break(()),
                     };
-                    let features = match read.get(file.as_path()) {
+                    // The same table read in two ways is two sets of points.
+                    let read_as = (file.as_path(), table.as_ref());
+                    let features = match read.get(&read_as) {
                         Some(features) => features.clone(),
                         None => {
-                            let features = Arc::new(Features::open(file, &mut stop)?);
+                            let features =
+                                Arc::new(Features::open_as(file, table.as_ref(), &mut stop)?);
                             memory += features.memory();
                             if memory > MOST_MEMORY {
                                 return Err(too_much());
                             }
-                            read.insert(file, features.clone());
+                            read.insert(read_as, features.clone());
                             features
                         }
                     };
@@ -451,6 +459,7 @@ impl Project {
                     file,
                     style,
                     assumed,
+                    table,
                 } => {
                     entry.file = Some(name(file)?);
                     let look = LookDocument::of(style);
@@ -463,6 +472,7 @@ impl Project {
                         colour_by: look.colour_by,
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
+                        table: table.as_ref().map(TableEntry::of),
                     });
                 }
                 LayerContent::Basemap(service) => entry.basemap = Some(BasemapEntry::of(service)),
@@ -752,15 +762,22 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                     let file = resolve(&file, folder)
                         .ok_or_else(|| wrong("names its file in a way that is not allowed"))?;
                     // The window, the commands and Python know such a file by its name, and so does a project.
-                    if !Features::is_named_so(&file) {
+                    if !Features::is_vector_file(&file) {
                         return Err(wrong(
                             "has the look of points, lines and polygons, but its file is not named as one of those",
                         ));
                     }
+                    if vector.table.is_some() && !PointTable::is_named_so(&file) {
+                        return Err(wrong(
+                            "says how to read a table, but its file is not named as a table of text",
+                        ));
+                    }
+                    let table = vector.table.map(TableEntry::reading).transpose();
                     LayerContent::Vector {
                         file,
                         style,
                         assumed: vector.crs.map(System::crs).transpose()?,
+                        table: table.map_err(wrong)?,
                     }
                 }
                 (Some(file), Some(style), None, None) => {
@@ -967,6 +984,72 @@ struct VectorEntry {
     /// What the numbers of a file that names no coordinate system are taken to be in. Without it, that of the map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     crs: Option<System>,
+    /// How a table of text is read as points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    table: Option<TableEntry>,
+}
+
+/// How a table of text is read as points: the words are those of the command line.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableEntry {
+    separator: String,
+    decimal: String,
+    header: bool,
+    east: ColumnEntry,
+    north: ColumnEntry,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<ColumnEntry>,
+}
+
+/// A column by its name in the header, or by its number, counted from 1.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum ColumnEntry {
+    Number(usize),
+    Name(String),
+}
+
+impl TableEntry {
+    fn of(reading: &TableReading) -> Self {
+        let column = |column: &TableColumn| match column {
+            TableColumn::Named(name) => ColumnEntry::Name(name.clone()),
+            TableColumn::Numbered(number) => ColumnEntry::Number(*number),
+        };
+        TableEntry {
+            separator: reading.separator.word().into(),
+            decimal: reading.decimal.word().into(),
+            header: reading.has_header,
+            east: column(&reading.east),
+            north: column(&reading.north),
+            height: reading.height.as_ref().map(column),
+        }
+    }
+
+    /// The reading, or what is wrong with the entry.
+    fn reading(self) -> std::result::Result<TableReading, &'static str> {
+        let column = |column: ColumnEntry| match column {
+            ColumnEntry::Name(name) if name.chars().count() > LONGEST_NAME => {
+                Err("names a column of its table with too long a name")
+            }
+            ColumnEntry::Name(_) if !self.header => {
+                Err("names a column of its table, which has no header")
+            }
+            ColumnEntry::Name(name) => Ok(TableColumn::Named(name)),
+            ColumnEntry::Number(0) => Err("counts the columns of its table from 0, and not from 1"),
+            ColumnEntry::Number(number) => Ok(TableColumn::Numbered(number)),
+        };
+        Ok(TableReading {
+            separator: Separator::of_word(&self.separator)
+                .ok_or("has a table with a separator that is not known")?,
+            decimal: DecimalMark::of_word(&self.decimal)
+                .ok_or("has a table with a decimal mark that is not known")?,
+            has_header: self.header,
+            east: column(self.east)?,
+            north: column(self.north)?,
+            height: self.height.map(column).transpose()?,
+        })
+    }
 }
 
 /// A listed service by its word, or one a user added by its address without what follows `?`.

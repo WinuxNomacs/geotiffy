@@ -91,7 +91,10 @@ pub use error::{Error, Result};
 pub use feature_colours::{
     ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
 };
-pub use features::{Column, Entry, FeatureShape, Features, Holds, ShapeKind, VectorInfo};
+pub use features::{
+    Column, DecimalMark, Entry, FeatureShape, Features, Holds, PointTable, Separator, ShapeKind,
+    TableColumn, TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
+};
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};

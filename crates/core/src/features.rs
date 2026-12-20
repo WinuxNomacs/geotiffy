@@ -19,6 +19,13 @@ use crate::job::{OnProgress, report};
 use crate::new_file::SHAPEFILE;
 use crate::placed::Area;
 
+mod points;
+
+pub use points::{
+    DecimalMark, PointTable, Separator, TableColumn, TableGuess, TableLayout, TableReading,
+    TableSample,
+};
+
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in.
 const FORMATS: [(&str, &str, &[&str]); 4] = [
     ("GeoJSON", "GeoJSON", &["geojson", "json"]),
@@ -64,6 +71,9 @@ pub struct VectorInfo {
     pub polygons: usize,
     /// How many have no place on a map.
     pub without_place: usize,
+    /// How many rows of a table were left out, since they could not be read as a point, and the line of the first.
+    pub left_out: usize,
+    pub first_left_out: Option<usize>,
     /// All points, and all corners of lines and polygons.
     pub corners: usize,
     /// The lowest and the highest, when there are any.
@@ -144,6 +154,30 @@ impl Features {
         let path = path.as_ref();
         open(path, on_progress)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Reads a file that [`Features::open`] reads, or a table of text as points: as `table` says, or else as it seems to
+    /// be. Only a table has use for one.
+    pub fn open_as(
+        path: impl AsRef<Path>,
+        table: Option<&TableReading>,
+        on_progress: OnProgress,
+    ) -> Result<Self> {
+        let path = path.as_ref();
+        match (PointTable::is_named_so(path), table) {
+            (true, table) => PointTable::open(path, table, on_progress),
+            (false, None) => Features::open(path, on_progress),
+            (false, Some(_)) => Err(Error::new(format!(
+                "cannot open {}: only a table of text (.csv, .txt) is read as a table",
+                path.display()
+            ))),
+        }
+    }
+
+    /// Whether the name of a file ends as those do that [`Features::open_as`] reads: the files of points, lines and
+    /// polygons, and tables of points.
+    pub fn is_vector_file(path: &Path) -> bool {
+        Features::is_named_so(path) || PointTable::is_named_so(path)
     }
 
     /// Whether the name of a file ends as those do that [`Features::open`] reads.
@@ -335,6 +369,8 @@ fn open(path: &Path, on_progress: OnProgress) -> Result<Features> {
                 lines: 0,
                 polygons: 0,
                 without_place: 0,
+                left_out: 0,
+                first_left_out: None,
                 corners: 0,
                 heights: None,
                 columns,
@@ -415,6 +451,8 @@ impl Features {
                     lines: 0,
                     polygons: 0,
                     without_place: 0,
+                    left_out: 0,
+                    first_left_out: None,
                     corners: 0,
                     heights: None,
                     columns: Vec::new(),

@@ -3,9 +3,10 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, ColourBy, Colours, Crs, Drawn, Key, LayerContent, MOST_LAYERS, Picture,
-    PictureSize, PlacedRaster, PointShape, Project, ProjectLayer, Quantity, Ramp, Raster, Service,
-    Split, Style, Tiles, VectorStyle, Web, convert_points, draw_map,
+    Area, Basemap, ColourBy, Colours, Crs, DecimalMark, Drawn, Key, LayerContent, MOST_LAYERS,
+    Picture, PictureSize, PlacedRaster, PointShape, Project, ProjectLayer, Quantity, Ramp, Raster,
+    Separator, Service, Split, Style, TableColumn, TableReading, Tiles, VectorStyle, Web,
+    convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -581,6 +582,7 @@ fn field_layer(folder: &Path, corners: &[(f64, f64)]) -> ProjectLayer {
                 ..VectorStyle::nth(0)
             },
             assumed: None,
+            table: None,
         },
         name: "Field".into(),
         is_visible: true,
@@ -683,7 +685,7 @@ fn a_project_keeps_its_vector_layers_and_only_then_older_programs_refuse_it() {
         "{rule}"
     );
 
-    let named = refused(&|layer| layer["file"] = "field.txt".into());
+    let named = refused(&|layer| layer["file"] = "field.tif".into());
     assert!(
         named.contains(
             "layer 1 has the look of points, lines and polygons, but its file is not named as one"
@@ -821,6 +823,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
                 file,
                 style: VectorStyle::nth(0),
                 assumed: None,
+                table: None,
             },
             name: "Point".into(),
             is_visible: true,
@@ -843,6 +846,7 @@ fn one_vector_layer(file: PathBuf) -> Project {
                 file,
                 style: VectorStyle::nth(0),
                 assumed: None,
+                table: None,
             },
             name: "Features".into(),
             is_visible: true,
@@ -905,4 +909,133 @@ fn a_picture_of_everything_has_room_for_the_points_on_its_edge() {
         + covered(0..1, 0..100)
         + covered(99..100, 0..100);
     assert_eq!(on_edge, 0);
+}
+
+/// How a table was read belongs to the layer: the same file can be two layers, read in two ways.
+#[test]
+fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let table = folder.path().join("points.txt");
+    fs::write(&table, "0;0\n10,0;0\n").unwrap();
+    let layer = |east: usize, north: usize| ProjectLayer {
+        content: LayerContent::Vector {
+            file: table.clone(),
+            style: VectorStyle::nth(0),
+            assumed: None,
+            table: Some(TableReading {
+                separator: Separator::Semicolon,
+                decimal: DecimalMark::Comma,
+                has_header: false,
+                east: TableColumn::Numbered(east),
+                north: TableColumn::Numbered(north),
+                height: None,
+            }),
+        },
+        name: "Points".into(),
+        is_visible: true,
+        opacity: 1.0,
+    };
+    let mut project = Project {
+        crs: None,
+        view: None,
+        layers: vec![layer(1, 2), layer(2, 1)],
+    };
+    // Points at the west and the east of the south from one layer, and at the north of the west from the other.
+    let drawn = project.draw(64, &Web::new(None), &[], &mut go_on).unwrap();
+    let picture = drawn.drawing.picture;
+    assert_eq!((picture.width, picture.height), (64, 64));
+    let is_drawn_in = |columns: std::ops::Range<usize>, rows: std::ops::Range<usize>| {
+        rows.flat_map(|row| columns.clone().map(move |column| (column, row)))
+            .any(|(column, row)| picture.rgba[(row * 64 + column) * 4 + 3] > 0)
+    };
+    let corners = [
+        is_drawn_in(0..16, 0..16),
+        is_drawn_in(48..64, 0..16),
+        is_drawn_in(0..16, 48..64),
+        is_drawn_in(48..64, 48..64),
+    ];
+    assert_eq!(corners, [true, false, true, true]);
+
+    // Saved and opened again it is the same, with names where the table has a header.
+    let LayerContent::Vector { table: kept, .. } = &mut project.layers[1].content else {
+        panic!()
+    };
+    *kept = Some(TableReading {
+        separator: Separator::Spaces,
+        decimal: DecimalMark::Point,
+        has_header: true,
+        east: TableColumn::Named("Easting".into()),
+        north: TableColumn::Numbered(3),
+        height: Some(TableColumn::Named("z".into())),
+    });
+    let file = folder.path().join("points.geotiffy");
+    project.save(&file, false).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), project);
+    let text = fs::read_to_string(&file).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(document["geotiffy_project"], 3);
+    assert_eq!(
+        document["layers"][0]["vector"]["table"],
+        serde_json::json!({ "separator": "semicolon", "decimal": "comma", "header": false, "east": 1, "north": 2 })
+    );
+    assert_eq!(
+        document["layers"][1]["vector"]["table"],
+        serde_json::json!({ "separator": "spaces", "decimal": "point", "header": true, "east": "Easting", "north": 3, "height": "z" })
+    );
+    // The table has no such header now: the layer cannot be drawn, and the message says what is missing.
+    let error = project
+        .draw(64, &Web::new(None), &[], &mut go_on)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("points.txt") && error.contains("it has no column Easting"),
+        "{error}"
+    );
+
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut document = document.clone();
+        change(&mut document["layers"][0]);
+        fs::write(&file, document.to_string()).unwrap();
+        Project::load(&file).unwrap_err().to_string()
+    };
+    for (change, reason) in [
+        (
+            &(|layer: &mut serde_json::Value| layer["file"] = "points.geojson".into())
+                as &dyn Fn(&mut serde_json::Value),
+            "its file is not named as a table of text",
+        ),
+        (
+            &|layer| layer["file"] = "points.tif".into(),
+            "its file is not named as one of those",
+        ),
+        (
+            &|layer| layer["vector"]["table"]["east"] = "x".into(),
+            "which has no header",
+        ),
+        (
+            &|layer| layer["vector"]["table"]["north"] = 0.into(),
+            "from 0, and not from 1",
+        ),
+        (
+            &|layer| layer["vector"]["table"]["separator"] = "dots".into(),
+            "a separator that is not known",
+        ),
+        (
+            &|layer| layer["vector"]["table"]["decimal"] = ";".into(),
+            "a decimal mark that is not known",
+        ),
+        (
+            &|layer| layer["vector"]["table"]["east"] = "x".repeat(10_000).into(),
+            "too long a name",
+        ),
+    ] {
+        let error = refused(change);
+        assert!(
+            error.contains("layer 1") && error.contains(reason),
+            "{reason}: {error}"
+        );
+    }
+    assert!(
+        refused(&|layer| layer["vector"]["table"]["more"] = 1.into()).contains("points.geotiffy")
+    );
 }

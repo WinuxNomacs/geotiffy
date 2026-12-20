@@ -2,21 +2,34 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use geotiffy_core::{Crs, Description, Features, Holds, Raster, RasterInfo, VectorInfo};
+use geotiffy_core::{
+    Crs, DecimalMark, Description, Features, Holds, PointTable, Raster, RasterInfo, Separator,
+    TableLayout, VectorInfo,
+};
 use serde_json::{Map, Value, json};
 
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::table::HowToRead;
 
-pub fn run(file: &Path, json: bool) -> Result<(), Box<dyn Error>> {
+pub fn run(file: &Path, json: bool, table: &HowToRead) -> Result<(), Box<dyn Error>> {
+    if PointTable::is_named_so(file) {
+        let (features, layout) = table.read(file)?;
+        let info = features.info();
+        return match json {
+            true => output::print_json(&vector_as_json(info, Some(&layout))),
+            false => output::print(&describe_vector(info, Some(&layout))),
+        };
+    }
+    table.refuse_for(file)?;
     if Features::is_named_so(file) {
         let features = {
             let mut progress = Progress::new("Reading");
             Features::open(file, &mut |done| progress.update(done))?
         };
         return match json {
-            true => output::print_json(&vector_as_json(features.info())),
-            false => output::print(&describe_vector(features.info())),
+            true => output::print_json(&vector_as_json(features.info(), None)),
+            false => output::print(&describe_vector(features.info(), None)),
         };
     }
     let raster = Raster::open(file)?;
@@ -102,7 +115,7 @@ fn crs_text(crs: Option<&Crs>) -> String {
 }
 
 /// The names are documented in docs/command-line.md, as those for rasters.
-fn vector_as_json(info: &VectorInfo) -> Value {
+fn vector_as_json(info: &VectorInfo, table: Option<&TableLayout>) -> Value {
     let columns = info.columns.iter().map(|column| {
         json!({
             "name": column.name,
@@ -129,6 +142,24 @@ fn vector_as_json(info: &VectorInfo) -> Value {
         "lines": info.lines,
         "polygons": info.polygons,
         "without_place": info.without_place,
+        "left_out": info.left_out,
+        "first_left_out": info.first_left_out,
+        "table": table.map(|table| json!({
+            "separator": match table.separator {
+                Separator::Comma => "comma",
+                Separator::Semicolon => "semicolon",
+                Separator::Tab => "tab",
+                Separator::Spaces => "spaces",
+            },
+            "decimal": match table.decimal {
+                DecimalMark::Point => "point",
+                DecimalMark::Comma => "comma",
+            },
+            "header": table.has_header,
+            "east": table.east + 1,
+            "north": table.north + 1,
+            "height": table.height.map(|it| it + 1),
+        })),
         "corners": info.corners,
         "heights": info.heights.map(|(lowest, highest)| json!({
             "lowest": number(lowest),
@@ -138,7 +169,7 @@ fn vector_as_json(info: &VectorInfo) -> Value {
     })
 }
 
-fn describe_vector(info: &VectorInfo) -> String {
+fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
     let mut text = String::new();
     let mut line = |label: &str, value: String| {
         writeln!(text, "{label:<14}{value}").expect("a String takes any text")
@@ -158,6 +189,39 @@ fn describe_vector(info: &VectorInfo) -> String {
         if count > 0 {
             line(label, count.to_string());
         }
+    }
+    if let Some(first) = info.first_left_out {
+        let rows = match info.left_out {
+            1 => "1 row is no point".to_owned(),
+            many => format!("{many} rows are no points"),
+        };
+        line("Left out", format!("{rows}, the first in line {first}"));
+    }
+    if let Some(table) = table {
+        let separator = match table.separator {
+            Separator::Comma => "commas",
+            Separator::Semicolon => "semicolons",
+            Separator::Tab => "tabs",
+            Separator::Spaces => "spaces",
+        };
+        let decimal = match table.decimal {
+            DecimalMark::Point => "decimal points",
+            DecimalMark::Comma => "decimal commas",
+        };
+        let header = match table.has_header {
+            true => "a header",
+            false => "no header",
+        };
+        line("Read with", format!("{separator}, {decimal}, {header}"));
+        let mut places = format!(
+            "easting in column {}, northing in column {}",
+            table.east + 1,
+            table.north + 1
+        );
+        if let Some(height) = table.height {
+            write!(places, ", height in column {}", height + 1).expect("a String takes any text");
+        }
+        line("", places);
     }
     line("Corners", info.corners.to_string());
     if let Some(extent) = info.extent {
