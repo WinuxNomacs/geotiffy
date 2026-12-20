@@ -54,7 +54,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2, 4, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): the 3D trial is planned with the user ([plan](#planned-the-3d-trial)); next is building it, on a branch `3d-trial`.
+**Where to go on** (2026-12-20): the 3D trial is being built on the branch `3d-trial` ([plan and progress](#planned-the-3d-trial)): the engine, the
+renderer and the view in the window are committed and tested; next are the checks that remain (jitter, degrees, WARP and resizes, WSL, Mesa in the
+el9 image, frame times).
 macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode, and the 3D trial's check
 (before the 3D phase is merged).
 
@@ -297,6 +299,27 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
 - A UTM file far from its origin renders without jitter; a file in degrees gets its sides in metres.
 - `check-window`: a new script turns the hills in the real window on DirectX 12 and WARP, with resizes, and in WSL; on the Mac by hand.
 - The time of a frame at 1200 x 800 on the hills and on a large synthetic file with overviews, measured and written here.
+
+### Progress (branch `3d-trial`)
+
+- **Built and tested:**
+  - The engine (`crates/core/src/scene.rs`): matrices, the camera, the tiles in sight, heights of a tile (`PlacedRaster::heights`, against
+    `GDALRasterInterpolateAtPoint`), picking.
+  - The renderer (`app/scene3d/gpu.rs`, `scene.wgsl`, `show.wgsl`), tested on WARP: a near ridge hides a far tile, no sky between tiles of
+    different heights, the frame follows its size.
+  - The reader reads heights with a tile's picture when asked (`Wanted::heights`).
+  - The view (`app/scene3d/mod.rs`): a "3D" button while `GEOTIFFY_3D` is set; coarser tiles stand in while finer ones load. Drags move, the right
+    button turns and tilts, and the wheel goes towards the pointer. The keys do the same (arrows, + and -, Q and E to turn, Page Up and Page Down to
+    tilt, Home). The status bar gives the height under the pointer, as it gives the place in 2D, on hover rather than on a click.
+  - The app tests (`app/tests/scene3d.rs`) render the whole window through egui's renderer on WARP.
+  - Each new test was seen to fail by breaking what it covers.
+- **Seen in the real window** (`check-window/view3d.ps1`, DirectX 12): the hills, turned, tilted, nearer, moved by keys, back to 2D. A synthetic
+  drag does not reach the 3D view there, since Windows says at once that the mouse has left the window; the tests cover the drag.
+- **Found on the way:** the tests start only DirectX 12 on Windows, as the window does. Starting the other graphics systems crashes inside a driver on
+  this machine, as it did in the window before `choose_graphics`. A button pressed through the accessibility interface keeps the keys until a click
+  on the map, in 2D as in 3D.
+- **Left:** jitter far from the origin and a file in degrees (tests); WARP and resizes in the real window; WSL; Mesa in the el9 image and the Linux
+  run; frame times; then the full checks and the merge.
 
 ## Done: planning up to the release
 
