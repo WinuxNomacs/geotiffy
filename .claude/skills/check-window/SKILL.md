@@ -212,4 +212,9 @@ same picture as on Windows. After a change to what the window remembers, also
 an empty map that lists it under "Opened last:". Mesa's `libEGL` warnings are normal in WSL. Don't capture WSL's windows from Windows: that
 once kept showing the first frame while the program had long gone on.
 
+The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through XTest (`press-x11.py`), which, unlike Windows,
+reaches the window as a real mouse would. Expect "still open when its time was up" and: the 2D map (`wsl-2d.png`), the hills in 3D
+(`wsl-3d.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
+(`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
+
 Delete `$out` afterwards.
