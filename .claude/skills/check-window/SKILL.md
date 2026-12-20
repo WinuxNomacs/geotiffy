@@ -82,6 +82,11 @@ shades the photo with the heights below it in "Style" (`shade-plain.png`: fields
 with hills and ripples lit from the top left, shadows on their far sides, and "Strength:" at 60%), lights them from several sides
 (`shade-several.png`: ridges lit whichever way they run), and removes the heights (`shade-removed.png`: the flat fields again, and the
 message), then closes without saving the changed project. Expect "strength shown: True", "unshaded: True" and "exit code 0x0".
+After a change to contour lines, `contours.ps1` (with the hills of `make_sample.py`) ticks "Contour lines" in "Style" (`contours-on.png`:
+brown lines every 10 over the grey hills at 1:95000, the heavier ones every 50 with their heights, which no line crosses), ticks
+"Lines alone" (`contours-alone.png`: the same lines and heights over the grid, the hills gone), and goes three steps closer
+(`contours-closer.png`: about 1:12000, lines every 2 with heights every 10, no seam where tiles meet). Expect "every shown: True" and
+"exit code 0x0".
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect
