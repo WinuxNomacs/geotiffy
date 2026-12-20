@@ -110,8 +110,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
     assert tiles.asked
-    results = ["both.tif", "classes.tif", "contours.png", "detail.png", "doubled.tif", "feet.tif", "fields.tif", "flags.tif"]
-    results += ["greenness.tif"]
+    results = ["both.tif", "classes.tif", "contours.png", "detail.png", "doubled.tif", "feet.tif", "fields.tif"]
+    results += ["flags.tif", "greenness.tif"]
     results += [
         "fields.png",
         "height.tif",

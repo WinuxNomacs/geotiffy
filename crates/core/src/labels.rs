@@ -526,11 +526,14 @@ const PLACES: [f32; 3] = [0.5, 0.25, 0.75];
 /// About how far apart, in pixels, the labels along one line are.
 const APART: f32 = 300.0;
 
-/// Labels along lines given in pixels of a picture of `area` in `width` by `height` pixels, each line with its text and the
-/// height it stands for: as many along each as fit about [`APART`] pixels apart, where it is long and straight enough, and
-/// none that would lie over another. Earlier lines come first.
+/// A line with its text, the height it stands for, and its points in pixels of a picture.
+pub(crate) type Labelled = (String, f64, Vec<(f64, f64)>);
+
+/// Labels along lines given in pixels of a picture of `area` in `width` by `height` pixels: as many along each as fit about
+/// [`APART`] pixels apart, where it is long and straight enough, and none that would lie over another. Earlier lines come
+/// first.
 pub(crate) fn along_lines(
-    lines: &[(String, f64, Vec<(f64, f64)>)],
+    lines: &[Labelled],
     label: &Label,
     area: Area,
     width: usize,
