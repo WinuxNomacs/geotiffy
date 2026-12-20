@@ -149,7 +149,12 @@ impl Raster {
         let (info, position, metadata, is_live) = (self.open.with(py, |open| {
             let metadata = open.raster.description()?.metadata;
             let is_live = matches!(open.source, Source::Live(_));
-            Ok((open.raster.info().clone(), open.raster.position(), metadata, is_live))
+            Ok((
+                open.raster.info().clone(),
+                open.raster.position(),
+                metadata,
+                is_live,
+            ))
         })?)
         .map_err(failed)?;
         let about = PyDict::new(py);

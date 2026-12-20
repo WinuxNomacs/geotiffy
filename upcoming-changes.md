@@ -40,9 +40,12 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is being built on `see-it-change`: the engine keeps them as version 4 and draws them
-(`crates/core/src/project.rs`, tests in `crates/core/tests/projects.rs`); the window saves and opens them (`app/projects.rs`), still to be
-tested there; Python is next. Found and fixed on the way: a live formula that named layers by letters read the wrong ones (`Formula::for_used`). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is built and tested on `see-it-change`, with its docs; the full checks, Linux and
+the real window come before its merge. The engine keeps them as version 4 and draws them (`crates/core/src/project.rs`, tests in
+`crates/core/tests/projects.rs`, `crates/geotiffy/tests/command_line.rs`), the window saves and opens them (`app/projects.rs`, tests in
+`app/tests/live.rs`), and Python has `Layer(formula=..., of=...)`, `Layer(terrain=..., of=...)`, `live_formula` and `live_terrain`
+(`crates/python/geotiffy/_projects.py`, `_tools.py`, tests in `test_maps.py`, `test_tools.py`). Found and fixed on the way: a live
+formula that named layers by letters read the wrong ones (`Formula::for_used`). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -326,6 +329,10 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Drawing** (`Project::draw`, so `geotiffy picture` and Python): live layers are made from their sources' files as they are on the
   disk, in the order that their sources need.
 - **The window** opens such a project with each live layer worked out once its sources are open, and saves them.
+- **Built (2026-12-20):** as above. A live layer whose source cannot be shown keeps its place as a missing layer that says from what it
+  is worked out, and comes back when "Find the file" brings that source back. A live raster in Python keeps its sources' files open, as
+  `open` does; one over `edit.view()` closes with the view, since on Windows the edits could not be saved while it read them. A live
+  hillshade keeps the fractions that a file of shades rounds. Every test was seen to fail with the code it covers broken.
 
 ### For a 3D view later
 

@@ -102,8 +102,8 @@ geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map til
 Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each becomes a layer, which can be moved, hidden,
 renamed and made see-through. Layers in other coordinate systems are placed where they belong.
 
-"Save project" in the same menu keeps the layers, their order, names and styles, the map's coordinate system and the view in one
-file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
+"Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
+system and the view in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
 the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
 style, and "Find the file" brings it back. The window asks before it opens files on other computers (`picture` needs
 `--other-computers`), and before changes to a project are lost. "New" empties the map.
@@ -175,6 +175,7 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. A formula, and the terrain below, can also be a live layer on the map instead
   of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" in its "..." menu writes it.
+  Projects keep live layers, and Python makes them too.
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
   lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
   looks on the map, in full resolution.

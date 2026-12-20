@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     ConvertOptions, FillGaps, Formula, Joining, Levels, Light, Live, Named, Outlook, Patches,
-    Reclassification, Recipe, Row, Task, Terrain,
+    Recipe, Reclassification, Row, Task, Terrain,
 };
 use pyo3::prelude::*;
 
@@ -281,7 +281,12 @@ pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<(f64, f64, f64,
         Terrain::Hillshade(light) => (
             "hillshade",
             false,
-            Some((light.direction, light.height, light.exaggeration, light.from_several_sides)),
+            Some((
+                light.direction,
+                light.height,
+                light.exaggeration,
+                light.from_several_sides,
+            )),
         ),
         Terrain::Ruggedness => ("ruggedness", false, None),
         Terrain::Roughness => ("roughness", false, None),

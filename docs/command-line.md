@@ -654,7 +654,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `view` is the part of the map in view, in its coordinate system, or `null`.
 - `style` is what a style file holds.
 - A layer has either `file` and `style` (a raster), or `file` and `vector` (a GeoJSON, Shapefile or DXF file, a layer of a
-  GeoPackage or a table of points, known by the ending of its name), or `basemap`.
+  GeoPackage or a table of points, known by the ending of its name), or `basemap`, or `style` and `live` (a live layer).
 - `layer` beside `file` and `style` names the raster of a GeoPackage or the picture of a KML or KMZ, as in `"layer": "ground"`. A
   file with a single raster needs none. For a layer without the style of a raster it is an error.
 - `layer` in `vector` names the layer of a GeoPackage, KML, KMZ or GPX file, as in `"layer": "roads"`. A file with a single layer needs none. A
@@ -684,8 +684,19 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - A basemap names a service Geotiffy lists by its word in `service`
   (`openstreetmap` or `sentinel-2-cloudless`), or another by `name`, `address`, `finest_level` (at most 22, 19 when left out)
   and `credit`. The address is kept without what follows its `?`, so a key there never goes into the project. A key before the `?`, as in a path, does.
-- A project with a vector layer is version 3 and one with a basemap version 2; any other is still written as version 1, so that
+- `live` says how a live layer is worked out while the map is drawn, and from which other layers of the project. A formula, as in
+  [`calculate`](#calculate), reads them by the names in `sources`, or A for the first:
+  `"live": { "formula": "Hills - \"Hillshade of Hills\"", "sources": [{ "layer": 3, "name": "Hills" }, { "layer": 2, "name": "Hillshade of Hills" }] }`.
+  A terrain, as in [`terrain`](#terrain), reads the heights in a `band` (from 1) of one layer, with `"percent": true` for a slope in
+  percent, and the `light` of a hillshade:
+  `"live": { "terrain": "hillshade", "band": 1, "light": { "direction": 315, "height": 30, "exaggeration": 1, "several_sides": true }, "sources": [{ "layer": 3, "name": "Hills" }] }`.
+  `layer` counts the project's layers from the top, from 1. Each source is a raster or another live layer, used by the formula, and
+  none is the layer itself, also through others; at most 16 live layers lie between a layer and a file. The pixels are those of the
+  first source that the formula uses. A project that breaks one of these is an error that names the layer.
+- A project with a live layer is version 4, one with a vector layer version 3 and one with a basemap version 2; any other is still written as version 1, so that
   earlier versions of Geotiffy open what they can show.
+
+`picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden.
 
 `picture` draws the basemaps of listed services. A basemap of a service that a user added is left out, and a note on stderr
 says so: the command line does not know the services added in the window, and the project holds no key.

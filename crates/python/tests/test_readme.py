@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 20, **addresses)
+        script = run_examples("docs/python.md", 22, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -124,12 +124,16 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "photo.tif",
         "points.png",
     ]
-    results += ["site.geotiffy", "site.png", "slope.tif", "small.tif", "surface.old.tif", "surface.png", "town.png"]
-    results += ["viridis.png", "web.tif"]
+    results += ["shaded.png", "site.geotiffy", "site.png", "slope.tif", "small.tif", "steep.tif", "surface.old.tif", "surface.png"]
+    results += ["town.png", "viridis.png", "web.tif"]
     assert names(folder) == sorted([*before, *results])
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
     assert (geotiffy.open("ndvi.tif").read() == 0.5).all()
+    # Steep only on the side of the heap.
+    steep = geotiffy.open("steep.tif").read()
+    assert steep[150, 700] == 0 and steep[110, 50] == 1
+    assert [layer.name for layer in script["shaded"].layers] == ["surface - 100", "Hillshade of surface", "surface"]
     assert script["picture"].shape == (1000, 1000, 4)
     check_edits(surface)
     edited = script["surface"]
