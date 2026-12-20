@@ -42,7 +42,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
 parts 1 to 6 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 7,
 contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20), decided with the user), to be built on
-`see-it-change`: nothing of it is built yet. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+`see-it-change`: the engine is built and tested (`crates/core/src/map_contours.rs`, `crates/core/tests/contour_lines.rs`, style files);
+next the panel "Style" and the labels in the window, then Python, the documents and the checks. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -404,8 +405,8 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 ### Part 7: contour lines as a style (design, 2026-12-20)
 
 - **Where:** "Contour lines" is a checkbox under any style of one band (grey, a ramp, classes, unique values, relief) in the panel "Style",
-  and the lines are drawn over its colours (the user, 2026-12-20: "Checkbox on any style"). Lines alone: the same layer with its colours
-  made see-through ("Finishing"), over the others.
+  and the lines are drawn over its colours (the user, 2026-12-20: "Checkbox on any style"). Lines alone: a checkbox "Lines alone" under
+  it leaves the colours out (Finishing has nothing that makes colours see-through, so it is part of the lines).
 - **Settings under it:** "Every:" an interval that follows the zoom (the first choice) or a typed one, in the units of the band; the colour
   and width of the lines; every fifth line twice as wide.
 - **Labels:** the heavier lines carry their height as text, along the line, with the label drawing of vector layers: labels that would lie
