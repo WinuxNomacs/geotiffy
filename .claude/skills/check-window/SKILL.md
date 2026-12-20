@@ -97,9 +97,10 @@ bash .claude/skills/check-window/check-macos.sh "$out/empty.png"
 `vectors.ps1` styles a vector layer, after `python -I .claude/skills/check-window/make_fields.py "$out\fields.geojson"` and with that file as
 `-File`: it colours three fields, a path and a well by the column "trees" as a ramp (`vector-ramp.png`) and as five classes
 (`vector-classes.png`, with the legend under the layer), then by "kind" with a colour for each value and the well as a diamond
-(`vector-values.png`), saves the style beside the file (`vector-kept.png`) and clicks on the right field, which is outlined in white with
+(`vector-values.png`), labels them by "kind" (`vector-labels.png`: "wood", "field", "wood" inside the fields, "well" to the right of the
+well when the map shows it, "path" turned along one side of the path, each in black with a white edge, and sharp), saves the style beside the file (`vector-kept.png`) and clicks on the right field, which is outlined in white with
 its columns under "Results" (`vector-clicked.png`). Expect "style file exists: True". `check-windows.ps1` with the same file then shows it
-in the saved colours.
+in the saved colours, with its labels.
 
 `tables.ps1` opens tables of points over the hills, after `python -I .claude/skills/check-window/make_points.py $out` and with
 `-Tables $out`: through "Open" and the system's dialog it opens `points.txt`, which has no header and its northing before its easting, and

@@ -1568,6 +1568,7 @@ dependencies = [
 name = "geotiffy-core"
 version = "0.1.0"
 dependencies = [
+ "epaint_default_fonts",
  "flate2",
  "gdal",
  "gdal-src",
@@ -1576,6 +1577,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "skrifa",
  "tempfile",
  "test-files",
  "ureq",

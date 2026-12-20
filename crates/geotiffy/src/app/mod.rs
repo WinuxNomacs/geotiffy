@@ -14,6 +14,7 @@ mod files;
 mod helper_window;
 mod identify;
 mod jobs;
+mod labels;
 mod layers;
 mod legend;
 #[cfg(target_os = "macos")]
@@ -150,6 +151,8 @@ struct App {
     shown: HashMap<LayerId, Shown>,
     /// And about each layer of points, lines and polygons.
     vectors: HashMap<LayerId, vectors::VectorShown>,
+    /// The labels of the vector layers, as they are drawn on the map.
+    labels: labels::MapLabels,
     /// Vector layers that are being read again, or placed again on the map.
     vector_jobs: Vec<vectors::VectorJob>,
     /// Files that tools wrote without a word of their coordinate system in them, such as contours in DXF.
@@ -333,6 +336,7 @@ impl App {
             map: Map::default(),
             shown: HashMap::new(),
             vectors: HashMap::new(),
+            labels: labels::MapLabels::default(),
             vector_jobs: Vec::new(),
             written_in: Vec::new(),
             division_is_of_vectors: false,
@@ -497,9 +501,13 @@ impl App {
                 let finding: Vec<_> = finding
                     .chain(self.to_find.iter().map(|(it, _)| it))
                     .collect();
-                return self
-                    .styling
-                    .show(ui, &self.map, &self.vectors, &finding, actions);
+                return self.styling.show(
+                    ui,
+                    &self.map,
+                    (&self.vectors, &self.labels),
+                    &finding,
+                    actions,
+                );
             }
             EXPORT => {
                 let rasters = candidates(&self.map, &self.shown);

@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, Crs, Features, LayerData, LayerId, PlacedFeatures, TableReading, VectorLayer, VectorStyle,
+    Area, Crs, Features, Label, LayerData, LayerId, PlacedFeatures, TableReading, VectorLayer,
+    VectorStyle,
 };
 
 use super::jobs::{Job, Progress};
@@ -99,9 +100,14 @@ pub fn for_tiles(style: VectorStyle, pixels_per_point: f32) -> VectorStyle {
 
 /// The look of a layer in a picture that has so many pixels to a point.
 pub fn in_pixels(style: VectorStyle, pixels_per_point: f32) -> VectorStyle {
+    let label = style.label.map(|label| Label {
+        size: label.size * pixels_per_point,
+        ..label
+    });
     VectorStyle {
         width: style.width * pixels_per_point,
         size: style.size * pixels_per_point,
+        label,
         ..style
     }
 }

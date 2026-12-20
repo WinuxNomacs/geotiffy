@@ -7,6 +7,7 @@ use crate::error::{Error, Result};
 use crate::feature_colours::ColourBy;
 use crate::features::{Features, ShapeKind, between, is_a_place};
 use crate::ink::Ink;
+use crate::labels::Label;
 use crate::picture::Picture;
 use crate::placed::{Area, MAX_DRAWING};
 
@@ -24,6 +25,9 @@ pub struct VectorStyle {
     pub shape: PointShape,
     /// What the colour of each feature follows from.
     pub colours: ColourBy,
+    /// What is written at each feature. [`PlacedFeatures::draw`] leaves it out: labels are placed for a whole picture,
+    /// with [`PlacedFeatures::labels`].
+    pub label: Option<Label>,
 }
 
 /// What a point is drawn as. Each is as wide and as high as the size of points.
@@ -82,6 +86,7 @@ impl VectorStyle {
             fill: 0.25,
             shape: PointShape::Circle,
             colours: ColourBy::One,
+            label: None,
         }
     }
 
@@ -104,6 +109,7 @@ impl VectorStyle {
             && (0.0..=Self::WIDEST).contains(&self.size)
             && (0.0..=1.0).contains(&self.fill)
             && self.colours.is_possible()
+            && self.label.as_ref().is_none_or(Label::is_possible)
     }
 
     /// A colour written as `#rrggbb`.
@@ -312,6 +318,31 @@ impl PlacedFeatures {
         self.corners.as_deref().unwrap_or(&self.features.corners)
     }
 
+    /// The shapes that can be shown and whose boxes reach into an area, lower numbers first, so that a picture does not
+    /// depend on how the shapes were sorted.
+    pub(crate) fn found(&self, reach: &Area) -> Vec<usize> {
+        let mut found = Vec::new();
+        self.shapes.visit(&mut |level, index, around| {
+            let is_in = overlaps(around, reach);
+            if is_in && level == 0 {
+                found.push(self.order[index] as usize);
+            }
+            is_in
+        });
+        found.sort_unstable();
+        found
+    }
+
+    /// The rings of a shape as they lie on the map.
+    pub(crate) fn rings_of(&self, shape: usize) -> impl Iterator<Item = &[(f64, f64)]> + Clone {
+        let features = &*self.features;
+        let (first, end) = between(&features.shapes, shape, |shape| shape.1);
+        (first..end).map(move |ring| {
+            let (first, end) = between(&features.rings, ring, |&end| end);
+            &self.corners()[first..end]
+        })
+    }
+
     /// The features at a place on the map: those with a point or a line within `reach` of it, and those with a polygon
     /// around it. The one that is drawn on top comes first, and at most `most` are named.
     pub fn find(&self, at: (f64, f64), reach: Reach, most: usize) -> Found {
@@ -449,23 +480,9 @@ impl PlacedFeatures {
             height,
             rgba: vec![0; width * height * 4],
         };
-        let tile = Tile {
-            area,
-            scale: (width as f64 / area.width(), height as f64 / area.height()),
-            size: (width as f64, height as f64),
-            margin: style.reach() + 1.5,
-        };
+        let tile = Tile::new(area, width, height, style.reach() + 1.5);
         let reach = tile.reach();
-        let mut found = Vec::new();
-        self.shapes.visit(&mut |level, index, around| {
-            let is_in = overlaps(around, &reach);
-            if is_in && level == 0 {
-                found.push(self.order[index] as usize);
-            }
-            is_in
-        });
-        // Lower numbers first, so that a picture does not depend on how the shapes were sorted.
-        found.sort_unstable();
+        let found = self.found(&reach);
 
         let mut ink = Ink::new(width, height);
         let features = &*self.features;
@@ -610,19 +627,29 @@ fn sorted_by_place(boxes: Vec<Area>, order: Vec<u32>) -> (Vec<Area>, Vec<u32>) {
 }
 
 /// Part of a map that is drawn.
-struct Tile {
-    area: Area,
+pub(crate) struct Tile {
+    pub(crate) area: Area,
     /// Pixels for each unit of the map, across and down.
     scale: (f64, f64),
     /// In pixels.
-    size: (f64, f64),
+    pub(crate) size: (f64, f64),
     /// How far beyond the edge something can lie and still be seen, in pixels.
     margin: f64,
 }
 
 impl Tile {
+    /// A picture of an area in so many pixels, in which things are seen that lie up to `margin` pixels beyond its edge.
+    pub(crate) fn new(area: Area, width: usize, height: usize, margin: f64) -> Self {
+        Tile {
+            area,
+            scale: (width as f64 / area.width(), height as f64 / area.height()),
+            size: (width as f64, height as f64),
+            margin,
+        }
+    }
+
     /// The area with what is near enough to be seen in it.
-    fn reach(&self) -> Area {
+    pub(crate) fn reach(&self) -> Area {
         let (across, down) = (self.margin / self.scale.0, self.margin / self.scale.1);
         Area {
             west: self.area.west - across,
@@ -632,10 +659,18 @@ impl Tile {
         }
     }
 
-    fn pixel(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(crate) fn pixel(&self, (x, y): (f64, f64)) -> (f64, f64) {
         (
             (x - self.area.west) * self.scale.0,
             (self.area.north - y) * self.scale.1,
+        )
+    }
+
+    /// The place on the map of a pixel.
+    pub(crate) fn place(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        (
+            self.area.west + x / self.scale.0,
+            self.area.north - y / self.scale.1,
         )
     }
 
@@ -766,7 +801,7 @@ fn narrow((x, y): (f64, f64)) -> (f32, f32) {
 }
 
 /// The part of a line from one point to another that lies within the edges west, north, east and south, in that direction.
-fn cut(
+pub(crate) fn cut(
     from: (f64, f64),
     to: (f64, f64),
     [left, top, right, bottom]: [f64; 4],

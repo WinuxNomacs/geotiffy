@@ -100,6 +100,13 @@ class VectorStyle:
 
     Without `column`, a ramp and classes follow the heights. `"reversed": True` turns a ramp around.
     """
+    label: Mapping[str, Any] | None = field(default=None, hash=False)
+    """What is written at each feature, as a style file says it. Without it, nothing is.
+
+    `{"column": "name"}` writes what a column holds, and `{}` the heights. `"size"` is the height of the text in pixels, from 6
+    to 100 and 13 without it, and `"colour"` its colour as "#rrggbb", black without it. A label that would lie over another is
+    left out, and a letter that the built-in font lacks is drawn as a small box.
+    """
 
     def __post_init__(self) -> None:
         colour = self.colour
@@ -117,9 +124,12 @@ class VectorStyle:
             raise ValueError(f"the shape of points is a word, and not {self.shape!r}")
         if self.colour_by is not None and not isinstance(self.colour_by, Mapping):
             raise TypeError(f"colour_by is a dictionary, and not {type(self.colour_by).__name__}")
+        if self.label is not None and not isinstance(self.label, Mapping):
+            raise TypeError(f"label is a dictionary, and not {type(self.label).__name__}")
         # The engine checks the rest, and says the rule as a file would hold it, so that a look that is read equals the one saved.
         checked = json.loads(_engine.vector_style(self._given()))["vector"]
         object.__setattr__(self, "colour_by", checked.get("colour_by"))
+        object.__setattr__(self, "label", checked.get("label"))
         for name in ["line_width", "point_size", "fill"]:
             object.__setattr__(self, name, float(checked[name]))
 
@@ -144,6 +154,7 @@ class VectorStyle:
             look["fill"],
             look.get("shape", "circle"),
             look.get("colour_by"),
+            look.get("label"),
         )
 
     def _given(self) -> str:
@@ -157,6 +168,8 @@ class VectorStyle:
         }
         if self.colour_by is not None:
             look["colour_by"] = dict(self.colour_by)
+        if self.label is not None:
+            look["label"] = {"size": 13, "colour": "#000000", **self.label}
         return json.dumps({"geotiffy_vector_style": 1, "vector": look}, default=to_plain, allow_nan=False)
 
 

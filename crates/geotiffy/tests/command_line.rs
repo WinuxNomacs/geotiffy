@@ -915,6 +915,36 @@ fn picture_draws_a_vector_file_whole_in_its_own_coordinate_system() {
         Some(0)
     );
     assert_eq!(middle("bluer.png"), [0, 0, 255, 255]);
+    // A style can say what is written at each feature: here its height, which a file without heights has none of,
+    // and then a column.
+    let labelled = |label: &str| {
+        look("#0000ff").replace(r#""fill": 1"#, &format!(r#""fill": 1, "label": {label}"#))
+    };
+    fs::write(
+        at("high.style.json"),
+        labelled(r##"{"size": 30, "colour": "#ff0000"}"##),
+    )
+    .unwrap();
+    let high = [&styled[..1], &["high.png", "--style", "high.style.json"]].concat();
+    assert_eq!(draw(&high), (Some(0), String::new()));
+    assert!(pixels(&at("high.png")) == pixels(&at("blue.png")));
+    let named = square.replace(r#""properties": {}"#, r#""properties": {"crop": "Rye"}"#);
+    fs::write(at("named.geojson"), named).unwrap();
+    let by_crop = labelled(r##"{"column": "crop", "size": 30, "colour": "#ff0000"}"##);
+    fs::write(at("crop.style.json"), by_crop).unwrap();
+    let crop = ["named.geojson", "crop.png", "--style", "crop.style.json"];
+    assert_eq!(draw(&crop), (Some(0), String::new()));
+    let (width, height, rgba) = pixels(&at("crop.png"));
+    let is_red = |pixel: &[u8]| pixel[0] > 200 && pixel[2] < 60 && pixel[3] == 255;
+    let red: Vec<usize> = (0..width * height)
+        .filter(|at| is_red(&rgba[at * 4..][..4]))
+        .collect();
+    // The letters are in the middle of the square, and nowhere else.
+    assert!(red.len() > 100, "{}", red.len());
+    let far = |at: &&usize| {
+        (*at % width).abs_diff(width / 2) > 40 || (*at / width).abs_diff(height / 2) > 25
+    };
+    assert_eq!(red.iter().filter(far).count(), 0);
     // The style is never written over, also under a name that a picture may have, and one that cannot be used is an
     // error that names it.
     fs::write(at("look.png"), look("#0000ff")).unwrap();

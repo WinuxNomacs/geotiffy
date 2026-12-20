@@ -26,6 +26,8 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 clap = { version = "=4.6.10", features = ["derive", "string"] }
+# The font of labels on the map, which is that of the window: only its files, no code.
+epaint_default_fonts = "=0.38.0"
 flate2 = "=1.1.11"
 libc = "=0.2.191"
 objc2 = "=0.6.5"
@@ -35,6 +37,8 @@ png = "=0.18.1"
 pyo3 = { version = "=0.30.1", features = ["abi3-py311"] }
 pyo3-build-config = "=0.30.1"
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
+# Reads the outlines of letters from the font. The version that egui brings in.
+skrifa = "=0.49.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 # Without "float_roundtrip" the last digit of a number can change when it is read.
 serde_json = { version = "=1.0.157", features = ["float_roundtrip", "preserve_order"] }

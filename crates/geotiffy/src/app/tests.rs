@@ -77,6 +77,7 @@ fn is_quiet(app: &App) -> bool {
         && app.building.is_none()
         && app.to_build.is_empty()
         && app.reader.is_idle()
+        && app.labels.is_idle()
         && app.saving.is_none()
         && app.finding.is_none()
         && app.to_find.is_empty()

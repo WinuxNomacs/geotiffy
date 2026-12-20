@@ -1,7 +1,7 @@
 //! Layers of points, lines and polygons: opening them, their place on the map, projects and pictures.
 
 use geotiffy_core::{
-    ColourBy, Key as ValueKey, LayerContent, MissingLook, PointShape, Project, ProjectLayer,
+    ColourBy, Key as ValueKey, Label, LayerContent, MissingLook, PointShape, Project, ProjectLayer,
     Quantity, Ramp, Split, VectorStyle,
 };
 
@@ -229,6 +229,11 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
         width: 3.0,
         size: 9.0,
         fill: 0.5,
+        label: Some(Label {
+            size: 17.0,
+            colour: [200, 0, 90],
+            ..Label::new(Quantity::Column("name".into()))
+        }),
         ..VectorStyle::nth(0)
     };
     let crs = Crs::from_epsg(UTM).unwrap();
@@ -987,6 +992,173 @@ fn the_panel_gives_a_vector_layer_its_width_size_shape_and_fill_and_draws_it_ane
     let settled = drawn(&mut window);
     window.run_steps(5);
     assert_eq!(drawn(&mut window), settled);
+}
+
+#[test]
+fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let layer = vector(&mut window, 0);
+    let label = |window: &mut Window| look(window).label;
+    let counts = |window: &mut Window| app(window).labels.counts(layer).cloned();
+    let seen = |window: &mut Window| {
+        let app = app(window);
+        app.view.unwrap().area(app.canvas)
+    };
+    assert_eq!((label(&mut window), counts(&mut window)), (None, None));
+    // Flat features have no heights to label by.
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Label by:");
+    list.click();
+    window.run_steps(4);
+    assert!(window.query_by_label("The height").is_none());
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    assert!(window.query_by_label("Text size:").is_none());
+
+    choose(&mut window, "Label by:", "kind");
+    let by_kind = Label::new(Quantity::Column("kind".into()));
+    assert_eq!(label(&mut window), Some(by_kind.clone()));
+    // Drawn for what the window shows, as a picture of its own, and each field has its label.
+    let shown = |shown: usize| {
+        Some(Ok(labels::Counts {
+            shown,
+            left_out: 0,
+            with_unknown_letters: 0,
+        }))
+    };
+    assert_eq!(counts(&mut window), shown(3));
+    let drawn = app(&mut window).labels.drawn(layer);
+    assert_eq!(drawn, Some((seen(&mut window), true)));
+    assert!(window.query_by_label_contains("left out").is_none());
+    // The picture lies over the map, as see-through as the layer. Until that of another view is ready, it moves with
+    // the map.
+    let shape = |window: &mut Window, opacity: f32, moved: f32, newer: u64| {
+        let context = window.ctx.clone();
+        let app = app(window);
+        let (shown, canvas) = (&app.vectors[&layer], app.canvas);
+        let mut view = app.view.unwrap();
+        view.centre.0 += f64::from(moved) * view.scale;
+        let LayerData::Vector(data) = &app.map.layer(layer).unwrap().data else {
+            panic!("not a vector")
+        };
+        let mut version = shown.version;
+        version.style += newer;
+        let from = labels::From {
+            features: shown.placed.as_ref().unwrap(),
+            style: &data.style,
+            version,
+            opacity,
+        };
+        let shape = app.labels.draw(layer, from, (canvas, view), &context)?;
+        let egui::Shape::Mesh(mesh) = shape else {
+            panic!("not a picture")
+        };
+        let corners = (mesh.vertices[0].pos, mesh.vertices[3].pos);
+        Some((
+            corners.0 - canvas.min,
+            corners.1 - canvas.max,
+            mesh.vertices[0].color,
+        ))
+    };
+    let (left, right, tint) = shape(&mut window, 1.0, 0.0, 0).unwrap();
+    assert!(
+        left.length() < 0.01 && right.length() < 0.01,
+        "{left:?} {right:?}"
+    );
+    assert_eq!(tint, egui::Color32::WHITE);
+    let (left, right, tint) = shape(&mut window, 0.5, 40.0, 0).unwrap();
+    assert!((left.x + 40.0).abs() < 0.01 && (right.x + 40.0).abs() < 0.01 && left.y.abs() < 0.01);
+    assert_eq!(tint, egui::Color32::from_white_alpha(128));
+    wait(&mut window, "the labels", is_quiet);
+    // Labels of what the layer was before are not shown over what it is now.
+    assert!(shape(&mut window, 1.0, 0.0, 1).is_none());
+    wait(&mut window, "the labels", is_quiet);
+
+    // The size and the colour stay when the labels are of another column.
+    type_number(&mut window, "Text size:", "20");
+    choose(&mut window, "Label by:", "trees");
+    let by_trees = Label {
+        size: 20.0,
+        ..Label::new(Quantity::Column("trees".into()))
+    };
+    assert_eq!(label(&mut window), Some(by_trees));
+    // No larger than can be drawn.
+    type_number(&mut window, "Text size:", "500");
+    assert_eq!(label(&mut window).unwrap().size, Label::LARGEST);
+    type_number(&mut window, "Text size:", "13");
+
+    // The map is moved: the labels are drawn for where it is now.
+    let before = seen(&mut window);
+    app(&mut window).view.as_mut().unwrap().centre.0 += 0.002;
+    wait(&mut window, "the labels", is_quiet);
+    let now = seen(&mut window);
+    assert!(now.west > before.west);
+    assert_eq!(app(&mut window).labels.drawn(layer), Some((now, true)));
+    // From far away the fields lie in one place, and one label is left of three, which the panel says.
+    app(&mut window).view.as_mut().unwrap().scale *= 200.0;
+    wait(&mut window, "the labels", is_quiet);
+    let far = Some(Ok(labels::Counts {
+        shown: 1,
+        left_out: 2,
+        with_unknown_letters: 0,
+    }));
+    assert_eq!(counts(&mut window), far);
+    window.get_by_label_contains("2 labels are left out here");
+    // Where the view shows none of the layer, there is no picture.
+    app(&mut window).view.as_mut().unwrap().centre.0 += 50.0;
+    wait(&mut window, "the labels", is_quiet);
+    assert_eq!(counts(&mut window), shown(0));
+    assert!(!app(&mut window).labels.drawn(layer).unwrap().1);
+
+    // A picture of the map has them at the size of its pixels.
+    let size = |window: &mut Window, scale: f32| {
+        let order = app(window).order(scale).unwrap();
+        match &order.layers[0].content {
+            saving::Content::Vector(_, style) => style.label.as_ref().unwrap().size,
+            _ => panic!("not a vector"),
+        }
+    };
+    assert_eq!(
+        (size(&mut window, 1.0), size(&mut window, 2.0)),
+        (13.0, 26.0)
+    );
+
+    // Without labels, nothing is kept of them.
+    choose(&mut window, "Label by:", "None");
+    assert_eq!((label(&mut window), counts(&mut window)), (None, None));
+    assert!(app(&mut window).labels.drawn(layer).is_none());
+}
+
+#[test]
+fn the_panel_says_which_labels_cannot_be_written_or_have_no_column() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("woods.geojson");
+    let wood = |west: f64, name: &str| {
+        let east = west + 0.004;
+        format!(
+            r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {{"type": "Polygon", "coordinates": [[[{west}, 44.985], [{east}, 44.985], [{east}, 44.995], [{west}, 44.995], [{west}, 44.985]]]}}}}"#
+        )
+    };
+    let all = [wood(3.005, "Oak wood"), wood(3.010, "\u{68ee}\u{6797}")].join(", ");
+    let text = format!(r#"{{"type": "FeatureCollection", "features": [{all}]}}"#);
+    fs::write(&file, text).unwrap();
+    let mut window = open(&[&file]);
+    click(&mut window, "More for woods");
+    click(&mut window, "Style");
+    choose(&mut window, "Label by:", "name");
+    window.get_by_label_contains("1 label has letters that the built-in font lacks");
+
+    // A style from elsewhere names a column that this file has not.
+    let (layer, context) = (vector(&mut window, 0), window.ctx.clone());
+    let other = VectorStyle {
+        label: Some(Label::new(Quantity::Column("owner".into()))),
+        ..VectorStyle::nth(0)
+    };
+    app(&mut window).change_vector_style(layer, other, &context);
+    wait(&mut window, "the labels", is_quiet);
+    window.get_by_label_contains("The file has no such column, so that the layer has no labels.");
+    assert!(window.query_by_label_contains("built-in font").is_none());
+    assert!(!app(&mut window).labels.drawn(layer).unwrap().1);
 }
 
 #[test]

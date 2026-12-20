@@ -9,6 +9,7 @@ use geotiffy_core::{
     UniqueValues, Within,
 };
 
+use super::labels::MapLabels;
 use super::layers::{Action, note, warning};
 use super::legend::{class_names, class_spread, number, show_ramp, texts, value_name};
 use super::panels;
@@ -84,7 +85,7 @@ impl Styling {
         &mut self,
         ui: &mut Ui,
         map: &Map,
-        vectors: &HashMap<LayerId, VectorShown>,
+        (vectors, labels): (&HashMap<LayerId, VectorShown>, &MapLabels),
         finding: &[&LayerId],
         actions: &mut Vec<Action>,
     ) {
@@ -114,6 +115,7 @@ impl Styling {
                 let others: Vec<(LayerId, &str)> = others
                     .map(|layer| (layer.id(), layer.name.as_str()))
                     .collect();
+                let features = features.map(|features| (features, labels.counts(id)));
                 return self.show_vector(ui, id, vector, features, &others, actions);
             }
             _ => return,

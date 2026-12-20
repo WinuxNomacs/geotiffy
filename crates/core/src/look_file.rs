@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::classes::Split;
 use crate::error::{Error, Result, printable};
 use crate::feature_colours::{ColourBy, Key, Quantity};
+use crate::labels::Label;
 use crate::new_file::{NewFile, with_suffix};
 use crate::placed_features::{PointShape, VectorStyle};
 use crate::ramps::Ramp;
@@ -163,6 +164,21 @@ pub(crate) struct LookDocument {
     /// What the colour of each feature follows from. Without it, all have `colour`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) colour_by: Option<ColourDocument>,
+    /// What is written at each feature. Nothing without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) label: Option<LabelDocument>,
+}
+
+/// What is written at each feature: what it has in a column, or without one its height.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LabelDocument {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    column: Option<String>,
+    /// The height of a line of text, in pixels.
+    size: f32,
+    /// As `#rrggbb`.
+    colour: String,
 }
 
 impl LookDocument {
@@ -174,6 +190,14 @@ impl LookDocument {
             fill: style.fill,
             shape: (style.shape != PointShape::Circle).then(|| style.shape.name().to_owned()),
             colour_by: ColourDocument::of(&style.colours),
+            label: style.label.as_ref().map(|label| LabelDocument {
+                column: match &label.by {
+                    Quantity::Column(name) => Some(name.clone()),
+                    Quantity::Height => None,
+                },
+                size: label.size,
+                colour: colour_text(label.colour),
+            }),
         }
     }
 
@@ -191,6 +215,15 @@ impl LookDocument {
             Some(rule) => rule.rule()?,
             None => ColourBy::One,
         };
+        let label = match self.label {
+            Some(label) => Some(Label {
+                by: label.column.map_or(Quantity::Height, Quantity::Column),
+                size: label.size,
+                colour: VectorStyle::colour_from(&label.colour)
+                    .ok_or("has a label in a colour that is not written as #rrggbb")?,
+            }),
+            None => None,
+        };
         Ok(VectorStyle {
             colour,
             width: self.line_width,
@@ -198,6 +231,7 @@ impl LookDocument {
             fill: self.fill,
             shape,
             colours,
+            label,
         })
     }
 }
@@ -474,12 +508,40 @@ mod tests {
                 split: Split::Typed,
                 limits: vec![1.0, 2.5],
             },
+            label: Some(Label {
+                by: Quantity::Column("name".into()),
+                size: 17.5,
+                colour: [250, 128, 0],
+            }),
         };
         let beside = VectorStyle::beside(&file);
         assert_eq!(beside, folder.path().join("fields.geojson.style.json"));
         style.save(&beside, &[&file], true).unwrap();
         assert_eq!(VectorStyle::kept_beside(&file).unwrap().unwrap(), style);
         assert_eq!(VectorStyle::of_file(&file, None).unwrap(), style);
+        let text = fs::read_to_string(&beside).unwrap();
+        let label = r##""label": {
+      "column": "name",
+      "size": 17.5,
+      "colour": "#fa8000"
+    }"##;
+        assert!(text.contains(label), "{text}");
+        // Labelled by the height, it names no column.
+        let by_height = VectorStyle {
+            label: Some(Label::new(Quantity::Height)),
+            ..VectorStyle::nth(1)
+        };
+        let text = by_height.to_json().unwrap();
+        assert!(
+            text.contains(
+                r##""label": {
+      "size": 13.0,
+      "colour": "#000000"
+    }"##
+            ),
+            "{text}"
+        );
+        assert_eq!(VectorStyle::from_json(&text).unwrap(), by_height);
         assert_eq!(
             VectorStyle::from_json(&style.to_json().unwrap()).unwrap(),
             style
@@ -512,7 +574,9 @@ mod tests {
         let look =
             r##""vector": {"colour": "#102030", "line_width": 1, "point_size": 2, "fill": 0.5}"##;
         let good = format!(r#"{{"geotiffy_vector_style": 1, {look}}}"#);
-        assert_eq!(VectorStyle::from_json(&good).unwrap().colour, [16, 32, 48]);
+        // A file from before there were labels has none.
+        let read = VectorStyle::from_json(&good).unwrap();
+        assert_eq!((read.colour, read.label), ([16, 32, 48], None));
         for (text, wrong) in [
             ("{".to_owned(), "it is damaged"),
             ("{}".to_owned(), "it is not a style made by Geotiffy"),
@@ -546,6 +610,27 @@ mod tests {
                     r#""fill": 0.5, "colour_by": {"column": "a"}"#,
                 ),
                 "without a ramp",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r##""fill": 0.5, "label": {"size": 12, "colour": "black"}"##,
+                ),
+                "it has a label in a colour that is not written as #rrggbb",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r##""fill": 0.5, "label": {"size": 1000, "colour": "#000000"}"##,
+                ),
+                "some of its numbers make no sense",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r##""fill": 0.5, "label": {"size": 12, "colour": "#000000", "font": "Arial"}"##,
+                ),
+                "it is damaged",
             ),
         ] {
             let said = problem(&text);

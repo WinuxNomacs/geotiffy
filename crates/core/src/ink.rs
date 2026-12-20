@@ -9,6 +9,9 @@ pub(crate) struct Ink {
     sums: Vec<f32>,
     /// The rows that outlines have touched since they were last added up.
     rows: Option<(usize, usize)>,
+    /// The columns that they have touched, from one up to another: a small outline in a wide picture costs what it
+    /// covers, and not the width of the picture.
+    columns: (usize, usize),
     /// The rows that are not empty, from one up to another.
     touched: Option<(usize, usize)>,
     /// For each row, the columns that are not empty, from one up to another. Laying the ink over a picture then costs
@@ -24,6 +27,7 @@ impl Ink {
             cover: vec![0.0; width * height],
             sums: Vec::new(),
             rows: None,
+            columns: (usize::MAX, 0),
             touched: None,
             spans: vec![(0, 0); height],
         }
@@ -131,6 +135,10 @@ impl Ink {
             let at = |y: f32| (top.0 + (y - top.1) * slope).clamp(0.0, width);
             let (one, other) = (at(upper), at(lower));
             let (left, right) = (one.min(other), one.max(other));
+            self.columns = (
+                self.columns.0.min(left as usize),
+                self.columns.1.max(right as usize + 2),
+            );
             let sums = &mut self.sums[row * (self.width + 1)..][..=self.width];
             let first = left as usize;
             if right <= first as f32 + 1.0 || first >= self.width {
@@ -168,12 +176,15 @@ impl Ink {
         let Some((first, end)) = self.rows.take() else {
             return;
         };
+        // Beyond the columns that the sides touched, an outline adds nothing: it ends where it began.
+        let (from, to) = std::mem::replace(&mut self.columns, (usize::MAX, 0));
+        let (from, to) = (from.min(self.width), to.min(self.width + 1));
         for row in first..end {
-            let sums = &mut self.sums[row * (self.width + 1)..][..=self.width];
-            let cover = &mut self.cover[row * self.width..][..self.width];
+            let sums = &mut self.sums[row * (self.width + 1)..][from..to];
+            let cover = &mut self.cover[row * self.width..][from..to.min(self.width)];
             let mut sum = 0.0;
             let (mut left, mut right) = (self.width, 0);
-            for (column, (cover, added)) in cover.iter_mut().zip(&*sums).enumerate() {
+            for (column, (cover, added)) in (from..).zip(cover.iter_mut().zip(&*sums)) {
                 sum += added;
                 let turns = sum.abs() % 2.0;
                 let inside = 1.0 - (1.0 - turns).abs();

@@ -92,11 +92,7 @@ fn three_digits(value: f64) -> String {
     format!("{:.0}", (value / step).round() * step)
 }
 
-/// Without the digits that only come from calculating with binary numbers.
-pub fn number_text(value: f64) -> String {
-    let rounded: f64 = format!("{value:.11e}").parse().unwrap_or(value);
-    geotiffy_core::Number::Real(rounded).to_string()
-}
+pub use geotiffy_core::number_text;
 
 #[cfg(test)]
 mod tests {

@@ -11,7 +11,7 @@ use super::about::About;
 use super::measuring::{Kind, Measuring};
 use super::tiles::{Division, Seen};
 use super::view::View;
-use super::{ANALYSE, App, EDIT, EXPORT, Leaving, background, measuring};
+use super::{ANALYSE, App, EDIT, EXPORT, Leaving, background, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
@@ -219,6 +219,7 @@ impl App {
         let mut seen = Vec::new();
         let mut under = Vec::new();
         let mut basemaps = Vec::new();
+        let mut labelled = Vec::new();
         let layers = self.map.layers().iter().rev();
         for layer in layers.filter(|layer| layer.is_visible && layer.opacity > 0.0) {
             let (id, opacity) = (layer.id(), layer.opacity);
@@ -257,8 +258,23 @@ impl App {
                     under: std::mem::take(&mut under),
                     part: None,
                 });
+                // Over the layer, and under the next one: its labels, drawn for this view and not in tiles.
+                if vector.style.label.is_some()
+                    && let Ok(features) = &shown.placed
+                {
+                    let from = labels::From {
+                        features,
+                        style: &vector.style,
+                        version: shown.version,
+                        opacity,
+                    };
+                    let shape = (self.labels).draw(id, from, (window, view), painter.ctx());
+                    under.extend(shape);
+                    labelled.push(id);
+                }
             }
         }
+        self.labels.keep_only(&labelled);
         // Without a division no layer has a place, so there is none to draw.
         let wanted = match self.division {
             Some(division) => self.tiles.draw(painter, window, view, division, &seen),
