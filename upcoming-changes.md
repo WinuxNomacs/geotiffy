@@ -42,7 +42,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): part 6 of the vector layers (GeoPackage) is merged into `main`. Part 7 (KML, KMZ and GPX) is planned
-([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`: steps 1 and 2 are done, and two older bugs that step 2 found are fixed first on `fix-fill-and-first-view`, then step 3. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`: steps 1 and 2 are done (and two older bugs that step 2 found are fixed in `main`); step 3, the colours of a KML, is next. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
@@ -909,12 +909,13 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
   gone from the file, a KMZ with one folder), 4 in `crates/python/tests/test_kml.py`. Windows: 921 of 921, Python 175 passed, clippy,
   fmt, ruff and mypy clean. Breaks on purpose: 4, all noticed. The real window: the dialog for a KML and a GPX, and their layers on the
   map (`markup.ps1` and `make_markup.py` in the skill `check-window`).
-- **Found in step 2,** both older than this part (on `main` too), fixed on the branch `fix-fill-and-first-view` before step 3:
+- **Found in step 2,** both older than this part (on `main` too), fixed on the branch `fix-fill-and-first-view`, merged into `main` and
+  into `vector-kml` (2026-12-20; a test each, both seen to fail, and the real window shows them right):
   - In the window, a tile of a vector layer that lies wholly inside a polygon, with none of its outline in it, is left unfilled: a
     hole in the fill. `Tile::side` drops what lies right of a tile, and `Ink::fill` then adds up only the columns that sides touched.
     The picture of the command line is right, since it is one tile.
   - Layers added by the dialog open one after the other, and the first one sets the view: a GPX whose waypoints are one point opens
-    at 1:36 on it. The map should show all of them.
+    at 1:36 on it. Now, once all have opened, the map shows them whole; a map that already shows something keeps its view.
 
 ### Decided by the user, 2026-12-17
 
