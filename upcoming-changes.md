@@ -54,8 +54,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2, 4, 6 and 7 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): the planning pass is done and the order agreed. Next: plan the 3D trial with the user (1 above). macOS is merged, and
-nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+**Where to go on** (2026-12-20): the 3D trial is planned with the user ([plan](#planned-the-3d-trial)); next is building it, on a branch `3d-trial`.
+macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode, and the 3D trial's check
+(before the 3D phase is merged).
 
 **Done**
 
@@ -250,6 +251,52 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planned: the 3D trial
+
+Planned with the user on 2026-12-20. Like the proof of the stack: it settles what the 3D phase rests on before that phase is designed, and builds only
+what the phase keeps. Research behind it: [Later: 3D](#later-3d).
+
+### What the code has today
+
+- `values_at` in `crates/core/src/placed.rs` gives a band's values on a grid of any area, from the overview that suits it, between the four pixels
+  around each point. The heights of a tile come from it, so they are not stepped.
+- The 2D map divides itself into tiles by level (`Division` in `app/tiles.rs`), and threads in `app/reader.rs` draw each tile's picture with its
+  style. The same pictures can lie over the surface.
+- `View` in `app/view.rs` is a centre and a scale; `to_map` and `to_window` serve every tool at a place.
+- The window draws with wgpu 30.0.2 (DirectX 12 on Windows). WARP, Windows' software renderer, is on this machine. The el9 image has no Mesa.
+
+### Design
+
+- **Core, no graphics card:** heights of a tile as a grid with a border of one sample (`values_at`, made public as `heights`); a camera that turns
+  around a point on the ground (heading, tilt, distance) with its matrices in f64; which tiles at which level a view needs, coarser further away;
+  and a ray from a point of the window onto the heights (picking). All of it tested without a window.
+- **Window:** a 3D view in the place of the map. It draws into textures of its own (colour and depth) in the `prepare` step of a paint callback and
+  shows the result as an image: one shared grid mesh, the heights of each tile in a texture, the tile's picture from the 2D map draped over it,
+  skirts against cracks, heights exaggerated by a factor, and a sky in a gradient behind. Coordinates are relative to a centre near the camera.
+- **Controls:** drag moves, as on the 2D map; the right button drags to turn and tilt; the wheel goes closer to the place under the pointer. A
+  click gives the place and its height in the status bar.
+- **Left out, for the 3D phase:** vectors at their heights, measuring and the brush in 3D, a 2D and a 3D view side by side, pictures of the 3D view,
+  projects keeping the camera, Python, the trackpad.
+
+### Decided by the user, 2026-12-20
+
+- Merged into `main` when it passes. A "3D" button on the map shows only while the variable `GEOTIFFY_3D` is set, until the 3D phase gives the view
+  its place.
+- Mesa's software drivers go into the el9 image (`mesa-vulkan-drivers`, and EGL for OpenGL), so the Linux tests render as the Windows tests do on WARP.
+  Only the test image changes, not the program. Which file is lavapipe's is checked there (`rpm -ql`).
+- Our own matrices (about 200 lines), f64 for picking and f32 for the card, in place of glam.
+- The Mac check (Metal) is done the next time the user is at the Mac: the trial finishes on Windows and Linux, and the Mac run must pass before the 3D
+  phase is merged.
+
+### What the trial must show (each a test or a check)
+
+- The heights of a tile match GDAL's at the same points, within a tolerance written in the test; a ray finds a known height on a synthetic surface.
+- A test renders the view on a software adapter (WARP on Windows, Mesa on Linux) and checks the picture: sky above, the surface below, a near hill
+  hiding a far one, no sky between tiles.
+- A UTM file far from its origin renders without jitter; a file in degrees gets its sides in metres.
+- `check-window`: a new script turns the hills in the real window on DirectX 12 and WARP, with resizes, and in WSL; on the Mac by hand.
+- The time of a frame at 1200 x 800 on the hills and on a large synthetic file with overviews, measured and written here.
 
 ## Done: planning up to the release
 
