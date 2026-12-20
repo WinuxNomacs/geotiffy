@@ -158,6 +158,22 @@ pub fn write_contours(
     })
 }
 
+/// Traces the lines in values that are `width` to a row, where a pixel without data is not a number, and draws each with its
+/// height. Their points lie between the middles of pixels, which are half a pixel from the top left corner of the first one.
+pub(crate) fn trace(levels: &Levels, values: &[f64], width: usize, draw: Draw) -> Result<()> {
+    let levels = Ladder::new(levels)?;
+    let finite = values.iter().copied().filter(|value| value.is_finite());
+    let reached = finite.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+        (low.min(value), high.max(value))
+    });
+    levels.check(reached)?;
+    let mut tracer = Tracer::new(&levels, width, draw);
+    for row in values.chunks_exact(width) {
+        tracer.add(row)?;
+    }
+    tracer.finish()
+}
+
 /// Levels that have been checked. They are counted, and the number of one says how high it is.
 struct Ladder(Levels);
 

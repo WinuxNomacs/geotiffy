@@ -6,6 +6,7 @@ mod charts;
 mod classes;
 mod comparing;
 mod computing;
+mod contour_lines;
 mod contours;
 mod converting;
 mod datums;

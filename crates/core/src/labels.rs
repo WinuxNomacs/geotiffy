@@ -423,20 +423,30 @@ const STRAIGHT: f32 = 0.9;
 impl Run {
     /// The longest part of a line that the picture shows without a break. `None` when it shows none of it.
     fn longest(line: &[(f64, f64)], tile: &Tile) -> Option<Run> {
-        let edges = [0.0, 0.0, tile.size.0, tile.size.1];
+        let pixels: Vec<(f64, f64)> = line.iter().map(|&place| tile.pixel(place)).collect();
+        // Of two that are as long, the first.
+        let runs = Run::all(&pixels, tile.size).into_iter();
+        runs.reduce(|longest, run| match run.length > longest.length {
+            true => run,
+            false => longest,
+        })
+    }
+
+    /// The parts of a line, in pixels, that a picture of this size shows without a break, each with some length.
+    fn all(line: &[(f64, f64)], size: (f64, f64)) -> Vec<Run> {
+        let edges = [0.0, 0.0, size.0, size.1];
         let empty = || Run {
             corners: Vec::new(),
             length: 0.0,
         };
-        let (mut longest, mut run) = (empty(), empty());
+        let (mut all, mut run) = (Vec::new(), empty());
         let mut keep = |run: &mut Run| {
             let ended = std::mem::replace(run, empty());
-            if ended.length > longest.length {
-                longest = ended;
+            if ended.length > 0.0 {
+                all.push(ended);
             }
         };
-        for [from, to] in line.array_windows() {
-            let (start, end) = (tile.pixel(*from), tile.pixel(*to));
+        for &[start, end] in line.array_windows() {
             let Some((one, other)) = cut(start, end, edges) else {
                 keep(&mut run);
                 continue;
@@ -460,7 +470,7 @@ impl Run {
             }
         }
         keep(&mut run);
-        (longest.length > 0.0).then_some(longest)
+        all
     }
 
     /// The place that lies so far along the run from its beginning.
@@ -512,6 +522,89 @@ impl Run {
 /// How far along a run its label is tried, as parts of its length: in the middle first, and where another label is, to
 /// either side.
 const PLACES: [f32; 3] = [0.5, 0.25, 0.75];
+
+/// About how far apart, in pixels, the labels along one line are.
+const APART: f32 = 300.0;
+
+/// A line with its text, the height it stands for, and its points in pixels of a picture.
+pub(crate) type Labelled = (String, f64, Vec<(f64, f64)>);
+
+/// Labels along lines given in pixels of a picture of `area` in `width` by `height` pixels: as many along each as fit about
+/// [`APART`] pixels apart, where it is long and straight enough, and none that would lie over another. Earlier lines come
+/// first.
+pub(crate) fn along_lines(
+    lines: &[Labelled],
+    label: &Label,
+    area: Area,
+    width: usize,
+    height: usize,
+) -> Labels {
+    let mut labels = Labels {
+        placed: Vec::new(),
+        left_out: 0,
+        with_unknown_letters: 0,
+        size: label.size,
+        colour: label.colour,
+        edge: label.edge(),
+        width,
+        height,
+    };
+    if !label.can_be_drawn() || width == 0 || height == 0 {
+        return labels;
+    }
+    let tile = Tile::new(area, width, height, 0.0);
+    let writer = Writer::new(label.size);
+    let room = ROOM + label.edge_width() / 2.0;
+    let mut taken = Taken::new(width, height);
+    for (number, (text, height, line)) in lines.iter().enumerate() {
+        let written = writer.write(text);
+        if written.width <= 0.0 {
+            continue;
+        }
+        for run in Run::all(line, tile.size) {
+            let count = (run.length / APART).floor().max(1.0) as usize;
+            for index in 0..count {
+                let middle = run.length * (index as f32 + 0.5) / count as f32;
+                let Some((from, direction)) = run.line_for(middle, written.width, writer.capital)
+                else {
+                    continue;
+                };
+                let room_of = Room {
+                    from,
+                    direction,
+                    width: written.width,
+                    rise: writer.rise,
+                    fall: writer.fall,
+                    capital: writer.capital,
+                    room,
+                };
+                let around = room_of.around();
+                if !taken.is_in_picture(around) {
+                    continue;
+                }
+                let squares = room_of.squares();
+                if labels.placed.len() >= MOST || taken.is_taken(&squares) {
+                    labels.left_out += 1;
+                    continue;
+                }
+                taken.take(&squares);
+                let pixel = run.at(middle);
+                labels.with_unknown_letters += usize::from(written.missing > 0);
+                labels.placed.push(PlacedLabel {
+                    feature: number,
+                    text: text.clone(),
+                    at: tile.place((f64::from(pixel.0), f64::from(pixel.1))),
+                    height: Some(*height),
+                    direction,
+                    from,
+                    written: written.clone(),
+                    around,
+                });
+            }
+        }
+    }
+    labels
+}
 
 /// What a label takes of a picture, whichever way it is turned.
 struct Room {

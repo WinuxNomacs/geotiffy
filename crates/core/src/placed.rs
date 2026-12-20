@@ -1,11 +1,14 @@
+use std::sync::Mutex;
+
 use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
+use crate::finish::Finish;
 use crate::identify::Pixel;
 use crate::map_picture::{Drawn, draw_map};
 use crate::picture::Picture;
 use crate::raster::{Raster, Window};
 use crate::relief::Shade;
-use crate::style::{Colours, Style};
+use crate::style::{Colours, Range, Rule, Style};
 
 /// A rectangle on a map, in the units of its coordinate system.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,7 +101,12 @@ pub struct PlacedRaster {
     extent: Area,
     pixel_size: f64,
     shorter_side: f64,
+    /// The range of values of a band, without those that a finish hides, once it has been found.
+    ranges: Mutex<Vec<(BandRange, Option<Range>)>>,
 }
+
+/// What the range of a band is found for: the band, and the values hidden and the limits of what is seen.
+type BandRange = (usize, Vec<Range>, Option<Range>);
 
 /// Part of a map, drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +191,7 @@ impl PlacedRaster {
             extent,
             pixel_size,
             shorter_side: (across.0.hypot(across.1)).min(down.0.hypot(down.1)),
+            ranges: Mutex::default(),
         })
     }
 
@@ -285,6 +294,11 @@ impl PlacedRaster {
             },
             is_rough: false,
         };
+        // Its contour lines are drawn over nothing.
+        if style.has_lines_alone() {
+            style.check(self.raster.info())?;
+            return Ok(drawing);
+        }
         let net = self.net(area, width, height);
         let whole = Window {
             x: 0,
@@ -330,6 +344,135 @@ impl PlacedRaster {
         let scale = (longest_side as f64 / across.max(down)).min(1.0);
         let side = |length: f64| ((length * scale).round() as usize).clamp(1, longest_side.max(1));
         (side(across), side(down))
+    }
+
+    /// The values of a band, in its units, at the middles of the pixels of a drawing of `area` in `width` by `height` pixels,
+    /// each between the four pixels of the raster around it, or of an overview where the raster is finer than the drawing.
+    /// Not a number where one of those four has no data or is hidden by the finish, beside the raster, and everywhere
+    /// when reading would take too long.
+    pub(crate) fn values_at(
+        &self,
+        band: usize,
+        finish: &Finish,
+        area: Area,
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<f64>> {
+        let mut values = vec![f64::NAN; width * height];
+        let net = self.net(area, width, height);
+        let whole = Window {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        let cells: Vec<Cell> = net.cells(whole).collect();
+        let Some(seen) = Area::around(cells.iter().flat_map(|cell| cell.corners)) else {
+            return Ok(values);
+        };
+        let mut scales: Vec<f64> = cells.iter().map(|cell| cell.scale(net.step)).collect();
+        let middle = scales.len() / 2;
+        let scale = *scales.select_nth_unstable_by(middle, f64::total_cmp).1;
+        let info = self.raster.info();
+        let mut power = (scale.max(1.0).log2() + 0.25).floor().min(30.0) as u32;
+        let window = loop {
+            let along = |from: f64, to: f64, whole: usize| {
+                let reduction = 1_usize << power;
+                // The pixels on each side that a value between them needs, and one more for the bend of the net.
+                let more = 1.0 + 2.0 * reduction as f64;
+                let start = (from.floor() - more).clamp(0.0, whole as f64) as usize;
+                let end = (to.ceil() + more).clamp(0.0, whole as f64) as usize;
+                let start = start / reduction * reduction;
+                let end = end.next_multiple_of(reduction).min(whole);
+                (end > start).then(|| (start, end - start))
+            };
+            let (Some((x, width)), Some((y, height))) = (
+                along(seen.west, seen.east, info.width),
+                along(seen.south, seen.north, info.height),
+            ) else {
+                return Ok(values);
+            };
+            let window = Window {
+                x,
+                y,
+                width,
+                height,
+            };
+            let read = (width >> power)
+                .max(1)
+                .saturating_mul((height >> power).max(1));
+            if read <= 8 * values.len() + 4096 || power >= 30 {
+                break window;
+            }
+            power += 1;
+        };
+        let (across, down) = (
+            window.width.div_ceil(1 << power),
+            window.height.div_ceil(1 << power),
+        );
+        if !self.raster.is_worth_reading(window, across, down) {
+            return Ok(values);
+        }
+        let read = self.raster.read(band, window, across, down)?;
+        let opacity = self.raster.opacity(window, across, down)?;
+        let about = &info.bands[band - 1];
+        let (times, plus) = about.conversion;
+        let heights: Vec<f64> = (read.iter().enumerate())
+            .map(|(index, &value)| {
+                let is_unseen = (opacity.as_ref())
+                    .is_some_and(|opacity| (opacity[index] * 255.0).round() == 0.0);
+                match is_unseen
+                    || about.is_missing(value)
+                    || finish.hides(about, value)
+                    || finish.leaves_out(about, value)
+                {
+                    true => f64::NAN,
+                    false => value * times + plus,
+                }
+            })
+            .collect();
+        let scale = (
+            across as f64 / window.width as f64,
+            down as f64 / window.height as f64,
+        );
+        for cell in &cells {
+            for row in cell.y..(cell.y + net.step.1).min(height) {
+                for column in cell.x..(cell.x + net.step.0).min(width) {
+                    let (x, y) = cell.at(column, row, net.step);
+                    let is_inside =
+                        x >= 0.0 && y >= 0.0 && x < info.width as f64 && y < info.height as f64;
+                    if is_inside {
+                        let place = (
+                            (x - window.x as f64) * scale.0 - 0.5,
+                            (y - window.y as f64) * scale.1 - 0.5,
+                        );
+                        values[row * width + column] = between(&heights, across, place);
+                    }
+                }
+            }
+        }
+        Ok(values)
+    }
+
+    /// The values of a band, in its units, between which lie all but the lowest and the highest few, as the finish leaves
+    /// them. Found once, from the whole file or from enough of it. `None` when it has no data.
+    pub(crate) fn band_range(&self, band: usize, finish: &Finish) -> Result<Option<Range>> {
+        let key = (band, finish.hidden.clone(), finish.only);
+        let mut ranges = self
+            .ranges
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((_, range)) = ranges.iter().find(|(found, _)| *found == key) {
+            return Ok(*range);
+        }
+        let (values, _) = self.raster.sampled(band, finish)?;
+        let (times, plus) = self.raster.info().bands[band - 1].conversion;
+        let range = crate::ranges::range(values, Rule::USUAL).and_then(|range| {
+            let (one, other) = (range.low() * times + plus, range.high() * times + plus);
+            Range::new(one.min(other), one.max(other))
+        });
+        ranges.push((key, range));
+        Ok(range)
     }
 
     fn net(&self, area: Area, width: usize, height: usize) -> Net {
@@ -448,6 +591,18 @@ impl PlacedRaster {
 
 /// The most pixels in one drawing.
 pub(crate) const MAX_DRAWING: usize = 16 * 1024 * 1024;
+
+/// The value at a place between the middles of values `width` to a row, at whole numbers, from the four around it.
+fn between(values: &[f64], width: usize, (x, y): (f64, f64)) -> f64 {
+    let height = values.len() / width;
+    let within = |place: f64, length: usize| (place.max(0.0) as usize).min(length - 1);
+    let (left, top) = (x.floor(), y.floor());
+    let (right, below) = (x - left, y - top);
+    let at = |column: f64, row: f64| values[within(row, height) * width + within(column, width)];
+    let upper = at(left, top) * (1.0 - right) + at(left + 1.0, top) * right;
+    let lower = at(left, top + 1.0) * (1.0 - right) + at(left + 1.0, top + 1.0) * right;
+    upper * (1.0 - below) + lower * below
+}
 
 fn quarters(part: Window) -> [Window; 4] {
     // Cut between cells, so that no cell is drawn by halves.

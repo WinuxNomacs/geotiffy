@@ -240,6 +240,29 @@ impl App {
                     under: std::mem::take(&mut under),
                     part: (self.comparing.as_ref()).and_then(|it| it.part(id, window)),
                 });
+                // The heights of its heavier contour lines, over it as the labels of vector layers are.
+                if let (LayerData::Raster(raster), Some(division)) = (&layer.data, self.division)
+                    && raster
+                        .style
+                        .contours
+                        .as_ref()
+                        .is_some_and(|lines| lines.has_labels)
+                {
+                    let pixel = view.scale / f64::from(painter.pixels_per_point());
+                    let from = labels::From {
+                        of: labels::Labelled::Contours {
+                            file: &shown.file,
+                            map: crs.as_ref(),
+                            style: &raster.style,
+                            pixel: division.tile_pixel(pixel),
+                        },
+                        version: shown.version,
+                        opacity,
+                    };
+                    let shape = (self.labels).draw(id, from, (window, view), painter.ctx());
+                    under.extend(shape);
+                    labelled.push(id);
+                }
             } else if let (LayerData::Vector(vector), Some(extent), Some(shown)) =
                 (&layer.data, self.vector_extent(id), self.vectors.get(&id))
             {
@@ -264,8 +287,10 @@ impl App {
                     && let Ok(features) = &shown.placed
                 {
                     let from = labels::From {
-                        features,
-                        style: &vector.style,
+                        of: labels::Labelled::Features {
+                            features,
+                            style: &vector.style,
+                        },
                         version: shown.version,
                         opacity,
                     };

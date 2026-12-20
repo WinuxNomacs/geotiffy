@@ -95,6 +95,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   relief, and "Strength:" says how much, 60% at first. The layer follows edits of the heights, and is no longer shaded when they are
   removed. Saved pictures and projects keep it (a style file does not), which makes such a project one that Geotiffy 0.1.0 cannot open.
   `geotiffy picture` of a project draws it, and in Python it is `geotiffy.Layer("photo.tif", shade=heights, strength=0.5)`.
+- **Contour lines on the map:** "Contour lines" under any style of one band in the panel "Style" draws lines of equal value over its
+  colours, or alone ("Lines alone"), in a colour and a width. The difference between two lines follows the zoom (1, 2 or 5 times a
+  power of ten, so that lines lie about 32 pixels apart where the band rises evenly) or is typed; every fifth line is twice as wide and
+  carries its value where there is room. Style files, projects, saved pictures, `geotiffy picture --style` and styles in Python
+  (`style["contours"] = {"every": 10, "colour": "#5a3c28", "width": 1, "labels": True}`) keep them, which makes such a style one that
+  Geotiffy 0.1.0 cannot read. `geotiffy colours` leaves them out.
 - The bands in the JSON of `geotiffy info` have `role`, such as `"Red"` or `"NIR"`, and `wavelength`, in micrometres, when the file says it.
   In Python it is `Band.wavelength`. A style file that keeps the parts of the light of its bands is one that Geotiffy 0.1.0 cannot read.
 - A live formula that names layers by their letters reads the layers that they name. Before, "B" alone was refused and "B - A" read the

@@ -11,10 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. See it while you change it: histogram to drag, light from several sides, values between two limits, live layers, indices, shading with a
-   height layer, contour lines as a style ([plan](#next-see-it-while-you-change-it))
-2. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-3. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (11 below) should come first**
+1. What changed between two surveys: change map, numbered areas of cut and fill, lining up
+2. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (10 below) should come first**
    (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
 
 **Before the next release** (the user, 2026-12-17)
@@ -23,29 +21,39 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 **Later**
 
-4. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
-5. From raw surface to clean ground: repairs, smoothing, slope over a distance
-6. Vector layers: editing and analysis
-7. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
-8. The raster features marked "Later"
-9. Background themes
-10. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
+3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
+4. From raw surface to clean ground: repairs, smoothing, slope over a distance
+5. Vector layers: editing and analysis
+6. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
+7. The raster features marked "Later"
+8. Background themes
+9. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
 
-11. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
+10. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
     ([what is known, and what to research first](#later-3d)). Nothing is decided.
 
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+1 to 4 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 6 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 7,
-contour lines as a style, to be designed with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+**Where to go on** (2026-12-20): "See it while you change it" is complete and merged ([design and
+results](#done-see-it-while-you-change-it)). Next: plan "What changed between two surveys" with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 7 (2026-12-20): contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20)).
+  "Contour lines" under any style of one band in "Style": lines at a difference that follows the zoom (1, 2 or 5 times a power of ten, about
+  32 pixels apart across the band's range) or a typed difference, their colour and width, every fifth twice as wide with its height along
+  it ("Values on the heavier lines"), and "Lines alone". Traced per tile with a border, so they meet at tile edges. Kept in style files
+  (version 2), projects, saved pictures, `geotiffy picture --style` and Python's styles. With it, the phase is complete
+  ([design and results](#done-see-it-while-you-change-it)). Not released yet. Code in `crates/core/src/map_contours.rs`, `placed.rs`
+  (`values_at`, `band_range`), `contours.rs` (`trace`), `labels.rs` (`along_lines`), `style.rs`, `style_file.rs`, `map_picture.rs`,
+  `crates/geotiffy/src/app/styling.rs`, `reader.rs`, `labels.rs` and `canvas.rs`; tests in `crates/core/tests/contour_lines.rs`,
+  `style_file.rs`, `map_contours.rs`, `app/tests/contours.rs`, `app/reader.rs` and `crates/python/tests/test_maps.py`. Each new test was
+  seen to fail with the code it covers broken (16 breaks). Checked on Windows (1004 passed, Python 187), on Linux (el9: 1001, Python 193) and in the
+  real window (`contours.ps1` of the skill check-window: lines every 10 at 1:95000 and every 2 at 1:12000).
 - See it while you change it, part 6 (2026-12-20): shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20)).
   "Shade with:" in "Style" names another raster or live layer, also a hidden one, whose heights light and darken the colours, with the light
   of a relief and "Strength:" (60% at first); the layer follows edits of the heights and says so when they are removed. Saved pictures,
@@ -227,9 +235,9 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
 
-## Next: see it while you change it
+## Done: see it while you change it
 
-Planned 2026-12-20 with the user, from reading the code. Not begun.
+Planned 2026-12-20 with the user, from reading the code. Built in seven parts, all merged on 2026-12-20.
 
 **What it is:** the map follows while a style, a limit or a formula changes. Handles on a histogram, light from several sides, values between two
 limits, layers that are computed and have no file, indices, an orthophoto shaded by a height layer, and contour lines as a style.
@@ -292,7 +300,7 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 4. Live layers in projects, `picture` and Python (done, merged)
 5. Indices (done, merged)
 6. Shading with a height layer (done, merged)
-7. Contour lines as a style
+7. Contour lines as a style (done, merged)
 
 ### Part 3: how live layers are built (2026-12-20, from GDAL 3.13.4's source)
 
@@ -399,6 +407,22 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Following:** an edit of the height layer, or a new style or light, draws the tiles again, as for live layers. Removing the height layer
   leaves the colours unshaded, and the panel says why. A layer never shades itself through another.
 - **For a 3D view later:** a photo and its height layer is the pair that a 3D view drapes, so the same link can say what to drape it over.
+
+### Part 7: contour lines as a style (design, 2026-12-20)
+
+- **Where:** "Contour lines" is a checkbox under any style of one band (grey, a ramp, classes, unique values, relief) in the panel "Style",
+  and the lines are drawn over its colours (the user, 2026-12-20: "Checkbox on any style"). Lines alone: a checkbox "Lines alone" under
+  it leaves the colours out (Finishing has nothing that makes colours see-through, so it is part of the lines).
+- **Settings under it:** "Every:" an interval that follows the zoom (the first choice) or a typed one, in the units of the band; the colour
+  and width of the lines; every fifth line twice as wide.
+- **Labels:** the heavier lines carry their height as text, along the line, with the label drawing of vector layers: labels that would lie
+  over others are left out (the user, 2026-12-20: "Yes, on the heavier lines").
+- **How it is drawn:** each tile reads the heights of the band for its area plus a border, traces them with the marching squares of
+  `contours.rs`, and draws the lines into the tile, so that they meet at the edges of tiles. An interval that follows the zoom is the same
+  for all tiles of one level, worked out from the range of the band and the size of a pixel on the map, never from what one tile holds.
+- **Kept:** in the style, so style files (a new version, which Geotiffy 0.1.0 cannot read), projects, saved pictures, `geotiffy picture
+  --style` and Python's styles carry them.
+- **For a 3D view later:** the lines are part of the layer's picture, so a 3D view drapes them over the surface with its colours.
 
 ### For a 3D view later
 

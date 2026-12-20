@@ -3,6 +3,7 @@
 use crate::classes::{Classes, Split, UniqueValues};
 use crate::error::{Error, Result};
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 use crate::finish::Finish;
 use crate::indices::Part;
@@ -16,6 +17,59 @@ pub struct Style {
     pub finish: Finish,
     /// The band, counted from 1, that a person said plays each part of the light, for indices.
     pub parts: BTreeMap<Part, usize>,
+    /// Lines of equal value over the colours, for a style of one band.
+    pub contours: Option<ContourLines>,
+}
+
+/// Lines along which the band of a style has the same value, drawn over its colours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContourLines {
+    /// The difference between two lines, in the units of the band. `None` follows the zoom: about [`ContourLines::SPACING`] pixels
+    /// apart where the band rises as evenly as it would from its lowest values to its highest across the raster.
+    pub every: Option<f64>,
+    pub colour: [u8; 3],
+    /// In pixels of what is drawn. Every fifth line is twice as wide.
+    pub width: f32,
+    /// Whether the heavier lines carry their value as text.
+    pub has_labels: bool,
+    /// Whether the lines are drawn without the colours under them.
+    pub is_alone: bool,
+}
+
+impl ContourLines {
+    pub const WIDTHS: RangeInclusive<f32> = 0.25..=10.0;
+    /// How far apart lines that follow the zoom are, in pixels, on average.
+    pub const SPACING: f64 = 32.0;
+    /// Lines that would lie closer together than this many pixels on average are not drawn: zoomed out, a typed difference
+    /// would cover everything with them.
+    pub const CLOSEST: f64 = 2.0;
+    /// Every so many lines is a heavier one.
+    pub const HEAVIER: i64 = 5;
+    /// How high the text of their labels is, in pixels of what is drawn.
+    pub const LABEL_SIZE: f32 = 12.0;
+
+    /// The lines a style gets when they are first asked for.
+    pub fn new() -> Self {
+        ContourLines {
+            every: None,
+            colour: [90, 60, 40],
+            width: 1.0,
+            has_labels: true,
+            is_alone: false,
+        }
+    }
+
+    pub(crate) fn is_possible(&self) -> bool {
+        self.every
+            .is_none_or(|every| every.is_finite() && every > 0.0)
+            && Self::WIDTHS.contains(&self.width)
+    }
+}
+
+impl Default for ContourLines {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// What the colours stand for. Bands are counted from 1.
@@ -146,6 +200,7 @@ impl From<Colours> for Style {
             colours,
             finish: Finish::default(),
             parts: BTreeMap::new(),
+            contours: None,
         }
     }
 }
@@ -196,6 +251,20 @@ impl Style {
             Colours::Relief { light, .. } => Some(light),
             _ => None,
         }
+    }
+
+    /// The band that its contour lines follow: its one band, when it has them.
+    pub fn contour_band(&self) -> Option<usize> {
+        self.contours.as_ref()?;
+        match self.bands().as_slice() {
+            [band] => Some(*band),
+            _ => None,
+        }
+    }
+
+    /// Whether only its contour lines are seen.
+    pub(crate) fn has_lines_alone(&self) -> bool {
+        self.contours.as_ref().is_some_and(|lines| lines.is_alone)
     }
 
     /// Whether a value stands for itself alone, so that the mean of two has no meaning.
@@ -249,6 +318,20 @@ impl Style {
         if !self.finish.is_possible() {
             return Err(Error::new("the style changes its colours by too much"));
         }
+        if self.contours.is_some() && self.contour_band().is_none() {
+            return Err(Error::new(
+                "contour lines follow one band, and the style shows three",
+            ));
+        }
+        if self
+            .contours
+            .as_ref()
+            .is_some_and(|lines| !lines.is_possible())
+        {
+            return Err(Error::new(
+                "the contour lines need a difference above 0 between two, and a width from 0.25 to 10 pixels",
+            ));
+        }
         Ok(())
     }
 
@@ -258,7 +341,9 @@ impl Style {
 
     /// Whether its numbers make sense, for whatever raster.
     pub(crate) fn is_possible(&self) -> bool {
-        self.has_possible_light() && self.finish.is_possible()
+        self.has_possible_light()
+            && self.finish.is_possible()
+            && self.contours.as_ref().is_none_or(ContourLines::is_possible)
     }
 
     /// Takes over the ranges that have been found for another style, where both ask for the same. Says whether every range

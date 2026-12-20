@@ -575,7 +575,8 @@ as it does on the other side.
 
 Writes a file as it looks on the map, in red, green and blue, with every pixel it has. `--style` names a style that the window has
 saved. Without it, the style beside the file is used, or else the look that a file has when it is first opened. Where pixels can
-be without data or hidden by the style, a fourth band holds the opacity.
+be without data or hidden by the style, a fourth band holds the opacity. The contour lines of a style are left out: [`picture`](#picture)
+draws them.
 
 `terrain` and `colours` take the options of `convert`, but for `--bands`.
 
@@ -637,7 +638,8 @@ project is an error that names the computers, also when the layer is not shown, 
 the project itself lies on does not count.
 
 - `--style`: a style saved in the window. Without it, the style kept beside the file (`map.tif.style.json`, `fields.geojson.style.json`)
-  is used, and without that one the look in which the window first opens the file.
+  is used, and without that one the look in which the window first opens the file. The contour lines of a raster's style are drawn over
+  its colours, with their difference worked out for the size of the picture when it follows the zoom.
 - `--size`: the longer side of the picture in pixels, 2000 by default and at most 10000. The picture never has more pixels
   than the file, or than the finest layer of a project.
 - `--basemap`: map tiles downloaded from a service and drawn under everything, in the coordinate system of the file or the map:

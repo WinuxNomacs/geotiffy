@@ -264,6 +264,20 @@ surface.save_picture("viridis.png", 2000, style=style)
 A style can also be the name of a file that the window saved. Written as JSON to `surface.tif.style.json`, a style becomes the one that
 the raster opens with, in the window too.
 
+A style of one band can have contour lines over its colours:
+
+```python
+style = surface.style()
+style["contours"] = {"every": 5, "colour": "#5a3c28", "width": 1, "labels": True}
+surface.save_picture("contours.png", 2000, style=style)
+```
+
+- `every` is the difference between two lines, in the units of the band. Without it, the lines follow the zoom: 1, 2 or 5 times a power of
+  ten, about 32 pixels apart where the band rises evenly. Lines that would lie closer together than 2 pixels are not drawn.
+- `colour` is that of the lines and their labels, and `width` theirs in pixels, from 0.25 to 10. Every fifth line, at a multiple of five
+  differences, is twice as wide, and with `labels` it carries its value where there is room.
+- `"alone": True` draws the lines without the colours under them. `colours` leaves the lines out.
+
 **Basemaps** are map tiles under the raster. They are downloaded when you ask for them, and only then:
 
 ```python
