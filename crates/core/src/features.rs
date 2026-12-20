@@ -395,7 +395,7 @@ fn is_database(file: &Path) -> bool {
 /// them into the database, and in the other modes a file beside it says how to undo a change that is not finished.
 /// Opened so that nothing is written, the database shows without regard to either, which would be an old state, or half
 /// of a new one.
-fn refuse_unwritten_changes(file: &Path) -> Result<()> {
+pub(crate) fn refuse_unwritten_changes(file: &Path) -> Result<()> {
     use std::io::Read;
     let beside = |ending: &str| {
         let mut name = file.as_os_str().to_owned();

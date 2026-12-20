@@ -437,7 +437,8 @@ class Raster:
         band: int = 1,
         **options: Unpack[Place],
     ) -> Contours:
-        """Draws lines of equal height into a new file: GeoJSON (.geojson), a Shapefile (.shp) or a drawing (.dxf).
+        """Draws lines of equal height into a new file: GeoJSON (.geojson), a Shapefile (.shp), a GeoPackage
+        (.gpkg) or a drawing (.dxf).
 
         interval: the height from one line to the next.
         base: a height that has a line, from which the others are counted.

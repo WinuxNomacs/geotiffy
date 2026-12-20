@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::compute::check_rows;
 use crate::convert::{ConvertOptions, Outlook, about_making};
 use crate::error::{Error, Result};
+use crate::features::refuse_unwritten_changes;
 use crate::job::OnProgress;
 use crate::lines::{Draw, LineFile};
 use crate::new_file::NewFile;
@@ -57,7 +58,7 @@ pub fn preview_contours(source: &Raster, band: usize, options: &ConvertOptions) 
     Ok(plan.foretell(&[source], crs))
 }
 
-/// Writes the lines along which a band has the same value, with that value as their height: to GeoJSON, a Shapefile or DXF,
+/// Writes the lines along which a band has the same value, with that value as their height: to GeoJSON, a Shapefile, a GeoPackage or DXF,
 /// by the ending of the name. Heights are those at the middle of each pixel, and change evenly between them. Of the options,
 /// those count that say where the pixels lie. Larger pixels give smoother lines.
 pub fn write_contours(
@@ -76,6 +77,10 @@ pub fn write_contours(
             .chain(others)
             .collect();
         let new = NewFile::create_with(result, file.others(), &sources, options.overwrite)?;
+        if file == LineFile::GeoPackage {
+            // What another program has left beside the old file would be taken for changes to the new one.
+            refuse_unwritten_changes(result)?;
+        }
         let plan = values_of(source, band, options)?;
         if plan.window.width < 2 || plan.window.height < 2 {
             return Err(Error::new(format!(

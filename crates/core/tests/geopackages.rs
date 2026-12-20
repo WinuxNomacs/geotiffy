@@ -7,8 +7,9 @@ use std::path::Path;
 
 use gdal::vector::OGRwkbGeometryType::{wkbNone, wkbPoint, wkbPolygon, wkbUnknown};
 use geotiffy_core::{
-    DecimalMark, Entry, Error, Features, Holds, LayerContent, Project, ProjectLayer, Separator,
-    ShapeKind, TableColumn, TableReading, VectorStyle, Web,
+    ConvertOptions, DecimalMark, Entry, Error, Features, Holds, LayerContent, Levels, Project,
+    ProjectLayer, Raster, Separator, ShapeKind, TableColumn, TableReading, VectorStyle, Web,
+    write_contours,
 };
 use test_files::{PackageLayer, change_database, write_database, write_geopackage};
 
@@ -645,4 +646,71 @@ fn the_style_of_a_layer_is_kept_beside_the_file_under_the_name_of_the_layer() {
     let other = folder.path().join("areas.shp");
     test_files::write_shapefile(&other, &[&[(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)]], None);
     assert_eq!(Features::only_layer(&other).unwrap(), None);
+}
+
+#[test]
+fn contours_become_the_only_layer_of_a_new_geopackage_which_replaces_an_old_one_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let hills = folder.path().join("hills.tif");
+    test_files::write_hills(&hills, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    let source = Raster::open(&hills).unwrap();
+    let result = folder.path().join("lines.gpkg");
+    let levels = Levels::Every {
+        interval: 20.0,
+        base: 5.0,
+    };
+    let draw = |overwrite: bool| {
+        let options = ConvertOptions {
+            overwrite,
+            ..Default::default()
+        };
+        let mut go_on = |_| ControlFlow::Continue(());
+        write_contours(&source, 1, &levels, &result, &options, &mut go_on)
+    };
+    let names = |layers: Vec<geotiffy_core::FileLayer>| -> Vec<String> {
+        layers.into_iter().map(|layer| layer.name).collect()
+    };
+
+    let contours = draw(false).unwrap();
+    assert!(contours.lines > 3);
+    let files: Vec<String> = folder_as_it_is(folder.path()).into_keys().collect();
+    assert_eq!(files, ["hills.tif", "lines.gpkg"]);
+    let layers = Features::layers(&result).unwrap();
+    assert_eq!(layers.len(), 1);
+    assert_eq!(
+        (layers[0].name.as_str(), layers[0].shapes),
+        ("contours", "lines")
+    );
+    assert_eq!(layers[0].features, Some(contours.lines as u64));
+    assert_eq!(layers[0].crs.as_ref().unwrap().epsg, Some(32631));
+    let lines = read(&result, None).unwrap();
+    assert_eq!(lines.len(), contours.lines);
+    assert_eq!(lines.info().layer.as_deref(), Some("contours"));
+
+    // An old one is replaced only when that is asked for, and then nothing of it stays.
+    fs::remove_file(&result).unwrap();
+    write_geopackage(&result, &[WELLS, FIELDS]);
+    let before = folder_as_it_is(folder.path());
+    let message = draw(false).unwrap_err().to_string();
+    assert!(message.contains("it exists already"), "{message}");
+    assert!(folder_as_it_is(folder.path()) == before);
+    // What another program has not written into the old one yet would be taken for changes to the new one.
+    let statements = [
+        "PRAGMA journal_mode = WAL",
+        "INSERT INTO wells (geom, name, count) SELECT geom, 'new', 9 FROM wells LIMIT 1",
+    ];
+    let open = change_database(&result, &statements, true);
+    let before = folder_as_it_is(folder.path());
+    let message = draw(true).unwrap_err().to_string();
+    assert!(message.contains(UNFINISHED), "{message}");
+    assert!(folder_as_it_is(folder.path()) == before);
+    open.unwrap().close().unwrap();
+    assert_eq!(
+        names(Features::layers(&result).unwrap()),
+        ["wells", "fields"]
+    );
+    draw(true).unwrap();
+    assert_eq!(names(Features::layers(&result).unwrap()), ["contours"]);
+    let files: Vec<String> = folder_as_it_is(folder.path()).into_keys().collect();
+    assert_eq!(files, ["hills.tif", "lines.gpkg"]);
 }

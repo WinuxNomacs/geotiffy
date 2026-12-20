@@ -73,7 +73,7 @@ pub struct Colouring {
 pub struct Contouring {
     /// The file with the heights. It is only read
     source: PathBuf,
-    /// The file to write, ending in .geojson, .shp or .dxf
+    /// The file to write, ending in .geojson, .shp, .gpkg or .dxf
     result: PathBuf,
     /// The distance in height from one line to the next
     #[arg(long, value_name = "HEIGHT", required_unless_present = "at")]

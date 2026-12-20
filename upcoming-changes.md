@@ -729,7 +729,8 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** steps 1 to 3 are built and committed on `vector-geopackage`. Step 4 ("Contours" writes a GeoPackage) is next. The Linux container
+**Progress (2026-12-19):** steps 1 to 4 are built and committed on `vector-geopackage`. Step 5 (rasters of a GeoPackage in the core, on the command line
+and in Python) is next. The Linux container
 run is still to do, and comes before the merge.
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
@@ -754,6 +755,16 @@ run is still to do, and comes before the merge.
   `crates/geotiffy/src/app/tests/file_layers.rs`. Windows: 902 of 902, clippy and fmt clean. Breaks on purpose: 16, of which 15 noticed
   (4 after cases were added) and one showed a line that was not needed, which is gone. Real window: the dialog on a file with three
   layers, and a file with one layer on the map, exit code 0x0 both times.
+- **Step 4, done:** `LineFile::GeoPackage` in `crates/core/src/lines.rs`: "Contours" in the window ("File:" has "GeoPackage"),
+  `geotiffy contours ground.tif lines.gpkg` and Python's `raster.contours("lines.gpkg", ...)` write a new GeoPackage through `new_file.rs`,
+  with the lines as its only layer `contours`, the height in the column `ELEV` and in each point, in the coordinate system of the raster;
+  it is read again before it takes its name. One that exists is replaced whole after the usual question (`--overwrite`), and refused while
+  another program has changes to the old one that it has not written (`refuse_unwritten_changes`): SQLite would take what lies in its
+  `-wal` or `-journal` file for changes to the new file. In the window the result is on the map at once, as the layer "contours". Tests:
+  one more in `crates/core/tests/geopackages.rs`, and the tests of contours in the core, the command line, the window and Python take a
+  `.gpkg` too. Windows: 903 of 903, clippy and fmt clean; Python 170 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 7, all
+  noticed. Measured once, with our own crates not optimised: 680 MB of lines took 29 s as a GeoPackage and 15 s as a Shapefile. The real
+  window is looked at again in step 6: here it gained one entry of a list.
 - **Found in step 1:**
   - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
     GDAL opens the database to write when it closes it, to take them away again.

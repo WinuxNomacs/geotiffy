@@ -85,7 +85,7 @@ geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position
-geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp
+geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
@@ -120,7 +120,7 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
 - A GeoPackage (`.gpkg`) holds several layers. One with a single layer opens at once; with more, the dialog "Layers of a GeoPackage"
   lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name. Each keeps its own
-  style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it. While
+  style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it: "Contours" writes a new one. While
   another program has not finished writing its changes to it, it is refused: close it there first.
   "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
   and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
@@ -164,7 +164,7 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first.
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
-  lines of equal height into a GeoJSON file, a Shapefile, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
+  lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
   looks on the map, in full resolution.
 - "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a file, or what
   a brush paints, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a

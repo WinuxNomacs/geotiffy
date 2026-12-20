@@ -38,7 +38,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy picture site.gpkg map.png --layer NAME` draws one, and a project names the layer of each of its layers. In Python it is
   `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
   beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
-  or beside it.
+  or beside it. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

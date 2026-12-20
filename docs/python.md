@@ -110,7 +110,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.convert` | Another coordinate system, area, pixel size, kind of number, compression or layout, in one go |
 | `raster.fill` | Values where there is no data, from those around |
 | `raster.terrain` | Slope, aspect, hillshade, ruggedness, roughness or position |
-| `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile or DXF |
+| `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF |
 | `raster.reclassify` | New values in place of old ones |
 | `raster.sieve` | Classes without small patches |
 | `raster.colours` | The raster as it looks on the map, in red, green and blue |

@@ -509,6 +509,7 @@ Draws lines along which a band has the same height. The ending of the result say
 |---|---|
 | `.geojson` `.json` | GeoJSON, in longitudes and latitudes of WGS 84, as its standard asks |
 | `.shp` | A Shapefile, in the coordinate system of the file. It is several files that belong together |
+| `.gpkg` | A GeoPackage, in the coordinate system of the file: one file, with the lines as its layer `contours`. It is a new file: one that is there already is replaced whole with `--overwrite`, and never added to |
 | `.dxf` | A drawing for CAD programs, with the unit of the coordinate system. DXF has no place for the system itself |
 
 - `--interval`: the height from one line to the next. `--base` is a height that has a line, from which the others are counted (0).

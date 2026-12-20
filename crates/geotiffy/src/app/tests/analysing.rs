@@ -662,6 +662,20 @@ fn contours_are_written_to_a_file_of_lines_and_counted() {
     heights.sort_by(f64::total_cmp);
     heights.dedup();
     assert_eq!(heights, [-10.0, 20.0, 30.5]);
+
+    // A GeoPackage holds the lines as its only layer, which is on the map without a question.
+    wait(&mut window, "the drawing", is_quiet);
+    choose(&mut window, "File:", "GeoPackage");
+    window.get_by_label_contains("with the lines as its layer \"contours\"");
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-contours.gpkg");
+    make(&mut window, Maker::Analysis, &folder.path().join("packed"));
+    let packed = folder.path().join("packed.gpkg");
+    let drawn = test_files::read_lines(&drawing).0.len();
+    assert_eq!(test_files::read_lines(&packed).0.len(), drawn);
+    wait(&mut window, "the layer", is_quiet);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(layers(&mut window), ["contours", "lines", "lines", "map"]);
 }
 
 #[test]

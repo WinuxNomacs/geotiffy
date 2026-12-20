@@ -1511,6 +1511,8 @@ fn terrain_colours_and_contours_make_what_they_say() {
         heights("lines.shp"),
         (vec![-60.0, -10.0, 40.0, 90.0, 140.0], Some(32631))
     );
+    assert_eq!(contours("lines.gpkg", &steps), done);
+    assert_eq!(heights("lines.gpkg"), heights("lines.shp"));
     assert_eq!(contours("lines.dxf", &["--at", "-20,30.5"]), done);
     assert_eq!(heights("lines.dxf"), (vec![-20.0, 30.5], None));
     assert_eq!(contours("lines.geojson", &["--at", "20"]), done);

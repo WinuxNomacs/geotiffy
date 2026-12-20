@@ -30,6 +30,7 @@ const FIRST_HANDLE: u32 = 0x100000;
 pub enum LineFile {
     GeoJson,
     Shapefile,
+    GeoPackage,
     Dxf,
 }
 
@@ -37,13 +38,19 @@ pub enum LineFile {
 pub(crate) type Draw<'a> = &'a mut dyn FnMut(f64, &[(f64, f64)]) -> Result<()>;
 
 impl LineFile {
-    pub const ALL: [LineFile; 3] = [LineFile::GeoJson, LineFile::Shapefile, LineFile::Dxf];
+    pub const ALL: [LineFile; 4] = [
+        LineFile::GeoJson,
+        LineFile::Shapefile,
+        LineFile::GeoPackage,
+        LineFile::Dxf,
+    ];
 
     /// What the name of such a file ends in, in small letters and without the dot. The usual one comes first.
     pub fn endings(self) -> &'static [&'static str] {
         match self {
             LineFile::GeoJson => &["geojson", "json"],
             LineFile::Shapefile => &["shp"],
+            LineFile::GeoPackage => &["gpkg"],
             LineFile::Dxf => &["dxf"],
         }
     }
@@ -53,14 +60,14 @@ impl LineFile {
         let ending = result.extension().unwrap_or_default().to_ascii_lowercase();
         let mut all = LineFile::ALL.into_iter();
         all.find(|file| file.endings().iter().any(|known| ending == *known))
-            .ok_or_else(|| Error::new("its name must end in .geojson, .shp or .dxf"))
+            .ok_or_else(|| Error::new("its name must end in .geojson, .shp, .gpkg or .dxf"))
     }
 
     /// The endings of the files that belong to it.
     pub(crate) fn others(self) -> &'static [&'static str] {
         match self {
             LineFile::Shapefile => &SHAPEFILE,
-            LineFile::GeoJson | LineFile::Dxf => &[],
+            LineFile::GeoJson | LineFile::GeoPackage | LineFile::Dxf => &[],
         }
     }
 
@@ -68,6 +75,7 @@ impl LineFile {
         match self {
             LineFile::GeoJson => "GeoJSON",
             LineFile::Shapefile => "ESRI Shapefile",
+            LineFile::GeoPackage => "GPKG",
             LineFile::Dxf => "DXF",
         }
     }
@@ -90,7 +98,7 @@ impl LineFile {
             }
             (LineFile::GeoJson, None) => {
                 return Err(Error::new(
-                    "GeoJSON holds longitudes and latitudes, and the file does not say which coordinate system it has: choose a Shapefile or DXF",
+                    "GeoJSON holds longitudes and latitudes, and the file does not say which coordinate system it has: choose a Shapefile, a GeoPackage or DXF",
                 ));
             }
             (_, crs) => (crs.map(Crs::reference).transpose()?, None),
@@ -148,7 +156,7 @@ impl LineFile {
                 let is_real = |point: &(f64, f64)| point.0.is_finite() && point.1.is_finite();
                 if !converted.iter().all(is_real) {
                     return Err(Error::new(
-                        "some lines have no longitude and latitude: choose a Shapefile or DXF",
+                        "some lines have no longitude and latitude: choose a Shapefile, a GeoPackage or DXF",
                     ));
                 }
             }

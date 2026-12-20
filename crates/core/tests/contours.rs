@@ -359,6 +359,15 @@ fn each_kind_of_file_says_how_high_its_lines_are_and_where_they_lie() {
     assert_eq!((contours.lowest, contours.highest), (lowest, highest));
     assert!(lowest < highest);
 
+    // A GeoPackage holds what the Shapefile holds, in one file.
+    let (_, names, (packed, epsg)) = make("lines.gpkg");
+    assert_eq!((names, epsg), (vec!["lines.gpkg".to_owned()], Some(32631)));
+    assert_eq!(packed.len(), shapes.len());
+    for (packed, shape) in packed.iter().zip(&shapes) {
+        assert_eq!(packed.height, shape.height);
+        assert_eq!(packed.points, shape.points);
+    }
+
     let (_, names, (drawing, epsg)) = make("lines.dxf");
     assert_eq!((names, epsg), (vec!["lines.dxf".to_owned()], None));
     // WGS 84 with heights.
@@ -566,9 +575,14 @@ fn what_gives_no_lines_is_refused() {
     assert!(error.contains("two rows and two columns"), "{error}");
     let error = refusal(&wide, &some, "lines.shp");
     assert!(error.contains("its rows have 17000000 pixels"), "{error}");
-    assert!(refusal(&file, &some, "lines.kml").contains(".geojson, .shp or .dxf"));
+    assert!(refusal(&file, &some, "lines.kml").contains(".geojson, .shp, .gpkg or .dxf"));
     assert!(refusal(&unplaced, &some, "lines.geojson").contains("longitudes"));
     attempt(&unplaced, &some, "lines.dxf", &plain).unwrap();
+    let (folder, ..) = attempt(&unplaced, &some, "lines.gpkg", &plain).unwrap();
+    assert_eq!(
+        test_files::read_lines(&folder.path().join("lines.gpkg")).1,
+        None
+    );
 }
 
 #[test]
