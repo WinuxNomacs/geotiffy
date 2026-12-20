@@ -204,7 +204,7 @@ pub fn live(
     terrain: Option<String>,
     band: usize,
     in_percent: bool,
-    light: (f64, f64, f64, bool),
+    light: Lighting,
     sources: Vec<(String, raster::Named)>,
 ) -> PyResult<raster::Raster> {
     let recipe = match (formula, terrain) {
@@ -242,7 +242,7 @@ pub fn terrain(
     what: &str,
     result: PathBuf,
     in_percent: bool,
-    light: (f64, f64, f64, bool),
+    light: Lighting,
     band: usize,
     options: Options,
     progress: Progress,
@@ -253,7 +253,7 @@ pub fn terrain(
 }
 
 /// As Python names it. `light` is as for [`terrain`].
-pub fn terrain_of(what: &str, in_percent: bool, light: (f64, f64, f64, bool)) -> PyResult<Terrain> {
+pub fn terrain_of(what: &str, in_percent: bool, light: Lighting) -> PyResult<Terrain> {
     Ok(match what {
         "slope" => Terrain::Slope { in_percent },
         "aspect" => Terrain::Aspect,
@@ -273,8 +273,11 @@ pub fn terrain_of(what: &str, in_percent: bool, light: (f64, f64, f64, bool)) ->
     })
 }
 
+/// Where the light of a hillshade comes from, how high, how much the heights are raised, and whether from several sides.
+pub type Lighting = (f64, f64, f64, bool);
+
 /// The name of a terrain as Python gives it, whether in percent, and its light.
-pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<(f64, f64, f64, bool)>) {
+pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<Lighting>) {
     match terrain {
         Terrain::Slope { in_percent } => ("slope", in_percent, None),
         Terrain::Aspect => ("aspect", false, None),

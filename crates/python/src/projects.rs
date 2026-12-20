@@ -11,7 +11,7 @@ use pyo3::types::PyDict;
 
 use crate::crs::{Described, describe, read};
 use crate::looks::{Look, Service, Shown, web};
-use crate::making::{terrain_of, words_of};
+use crate::making::{Lighting, terrain_of, words_of};
 use crate::raster::{Corners, Size, area_of};
 use crate::{Error, failed, job};
 
@@ -57,7 +57,7 @@ struct Live {
     band: usize,
     percent: bool,
     /// Of a hillshade, as `terrain` takes it.
-    light: Option<(f64, f64, f64, bool)>,
+    light: Option<Lighting>,
     sources: Vec<(String, usize)>,
 }
 

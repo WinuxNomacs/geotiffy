@@ -1096,7 +1096,7 @@ fn with_live() -> (TempDir, PathBuf, Project) {
 
 #[test]
 fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
-    let (folder, file, mut project) = with_live();
+    let (folder, file, project) = with_live();
     project.save(&file, false).unwrap();
     let text = fs::read_to_string(&file).unwrap();
     let document: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -1138,7 +1138,8 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         let start = format!("cannot open the project {}: ", hostile.display());
         error.strip_prefix(&start).expect(&error).to_owned()
     };
-    let cases: Vec<(&dyn Fn(&mut serde_json::Value), &str)> = vec![
+    type Change<'a> = &'a dyn Fn(&mut serde_json::Value);
+    let cases: Vec<(Change, &str)> = vec![
         (
             &|layers| layers[1]["live"]["sources"][0]["layer"] = 9.into(),
             "layer 2 is worked out from a layer that is not in the project",

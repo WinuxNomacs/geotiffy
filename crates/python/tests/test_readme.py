@@ -124,8 +124,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "photo.tif",
         "points.png",
     ]
-    results += ["shaded.png", "site.geotiffy", "site.png", "slope.tif", "small.tif", "steep.tif", "surface.old.tif", "surface.png"]
-    results += ["town.png", "viridis.png", "web.tif"]
+    results += ["shaded.png", "site.geotiffy", "site.png", "slope.tif", "small.tif", "steep.tif", "surface.old.tif"]
+    results += ["surface.png", "town.png", "viridis.png", "web.tif"]
     assert names(folder) == sorted([*before, *results])
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
