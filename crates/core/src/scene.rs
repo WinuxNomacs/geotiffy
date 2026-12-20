@@ -111,7 +111,8 @@ impl Camera {
             height,
             heading: 0.0,
             tilt: 0.9,
-            distance: (across.max(down) / (FIELD_OF_VIEW / 2.0).tan()).max(1.0),
+            // Near enough that the area fills most of a window wider than high.
+            distance: (across.max(down) * 1.3).max(1.0),
         }
     }
 
@@ -253,7 +254,7 @@ impl TileGrid {
     }
 
     /// The level at which a few tiles hold the whole area.
-    fn coarsest(&self, area: &Area) -> i32 {
+    pub fn coarsest(&self, area: &Area) -> i32 {
         let longest = area.width().max(area.height()) / (self.unit * self.pixels as f64);
         (longest.log2().ceil() as i32).max(FINEST_3D_LEVEL)
     }
@@ -626,7 +627,8 @@ mod tests {
             near.map(|v| (v * 100.0).round()),
             in_f32.map(|v| (v * 100.0).round())
         ));
-        assert!((f64::from(4_982_234.567_f32) - 4_982_234.567).abs() > 0.01);
+        let northing: f64 = 4_982_234.567;
+        assert!((f64::from(northing as f32) - northing).abs() > 0.01);
     }
 
     fn grid() -> TileGrid {

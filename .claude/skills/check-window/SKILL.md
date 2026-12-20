@@ -182,6 +182,17 @@ does not reach the map, so `click-macos.swift` clicks as a mouse does. The "..."
 widget with a name (`frame File`), work out from a first picture where the "..." lies from there, in points (a picture has twice as many pixels
 on a Retina screen), click it with `click-macos.swift`, then `press Style` for an entry of the menu that opened.
 
+The trial of the 3D view, offered only with `GEOTIFFY_3D` set, which the script sets:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect the hills tilted under a grey sky (`3d.png`), turned (`3d-turned.png`), tilted until the blue of the sky shows
+(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), and the 2D map
+again (`3d-off.png`). A drag sent this way leaves the view as it was (`3d-dragged.png`): Windows says at once that the mouse has
+left the window, so the drag, the wheel and hovering are checked by the tests, and by hand with the real mouse.
+
 ## Linux
 
 Build in the container, copying the program out of the cache volume to `$out`:

@@ -15,6 +15,8 @@ const POINTS_PER_METRE: f64 = 96.0 / 0.0254;
 pub struct Status<'a> {
     /// The place under the pointer.
     pub pointer: Option<(f64, f64)>,
+    /// Of the place under the pointer, in the 3D view.
+    pub height: Option<f64>,
     pub view: Option<View>,
     pub crs: Option<&'a Crs>,
     pub ruler: Option<&'a Ruler>,
@@ -56,6 +58,10 @@ impl Status<'_> {
                         ui.separator();
                     }
                     ui.label(degrees_text(degrees));
+                }
+                if let Some(height) = self.height {
+                    ui.separator();
+                    ui.label(format!("height {height:.2}"));
                 }
             });
         });

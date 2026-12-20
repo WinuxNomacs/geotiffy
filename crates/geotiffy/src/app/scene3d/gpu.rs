@@ -638,9 +638,9 @@ impl Shower {
 #[cfg(test)]
 mod tests {
     use eframe::egui_wgpu;
-    use egui_kittest::wgpu::{create_render_state, default_wgpu_setup};
     use geotiffy_core::{Area, Camera, Ground};
 
+    use super::super::card;
     use super::*;
 
     const GROUND: Ground = Ground {
@@ -649,20 +649,6 @@ mod tests {
     };
 
     const SIZE: (u32, u32) = (300, 200);
-
-    /// A software adapter where there is one, as kittest prefers. On Windows, only DirectX 12 is started, as in the
-    /// window: starting the others can crash inside a driver, as it does on the machine this was written on.
-    fn card() -> egui_wgpu::RenderState {
-        let mut setup = default_wgpu_setup();
-        if cfg!(windows)
-            && let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut setup
-        {
-            setup.instance_descriptor.backends = wgpu::Backends::DX12;
-        }
-        let state = create_render_state(setup, egui_wgpu::RendererOptions::PREDICTABLE);
-        eprintln!("drawn with {:?}", state.adapter.get_info());
-        state
-    }
 
     fn plain(colour: [u8; 4]) -> Picture {
         Picture {
@@ -754,14 +740,16 @@ mod tests {
         (bytes.chunks_exact(row as usize))
             .flat_map(|line| {
                 line[..(size.0 * 4) as usize]
-                    .chunks_exact(4)
-                    .map(|p| [p[0], p[1], p[2], p[3]])
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .copied()
             })
             .collect()
     }
 
     /// Keeps a picture where GEOTIFFY_TEST_PICTURES says, to be looked at.
-    fn keep(name: &str, picture: &[[u8; 4]], (width, height): (u32, u32)) {
+    pub fn keep(name: &str, picture: &[[u8; 4]], (width, height): (u32, u32)) {
         let Some(folder) = std::env::var_os("GEOTIFFY_TEST_PICTURES") else {
             return;
         };

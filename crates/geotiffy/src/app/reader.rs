@@ -607,7 +607,7 @@ mod tests {
             area,
             heights,
         };
-        let mut drawn = |wanted: Wanted| {
+        let drawn = |wanted: Wanted| {
             reader.want(vec![wanted]);
             let drawn = reader.drawn.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(drawn.key, wanted.key);
