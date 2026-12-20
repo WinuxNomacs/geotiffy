@@ -72,7 +72,7 @@ run: find why it is flaky and fix it on its own branch. macOS is merged, and not
 
 - The 3D trial (2026-12-20): the hills tilted and turned in the real window, behind `GEOTIFFY_3D`, on Windows (graphics card and WARP), in the
   Linux tests (Mesa) and in WSL; a frame in 2 to 8 ms ([plan and results](#done-the-3d-trial)). Code in `crates/core/src/scene.rs` and
-  `crates/geotiffy/src/app/scene3d/`. Checked on the Mac (Metal) too, but for the drag, wheel and trackpad, which the user tries by hand.
+  `crates/geotiffy/src/app/scene3d/`. Checked on the Mac (Metal) too, by script and by hand.
 - See it while you change it, part 7 (2026-12-20): contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20)).
   "Contour lines" under any style of one band in "Style": lines at a difference that follows the zoom (1, 2 or 5 times a power of ten, about
   32 pixels apart across the band's range) or a typed difference, their colour and width, every fifth twice as wide with its height along
@@ -362,7 +362,8 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
     running): the hills, a frame 1.7 and 1.9 ms, drawing with reading back 1.9 and 3.0 ms, 135 tiles kept. A large file made on the Mac
     (16384 x 16384 float32, 1 m pixels, tiled 512, DEFLATE, overviews 2 to 64; not the same file as on Windows): 2.5 and 7.6 ms, 3.8 and
     7.5 ms, 553 tiles kept. Both within a frame at 60 per second.
-  - **By hand, still to do by the user:** a drag on the map, a right-drag, the wheel and the trackpad (two fingers, a pinch).
+  - **By hand, by the user:** a drag on the map (the surface follows the pointer), a right-drag (turns and tilts), the wheel (nearer, towards
+    the pointer), and on the trackpad two fingers (nearer) and a pinch (zoom): all five as expected. The Mac check passes.
 
 ## Done: planning up to the release
 
