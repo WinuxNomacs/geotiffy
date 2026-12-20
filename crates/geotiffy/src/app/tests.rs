@@ -25,6 +25,7 @@ mod live;
 mod map;
 mod projects;
 mod settings;
+mod shading;
 mod styling;
 mod tables;
 mod vectors;

@@ -427,12 +427,16 @@ fn draw(
         opened.heights = None;
     }
     if let Some(shading) = shading
-        && opened.heights.as_ref().is_none_or(|(version, ..)| *version != shading.version)
+        && opened
+            .heights
+            .as_ref()
+            .is_none_or(|(version, ..)| *version != shading.version)
     {
         // The old ones are closed first.
         opened.heights = None;
         let heights = shading.file.open_to_draw()?;
-        let heights = PlacedRaster::new(heights, map.as_ref()).map_err(|error| error.to_string())?;
+        let heights =
+            PlacedRaster::new(heights, map.as_ref()).map_err(|error| error.to_string())?;
         opened.heights = Some((shading.version, heights, shading.file.clone()));
     }
     let raster = &opened.raster;
@@ -471,7 +475,7 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
-    use geotiffy_core::{LayerData, Map, Raster, RasterLayer};
+    use geotiffy_core::{Drawn, LayerData, Light, Map, Raster, RasterLayer, draw_map};
 
     use super::*;
 
@@ -528,6 +532,67 @@ mod tests {
         }
         assert!(reader.closer().close(layer, Duration::from_secs(20)));
         assert!(reader.stop(Duration::from_secs(20)));
+    }
+
+    #[test]
+    fn a_shaded_tile_is_drawn_as_the_map_draws_it_and_lets_go_of_the_heights_once_unshaded() {
+        let folder = tempfile::tempdir().unwrap();
+        let colours = folder.path().join("colours.tif");
+        let heights = folder.path().join("heights.tif");
+        for path in [&colours, &heights] {
+            test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+        }
+        let raster = Raster::open(&colours).unwrap();
+        let style = raster.first_style().unwrap();
+        let map = Crs::from_epsg(32631).unwrap();
+        let shade = Shade::new(1, Light::USUAL);
+        let source = |shading: Option<Shading>| {
+            Arc::new(Source {
+                version: Version { file: 1, style: 1 },
+                what: What::Raster {
+                    file: LayerFile::new(colours.clone()),
+                    style: Box::new(style.clone()),
+                    map: Some(map.clone()),
+                    has_wide_blocks: false,
+                    shading,
+                },
+            })
+        };
+        let shading = |version| {
+            Some(Shading {
+                file: LayerFile::new(heights.clone()),
+                version,
+                shade,
+            })
+        };
+        let placed =
+            |path: &std::path::Path| PlacedRaster::new(Raster::open(path).unwrap(), Some(&map));
+        let (plain, lit) = (placed(&colours).unwrap(), placed(&heights).unwrap());
+        let area = plain.extent();
+        let layer = layer(&raster);
+        let key = TileKey {
+            layer,
+            level: 0,
+            x: 0,
+            y: 0,
+        };
+        let tile = [Wanted { key, area }];
+        let mut open = HashMap::new();
+        let shaded = draw(&mut open, &source(shading(1)), &tile).unwrap();
+        let drawn = Drawn::Raster {
+            raster: &plain,
+            style: &style,
+            opacity: 1.0,
+            shade: Some((&lit, shade)),
+        };
+        let wanted = draw_map(&[drawn], area, TILE, TILE).unwrap().picture;
+        assert!(shaded == [wanted]);
+        // Opened again for heights that have changed.
+        draw(&mut open, &source(shading(2)), &tile).unwrap();
+        assert_eq!(open[&layer].heights.as_ref().unwrap().0, 2);
+        let unshaded = draw(&mut open, &source(None), &tile).unwrap();
+        assert!(unshaded != shaded);
+        assert!(open[&layer].heights.is_none());
     }
 
     #[test]
