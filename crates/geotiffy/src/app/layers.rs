@@ -272,6 +272,14 @@ impl Panel<'_> {
                     ui.add(egui::Label::new(text).wrap())
                         .on_hover_text(vector.info.path.display().to_string());
                 });
+                if let Some(first) = vector.info.first_left_out {
+                    let rows = match vector.info.left_out {
+                        1 => "1 row of the table is no point".to_owned(),
+                        count => format!("{count} rows of the table are no points"),
+                    };
+                    let text = format!("{rows}, the first in line {first}.");
+                    ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
+                }
                 legend::show_vector(ui, &vector.style);
                 let is_placed_as_the_map = vector.crs().is_none() && crs.is_some();
                 if let Some(shown) = self.vectors.get(&id) {

@@ -23,6 +23,7 @@ mod points;
 
 pub use points::{
     DecimalMark, PointTable, Separator, TableColumn, TableGuess, TableLayout, TableReading,
+    TableSample,
 };
 
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in.

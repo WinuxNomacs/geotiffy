@@ -722,6 +722,7 @@ fn looks_alike(one: &Style, other: &Style) -> bool {
 /// What the names of files with points, lines and polygons end in, in small and in capital letters.
 pub fn vector_endings() -> Vec<String> {
     (geotiffy_core::Features::endings())
+        .chain(geotiffy_core::PointTable::endings())
         .flat_map(|ending| [ending.to_owned(), ending.to_uppercase()])
         .collect()
 }

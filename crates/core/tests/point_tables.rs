@@ -485,6 +485,36 @@ fn a_reading_is_kept_by_the_names_of_the_header_and_found_again() {
     );
 }
 
+#[test]
+fn the_first_rows_show_where_the_points_fall_before_all_are_read() {
+    let mut text = String::from("x,y\n1,2\nno,3\n4,5\n");
+    let (_folder, small) = table("small.csv", text.as_bytes());
+    let sample = small.sample(&layout_of(&small));
+    assert_eq!((sample.rows, sample.is_whole), (3, true));
+    assert_eq!(sample.places, [(1.0, 2.0), (4.0, 5.0)]);
+    // The other way round they fall elsewhere, and a header that is taken for a row is no point.
+    let turned = TableLayout {
+        east: 1,
+        north: 0,
+        has_header: false,
+        ..layout_of(&small)
+    };
+    let sample = small.sample(&turned);
+    assert_eq!(
+        (sample.rows, sample.places.as_slice()),
+        (4, [(2.0, 1.0), (5.0, 4.0)].as_slice())
+    );
+    for row in 0..500 {
+        text.push_str(&format!("{row},{row}\n"));
+    }
+    let (_folder, large) = table("large.csv", text.as_bytes());
+    let sample = large.sample(&layout_of(&large));
+    assert_eq!(
+        (sample.rows, sample.places.len(), sample.is_whole),
+        (200, 199, false)
+    );
+}
+
 fn layout_of(table: &PointTable) -> TableLayout {
     table.guess(None, None).layout().unwrap()
 }

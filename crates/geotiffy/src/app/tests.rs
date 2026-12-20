@@ -22,6 +22,7 @@ mod map;
 mod projects;
 mod settings;
 mod styling;
+mod tables;
 mod vectors;
 
 /// The app is made in the first frame, since its threads need the context of the window.
@@ -67,6 +68,8 @@ fn wait(window: &mut Window, what: &str, is_done: impl Fn(&App) -> bool) {
 fn is_quiet(app: &App) -> bool {
     app.opening.is_none()
         && app.opening_vector.is_none()
+        // The dialog of a table waits for an answer.
+        && app.reading_table.is_none()
         && app.vector_jobs.is_empty()
         && app.waiting.is_empty()
         && app.reloading.is_empty()

@@ -111,6 +111,17 @@ pub struct TableReading {
     pub height: Option<TableColumn>,
 }
 
+/// The first rows of a table as points.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableSample {
+    /// How many rows were looked at, a header not counted.
+    pub rows: usize,
+    /// Those of them that have a place.
+    pub places: Vec<(f64, f64)>,
+    /// Whether the table has no more rows than these.
+    pub is_whole: bool,
+}
+
 /// What a table seems to be. The columns of a place are `None` where its header does not say, or it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableGuess {
@@ -305,6 +316,32 @@ impl PointTable {
                 self.path.display()
             ))
         })
+    }
+
+    /// The first rows as points, for somebody to see where they fall before all of them are read.
+    pub fn sample(&self, layout: &TableLayout) -> TableSample {
+        let mut rows = Rows::new(&self.text, layout.separator);
+        let mut fields = Vec::new();
+        let mut sample = TableSample {
+            rows: 0,
+            places: Vec::new(),
+            is_whole: true,
+        };
+        let mut is_first = true;
+        while rows.next(&mut fields).is_some() {
+            if std::mem::take(&mut is_first) && layout.has_header {
+                continue;
+            }
+            if sample.rows == ROWS_TO_GUESS_FROM {
+                sample.is_whole = false;
+                break;
+            }
+            sample.rows += 1;
+            let read = |column: usize| number(fields.get(column)?, layout.decimal);
+            let place = read(layout.east).zip(read(layout.north));
+            sample.places.extend(place.filter(|it| is_a_place(*it)));
+        }
+        sample
     }
 
     /// The points of a table: read as it was before, or else as it seems to be, which is an error when nothing in it

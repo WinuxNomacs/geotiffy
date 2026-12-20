@@ -163,7 +163,7 @@ fn main() -> ExitCode {
 fn view(file: PathBuf) -> Result<(), Box<dyn Error>> {
     if geotiffy_core::Project::is_project(&file) {
         geotiffy_core::Project::load(&file)?;
-    } else if geotiffy_core::Features::is_named_so(&file) {
+    } else if geotiffy_core::Features::is_vector_file(&file) {
         // Its features are read whole, which the window does once and can be stopped at. Here only: is there such a file.
         let found = std::fs::File::open(&file);
         found.map_err(|error| format!("cannot open {}: {error}", file.display()))?;
