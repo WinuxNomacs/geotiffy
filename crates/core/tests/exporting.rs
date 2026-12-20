@@ -166,7 +166,7 @@ fn a_polygon_keeps_the_same_pixels_as_gdal_does() {
     let gdal = gdalwarp(&path, &["-cutline", outline.to_str().unwrap()]);
     let gdal_at = |x: usize, y: usize| gdal.bands[0][y * WIDTH + x];
 
-    for cut in [Cut::load(&outline).unwrap(), corners] {
+    for cut in [Cut::load(&outline, None).unwrap(), corners] {
         let options = ConvertOptions {
             cut: Some(cut),
             ..Default::default()
@@ -767,7 +767,7 @@ fn shapefiles_say_where_their_polygons_lie() {
         Some(4326),
     );
     let options = ConvertOptions {
-        cut: Some(Cut::load(&shapes).unwrap()),
+        cut: Some(Cut::load(&shapes, None).unwrap()),
         ..Default::default()
     };
     let (_result, result) = export(&path, &options);
@@ -779,7 +779,7 @@ fn shapefiles_say_where_their_polygons_lie() {
 
     let nowhere = folder.path().join("nowhere.shp");
     test_files::write_shapefile(&nowhere, &[&square(40.0, 40.0)], None);
-    let error = Cut::load(&nowhere).unwrap_err().to_string();
+    let error = Cut::load(&nowhere, None).unwrap_err().to_string();
     assert!(error.contains("which coordinate system"), "{error}");
 }
 
@@ -790,12 +790,15 @@ fn a_file_without_usable_polygons_is_an_error_that_names_it() {
         |kind: &str, corners: &str| format!(r#"{{"type": "{kind}", "coordinates": {corners}}}"#);
     let many: Vec<String> = (0..2_000_001).map(|x| format!("[{x},{}]", x % 2)).collect();
     for (text, reason) in [
-        (String::new(), "neither GeoJSON nor"),
-        ("not polygons at all".into(), "neither GeoJSON nor"),
+        (String::new(), "neither GeoJSON"),
+        ("not polygons at all".into(), "neither GeoJSON"),
         (geometry("Polygon", "[[[0, 0], [1, 0"), "polygons.geojson"),
         (geometry("Polygon", "[]"), "no polygons"),
-        (geometry("Point", "[1, 2]"), "only polygons"),
-        (geometry("LineString", "[[1, 2], [3, 4]]"), "only polygons"),
+        (geometry("Point", "[1, 2]"), "no polygons, only points,"),
+        (
+            geometry("LineString", "[[1, 2], [3, 4]]"),
+            "no polygons, only lines,",
+        ),
         (
             geometry("Polygon", &format!("[[{}]]", many.join(","))),
             "more than 2000000 corners",
@@ -803,7 +806,7 @@ fn a_file_without_usable_polygons_is_an_error_that_names_it() {
     ] {
         let file = folder.path().join("polygons.geojson");
         fs::write(&file, &text).unwrap();
-        let error = Cut::load(&file).unwrap_err().to_string();
+        let error = Cut::load(&file, None).unwrap_err().to_string();
         let start: String = text.chars().take(60).collect();
         assert!(
             error.contains(reason) && error.contains("polygons.geojson"),
@@ -811,10 +814,13 @@ fn a_file_without_usable_polygons_is_an_error_that_names_it() {
         );
     }
     let large = folder.path().join("large.geojson");
-    fs::File::create(&large).unwrap().set_len(1 << 30).unwrap();
-    let error = Cut::load(&large).unwrap_err().to_string();
+    fs::File::create(&large)
+        .unwrap()
+        .set_len((1 << 30) + 1)
+        .unwrap();
+    let error = Cut::load(&large, None).unwrap_err().to_string();
     assert!(error.contains("too large"), "{error}");
-    assert!(Cut::load(&folder.path().join("missing.shp")).is_err());
+    assert!(Cut::load(&folder.path().join("missing.shp"), None).is_err());
 }
 
 #[test]

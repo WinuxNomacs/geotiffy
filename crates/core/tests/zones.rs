@@ -64,7 +64,7 @@ fn write_features(path: &Path, features: &[(&str, &[String])]) {
 }
 
 fn by_outlines(file: &Path, outlines: &Path, field: Option<&str>) -> Result<Zoned, String> {
-    let outlines = Outlines::load(outlines, field).map_err(|error| error.to_string())?;
+    let outlines = Outlines::load(outlines, None, field).map_err(|error| error.to_string())?;
     let raster = Raster::open(file).unwrap();
     (raster.zones(1, &Zones::Outlines(&outlines), &mut go_on)).map_err(|error| error.to_string())
 }
@@ -191,11 +191,11 @@ fn polygons_without_a_chosen_name_have_numbers() {
             ("b", &[square(20.0)]),
         ],
     );
-    let outlines = Outlines::load(&areas, None).unwrap();
+    let outlines = Outlines::load(&areas, None, None).unwrap();
     let names: Vec<_> = outlines.list.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["1", "3"]);
     write_features(&areas, &[("a", &[square(0.0)]), ("b", &[square(20.0)])]);
-    let outlines = Outlines::load(&areas, None).unwrap();
+    let outlines = Outlines::load(&areas, None, None).unwrap();
     assert_eq!(outlines.fields, ["name", "size"]);
     let names: Vec<_> = outlines.list.iter().map(|it| it.name.as_str()).collect();
     assert_eq!(names, ["1", "2"]);
@@ -262,7 +262,7 @@ fn a_large_file_gives_the_same_as_its_values() {
 
     let mut calls = 0;
     let raster = Raster::open(&file).unwrap();
-    let outlines = Outlines::load(&areas, None).unwrap();
+    let outlines = Outlines::load(&areas, None, None).unwrap();
     let error = raster
         .zones(1, &Zones::Outlines(&outlines), &mut |_| {
             calls += 1;

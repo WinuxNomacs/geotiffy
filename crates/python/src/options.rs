@@ -37,7 +37,7 @@ impl Options {
     pub fn read(self) -> PyResult<ConvertOptions> {
         let made_from = self.polygons.iter().cloned().collect();
         let cut = match (self.polygons, self.area) {
-            (Some(file), _) => Some(Cut::load(&file).map_err(failed)?),
+            (Some(file), _) => Some(Cut::load(&file, None).map_err(failed)?),
             (None, Some(corners)) => Some(Cut {
                 shape: Shape::Area(area_of(corners)),
                 crs: read(self.area_crs)?,

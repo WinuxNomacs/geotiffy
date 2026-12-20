@@ -127,7 +127,7 @@ enum Along {
 pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
     let raster = Raster::open(&arguments.file)?;
     let outlines = (arguments.polygons.as_ref())
-        .map(|file| Outlines::load(file, arguments.name.as_deref()))
+        .map(|file| Outlines::load(file, None, arguments.name.as_deref()))
         .transpose()?;
     let other = arguments.zones.as_ref().map(Raster::open).transpose()?;
     let zones = match (&outlines, &other) {
@@ -229,7 +229,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     }
     let raster = Raster::open(&arguments.file)?;
     let outlines = match (&arguments.polygons, outline) {
-        (Some(file), _) => Some(Outlines::load(file, arguments.name.as_deref())?),
+        (Some(file), _) => Some(Outlines::load(file, None, arguments.name.as_deref())?),
         (None, Some(polygon)) => {
             let crs = arguments.outline_crs.map(Crs::from_epsg).transpose()?;
             Some(Outlines::one(polygon, crs))

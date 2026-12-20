@@ -227,7 +227,7 @@ impl Pixels {
             (self.smooth).map(|radius| Change::Smooth { radius })
         };
         let spot = if let Some(file) = &self.polygons {
-            Some(Spot::Inside(Cut::load(file)?))
+            Some(Spot::Inside(Cut::load(file, None)?))
         } else if let Some(Numeric([west, south, east, north])) = self.area {
             Some(Spot::Inside(Cut {
                 shape: Shape::Area(Area {

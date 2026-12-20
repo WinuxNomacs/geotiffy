@@ -1,19 +1,16 @@
 //! What to keep of a raster: a rectangle, or polygons.
 
-use std::fs;
 use std::path::Path;
 
-use gdal::vector::{Geometry, LayerAccess, OGRwkbGeometryType, geometry_type_flatten};
-
 use crate::crs::{Conversion, Crs};
-use crate::engine;
-use crate::error::{Error, Result};
-use crate::features::open_vectors;
+use crate::error::{Error, Result, printable};
+use crate::features::{self, Entry, Features, PointTable, ShapeKind};
+use crate::identify::number_text;
+use crate::package::Contents;
 use crate::placed::Area;
 use crate::raster::Window;
 
-/// The largest file with polygons, and the most corners in it. Both are read into memory whole.
-const MOST_BYTES: u64 = 256 * 1024 * 1024;
+/// The most corners of polygons that are used. Every window of pixels looks at all their sides.
 const MOST_CORNERS: usize = 2_000_000;
 
 /// The part of a raster to keep.
@@ -42,6 +39,8 @@ pub struct Outlines {
     pub crs: Option<Crs>,
     /// What the file says about each, by the names of its columns.
     pub fields: Vec<String>,
+    /// How many features have no polygons, and are left out.
+    pub left_out: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,16 +61,77 @@ impl Outlines {
             list: vec![outline],
             crs,
             fields: Vec::new(),
+            left_out: 0,
         }
     }
 
-    /// Reads the polygons of a GeoJSON file or a Shapefile. They are called what `field` says, or else by their numbers.
-    pub fn load(file: &Path, field: Option<&str>) -> Result<Self> {
-        load(file, field).map_err(|error| {
+    /// Reads the polygons of a file of points, lines and polygons, or of one of its layers: `layer` names it in a file that
+    /// holds several. They are called what the column `field` says, or else by their numbers among all features.
+    pub fn load(file: &Path, layer: Option<&str>, field: Option<&str>) -> Result<Self> {
+        load(file, layer, field).map_err(|error| {
             error.context(format_args!(
                 "cannot use the polygons in {}",
                 file.display()
             ))
+        })
+    }
+
+    /// The polygons of features that have been read, in `crs`. They are called what the column `field` says, or else by
+    /// their numbers among all features. Features without polygons are left out and counted.
+    pub fn of_features(features: &Features, crs: Option<Crs>, field: Option<&str>) -> Result<Self> {
+        let info = features.info();
+        let column = field.and_then(|field| info.columns.iter().position(|it| it.name == field));
+        let mut list = Vec::new();
+        let mut corners = 0;
+        for feature in 0..features.len() {
+            let mut polygons = Vec::new();
+            let shapes = features.shapes(feature);
+            for shape in shapes.filter(|shape| shape.kind == ShapeKind::Polygon) {
+                let mut polygon = Polygon::new();
+                for (ring, _) in shape.rings() {
+                    corners += ring.len();
+                    if corners > MOST_CORNERS {
+                        return Err(Error::new(format!(
+                            "its polygons have more than {MOST_CORNERS} corners"
+                        )));
+                    }
+                    polygon.push(ring.to_vec());
+                }
+                polygons.push(polygon);
+            }
+            if polygons.is_empty() {
+                continue;
+            }
+            let name = match column.map(|column| features.entry(feature, column)) {
+                None => (feature + 1).to_string(),
+                Some(None) => String::new(),
+                Some(Some(Entry::Text(text))) => text.to_owned(),
+                Some(Some(Entry::Whole(whole))) => whole.to_string(),
+                Some(Some(Entry::Number(number))) => number_text(number),
+            };
+            list.push(Outline { name, polygons });
+        }
+        if list.is_empty() {
+            let others = match (info.points > 0, info.lines > 0) {
+                (true, true) => ", only points and lines, which have no inside",
+                (true, false) => ", only points, which have no inside",
+                (false, true) => ", only lines, which have no inside",
+                (false, false) => "",
+            };
+            return Err(Error::new(format!("it holds no polygons{others}")));
+        }
+        let fields: Vec<String> = info.columns.iter().map(|it| it.name.clone()).collect();
+        if let Some(field) = field.filter(|_| column.is_none()) {
+            return Err(Error::new(match fields.is_empty() {
+                true => format!("it has no column {field}, and no others"),
+                false => format!("it has no column {field}, only {}", fields.join(", ")),
+            }));
+        }
+        Ok(Outlines {
+            left_out: features.len() - list.len(),
+            list,
+            crs,
+            fields,
         })
     }
 }
@@ -87,9 +147,9 @@ impl From<Outlines> for Cut {
 }
 
 impl Cut {
-    /// Reads the polygons of a GeoJSON file or a Shapefile.
-    pub fn load(file: &Path) -> Result<Self> {
-        Outlines::load(file, None).map(Cut::from)
+    /// Reads the polygons of a file of points, lines and polygons, or of one of its layers, as [`Outlines::load`] does.
+    pub fn load(file: &Path, layer: Option<&str>) -> Result<Self> {
+        Outlines::load(file, layer, None).map(Cut::from)
     }
 
     /// The shape in another coordinate system, with corners added where that bends its sides by more than `exactness`.
@@ -260,106 +320,32 @@ impl Fill {
     }
 }
 
-fn load(file: &Path, field: Option<&str>) -> Result<Outlines> {
-    // What cannot be read here is said better by what opens it.
-    if fs::metadata(file).is_ok_and(|about| about.len() > MOST_BYTES) {
-        return Err(Error::new("the file is too large"));
+fn load(file: &Path, layer: Option<&str>, field: Option<&str>) -> Result<Outlines> {
+    if PointTable::is_named_so(file) {
+        return Err(Error::new(
+            "a table of text holds only points, which have no inside",
+        ));
     }
-    let dataset = open_vectors(
-        file,
-        &["GeoJSON", "ESRI Shapefile"],
-        "it is neither GeoJSON nor a Shapefile",
-    )?;
-
-    let mut list = Vec::new();
-    let mut crs: Option<Crs> = None;
-    let mut corners = 0;
-    let mut number = 0;
-    let mut fields: Vec<String> = Vec::new();
-    let mut is_known = field.is_none();
-    for mut layer in dataset.layers() {
-        let own = layer.spatial_ref().as_ref().map(Crs::of);
-        let names: Vec<String> = layer.defn().fields().map(|field| field.name()).collect();
-        let column = field.and_then(|field| names.iter().position(|name| name == field));
-        is_known |= column.is_some();
-        for name in names {
-            if !fields.contains(&name) {
-                fields.push(name);
-            }
-        }
-        for feature in layer.features() {
-            number += 1;
-            let Some(geometry) = feature.geometry() else {
-                continue;
+    let features = match features::open(file, layer, &mut |_| std::ops::ControlFlow::Continue(())) {
+        Ok(features) => features,
+        // A GeoPackage, KML or KMZ lists its rasters beside its layers.
+        Err(error) => {
+            let contents = || Contents::of(file).ok();
+            let rasters = layer.and_then(|_| contents()).map(|it| it.rasters);
+            return match rasters.is_some_and(|it| it.iter().any(|it| Some(&*it.name) == layer)) {
+                true => Err(Error::new(format!(
+                    "{} is a raster, which has no polygons",
+                    printable(layer.unwrap_or_default())
+                ))),
+                false => Err(error),
             };
-            let mut polygons = Vec::new();
-            collect(geometry, &mut polygons, &mut corners)?;
-            if polygons.is_empty() {
-                continue;
-            }
-            let name = match column {
-                Some(column) => feature.field_as_string(column)?.unwrap_or_default(),
-                None => number.to_string(),
-            };
-            list.push(Outline { name, polygons });
         }
-        if let (Some(one), Some(other)) = (&crs, &own)
-            && one != other
-        {
-            return Err(Error::new("it has more than one coordinate system"));
-        }
-        crs = crs.or(own);
-    }
-    if let Some(error) = engine::failure() {
-        return Err(error);
-    }
-    if list.is_empty() {
-        return Err(Error::new("it holds no polygons"));
-    }
-    if let Some(field) = field.filter(|_| !is_known) {
-        return Err(Error::new(match fields.is_empty() {
-            true => format!("it has no column {field}, and no others"),
-            false => format!("it has no column {field}, only {}", fields.join(", ")),
-        }));
-    }
-    if crs.is_none() {
-        return Err(Error::new("it does not say which coordinate system it has"));
-    }
-    Ok(Outlines { list, crs, fields })
-}
-
-/// Adds the polygons of a shape, which can be several in one.
-fn collect(geometry: &Geometry, polygons: &mut Vec<Polygon>, corners: &mut usize) -> Result<()> {
-    let parts = 0..geometry.geometry_count();
-    match geometry_type_flatten(geometry.geometry_type()) {
-        OGRwkbGeometryType::wkbPolygon => {
-            let mut outlines = Polygon::new();
-            for part in parts {
-                let outline = geometry.get_geometry(part);
-                *corners += outline.point_count();
-                if *corners > MOST_CORNERS {
-                    return Err(Error::new(format!(
-                        "its polygons have more than {MOST_CORNERS} corners"
-                    )));
-                }
-                let mut points = Vec::new();
-                outline.get_points(&mut points);
-                outlines.push(points.into_iter().map(|(x, y, _)| (x, y)).collect());
-            }
-            if !outlines.is_empty() {
-                polygons.push(outlines);
-            }
-            Ok(())
-        }
-        OGRwkbGeometryType::wkbMultiPolygon | OGRwkbGeometryType::wkbGeometryCollection => {
-            for part in parts {
-                collect(&geometry.get_geometry(part), polygons, corners)?;
-            }
-            Ok(())
-        }
-        _ => Err(Error::new(
-            "it holds points or lines, and only polygons have an inside",
-        )),
+    };
+    let crs = features.info().crs.clone();
+    let outlines = Outlines::of_features(&features, crs, field)?;
+    match outlines.crs.is_some() {
+        true => Ok(outlines),
+        false => Err(Error::new("it does not say which coordinate system it has")),
     }
 }
 

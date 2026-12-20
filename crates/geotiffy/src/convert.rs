@@ -285,7 +285,7 @@ impl Changes {
 impl Place {
     fn cut(&self) -> geotiffy_core::Result<Option<Cut>> {
         if let Some(file) = &self.polygons {
-            return Cut::load(file).map(Some);
+            return Cut::load(file, None).map(Some);
         }
         let Some(Numeric([west, south, east, north])) = self.area else {
             return Ok(None);

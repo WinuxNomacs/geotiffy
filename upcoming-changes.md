@@ -984,6 +984,24 @@ any point or line is refused ("it holds points or lines, and only polygons have 
 2. Window: "The polygons of a layer" in the four tools, and other formats under "The polygons of a file". Tests, and the skill `check-window`.
 3. Command line and Python, the documents, the Linux run, the merge.
 
+**Progress** (branch `vector-polygons`):
+
+- **Step 1, done (2026-12-20):** `Outlines::of_features`, and `Outlines::load` and `Cut::load` through `Features` with a layer name
+  (`crates/core/src/cut.rs`). A raster's name given as the layer says so. Tests in `crates/core/tests/polygon_layers.rs`; the tests of
+  "Export", "Edit", "Zones" and "Volume" pass unchanged, but for the messages of `exporting.rs`, which now say what a file holds.
+  Breaks on purpose: 11, all noticed. Measured on Windows, a raster of 8,000 x 8,000 pixels and a circle of polygons:
+
+  | Corners | `zones` | `volume` | `convert` | `edit` |
+  |---|---|---|---|---|
+  | 1,000 | 0.59 s | 0.47 s | 1.00 s | 0.66 s |
+  | 200,000 | 0.80 s | 0.71 s | 1.22 s | |
+  | 1,999,000 | 2.87 s | 2.76 s | 3.30 s | 4.10 s |
+
+  So the limit of 2 million corners stays as it is.
+  Windows: 934 of 934, Python 177 passed, clippy and fmt clean. Next: step 2, the window.
+- **Found on the way, older than this part:** a feature of GeoJSON that GDAL takes to need more than 200 MB (about 1.3 million corners
+  in one feature) is not read, and the message says the file is not GeoJSON: GDAL's error is lost. To be fixed on a branch of its own.
+
 **What can go wrong (each gets a test):**
 
 | What | What should happen |

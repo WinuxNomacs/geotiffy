@@ -555,7 +555,7 @@ pub(crate) fn is_a_place((x, y): (f64, f64)) -> bool {
     x.abs() <= FARTHEST && y.abs() <= FARTHEST
 }
 
-fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Features> {
+pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Features> {
     // As a raster does: what is drawn later is this file, wherever the program is then.
     let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
     let path = whole.as_path();

@@ -217,7 +217,7 @@ pub fn zones(
         .map(|values| values.source(py))
         .transpose()?;
     raster.open.with(py, |open| {
-        let outlines = (polygons.map(|file| Outlines::load(&file, column.as_deref())))
+        let outlines = (polygons.map(|file| Outlines::load(&file, None, column.as_deref())))
             .transpose()
             .map_err(failed)?;
         let other = (values.as_ref().map(|values| values.open()))
@@ -308,7 +308,7 @@ pub fn volumes(
     raster.open.with(py, |open| {
         let outlines = match (polygons, outline) {
             (Some((file, column)), _) => {
-                Some(Outlines::load(&file, column.as_deref()).map_err(failed)?)
+                Some(Outlines::load(&file, None, column.as_deref()).map_err(failed)?)
             }
             (None, Some((corners, crs))) => Some(Outlines::one(vec![corners], read(crs)?)),
             (None, None) => None,

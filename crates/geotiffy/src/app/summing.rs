@@ -140,7 +140,7 @@ impl Shapes {
         match self {
             Shapes::Drawn(outlines) => Ok(outlines),
             Shapes::File { file, names } => {
-                Outlines::load(&file, names.as_deref()).map_err(|error| error.to_string())
+                Outlines::load(&file, None, names.as_deref()).map_err(|error| error.to_string())
             }
         }
     }

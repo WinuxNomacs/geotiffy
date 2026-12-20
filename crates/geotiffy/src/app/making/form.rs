@@ -116,7 +116,7 @@ pub struct Polygons {
 
 impl Polygons {
     pub fn load(file: &Path) -> Result<Self, String> {
-        let mut outlines = Outlines::load(file, None).map_err(|error| error.to_string())?;
+        let mut outlines = Outlines::load(file, None, None).map_err(|error| error.to_string())?;
         Ok(Polygons {
             file: file.to_owned(),
             columns: std::mem::take(&mut outlines.fields),
