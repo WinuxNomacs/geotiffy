@@ -137,6 +137,7 @@ fn info_describes_points_lines_and_polygons() {
         "without_place": 1,
         "left_out": 0,
         "first_left_out": null,
+        "links": 0,
         "table": null,
         "corners": 2,
         "heights": { "lowest": 10.0, "highest": 12.5 },
@@ -157,6 +158,78 @@ fn info_describes_points_lines_and_polygons() {
         assert!(text.lines().any(|it| it == line), "{text}");
     }
     assert!(!text.contains("Polygons"), "{text}");
+}
+
+#[test]
+fn info_lists_the_folders_of_a_kml_and_the_kinds_of_a_gpx_as_layers() {
+    let folder = tempfile::tempdir().unwrap();
+    let kml = folder.path().join("site.kml");
+    fs::write(
+        &kml,
+        r#"<kml><Document><name>Site</name>
+            <NetworkLink><Link><href>http://example.com/live.kml</href></Link></NetworkLink>
+            <Folder><name>Wells</name>
+                <Placemark><name>north</name><Point><coordinates>3,45</coordinates></Point></Placemark>
+                <Placemark><name>south</name><Point><coordinates>3.5,44</coordinates></Point></Placemark>
+            </Folder>
+            <Placemark><LineString><coordinates>3,45 3.5,44</coordinates></LineString></Placemark>
+        </Document></kml>"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str], file: &Path| {
+        let output = geotiffy().args(arguments).arg(file).output().unwrap();
+        (output.status.code(), stdout(&output))
+    };
+    let (code, printed) = run(&["info", "--json"], &kml);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        (
+            &found["format"],
+            &found["layers"][0]["name"],
+            &found["layers"][1]["name"]
+        ),
+        (&json!("KML"), &json!("Wells"), &json!("Site"))
+    );
+    assert_eq!(found["layers"][0]["crs"]["epsg"], json!(4326));
+
+    let (code, printed) = run(&["info", "--json", "--layer", "Wells"], &kml);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        (
+            &found["layer"],
+            &found["points"],
+            &found["links"],
+            &found["columns"][0]["name"]
+        ),
+        (&json!("Wells"), &json!(2), &json!(1), &json!("name"))
+    );
+    let (_, text) = run(&["info", "--layer", "Wells"], &kml);
+    assert!(
+        text.lines()
+            .any(|it| it == "Links         1, which are not followed"),
+        "{text}"
+    );
+    assert!(text.lines().any(|it| it == "Kind          KML"), "{text}");
+
+    let gpx = folder.path().join("trail.gpx");
+    let trail = r#"<gpx><trk><name>Morning</name><trkseg><trkpt lat="45" lon="3"><ele>800</ele></trkpt>
+        <trkpt lat="45.1" lon="3.1"><ele>810</ele></trkpt></trkseg></trk></gpx>"#;
+    fs::write(&gpx, trail).unwrap();
+    let (_, text) = run(&["info"], &gpx);
+    for line in [
+        "Kind          GPX",
+        "Layer 1       tracks: lines, 1 feature, WGS 84 (EPSG:4326)",
+        "Layer 2       track_points: points, 2 features, WGS 84 (EPSG:4326)",
+    ] {
+        assert!(text.lines().any(|it| it == line), "{text}");
+    }
+    let (_, text) = run(&["info", "--layer", "tracks"], &gpx);
+    assert!(
+        text.lines().any(|it| it == "Heights       800 to 810"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -292,6 +365,7 @@ fn info_reads_a_table_of_points_and_says_how() {
         "without_place": 0,
         "left_out": 1,
         "first_left_out": 3,
+        "links": 0,
         "table": { "separator": "semicolon", "decimal": "comma", "header": true, "east": 2, "north": 3, "height": 4 },
         "corners": 2,
         "heights": { "lowest": 120.5, "highest": 120.5 },

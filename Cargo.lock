@@ -1574,6 +1574,7 @@ dependencies = [
  "gdal-src",
  "gdal-sys",
  "png",
+ "quick-xml",
  "rustls",
  "serde",
  "serde_json",
@@ -3852,6 +3853,7 @@ dependencies = [
 name = "test-files"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "gdal",
  "gdal-sys",
  "tempfile",

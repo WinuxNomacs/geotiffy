@@ -10,7 +10,8 @@ use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::features::{
-    self, FileLayer, GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, NO_SHAPES, refuse_unwritten_changes,
+    self, FileLayer, GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, Markup, NO_SHAPES,
+    refuse_unwritten_changes,
 };
 
 /// One of the rasters of a file, as [`crate::Raster::layers`] lists it.
@@ -23,10 +24,12 @@ pub struct FileRaster {
     pub crs: Option<Crs>,
 }
 
-/// What a file holds that can hold several things, as a GeoPackage does: layers of points, lines and polygons, and
-/// rasters. Each has a name, and no two the same one.
+/// What a file holds that can hold several things, as a GeoPackage, KML, KMZ or GPX file does: layers of points, lines and
+/// polygons, and rasters. Each has a name, and no two the same one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contents {
+    /// The kind of file, such as `GeoPackage` or `KML`.
+    pub format: &'static str,
     pub layers: Vec<FileLayer>,
     pub rasters: Vec<FileRaster>,
 }
@@ -49,7 +52,11 @@ impl Contents {
             };
             match layers.is_empty() && rasters.is_empty() {
                 true => Err(Error::new(format!("{NO_SHAPES}, and no raster"))),
-                false => Ok(Contents { layers, rasters }),
+                false => Ok(Contents {
+                    format: Markup::of(&whole).map_or("GeoPackage", Markup::format),
+                    layers,
+                    rasters,
+                }),
             }
         };
         listed().map_err(|error| error.context(format_args!("cannot open {}", path.display())))

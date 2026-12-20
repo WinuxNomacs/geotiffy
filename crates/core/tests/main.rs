@@ -18,6 +18,7 @@ mod finishing;
 mod formats;
 mod geopackages;
 mod joining;
+mod kml_and_gpx;
 mod labels;
 mod map_tools;
 mod measuring;

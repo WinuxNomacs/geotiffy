@@ -19,7 +19,10 @@ use crate::job::{OnProgress, report};
 use crate::new_file::SHAPEFILE;
 use crate::placed::Area;
 
+mod markup;
 mod points;
+
+pub(crate) use markup::Markup;
 
 pub use points::{
     DecimalMark, PointTable, Separator, TableColumn, TableGuess, TableLayout, TableReading,
@@ -73,7 +76,7 @@ const FEATURES_AT_ONCE: usize = 1024;
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectorInfo {
     pub path: PathBuf,
-    /// Which layer of the file it is, for a file that can hold several: a GeoPackage.
+    /// Which layer of the file it is, for a file that can hold several: a GeoPackage, KML, KMZ or GPX.
     pub layer: Option<String>,
     /// The kind of file, such as `GeoJSON` or `Shapefile`.
     pub format: &'static str,
@@ -92,6 +95,8 @@ pub struct VectorInfo {
     /// How many rows of a table were left out, since they could not be read as a point, and the line of the first.
     pub left_out: usize,
     pub first_left_out: Option<usize>,
+    /// How many links to other files or to addresses it has, such as KML's `NetworkLink`. None is ever followed.
+    pub links: usize,
     /// All points, and all corners of lines and polygons.
     pub corners: usize,
     /// The lowest and the highest, when there are any.
@@ -178,12 +183,13 @@ enum Entries {
 }
 
 impl Features {
-    /// Reads a GeoJSON, Shapefile or DXF file, or a GeoPackage that holds one layer.
+    /// Reads a GeoJSON, Shapefile or DXF file, or a GeoPackage, KML, KMZ or GPX file that holds one layer.
     pub fn open(path: impl AsRef<Path>, on_progress: OnProgress) -> Result<Self> {
         Features::open_layer(path, None, on_progress)
     }
 
-    /// Reads one layer of a file by its name, or without a name the only one it has. Only a GeoPackage holds several.
+    /// Reads one layer of a file by its name, or without a name the only one it has. Only a GeoPackage, KML, KMZ or GPX
+    /// file holds several.
     pub fn open_layer(
         path: impl AsRef<Path>,
         layer: Option<&str>,
@@ -194,9 +200,9 @@ impl Features {
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
 
-    /// Whether a file is of a kind that holds several layers, each with a name: a GeoPackage.
+    /// Whether a file is of a kind that holds several layers, each with a name: a GeoPackage, KML, KMZ or GPX.
     pub fn can_hold_several(path: &Path) -> bool {
-        is_database(path)
+        is_database(path) || Markup::of(path).is_some()
     }
 
     /// The name of the layer that is read when none is named: the only one of a file that can hold several, which is an
@@ -254,7 +260,8 @@ impl Features {
 
     /// What the names of such files end in, in small letters and without the dot.
     pub fn endings() -> impl Iterator<Item = &'static str> {
-        FORMATS.iter().flat_map(|(_, _, endings)| *endings).copied()
+        let endings = FORMATS.iter().flat_map(|(_, _, endings)| *endings).copied();
+        endings.chain(markup::ENDINGS)
     }
 
     pub fn info(&self) -> &VectorInfo {
@@ -454,6 +461,9 @@ fn with_shapes(dataset: &Dataset) -> Result<Vec<usize>> {
 }
 
 pub(crate) fn layers(path: &Path) -> Result<Vec<FileLayer>> {
+    if let Some(markup) = Markup::of(path) {
+        return markup::layers(path, markup);
+    }
     let dataset = open_vectors(
         path,
         &FORMATS.map(|format| format.0),
@@ -501,6 +511,9 @@ fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Fea
     // As a raster does: what is drawn later is this file, wherever the program is then.
     let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
     let path = whole.as_path();
+    if let Some(markup) = Markup::of(path) {
+        return markup::open(path, markup, named, on_progress);
+    }
     let file_size = size_with_others(path);
     // A database is read row by row, and is often far larger than the one layer that is wanted of it: what is read of it
     // has its limit in memory.
@@ -525,12 +538,8 @@ fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Fea
     let name_of = |index: usize| dataset.layer(index).map(|layer| layer.name());
     let names = || {
         let names = with_shapes.iter().take(LAYERS_NAMED);
-        let names = names.filter_map(|&index| name_of(index).ok());
-        let mut names: Vec<String> = names.map(|name| printable(&name)).collect();
-        if count > LAYERS_NAMED {
-            names.push(format!("and {} more", count - LAYERS_NAMED));
-        }
-        names.join(", ")
+        let names: Vec<String> = names.filter_map(|&index| name_of(index).ok()).collect();
+        listing(names.iter().map(String::as_str), count)
     };
     let mut layer = match named {
         _ if count == 0 => {
@@ -597,6 +606,7 @@ fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Fea
                 without_place: 0,
                 left_out: 0,
                 first_left_out: None,
+                links: 0,
                 corners: 0,
                 heights: None,
                 columns,
@@ -664,40 +674,8 @@ impl Features {
 
     /// Features made in memory: for each one its shapes, and for each shape its rings.
     pub(crate) fn from_shapes(crs: Option<Crs>, features: &[Shapes]) -> Features {
-        let mut reading = Reading {
-            found: Features {
-                info: VectorInfo {
-                    path: PathBuf::new(),
-                    layer: None,
-                    format: "memory",
-                    file_size: 0,
-                    crs,
-                    extent: None,
-                    features: 0,
-                    points: 0,
-                    lines: 0,
-                    polygons: 0,
-                    without_place: 0,
-                    left_out: 0,
-                    first_left_out: None,
-                    corners: 0,
-                    heights: None,
-                    columns: Vec::new(),
-                },
-                corners: Vec::new(),
-                heights: Vec::new(),
-                rings: Vec::new(),
-                shapes: Vec::new(),
-                ends: Vec::new(),
-                entries: Vec::new(),
-                memory: 0,
-                feature_heights: OnceLock::new(),
-            },
-            shared: Vec::new(),
-            memory: 0,
-            kinds: [0; 3],
-            without_place: 0,
-        };
+        let mut reading = Reading::empty();
+        reading.found.info.crs = crs;
         for shapes in features {
             for (kind, rings) in shapes {
                 for ring in rings {
@@ -741,7 +719,63 @@ impl Entries {
     }
 }
 
+/// The names of the first layers of a file for a message, of `count` in all.
+pub(crate) fn listing<'a>(names: impl Iterator<Item = &'a str>, count: usize) -> String {
+    let mut names: Vec<String> = names.take(LAYERS_NAMED).map(printable).collect();
+    if count > LAYERS_NAMED {
+        names.push(format!("and {} more", count - LAYERS_NAMED));
+    }
+    names.join(", ")
+}
+
+/// Why a file whose features would take too much memory is not read.
+pub(crate) fn too_much() -> Error {
+    Error::new(format!(
+        "it holds too much: its features would take more than {} MB of memory",
+        MOST_MEMORY / (1024 * 1024)
+    ))
+}
+
 impl Reading {
+    /// No features yet, of no file.
+    fn empty() -> Self {
+        Reading {
+            found: Features {
+                info: VectorInfo {
+                    path: PathBuf::new(),
+                    layer: None,
+                    format: "memory",
+                    file_size: 0,
+                    crs: None,
+                    extent: None,
+                    features: 0,
+                    points: 0,
+                    lines: 0,
+                    polygons: 0,
+                    without_place: 0,
+                    left_out: 0,
+                    first_left_out: None,
+                    links: 0,
+                    corners: 0,
+                    heights: None,
+                    columns: Vec::new(),
+                },
+                corners: Vec::new(),
+                heights: Vec::new(),
+                rings: Vec::new(),
+                shapes: Vec::new(),
+                ends: Vec::new(),
+                entries: Vec::new(),
+                memory: 0,
+                feature_heights: OnceLock::new(),
+            },
+            shared: Vec::new(),
+            memory: 0,
+            kinds: [0; 3],
+            without_place: 0,
+        }
+    }
+
     fn add(&mut self, feature: &gdal::vector::Feature) -> Result<()> {
         let first = self.found.shapes.len();
         // Not `Feature::geometry`, which panics for one that has none.
@@ -750,13 +784,7 @@ impl Reading {
         {
             self.add_shape(geometry)?;
         }
-        let added = &self.found.shapes[first..];
-        self.without_place += usize::from(added.is_empty());
-        for kind in [ShapeKind::Points, ShapeKind::Line, ShapeKind::Polygon] {
-            self.kinds[kind as usize] += usize::from(added.iter().any(|shape| shape.0 == kind));
-        }
-        self.found.ends.push(self.found.shapes.len() as u32);
-        self.use_memory(size_of::<u32>())?;
+        self.count_feature(first)?;
 
         for column in 0..self.found.entries.len() {
             let mut text_size = 0;
@@ -793,13 +821,21 @@ impl Reading {
         Ok(())
     }
 
+    /// A feature ends, whose shapes are those from `first` on.
+    fn count_feature(&mut self, first: usize) -> Result<()> {
+        let added = &self.found.shapes[first..];
+        self.without_place += usize::from(added.is_empty());
+        for kind in [ShapeKind::Points, ShapeKind::Line, ShapeKind::Polygon] {
+            self.kinds[kind as usize] += usize::from(added.iter().any(|shape| shape.0 == kind));
+        }
+        self.found.ends.push(self.found.shapes.len() as u32);
+        self.use_memory(size_of::<u32>())
+    }
+
     fn use_memory(&mut self, bytes: usize) -> Result<()> {
         self.memory += bytes;
         match self.memory > MOST_MEMORY {
-            true => Err(Error::new(format!(
-                "it holds too much: its features would take more than {} MB of memory",
-                MOST_MEMORY / (1024 * 1024)
-            ))),
+            true => Err(too_much()),
             false => Ok(()),
         }
     }
@@ -859,9 +895,31 @@ impl Reading {
     /// not end where it begins, which GDAL lets pass with a warning, gets its first corner again when `closes`: what fills
     /// it counts on that.
     fn add_ring(&mut self, geometry: &Geometry, closes: bool) -> Result<bool> {
-        // With the corner that may be added.
-        let count = geometry.point_count() + usize::from(closes);
         let has_heights = geometry_type_has_z(geometry.geometry_type());
+        // With the corner that may be added. The copy is not made when the corners would take too much.
+        let count = geometry.point_count() + usize::from(closes);
+        if self.memory + count * size_of::<(f64, f64)>() > MOST_MEMORY {
+            return Err(too_much());
+        }
+        let mut points = Vec::with_capacity(count);
+        geometry.get_points(&mut points);
+        self.add_points(points, has_heights, closes)
+    }
+
+    /// Adds a run of corners with their heights, NaN where one has none, as [`Reading::add_ring`] does.
+    fn add_corners(&mut self, corners: &[(f64, f64, f64)], closes: bool) -> Result<bool> {
+        let has_heights = corners.iter().any(|corner| !corner.2.is_nan());
+        self.add_points(corners.to_vec(), has_heights, closes)
+    }
+
+    fn add_points(
+        &mut self,
+        mut points: Vec<(f64, f64, f64)>,
+        has_heights: bool,
+        closes: bool,
+    ) -> Result<bool> {
+        // With the corner that may be added.
+        let count = points.len() + usize::from(closes);
         let found = &mut self.found;
         let widens = has_heights && found.heights.is_empty();
         let mut bytes = size_of::<u32>() + count * size_of::<(f64, f64)>();
@@ -873,8 +931,6 @@ impl Reading {
         }
         // Before any of it is copied.
         self.use_memory(bytes)?;
-        let mut points = Vec::with_capacity(count);
-        geometry.get_points(&mut points);
         if closes
             && let (Some(&first), Some(&last)) = (points.first(), points.last())
             && (first.0, first.1) != (last.0, last.1)

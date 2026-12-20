@@ -33,6 +33,8 @@ libc = "=0.2.191"
 objc2 = "=0.6.5"
 log = "=0.4.35"
 png = "=0.18.1"
+# Reads KML and GPX. The version that egui brings in on Linux, so that there is one copy; it expands no entities of a DTD.
+quick-xml = { version = "=0.41.0", default-features = false }
 # "abi3-py311": one build for Python 3.11 and all later versions.
 pyo3 = { version = "=0.30.1", features = ["abi3-py311"] }
 pyo3-build-config = "=0.30.1"

@@ -889,6 +889,10 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
 4. The pictures of a KMZ as rasters: in the core, on the command line, in Python and in the window.
 5. The documents, the runs on Linux, and the merge.
 
+- **Step 1, in progress (2026-12-20):** the reader is built (`crates/core/src/features/markup.rs`, with `markup/kml.rs` and `markup/gpx.rs`), and
+  `info` lists and describes KML, KMZ and GPX files; tests in `crates/core/tests/kml_and_gpx.rs` and `crates/geotiffy/tests/command_line.rs`
+  pass. Next: the breaks on purpose, the whole suite, clippy.
+
 ### Decided by the user, 2026-12-17
 
 - **KML, KMZ and GPX** come in this phase.
