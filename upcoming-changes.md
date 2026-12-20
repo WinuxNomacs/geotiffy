@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 and 2 are merged. Next is part 3, on a branch `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 and 2 are merged. Part 3 is being built on `see-it-change` ([how](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -263,11 +263,30 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 1. Histogram to drag, light from several sides (done, merged)
 2. Values between two limits, with area and volume (done, merged)
-3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
+3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (being built on `see-it-change`)
 4. Live layers in projects, `picture` and Python
 5. Indices
 6. Shading with a height layer
 7. Contour lines as a style
+
+### Part 3: how live layers are built (2026-12-20, from GDAL 3.13.4's source)
+
+- **A live layer is a GDAL virtual raster (VRT) in memory** whose band is computed by a pixel function written in Rust and
+  registered with GDAL (`GDALAddDerivedBandPixelFuncWithArgs`). So it is a `Raster` like any other: drawing, styles, histograms,
+  clicks, statistics and every tool read it without knowing, and "Make a file" is `convert` of it. Drawing it opens it on each
+  thread, as a file is. Read in `frmts/vrt/vrtderivedrasterband.cpp`: a derived band reads each source at the size asked for, so a
+  source's overviews serve a map zoomed out.
+- **Formula:** one source band for each band the formula names, all on the pixels of the first source (warped as `sheets.rs` does for
+  `calculate`). The pixel function runs the same `Program` as `calculate`. Correction to the decision above: `calculate` itself works
+  on the finest pixels of its files; "Make a file" of a live layer keeps the pixels of its first source, so the two agree.
+- **Terrain:** a derived band with `<BufferRadius>1</BufferRadius>`, which reads one pixel more on each side at the size asked for, so
+  tiles meet without seams. A pixel function learns where the request begins (`xoff`, `yoff`) and the geotransform, but not how much
+  the request is reduced. So the VRT names an `<Overview>` for each overview of its source, each a VRT of its own over that level, with
+  its own geotransform. The map reads in powers of two aligned to them (`placed.rs`), so each read is 1:1 at some level and the spacing
+  is known. Reads at other sizes go through one level at 1:1 and are resampled in Rust. The processed datasets of GDAL
+  (`vrtprocesseddataset.cpp`) know the spacing but read no border, so they do not serve.
+- **Next:** a test that registers a pixel function, reads a VRT with a border at full size and halved, and checks what the function
+  is given; then the engine (`crates/core/src/live.rs`), then the window.
 
 ### For a 3D view later
 
