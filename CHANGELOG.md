@@ -23,6 +23,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In Python, `geotiffy.open_vector` says what such a file holds, draws it and tells what lies at a place (`fields.at(x, y)`), and
   `geotiffy.Layer("areas.geojson")` puts it on the map of a project, with a `geotiffy.VectorStyle` for its look: colour, sizes, the shape of
   points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
+- **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
+  and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
+  in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":
+  "name"})` in Python. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
 - **Points from tables:** a CSV or TXT file with coordinates is read as points, one for each row, with its other columns as theirs.
   Commas, semicolons, tabs or spaces between the fields, decimal points or decimal commas, a header and the columns of easting, northing
   and height are guessed from the table. In the window, the dialog "Points from a table" shows the first rows and the guesses, which can

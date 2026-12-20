@@ -116,6 +116,9 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
   A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
   Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
+  "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
+  and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
+  the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
 - A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
   from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
   the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the

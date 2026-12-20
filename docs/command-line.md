@@ -608,6 +608,10 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   each limit to the next, and from the last one on, at most 32; `split` says how the limits were found: `equal_steps`, `equal_counts`
   or `typed`), or `"values": [{ "value": "oak", "colour": "#e6194b" }], "others": "#808080"` (a colour for each text or whole
   number of the column, at most 100, and one for all others).
+- `label` in `vector` writes at each feature what it holds in a `column`, or without one its height: `"label": { "column": "name",
+  "size": 13, "colour": "#000000" }`, with the height of the text in pixels (6 to 100) and its colour. Without `label`, nothing is
+  written. The text is beside a point, inside a polygon and along a line, and has a thin edge that it is read against. A label that
+  would lie over another is left out. The font is built in, with Latin, Greek and Cyrillic letters; another letter is a small box.
 - A basemap names a service Geotiffy lists by its word in `service`
   (`openstreetmap` or `sentinel-2-cloudless`), or another by `name`, `address`, `finest_level` (at most 22, 19 when left out)
   and `credit`. The address is kept without what follows its `?`, so a key there never goes into the project. A key before the `?`, as in a path, does.

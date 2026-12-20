@@ -272,7 +272,20 @@ crops = geotiffy.VectorStyle(colour_by={
 })
 ```
 
-A feature without a value has the colour of the style, and `"reversed": True` turns a ramp around. The window keeps the style of such a
+A feature without a value has the colour of the style, and `"reversed": True` turns a ramp around.
+
+`label` writes at each feature what a column holds for it, or its height:
+
+```python
+named = geotiffy.VectorStyle(label={"column": "name"})
+heights = geotiffy.VectorStyle(label={"size": 18, "colour": "#0000c8"})   # without a column, the heights
+```
+
+The text is beside a point, inside a polygon and along a line, 13 pixels high and black unless `size` (6 to 100) and `colour` say
+otherwise, with a thin edge that it is read against. A label that would lie over another is left out, so a larger picture shows
+more of them. The font is built in and has Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
+
+The window keeps the style of such a
 file beside it, as `fields.geojson.style.json`. A picture or a layer without a style takes that one, and `fields.kept_style()` gives it,
 or `None`. `VectorStyle.load("blue.style.json")` reads such a file, and `style.save("fields.geojson.style.json")` writes one.
 

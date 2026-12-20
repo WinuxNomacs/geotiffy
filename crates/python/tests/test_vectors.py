@@ -243,6 +243,44 @@ def test_points_have_a_shape_and_features_the_colours_of_a_rule_which_a_project_
         geotiffy.VectorStyle(colour_by="yield")
 
 
+def test_features_have_labels_by_a_column_or_their_height_which_files_and_projects_keep(field, tmp_path):
+    fields = geotiffy.open_vector(field)
+    bare = geotiffy.VectorStyle(line_width=0, point_size=0, fill=0)
+    assert bare.label is None and not fields.picture(200, bare).any()
+
+    # Black letters with a white edge, and nothing else in the picture.
+    named = geotiffy.VectorStyle(line_width=0, point_size=0, fill=0, label={"column": "name"})
+    assert named.label == {"column": "name", "size": 13.0, "colour": "#000000"}
+    picture = fields.picture(200, named)
+    inked = picture[picture[..., 3] == 255][:, :3].astype(int).sum(axis=1)
+    dark = (inked < 150).sum()
+    light = (picture[..., :3].astype(int).sum(axis=2) > 600) & (picture[..., 3] > 100)
+    assert dark > 50 and light.sum() > 50
+    # Larger text takes more of it, and the colour is that of the letters.
+    large = fields.picture(200, geotiffy.VectorStyle(fill=0, label={"column": "name", "size": 26, "colour": "#C80000"}))
+    red = (large[..., 0] > 150) & (large[..., 1] < 60) & (large[..., 2] < 60) & (large[..., 3] == 255)
+    assert red.sum() > 2 * dark
+    # The height of the point is written where it has one, and a column that is not there writes nothing.
+    assert fields.picture(200, geotiffy.VectorStyle(line_width=0, point_size=0, fill=0, label={})).any()
+    lost = geotiffy.VectorStyle(line_width=0, point_size=0, fill=0, label={"column": "owner"})
+    assert not fields.picture(200, lost).any()
+
+    # A style file and a project give it back.
+    named.save(tmp_path / "named.style.json")
+    assert geotiffy.VectorStyle.load(tmp_path / "named.style.json") == named != bare
+    assert json.loads((tmp_path / "named.style.json").read_text())["vector"]["label"] == named.label
+    geotiffy.Project([geotiffy.Layer(field, style=named)]).save(tmp_path / "named.geotiffy")
+    again = geotiffy.open_project(tmp_path / "named.geotiffy")
+    assert again.layers[0].style == named
+    assert again.picture(200).any()
+
+    for wrong in [{"size": 5}, {"size": 101}, {"colour": "black"}, {"colum": "name"}, {"column": "x" * 100_000}]:
+        with pytest.raises(ValueError):
+            geotiffy.VectorStyle(label=wrong)
+    with pytest.raises(TypeError, match="dictionary"):
+        geotiffy.VectorStyle(label="name")
+
+
 def test_a_look_is_saved_as_a_file_and_a_layer_without_one_takes_the_look_kept_beside_its_file(field, hills, tmp_path):
     fields = geotiffy.open_vector(field)
     assert fields.kept_style() is None
