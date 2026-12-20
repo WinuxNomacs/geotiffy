@@ -41,7 +41,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
 parts 1 to 4 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 5,
-indices (NDVI, NDRE, NDWI, SAVI, EVI; VARI, ExG, GLI), is next, on `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+indices (NDVI, NDRE, NDWI, SAVI, EVI; VARI, ExG, GLI), is being built on `see-it-change` ([design](#part-5-indices-design-2026-12-20)): the
+engine (`crates/core/src/indices.rs`, tests in `crates/core/tests/indices.rs`), parts kept in styles, `geotiffy index` and Python's
+`index` and `index_formula` are built and tested; the window ("Index:" in "Calculate") is next. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
