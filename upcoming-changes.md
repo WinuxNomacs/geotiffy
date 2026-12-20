@@ -296,8 +296,16 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   `gdalwarp`, zoomed out against the heights read at that size, and parts read alone against the whole. Every piece broken on purpose
   was noticed. Terrain read at a size between two levels is read one to one from the finer level, each pixel taken from the nearest
   (so a slope is never worked out on heights GDAL has thinned); a formula read so is the sources read at that size, as GDAL does it.
-  **Next:** the window: "Result: a layer on the map" in "Calculate" and "Terrain", the layer and its menu, "Make a file", and
-  following unsaved edits.
+- **The window, built and tested** (`app/files.rs`, `app/jobs.rs`, `app/mod.rs`, tests in `app/tests/live.rs`): a live layer is a raster
+  layer (`RasterLayer::live` in `map.rs`, not a kind of its own as planned, so that every tool reads it without a change) whose
+  `LayerFile` opens the live raster. "Calculate" and "Terrain" have "Result: A file / A layer on the map". Each frame, after all that can
+  change a file, a live layer whose sources' files have a new version (an edit, an undo, a save, a reload) is worked out again; one whose
+  source is gone is not shown and says which. Saving a source first closes the live layers that read it (GDAL closes a VRT's sources
+  with it: `~GDALProxyPoolDataset`), and a tool reading a live layer keeps its sources from being replaced. "Export" is "Make a file" in
+  its menu; editing it and keeping its style beside a file are refused, with the reason. Projects leave live layers out until part 4. A
+  live layer can never read itself: its sources are layers that exist before it, and nothing changes them later (part 4 checks
+  projects). Every piece the tests cover was broken once and noticed. **Next:** the real window (`live.ps1` of `check-window`), then
+  Linux, the docs, and the merge.
 
 ### For a 3D view later
 
