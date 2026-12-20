@@ -294,8 +294,10 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   options, `vrtwarped.cpp`); sources on other pixels are warped per level as `calculate` would choose (bilinear, or nearest for
   classes), from their overviews. Checked against `calculate`, `terrain` (also in degrees, where the latitude of each row counts) and
   `gdalwarp`, zoomed out against the heights read at that size, and parts read alone against the whole. Every piece broken on purpose
-  was noticed. **Next:** reads at sizes other than a level's, then the window: "Result: a layer on the map" in "Calculate" and
-  "Terrain", the layer and its menu, "Make a file", and following unsaved edits.
+  was noticed. Terrain read at a size between two levels is read one to one from the finer level, each pixel taken from the nearest
+  (so a slope is never worked out on heights GDAL has thinned); a formula read so is the sources read at that size, as GDAL does it.
+  **Next:** the window: "Result: a layer on the map" in "Calculate" and "Terrain", the layer and its menu, "Make a file", and
+  following unsaved edits.
 
 ### For a 3D view later
 

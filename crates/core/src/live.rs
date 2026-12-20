@@ -46,6 +46,8 @@ pub enum Recipe {
 /// long as it does: every [`Raster`] opened from it has to be closed first.
 pub struct Live {
     path: PathBuf,
+    /// Each pixel is worked out from those around it.
+    reads_by_level: bool,
     /// Dropped in this order: the files only after nothing can compute them any more.
     _works: Vec<Registered>,
     _folder: TempDir,
@@ -110,6 +112,7 @@ impl Live {
         }
         Ok(Live {
             path,
+            reads_by_level: matches!(recipe, Recipe::Terrain { .. }),
             _works: works,
             _folder: folder,
         })
@@ -117,7 +120,7 @@ impl Live {
 
     /// Each thread that reads it opens it for itself.
     pub fn open(&self) -> Result<Raster> {
-        open_computed(&self.path)
+        open_computed(&self.path, self.reads_by_level)
     }
 }
 

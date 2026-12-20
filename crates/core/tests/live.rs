@@ -334,4 +334,21 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
             "halved {index}: {value}, {expected}"
         );
     }
+
+    // At other sizes it is taken from the level just finer, read one to one: here from the halved one.
+    let (width, height) = (WIDTH / 3, HEIGHT / 3);
+    let thirds = raster.read(1, whole(&raster), width, height).unwrap();
+    for row in 0..height {
+        for column in 0..width {
+            let middle = |at: usize, length: usize, whole: usize| {
+                ((at as f64 + 0.5) * whole as f64 / length as f64 / 2.0).floor() as usize
+            };
+            let index = middle(row, height, HEIGHT) * WIDTH / 2 + middle(column, width, WIDTH);
+            let (value, expected) = (thirds[row * width + column], halved[index]);
+            assert!(
+                same(value, expected),
+                "thirds {column}, {row}: {value}, {expected}"
+            );
+        }
+    }
 }
