@@ -26,6 +26,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         content: geotiffy_core::LayerContent::File {
             style: style(&file),
             file,
+            layer: None,
         },
         name: name.into(),
         is_visible,

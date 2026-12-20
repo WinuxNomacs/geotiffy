@@ -12,6 +12,9 @@ use crate::progress::Progress;
 #[derive(Args)]
 pub struct Arguments {
     file: PathBuf,
+    /// The raster to take of a GeoPackage that holds several, by its name
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
     /// Also count the pixels in this many equal steps from the lowest value to the highest
     #[arg(long, value_name = "STEPS", value_parser = clap::value_parser!(u32).range(1..=65_536))]
     histogram: Option<u32>,
@@ -32,7 +35,7 @@ struct Band {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = Raster::open_layer(&arguments.file, arguments.layer.as_deref())?;
     let count = raster.info().bands.len();
     let mut bands = Vec::new();
     {

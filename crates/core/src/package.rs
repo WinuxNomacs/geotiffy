@@ -9,7 +9,9 @@ use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result, printable};
-use crate::features::{GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, refuse_unwritten_changes};
+use crate::features::{
+    self, FileLayer, GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, NO_SHAPES, refuse_unwritten_changes,
+};
 
 /// One of the rasters of a file, as [`crate::Raster::layers`] lists it.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +21,85 @@ pub struct FileRaster {
     pub size: Option<(usize, usize)>,
     pub bands: usize,
     pub crs: Option<Crs>,
+}
+
+/// What a file holds that can hold several things, as a GeoPackage does: layers of points, lines and polygons, and
+/// rasters. Each has a name, and no two the same one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contents {
+    pub layers: Vec<FileLayer>,
+    pub rasters: Vec<FileRaster>,
+}
+
+impl Contents {
+    /// Lists them without reading features or pixels. A file that holds neither is an error.
+    pub fn of(path: impl AsRef<Path>) -> Result<Contents> {
+        let path = path.as_ref();
+        let listed = || {
+            engine::start();
+            let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
+            let layers = match features::layers(&whole) {
+                // It may hold rasters.
+                Err(error) if error.to_string() == NO_SHAPES => Vec::new(),
+                layers => layers?,
+            };
+            let rasters = match features::is_database(&whole) {
+                true => rasters(&whole)?,
+                false => Vec::new(),
+            };
+            match layers.is_empty() && rasters.is_empty() {
+                true => Err(Error::new(format!("{NO_SHAPES}, and no raster"))),
+                false => Ok(Contents { layers, rasters }),
+            }
+        };
+        listed().map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Whether a file is read as a raster under this name, or without a name as the only thing it holds: `false` for a
+    /// file that cannot hold several things, and for one that does not tell, which says why when it is opened.
+    pub fn is_raster_in(path: impl AsRef<Path>, name: Option<&str>) -> bool {
+        Contents::names_raster(path, name).unwrap_or(false)
+    }
+
+    /// The same, where a file that holds several things and does not tell which is meant is an error that lists them.
+    pub fn names_raster(path: impl AsRef<Path>, name: Option<&str>) -> Result<bool> {
+        let path = path.as_ref();
+        if !features::is_database(path) {
+            return Ok(false);
+        }
+        let is_raster = Contents::of(path)?.is_raster(name);
+        is_raster.map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Whether what has this name is a raster, or without a name the only thing that the file holds. An error says what
+    /// there is to name.
+    pub fn is_raster(&self, name: Option<&str>) -> Result<bool> {
+        let count = self.layers.len() + self.rasters.len();
+        let all = || {
+            let layers = self.layers.iter().map(|layer| printable(&layer.name));
+            let rasters = self.rasters.iter();
+            let rasters = rasters.map(|raster| format!("{} (a raster)", printable(&raster.name)));
+            let mut names: Vec<String> = layers.chain(rasters).take(LAYERS_NAMED).collect();
+            if count > LAYERS_NAMED {
+                names.push(format!("and {} more", count - LAYERS_NAMED));
+            }
+            names.join(", ")
+        };
+        match name {
+            Some(name) if self.rasters.iter().any(|raster| raster.name == name) => Ok(true),
+            Some(name) if self.layers.iter().any(|layer| layer.name == name) => Ok(false),
+            Some(name) => Err(Error::new(format!(
+                "it has no layer {}: it has {}",
+                printable(name),
+                all()
+            ))),
+            None if count == 1 => Ok(self.layers.is_empty()),
+            None => Err(Error::new(format!(
+                "it has {count} layers, of which one has to be named: {}",
+                all()
+            ))),
+        }
+    }
 }
 
 const NO_RASTER: &str = "it holds no raster";

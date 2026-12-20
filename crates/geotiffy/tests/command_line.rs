@@ -67,6 +67,7 @@ fn info_gives_scripts_the_same_facts_as_json() {
     let expected = json!({
         "file": path.display().to_string(),
         "format": "GeoTIFF",
+        "layer": null,
         "file_size": fs::metadata(&path).unwrap().len(),
         "width": 300,
         "height": 200,
@@ -200,6 +201,7 @@ fn info_lists_the_layers_of_a_geopackage_and_describes_the_one_that_is_named() {
             { "name": "wells", "shapes": "points", "features": 2, "crs": { "name": null, "epsg": 4326 } },
             { "name": "paths\u{1b}[2J", "shapes": "lines", "features": 1, "crs": null },
         ],
+        "rasters": [],
     });
     assert_eq!(found, expected);
     // A name from a file does not drive the terminal.
@@ -2670,4 +2672,140 @@ fn compared_files_that_differ_have_an_exit_code_of_their_own() {
     for wrong in ["-1", "much", "NaN"] {
         assert_eq!(run(&[&old, &new, "--tolerance", wrong]).0, Some(2));
     }
+}
+
+#[test]
+fn the_rasters_of_a_geopackage_are_listed_and_read_by_their_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).display().to_string();
+    let (ground, photo, site) = (at("ground.tif"), at("photo.tif"), at("site.gpkg"));
+    let corner = (500_000.0, 4_983_000.0);
+    test_files::write_hills(Path::new(&ground), 32631, corner, (10.0, -10.0));
+    let greys: Vec<u8> = (0..60 * 100).map(|index| (index % 251) as u8).collect();
+    test_files::write_numbers(Path::new(&photo), (100, 60), &greys);
+    test_files::lie_at(
+        Path::new(&photo),
+        32631,
+        &[corner.0, 30.0, 0.0, corner.1, 0.0, -30.0],
+    );
+    test_files::add_to_geopackage(Path::new(&site), "ground", "TIFF", Path::new(&ground));
+    test_files::add_to_geopackage(Path::new(&site), "photo", "PNG", Path::new(&photo));
+    let wells = test_files::PackageLayer {
+        name: "wells",
+        epsg: Some(4326),
+        shapes: test_files::OGRwkbGeometryType::wkbPoint,
+        features: &[("POINT (3 45)", "north", 7)],
+    };
+    test_files::add_to_layers(Path::new(&site), &[wells]);
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8(output.stderr.clone()).unwrap();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let before = fs::read(&site).unwrap();
+
+    let (code, printed, _) = run(&["info", &site, "--json"]);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(found["layers"].as_array().unwrap().len(), 1);
+    let utm = json!({ "name": "WGS 84 / UTM zone 31N", "epsg": 32631 });
+    let expected = json!([
+        { "name": "ground", "width": 300, "height": 200, "bands": 1, "crs": utm },
+        { "name": "photo", "width": 100, "height": 60, "bands": 1, "crs": utm },
+    ]);
+    assert_eq!(found["rasters"], expected);
+    let (_, text, _) = run(&["info", &site]);
+    for line in [
+        "Layers        1",
+        "Rasters       2",
+        "Raster 1      ground: 300 x 200 pixels, 1 band, WGS 84 / UTM zone 31N (EPSG:32631)",
+    ] {
+        assert!(text.lines().any(|it| it == line), "{text}");
+    }
+
+    // One of them is described as a file with one raster is.
+    let json_of = |arguments: &[&str]| -> Value {
+        let (code, printed, errors) = run(arguments);
+        assert_eq!(code, Some(0), "{errors}");
+        serde_json::from_str(&printed).unwrap()
+    };
+    let own = json_of(&["info", &ground, "--json"]);
+    let packed = json_of(&["info", &site, "--json", "--layer", "ground"]);
+    assert_eq!(
+        (&own["layer"], &packed["layer"]),
+        (&Value::Null, &json!("ground"))
+    );
+    assert_eq!(packed["format"], json!("GeoPackage"));
+    for name in ["width", "height", "crs", "placement"] {
+        assert_eq!(packed[name], own[name], "{name}");
+    }
+    let (_, text, _) = run(&["info", &site, "--layer", "ground"]);
+    assert!(
+        text.lines().any(|it| it == "Raster        ground"),
+        "{text}"
+    );
+    let (code, _, errors) = run(&["info", &site, "--layer", "roads"]);
+    assert_eq!(code, Some(1));
+    let all = "it has no layer roads: it has wells, ground (a raster), photo (a raster)";
+    assert!(errors.contains(all), "{errors}");
+
+    // Its values are those of the file that it was made from.
+    let own = json_of(&["stats", &ground, "--json"]);
+    let packed = json_of(&["stats", &site, "--layer", "ground", "--json"]);
+    assert_eq!(packed["bands"], own["bands"]);
+    let (code, _, errors) = run(&["stats", &site]);
+    assert_eq!(code, Some(1));
+    let which = "it has 2 rasters, of which one has to be named: ground, photo";
+    assert!(errors.contains(which), "{errors}");
+    let (code, _, errors) = run(&["stats", &ground, "--layer", "ground"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("only the rasters of a GeoPackage have names"),
+        "{errors}"
+    );
+
+    let (copy, again) = (at("copy.tif"), at("again.tif"));
+    assert_eq!(
+        run(&["convert", &site, &copy, "--layer", "ground"]).0,
+        Some(0)
+    );
+    assert_eq!(run(&["convert", &ground, &again]).0, Some(0));
+    assert_eq!(
+        json_of(&["compare", &copy, &ground, "--json"])["same"],
+        json!(true)
+    );
+
+    // A picture shows the one that is named, as that of its own file looks, or the layer of that name.
+    let (own, packed, points) = (at("own.png"), at("packed.png"), at("points.png"));
+    assert_eq!(run(&["picture", &ground, &own, "--size", "120"]).0, Some(0));
+    let drawn = run(&[
+        "picture", &site, &packed, "--size", "120", "--layer", "ground",
+    ]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    assert!(fs::read(&own).unwrap() == fs::read(&packed).unwrap());
+    let drawn = run(&[
+        "picture", &site, &points, "--size", "120", "--layer", "wells",
+    ]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    let (code, _, errors) = run(&["picture", &site, &at("no.png")]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("it has 3 layers, of which one has to be named"),
+        "{errors}"
+    );
+
+    // A file with one raster needs no name, for any command.
+    let alone = at("alone.gpkg");
+    test_files::add_to_geopackage(Path::new(&alone), "heights", "TIFF", Path::new(&ground));
+    let lines = at("lines.gpkg");
+    let drawn = run(&["contours", &alone, &lines, "--interval", "50"]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    let (code, _, errors) = run(&["edit", &alone, "--in-place", "--everywhere", "--value", "1"]);
+    assert_eq!(code, Some(1), "{errors}");
+    assert!(
+        errors.contains("a raster of a GeoPackage is only read"),
+        "{errors}"
+    );
+    assert!(fs::read(&site).unwrap() == before);
+    assert!(!Path::new(&format!("{site}-wal")).exists());
 }

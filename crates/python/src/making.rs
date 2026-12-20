@@ -306,7 +306,7 @@ pub fn build_overviews(
             // Those that are there can only be replaced once nothing reads them.
             *slot = None;
             let installed = overviews.install();
-            *slot = Some(Opened::open(Source::File(path.clone())).map_err(failed)?);
+            *slot = Some(Opened::open(Source::File(path.clone(), None)).map_err(failed)?);
             match installed.map_err(failed)? {
                 None => Ok(()),
                 // They would be gone with this script.

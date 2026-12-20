@@ -65,7 +65,7 @@ geotiffy elevation.tif                 # shows it in a window
 geotiffy fields.geojson                # also the points, lines and polygons of a GeoJSON, Shapefile or DXF file
 geotiffy survey.csv                    # a table (.csv, .txt) as points, after asking which columns hold the places
 geotiffy site.gpkg                     # a GeoPackage, after asking which of its layers to add
-geotiffy info site.gpkg                # the layers of a GeoPackage; --layer NAME describes one
+geotiffy info site.gpkg                # the layers and rasters of a GeoPackage; --layer NAME describes one
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
@@ -122,6 +122,8 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name. Each keeps its own
   style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it: "Contours" writes a new one. While
   another program has not finished writing its changes to it, it is refused: close it there first.
+  The rasters of a GeoPackage are read by their names on the command line (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
+  and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
   "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
   and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
   the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.

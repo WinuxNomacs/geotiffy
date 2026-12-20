@@ -39,6 +39,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
   beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
   or beside it. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
+- **Rasters of a GeoPackage:** `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
+  reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
+  `geotiffy.open(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. They are only read: to edit one or to build overviews,
+  convert it to a GeoTIFF file first. Tiles that are WebP pictures are not read.
+- The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage.
+- A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

@@ -195,8 +195,8 @@ class FileLayer:
 
 def layers(path: Path) -> list[FileLayer]:
     """The layers of points, lines and polygons of a file, without reading them. A GeoPackage can hold several, each with a
-    name for `geotiffy.open_vector` and `geotiffy.Layer`; tables of it that have no shapes are not listed. A GeoJSON,
-    Shapefile or DXF file has one.
+    name for `geotiffy.open_vector` and `geotiffy.Layer`; tables of it that have no shapes are not listed, and its rasters
+    are those of `geotiffy.rasters`. A GeoJSON, Shapefile or DXF file has one.
 
     for layer in geotiffy.layers("site.gpkg"):
         print(layer.name, layer.shapes, layer.feature_count)

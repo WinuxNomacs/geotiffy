@@ -114,7 +114,7 @@ pub use map_picture::{Drawn, draw_map};
 pub use numbers::Numbers;
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};
-pub use package::FileRaster;
+pub use package::{Contents, FileRaster};
 pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};

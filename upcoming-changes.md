@@ -729,9 +729,8 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** steps 1 to 4 are built and committed on `vector-geopackage`. Step 5 (rasters of a GeoPackage in the core, on the command line
-and in Python) is next. The Linux container
-run is still to do, and comes before the merge.
+**Progress (2026-12-19):** steps 1 to 5 are built and committed on `vector-geopackage`. Step 6 (rasters of a GeoPackage in the window, the real
+window, the Linux container run, then the merge) is next.
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
   (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
@@ -765,6 +764,26 @@ run is still to do, and comes before the merge.
   `.gpkg` too. Windows: 903 of 903, clippy and fmt clean; Python 170 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 7, all
   noticed. Measured once, with our own crates not optimised: 680 MB of lines took 29 s as a GeoPackage and 15 s as a Shapefile. The real
   window is looked at again in step 6: here it gained one entry of a list.
+- **Step 5, done:** the rasters of a GeoPackage in the core (`crates/core/src/package.rs`), on the command line and in Python.
+  `Raster::open_layer(path, name)` and `Raster::layers(path)`; `RasterInfo.layer`; `Contents::of(path)` lists layers and rasters together and
+  says whether a name is a raster. `info` lists `rasters` and describes one with `--layer`; `stats`, `convert` and `picture` take `--layer`; a
+  GeoPackage with a single raster is a source for every command. A project names the raster in `layer` beside `file` and `style`, and its
+  style is kept in `site.gpkg.<name>.style.json`. Python: `geotiffy.rasters`, `geotiffy.open(path, layer=)`, `raster.layer`,
+  `Layer(path, layer=)` and `Layer(raster)`. Tests: five in `crates/core/tests/geopackages.rs`, one in `crates/geotiffy/tests/command_line.rs`,
+  one in `crates/python/tests/test_geopackages.py` (its raster is written with Python's `sqlite3`, not by the engine), and the guide's example.
+  Windows: 909 of 909, clippy and fmt clean; Python 171 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 17 in Rust, of which 3 went
+  unnoticed at first and got tests (a GeoPackage that holds only a raster, and no question about overviews for a huge one), and 4 in Python, all noticed.
+- **Found in step 5:**
+  - GDAL's GeoPackage reader reports a tile it cannot make out ("Cannot parse tile data"), gives an empty tile and says the read went well.
+    `engine::read_outcome` now makes any failure that GDAL reported during a read an error, for every format.
+  - Such a raster is only read: `Editing::start` and `build_overviews` refuse it with the way out (convert it to a GeoTIFF file), and
+    `needs_overviews` is never true for one, since nothing is written beside a GeoPackage.
+  - Tiles that are WebP pictures are refused with a message (the extension is named in the file, or a tile begins as one): reading them
+    needs libwebp, a new library to build in, which is the user's decision if it is ever wanted.
+  - A raster that claims 1e9 x 1e9 pixels opens, and a read takes the memory of what is read. A name is only ever between quotes in SQL.
+  - A GeoPackage that holds both needs a name for `picture`, also when it has one layer and one raster: the message lists both kinds.
+  - Only `info`, `stats`, `convert` and `picture` take `--layer` for a raster. The other commands read a GeoPackage with one raster.
+  - The window still opens only the vector layers: `LayerContent::File` carries `layer`, and `app/projects.rs` sets `None` until step 6.
 - **Found in step 1:**
   - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
     GDAL opens the database to write when it closes it, to take them away again.

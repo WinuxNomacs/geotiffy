@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import names, write_geopackage, write_polygons
+from conftest import add_raster_to_geopackage, names, write_geopackage, write_polygons
 
 import geotiffy
 
@@ -41,6 +41,12 @@ def folder(tmp_path, monkeypatch, surface):
     rows = ["nr;x;y;z", "1;391500,5;5817500;61,5", "2;392500;5818000;60", "3;;5818500;59", "4;393500;5818500;62"]
     (tmp_path / "survey.csv").write_text("\n".join(rows) + "\n")
     write_geopackage(tmp_path / "site.gpkg", {"roads": [(13.4, 52.5, "A1")], "fields": [(13.5, 52.5, "south")]})
+    # A raster of it, with a picture of the ground as its one tile.
+    tile = geotiffy.open(tmp_path / "ground.tif")
+    tile.save_picture(tmp_path / "tile.png", (256, 256))
+    tile.close()
+    add_raster_to_geopackage(tmp_path / "site.gpkg", "photo", (tmp_path / "tile.png").read_bytes(), (13, 52, 14, 53))
+    (tmp_path / "tile.png").unlink()
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -99,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 19, **addresses)
+        script = run_examples("docs/python.md", 20, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -115,6 +121,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "map.png",
         "ndvi.tif",
         "part.tif",
+        "photo.tif",
         "points.png",
     ]
     results += ["site.geotiffy", "site.png", "slope.tif", "small.tif", "surface.old.tif", "surface.png", "town.png"]
@@ -132,3 +139,5 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "openstreetmap © OpenStreetMap contributors None" in printed and "100%" in printed
     assert "0 ('polygons',) {'field': 'south'} None" in printed
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
+    assert "photo 256 256 4" in printed
+    assert geotiffy.open("photo.tif").format == "GeoTIFF"

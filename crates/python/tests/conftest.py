@@ -156,3 +156,38 @@ def write_geopackage(path, layers):
             database.execute(f'INSERT INTO "{name}" (geom, name) VALUES (?, ?)', (shape, called))
     database.commit()
     database.close()
+
+
+def add_raster_to_geopackage(path, name, tile, bounds):
+    """Adds a raster to a GeoPackage as its standard describes it, without the engine: one picture of 256 pixels a side,
+    which lies at these bounds in degrees."""
+    west, south, east, north = bounds
+    database = sqlite3.connect(path)
+    database.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS gpkg_tile_matrix_set (table_name TEXT NOT NULL PRIMARY KEY, srs_id INTEGER NOT NULL,
+            min_x DOUBLE NOT NULL, min_y DOUBLE NOT NULL, max_x DOUBLE NOT NULL, max_y DOUBLE NOT NULL);
+        CREATE TABLE IF NOT EXISTS gpkg_tile_matrix (table_name TEXT NOT NULL, zoom_level INTEGER NOT NULL,
+            matrix_width INTEGER NOT NULL, matrix_height INTEGER NOT NULL, tile_width INTEGER NOT NULL,
+            tile_height INTEGER NOT NULL, pixel_x_size DOUBLE NOT NULL, pixel_y_size DOUBLE NOT NULL,
+            CONSTRAINT pk_ttm PRIMARY KEY (table_name, zoom_level));
+        """
+    )
+    database.execute(
+        f'CREATE TABLE "{name}" (id INTEGER PRIMARY KEY AUTOINCREMENT, zoom_level INTEGER NOT NULL, '
+        "tile_column INTEGER NOT NULL, tile_row INTEGER NOT NULL, tile_data BLOB NOT NULL, "
+        "UNIQUE (zoom_level, tile_column, tile_row))"
+    )
+    database.execute(
+        "INSERT INTO gpkg_contents (table_name, data_type, identifier, min_x, min_y, max_x, max_y, srs_id) "
+        "VALUES (?, 'tiles', ?, ?, ?, ?, ?, 4326)",
+        (name, name, west, south, east, north),
+    )
+    database.execute("INSERT INTO gpkg_tile_matrix_set VALUES (?, 4326, ?, ?, ?, ?)", (name, west, south, east, north))
+    pixel = ((east - west) / 256, (north - south) / 256)
+    database.execute("INSERT INTO gpkg_tile_matrix VALUES (?, 0, 1, 1, 256, 256, ?, ?)", (name, *pixel))
+    database.execute(
+        f'INSERT INTO "{name}" (zoom_level, tile_column, tile_row, tile_data) VALUES (0, 0, 0, ?)', (tile,)
+    )
+    database.commit()
+    database.close()

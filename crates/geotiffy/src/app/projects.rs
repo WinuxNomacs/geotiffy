@@ -156,7 +156,7 @@ impl App {
             return;
         }
         let (path, style) = match &queued.layer.content {
-            LayerContent::File { file, style } => (file.clone(), style.clone()),
+            LayerContent::File { file, style, .. } => (file.clone(), style.clone()),
             LayerContent::Basemap(service) => {
                 let data = LayerData::Basemap(Box::new(BasemapLayer {
                     service: service.clone(),
@@ -236,7 +236,7 @@ impl App {
     /// Keeps a layer whose file cannot be opened in its place, with its style, until its file is found.
     pub(super) fn add_missing(&mut self, queued: Queued, reason: String) {
         let data = match &queued.layer.content {
-            LayerContent::File { file, style } => LayerData::Missing(Box::new(MissingLayer {
+            LayerContent::File { file, style, .. } => LayerData::Missing(Box::new(MissingLayer {
                 file: file.clone(),
                 look: MissingLook::Raster(style.clone()),
                 reason,
@@ -334,6 +334,7 @@ impl App {
                     MissingLook::Raster(style) => LayerContent::File {
                         file,
                         style: style.clone(),
+                        layer: None,
                     },
                     MissingLook::Vector {
                         style,
@@ -387,10 +388,11 @@ impl App {
         let is_same = |(one, other): (&ProjectLayer, &ProjectLayer)| {
             let is_same_content = match (&one.content, &other.content) {
                 (
-                    LayerContent::File { file, style },
+                    LayerContent::File { file, style, .. },
                     LayerContent::File {
                         file: other_file,
                         style: other_style,
+                        ..
                     },
                 ) => file == other_file && looks_alike(style, other_style),
                 // With another key it is still the same service.
@@ -690,6 +692,7 @@ fn content(layer: &Layer) -> Option<LayerContent> {
     let file = |file: &Path, style: &Style| LayerContent::File {
         file: file.to_owned(),
         style: style.clone(),
+        layer: None,
     };
     Some(match &layer.data {
         LayerData::Raster(raster) => file(&raster.info.path, &raster.style),

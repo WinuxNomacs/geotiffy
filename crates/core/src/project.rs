@@ -70,8 +70,13 @@ pub struct ProjectLayer {
 /// What a layer of a project shows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayerContent {
-    /// A raster. The file is absolute: a project names it relative to its own folder when it can.
-    File { file: PathBuf, style: Style },
+    /// A raster. The file is absolute: a project names it relative to its own folder when it can. `layer` names the
+    /// raster in a file that holds several, as a GeoPackage does.
+    File {
+        file: PathBuf,
+        style: Style,
+        layer: Option<String>,
+    },
     /// A basemap. Of a service that a user added, a project keeps the address without what follows `?`, which can hold
     /// a key, so such a service is not drawn from a project alone.
     Basemap(Service),
@@ -239,8 +244,8 @@ impl Project {
         let mut memory = 0;
         for layer in &layers {
             match &layer.content {
-                LayerContent::File { file, style } => {
-                    let raster = Raster::open(file).and_then(|raster| {
+                LayerContent::File { file, style, layer } => {
+                    let raster = Raster::open_layer(file, layer.as_deref()).and_then(|raster| {
                         style.check(raster.info())?;
                         Ok(raster)
                     });
@@ -312,7 +317,7 @@ impl Project {
         let mut empty = None;
         for layer in layers {
             match &layer.content {
-                LayerContent::File { file, style } => {
+                LayerContent::File { file, style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot(file, error))?;
@@ -451,6 +456,7 @@ impl Project {
                 shown: layer.is_visible,
                 opacity: layer.opacity,
                 style: None,
+                layer: None,
                 basemap: None,
                 vector: None,
             };
@@ -461,9 +467,10 @@ impl Project {
                     .ok_or_else(|| Error::new(format!("the name {} is not text", file.display()))),
             };
             match &layer.content {
-                LayerContent::File { file, style } => {
+                LayerContent::File { file, style, layer } => {
                     entry.file = Some(name(file)?);
                     entry.style = Some(Document::of(style));
+                    entry.layer = layer.clone();
                 }
                 LayerContent::Vector {
                     file,
@@ -758,6 +765,12 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
             if entry.name.chars().count() > LONGEST_NAME {
                 return Err(wrong("has too long a name"));
             }
+            let named = entry.layer;
+            if named.is_some() && entry.style.is_none() {
+                return Err(wrong(
+                    "names a raster of its file, but has no style of a raster",
+                ));
+            }
             let content = match (entry.file, entry.style, entry.basemap, entry.vector) {
                 (Some(file), None, None, Some(vector)) => {
                     let look = LookDocument {
@@ -805,6 +818,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                         return Err(wrong("has a style made by a later version of Geotiffy"));
                     }
                     LayerContent::File {
+                        layer: named,
                         style: style
                             .style()
                             .ok_or_else(|| wrong("has a style that is damaged"))?,
@@ -979,6 +993,9 @@ struct LayerEntry {
     /// As in a style file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     style: Option<Document>,
+    /// The name of the raster, in a file that holds several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    layer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     basemap: Option<BasemapEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1154,6 +1171,7 @@ mod tests {
             content: LayerContent::File {
                 file: file.into(),
                 style: Style::grey(crate::style::Channel::new(1, crate::style::Rule::USUAL)),
+                layer: None,
             },
             name: String::new(),
             is_visible: true,
@@ -1228,6 +1246,7 @@ mod tests {
             content: LayerContent::File {
                 file: file.into(),
                 style: Style::grey(crate::style::Channel::new(1, crate::style::Rule::AsStored)),
+                layer: None,
             },
         };
         let project = Project {

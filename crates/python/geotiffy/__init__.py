@@ -24,7 +24,7 @@ from ._engine import Error, engine_version, licences
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Place
 from ._projects import Layer, Project, open_project
-from ._raster import Band, Pixel, Raster, open
+from ._raster import Band, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
     BandComparison,
     Check,
@@ -60,6 +60,7 @@ __all__ = [
     "Error",
     "Feature",
     "FileLayer",
+    "FileRaster",
     "Histogram",
     "IncompletePicture",
     "InexactConversion",
@@ -93,6 +94,7 @@ __all__ = [
     "open_points",
     "open_project",
     "open_vector",
+    "rasters",
     "stack",
     "write",
 ]

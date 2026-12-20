@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer, Separator,
-    TableColumn, TableReading, VectorStyle,
+    Contents, DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer,
+    Separator, TableColumn, TableReading, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -160,8 +160,15 @@ impl Given {
         let mut layers = Vec::new();
         let mut vectors = 0;
         for layer in self.layers {
+            // A GeoPackage holds rasters too: what the name stands for says which this is.
+            let is_raster = match &layer.file {
+                Some(file) => {
+                    Contents::names_raster(file, layer.layer.as_deref()).map_err(failed)?
+                }
+                None => false,
+            };
             let content = match (layer.file, layer.basemap) {
-                (Some(file), None) if Features::is_vector_file(&file) => {
+                (Some(file), None) if Features::is_vector_file(&file) && !is_raster => {
                     if layer.style.is_given() {
                         return Err(Error::new_err(format!(
                             "{} holds points, lines and polygons, which a VectorStyle gives a look, and not the style \
@@ -213,7 +220,8 @@ impl Given {
                     )));
                 }
                 (Some(file), None) => LayerContent::File {
-                    style: layer.style.style_of(&file)?,
+                    style: layer.style.style_of(&file, layer.layer.as_deref())?,
+                    layer: layer.layer.clone(),
                     file,
                 },
                 (None, Some(basemap)) => {
@@ -258,7 +266,8 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
     let layers = project.layers.into_iter().map(|layer| {
         let (mut vector, mut assumed, mut table, mut named) = (None, None, None, None);
         let (file, style, basemap) = match layer.content {
-            LayerContent::File { file, style } => {
+            LayerContent::File { file, style, layer } => {
+                named = layer;
                 (Some(file), Some(style.to_json().map_err(failed)?), None)
             }
             LayerContent::Basemap(service) => (None, None, Some(Service::of(service, true))),

@@ -44,7 +44,7 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since JSON has no such numbers. What is not
 known is `null`.
 
-Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are. `info`,
+Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, and a raster of a GeoPackage (`.gpkg`). `info`,
 `picture` and the window also read GeoJSON, Shapefile and DXF files and GeoPackages (`.gpkg`), which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
 
 ## info
@@ -54,7 +54,8 @@ What the file says about itself. Its pixels are not read.
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes |
-| `format` | `GeoTIFF`, `PNG`, `JPEG`, `ERDAS Imagine` or `ASCII grid` |
+| `format` | `GeoTIFF`, `PNG`, `JPEG`, `ERDAS Imagine`, `ASCII grid` or `GeoPackage` |
+| `layer` | The name of the raster of a GeoPackage, and `null` for other files |
 | `width`, `height` | In pixels |
 | `compression` | Such as `DEFLATE`, or `null` for none |
 | `crs` | `name` and `epsg` (`null` when the file gives no code). `null` without a coordinate system |
@@ -87,17 +88,23 @@ instead of pixels, and has other fields. It is read whole:
 | `heights` | The `lowest` and the `highest`, or `null` without heights |
 | `columns` | What the file knows about each: `name`, and `type`, which is `text`, `whole number` or `number` |
 
-A GeoPackage (`.gpkg`) holds several layers, each with a name. Without `--layer`, `info` lists them and reads none:
+A GeoPackage (`.gpkg`) holds several layers and rasters, each with a name. Without `--layer`, `info` lists them and reads none:
 
 | Field | Meaning |
 |---|---|
 | `file`, `file_size`, `format` | As above |
 | `layers` | Of each layer: `name`, `shapes` (`points`, `lines`, `polygons`, or `shapes` when it can hold any of them), `features` (how many, or `null` when the file does not tell without reading them all) and `crs` |
+| `rasters` | Of each raster: `name`, `width` and `height` in pixels, `bands` (how many) and `crs`. The sizes are `null` for one that cannot be opened: `--layer` says why |
 
-- `--layer NAME`: describes that layer with the fields of the table before. A name that is not there ends with exit code 1 and
-  lists those that are.
+- `--layer NAME`: describes that layer with the fields of the table before, or that raster with those of the first table. A name
+  that is not there ends with exit code 1 and lists those that are.
 
 Tables of a GeoPackage that have no shapes are not listed. A GeoPackage is only ever read, and nothing is written into it or beside it.
+Its rasters have tiles that are PNG, JPEG or TIFF pictures: one with WebP pictures is listed, and not read.
+
+`info`, [`stats`](#stats), [`convert`](#convert) and [`picture`](#picture) take `--layer NAME` for a raster of a GeoPackage. The other
+commands read a GeoPackage that holds a single raster, which needs no name: for one of several, `convert` makes a GeoTIFF file
+first. [`edit`](#edit) and [`overviews`](#overviews) change a file, so they refuse a GeoPackage and say so.
 While another program has not finished writing its changes to it, it is refused: close it there first.
 
 A table of text (`.csv`, `.txt`) is read as points, one for each row: `format` is `CSV`, and it never names a coordinate system. What stands
@@ -127,6 +134,7 @@ infinity) or are fully transparent do not count.
 last four are `null` when no pixel counts. The standard deviation is that of the pixels themselves (divided by their
 number, as GDAL does). Values are those that the file stores, without a scale or an offset that it names.
 
+- `--layer NAME`: the raster to read of a GeoPackage that holds several.
 - `--histogram STEPS` adds `histogram` to each band: `pixels`, the number of them in each of so many equal steps from the lowest
   value to the highest, and `edges`, one more than there are steps. A value on an edge counts for the step that begins there,
   and the highest for the last one, as numpy does it. `null` when no pixel counts. 65,536 steps at most.
@@ -256,6 +264,7 @@ pixels are resampled once at most.
 
 What to keep:
 
+- `--layer NAME`: the raster to read of a GeoPackage that holds several. The result is a GeoTIFF file as from any other source.
 - `--area W,S,E,N`: west, south, east and north. Whole pixels are kept, so the result can be up to a pixel larger on each
   side. Coordinates are those of the file, or of the system with the EPSG code in `--area-crs`. In a file without a
   position, pixels have a side of 1 and the top left corner is at 0, 0, so y counts down from 0: `0,-100,200,0` is the top
@@ -545,9 +554,10 @@ an error, and the other way round. The file is read whole, so one that would tak
 1 GB of memory is an error, and so is one that holds nothing with a place. A project without a view is drawn with the same margin
 around its vector layers.
 
-A layer of a GeoPackage (`.gpkg`) is drawn in the same way. `--layer NAME` says which one; a GeoPackage with a single layer needs
-no name, and with several and no name the error lists them, as [`info`](#info) does. The style of a layer is kept beside the file
-under the name of the layer (`site.gpkg.roads.style.json`), also when the file has only that one.
+A layer of a GeoPackage (`.gpkg`) is drawn in the same way, and a raster of one as any raster. `--layer NAME` says which one; a
+GeoPackage that holds a single layer or raster needs no name, and with several and no name the error lists them, as [`info`](#info)
+does. The style of a layer or raster is kept beside the file under its name (`site.gpkg.roads.style.json`), also when the file
+holds only that one.
 
 A table of points (`.csv`, `.txt`) is drawn in the same way, read as [`info`](#info) reads it, with the same `--columns`, `--separator`
 and `--decimal`. A table whose header does not say where its places are is an error that names `--columns`.
@@ -566,7 +576,7 @@ the project itself lies on does not count.
   (`https://tiles.example.com/{z}/{x}/{y}.png`). A file without a coordinate system is then an error.
 - `--crs`: the EPSG code of the coordinate system that the numbers of a table are in, or those of a GeoJSON, Shapefile or DXF file
   that names none. A basemap needs it. For a raster or a project it is an error.
-- `--layer`: the name of the layer to draw of a GeoPackage. For other files and for a project it is an error.
+- `--layer`: the name of the layer or raster to draw of a GeoPackage. For other files and for a project it is an error.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 
@@ -611,6 +621,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `style` is what a style file holds.
 - A layer has either `file` and `style` (a raster), or `file` and `vector` (a GeoJSON, Shapefile or DXF file, a layer of a
   GeoPackage or a table of points, known by the ending of its name), or `basemap`.
+- `layer` beside `file` and `style` names the raster of a GeoPackage, as in `"layer": "ground"`. A GeoPackage with a single raster
+  needs none. For a layer without the style of a raster it is an error.
 - `layer` in `vector` names the layer of a GeoPackage, as in `"layer": "roads"`. A GeoPackage with a single layer needs none. A
   layer that the file no longer has cannot be drawn, and the message lists those it has. For a table it is an error.
 - `table` in `vector` says how a table of points (`.csv`, `.txt`) is read, as in

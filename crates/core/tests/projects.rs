@@ -42,6 +42,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 content: LayerContent::File {
                     style: style(&top, Ramp::Batlow),
                     file: top,
+                    layer: None,
                 },
                 name: "Hills".into(),
                 is_visible: true,
@@ -51,6 +52,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 content: LayerContent::File {
                     style: style(&below, Ramp::Viridis),
                     file: below,
+                    layer: None,
                 },
                 name: "Lower".into(),
                 is_visible: true,
@@ -341,7 +343,11 @@ fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_
             name: name.into(),
             is_visible: true,
             opacity: 1.0,
-            content: LayerContent::File { file, style },
+            content: LayerContent::File {
+                file,
+                style,
+                layer: None,
+            },
         };
         project.layers.insert(place, layer);
     };
@@ -522,7 +528,7 @@ fn a_project_draws_a_basemap_under_its_rasters_only_from_a_service_this_computer
 
     // A raster alone over the same tiles looks the same.
     let ProjectLayer {
-        content: LayerContent::File { file, style },
+        content: LayerContent::File { file, style, .. },
         ..
     } = &project.layers[0]
     else {

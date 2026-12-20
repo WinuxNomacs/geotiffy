@@ -257,6 +257,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
                     .first_style()
                     .unwrap(),
                 file: hills,
+                layer: None,
             },
             name: "Hills".into(),
             is_visible: true,

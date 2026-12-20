@@ -52,7 +52,7 @@ pub(crate) const MOST_LAYERS: usize = 10_000;
 pub(crate) const LAYERS_NAMED: usize = 20;
 /// How the file beside a database begins that says how to undo a change, while the change is not finished.
 const UNFINISHED: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
-const NO_SHAPES: &str = "it holds no points, lines or polygons";
+pub(crate) const NO_SHAPES: &str = "it holds no points, lines or polygons";
 
 /// The largest file, with those that belong to it. GDAL holds some kinds in memory whole while it reads them.
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
@@ -453,7 +453,7 @@ fn with_shapes(dataset: &Dataset) -> Result<Vec<usize>> {
         .collect())
 }
 
-fn layers(path: &Path) -> Result<Vec<FileLayer>> {
+pub(crate) fn layers(path: &Path) -> Result<Vec<FileLayer>> {
     let dataset = open_vectors(
         path,
         &FORMATS.map(|format| format.0),

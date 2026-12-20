@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from conftest import write_geopackage
+from conftest import add_raster_to_geopackage, write_geopackage
 
 import geotiffy
 
@@ -98,3 +98,78 @@ def test_each_layer_of_a_geopackage_is_drawn_and_keeps_its_own_style(site, tmp_p
     table.write_text("x,y\n3,45\n4,46\n")
     with pytest.raises(geotiffy.Error, match="is a table of points"):
         geotiffy.Project([geotiffy.Layer(table, layer="wells")]).picture(100)
+
+
+def test_a_raster_of_a_geopackage_opens_by_its_name_and_is_only_read(hills, tmp_path):
+    # A picture of the hills, and one of them upside down, as the tiles of two rasters that another program wrote.
+    ground = geotiffy.open(hills)
+    shown = ground.picture((256, 256))
+    tiles = []
+    for name, pixels in [("up", shown), ("down", shown[::-1])]:
+        geotiffy.write(tmp_path / f"{name}.tif", pixels.transpose(2, 0, 1), crs=4326, bounds=(3, 45, 4, 46))
+        geotiffy.open(tmp_path / f"{name}.tif").save_picture(tmp_path / f"{name}.png", (256, 256))
+        tiles.append((tmp_path / f"{name}.png").read_bytes())
+    site = tmp_path / "site.gpkg"
+    write_geopackage(site, {"wells": [(3.0, 45.0, "old")]})
+    add_raster_to_geopackage(site, "photo", tiles[0], (3, 45, 4, 46))
+    add_raster_to_geopackage(site, "mirror", tiles[1], (3, 45, 4, 46))
+    before = site.read_bytes()
+
+    listed = geotiffy.rasters(site)
+    assert [(it.name, it.width, it.height, it.band_count) for it in listed] == [
+        ("photo", 256, 256, 4),
+        ("mirror", 256, 256, 4),
+    ]
+    assert listed[0].crs is not None and listed[0].crs.epsg == 4326
+    assert [layer.name for layer in geotiffy.layers(site)] == ["wells"]
+    assert geotiffy.rasters(hills) == []
+
+    photo = geotiffy.open(site, layer="photo")
+    assert (photo.format, photo.layer, photo.width, photo.height) == ("GeoPackage", "photo", 256, 256)
+    assert photo.bounds == geotiffy.Bounds(3.0, 45.0, 4.0, 46.0)
+    drawn = geotiffy.open(tmp_path / "up.png")
+    for band in (1, 2, 3):
+        np.testing.assert_array_equal(photo.read(band), drawn.read(band))
+    mirror = geotiffy.open(site, "mirror")
+    np.testing.assert_array_equal(mirror.read(1), photo.read(1)[::-1])
+    assert ground.layer is None
+    with pytest.raises(geotiffy.Error, match="it has 2 rasters, of which one has to be named: photo, mirror"):
+        geotiffy.open(site)
+    with pytest.raises(geotiffy.Error, match="it has no raster wells: it has photo, mirror"):
+        geotiffy.open(site, layer="wells")
+    with pytest.raises(geotiffy.Error, match="only the rasters of a GeoPackage have names"):
+        geotiffy.open(hills, layer="photo")
+
+    # It is a source as any other, also as the second one of a tool, which opens it again.
+    photo.convert(tmp_path / "copy.tif")
+    np.testing.assert_array_equal(geotiffy.open(tmp_path / "copy.tif").read(1), photo.read(1))
+    assert photo.stats(1) == geotiffy.open(tmp_path / "copy.tif").stats(1)
+    assert photo.compare(mirror).same is False
+    assert photo.compare(geotiffy.open(site, "photo")).same is True
+    geotiffy.calculate("A - B", {"A": photo, "B": mirror}, tmp_path / "difference.tif", dtype="float32")
+    difference = geotiffy.open(tmp_path / "difference.tif").read(1)
+    np.testing.assert_array_equal(difference, photo.read(1).astype(float) - mirror.read(1).astype(float))
+    with pytest.raises(geotiffy.Error, match="a raster of a GeoPackage is only read"):
+        photo.edit()
+    with pytest.raises(geotiffy.Error, match="a GeoPackage is only read"):
+        photo.build_overviews()
+
+    # A project names it, and draws it as it looks alone.
+    alone = photo.picture(64)
+    for layer in [geotiffy.Layer(site, layer="photo"), geotiffy.Layer(photo)]:
+        assert layer.layer == "photo"
+        project = geotiffy.Project([layer])
+        np.testing.assert_array_equal(project.picture(64), alone)
+    project.save(tmp_path / "site.geotiffy")
+    loaded = geotiffy.open_project(tmp_path / "site.geotiffy")
+    assert loaded.layers[0].layer == "photo"
+    np.testing.assert_array_equal(loaded.picture(64), alone)
+    with pytest.raises(geotiffy.Error, match="it has 3 layers, of which one has to be named"):
+        geotiffy.Project([geotiffy.Layer(site)]).picture(64)
+    wells = geotiffy.Project([geotiffy.Layer(site, layer="wells")])
+    assert wells.picture(64).shape == (64, 64, 4)
+
+    for raster in (photo, mirror):
+        raster.close()
+    assert site.read_bytes() == before
+    assert not (tmp_path / "site.gpkg-wal").exists()

@@ -277,6 +277,23 @@ both = geotiffy.Project([geotiffy.Layer("site.gpkg", layer="roads"), geotiffy.La
 - A GeoPackage is only read: nothing is written into it or beside it. While another program has not finished writing its changes
   to it, it is refused.
 
+A GeoPackage holds rasters too, each with a name. `rasters` lists them without reading their pixels, and `open` and `Layer` take
+the name of one:
+
+```python
+for raster in geotiffy.rasters("site.gpkg"):
+    print(raster.name, raster.width, raster.height, raster.band_count)
+photo = geotiffy.open("site.gpkg", layer="photo")
+photo.convert("photo.tif")
+```
+
+- A GeoPackage with a single raster needs no name. With several and no name, the error lists them. `photo.layer` is the name,
+  and `None` for a raster of any other file.
+- Such a raster is a source as any other, for every tool and for a `Layer` of a project. It is only read: `edit` and
+  `build_overviews` refuse it, so convert it to a GeoTIFF file first.
+- Its style is kept beside the file under its name (`site.gpkg.photo.style.json`).
+- Tiles that are PNG, JPEG or TIFF pictures are read. A raster with WebP pictures is listed, and opening it is an error.
+
 `colour_by` gives each feature a colour of its own, by a column or by its height, as the panel "Style" of the window does:
 
 ```python

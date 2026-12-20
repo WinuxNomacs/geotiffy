@@ -56,8 +56,8 @@ class Layer:
             those of a table, which never names one. Without it, they are taken to be in that of the map.
         columns, separator, decimal, header: how a table is read as points, as for `geotiffy.open_points`. What is not
             given is guessed from the table when a picture is drawn or the project is saved.
-        layer: the name of the layer of a file that holds several, as a GeoPackage does. One with a single layer needs
-            none.
+        layer: the name of the layer or of the raster of a file that holds several, as a GeoPackage does. One that holds
+            a single thing needs none, and neither does a `Raster` that was opened by its name.
         """
         if (file is None) == (basemap is None):
             raise ValueError("a layer is either a file or a basemap")
@@ -73,7 +73,7 @@ class Layer:
             raise ValueError("a layer is named for a file that holds several, and not for a basemap")
         if layer is not None and not isinstance(layer, str):
             raise TypeError(f"a layer is named by a text, and not by {layer!r}")
-        self.layer = layer
+        self.layer = layer if layer is not None or not isinstance(file, Raster) else file.layer
         self._file = None if file is None else to_file(file)
         self._basemap = None if basemap is None else to_basemap(basemap)
         self.name = name if name is not None else self._usual_name()

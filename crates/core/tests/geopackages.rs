@@ -7,9 +7,9 @@ use std::path::Path;
 
 use gdal::vector::OGRwkbGeometryType::{wkbNone, wkbPoint, wkbPolygon, wkbUnknown};
 use geotiffy_core::{
-    ConvertOptions, DecimalMark, Editing, Entry, Error, Features, Holds, LayerContent, Levels,
-    Project, ProjectLayer, Raster, Separator, ShapeKind, TableColumn, TableReading, VectorStyle,
-    Web, Window, convert, write_contours,
+    Contents, ConvertOptions, DecimalMark, Editing, Entry, Error, Features, Holds, LayerContent,
+    Levels, Project, ProjectLayer, Raster, Separator, ShapeKind, TableColumn, TableReading,
+    VectorStyle, Web, Window, convert, write_contours,
 };
 use test_files::{
     PackageLayer, add_to_geopackage, add_to_layers, change_database, write_database,
@@ -933,6 +933,8 @@ fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
     // One that claims to be endless opens, and what is read of it takes the memory of what is read.
     let endless = Raster::open_layer(&site, Some("endless")).unwrap();
     assert_eq!(endless.info().width, 1_000_000_000);
+    // Nothing is written beside a GeoPackage, so it is never said to need overviews.
+    assert!(!endless.needs_overviews());
     let far = Window {
         x: 999_000_000,
         y: 999_000_000,
@@ -959,4 +961,134 @@ fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
     assert!(message.contains(UNFINISHED), "{message}");
     open.unwrap().close().unwrap();
     Raster::open_layer(&site, Some("ground")).unwrap();
+}
+
+#[test]
+fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_project() {
+    let folder = tempfile::tempdir().unwrap();
+    let (ground, photo) = write_ground_and_photo(folder.path());
+    let site = folder.path().join("site.gpkg");
+    add_to_geopackage(&site, "ground", "TIFF", &ground);
+    add_to_geopackage(&site, "photo", "PNG", &photo);
+    add_to_geopackage(&site, "a/b", "PNG", &photo);
+
+    let packed = Raster::open_layer(&site, Some("ground")).unwrap();
+    let beside = folder.path().join("site.gpkg.ground.style.json");
+    assert_eq!(packed.style_file().unwrap(), beside);
+    assert!(packed.saved_style().is_none());
+    let style = packed.first_style().unwrap();
+    style.save(&beside, &[&site], false).unwrap();
+    assert!(packed.saved_style().unwrap().unwrap() == style);
+    let other = Raster::open_layer(&site, Some("photo")).unwrap();
+    assert!(other.saved_style().is_none());
+    // A name that cannot be part of the name of a file keeps no style, and nothing is written elsewhere.
+    let odd = Raster::open_layer(&site, Some("a/b")).unwrap();
+    let message = odd.style_file().unwrap_err().to_string();
+    assert!(
+        message.contains("its name cannot be part of the name of a file"),
+        "{message}"
+    );
+    assert!(odd.saved_style().is_none());
+    drop((other, odd));
+
+    let layer = |file: &Path, layer: Option<&str>| {
+        let raster = Raster::open_layer(file, layer).unwrap();
+        ProjectLayer {
+            name: String::new(),
+            is_visible: true,
+            opacity: 1.0,
+            content: LayerContent::File {
+                file: file.to_owned(),
+                style: raster.first_style().unwrap(),
+                layer: layer.map(str::to_owned),
+            },
+        }
+    };
+    let draw = |layers: Vec<ProjectLayer>| {
+        let project = Project {
+            crs: None,
+            view: None,
+            layers,
+        };
+        let go_on = &mut |_| ControlFlow::Continue(());
+        let drawn = project.draw(64, &Web::new(None), &[], go_on);
+        drawn.map(|drawn| drawn.drawing.picture.rgba)
+    };
+    // As the file that it was made from looks.
+    let own = draw(vec![layer(&ground, None)]).unwrap();
+    assert!(own.iter().any(|&part| part != own[0]));
+    assert!(draw(vec![layer(&site, Some("ground"))]).unwrap() == own);
+
+    let project = Project {
+        crs: None,
+        view: None,
+        layers: vec![layer(&site, Some("ground")), layer(&site, Some("photo"))],
+    };
+    let file = folder.path().join("site.geotiffy");
+    project.save(&file, false).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(r#""layer": "ground""#), "{text}");
+    assert_eq!(Project::load(&file).unwrap(), project);
+    // A raster that the file does not have says so.
+    let mut gone = layer(&site, Some("ground"));
+    if let LayerContent::File { layer, .. } = &mut gone.content {
+        *layer = Some("roads".into());
+    }
+    let message = draw(vec![gone]).unwrap_err().to_string();
+    assert!(
+        message.contains("it has no raster roads: it has ground, photo"),
+        "{message}"
+    );
+    // The name of a raster on what has no style of a raster is refused.
+    let mut wrong: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let first = wrong["layers"][0].as_object_mut().unwrap();
+    assert!(first.remove("style").is_some() && first.contains_key("layer"));
+    fs::write(&file, wrong.to_string()).unwrap();
+    let message = Project::load(&file).unwrap_err().to_string();
+    assert!(
+        message.contains("names a raster of its file, but has no style of a raster"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_geopackage_that_holds_one_raster_and_nothing_else_is_read_without_a_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, photo) = write_ground_and_photo(folder.path());
+    let site = folder.path().join("photo.gpkg");
+    add_to_geopackage(&site, "photo", "PNG", &photo);
+
+    let contents = Contents::of(&site).unwrap();
+    assert!(contents.layers.is_empty());
+    assert_eq!(contents.rasters.len(), 1);
+    assert!(contents.is_raster(None).unwrap());
+    assert!(Contents::names_raster(&site, None).unwrap());
+    assert!(Contents::is_raster_in(&site, Some("photo")));
+    let message = Contents::names_raster(&site, Some("ground")).unwrap_err();
+    let message = message.to_string();
+    assert!(
+        message.contains("it has no layer ground: it has photo (a raster)"),
+        "{message}"
+    );
+    assert!(
+        Features::layers(&site)
+            .unwrap_err()
+            .to_string()
+            .contains(NOTHING)
+    );
+    let (packed, source) = (Raster::open(&site).unwrap(), Raster::open(&photo).unwrap());
+    assert_eq!(packed.info().layer.as_deref(), Some("photo"));
+    assert_eq!(whole(&packed, 1), whole(&source, 1));
+
+    // One with a single layer of points is no raster, and a file that is no database holds no raster to name.
+    let wells = folder.path().join("wells.gpkg");
+    write_geopackage(&wells, &[WELLS]);
+    assert!(!Contents::names_raster(&wells, None).unwrap());
+    assert!(!Contents::names_raster(&photo, None).unwrap());
+    add_to_layers(&site, &[WELLS]);
+    let message = Contents::names_raster(&site, None).unwrap_err().to_string();
+    assert!(
+        message.contains("it has 2 layers, of which one has to be named: wells, photo (a raster)"),
+        "{message}"
+    );
 }

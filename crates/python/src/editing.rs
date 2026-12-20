@@ -268,7 +268,7 @@ impl Editing {
                 (self.open).with(py, |editing| editing.finish_save(copy, keeps_old))
             });
             let saved = saved.and_then(|saved| saved.map_err(failed));
-            match path.map(|path| Opened::open(Source::File(path))) {
+            match path.map(|path| Opened::open(Source::File(path, None))) {
                 None => Some(saved),
                 Some(Ok(opened)) => {
                     *slot = Some(opened);

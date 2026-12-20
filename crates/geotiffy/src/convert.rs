@@ -18,6 +18,9 @@ pub struct Arguments {
     source: PathBuf,
     /// The file to write, ending in .tif or .tiff
     result: PathBuf,
+    /// The raster to take of a GeoPackage that holds several, by its name
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
     #[command(flatten)]
     bands: Bands,
     #[command(flatten)]
@@ -322,7 +325,8 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         bands: arguments.bands.bands.clone(),
         ..arguments.changes.options()?
     };
-    make(&arguments.source, &arguments.result, &options, "Converting")
+    let source = Raster::open_layer(&arguments.source, arguments.layer.as_deref())?;
+    make(source, &arguments.result, &options, "Converting")
 }
 
 pub fn fill(arguments: &Filled) -> Result<(), Box<dyn Error>> {
@@ -334,16 +338,16 @@ pub fn fill(arguments: &Filled) -> Result<(), Box<dyn Error>> {
         bands: arguments.bands.bands.clone(),
         ..arguments.changes.options()?
     };
-    make(&arguments.source, &arguments.result, &options, "Filling")
+    let source = Raster::open(&arguments.source)?;
+    make(source, &arguments.result, &options, "Filling")
 }
 
 fn make(
-    source: &Path,
+    source: Raster,
     result: &Path,
     options: &ConvertOptions,
     doing: &'static str,
 ) -> Result<(), Box<dyn Error>> {
-    let source = Raster::open(source)?;
     let mut progress = Progress::new(doing);
     convert(&source, result, options, &mut |done| progress.update(done))?;
     drop(progress);

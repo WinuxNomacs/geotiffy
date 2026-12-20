@@ -104,8 +104,8 @@ class Pixel:
 class Raster:
     """An open raster file. Threads can share it, and take turns."""
 
-    def __init__(self, path: Path) -> None:
-        self._engine = _engine.Raster(to_path(path))
+    def __init__(self, path: Path, layer: str | None = None) -> None:
+        self._engine = _engine.Raster(to_path(path), layer)
         self._shows_edits = False
         self._look()
 
@@ -128,6 +128,12 @@ class Raster:
     def path(self) -> str:
         """Whole, also when it was opened by a shorter one."""
         return str(self._about["path"])
+
+    @property
+    def layer(self) -> str | None:
+        """The name of the raster in a file that holds several, as a GeoPackage does. `None` for other files."""
+        layer = self._about["layer"]
+        return None if layer is None else str(layer)
 
     @property
     def format(self) -> str:
@@ -712,11 +718,46 @@ class Raster:
         return [(start, end - start) for start, end in zip(starts, [*starts[1:], part.height], strict=True)]
 
 
-def open(path: Path) -> Raster:
-    """Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is. Reads its description, not its
-    pixels.
+def open(path: Path, layer: str | None = None) -> Raster:
+    """Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, or a raster of a GeoPackage.
+    Reads its description, not its pixels.
+
+    layer: the name of the raster in a GeoPackage that holds several, as `geotiffy.rasters` lists them. One that holds a
+        single raster needs none. A GeoPackage is only read: `raster.convert` makes a GeoTIFF file of one to edit.
     """
-    return Raster(path)
+    return Raster(path, layer)
+
+
+@dataclass(frozen=True)
+class FileRaster:
+    """One of the rasters of a file, as `geotiffy.rasters` lists it."""
+
+    name: str
+    width: int | None
+    """In pixels. `None`, as the height, when it cannot be opened: `geotiffy.open` says why."""
+    height: int | None
+    band_count: int
+    crs: Crs | None
+
+
+def rasters(path: Path) -> list[FileRaster]:
+    """The rasters of a GeoPackage, without reading their pixels, each with a name for `geotiffy.open` and
+    `geotiffy.Layer`. Other files are one raster, and have none to name.
+
+    for raster in geotiffy.rasters("site.gpkg"):
+        print(raster.name, raster.width, raster.height)
+    """
+    told = _engine.raster_layers(to_path(path))
+    return [
+        FileRaster(
+            name,
+            None if size is None else size[0],
+            None if size is None else size[1],
+            bands,
+            None if crs is None else Crs(*crs),
+        )
+        for name, size, bands, crs in told
+    ]
 
 
 def drawing(
@@ -747,7 +788,7 @@ def to_source(source: Raster | Path) -> str | _engine.Raster:
     """The engine opens it again, so that no thread waits for another that has it."""
     if not isinstance(source, Raster):
         return to_path(source)
-    return source._engine if source._shows_edits else source.path
+    return source._engine if source._shows_edits or source.layer is not None else source.path
 
 
 def to_rows(rows: Rows) -> list[tuple[float | None, float | None, float | None]]:
