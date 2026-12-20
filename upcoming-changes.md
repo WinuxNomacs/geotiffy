@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Part 5
-   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): steps 1 to 3 of 4 are done; Python, the documents and the Linux runs are left.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 5 of 8 are done and merged. Part 6
+   (GeoPackage) is next, and is planned with the user first.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,11 +40,16 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Part 5, labels, is being built on the branch `vector-labels`: step 1 (the core and `picture`) is done, step 2 (labels along lines) is next. macOS is
+**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is to be planned next. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
+- Vector layers, part 5 (2026-12-19): labels. "Label by:" in the panel "Style" writes at each feature what a column holds, or its height: beside a
+  point, inside a polygon, along a line. Style files, projects, pictures and Python's `VectorStyle(label=...)` carry them. Not released yet. Code
+  in `crates/core/src/text.rs`, `crates/core/src/labels.rs`, `crates/geotiffy/src/app/labels.rs` and `show_labels` in `app/vector_styling.rs`, tests
+  in those core files, `crates/core/tests/labels.rs`, `app/tests/vectors.rs` and `crates/python/tests/test_vectors.py`, results
+  [below](#part-5-labels).
 - Vector layers, part 4 (2026-12-19): a CSV or TXT file with coordinates is a layer of points. The window asks how it is read in the dialog "Points
   from a table", `info` and `picture` take `--columns`, `--separator`, `--decimal` (and `picture` `--crs`), Python has `open_points`, and a project
   keeps how each table is read. Not released yet. Code in `crates/core/src/features/points.rs`, `crates/geotiffy/src/table.rs` and
@@ -219,8 +224,8 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 1. Measurements, reader, limits, `info` (done)
 2. Drawing in one colour, coordinate system, window, projects, `picture`, `view`, Python (done, merged 2026-12-19)
 3. Clicks, style, colour by column or height (done, merged 2026-12-19)
-4. Points from CSV
-5. Labels, the same in window, pictures and Python
+4. Points from CSV (done, merged 2026-12-19)
+5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage
 7. KML, KMZ and GPX. To be chosen then, after a look at their state: Expat for GDAL's readers, with KMZ unpacked by us, or a small reader of our own in Rust
 8. Polygon layers of the map in the tools
@@ -586,7 +591,15 @@ Planned with the user on 2026-12-19. Branch `vector-labels`.
   - **To tell the user:** the first colour of labels is black with a white edge, which on the dark ground of an empty map reads as white
     outlines; over a raster or a basemap it reads well, and the colour can be chosen. "Zoom to all" leaves no room for labels beside points at
     the edge, which are cut there. Not checked: a screen with two pixels to a point (the test harness cannot change it; the Mac has one).
-- **Step 4, next:** Python, the documents, the size of the Python package, the runs on Linux.
+- **Step 4, built:** Python's `VectorStyle` has `label`, a dictionary as a style file holds it (`{"column": "name"}`, `{}` for the heights, with
+  `size` and `colour`), tested in `crates/python/tests/test_vectors.py` (three breaks made on purpose, all noticed) and shown in `docs/python.md`,
+  whose example a test runs. `docs/command-line.md` describes `label` in a style, and the README and the changelog the feature.
+  - **Measured:** the Python extension grows by 0.89 MB, from 57.19 to 58.09 MB unpacked (the font is 0.36 MB of it), built on `main` and on the
+    branch on Windows.
+- **Before the merge (2026-12-19):** Windows: 887 of 887 tests, clippy, the format check, `cargo deny` and the notices clean (they name the font
+  and `skrifa` already); Python 168 passed and 7 skipped, ruff and mypy clean. Linux container (el9): 884 of 884, and Python's 174 (1 skipped).
+- Kept in the code: three helpers that are no tests and do not run by themselves (`mod look` in `crates/core/src/labels.rs`): two write a sample
+  picture of labels to the file that `LOOK` names, one times the labels of a million points.
 
 **Decided by the user, 2026-12-19:**
 
