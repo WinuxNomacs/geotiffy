@@ -472,6 +472,7 @@ fn halves(path: &Path) {
 
 fn layer_of(file: &Path, layer: Option<&str>, colour: [u8; 3]) -> ProjectLayer {
     ProjectLayer {
+        shade: None,
         name: layer.unwrap_or_default().into(),
         is_visible: true,
         opacity: 1.0,
@@ -994,6 +995,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
     let layer = |file: &Path, layer: Option<&str>| {
         let raster = Raster::open_layer(file, layer).unwrap();
         ProjectLayer {
+            shade: None,
             name: String::new(),
             is_visible: true,
             opacity: 1.0,

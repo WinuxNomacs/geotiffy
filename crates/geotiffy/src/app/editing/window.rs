@@ -337,7 +337,7 @@ impl App {
 
     pub(in crate::app) fn leave_at_once(&mut self, leaving: Leaving, context: &egui::Context) {
         match leaving {
-            Leaving::Remove(layer) => self.remove(layer),
+            Leaving::Remove(layer) => self.remove_chosen(layer),
             Leaving::Reload(layer) => {
                 self.give_up_edits(layer);
                 self.reload(layer, context);

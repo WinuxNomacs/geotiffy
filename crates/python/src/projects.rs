@@ -4,14 +4,15 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture, PointTable,
-    Project, ProjectLayer, Recipe, Rule, Separator, Style, TableColumn, TableReading, VectorStyle,
+    Project, ProjectLayer, Recipe, Rule, Separator, Shade, Style, TableColumn, TableReading,
+    VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::crs::{Described, describe, read};
 use crate::looks::{Look, Service, Shown, web};
-use crate::making::{Lighting, terrain_of, words_of};
+use crate::making::{Lighting, light_of, lighting_of, terrain_of, words_of};
 use crate::raster::{Corners, Size, area_of};
 use crate::{Error, failed, job};
 
@@ -45,6 +46,37 @@ struct GivenLayer {
     layer: Option<String>,
     /// What a live layer is worked out from, and how.
     live: Option<Live>,
+    shade: Option<ShadeOf>,
+}
+
+/// The heights of another layer of the project, by its place, that light and darken the colours of a raster.
+#[derive(FromPyObject, IntoPyObject)]
+#[pyo3(from_item_all)]
+struct ShadeOf {
+    layer: usize,
+    band: usize,
+    strength: f64,
+    light: Lighting,
+}
+
+impl ShadeOf {
+    fn shade(&self) -> (usize, Shade) {
+        let light = light_of(self.light);
+        let shade = Shade {
+            strength: self.strength,
+            ..Shade::new(self.band, light)
+        };
+        (self.layer, shade)
+    }
+
+    fn of((layer, shade): (usize, Shade)) -> ShadeOf {
+        ShadeOf {
+            layer,
+            band: shade.band,
+            strength: shade.strength,
+            light: lighting_of(shade.light),
+        }
+    }
 }
 
 /// A formula or a terrain, with what it is worked out from: the layers by their places, each with the name that a formula
@@ -209,6 +241,7 @@ struct LoadedLayer {
     table: Option<ToldTable>,
     layer: Option<String>,
     live: Option<Live>,
+    shade: Option<ShadeOf>,
 }
 
 impl Given {
@@ -218,10 +251,12 @@ impl Given {
         let mut layers = Vec::new();
         let mut vectors = 0;
         for layer in self.layers {
+            let shade = layer.shade.as_ref().map(ShadeOf::shade);
             if let Some(live) = &layer.live {
                 // Its ranges are found where it is drawn.
                 let usual = || Style::grey(Channel::new(1, Rule::USUAL));
                 layers.push(ProjectLayer {
+                    shade,
                     content: LayerContent::Live {
                         recipe: live.recipe()?,
                         sources: live.sources.clone(),
@@ -308,6 +343,7 @@ impl Given {
                 _ => return Err(Error::new_err("a layer is either a file or a basemap")),
             };
             layers.push(ProjectLayer {
+                shade,
                 name: layer.name,
                 is_visible: layer.visible,
                 opacity: layer.opacity,
@@ -379,6 +415,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             table,
             layer: named,
             live,
+            shade: layer.shade.map(ShadeOf::of),
         })
     });
     let loaded = Loaded {

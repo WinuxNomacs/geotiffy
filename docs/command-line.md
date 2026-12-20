@@ -729,10 +729,16 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   `layer` counts the project's layers from the top, from 1. Each source is a raster or another live layer, used by the formula, and
   none is the layer itself, also through others; at most 16 live layers lie between a layer and a file. The pixels are those of the
   first source that the formula uses. A project that breaks one of these is an error that names the layer.
-- A project with a live layer is version 4, one with a vector layer version 3 and one with a basemap version 2; any other is still written as version 1, so that
+- `shade` beside the `style` of a raster or a live layer has the heights of another layer of the project light and darken its colours, as a
+  hillshade laid over them would: `"shade": { "layer": 3, "band": 1, "strength": 0.6, "light": { "direction": 315, "height": 45, "exaggeration": 1 } }`.
+  `layer` counts from the top, from 1, and is another raster or live layer, also a hidden one; `band` is that of its heights; `strength`
+  goes from 0 to 1, where 1 lights and darkens as much as a hillshade; `light` is as for a live hillshade. Where the heights have no data
+  or do not reach, the colours stay as they are.
+- A project with a live layer or a shaded one is version 4, one with a vector layer version 3 and one with a basemap version 2; any other is still written as version 1, so that
   earlier versions of Geotiffy open what they can show.
 
-`picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden.
+`picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and
+shades layers with the heights of others in the same way.
 
 `picture` draws the basemaps of listed services. A basemap of a service that a user added is left out, and a note on stderr
 says so: the command line does not know the services added in the window, and the project holds no key.

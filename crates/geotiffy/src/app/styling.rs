@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
 use geotiffy_core::{
     BandInfo, Channel, Classes, Colours, Finish, Layer, LayerData, LayerId, Light, MOST_CLASSES,
-    MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Smoothing, Split, Style,
-    UniqueValues, Within,
+    MOST_HIDDEN, Map, Purpose, Ramp, Range, RasterInfo, RasterLayer, Rule, Shade, Smoothing, Split,
+    Style, UniqueValues, Within,
 };
 
 use super::files::LayerFile;
@@ -232,6 +232,8 @@ impl Styling {
             ui.separator();
             self.show_only(ui, (id, file.as_ref()), &raster.info, band, &mut style);
         }
+        ui.separator();
+        show_shading(ui, (layer, map), &rasters, actions);
         ui.separator();
         egui::CollapsingHeader::new("Finishing")
             .id_salt("finishing")
@@ -931,6 +933,57 @@ fn show_findings(ui: &mut Ui, info: &RasterInfo, style: &Style) {
     } else if channels.iter().any(|it| it.is_estimate && follows(it)) {
         let text = "An estimate, from overviews or samples, since the file is large.";
         note(ui, text);
+    }
+}
+
+/// Another raster whose heights light and darken the colours of this one, as a hillshade does, and how strongly.
+fn show_shading(
+    ui: &mut Ui,
+    (layer, map): (&Layer, &Map),
+    rasters: &[(LayerId, &str, &RasterLayer)],
+    actions: &mut Vec<Action>,
+) {
+    let id = layer.id();
+    let mut shade = layer.shade;
+    let name_of = |heights: LayerId| (map.layer(heights)).map_or("", |it| it.name.as_str());
+    let chosen = shade.map_or("Nothing", |(heights, _)| name_of(heights));
+    choice(ui, "Shade with:", chosen, |ui| {
+        if ui.selectable_label(shade.is_none(), "Nothing").clicked() {
+            shade = None;
+        }
+        for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
+            let is_chosen = shade.is_some_and(|(heights, _)| heights == *other);
+            let hint =
+                "Its heights light and darken the colours of this layer, as a hillshade does";
+            let label = ui.selectable_label(is_chosen, *name).on_hover_text(hint);
+            if label.clicked() && !is_chosen {
+                // The light stays as it was.
+                let kept = shade.map_or(Shade::new(1, Light::USUAL), |(_, kept)| kept);
+                shade = Some((*other, Shade { band: 1, ..kept }));
+            }
+        }
+    });
+    if let Some((heights, shade)) = &mut shade
+        && let Some((_, _, raster)) = rasters.iter().find(|(other, ..)| other == heights)
+    {
+        if raster.info.bands.len() > 1 {
+            choose_band(ui, "Its band:", &raster.info, &mut shade.band, |_| true);
+        }
+        show_light(ui, &mut shade.light, &raster.info);
+        labelled(ui, "Strength:", |ui, label| {
+            let mut percent = (shade.strength * 100.0).round();
+            let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
+                .step_by(1.0)
+                .suffix("%");
+            let hint = "How much the colours are lit and darkened: at 100% as much as a hillshade";
+            let slider = ui.add(slider).labelled_by(label).on_hover_text(hint);
+            if slider.changed() {
+                shade.strength = percent / 100.0;
+            }
+        });
+    }
+    if shade != layer.shade {
+        actions.push(Action::Shade(id, shade));
     }
 }
 

@@ -25,6 +25,7 @@ mod live;
 mod map;
 mod projects;
 mod settings;
+mod shading;
 mod styling;
 mod tables;
 mod vectors;
@@ -237,7 +238,7 @@ fn choose(window: &mut Window, list: &str, entry: &str) {
 fn colour(window: &mut Window) -> [u8; 4] {
     let order = app(window).order(1.0).unwrap();
     let part = order.layers.last().unwrap();
-    let saving::Content::Raster(file, style) = &part.content else {
+    let saving::Content::Raster(file, style, _) = &part.content else {
         panic!("not a raster")
     };
     let raster = file.open_to_draw().unwrap();

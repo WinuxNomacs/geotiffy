@@ -398,6 +398,7 @@ fn raster_layer<'a>(raster: &'a PlacedRaster, style: &'a Style) -> geotiffy_core
         raster,
         style,
         opacity: 1.0,
+        shade: None,
     }
 }
 

@@ -29,6 +29,7 @@ class Layer:
     geotiffy.Layer(basemap="openstreetmap")
     geotiffy.Layer(terrain="slope", of=ground)
     geotiffy.Layer(formula="new - old", of={"new": survey, "old": ground})
+    geotiffy.Layer("photo.tif", shade=ground, strength=0.4)
     """
 
     def __init__(
@@ -55,6 +56,8 @@ class Layer:
         several_sides: bool = False,
         height: float | None = None,
         exaggeration: float | None = None,
+        shade: Layer | None = None,
+        strength: float | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -79,6 +82,12 @@ class Layer:
         of: the layers of the same project that a formula or a terrain is worked out from, rasters or live layers themselves,
             as their files are on the disk when the picture is drawn. A terrain takes one; a formula a list, where A is the
             first, or a dictionary that gives each a name, and it uses all of them.
+        shade: another raster or live layer of the same project, also a hidden one, whose heights in its `band` light and
+            darken the colours of this raster, as a hillshade laid over them would, in the light of its `direction`,
+            `several_sides`, `height` and `exaggeration`. Where the heights have no data or do not reach, the colours stay as
+            they are. A hillshade that is shaded has the same light.
+        strength: how much a shade lights and darkens the colours, from 0 to 1, where 1 is as much as a hillshade.
+            Without it, 0.6, so that shadows do not hide what is shaded.
         """
         live = formula is not None or terrain is not None
         if formula is not None and terrain is not None:
@@ -91,21 +100,41 @@ class Layer:
             raise ValueError("a live layer is a raster, which has a Style and not a VectorStyle")
         if live != (of is not None):
             raise ValueError("of is what a formula or a terrain is worked out from, and both need it")
-        if terrain is None and (percent, direction, several_sides, height, exaggeration, band) != (
-            False,
-            None,
-            False,
-            None,
-            None,
-            1,
+        if (
+            terrain is None
+            and shade is None
+            and (percent, direction, several_sides, height, exaggeration, band)
+            != (
+                False,
+                None,
+                False,
+                None,
+                None,
+                1,
+            )
         ):
-            raise ValueError("band, percent, direction, several_sides, height and exaggeration belong to a terrain")
+            raise ValueError(
+                "band, percent, direction, several_sides, height and exaggeration belong to a terrain or a shade"
+            )
+        if shade is not None and not isinstance(shade, Layer):
+            raise TypeError(f"a layer is shaded by the heights of another layer of its project, and not by {shade!r}")
+        if strength is not None and shade is None:
+            raise ValueError("strength is how much a shade lights and darkens the colours, and there is no shade")
+        if percent and terrain != "slope":
+            raise ValueError('percent belongs to "slope"')
         self._sources: list[tuple[str, Layer]] = [] if of is None else to_sources(of, formula is not None)
         self.formula = formula
         self.terrain = terrain
         self._settings = (band, percent, direction, several_sides, height, exaggeration)
+        self.shade = shade
+        self.strength = 0.6 if strength is None else strength
         if terrain is not None:
-            to_light(terrain, *self._settings[1:])
+            self._terrain_light()
+        if shade is not None:
+            to_light("hillshade", False, direction, several_sides, height, exaggeration)
+        # The band and the light of a shade, which a project that was opened may give apart from those of its terrain.
+        self._shade_band = band
+        self._shade_light: tuple[float, float, float, bool] | None = None
         if not live and (file is None) == (basemap is None):
             raise ValueError("a layer is a file, a basemap or a live layer")
         if basemap is not None and style is not None:
@@ -150,7 +179,8 @@ class Layer:
         else:
             shows = repr(self.file) if self.basemap is None else f"basemap={self.basemap.name!r}"
         hidden = "" if self.visible else ", visible=False"
-        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden})"
+        shaded = "" if self.shade is None else f", shade={self.shade.name!r}"
+        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden}{shaded})"
 
     @property
     def of(self) -> list[tuple[str, Layer]]:
@@ -161,6 +191,13 @@ class Layer:
         """With the names that a formula calls its layers by, as a project keeps them."""
         self._sources = [(name, layer) for name, (_, layer) in zip(names, self._sources, strict=True)]
         return self
+
+    def _terrain_light(self) -> tuple[float, float, float, bool]:
+        """A light given for a shade does not belong to a terrain that is not a hillshade."""
+        percent, direction, several_sides, height, exaggeration = self._settings[1:]
+        if self.shade is not None and self.terrain != "hillshade":
+            direction, several_sides, height, exaggeration = None, False, None, None
+        return to_light(self.terrain or "", percent, direction, several_sides, height, exaggeration)
 
     def _usual_name(self) -> str:
         if self.terrain is not None:
@@ -176,11 +213,15 @@ class Layer:
         style = self.style
         vector = style._given() if isinstance(style, VectorStyle) else None
         live = None
+
+        def place_of(wanted: Layer) -> int | None:
+            return next((place for place, layer in enumerate(layers) if layer is wanted), None)
+
         if self.formula is not None or self.terrain is not None:
             band, percent = self._settings[:2]
             places = []
             for name, source in self._sources:
-                place = next((place for place, layer in enumerate(layers) if layer is source), None)
+                place = place_of(source)
                 if place is None:
                     raise ValueError(
                         f"{self.name} is worked out from layers of its project, and {source.name} is not one of them"
@@ -191,9 +232,21 @@ class Layer:
                 "terrain": self.terrain,
                 "band": operator.index(band),
                 "percent": bool(percent),
-                "light": None if self.terrain is None else to_light(self.terrain, *self._settings[1:]),
+                "light": None if self.terrain is None else self._terrain_light(),
                 "sources": places,
             }
+        shade = None
+        if self.shade is not None:
+            heights = place_of(self.shade)
+            if heights is None:
+                raise ValueError(
+                    f"{self.name} is shaded by the heights of a layer of its project, and {self.shade.name} is not one"
+                )
+            strength = float(self.strength)
+            if not 0 <= strength <= 1:
+                raise ValueError(f"a strength goes from 0 to 1, and is not {strength}")
+            light = self._shade_light or to_light("hillshade", False, *self._settings[2:])
+            shade = {"layer": heights, "band": operator.index(self._shade_band), "strength": strength, "light": light}
         return {
             "name": str(self.name),
             "visible": bool(self.visible),
@@ -206,6 +259,7 @@ class Layer:
             "table": to_table(self.columns, self.separator, self.decimal, self.header),
             "layer": self.layer,
             "live": live,
+            "shade": shade,
         }
 
 
@@ -384,6 +438,13 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
             if place not in made and is_ready:
                 made[place] = to_layer(about, made)
     project.layers = [made[place] for place in range(len(abouts))]
+    for layer, about in zip(project.layers, abouts, strict=True):
+        if about["shade"] is not None:
+            layer.shade = project.layers[about["shade"]["layer"]]
+            layer.strength = about["shade"]["strength"]
+            direction, height, exaggeration, several_sides = about["shade"]["light"]
+            layer._shade_light = (direction, height, exaggeration, several_sides)
+            layer._shade_band = about["shade"]["band"]
     return project
 
 

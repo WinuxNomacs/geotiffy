@@ -4,7 +4,8 @@ use crate::identify::Pixel;
 use crate::map_picture::{Drawn, draw_map};
 use crate::picture::Picture;
 use crate::raster::{Raster, Window};
-use crate::style::Style;
+use crate::relief::Shade;
+use crate::style::{Colours, Style};
 
 /// A rectangle on a map, in the units of its coordinate system.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -295,6 +296,21 @@ impl PlacedRaster {
         Ok(drawing)
     }
 
+    /// Lays the light on the heights of this raster over a drawing of `area`, where they reach, and says whether that is rough.
+    pub fn shade(&self, drawing: &mut Picture, shade: &Shade, area: Area) -> Result<bool> {
+        if !shade.is_possible() {
+            return Err(Error::new("such shading cannot be"));
+        }
+        let relief = Style::from(Colours::Relief {
+            band: shade.band,
+            light: shade.light,
+        });
+        relief.check(self.raster.info())?;
+        let light = self.draw(&relief, area, drawing.width, drawing.height)?;
+        shade.lay(&mut drawing.rgba, &light.picture.rgba);
+        Ok(light.is_rough)
+    }
+
     /// Draws the whole raster, with its longer side at most `longest_side` pixels, and no finer than the raster itself.
     pub fn draw_whole(&self, style: &Style, longest_side: usize) -> Result<Drawing> {
         let (width, height) = self.whole_size(longest_side);
@@ -302,6 +318,7 @@ impl PlacedRaster {
             raster: self,
             style,
             opacity: 1.0,
+            shade: None,
         };
         draw_map(&[drawn], self.extent, width, height)
     }

@@ -23,6 +23,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         style
     };
     let layer = |file: PathBuf, name: &str, is_visible, opacity| geotiffy_core::ProjectLayer {
+        shade: None,
         content: geotiffy_core::LayerContent::File {
             style: style(&file),
             file,

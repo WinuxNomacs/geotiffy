@@ -224,6 +224,7 @@ fn a_large_picture_of_the_map_has_no_seams() {
         raster: &raster,
         style: &style,
         opacity: 1.0,
+        shade: None,
     }];
     let (width, height) = (WIDTH * 10, HEIGHT * 10);
     let picture = draw_map(&layers, area, width, height).unwrap().picture;
@@ -249,11 +250,13 @@ fn a_picture_of_the_map_holds_its_layers_and_is_see_through_elsewhere() {
         raster: &world,
         style: &styles[0],
         opacity: 1.0,
+        shade: None,
     };
     let above = |opacity| Drawn::Raster {
         raster: &hills,
         style: &styles[1],
         opacity,
+        shade: None,
     };
     let pixel = |picture: &geotiffy_core::Picture, x: usize| {
         let start = (10 * picture.width + x) * 4;
@@ -284,6 +287,7 @@ fn parts_side_by_side_make_up_the_whole_layer() {
         raster: &raster,
         style: &style,
         opacity: 0.5,
+        shade: None,
     };
     let (width, height) = (WIDTH * 10, HEIGHT * 10);
     let draw = |layers: &[Drawn]| draw_map(layers, area, width, height).unwrap().picture;

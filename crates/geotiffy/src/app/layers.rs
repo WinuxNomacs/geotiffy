@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Style, Table, VectorInfo,
-    VectorStyle,
+    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Shade, Style, Table,
+    VectorInfo, VectorStyle,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -65,6 +65,8 @@ pub enum Action {
     AddLive(Box<LiveOf>, String, Option<Box<Style>>),
     /// Keeps in the style of a layer that one of its bands plays a part of the light, which no other band plays then.
     KeepPart(LayerId, Part, usize),
+    /// Has the heights of another layer light and darken the colours of a raster, or nothing.
+    Shade(LayerId, Option<(LayerId, Shade)>),
     /// Opens the panel to look into the values of a layer.
     ShowAnalysis(LayerId),
     /// Puts two layers beside each other, the first one on the left.

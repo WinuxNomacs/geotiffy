@@ -92,6 +92,54 @@ impl Light {
     }
 }
 
+/// How the light on the heights of one raster falls on the colours of another, as a hillshade laid over them in "multiply".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shade {
+    /// The band of the heights.
+    pub band: usize,
+    pub light: Light,
+    /// From 0, which leaves the colours as they are, to 1.
+    pub strength: f64,
+}
+
+impl Shade {
+    pub const USUAL_STRENGTH: f64 = 0.6;
+
+    pub fn new(band: usize, light: Light) -> Self {
+        Shade {
+            band,
+            light,
+            strength: Shade::USUAL_STRENGTH,
+        }
+    }
+
+    pub(crate) fn is_possible(&self) -> bool {
+        self.band >= 1 && self.light.is_possible() && (0.0..=1.0).contains(&self.strength)
+    }
+
+    /// Lays the light over colours. `light` holds, for each pixel, the brightness in its grey and whether there are heights
+    /// in its opacity. See-through colours stay so.
+    pub(crate) fn lay(&self, colours: &mut [u8], light: &[u8]) {
+        let pairs = colours
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(light.as_chunks::<4>().0);
+        for (colour, light) in pairs {
+            if colour[3] == 0 {
+                continue;
+            }
+            let mut shaded = [colour[0], colour[1], colour[2]];
+            self.light.shade(&mut shaded, f64::from(light[0]) / 255.0);
+            let part = self.strength * f64::from(light[3]) / 255.0;
+            for (before, after) in colour.iter_mut().zip(shaded) {
+                let mixed = f64::from(*before) + (f64::from(after) - f64::from(*before)) * part;
+                *before = mixed.round() as u8;
+            }
+        }
+    }
+}
+
 /// Where the pixels of a raster lie, and how far that is on the ground.
 pub(crate) struct Ground {
     /// GDAL's six numbers.

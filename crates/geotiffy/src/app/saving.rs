@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use geotiffy_core::{
     Area, Basemap, Crs, Drawn, LineFile, PROJECT_ENDING, Picture, PlacedFeatures, PlacedRaster,
-    STYLE_SUFFIX, Service, Style, Tiles, VectorStyle, draw_map,
+    STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
 };
 
 use super::downloads::SharedWeb;
@@ -36,7 +36,8 @@ pub struct Part {
 }
 
 pub enum Content {
-    Raster(LayerFile, Box<Style>),
+    /// With the heights that shade it.
+    Raster(LayerFile, Box<Style>, Option<Box<(LayerFile, Shade)>>),
     /// With the level of the tiles that the window shows.
     Basemap(Service, u8),
     /// Features as the window has placed them on the map.
@@ -49,6 +50,7 @@ enum Ready<'a> {
         raster: Box<PlacedRaster>,
         style: &'a Style,
         _in_use: InUse,
+        heights: Option<Box<(PlacedRaster, Shade, InUse)>>,
     },
     Basemap(Basemap, u8, Tiles),
     Vector(&'a PlacedFeatures, &'a VectorStyle),
@@ -164,14 +166,25 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
     let mut withins = Vec::new();
     for part in &order.layers {
         let placed = match &part.content {
-            Content::Raster(file, style) => {
-                let (in_use, raster) = file.open()?;
-                let raster = PlacedRaster::new(raster, order.map.as_ref());
-                let raster = raster.map_err(|error| error.to_string())?;
+            Content::Raster(file, style, shading) => {
+                let place = |file: &LayerFile| -> Result<(InUse, PlacedRaster), String> {
+                    let (in_use, raster) = file.open()?;
+                    let raster = PlacedRaster::new(raster, order.map.as_ref());
+                    Ok((in_use, raster.map_err(|error| error.to_string())?))
+                };
+                let (in_use, raster) = place(file)?;
+                let heights = match shading.as_deref() {
+                    Some((heights, shade)) => {
+                        let (in_use, heights) = place(heights)?;
+                        Some(Box::new((heights, *shade, in_use)))
+                    }
+                    None => None,
+                };
                 Ready::Raster {
                     raster: Box::new(raster),
                     style,
                     _in_use: in_use,
+                    heights,
                 }
             }
             Content::Basemap(service, level) => {
@@ -202,10 +215,16 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
     }
     let whole: Vec<Drawn> = (ready.iter())
         .map(|(placed, opacity)| match placed {
-            Ready::Raster { raster, style, .. } => Drawn::Raster {
+            Ready::Raster {
+                raster,
+                style,
+                heights,
+                ..
+            } => Drawn::Raster {
                 raster,
                 style,
                 opacity: *opacity,
+                shade: (heights.as_deref()).map(|(heights, shade, _)| (heights, *shade)),
             },
             Ready::Basemap(basemap, level, tiles) => Drawn::Basemap {
                 basemap,
@@ -229,7 +248,7 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
         draw_line(&mut drawing.picture, &order.area, line, order.scale);
     }
     let files = order.layers.iter().filter_map(|part| match &part.content {
-        Content::Raster(file, _) => Some(file.path()),
+        Content::Raster(file, ..) => Some(file.path()),
         Content::Vector(features, _) => Some(features.features().info().path.as_path()),
         Content::Basemap(..) => None,
     });

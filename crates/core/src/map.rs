@@ -6,6 +6,7 @@ use crate::features::{TableReading, VectorInfo};
 use crate::live::Recipe;
 use crate::placed_features::VectorStyle;
 use crate::raster::RasterInfo;
+use crate::relief::Shade;
 use crate::style::Style;
 
 /// Layers drawn over each other, in one coordinate system.
@@ -35,6 +36,8 @@ pub struct Layer {
     /// From 0, which is see-through, to 1.
     pub opacity: f32,
     pub data: LayerData,
+    /// The layer whose heights light and darken its colours, and how. Only that of a raster is drawn.
+    pub shade: Option<(LayerId, Shade)>,
 }
 
 /// What a layer shows.
@@ -164,14 +167,21 @@ impl Map {
             is_visible: true,
             opacity: 1.0,
             data,
+            shade: None,
         };
         self.layers.insert(0, layer);
         id
     }
 
-    /// A map that is empty, or shows only basemaps, starts over: its next layer sets the coordinate system.
+    /// A map that is empty, or shows only basemaps, starts over: its next layer sets the coordinate system. The layers that it
+    /// shaded are shaded no more.
     pub fn remove(&mut self, id: LayerId) {
         self.layers.retain(|layer| layer.id != id);
+        for layer in &mut self.layers {
+            if layer.shade.is_some_and(|(heights, _)| heights == id) {
+                layer.shade = None;
+            }
+        }
         let is_bare = (self.layers.iter()).all(|layer| matches!(layer.data, LayerData::Basemap(_)));
         if is_bare {
             self.crs = None;
@@ -207,9 +217,11 @@ impl Map {
         self.crs.is_some() && self.is_from_vector
     }
 
-    /// The live layers that read a layer, also through other live layers, each once.
+    /// The layers that read the file of a layer, each once: the live layers worked out from it, also through other live layers,
+    /// and the layers that its heights or theirs shade.
     pub fn readers_of(&self, id: LayerId) -> Vec<LayerId> {
         let mut readers: Vec<LayerId> = Vec::new();
+        let mut live = vec![id];
         let mut next = vec![id];
         while let Some(read) = next.pop() {
             for layer in &self.layers {
@@ -223,15 +235,30 @@ impl Map {
                 {
                     readers.push(layer.id);
                     next.push(layer.id);
+                    live.push(layer.id);
                 }
+            }
+        }
+        for layer in &self.layers {
+            let is_shaded = layer
+                .shade
+                .is_some_and(|(heights, _)| live.contains(&heights));
+            if is_shaded && layer.id != id && !readers.contains(&layer.id) {
+                readers.push(layer.id);
             }
         }
         readers
     }
 
-    /// Live layers worked out from one layer are worked out from another from now on, which takes its place.
+    /// Live layers worked out from one layer are worked out from another from now on, which takes its place, and the layers
+    /// that it shaded are shaded by the other.
     pub fn replace_source(&mut self, old: LayerId, new: LayerId) {
         for layer in &mut self.layers {
+            if let Some((heights, _)) = &mut layer.shade
+                && *heights == old
+            {
+                *heights = new;
+            }
             let live = match &mut layer.data {
                 LayerData::Raster(raster) => raster.live.as_mut(),
                 LayerData::Missing(missing) => match &mut missing.look {
@@ -425,6 +452,21 @@ mod tests {
         assert_eq!(readers, [slope, change, steep]);
         assert_eq!(map.readers_of(surface), [change, steep]);
         assert_eq!(map.readers_of(steep), []);
+        // Shaded by the heights of a layer or of a live layer that reads it, but not through what it shades.
+        let photo = map.add("photo", data(None));
+        let shade = Some((slope, crate::Shade::new(1, crate::Light::USUAL)));
+        map.layer_mut(photo).unwrap().shade = shade;
+        let above = map.add("above", live(data(None), &[photo]));
+        let mut readers = map.readers_of(ground);
+        readers.sort();
+        assert_eq!(readers, [slope, change, steep, photo]);
+        assert_eq!(map.readers_of(photo), [above]);
+        assert_eq!(map.readers_of(surface), [change, steep]);
+        // Removed, it shades nothing, and a layer that takes its place does.
+        map.replace_source(slope, ground);
+        assert_eq!(map.layer(photo).unwrap().shade.unwrap().0, ground);
+        map.remove(ground);
+        assert!(map.layer(photo).unwrap().shade.is_none());
     }
 
     #[test]

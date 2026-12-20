@@ -435,3 +435,81 @@ def test_mistakes_in_live_layers_are_refused(hills, tmp_path):
         geotiffy.Project([unused, slope, ground]).picture()
     with pytest.raises(geotiffy.Error, match="no file is called nothing"):
         geotiffy.Project([geotiffy.Layer(formula="nothing", of=ground), ground]).save(path)
+
+
+def test_a_layer_of_a_project_is_shaded_by_the_heights_of_another_also_a_hidden_one(hills, heights, tmp_path):
+    ground = geotiffy.Layer(hills, name="ground", visible=False)
+    plain = geotiffy.Project([geotiffy.Layer(hills)]).picture(300)
+    shaded = geotiffy.Layer(hills, shade=ground)
+    assert (shaded.shade, shaded.strength) == (ground, 0.6)
+    picture = geotiffy.Project([shaded, ground]).picture(300)
+    # Lit and darkened where the heights are, and as they were in the hole, which has none.
+    seen = picture[..., 3] == 255
+    assert not np.array_equal(picture[seen], plain[seen])
+    assert np.array_equal(picture[..., 3], plain[..., 3])
+    rows, columns = picture.shape[:2]
+    hole = (slice(rows * 25 // 200, rows * 35 // 200), slice(columns * 55 // 300, columns * 85 // 300))
+    assert np.array_equal(picture[hole], plain[hole])
+    softer = geotiffy.Project([geotiffy.Layer(hills, shade=ground, strength=0.3), ground]).picture(300)
+    between = np.abs(softer[seen].astype(int) - plain[seen]).sum()
+    assert 0 < between < np.abs(picture[seen].astype(int) - plain[seen]).sum()
+    unlit = geotiffy.Project([geotiffy.Layer(hills, shade=ground, strength=0), ground]).picture(300)
+    assert np.array_equal(unlit, plain)
+    other = geotiffy.Project([geotiffy.Layer(hills, shade=ground, direction=135, height=20), ground]).picture(300)
+    assert not np.array_equal(other, picture)
+
+    # A live layer is shaded too, and the light of a shade does not belong to a terrain that has none.
+    slope = geotiffy.Layer(terrain="slope", of=ground, shade=ground, several_sides=True, strength=1)
+    project = geotiffy.Project([shaded, slope, ground])
+    path = tmp_path / "shaded.geotiffy"
+    project.save(path)
+    kept = json.loads(path.read_text("utf-8"))["layers"]
+    assert kept[0]["shade"] == {
+        "layer": 3,
+        "band": 1,
+        "strength": 0.6,
+        "light": {"direction": 315.0, "height": 45.0, "exaggeration": 1.0},
+    }
+    assert kept[1]["shade"]["light"] == {"direction": 315.0, "height": 45.0, "exaggeration": 1.0, "several_sides": True}
+    assert "light" not in kept[1]["live"]
+    opened = geotiffy.open_project(path)
+    [again, sloped, under] = opened.layers
+    assert (again.shade, sloped.shade, under.shade, sloped.strength) == (under, under, None, 1.0)
+    assert repr(again).endswith("shade='ground')")
+    assert np.array_equal(opened.picture(300), project.picture(300))
+    resaved = tmp_path / "again.geotiffy"
+    opened.save(resaved)
+    assert resaved.read_text("utf-8") == path.read_text("utf-8")
+
+
+def test_mistakes_in_shading_are_refused(hills, tmp_path):
+    ground = geotiffy.Layer(hills, name="ground")
+    for wrong, error, message in [
+        (lambda: geotiffy.Layer(hills, shade=str(hills)), TypeError, "not by"),
+        (lambda: geotiffy.Layer(hills, strength=0.5), ValueError, "there is no shade"),
+        (lambda: geotiffy.Layer(hills, direction=90), ValueError, "belong to a terrain or a shade"),
+        (lambda: geotiffy.Layer(hills, shade=ground, percent=True), ValueError, 'percent belongs to "slope"'),
+        (lambda: geotiffy.Layer(hills, shade=ground, several_sides=True, direction=10), ValueError, "no direction"),
+    ]:
+        with pytest.raises(error, match=message):
+            wrong()
+    path = tmp_path / "shaded.geotiffy"
+    alone = geotiffy.Layer(hills, shade=ground)
+    with pytest.raises(ValueError, match="ground is not one"):
+        geotiffy.Project([alone]).save(path)
+    with pytest.raises(ValueError, match="a strength goes from 0 to 1"):
+        geotiffy.Project([geotiffy.Layer(hills, shade=ground, strength=1.5), ground]).picture()
+    itself = geotiffy.Layer(hills)
+    itself.shade = itself
+    basemap = geotiffy.Layer(basemap="openstreetmap")
+    points = tmp_path / "points.csv"
+    points.write_text("x,y\n500100,4982500\n")
+    for project, message in [
+        ([itself], "layer 1 is shaded by its own heights"),
+        ([geotiffy.Layer(hills, shade=basemap), basemap], "layer 1 is shaded by a layer that is not a raster"),
+        ([geotiffy.Layer(points, shade=ground, crs=32631), ground], "layer 1 is shaded, but only a raster can be"),
+        ([geotiffy.Layer(hills, shade=ground, band=0), ground], "layer 1 is shaded with a band"),
+    ]:
+        with pytest.raises(geotiffy.Error, match=message):
+            geotiffy.Project(project).save(path)
+    assert not path.exists()

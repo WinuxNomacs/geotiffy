@@ -40,12 +40,22 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 5 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 6,
-shading with a height layer, then part 7, contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 6 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 7,
+contour lines as a style, to be designed with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 6 (2026-12-20): shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20)).
+  "Shade with:" in "Style" names another raster or live layer, also a hidden one, whose heights light and darken the colours, with the light
+  of a relief and "Strength:" (60% at first); the layer follows edits of the heights and says so when they are removed. Saved pictures,
+  projects (version 4, a `shade` entry) and `geotiffy picture` of a project draw it; Python's `Layer(shade=..., strength=...)`. Style files do
+  not keep it (the user's decision). Not released yet. Code in `crates/core/src/relief.rs`, `placed.rs`, `map.rs`, `map_picture.rs`,
+  `project.rs`, `crates/geotiffy/src/app/reader.rs`, `mod.rs`, `styling.rs`, `projects.rs`, `saving.rs`, `crates/python/src/projects.rs`
+  and `geotiffy/_projects.py`; tests in `crates/core/tests/shading.rs`, `projects.rs`, `app/tests/shading.rs`, `reader.rs` and
+  `crates/python/tests/test_maps.py`. Each test was seen to fail with the code it covers broken (44 breaks). Checked on Windows (991
+  passed, Python 186), on Linux (el9: 988, Python 192) and in the real window (`shading.ps1` of the skill check-window). A window test
+  that clicked while the histograms were still counted failed now and then on Linux; it waits for the panel now.
 - See it while you change it, part 5 (2026-12-20): indices, NDVI, NDRE, NDWI, SAVI, EVI, VARI, ExG and GLI
   ([design](#part-5-indices-design-2026-12-20)): "Index:" in "Calculate", the bands that play the parts found by what files say or
   chosen and kept in styles (style file version 2), results in a ramp that suits them, `geotiffy index`, `role` and `wavelength` in
@@ -279,9 +289,9 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 1. Histogram to drag, light from several sides (done, merged)
 2. Values between two limits, with area and volume (done, merged)
 3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (done, merged)
-4. Live layers in projects, `picture` and Python
-5. Indices
-6. Shading with a height layer
+4. Live layers in projects, `picture` and Python (done, merged)
+5. Indices (done, merged)
+6. Shading with a height layer (done, merged)
 7. Contour lines as a style
 
 ### Part 3: how live layers are built (2026-12-20, from GDAL 3.13.4's source)
@@ -370,6 +380,25 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Tests:** each index against numpy on synthetic bands; bands found by each of the four ways, and refused when two bands claim a part
   or none does; the reflectance check; the window's rows, the kept choice in a style file and a project, and a live index following an
   edit; the command and Python against `calculate` with the same formula.
+
+### Part 6: shading with a height layer (design, 2026-12-20)
+
+- **What it does:** "Shade with:" in the panel "Style" of a raster layer names another layer of the map that holds heights (a raster, or a live
+  layer, with one band). The colours of the raster, whatever its style (a photo, a ramp, classes), are darkened and lit by the light of
+  those heights, as a hillshade laid over it in "multiply". Under it: the light as in "Relief" (from one side or several, its direction, height
+  and exaggeration) and "Strength:", from 0 to 100 percent, 60 by default, so that shadows do not hide the photo. Where the heights have no
+  data, or do not reach, the colours stay as they are.
+- **The engine:** drawing takes the height raster beside the style. For each tile it draws the colours as now, then reads the heights over the same
+  area, warped onto the same pixels with a border of one, from the overview that suits the zoom, and works out the light with the code of
+  `relief.rs`, so it agrees with "Relief" and `terrain hillshade`. The heights are in their own coordinate system, and their pixel width in
+  metres, as in "Terrain". Never a whole raster.
+- **Where it is kept:** the link from a layer to its height layer belongs to the map, not to the style: a style file describes one file, and
+  cannot name a layer. Projects keep it by the place of the height layer, as they keep the sources of live layers; style files do not
+  (the user, 2026-12-20: "Projects only"). Python's projects take it as `Layer("photo.tif", shade=heights)`, and `picture` of a project
+  draws it.
+- **Following:** an edit of the height layer, or a new style or light, draws the tiles again, as for live layers. Removing the height layer
+  leaves the colours unshaded, and the panel says why. A layer never shades itself through another.
+- **For a 3D view later:** a photo and its height layer is the pair that a 3D view drapes, so the same link can say what to drape it over.
 
 ### For a 3D view later
 

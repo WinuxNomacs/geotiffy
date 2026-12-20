@@ -301,12 +301,7 @@ pub fn terrain_of(what: &str, in_percent: bool, light: Lighting) -> PyResult<Ter
     Ok(match what {
         "slope" => Terrain::Slope { in_percent },
         "aspect" => Terrain::Aspect,
-        "hillshade" => Terrain::Hillshade(Light {
-            direction: light.0,
-            height: light.1,
-            exaggeration: light.2,
-            from_several_sides: light.3,
-        }),
+        "hillshade" => Terrain::Hillshade(light_of(light)),
         "ruggedness" => Terrain::Ruggedness,
         "roughness" => Terrain::Roughness,
         "position" => Terrain::Position,
@@ -320,21 +315,30 @@ pub fn terrain_of(what: &str, in_percent: bool, light: Lighting) -> PyResult<Ter
 /// Where the light of a hillshade comes from, how high, how much the heights are raised, and whether from several sides.
 pub type Lighting = (f64, f64, f64, bool);
 
+pub fn light_of(light: Lighting) -> Light {
+    Light {
+        direction: light.0,
+        height: light.1,
+        exaggeration: light.2,
+        from_several_sides: light.3,
+    }
+}
+
+pub fn lighting_of(light: Light) -> Lighting {
+    (
+        light.direction,
+        light.height,
+        light.exaggeration,
+        light.from_several_sides,
+    )
+}
+
 /// The name of a terrain as Python gives it, whether in percent, and its light.
 pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<Lighting>) {
     match terrain {
         Terrain::Slope { in_percent } => ("slope", in_percent, None),
         Terrain::Aspect => ("aspect", false, None),
-        Terrain::Hillshade(light) => (
-            "hillshade",
-            false,
-            Some((
-                light.direction,
-                light.height,
-                light.exaggeration,
-                light.from_several_sides,
-            )),
-        ),
+        Terrain::Hillshade(light) => ("hillshade", false, Some(lighting_of(light))),
         Terrain::Ruggedness => ("ruggedness", false, None),
         Terrain::Roughness => ("roughness", false, None),
         Terrain::Position => ("position", false, None),

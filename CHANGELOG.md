@@ -90,6 +90,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and the result, a file or a live layer, is drawn in colours that suit the index. SAVI and EVI suppose reflectance from 0 to 1 and take a
   factor for files that hold it otherwise, such as 0.0001. `geotiffy index ndvi drone.tif ndvi.tif` does the same on the command line, with
   `--band nir=4` where the file does not say, and `geotiffy.index` and `geotiffy.index_formula` in Python.
+- **Shading with heights:** "Shade with:" in the panel "Style" of a raster has the heights of another layer, also a hidden or live one,
+  light and darken its colours, as a hillshade laid over them would: a photo over a surface model, say. The light is chosen as for a
+  relief, and "Strength:" says how much, 60% at first. The layer follows edits of the heights, and is no longer shaded when they are
+  removed. Saved pictures and projects keep it (a style file does not), which makes such a project one that Geotiffy 0.1.0 cannot open.
+  `geotiffy picture` of a project draws it, and in Python it is `geotiffy.Layer("photo.tif", shade=heights, strength=0.5)`.
 - The bands in the JSON of `geotiffy info` have `role`, such as `"Red"` or `"NIR"`, and `wavelength`, in micrometres, when the file says it.
   In Python it is `Band.wavelength`. A style file that keeps the parts of the light of its bands is one that Geotiffy 0.1.0 cannot read.
 - A live formula that names layers by their letters reads the layers that they name. Before, "B" alone was refused and "B - A" read the
