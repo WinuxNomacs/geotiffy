@@ -552,6 +552,76 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
 }
 
 #[test]
+fn the_pictures_of_a_kmz_are_asked_for_with_its_folders_and_are_only_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kmz");
+    let picture = |name: &str, href: &str| {
+        format!(
+            "<GroundOverlay><name>{name}</name><Icon><href>{href}</href></Icon><LatLonBox><north>45.02</north>\
+             <south>45</south><east>3.02</east><west>3</west></LatLonBox></GroundOverlay>"
+        )
+    };
+    let kml = format!(
+        "<kml><Document><Folder><name>Wells</name><Placemark><Point><coordinates>3.01,45.01</coordinates></Point>\
+         </Placemark></Folder>{}{}</Document></kml>",
+        picture("Photo", "files/photo.png"),
+        picture("Web", "https://example.com/photo.png")
+    );
+    let photo = test_files::png(4, 2, |x, _| [60 * x as u8, 0, 0]);
+    test_files::write_zip(
+        &site,
+        &[("doc.kml", kml.as_bytes()), ("files/photo.png", &photo)],
+    );
+    let before = fs::read(&site).unwrap();
+
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a KMZ file");
+    window.get_by_label("It holds 3 layers. Each ticked one becomes a layer of the map.");
+    window.get_by_label("raster, 4 x 2 pixels, 3 bands, WGS 84");
+    window.get_by_label("raster, which cannot be opened");
+    click(&mut window, "Add 3 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    // The picture lies under the points, and the one on the web is never fetched.
+    assert_eq!(layers(&mut window), ["Wells", "Photo"]);
+    assert_eq!(rasters(&mut window), [None, Some("Photo".to_owned())]);
+    let messages = &app(&mut window).messages;
+    assert!(
+        messages.len() == 1
+            && messages[0].contains(
+                "it is at an address, https://example.com/photo.png, and nothing is fetched"
+            ),
+        "{messages:?}"
+    );
+
+    // It is only read.
+    let picture = app(&mut window).map.layers()[1].id();
+    app(&mut window).to_build.push_back((picture, true));
+    wait(&mut window, "the answer", is_quiet);
+    let Overviews::Missing(reason) = &app(&mut window).shown[&picture].overviews else {
+        panic!("it has no reason");
+    };
+    assert!(
+        reason.contains("a picture of a KML or KMZ is only read"),
+        "{reason}"
+    );
+    super::editing::edit(&mut window, "Photo");
+    window.get_by_label_contains(
+        "a raster of a KMZ is only read: convert it to a GeoTIFF file, and edit that",
+    );
+
+    // A project names it, and opens it without asking.
+    let project = app(&mut window).current_project();
+    let saved = folder.path().join("site.geotiffy");
+    project.save(&saved, false).unwrap();
+    let mut window = open(&[&saved]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(rasters(&mut window), [None, Some("Photo".to_owned())]);
+    assert!(fs::read(&site).unwrap() == before);
+}
+
+#[test]
 fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     let folder = tempfile::tempdir().unwrap();
     let site = folder.path().join("site.gpkg");

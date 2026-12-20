@@ -160,7 +160,7 @@ impl Given {
         let mut layers = Vec::new();
         let mut vectors = 0;
         for layer in self.layers {
-            // A GeoPackage holds rasters too: what the name stands for says which this is.
+            // A GeoPackage, KML or KMZ holds rasters too: what the name stands for says which this is.
             let is_raster = match &layer.file {
                 Some(file) => {
                     Contents::names_raster(file, layer.layer.as_deref()).map_err(failed)?

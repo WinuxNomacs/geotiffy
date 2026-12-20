@@ -13,7 +13,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
    ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is planned ([below](#part-7-kml-kmz-and-gpx)) and being built on the
-   branch `vector-kml`: steps 1 to 3 are done, step 4 (the pictures of a KMZ) is next.
+   branch `vector-kml`: steps 1 to 4 are done; step 5 (the documents, the Linux runs, the merge) is next.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -927,6 +927,21 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
   scale in `app/tests/vectors.rs`. Windows: 926 of 926, Python 176 passed, clippy and fmt clean. Breaks on purpose: 16, all noticed
   (two only after the test's line was made half covering and a tile's reach was checked). The real window: the field of `make_markup.py`
   filled half green with its yellow outline 4 pixels wide, "As the file says" under the layer.
+- **Step 4, done (2026-12-20):** the pictures of a KML or KMZ (`GroundOverlay`) are read-only rasters. The reader keeps
+  each overlay's name, `href`, `LatLonBox` and rotation, and whether it has a `gx:LatLonQuad` (`markup/kml.rs`); one pass lists layers and
+  pictures together (`markup::listed`), each picture named by its overlay, or else its picture's file, told apart from the layers and
+  from each other by " (2)". `crates/core/src/ground_pictures.rs` opens the picture (PNG, JPEG or TIFF only) inside the KMZ, or in the
+  KML's folder or below it after following links, and lays it in WGS 84 by an in-memory VRT turned about its middle against the clock; a
+  box across 180 degrees keeps its west side. `Contents::of`, `Contents::names_raster`, `Raster::layers` and `Raster::open_layer` take
+  them, so `info`, `picture`, `convert`, `stats`, Python (`geotiffy.rasters`, `geotiffy.open(path, layer=)`), projects and the dialog of
+  the window do too. Refused with a message: a web address (never fetched), a path outside the file (`..`, rooted, a drive, a link that
+  leads out), `gx:LatLonQuad`, a box that is missing or no place on the earth, other kinds of picture. "Edit" and overviews refuse it
+  ("a raster of a KMZ is only read"). Found on the way: a VRT copy keeps a pointer to its source, which GDAL closed under it (a crash):
+  `Raster` now keeps the picture open beneath it (`_beneath`), closed after it.
+  Tests: two in `kml_and_gpx.rs`, one on the command line, one in the window, one in `test_kml.py`; `test_files::png`. Windows: 930 of
+  930, Python 177 passed, clippy, fmt, ruff and mypy clean. Breaks on purpose: 24, of which 23 noticed; the check for a link that leads out of the folder is tested
+  only on Linux, where a test can make a link: to see in the Linux run of step 5. The real window: the dialog lists the picture, and
+  the map shows it turned the right way under the folders (`make_markup.py` writes `site.kmz`).
 
 ### Decided by the user, 2026-12-17
 

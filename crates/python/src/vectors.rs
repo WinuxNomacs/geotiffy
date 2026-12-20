@@ -71,7 +71,7 @@ pub fn vector_layers(py: Python, file: PathBuf) -> PyResult<Vec<ToldLayer>> {
     Ok(told.collect())
 }
 
-/// The rasters of a file that holds several, as a GeoPackage does: the name of each, its width and height in pixels when it
+/// The rasters of a file that holds several, as a GeoPackage, KML or KMZ does: the name of each, its width and height in pixels when it
 /// can be opened, how many bands it has, and its coordinate system. No pixel is read.
 #[pyfunction]
 pub fn raster_layers(py: Python, file: PathBuf) -> PyResult<Vec<ToldRaster>> {

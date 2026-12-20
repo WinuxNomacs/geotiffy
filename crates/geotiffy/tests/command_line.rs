@@ -2920,7 +2920,7 @@ fn the_rasters_of_a_geopackage_are_listed_and_read_by_their_names() {
     let (code, _, errors) = run(&["stats", &ground, "--layer", "ground"]);
     assert_eq!(code, Some(1));
     assert!(
-        errors.contains("only the rasters of a GeoPackage have names"),
+        errors.contains("only the rasters of a GeoPackage, KML or KMZ have names"),
         "{errors}"
     );
 
@@ -2968,4 +2968,102 @@ fn the_rasters_of_a_geopackage_are_listed_and_read_by_their_names() {
     );
     assert!(fs::read(&site).unwrap() == before);
     assert!(!Path::new(&format!("{site}-wal")).exists());
+}
+
+#[test]
+fn the_pictures_of_a_kmz_are_listed_and_read_by_their_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kmz");
+    let kml = "<kml><Document><Folder><name>Wells</name><Placemark><Point><coordinates>4,45.5</coordinates></Point>\
+               </Placemark></Folder><GroundOverlay><name>Photo</name><Icon><href>files/photo.png</href></Icon><LatLonBox>\
+               <north>46</north><south>45</south><east>5</east><west>3</west></LatLonBox></GroundOverlay></Document></kml>";
+    let photo = test_files::png(4, 2, |x, y| match (x, y) {
+        (0, 0) => [255, 0, 0],
+        _ => [100, 100, 100],
+    });
+    test_files::write_zip(
+        &site,
+        &[("doc.kml", kml.as_bytes()), ("files/photo.png", &photo)],
+    );
+    let before = fs::read(&site).unwrap();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy()
+            .args(arguments)
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        let errors = String::from_utf8(output.stderr.clone()).unwrap();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let json_of = |arguments: &[&str]| -> Value {
+        let (code, printed, errors) = run(arguments);
+        assert_eq!(code, Some(0), "{errors}");
+        serde_json::from_str(&printed).unwrap()
+    };
+
+    let found = json_of(&["info", "site.kmz", "--json"]);
+    let degrees = json!({ "name": "WGS 84", "epsg": 4326 });
+    let expected =
+        json!([{ "name": "Photo", "width": 4, "height": 2, "bands": 3, "crs": degrees }]);
+    assert_eq!(
+        (found["format"].clone(), found["rasters"].clone()),
+        (json!("KMZ"), expected)
+    );
+    let told = json_of(&["info", "site.kmz", "--json", "--layer", "Photo"]);
+    assert_eq!(
+        (&told["format"], &told["layer"]),
+        (&json!("KMZ"), &json!("Photo"))
+    );
+    let placement = &told["placement"];
+    let sides = ["west", "south", "east", "north"].map(|side| placement[side].as_f64().unwrap());
+    assert_eq!(sides, [3.0, 45.0, 5.0, 46.0]);
+
+    // Drawn as a photo is, and copied to a GeoTIFF file that lies where it does.
+    let drawn = run(&[
+        "picture",
+        "site.kmz",
+        "photo.png",
+        "--layer",
+        "Photo",
+        "--size",
+        "40",
+    ]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        fs::File::open(folder.path().join("photo.png")).unwrap(),
+    ));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((info.width, info.height), (4, 2));
+    assert_eq!(
+        (&pixels[..4], &pixels[pixels.len() - 4..]),
+        (&[255, 0, 0, 255][..], &[100, 100, 100, 255][..])
+    );
+    let copied = run(&["convert", "site.kmz", "photo.tif", "--layer", "Photo"]);
+    assert_eq!(copied.0, Some(0), "{}", copied.2);
+    let copy = json_of(&["info", "photo.tif", "--json"]);
+    assert_eq!((&copy["placement"], &copy["crs"]), (placement, &degrees));
+
+    // Its only picture needs no name, and is only read.
+    let (code, _, errors) = run(&[
+        "edit",
+        "site.kmz",
+        "--in-place",
+        "--everywhere",
+        "--value",
+        "1",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("a raster of a KMZ is only read"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["overviews", "site.kmz"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("a picture of a KML or KMZ is only read"),
+        "{errors}"
+    );
+    assert!(fs::read(&site).unwrap() == before);
 }

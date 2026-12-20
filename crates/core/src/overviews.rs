@@ -90,9 +90,15 @@ impl Raster {
     pub fn build_overviews(&self, replace: bool, on_progress: OnProgress) -> Result<NewOverviews> {
         let info = self.info();
         if info.layer.is_some() {
-            return Err(Error::new(
-                "a GeoPackage is only read, and its overviews are inside it: convert the raster to a GeoTIFF file to build some",
-            ));
+            return Err(Error::new(match info.format {
+                "GeoPackage" => {
+                    "a GeoPackage is only read, and its overviews are inside it: convert the raster to a GeoTIFF \
+                                 file to build some"
+                }
+                _ => {
+                    "a picture of a KML or KMZ is only read: convert it to a GeoTIFF file to build overviews"
+                }
+            }));
         }
         let pixel_bytes: u64 = (1..=info.bands.len())
             .map(|number| Ok(u64::from(self.band(number)?.band_type().bits()) / 8))

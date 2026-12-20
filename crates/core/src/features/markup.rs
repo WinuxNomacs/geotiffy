@@ -14,8 +14,8 @@ use quick_xml::{Reader, XmlVersion};
 use super::points::{kind, number, utf16, windows_1252};
 use super::{
     Column, DecimalMark, Entries, Features, FileLayer, FileLook, Holds, MOST_BYTES, MOST_COLUMNS,
-    MOST_MEMORY, MOST_SHARED, NO_LOOK, NO_SHAPES, Reading, ShapeKind, VectorInfo, listing,
-    too_much,
+    MOST_LAYERS, MOST_MEMORY, MOST_SHARED, NO_LOOK, NO_SHAPES, Reading, ShapeKind, VectorInfo,
+    listing, too_much,
 };
 use crate::crs::Crs;
 use crate::engine;
@@ -24,6 +24,8 @@ use crate::job::{OnProgress, report};
 
 mod gpx;
 mod kml;
+
+pub(crate) use kml::Overlay;
 
 /// How deep elements may be nested. KML nests folders in folders, but never nearly so deep.
 pub(crate) const MOST_DEPTH: usize = 100;
@@ -53,6 +55,11 @@ impl Markup {
             "gpx" => Some(Markup::Gpx),
             _ => None,
         }
+    }
+
+    /// Whether it can lay pictures on the ground, as KML does.
+    pub(crate) fn has_pictures(self) -> bool {
+        matches!(self, Markup::Kml | Markup::Kmz)
     }
 
     /// As `info` names it.
@@ -147,6 +154,7 @@ struct Pass {
     /// How many links to other files or to addresses it has. None is ever followed.
     links: usize,
     styles: kml::Styles,
+    overlays: Vec<Overlay>,
     building: Option<Building>,
 }
 
@@ -162,6 +170,15 @@ impl Pass {
 
 /// The layers of a file, after a pass over it that reads no shapes.
 pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
+    Ok(listed(path, markup)?.0)
+}
+
+/// The layers of a file, and its pictures, each with its name.
+pub(crate) type Listed = (Vec<FileLayer>, Vec<(String, Overlay)>);
+
+/// The layers of a file and the pictures that it lays on the ground, each picture with its name: that of the overlay, or
+/// else that of its picture, told apart from the layers and from each other by a number.
+pub(crate) fn listed(path: &Path, markup: Markup) -> Result<Listed> {
     let (text, _) = text_of(path, markup)?;
     let pass = pass(
         markup,
@@ -173,6 +190,30 @@ pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
         0,
         1,
     )?;
+    if pass.overlays.len() > MOST_LAYERS {
+        return Err(Error::new(format!(
+            "it has more than {MOST_LAYERS} pictures, which is the most"
+        )));
+    }
+    let mut seen: HashSet<String> = pass.layers().map(|(_, name)| name.to_owned()).collect();
+    let mut overlays = Vec::new();
+    for overlay in &pass.overlays {
+        let picture = (overlay.href.as_deref())
+            .and_then(|href| href.rsplit(['/', '\\']).next())
+            .and_then(|name| Path::new(name).file_stem()?.to_str())
+            .filter(|stem| !stem.trim().is_empty());
+        let name = (overlay.name.as_deref())
+            .or(picture)
+            .unwrap_or("picture")
+            .to_owned();
+        let mut unique = name.clone();
+        let mut number = 1;
+        while !seen.insert(unique.clone()) {
+            number += 1;
+            unique = format!("{name} ({number})");
+        }
+        overlays.push((unique, overlay.clone()));
+    }
     let crs = Crs::from_epsg(4326)?;
     let layers = pass.layers().map(|(index, name)| {
         let counted = &pass.counted[index];
@@ -188,7 +229,7 @@ pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
             crs: Some(crs.clone()),
         }
     });
-    Ok(layers.collect())
+    Ok((layers.collect(), overlays))
 }
 
 /// Reads a layer by its name, or without a name the only one. A first pass finds the layers, and a second reads the one
@@ -290,6 +331,7 @@ fn pass(
             names: gpx::read(text, &mut collector, progress)?,
             links: 0,
             styles: kml::Styles::default(),
+            overlays: Vec::new(),
         },
         Markup::Kml | Markup::Kmz => {
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -301,6 +343,7 @@ fn pass(
         counted: collector.counted,
         links: read.links,
         styles: read.styles,
+        overlays: read.overlays,
         building: collector.building,
     })
 }

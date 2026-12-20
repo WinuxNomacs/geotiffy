@@ -131,7 +131,7 @@ class Raster:
 
     @property
     def layer(self) -> str | None:
-        """The name of the raster in a file that holds several, as a GeoPackage does. `None` for other files."""
+        """The name of the raster in a file that holds several, as a GeoPackage, KML or KMZ does. `None` for other files."""
         layer = self._about["layer"]
         return None if layer is None else str(layer)
 
@@ -719,11 +719,11 @@ class Raster:
 
 
 def open(path: Path, layer: str | None = None) -> Raster:
-    """Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, or a raster of a GeoPackage.
-    Reads its description, not its pixels.
+    """Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, a raster of a GeoPackage, or a
+    picture that a KML or KMZ lays on the ground. Reads its description, not its pixels.
 
-    layer: the name of the raster in a GeoPackage that holds several, as `geotiffy.rasters` lists them. One that holds a
-        single raster needs none. A GeoPackage is only read: `raster.convert` makes a GeoTIFF file of one to edit.
+    layer: the name of the raster in a file that holds several, as `geotiffy.rasters` lists them. One that holds a single
+        raster needs none. Such files are only read: `raster.convert` makes a GeoTIFF file of one to edit.
     """
     return Raster(path, layer)
 
@@ -741,8 +741,8 @@ class FileRaster:
 
 
 def rasters(path: Path) -> list[FileRaster]:
-    """The rasters of a GeoPackage, without reading their pixels, each with a name for `geotiffy.open` and
-    `geotiffy.Layer`. Other files are one raster, and have none to name.
+    """The rasters of a GeoPackage, or the pictures that a KML or KMZ lays on the ground, without reading their pixels,
+    each with a name for `geotiffy.open` and `geotiffy.Layer`. Other files are one raster, and have none to name.
 
     for raster in geotiffy.rasters("site.gpkg"):
         print(raster.name, raster.width, raster.height)

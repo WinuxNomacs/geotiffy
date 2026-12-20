@@ -393,6 +393,37 @@ pub fn write_pixel<T: GdalType + Copy>(path: &Path, bands: usize, value: T) {
     dataset.close().unwrap();
 }
 
+/// The bytes of a PNG picture with no place of its own, as a KMZ holds one: red, green and blue, each pixel as `colour`
+/// says.
+pub fn png(width: usize, height: usize, colour: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {
+    let memory = DriverManager::get_driver_by_name("MEM").unwrap();
+    let dataset = memory
+        .create_with_band_type::<u8, _>("", width, height, 3)
+        .unwrap();
+    for number in 1..=3 {
+        let values = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| colour(x, y)[number - 1])
+            .collect();
+        let mut band = dataset.rasterband(number).unwrap();
+        band.write(
+            (0, 0),
+            (width, height),
+            &mut Buffer::new((width, height), values),
+        )
+        .unwrap();
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("picture.png");
+    let driver = DriverManager::get_driver_by_name("PNG").unwrap();
+    dataset
+        .create_copy(&driver, &path, &Default::default())
+        .unwrap()
+        .close()
+        .unwrap();
+    std::fs::read(&path).unwrap()
+}
+
 /// Has the first band say that its values are tenths of degrees above -20.
 pub fn describe_band(path: &Path) {
     let dataset = Dataset::open_ex(

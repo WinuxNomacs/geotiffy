@@ -828,7 +828,7 @@ fn a_geopackage_gives_each_of_its_rasters_by_its_name() {
     );
     let message = refusal(&ground, Some("heights"));
     assert!(
-        message.contains("only the rasters of a GeoPackage have names"),
+        message.contains("only the rasters of a GeoPackage, KML or KMZ have names"),
         "{message}"
     );
     assert_eq!(Raster::layers(&ground).unwrap(), []);

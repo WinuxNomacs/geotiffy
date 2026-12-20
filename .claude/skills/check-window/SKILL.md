@@ -121,7 +121,9 @@ GeoPackage is only read (`gpkg-edit.png`).
 expect "dialog: True"), and "Add 2 layers" shows an ellipse as its style in the file says, half-covering green with a wide yellow
 outline, filled everywhere inside, also in its middle, with a row of points across it, and "As the file says" under "Fields"
 (`KML-layers.png`, and `KML-later.png` 8 seconds on). With `-File "$out\walk.gpx" -Kind GPX -Count 3`, the dialog lists "waypoints",
-"tracks" and "track_points", and the map shows the whole track with its points.
+"tracks" and "track_points", and the map shows the whole track with its points. With `-File "$out\site.kmz" -Kind KMZ -Count 3`, the dialog
+lists "Photo" too (raster, 64 x 32 pixels, 3 bands, WGS 84), and the map shows a picture in bands of colour under the ellipse,
+turned 20 degrees against the clock (its top edge rises to the right), with a white corner at its top left.
 
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its
 shapes in one colour, its line under "Layers") and a project of a raster with a vector layer above it (the shapes on the raster, in the

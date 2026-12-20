@@ -6,7 +6,7 @@ use quick_xml::events::BytesStart;
 
 use super::{Collector, Handler, Place, Progress, Ring, attribute, corners, numeral, walk};
 use crate::error::Result;
-use crate::features::{FileLook, ShapeKind};
+use crate::features::{FileLook, MOST_LAYERS, ShapeKind};
 use crate::placed_features::VectorStyle;
 
 /// What a folder without a name is called.
@@ -87,6 +87,23 @@ impl Styles {
     fn is_full(&self) -> bool {
         self.styles.len() + self.maps.len() >= MOST_STYLES
     }
+}
+
+/// A picture that the file lays on the ground: a `GroundOverlay`. What it leaves out is `None`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Overlay {
+    pub(crate) name: Option<String>,
+    /// Where its picture is, as the file writes it.
+    pub(crate) href: Option<String>,
+    /// The sides of its `LatLonBox`, in degrees.
+    pub(crate) north: Option<f64>,
+    pub(crate) south: Option<f64>,
+    pub(crate) east: Option<f64>,
+    pub(crate) west: Option<f64>,
+    /// How far it is turned about its middle, in degrees against the clock.
+    pub(crate) rotation: Option<f64>,
+    /// Whether it lies on four corners of its own instead (`gx:LatLonQuad`).
+    pub(crate) is_quad: bool,
 }
 
 /// A style that is being read, and what holds it.
@@ -174,6 +191,9 @@ struct Kml<'c> {
     /// The `id` of the style map that is being read.
     map: Option<String>,
     pairing: Option<Pairing>,
+    overlaying: Option<Overlay>,
+    /// One more than the most, so that a file with too many can say so.
+    overlays: Vec<Overlay>,
 }
 
 /// What a pass over a KML finds besides its features.
@@ -182,6 +202,7 @@ pub(super) struct Read {
     /// How many links it has, which are never followed.
     pub(super) links: usize,
     pub(super) styles: Styles,
+    pub(super) overlays: Vec<Overlay>,
 }
 
 /// Reads the text of a KML. The looks of places come from the styles of an earlier pass, `known`, since a place can name
@@ -210,12 +231,15 @@ pub(super) fn read(
         styling: None,
         map: None,
         pairing: None,
+        overlaying: None,
+        overlays: Vec::new(),
     };
     walk(text, "kml", &mut kml, &mut progress)?;
     Ok(Read {
         names: kml.names(stem),
         links: kml.links,
         styles: kml.styles,
+        overlays: kml.overlays,
     })
 }
 
@@ -361,6 +385,14 @@ impl<'a> Handler<'a> for Kml<'_> {
             }
             b"StyleMap" => self.map = attribute(element, b"id"),
             b"Pair" if self.map.is_some() => self.pairing = Some(Pairing::default()),
+            b"GroundOverlay" if self.reading.is_none() => {
+                self.overlaying = Some(Overlay::default())
+            }
+            b"LatLonQuad" => {
+                if let Some(overlay) = &mut self.overlaying {
+                    overlay.is_quad = true;
+                }
+            }
             _ => {}
         }
         let Some(reading) = &mut self.reading else {
@@ -462,7 +494,33 @@ impl<'a> Handler<'a> for Kml<'_> {
                 self.map = None;
                 return Ok(());
             }
+            b"GroundOverlay" => {
+                if let Some(overlay) = self.overlaying.take()
+                    && self.overlays.len() <= MOST_LAYERS
+                {
+                    self.overlays.push(overlay);
+                }
+                return Ok(());
+            }
             _ => {}
+        }
+        if let Some(overlay) = &mut self.overlaying
+            && self.styling.is_none()
+        {
+            let text = text.trim();
+            match (name, parent) {
+                (b"name", b"GroundOverlay") if !text.is_empty() => {
+                    overlay.name = Some(text.to_owned());
+                }
+                (b"href", b"Icon") => overlay.href = Some(text.to_owned()),
+                (b"north", b"LatLonBox") => overlay.north = numeral(text),
+                (b"south", b"LatLonBox") => overlay.south = numeral(text),
+                (b"east", b"LatLonBox") => overlay.east = numeral(text),
+                (b"west", b"LatLonBox") => overlay.west = numeral(text),
+                (b"rotation", b"LatLonBox") => overlay.rotation = numeral(text),
+                _ => {}
+            }
+            return Ok(());
         }
         if let Some(styling) = &mut self.styling {
             let written = &mut styling.written;

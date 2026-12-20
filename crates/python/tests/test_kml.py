@@ -1,9 +1,11 @@
 """KML, KMZ and GPX: files with several layers, read by a reader of Geotiffy's own and never written."""
 
+import re
 import zipfile
 
 import numpy as np
 import pytest
+from conftest import png
 
 import geotiffy
 
@@ -159,3 +161,32 @@ def test_the_places_of_a_kml_are_drawn_as_its_styles_say_until_another_style_is_
     assert geotiffy.VectorStyle.load(tmp_path / "kept.style.json") == from_file
     with pytest.raises(ValueError, match="more than one way at once"):
         geotiffy.VectorStyle(colour_by={"from_file": True, "column": "name"})
+
+
+def test_the_pictures_of_a_kmz_are_rasters_that_are_only_read(tmp_path):
+    kmz = tmp_path / "site.kmz"
+    box = "<LatLonBox><north>46</north><south>45</south><east>5</east><west>3</west></LatLonBox>"
+    overlays = [
+        f"<GroundOverlay><name>Photo</name><Icon><href>files/photo.png</href></Icon>{box}</GroundOverlay>",
+        f"<GroundOverlay><name>Web</name><Icon><href>http://example.com/a.png</href></Icon>{box}</GroundOverlay>",
+    ]
+    with zipfile.ZipFile(kmz, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("doc.kml", SITE_KML.replace("</Document>", "".join(overlays) + "</Document>"))
+        archive.writestr("files/photo.png", png((200, 0, 0, 255), side=4))
+    before = kmz.read_bytes()
+
+    assert [(raster.name, raster.width, raster.band_count) for raster in geotiffy.rasters(kmz)] == [
+        ("Photo", 4, 4),
+        ("Web", None, 0),
+    ]
+    photo = geotiffy.open(kmz, layer="Photo")
+    assert (photo.format, photo.layer, photo.crs.epsg) == ("KMZ", "Photo", 4326)
+    assert photo.bounds == (3.0, 45.0, 5.0, 46.0)
+    assert list(photo.read(None, raw=True)[:, 0, 0]) == [200, 0, 0, 255]
+    with pytest.raises(
+        geotiffy.Error, match=re.escape("it is at an address, http://example.com/a.png, and nothing is fetched")
+    ):
+        geotiffy.open(kmz, layer="Web")
+    with pytest.raises(geotiffy.Error, match="a raster of a KMZ is only read"):
+        photo.edit()
+    assert kmz.read_bytes() == before

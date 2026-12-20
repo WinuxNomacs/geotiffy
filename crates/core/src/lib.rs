@@ -24,6 +24,7 @@ mod features;
 mod finish;
 mod formula;
 mod gaps;
+mod ground_pictures;
 mod identify;
 mod ink;
 mod job;

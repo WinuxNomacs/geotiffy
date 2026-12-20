@@ -5,7 +5,10 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use geotiffy_core::{Contents, Entry, Error, Features, FileLook, Holds, ShapeKind};
+use geotiffy_core::{
+    Contents, Editing, Entry, Error, Features, FileLook, Holds, Number, PlacedRaster, Raster,
+    ShapeKind,
+};
 use test_files::write_zip;
 
 fn read(path: &Path, layer: Option<&str>) -> Result<Features, Error> {
@@ -630,6 +633,286 @@ fn a_kml_is_never_changed_and_nothing_is_written_beside_it() {
     }
     Contents::of(&path).unwrap();
     assert_eq!(folder_as_it_is(folder.path()), before);
+}
+
+/// A picture of 4 by 2 pixels, red at its top left and grey elsewhere.
+fn photo() -> Vec<u8> {
+    test_files::png(4, 2, |x, y| match (x, y) {
+        (0, 0) => [255, 0, 0],
+        _ => [100, 100, 100],
+    })
+}
+
+/// A box of 2 degrees from west to east and 1 from south to north.
+const BOX: &str = "<LatLonBox><north>46</north><south>45</south><east>5</east><west>3</west>";
+
+/// The colour of the pixel at a place of a picture, if any.
+fn colour_at(path: &Path, picture: &str, place: (f64, f64)) -> Option<Vec<i128>> {
+    let raster = Raster::open_layer(path, Some(picture)).unwrap();
+    let placed = PlacedRaster::new(raster, None).unwrap();
+    let pixel = placed.identify(place).unwrap()?;
+    let values = pixel.bands.iter().map(|band| match band.value {
+        Number::Integer(value) => value,
+        _ => panic!("{:?}", band.value),
+    });
+    Some(values.collect())
+}
+
+const RED: [i128; 3] = [255, 0, 0];
+const GREY: [i128; 3] = [100; 3];
+
+#[test]
+fn the_pictures_of_a_kmz_are_rasters_that_lie_where_their_boxes_say() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.kmz");
+    let kml = format!(
+        r#"<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<Folder><name>Wells</name><Placemark><Point><coordinates>4,45.5</coordinates></Point></Placemark></Folder>
+<GroundOverlay><name>Photo</name><Icon><href>files/photo.png</href></Icon>{BOX}</LatLonBox></GroundOverlay>
+<GroundOverlay><Icon><href>files\photo.png</href></Icon>{BOX}<rotation>90</rotation></LatLonBox></GroundOverlay>
+<GroundOverlay><name>Wells</name><Icon><href>./files/photo.png</href></Icon>{BOX}</LatLonBox></GroundOverlay>
+</Document></kml>"#
+    );
+    write_zip(
+        &path,
+        &[("doc.kml", kml.as_bytes()), ("files/photo.png", &photo())],
+    );
+    let contents = Contents::of(&path).unwrap();
+    let layers: Vec<&str> = contents.layers.iter().map(|it| it.name.as_str()).collect();
+    assert_eq!((contents.format, layers), ("KMZ", vec!["Wells"]));
+    let rasters = contents.rasters.iter();
+    let rasters: Vec<_> = rasters
+        .map(|it| {
+            (
+                it.name.as_str(),
+                it.size,
+                it.bands,
+                it.crs.as_ref().and_then(|crs| crs.epsg),
+            )
+        })
+        .collect();
+    // Unnamed, it takes the name of its picture; one named as a layer is told apart.
+    assert_eq!(
+        rasters,
+        [
+            ("Photo", Some((4, 2)), 3, Some(4326)),
+            ("photo", Some((4, 2)), 3, Some(4326)),
+            ("Wells (2)", Some((4, 2)), 3, Some(4326)),
+        ]
+    );
+    let names: Vec<String> = Raster::layers(&path)
+        .unwrap()
+        .into_iter()
+        .map(|it| it.name)
+        .collect();
+    assert_eq!(names, ["Photo", "photo", "Wells (2)"]);
+    assert!(Contents::names_raster(&path, Some("Photo")).unwrap());
+    assert!(!Contents::names_raster(&path, Some("Wells")).unwrap());
+    let message = Contents::names_raster(&path, None).unwrap_err().to_string();
+    assert!(
+        message.contains("Wells, Photo (a raster), photo (a raster)"),
+        "{message}"
+    );
+
+    let raster = Raster::open_layer(&path, Some("Photo")).unwrap();
+    let info = raster.info();
+    assert_eq!(
+        (
+            info.format,
+            info.layer.as_deref(),
+            info.width,
+            info.height,
+            info.bands.len()
+        ),
+        ("KMZ", Some("Photo"), 4, 2, 3)
+    );
+    let placement = info.placement.unwrap();
+    assert_eq!(
+        (
+            placement.west,
+            placement.south,
+            placement.east,
+            placement.north
+        ),
+        (3.0, 45.0, 5.0, 46.0)
+    );
+    assert_eq!(colour_at(&path, "Photo", (3.1, 45.9)), Some(RED.to_vec()));
+    assert_eq!(colour_at(&path, "Photo", (4.9, 45.1)), Some(GREY.to_vec()));
+
+    // Turned a quarter against the clock about its middle: its top left corner is now at the bottom left.
+    let turned = Raster::open_layer(&path, Some("photo")).unwrap();
+    let placement = turned.info().placement.unwrap();
+    let sides = [
+        placement.west,
+        placement.south,
+        placement.east,
+        placement.north,
+    ];
+    let expected = [3.5, 44.5, 4.5, 46.5];
+    assert!(
+        sides
+            .iter()
+            .zip(expected)
+            .all(|(side, it)| (side - it).abs() < 1e-9),
+        "{sides:?}"
+    );
+    assert_eq!(colour_at(&path, "photo", (3.75, 44.75)), Some(RED.to_vec()));
+    assert_eq!(
+        colour_at(&path, "photo", (4.25, 46.25)),
+        Some(GREY.to_vec())
+    );
+
+    let message = Raster::open_layer(&path, Some("Roads"))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        message.ends_with("it has no picture Roads: it has Photo, photo, Wells (2)"),
+        "{message}"
+    );
+    // It is only read.
+    let message = Editing::new(&raster).err().unwrap().to_string();
+    assert!(
+        message.contains("a raster of a KMZ is only read"),
+        "{message}"
+    );
+    let built = raster.build_overviews(true, &mut |_| ControlFlow::Continue(()));
+    let message = built.err().unwrap().to_string();
+    assert!(
+        message.contains("a picture of a KML or KMZ is only read"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_picture_is_read_only_from_inside_its_file_and_never_fetched() {
+    let top = tempfile::tempdir().unwrap();
+    fs::write(top.path().join("outside.png"), photo()).unwrap();
+    let folder = top.path().join("site");
+    fs::create_dir_all(folder.join("files")).unwrap();
+    fs::write(folder.join("files").join("photo.png"), photo()).unwrap();
+    fs::write(folder.join("files").join("notes.txt"), "not a picture").unwrap();
+    let outside = top.path().join("outside.png");
+    let overlay = |name: &str, href: &str, place: &str| {
+        format!(
+            "<GroundOverlay><name>{name}</name><Icon><href>{href}</href></Icon>{place}</GroundOverlay>"
+        )
+    };
+    let boxed = format!("{BOX}</LatLonBox>");
+    let quad = "<gx:LatLonQuad><coordinates>3,45 5,45 5,46 3,46</coordinates></gx:LatLonQuad>";
+    let overlays = [
+        overlay("Near", "files/photo.png", &boxed),
+        overlay("Up", "../outside.png", &boxed),
+        overlay("Deep", "files/../../outside.png", &boxed),
+        overlay("Rooted", &outside.display().to_string(), &boxed),
+        overlay("Web", "https://example.com/photo.png", &boxed),
+        overlay("Quad", "files/photo.png", quad),
+        overlay("Boxless", "files/photo.png", ""),
+        overlay(
+            "Upside down",
+            "files/photo.png",
+            "<LatLonBox><north>45</north><south>46</south><east>5</east><west>3</west></LatLonBox>",
+        ),
+        overlay("Text", "files/notes.txt", &boxed),
+        overlay("Gone", "files/gone.png", &boxed),
+        overlay("Nothing", "", &boxed),
+        overlay(
+            "Across",
+            "files/photo.png",
+            "<LatLonBox><north>1</north><south>0</south><east>-179</east><west>179</west></LatLonBox>",
+        ),
+    ];
+    let kml = format!(
+        r#"<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>{}</Document></kml>"#,
+        overlays.concat()
+    );
+    let path = folder.join("site.kml");
+    fs::write(&path, &kml).unwrap();
+    let before = folder_as_it_is(&folder);
+
+    let contents = Contents::of(&path).unwrap();
+    assert!(contents.layers.is_empty());
+    let sizes: Vec<(&str, Option<(usize, usize)>)> = contents
+        .rasters
+        .iter()
+        .map(|it| (it.name.as_str(), it.size))
+        .collect();
+    let opened = sizes.iter().filter(|(_, size)| size.is_some());
+    let opened: Vec<&str> = opened.map(|(name, _)| *name).collect();
+    assert_eq!(
+        (opened, sizes.len(), sizes[0].1),
+        (vec!["Near", "Across"], 12, Some((4, 2)))
+    );
+    assert_eq!(colour_at(&path, "Near", (3.1, 45.9)), Some(RED.to_vec()));
+    // Across 180 degrees, its east side is less than its west side.
+    let across = Raster::open_layer(&path, Some("Across")).unwrap();
+    let placement = across.info().placement.unwrap();
+    assert_eq!((placement.west, placement.east), (179.0, 181.0));
+
+    let refused = |name: &str| {
+        Raster::open_layer(&path, Some(name))
+            .err()
+            .unwrap()
+            .to_string()
+    };
+    for name in ["Up", "Deep", "Rooted"] {
+        let message = refused(name);
+        assert!(
+            message.contains("is outside the folder of the file, and only one inside is read"),
+            "{message}"
+        );
+    }
+    let message = refused("Web");
+    assert!(
+        message.ends_with(
+            "its picture Web: it is at an address, https://example.com/photo.png, and nothing is fetched"
+        ),
+        "{message}"
+    );
+    assert!(refused("Quad").contains("(gx:LatLonQuad), which is not read: only a LatLonBox is"));
+    assert!(refused("Boxless").contains("its LatLonBox needs a north, south, east and west"));
+    assert!(refused("Upside down").contains("its LatLonBox is no place on the earth"));
+    assert!(refused("Text").contains("not a PNG, JPEG or TIFF picture"));
+    let message = refused("Gone");
+    assert!(
+        message.starts_with(&format!(
+            "cannot open {}: its picture Gone: files/gone.png: ",
+            path.display()
+        )),
+        "{message}"
+    );
+    assert!(refused("Nothing").ends_with("it names no picture"));
+    assert_eq!(folder_as_it_is(&folder), before);
+
+    // A link in the folder that leads out of it. Windows lets only some users make one.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&outside, folder.join("files").join("link.png")).unwrap();
+        let kml = format!(
+            "<kml><Document>{}</Document></kml>",
+            overlay("Linked", "files/link.png", &boxed)
+        );
+        let linked = folder.join("linked.kml");
+        fs::write(&linked, kml).unwrap();
+        let message = Raster::open_layer(&linked, None).err().unwrap().to_string();
+        assert!(
+            message.contains("files/link.png is outside the folder of the file"),
+            "{message}"
+        );
+    }
+
+    // In a KMZ, nothing outside it either.
+    let zipped = folder.join("site.kmz");
+    let kml = format!(
+        "<kml><Document>{}</Document></kml>",
+        overlay("Up", "../outside.png", &boxed)
+    );
+    write_zip(&zipped, &[("doc.kml", kml.as_bytes())]);
+    let message = Raster::open_layer(&zipped, None).err().unwrap().to_string();
+    assert!(
+        message.contains("is outside the KMZ, and only one inside is read"),
+        "{message}"
+    );
 }
 
 /// The names of the files of a folder, with what each holds.

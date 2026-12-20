@@ -22,7 +22,7 @@ use crate::placed::Area;
 mod markup;
 mod points;
 
-pub(crate) use markup::Markup;
+pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 
 pub use points::{
     DecimalMark, PointTable, Separator, TableColumn, TableGuess, TableLayout, TableReading,
