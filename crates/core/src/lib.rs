@@ -109,6 +109,7 @@ pub use job::OnProgress;
 pub use labels::{Label, Labels, PlacedLabel};
 pub use licences::LICENCES;
 pub use lines::LineFile;
+pub use live::{Live, Recipe};
 pub use map::{
     BasemapLayer, Layer, LayerData, LayerId, Map, MissingLayer, MissingLook, RasterLayer,
     VectorLayer,

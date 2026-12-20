@@ -462,6 +462,20 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
     Ok(Raster::new(dataset, info))
 }
 
+/// A raster that a file of GDAL computes, which this program wrote.
+pub(crate) fn open_computed(path: &Path) -> Result<Raster> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+            allowed_drivers: Some(&["VRT"]),
+            ..Default::default()
+        },
+    )?;
+    let info = describe(&dataset, path.to_owned(), "computed", 0)?;
+    Ok(Raster::new(dataset, info))
+}
+
 /// `tie` is a file this program wrote, which points to the raster and has the overviews beside it.
 fn open_tied(path: &Path, tie: &Path) -> Result<Raster> {
     let own = open(path, None)?.info;
