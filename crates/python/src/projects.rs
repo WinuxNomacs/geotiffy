@@ -364,7 +364,7 @@ pub fn describe_vector<'py>(
     let (features, reading) = py.detach(|| {
         let reading = table.map(|table| table.reading(&file)).transpose()?;
         let features = job::run(None, |on_progress| {
-            Features::open_as(&file, reading.as_ref(), on_progress)
+            Features::open_as(&file, None, reading.as_ref(), on_progress)
         })?;
         PyResult::Ok((features, reading))
     })?;

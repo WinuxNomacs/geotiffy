@@ -64,7 +64,7 @@ pub fn open(
     map: Option<&Crs>,
     progress: &Progress,
 ) -> Result<OpenedVector, String> {
-    let features = Features::open_as(file, table, &mut |done| progress.report(done));
+    let features = Features::open_as(file, None, table, &mut |done| progress.report(done));
     let features = features.map_err(|error| error.to_string())?;
     let saved = VectorStyle::kept_beside(file);
     let saved = saved.map(|style| style.map_err(|error| error.to_string()));

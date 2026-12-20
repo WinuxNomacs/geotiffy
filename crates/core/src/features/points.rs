@@ -617,6 +617,7 @@ impl PointTable {
                 entries: columns.iter().map(|it| Entries::new(it.holds)).collect(),
                 info: VectorInfo {
                     path: self.path.clone(),
+                    layer: None,
                     format: "CSV",
                     file_size: self.file_size,
                     crs: None,

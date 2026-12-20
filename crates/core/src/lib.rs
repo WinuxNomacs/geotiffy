@@ -94,8 +94,8 @@ pub use feature_colours::{
     ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
 };
 pub use features::{
-    Column, DecimalMark, Entry, FeatureShape, Features, Holds, PointTable, Separator, ShapeKind,
-    TableColumn, TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
+    Column, DecimalMark, Entry, FeatureShape, Features, FileLayer, Holds, PointTable, Separator,
+    ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};

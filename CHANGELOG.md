@@ -33,6 +33,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   be corrected, asks what coordinate system the numbers are in, and says whether the points fall on the map. `geotiffy info points.csv` says what was found and how many rows are no points,
   `geotiffy picture points.csv map.png` draws them, and `--columns`, `--separator`, `--decimal` and `--crs` say what the table does not.
   In Python it is `geotiffy.open_points` and a `Layer` of a project, and a project keeps how its tables are read.
+- **GeoPackage:** `geotiffy info site.gpkg` lists the layers of a GeoPackage, and with `--layer NAME` describes one. A GeoPackage is only
+  read: nothing is written into it or beside it.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as

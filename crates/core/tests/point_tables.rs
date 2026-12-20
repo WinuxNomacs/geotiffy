@@ -450,14 +450,14 @@ fn a_reading_is_kept_by_the_names_of_the_header_and_found_again() {
     // A file is opened as it was read before, or as it seems to be; only a table is read as one.
     let path = later.path().to_owned();
     assert_eq!(
-        places(&Features::open_as(&path, Some(&kept), go_on).unwrap()),
+        places(&Features::open_as(&path, None, Some(&kept), go_on).unwrap()),
         [(10.0, 20.0)]
     );
     assert_eq!(
-        places(&Features::open_as(&path, None, go_on).unwrap()),
+        places(&Features::open_as(&path, None, None, go_on).unwrap()),
         [(10.0, 20.0)]
     );
-    let unsaid = Features::open_as(bare.path(), None, go_on)
+    let unsaid = Features::open_as(bare.path(), None, None, go_on)
         .unwrap_err()
         .to_string();
     assert!(
@@ -466,8 +466,11 @@ fn a_reading_is_kept_by_the_names_of_the_header_and_found_again() {
     );
     let other = folder.path().join("points.geojson");
     fs::write(&other, r#"{"type": "FeatureCollection", "features": []}"#).unwrap();
-    assert_eq!(Features::open_as(&other, None, go_on).unwrap().len(), 0);
-    let refused = Features::open_as(&other, Some(&kept), go_on)
+    assert_eq!(
+        Features::open_as(&other, None, None, go_on).unwrap().len(),
+        0
+    );
+    let refused = Features::open_as(&other, None, Some(&kept), go_on)
         .unwrap_err()
         .to_string();
     assert!(refused.contains("only a table of text"), "{refused}");

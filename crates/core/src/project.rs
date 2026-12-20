@@ -269,7 +269,7 @@ impl Project {
                         Some(features) => features.clone(),
                         None => {
                             let features =
-                                Arc::new(Features::open_as(file, table.as_ref(), &mut stop)?);
+                                Arc::new(Features::open_as(file, None, table.as_ref(), &mut stop)?);
                             memory += features.memory();
                             if memory > MOST_MEMORY {
                                 return Err(too_much());

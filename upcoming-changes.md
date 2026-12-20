@@ -729,7 +729,26 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** planned. Step 1 is next.
+**Progress (2026-12-19):** step 1 is built and committed on `vector-geopackage`, but for the Linux container build and the growth of the
+Python package, which are measured with step 2. Step 2 is next.
+
+- **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
+  (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
+  `VectorInfo.layer` in `crates/core/src/features.rs`; tests in `crates/core/tests/geopackages.rs` (8) and one for `info` in
+  `crates/geotiffy/tests/command_line.rs`. Windows: 896 of 896 tests, clippy and fmt clean. Breaks on purpose: 19, of which 16 noticed, 1 does
+  not compile, and 2 change nothing (a database is opened by no other reader anyway; GDAL lists tables with shapes first).
+- **Found in step 1:**
+  - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
+    GDAL opens the database to write when it closes it, to take them away again.
+  - Opened so, the changes that another program has not put into the file yet are not seen. So a GeoPackage with a `-wal` file that is not
+    empty, or a `-journal` file that begins as an unfinished one does, is refused: "another program has not finished writing its changes to
+    it: close it there, or open it there and close it". This happens when the file is being edited in QGIS at the same time.
+  - A view that calls one of GDAL's functions does run it (the schema is trusted that far): one that writes fails with "attempt to write a
+    readonly database", and the file stays as it was. Such a layer is listed, and the others open.
+  - Curves were lines already: `engine.rs` asks GDAL for that. Tables without shapes are left out. An empty GeoPackage says "it holds no
+    points, lines or polygons". GDAL writes no layer name with signs such as a slash, and reads them.
+  - `info` on a GeoPackage always lists its layers unless `--layer` is given, also when there is one, so that scripts get one form.
+  - The limit of 1 GB on the file does not apply to a GeoPackage (the limit on memory does). A file of 5 GB has no test: too large to write in one.
 
 ### Decided by the user, 2026-12-17
 

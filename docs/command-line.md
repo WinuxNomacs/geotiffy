@@ -74,7 +74,8 @@ instead of pixels, and has other fields. It is read whole:
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes, with the files that belong to a Shapefile |
-| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile` or `DXF` |
+| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile`, `DXF` or `GeoPackage` |
+| `layer` | The name of the layer of a GeoPackage, and `null` for other files |
 | `crs` | As above. DXF never names one |
 | `extent` | `west`, `south`, `east` and `north` of all that it holds, or `null` |
 | `features` | How many there are |
@@ -85,6 +86,19 @@ instead of pixels, and has other fields. It is read whole:
 | `corners` | Points, and corners of lines and polygons, all together |
 | `heights` | The `lowest` and the `highest`, or `null` without heights |
 | `columns` | What the file knows about each: `name`, and `type`, which is `text`, `whole number` or `number` |
+
+A GeoPackage (`.gpkg`) holds several layers, each with a name. Without `--layer`, `info` lists them and reads none:
+
+| Field | Meaning |
+|---|---|
+| `file`, `file_size`, `format` | As above |
+| `layers` | Of each layer: `name`, `shapes` (`points`, `lines`, `polygons`, or `shapes` when it can hold any of them), `features` (how many, or `null` when the file does not tell without reading them all) and `crs` |
+
+- `--layer NAME`: describes that layer with the fields of the table before. A name that is not there ends with exit code 1 and
+  lists those that are.
+
+Tables of a GeoPackage that have no shapes are not listed. A GeoPackage is only ever read, and nothing is written into it or beside it.
+While another program has not finished writing its changes to it, it is refused: close it there first.
 
 A table of text (`.csv`, `.txt`) is read as points, one for each row: `format` is `CSV`, and it never names a coordinate system. What stands
 between its fields (commas, semicolons, tabs or spaces), whether its numbers have decimal points or decimal commas, and whether its first row

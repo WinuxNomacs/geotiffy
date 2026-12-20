@@ -125,6 +125,7 @@ fn info_describes_points_lines_and_polygons() {
     let expected = json!({
         "file": path.display().to_string(),
         "format": "GeoJSON",
+        "layer": null,
         "file_size": text.len(),
         "crs": null,
         "extent": { "west": 3.0, "south": 45.0, "east": 4.0, "north": 46.0 },
@@ -158,6 +159,108 @@ fn info_describes_points_lines_and_polygons() {
 }
 
 #[test]
+fn info_lists_the_layers_of_a_geopackage_and_describes_the_one_that_is_named() {
+    use test_files::OGRwkbGeometryType::{wkbLineString, wkbPoint};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.gpkg");
+    let wells = test_files::PackageLayer {
+        name: "wells",
+        epsg: Some(4326),
+        shapes: wkbPoint,
+        features: &[("POINT (3 45)", "north", 7), ("POINT (3.5 44)", "south", 2)],
+    };
+    let paths = test_files::PackageLayer {
+        name: "paths\u{1b}[2J",
+        epsg: None,
+        shapes: wkbLineString,
+        features: &[("LINESTRING (0 0, 5 5)", "long", 1)],
+    };
+    test_files::write_geopackage(&path, &[wells, paths]);
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).arg(&path).output().unwrap();
+        let errors = String::from_utf8(output.stderr.clone()).unwrap();
+        (output.status.code(), stdout(&output), errors)
+    };
+
+    let (code, printed, _) = run(&["info", "--json"]);
+    assert_eq!(code, Some(0));
+    let mut found: Value = serde_json::from_str(&printed).unwrap();
+    assert!(
+        found["layers"][0]["crs"]["name"]
+            .take()
+            .as_str()
+            .unwrap()
+            .starts_with("WGS 84")
+    );
+    let expected = json!({
+        "file": path.display().to_string(),
+        "format": "GeoPackage",
+        "file_size": fs::metadata(&path).unwrap().len(),
+        "layers": [
+            { "name": "wells", "shapes": "points", "features": 2, "crs": { "name": null, "epsg": 4326 } },
+            { "name": "paths\u{1b}[2J", "shapes": "lines", "features": 1, "crs": null },
+        ],
+    });
+    assert_eq!(found, expected);
+    // A name from a file does not drive the terminal.
+    let (_, text, _) = run(&["info"]);
+    for line in [
+        "Kind          GeoPackage",
+        "Layers        2",
+        "Layer 2       paths [2J: lines, 1 feature, no CRS",
+    ] {
+        assert!(text.lines().any(|it| it == line), "{text}");
+    }
+    assert!(
+        text.contains("Layer 1       wells: points, 2 features, WGS 84"),
+        "{text}"
+    );
+
+    let (code, printed, _) = run(&["info", "--json", "--layer", "wells"]);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        (
+            &found["format"],
+            &found["layer"],
+            &found["points"],
+            &found["columns"][1]["name"]
+        ),
+        (
+            &json!("GeoPackage"),
+            &json!("wells"),
+            &json!(2),
+            &json!("count")
+        )
+    );
+    let (_, text, _) = run(&["info", "--layer", "wells"]);
+    assert!(text.lines().any(|it| it == "Layer         wells"), "{text}");
+
+    let (code, printed, errors) = run(&["info", "--layer", "roads"]);
+    assert_eq!((code, printed.as_str()), (Some(1), ""));
+    assert!(
+        errors.contains("it has no layer roads: it has wells, paths [2J"),
+        "{errors}"
+    );
+    // Other files have no layers to name.
+    for (name, holds) in [("points.csv", "x,y\n1,2\n"), ("points.tif", "")] {
+        let other = folder.path().join(name);
+        fs::write(&other, holds).unwrap();
+        let output = geotiffy()
+            .args(["info", "--layer", "wells"])
+            .arg(&other)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(
+            errors.contains("--layer is for files that hold layers"),
+            "{errors}"
+        );
+    }
+}
+
+#[test]
 fn info_reads_a_table_of_points_and_says_how() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("points.csv");
@@ -176,6 +279,7 @@ fn info_reads_a_table_of_points_and_says_how() {
     let expected = json!({
         "file": path.display().to_string(),
         "format": "CSV",
+        "layer": null,
         "file_size": text.len(),
         "crs": null,
         "extent": { "west": 500010.5, "south": 4980020.25, "east": 500030.0, "north": 4980040.0 },
