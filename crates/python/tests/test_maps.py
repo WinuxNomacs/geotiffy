@@ -80,6 +80,46 @@ def test_limits_in_a_style_leave_only_what_lies_between_them_to_be_seen(hills, h
     assert raster.style(style)["geotiffy_style"] == 2 and raster.style(style)["finish"]["only"] == [100, 200]
 
 
+def test_contour_lines_in_a_style_are_drawn_over_its_colours_where_the_heights_cross_them(hills, heights):
+    raster = geotiffy.open(hills)
+    style = raster.style()
+    plain = raster.picture(300, style=style)
+    style["contours"] = {"every": 50, "colour": "#000000", "width": 1, "labels": False, "alone": True}
+    lines = raster.picture(300, style=style)
+    inked = lines[..., 3] > 0
+    assert 0.05 < inked.mean() < 0.4
+    # Near the pixels between which the heights cross a multiple of 50, and black. Each pixel of the picture is two rows high,
+    # with the middle between them.
+    shown = (heights[0::2] + heights[1::2]) / 2
+    levels = np.floor(np.nan_to_num(shown, nan=-1e9) / 50)
+    crossed = np.zeros(shown.shape, bool)
+    across, down = levels[:, 1:] != levels[:, :-1], levels[1:] != levels[:-1]
+    crossed[:, 1:] |= across
+    crossed[:, :-1] |= across
+    crossed[1:] |= down
+    crossed[:-1] |= down
+    near = crossed.copy()
+    for shift in [(0, 1), (0, -1), (1, 0), (-1, 0)]:
+        near |= np.roll(crossed, shift, (0, 1))
+    assert not (inked & ~near).any()
+    assert (lines[inked][:, :3] == 0).all()
+    # Over the colours, which stay as they were between the lines.
+    style["contours"]["alone"] = False
+    over = raster.picture(300, style=style)
+    assert np.array_equal(over[~inked], plain[~inked]) and not np.array_equal(over, plain)
+    given = raster.style(style)
+    assert given["geotiffy_style"] == 2 and given["contours"]["every"] == 50
+    # Following the zoom, with the values of every fifth line.
+    style["contours"] = {"colour": "#000000", "width": 1, "labels": True}
+    labelled = raster.picture(900, style=style)
+    style["contours"]["labels"] = False
+    assert not np.array_equal(labelled, raster.picture(900, style=style))
+    # Of one band only.
+    style["show"] = {"bands": {colour: style["show"]["ramp"]["band"] for colour in ["red", "green", "blue"]}}
+    with pytest.raises(geotiffy.Error, match="contour lines follow one band"):
+        raster.picture(100, style=style)
+
+
 def test_the_ranges_of_a_style_are_found_for_each_raster(hills):
     style = {
         "geotiffy_style": 1,

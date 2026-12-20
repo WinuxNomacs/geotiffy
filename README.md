@@ -157,6 +157,8 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   from any side or from several at once, alone or with colours.
 - "Shade with:" in the same panel lights and darkens the colours of a layer, such as a photo, by the heights of another, as a hillshade
   laid over them would, and "Strength:" says how much. Projects keep it.
+- "Contour lines" under a style of one band draws lines of equal value over its colours, or alone: one every so many units, typed
+  or following the zoom, with every fifth line wider and labelled with its value. Style files, projects and saved pictures keep them.
 - "Show only values between two limits" leaves the rest of a band see-through, and says how large the area that remains is and
   what lies above and below its limits.
 - "Finishing" in the same panel changes brightness, contrast, saturation and gamma, smooths the pixels, and hides values
