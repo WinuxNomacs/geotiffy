@@ -200,22 +200,22 @@ by the tests, and by hand with the real mouse. Run it again with `-Warp`, which 
 The time of a frame, on the graphics card, with an optimised build: set `GEOTIFFY_3D_FRAMES` to the files, separated by `;`, and run
 `cargo nextest run --release --locked -p geotiffy --run-ignored only --no-capture -E 'test(frame_times)'`.
 
-On macOS there is no script yet: the first Mac check writes `view3d-macos.sh` from the pieces above, and these steps become it.
+On macOS (Metal), first the tests, which take the graphics card there (the Mac has no software adapter). Expect every test to pass,
+and "drawn with" naming the Apple GPU in their output:
 
-1. The tests, which draw on Metal there (the Mac has no software adapter, so they take the graphics card):
-   `cargo nextest run --release --locked -p geotiffy -p geotiffy-core -E 'test(scene)'`. Expect every test to pass, and "drawn with"
-   naming the Apple GPU in their output (`--no-capture`).
-2. The window: start `GEOTIFFY_3D=1 target/release/geotiffy view "$out/hills.tif" &`, then `ax-macos.applescript <pid> press 3D`, and
-   capture with `screencapture -l` (`window-macos.swift <pid>` gives the window's number). Expect the hills tilted under a grey sky, as in
-   `3d.png` on Windows.
-3. Click the map with `click-macos.swift` (a pressed button keeps the keys), then keys through `osascript` (System Events `key code`):
-   Q twice (turned), Page Up twice (tilted, sky blue at the top), + twice (nearer), Home (back), capturing after each.
-4. `click-macos.swift` cannot drag: a drag on the map (the surface follows the pointer), a right-drag (turns and tilts), the wheel and the
-   trackpad (two fingers to scroll nearer, a pinch to zoom) are tried by hand by the user, who says what each did.
-5. Resize the window (Accessibility `set size`) to about 900 x 600 and 1900 x 1150 points: the view fills it each time. Then
-   `press 3D` again: the 2D map comes back.
-6. Frame times on the Apple GPU, as on Windows above, with the hills and a large file made by the same means (16384 x 16384 float32,
-   tiled, DEFLATE, overviews 2 to 64).
+```bash
+cargo nextest run --release --locked -p geotiffy -p geotiffy-core --no-capture -E 'test(scene)'
+bash .claude/skills/check-window/view3d-macos.sh "$out" "$out/hills.tif"
+```
+
+The script presses "3D" through Accessibility, clicks the map with `click-macos.swift` (a pressed button keeps the keys), and presses keys
+through System Events' `key code`. Expect "still open: good", "log: 0 lines" and: the 2D map (`3d-2d.png`), the hills tilted under a grey
+sky (`3d.png`), turned with "height" in the status bar (`3d-turned.png`), tilted with the sky lighter at the top (`3d-tilted.png`), nearer
+(`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and a larger window (`3d-small.png`,
+`3d-large.png`; the screen may cap the larger one), and the 2D map again (`3d-off.png`). `click-macos.swift` cannot drag: a drag on the map
+(the surface follows the pointer), a right-drag (turns and tilts), the wheel and the trackpad (two fingers to scroll nearer, a pinch to
+zoom) are tried by hand by the user, who says what each did. Then the frame times on the Apple GPU, as on Windows above, with the hills and
+a large file (16384 x 16384 float32, tiled, DEFLATE, overviews 2 to 64).
 
 Expect no crash, an empty log, and pictures like those of Windows, with sharp text on a Retina screen.
 

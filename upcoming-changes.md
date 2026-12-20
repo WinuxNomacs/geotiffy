@@ -72,7 +72,7 @@ run: find why it is flaky and fix it on its own branch. macOS is merged, and not
 
 - The 3D trial (2026-12-20): the hills tilted and turned in the real window, behind `GEOTIFFY_3D`, on Windows (graphics card and WARP), in the
   Linux tests (Mesa) and in WSL; a frame in 2 to 8 ms ([plan and results](#done-the-3d-trial)). Code in `crates/core/src/scene.rs` and
-  `crates/geotiffy/src/app/scene3d/`. Still to do: the check on the Mac.
+  `crates/geotiffy/src/app/scene3d/`. Checked on the Mac (Metal) too, but for the drag, wheel and trackpad, which the user tries by hand.
 - See it while you change it, part 7 (2026-12-20): contour lines as a style ([design](#part-7-contour-lines-as-a-style-design-2026-12-20)).
   "Contour lines" under any style of one band in "Style": lines at a difference that follows the zoom (1, 2 or 5 times a power of ten, about
   32 pixels apart across the band's range) or a typed difference, their colour and width, every fifth twice as wide with its height along
@@ -350,8 +350,19 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
   treatment.
 - **Found on the way, fixed on `main`:** a test of GeoPackage rasters failed 8 times in 9 on Linux, where it clicked "Save" while the panel "Style"
   was still growing. It now waits for the panel.
-- **Left:** the check on the Mac (Metal), by a session on the Mac ([what it does](#phases-current-and-upcoming), "A session on the Mac"), before
-  the 3D phase is merged. Its results go here.
+- **The check on the Mac (Metal), 2026-12-20,** Apple M4 Pro, macOS 26.7.3, `main` at 7afd2e0:
+  - The tests: `cargo nextest run --release --locked -p geotiffy -p geotiffy-core --no-capture -E 'test(scene)'`, 23 of 23 pass, each
+    "drawn with" the Apple M4 Pro on Metal.
+  - The real window, by the new `check-window/view3d-macos.sh` (Accessibility, a real click on the map, keys by System Events): no crash,
+    an empty log, sharp text on the Retina screen. Seen: the hills tilted under a grey sky as on Windows; turned by Q, with "height" in the
+    status bar; tilted by Page Up, the sky lighter towards the top; nearer by +; further north by the arrow up; back by Home; in a window of
+    900 x 600 points and in a larger one (capped by the screen at 1356 x 862), the view filling it each time; the 2D map again after "3D".
+    The small dark teeth below the edge of the surface (found on Windows, above) show here too.
+  - Frame times (the ignored test `frame_times`, as on Windows; Task Manager TMOG at about 40% of a core and WindowServer at 24% were
+    running): the hills, a frame 1.7 and 1.9 ms, drawing with reading back 1.9 and 3.0 ms, 135 tiles kept. A large file made on the Mac
+    (16384 x 16384 float32, 1 m pixels, tiled 512, DEFLATE, overviews 2 to 64; not the same file as on Windows): 2.5 and 7.6 ms, 3.8 and
+    7.5 ms, 553 tiles kept. Both within a frame at 60 per second.
+  - **By hand, still to do by the user:** a drag on the map, a right-drag, the wheel and the trackpad (two fingers, a pinch).
 
 ## Done: planning up to the release
 
