@@ -441,6 +441,19 @@ shaded.save_picture("shaded.png", 1000)
 - It can be worked out from another live layer, down to 16 of them, but never from itself. Its name is that of its terrain and source,
   as in "Hillshade of surface", or its formula. The window shows such a project with the same live layers, which follow edits there.
 - Geotiffy 0.1.0 refuses a project with live layers as one from a later version; other projects are saved as before.
+
+The heights of one layer can light and darken the colours of another, such as a photo, as a hillshade laid over it would:
+
+```python
+heights = geotiffy.Layer("surface.tif", visible=False)
+lit = geotiffy.Project([geotiffy.Layer("ground.tif", shade=heights, strength=0.5), heights])
+lit.save_picture("lit.png", 1000)
+```
+
+- `shade` is another raster or live layer of the same project, also a hidden one, and `strength` how much its heights light and darken,
+  from 0 to 1 (0.6 without it). Its light is given by `band`, `direction`, `several_sides`, `height` and `exaggeration`, as for a hillshade.
+  Where the heights have no data or do not reach, the colours stay as they are.
+- The window shows the same: "Shade with:" in the panel "Style". Only a project keeps which layer shades another; a style file does not.
 - `crs` is the coordinate system of the map. Without it, the map has that of the lowest raster, or else of the lowest file of points,
   lines and polygons.
 - A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each

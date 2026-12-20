@@ -43,7 +43,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 parts 1 to 5 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Next: part 6,
 shading with a height layer ([design](#part-6-shading-with-a-height-layer-design-2026-12-20), being built on `see-it-change`): the engine
 (`Shade` in `relief.rs`, `PlacedRaster::shade`, `Drawn::Raster`'s `shade`) and projects (`ProjectLayer.shade`, version 4) are built and tested
-(`crates/core/tests/shading.rs`, `projects.rs`); next the window ("Shade with:" in "Style"), then Python and the documents. Then part 7,
+(`crates/core/tests/shading.rs`, `projects.rs`), and so is the window: "Shade with:" in "Style" (`styling.rs`), the tiles (`reader.rs`),
+following the heights and their removal (`mod.rs`), saved pictures and projects (`app/tests/shading.rs`, `reader.rs`'s test). Python
+(`Layer(shade=..., strength=...)`) and the documents are written, not yet run; next the full checks and the real window. Then part 7,
 contour lines as a style. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 

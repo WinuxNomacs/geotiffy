@@ -77,6 +77,11 @@ After a change to indices, `indices.ps1` (same arguments, with the file that `ma
 (`index-ndvi.png`: near infrared and red found by the names of bands 4 and 3, and the formula), adds it as a live layer (`index-live.png`:
 "NDVI" from sand to dark green, the pond pale at -0.333, the field dark), and picks EVI (`index-evi.png`: a warning that band 4 holds whole
 numbers) with the factor 0.0001 (`index-factor.png`: the warning gone, the factor in the formula). Expect "live layer: True".
+After a change to shading, `shading.ps1` (with the project that `make_shaded.py` writes, run with the Python of `crates/python/.venv`)
+shades the photo with the heights below it in "Style" (`shade-plain.png`: fields in three flat colours; `shade-on.png`: the same fields
+with hills and ripples lit from the top left, shadows on their far sides, and "Strength:" at 60%), lights them from several sides
+(`shade-several.png`: ridges lit whichever way they run), and removes the heights (`shade-removed.png`: the flat fields again, and the
+message), then closes without saving the changed project. Expect "strength shown: True", "unshaded: True" and "exit code 0x0".
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect
