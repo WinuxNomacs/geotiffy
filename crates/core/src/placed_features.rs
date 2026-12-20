@@ -787,9 +787,16 @@ impl Tile {
             if one == other {
                 continue;
             }
+            // What lies beside the tile is laid on its edge. On the left it fills the rows; on the right it fills nothing,
+            // but the fill adds up only as far as sides reach, and without it would stop short of the right edge.
             match (one.0 + other.0) / 2.0 {
                 middle if middle < 0.0 => ink.side((0.0, narrow(one).1), (0.0, narrow(other).1)),
-                middle if middle > width => {}
+                middle if middle > width => {
+                    ink.side(
+                        (width as f32, narrow(one).1),
+                        (width as f32, narrow(other).1),
+                    );
+                }
                 _ => ink.side(narrow(one), narrow(other)),
             }
         }
@@ -969,6 +976,35 @@ mod tests {
         assert_eq!((alpha(10, 10), alpha(90, 10)), (0, 0));
         // The side passes through the middle of this pixel.
         assert!(alpha(50, 49).abs_diff(128) <= 2, "{}", alpha(50, 49));
+    }
+
+    /// A tile that lies inside a polygon, with none of its outline in it, is filled whole: what lies to its left and to its right
+    /// both count. With few corners every side is read, and with many the runs of corners far away stand for them.
+    #[test]
+    fn a_tile_wholly_inside_a_polygon_is_filled_whole() {
+        let fill_only = VectorStyle {
+            width: 0.0,
+            ..style()
+        };
+        for corners in [64, 5_000] {
+            let ring = circle((0.0, 0.0), 1_000.0, corners);
+            let features = placed(&[vec![(ShapeKind::Polygon, vec![ring])]]);
+            for (west, south) in [(-5.0, -5.0), (-600.0, 100.0), (500.0, -300.0)] {
+                let picture = features
+                    .draw(
+                        &fill_only,
+                        area(west, south, west + 10.0, south + 10.0),
+                        10,
+                        10,
+                    )
+                    .unwrap();
+                let alphas: Vec<u8> = picture.rgba.chunks(4).map(|pixel| pixel[3]).collect();
+                assert!(
+                    alphas.iter().all(|&alpha| alpha == 255),
+                    "{corners} corners, at {west}, {south}: {alphas:?}"
+                );
+            }
+        }
     }
 
     /// An outline left open would be filled to the right edge of every tile that its box reaches.

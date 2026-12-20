@@ -516,6 +516,7 @@ impl App {
     pub(super) fn new_map(&mut self, context: &egui::Context) {
         self.project_layers.clear();
         self.layers_waiting.clear();
+        self.is_whole_view_waiting = false;
         self.basemaps.forget_question();
         self.opening = None;
         self.give_up_vector();
