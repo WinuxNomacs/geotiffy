@@ -2,7 +2,10 @@
 
 use crate::classes::{Classes, Split, UniqueValues};
 use crate::error::{Error, Result};
+use std::collections::BTreeMap;
+
 use crate::finish::Finish;
+use crate::indices::Part;
 use crate::ramps::Ramp;
 use crate::raster::RasterInfo;
 use crate::relief::Light;
@@ -11,6 +14,8 @@ use crate::relief::Light;
 pub struct Style {
     pub colours: Colours,
     pub finish: Finish,
+    /// The band, counted from 1, that a person said plays each part of the light, for indices.
+    pub parts: BTreeMap<Part, usize>,
 }
 
 /// What the colours stand for. Bands are counted from 1.
@@ -140,6 +145,7 @@ impl From<Colours> for Style {
         Style {
             colours,
             finish: Finish::default(),
+            parts: BTreeMap::new(),
         }
     }
 }
@@ -228,6 +234,14 @@ impl Style {
                     "the style uses the colours of band {number}, which has none"
                 )));
             }
+        }
+        if let Some((part, number)) =
+            (self.parts.iter()).find(|(_, number)| !(1..=info.bands.len()).contains(*number))
+        {
+            return Err(Error::new(format!(
+                "the style says that band {number} is {}, but the file does not have it",
+                part.name().to_lowercase()
+            )));
         }
         if !self.has_possible_light() {
             return Err(Error::new("no light can come from where the style has it"));

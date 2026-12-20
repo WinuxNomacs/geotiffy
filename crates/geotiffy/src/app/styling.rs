@@ -243,7 +243,12 @@ impl Styling {
                 ui.menu_button("Copy to", |ui| {
                     for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
                         if ui.button(*name).clicked() {
-                            actions.push(Action::UseStyle(*other, Box::new(raster.style.clone())));
+                            // The parts of the light are those of the bands of this file.
+                            let style = Style {
+                                parts: Default::default(),
+                                ..raster.style.clone()
+                            };
+                            actions.push(Action::UseStyle(*other, Box::new(style)));
                             ui.close();
                         }
                     }

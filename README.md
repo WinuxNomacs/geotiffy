@@ -83,6 +83,7 @@ geotiffy fill elevation.tif whole.tif --distance 20   # --smooth 10 evens out th
 geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum and more for each field
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
 geotiffy calculate "A - B" surface.tif ground.tif height.tif
+geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position
@@ -176,6 +177,9 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   to match: they are brought onto the same pixels first. A formula, and the terrain below, can also be a live layer on the map instead
   of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" in its "..." menu writes it.
   Projects keep live layers, and Python makes them too.
+  "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and
+  satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
+  answer in the style of the layer. The result gets colours that suit it.
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
   lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
   looks on the map, in full resolution.

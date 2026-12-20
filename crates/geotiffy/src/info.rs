@@ -77,6 +77,8 @@ fn as_json(info: &RasterInfo, description: &Description) -> Value {
             json!({
                 "type": band.data_type,
                 "name": band.name,
+                "role": band.role,
+                "wavelength": band.wavelength,
                 "unit": band.unit,
                 "scale": number(band.conversion.0),
                 "offset": number(band.conversion.1),

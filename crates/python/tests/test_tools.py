@@ -634,3 +634,49 @@ def test_live_rasters_are_worked_out_as_they_are_read(hills, heights, tmp_path):
     ]:
         with pytest.raises((ValueError, geotiffy.Error), match=message):
             wrong()
+
+
+def test_an_index_is_the_formula_of_the_bands_that_play_its_parts(tmp_path):
+    rows, columns = np.mgrid[0:50, 0:60]
+    bands = np.stack([0.02 + 0.01 * ((37 * band + 3 * columns + 7 * rows) % 89) for band in range(1, 5)]).astype(
+        "float32"
+    )
+    place = {"crs": 32631, "bounds": (500000, 4982000, 500600, 4982500)}
+    drone = tmp_path / "drone.tif"
+    geotiffy.write(drone, bands, names=["Blue", "Green", "Red", "Near infrared"], **place)
+    blue, green, red, nir = bands.astype("float64")
+    assert geotiffy.open(drone).bands[3].wavelength is None
+
+    assert geotiffy.index_formula("ndvi", [drone]) == "(A@4 - A@3) / (A@4 + A@3)"
+    geotiffy.index("NDVI", [drone], tmp_path / "ndvi.tif")
+    assert np.allclose(geotiffy.open(tmp_path / "ndvi.tif").read(), (nir - red) / (nir + red), atol=1e-6)
+    geotiffy.index("evi", {"drone": drone}, tmp_path / "evi.tif")
+    evi = 2.5 * (nir - red) / (nir + 6 * red - 7.5 * blue + 1)
+    assert np.allclose(geotiffy.open(tmp_path / "evi.tif").read(), evi, atol=1e-5)
+    # Given bands come first, and a live raster works it out as it is read.
+    assert geotiffy.index_formula("ndvi", [drone], bands={"nir": 2}) == "(A@2 - A@3) / (A@2 + A@3)"
+    with geotiffy.open(drone) as raster:
+        vari = geotiffy.live_formula(geotiffy.index_formula("vari", [raster]), [raster])
+        assert np.allclose(vari.read(), (green - red) / (green + red - blue), atol=1e-5, equal_nan=True)
+        vari.close()
+
+    # Whole numbers are no reflectance, until a factor makes them so.
+    whole = tmp_path / "whole.tif"
+    stored = (bands * 10000).astype("uint16")
+    geotiffy.write(whole, stored, names=["Blue", "Green", "Red", "NIR"], **place)
+    with pytest.raises(geotiffy.Error, match="SAVI supposes reflectance"):
+        geotiffy.index("savi", [whole], tmp_path / "savi.tif")
+    geotiffy.index("savi", [whole], tmp_path / "savi.tif", reflectance=0.0001)
+    _, _, red, nir = stored * 0.0001
+    savi = 1.5 * (nir - red) / (nir + red + 0.5)
+    assert np.allclose(geotiffy.open(tmp_path / "savi.tif").read(), savi, atol=1e-4)
+
+    for wrong, kind, message in [
+        (lambda: geotiffy.index_formula("ndxi", [drone]), ValueError, "an index is one of ndvi"),
+        (lambda: geotiffy.index_formula("ndvi", [drone], bands={"infrared": 4}), ValueError, "infrared"),
+        (lambda: geotiffy.index_formula("ndvi", [drone], bands={"nir": 9}), geotiffy.Error, '"9" names no band'),
+        (lambda: geotiffy.index_formula("ndre", [drone]), geotiffy.Error, "no band says that it is red edge"),
+        (lambda: geotiffy.index_formula("ndvi", drone), TypeError, "a list of files"),
+    ]:
+        with pytest.raises(kind, match=message):
+            wrong()

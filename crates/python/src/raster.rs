@@ -431,6 +431,7 @@ fn describe_band<'py>(py: Python<'py>, band: &BandInfo) -> PyResult<Bound<'py, P
     about.set_item("kind", &band.data_type)?;
     about.set_item("name", &band.name)?;
     about.set_item("role", &band.role)?;
+    about.set_item("wavelength", band.wavelength)?;
     about.set_item("unit", &band.unit)?;
     about.set_item("nodata", band.nodata)?;
     about.set_item("scale", band.conversion.0)?;

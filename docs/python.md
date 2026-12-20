@@ -102,6 +102,7 @@ surface.reclassify("classes.tif", [(None, 100, 1), (100, 200, 2), (200, None, 3)
 
 geotiffy.calculate("A - B", ["surface.tif", "ground.tif"], "height.tif")
 geotiffy.calculate("(nir - red) / (nir + red)", {"nir": "nir.tif", "red": "red.tif"}, "ndvi.tif")
+geotiffy.index("ndvi", ["nir.tif", "red.tif"], "greenness.tif")      # the same, from the bands that say what they are
 geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 ```
 
@@ -116,8 +117,14 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.colours` | The raster as it looks on the map, in red, green and blue |
 | `raster.build_overviews` | Smaller copies beside the file, so that it is drawn quickly |
 | `geotiffy.calculate` | A formula, worked out for every pixel of one or several files |
+| `geotiffy.index` | NDVI, NDRE, NDWI, SAVI, EVI, VARI, ExG or GLI, from the bands that play their parts |
 | `geotiffy.merge` | One raster of several that lie beside each other |
 | `geotiffy.stack` | The bands of several files in one |
+
+`geotiffy.index` finds each band by what its file says it shows (as `Band.role`, `Band.wavelength` or its name), or by the
+name of a file of one band, as here; `bands={"nir": 4}` says it where they do not, and `reflectance=0.0001` turns values into
+reflectance for SAVI and EVI. `geotiffy.index_formula` gives the formula instead, for `live_formula` and `Layer(formula=...)`.
+[The command `index`](command-line.md#index) describes the indices, and how the bands are found.
 
 Most of them take the options of `convert` too, so `surface.terrain("slope", "slope.tif", pixel_size=2)` needs one step.
 `geotiffy.Changes` lists them. An existing file is replaced only with `overwrite=True`. [The commands](command-line.md) have the same

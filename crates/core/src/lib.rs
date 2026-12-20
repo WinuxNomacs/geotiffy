@@ -26,6 +26,7 @@ mod formula;
 mod gaps;
 mod ground_pictures;
 mod identify;
+mod indices;
 mod ink;
 mod job;
 mod labels;
@@ -105,6 +106,10 @@ pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use identify::{BandValue, Number, Pixel, number_text};
+pub use indices::{
+    Candidate, Choice, Index, Made, Part, Read, Sign, check_reflectance, choose, index_formula,
+    part_of,
+};
 pub use job::OnProgress;
 pub use labels::{Label, Labels, PlacedLabel};
 pub use licences::LICENCES;

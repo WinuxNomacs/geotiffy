@@ -5,12 +5,15 @@ from __future__ import annotations
 import operator
 import os
 from collections.abc import Iterable, Mapping
-from typing import Unpack
+from typing import Literal, TypeAlias, Unpack
 
 from . import _engine
 from ._basics import Path, tell, to_path, to_whole
 from ._options import Changes, wanted
 from ._raster import Raster, Terrain, to_source
+
+Index: TypeAlias = Literal["ndvi", "ndre", "ndwi", "savi", "evi", "vari", "exg", "gli"]
+Part: TypeAlias = Literal["blue", "green", "red", "red_edge", "nir"]
 
 
 def merge(
@@ -64,6 +67,58 @@ def calculate(
     files = to_named(sources)
     request, progress = wanted("calculate", options)
     tell(_engine.calculate(formula, files, to_path(path), request, progress))
+
+
+def index_formula(
+    index: Index,
+    sources: Iterable[Raster | Path] | Mapping[str, Raster | Path],
+    *,
+    bands: Mapping[Part, int | str] | None = None,
+    reflectance: float = 1.0,
+) -> str:
+    """The formula of an index of plants or water, over the bands that play its parts, which `calculate`, `live_formula` and
+    `Layer(formula=...)` take with the same sources. It names the files by their letters, A for the first.
+
+        geotiffy.index_formula("ndvi", ["drone.tif"])                                  # '(A@5 - A@3) / (A@5 + A@3)'
+        geotiffy.live_formula(geotiffy.index_formula("vari", [photo]), [photo])
+
+    Which band is which, and the indices, are described in
+    https://github.com/WinuxNomacs/geotiffy/blob/main/docs/command-line.md#index.
+
+    bands: the band of a part, where the files do not say it: {"nir": 4} for the fourth band of the first file, or {"red": "B@1"}.
+    reflectance: for "savi" and "evi", which suppose reflectance from 0 to 1, what turns the values into it, such as 0.0001.
+    """
+    given = [(to_part(part), str(band)) for part, band in (bands or {}).items()]
+    text, _ = _engine.index_formula(str(index), to_named(sources), given, float(reflectance))
+    return text
+
+
+def index(
+    index: Index,
+    sources: Iterable[Raster | Path] | Mapping[str, Raster | Path],
+    path: Path,
+    *,
+    bands: Mapping[Part, int | str] | None = None,
+    reflectance: float = 1.0,
+    **options: Unpack[Changes],
+) -> None:
+    """Works out an index of plants or water, such as NDVI, into a new file, as `calculate` does with its formula.
+
+        geotiffy.index("ndvi", ["drone.tif"], "ndvi.tif")
+        geotiffy.index("savi", ["scene.tif"], "savi.tif", bands={"nir": 8, "red": 4}, reflectance=0.0001)
+
+    bands, reflectance: as for `index_formula`. options: see `Changes`.
+    """
+    if not isinstance(sources, Mapping):
+        sources = to_list(sources)
+    formula = index_formula(index, sources, bands=bands, reflectance=reflectance)
+    calculate(formula, sources, path, **options)
+
+
+def to_part(part: str) -> str:
+    if not isinstance(part, str):
+        raise TypeError(f"a part of the light is named by a text, and not by {part!r}")
+    return part
 
 
 def live_formula(formula: str, sources: Iterable[Raster | Path] | Mapping[str, Raster | Path]) -> Raster:

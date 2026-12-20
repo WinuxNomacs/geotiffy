@@ -73,6 +73,10 @@ After a change to live layers, `live.ps1` (same arguments, on a copy of the file
 the slope in grey over the hills, "Worked out from live" under it), raises a drawn outline of the hills to 5000 in the panel "Edit" (`live-edited.png`:
 the slope black inside it, where the ground is level now), takes that back (`live-undone.png`: the slope as before) and opens "Make a file" for it (`live-make.png`: the
 panel "Export" for "Slope of live"). Expect "True" in all of its lines.
+After a change to indices, `indices.ps1` (same arguments, with the file that `make_spectral.py` writes) picks NDVI in "Calculate"
+(`index-ndvi.png`: near infrared and red found by the names of bands 4 and 3, and the formula), adds it as a live layer (`index-live.png`:
+"NDVI" from sand to dark green, the pond pale at -0.333, the field dark), and picks EVI (`index-evi.png`: a warning that band 4 holds whole
+numbers) with the factor 0.0001 (`index-factor.png`: the warning gone, the factor in the formula). Expect "live layer: True".
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect

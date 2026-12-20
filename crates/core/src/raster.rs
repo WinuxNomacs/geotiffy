@@ -83,6 +83,8 @@ pub struct BandInfo {
     pub name: Option<String>,
     /// What the file says it shows, such as `Red` or `NIR`.
     pub role: Option<String>,
+    /// The middle of the light that it measures, in micrometres, when the file says it.
+    pub wavelength: Option<f64>,
     /// Red, green, blue and opacity for each value, counted from 0.
     pub palette: Option<Arc<[[u8; 4]]>>,
     /// The value that marks a pixel without data.
@@ -589,6 +591,7 @@ fn describe(
             data_type: type_name(&band),
             name: band.description().ok().and_then(|name| short(&name)),
             role: role(&band),
+            wavelength: wavelength(&band),
             palette: palette(&band),
             nodata: band.no_data_value(),
             block_size: band.block_size(),
@@ -773,6 +776,13 @@ fn role(band: &RasterBand) -> Option<String> {
         (role != gdal_sys::GDALColorInterp::GCI_Undefined && !name.is_null())
             .then(|| CStr::from_ptr(name).to_string_lossy().into_owned())
     }
+}
+
+/// The same as [`BandInfo::wavelength`], as GDAL keeps it since 3.10.
+fn wavelength(band: &RasterBand) -> Option<f64> {
+    let text = band.metadata_item("CENTRAL_WAVELENGTH_UM", "IMAGERY")?;
+    let wavelength: f64 = text.trim().parse().ok()?;
+    (wavelength.is_finite() && wavelength > 0.0 && wavelength < 1000.0).then_some(wavelength)
 }
 
 /// The same as [`BandInfo::palette`].

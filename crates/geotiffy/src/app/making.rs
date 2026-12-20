@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, LineFile, Named, Outlook,
-    Raster, RasterInfo, Shape, Task, Terrain, compute, convert, join, preview, preview_computed,
-    preview_contours, preview_joined, write_contours,
+    Raster, RasterInfo, Shape, Style, Task, Terrain, compute, convert, join, preview,
+    preview_computed, preview_contours, preview_joined, write_contours,
 };
 
 use super::files::{InUse, LayerFile};
@@ -95,6 +95,8 @@ pub struct Writing {
     pub is_joined: bool,
     pub progress: Progress,
     pub job: Job<Made>,
+    /// The style that the new layer is drawn in, if not its first one.
+    pub look: Option<Style>,
 }
 
 pub enum Made {
@@ -280,6 +282,8 @@ pub struct Making {
     foretold: Option<(Request, Foretold)>,
     foretelling: Option<(Request, Job<Foretold>)>,
     pub writing: Option<Writing>,
+    /// The style that a new file is drawn in. Set after each `begin` by the tools that have one.
+    pub look: Option<Style>,
 }
 
 impl Making {
@@ -295,11 +299,13 @@ impl Making {
             foretold: None,
             foretelling: None,
             writing: None,
+            look: None,
         }
     }
 
     /// Begins with a new form when it is about something else than the last one. `bands` is how many there are to choose from.
     pub fn begin(&mut self, subject: Subject, bands: usize) {
+        self.look = None;
         if self.subject != Some(subject) {
             self.subject = Some(subject);
             self.form = Form::new();
@@ -392,7 +398,7 @@ impl Making {
         context: &egui::Context,
         work: impl FnOnce(Order, &Progress) -> Made + Send + 'static,
     ) {
-        let (doing, is_joined) = (order.doing(), order.is_joined());
+        let (doing, is_joined, look) = (order.doing(), order.is_joined(), self.look.clone());
         let progress = Progress::default();
         let reported = progress.clone();
         let job = Job::start(context, move || work(order, &reported));
@@ -401,6 +407,7 @@ impl Making {
             is_joined,
             progress,
             job,
+            look,
         });
     }
 

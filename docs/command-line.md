@@ -17,6 +17,7 @@ geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
 geotiffy calculate "A - B" surface.tif ground.tif new.tif [the options of convert]
+geotiffy index ndvi|ndre|ndwi|savi|evi|vari|exg|gli bands.tif ... new.tif [--band PART=BAND ...] [--reflectance FACTOR] [the options of convert]
 geotiffy reclassify map.tif new.tif --row FROM,TO,NEW ... | --table FILE [--others ...] [--band N] [the options of convert]
 geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the options of convert]
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif new.tif [the options of convert]
@@ -60,7 +61,7 @@ What the file says about itself. Its pixels are not read.
 | `compression` | Such as `DEFLATE`, or `null` for none |
 | `crs` | `name` and `epsg` (`null` when the file gives no code). `null` without a coordinate system |
 | `placement` | `west`, `south`, `east`, `north`, `pixel_width` and `pixel_height`, in the units of the coordinate system, and `centre` (see below). `null` without a position |
-| `bands` | For each band: `type`, `name`, `unit`, `scale` and `offset` (a stored value stands for itself times the scale, plus the offset), `nodata`, `block_width`, `block_height`, the number of `overviews`, and `opacity`: whether the band says how opaque the pixels are |
+| `bands` | For each band: `type`, `name`, `role` (what GDAL says it shows, such as `Red`, `NIR` or `Alpha`, or `null`), `wavelength` (the middle of the light that it measures, in micrometres, or `null`), `unit`, `scale` and `offset` (a stored value stands for itself times the scale, plus the offset), `nodata`, `block_width`, `block_height`, the number of `overviews`, and `opacity`: whether the band says how opaque the pixels are |
 | `mask` | Whether a mask that is not a band marks pixels without data |
 | `metadata` | What else the file says, by name |
 
@@ -478,6 +479,41 @@ It holds 32-bit fractions, 64-bit ones when a file has whole numbers of 32 bits 
 the formula ends in a comparison. `--numbers` chooses another kind. A result without a single value is an error.
 
 A mistake in the formula is an error that says at which character it is. A formula has 10,000 characters at most.
+
+## index
+
+Works out an index of plants or water from the bands that play its parts, as `calculate` would with its formula, and with the same
+options. Stderr says which band it took for each part.
+
+```
+geotiffy index ndvi drone.tif ndvi.tif
+geotiffy index ndre red-edge.tif nir.tif ndre.tif
+geotiffy index savi scene.tif savi.tif --band nir=8 --band red=4 --reflectance 0.0001
+geotiffy index vari photo.jpg vari.tif
+```
+
+| Index | Formula | For |
+|---|---|---|
+| `ndvi` | (NIR - red) / (NIR + red) | How green and dense plants are |
+| `ndre` | (NIR - red edge) / (NIR + red edge) | The same where plants are dense |
+| `ndwi` | (green - NIR) / (green + NIR) | Open water (McFeeters' index; drone cameras have no SWIR for Gao's) |
+| `savi` | 1.5 (NIR - red) / (NIR + red + 0.5) | Plants where soil shows between them |
+| `evi` | 2.5 (NIR - red) / (NIR + 6 red - 7.5 blue + 1) | Dense plants, less dimmed by haze |
+| `vari` | (green - red) / (green + red - blue) | Plants in an ordinary photo in colour |
+| `exg` | (2 green - red - blue) / (red + green + blue) | The same, on shares of the colours (Woebbecke's), so that brightness does not count |
+| `gli` | (2 green - red - blue) / (2 green + red + blue) | Leaves in an ordinary photo in colour |
+
+**Which band is which.** A band given with `--band` comes first: a part (`blue`, `green`, `red`, `red_edge` or `nir`), `=`, and the
+band as in a formula: `nir=4` is the fourth band of the first file, `nir=B@1` the first of the second. For the others, in this
+order: the band that the style beside a file says plays the part (the window keeps it there when you choose it), what the file says
+the band shows (GDAL's colour interpretation, such as `NIR`, which `info --json` gives as `role`), the wavelength it measures (to the
+nearest part, among bands of several wavelengths the nearest to the middle of the part), and the words of its name, or of the name
+of a file of one band, such as `red.tif` or `B08_nir.tif`. Numbers in names say nothing, since they mean other bands on each
+satellite. When as sure a sign names several bands for a part, or none, it is an error that asks for `--band`.
+
+**Reflectance.** `savi` and `evi` suppose reflectance, from 0 to 1; the other indices are ratios and the same for any scale. The
+scale and offset that a file gives are applied first. `--reflectance` gives the factor that turns other values into reflectance,
+such as 0.0001 for many satellites, and when half the values of a band lie above 1 without it, that is an error.
 
 ## reclassify
 

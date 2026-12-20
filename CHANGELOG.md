@@ -84,6 +84,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Live layers in Python:** `geotiffy.Layer(terrain="slope", of=ground)` and `geotiffy.Layer(formula="surface - 100", of={"surface": ground})`
   are live layers of a project, worked out from other layers in it. `geotiffy.live_formula` and `geotiffy.live_terrain` give a raster
   that is worked out as it is read, without a file, which every tool takes.
+- **Indices of plants and water:** NDVI, NDRE, NDWI, SAVI, EVI, VARI, ExG and GLI. "Index:" in "Calculate" (panel "Analyse") writes the
+  formula of one, from the bands that play its parts: found by what the file says about each band (its role, its wavelength, its name, or
+  the name of a file of one band), or chosen there. A band chosen so is kept in the style of its layer, which style files and projects keep,
+  and the result, a file or a live layer, is drawn in colours that suit the index. SAVI and EVI suppose reflectance from 0 to 1 and take a
+  factor for files that hold it otherwise, such as 0.0001. `geotiffy index ndvi drone.tif ndvi.tif` does the same on the command line, with
+  `--band nir=4` where the file does not say, and `geotiffy.index` and `geotiffy.index_formula` in Python.
+- The bands in the JSON of `geotiffy info` have `role`, such as `"Red"` or `"NIR"`, and `wavelength`, in micrometres, when the file says it.
+  In Python it is `Band.wavelength`. A style file that keeps the parts of the light of its bands is one that Geotiffy 0.1.0 cannot read.
 - A live formula that names layers by their letters reads the layers that they name. Before, "B" alone was refused and "B - A" read the
   two the other way round.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
