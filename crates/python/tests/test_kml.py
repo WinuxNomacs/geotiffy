@@ -133,3 +133,29 @@ def test_each_layer_of_a_kml_keeps_its_own_style_and_a_project_names_it(site, tm
     assert has_blue(opened.picture(100))
     with pytest.raises(geotiffy.Error, match="of which one has to be named"):
         geotiffy.Project([geotiffy.Layer(site)]).picture(100)
+
+
+def test_the_places_of_a_kml_are_drawn_as_its_styles_say_until_another_style_is_given(tmp_path):
+    path = tmp_path / "styled.kml"
+    path.write_text(
+        """<kml><Document>
+        <Style id="green"><PolyStyle><color>ff00ff00</color><outline>0</outline></PolyStyle></Style>
+        <Placemark><styleUrl>#green</styleUrl><Polygon><outerBoundaryIs><LinearRing>
+          <coordinates>3,45 4,45 4,46 3,46 3,45</coordinates>
+        </LinearRing></outerBoundaryIs></Polygon></Placemark>
+        </Document></kml>""",
+        encoding="utf-8",
+    )
+    field = geotiffy.open_vector(path)
+    assert (field.styled_count, field.link_count) == (1, 0)
+    middle = field.picture(50)[25, 25]
+    assert list(middle) == [0, 255, 0, 255]
+
+    red = geotiffy.VectorStyle("#ff0000", fill=1)
+    assert list(field.picture(50, red)[25, 25]) == [255, 0, 0, 255]
+    from_file = geotiffy.VectorStyle("#ff0000", colour_by={"from_file": True})
+    assert list(field.picture(50, from_file)[25, 25]) == [0, 255, 0, 255]
+    from_file.save(tmp_path / "kept.style.json")
+    assert geotiffy.VectorStyle.load(tmp_path / "kept.style.json") == from_file
+    with pytest.raises(ValueError, match="more than one way at once"):
+        geotiffy.VectorStyle(colour_by={"from_file": True, "column": "name"})

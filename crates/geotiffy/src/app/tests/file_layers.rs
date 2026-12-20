@@ -1,6 +1,6 @@
 //! GeoPackages in the window: the dialog that asks which layers to add, projects, reloading and styles.
 
-use geotiffy_core::{LayerContent, Style, VectorStyle};
+use geotiffy_core::{ColourBy, LayerContent, Style, VectorStyle};
 use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 use test_files::{PackageLayer, add_to_geopackage, add_to_layers, write_geopackage};
 
@@ -581,4 +581,48 @@ fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     window.run_steps(2);
     assert_eq!(layers(&mut window).len(), 5);
     assert_eq!(app(&mut window).view, view);
+}
+
+#[test]
+fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
+    let folder = tempfile::tempdir().unwrap();
+    let styled = folder.path().join("styled.kml");
+    let field = r#"<kml><Placemark><Style><PolyStyle><color>ffff0000</color></PolyStyle></Style><Polygon><outerBoundaryIs>
+        <LinearRing><coordinates>3,45 3.01,45 3.01,45.02 3,45.02 3,45</coordinates></LinearRing></outerBoundaryIs></Polygon>
+        </Placemark></kml>"#;
+    fs::write(&styled, field).unwrap();
+    let mut window = open(&[&styled]);
+    let colours = |window: &mut Window| match &app(window).map.layers()[0].data {
+        LayerData::Vector(vector) => vector.style.colours.clone(),
+        _ => panic!("not a vector"),
+    };
+    assert_eq!(colours(&mut window), ColourBy::File);
+    window.get_by_label("As the file says");
+    click(&mut window, "More for styled");
+    click(&mut window, "Style");
+    window.get_by_label_contains("Each feature has the colours and width that its file gives it.");
+    choose(&mut window, "Colour by:", "One colour");
+    assert_eq!(colours(&mut window), ColourBy::One);
+    choose(&mut window, "Colour by:", "As the file says");
+    assert_eq!(colours(&mut window), ColourBy::File);
+
+    // A file whose places have no styles starts in one colour, and does not offer them.
+    let plain = folder.path().join("plain.kml");
+    fs::write(
+        &plain,
+        field.replace(
+            "<Style><PolyStyle><color>ffff0000</color></PolyStyle></Style>",
+            "",
+        ),
+    )
+    .unwrap();
+    let mut window = open(&[&plain]);
+    assert_eq!(colours(&mut window), ColourBy::One);
+    click(&mut window, "More for plain");
+    click(&mut window, "Style");
+    window
+        .get_by_role_and_label(egui::Role::ComboBox, "Colour by:")
+        .click();
+    window.run_steps(4);
+    assert!(window.query_by_label("As the file says").is_none());
 }

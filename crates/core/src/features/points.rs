@@ -630,6 +630,7 @@ impl PointTable {
                     left_out: 0,
                     first_left_out: None,
                     links: 0,
+                    styled: 0,
                     corners: 0,
                     heights: None,
                     columns,
@@ -641,6 +642,8 @@ impl PointTable {
                 ends: Vec::new(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
+                looks: Vec::new(),
+                look_of: Vec::new(),
             },
         };
         let (mut left_out, mut first_left_out) = (0, None);

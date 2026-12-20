@@ -13,8 +13,9 @@ use quick_xml::{Reader, XmlVersion};
 
 use super::points::{kind, number, utf16, windows_1252};
 use super::{
-    Column, DecimalMark, Entries, Features, FileLayer, Holds, MOST_BYTES, MOST_COLUMNS,
-    MOST_MEMORY, MOST_SHARED, NO_SHAPES, Reading, ShapeKind, VectorInfo, listing, too_much,
+    Column, DecimalMark, Entries, Features, FileLayer, FileLook, Holds, MOST_BYTES, MOST_COLUMNS,
+    MOST_MEMORY, MOST_SHARED, NO_LOOK, NO_SHAPES, Reading, ShapeKind, VectorInfo, listing,
+    too_much,
 };
 use crate::crs::Crs;
 use crate::engine;
@@ -72,6 +73,8 @@ pub(super) type Ring = Vec<(f64, f64, f64)>;
 pub(super) struct Place {
     pub(super) shapes: Vec<(ShapeKind, Vec<Ring>)>,
     pub(super) values: Vec<(String, String)>,
+    /// How the file says that it looks.
+    pub(super) look: Option<FileLook>,
 }
 
 impl Place {
@@ -143,6 +146,7 @@ struct Pass {
     counted: Vec<Counted>,
     /// How many links to other files or to addresses it has. None is ever followed.
     links: usize,
+    styles: kml::Styles,
     building: Option<Building>,
 }
 
@@ -163,6 +167,7 @@ pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
         markup,
         &text,
         path,
+        None,
         None,
         &mut |_| std::ops::ControlFlow::Continue(()),
         0,
@@ -197,7 +202,7 @@ pub(super) fn open(
     report(on_progress, 0, 1)?;
     let (text, file_size) = text_of(path, markup)?;
     let all = 2 * text.len().max(1);
-    let first = pass(markup, &text, path, None, on_progress, 0, all)?;
+    let first = pass(markup, &text, path, None, None, on_progress, 0, all)?;
     let layers: Vec<(usize, &str)> = first.layers().collect();
     let names = || listing(layers.iter().map(|(_, name)| *name), layers.len());
     let (index, name) = match named {
@@ -227,6 +232,7 @@ pub(super) fn open(
         &text,
         path,
         Some(index),
+        Some(&first.styles),
         on_progress,
         text.len(),
         all,
@@ -250,6 +256,7 @@ pub(super) fn open(
         left_out: 0,
         first_left_out: None,
         links: first.links,
+        styled: 0,
         corners: 0,
         heights: None,
         columns: Vec::new(),
@@ -259,12 +266,15 @@ pub(super) fn open(
     Ok(features)
 }
 
-/// One pass over the text, which reports its progress from `done` on, of `all`.
+/// One pass over the text, which reports its progress from `done` on, of `all`. The places of a KML take their looks from
+/// the styles that an earlier pass found, `known`.
+#[allow(clippy::too_many_arguments)]
 fn pass(
     markup: Markup,
     text: &str,
     path: &Path,
     wanted: Option<usize>,
+    known: Option<&kml::Styles>,
     on_progress: OnProgress,
     done: usize,
     all: usize,
@@ -275,17 +285,22 @@ fn pass(
         done,
         all,
     };
-    let (names, links) = match markup {
-        Markup::Gpx => (gpx::read(text, &mut collector, progress)?, 0),
+    let read = match markup {
+        Markup::Gpx => kml::Read {
+            names: gpx::read(text, &mut collector, progress)?,
+            links: 0,
+            styles: kml::Styles::default(),
+        },
         Markup::Kml | Markup::Kmz => {
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            kml::read(text, &stem, &mut collector, progress)?
+            kml::read(text, &stem, &mut collector, known, progress)?
         }
     };
     Ok(Pass {
-        names,
+        names: read.names,
         counted: collector.counted,
-        links,
+        links: read.links,
+        styles: read.styles,
         building: collector.building,
     })
 }
@@ -655,6 +670,32 @@ struct Building {
     /// For each column, the features that have a value in it, and the value.
     values: Vec<Vec<(u32, Arc<str>)>>,
     shared: HashSet<Arc<str>>,
+    /// The looks that the file gives, each once, and where each is in `looks`.
+    looks: Vec<FileLook>,
+    known: HashMap<LookKey, u32>,
+    /// For each feature, its look, or [`NO_LOOK`].
+    look_of: Vec<u32>,
+}
+
+/// What tells looks apart.
+type LookKey = (
+    Option<[u8; 4]>,
+    Option<u32>,
+    Option<[u8; 4]>,
+    bool,
+    bool,
+    Option<[u8; 4]>,
+);
+
+fn look_key(look: &FileLook) -> LookKey {
+    (
+        look.line,
+        look.width.map(f32::to_bits),
+        look.fill,
+        look.is_filled,
+        look.is_outlined,
+        look.icon,
+    )
 }
 
 impl Building {
@@ -665,6 +706,9 @@ impl Building {
             names: Vec::new(),
             values: Vec::new(),
             shared: HashSet::new(),
+            looks: Vec::new(),
+            known: HashMap::new(),
+            look_of: Vec::new(),
         }
     }
 
@@ -672,7 +716,26 @@ impl Building {
         let reading = &mut self.reading;
         let feature = reading.found.ends.len() as u32;
         let first = reading.found.shapes.len();
-        let Place { shapes, values } = place;
+        let Place {
+            shapes,
+            values,
+            look,
+        } = place;
+        let look = match look {
+            None => NO_LOOK,
+            Some(look) => match self.known.get(&look_key(&look)) {
+                Some(&index) => index,
+                None => {
+                    reading.use_memory(2 * size_of::<FileLook>())?;
+                    let index = self.looks.len() as u32;
+                    self.known.insert(look_key(&look), index);
+                    self.looks.push(look);
+                    index
+                }
+            },
+        };
+        reading.use_memory(size_of::<u32>())?;
+        self.look_of.push(look);
         for (kind, rings) in shapes {
             for (index, ring) in rings.iter().enumerate() {
                 let is_added = reading.add_corners(ring, kind == ShapeKind::Polygon)?;
@@ -759,8 +822,17 @@ impl Building {
             columns.push(Column { name, holds });
             entries.push(column);
         }
-        reading.found.info = VectorInfo { columns, ..info };
+        let styled = self.look_of.iter().filter(|&&look| look != NO_LOOK).count();
+        reading.found.info = VectorInfo {
+            columns,
+            styled,
+            ..info
+        };
         reading.found.entries = entries;
+        if styled > 0 {
+            reading.found.looks = self.looks;
+            reading.found.look_of = self.look_of;
+        }
         Ok(reading.finish())
     }
 }

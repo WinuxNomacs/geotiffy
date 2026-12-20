@@ -191,7 +191,7 @@ impl Given {
                         // As a raster opens with the style kept beside it.
                         None => match VectorStyle::kept_beside_layer(&file, named.as_deref()) {
                             Some(kept) => kept.map_err(failed)?,
-                            None => VectorStyle::nth(vectors),
+                            None => VectorStyle::nth_for(vectors, &file),
                         },
                     };
                     vectors += 1;
@@ -412,6 +412,7 @@ pub fn describe_vector<'py>(
     about.set_item("left_out", info.left_out)?;
     about.set_item("first_left_out", info.first_left_out)?;
     about.set_item("links", info.links)?;
+    about.set_item("styled", info.styled)?;
     about.set_item("table", reading.as_ref().map(tell_table))?;
     about.set_item("corners", info.corners)?;
     about.set_item("heights", info.heights)?;

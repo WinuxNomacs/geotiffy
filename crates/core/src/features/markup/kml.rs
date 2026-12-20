@@ -1,15 +1,126 @@
 //! The places of a KML file. Each folder that holds places is a layer, and so are the places outside of any folder.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
 use super::{Collector, Handler, Place, Progress, Ring, attribute, corners, numeral, walk};
 use crate::error::Result;
-use crate::features::ShapeKind;
+use crate::features::{FileLook, ShapeKind};
+use crate::placed_features::VectorStyle;
 
 /// What a folder without a name is called.
 const UNNAMED: &str = "unnamed folder";
+
+/// The most styles that are kept. A file with more means harm, and the others are left out.
+const MOST_STYLES: usize = 100_000;
+
+/// How many style maps are followed from one to the next, so that two that name each other end.
+const MOST_HOPS: usize = 8;
+
+/// A style as the file writes it. What it leaves out is `None`.
+#[derive(Debug, Clone, Default)]
+struct Written {
+    line: Option<[u8; 4]>,
+    width: Option<f32>,
+    fill: Option<[u8; 4]>,
+    is_filled: Option<bool>,
+    is_outlined: Option<bool>,
+    icon: Option<[u8; 4]>,
+}
+
+impl Written {
+    /// What another one says, over what this one says.
+    fn under(mut self, other: &Written) -> Self {
+        self.line = other.line.or(self.line);
+        self.width = other.width.or(self.width);
+        self.fill = other.fill.or(self.fill);
+        self.is_filled = other.is_filled.or(self.is_filled);
+        self.is_outlined = other.is_outlined.or(self.is_outlined);
+        self.icon = other.icon.or(self.icon);
+        self
+    }
+
+    fn look(&self) -> FileLook {
+        let all = FileLook::default();
+        FileLook {
+            line: self.line,
+            width: self.width,
+            fill: self.fill,
+            is_filled: self.is_filled.unwrap_or(all.is_filled),
+            is_outlined: self.is_outlined.unwrap_or(all.is_outlined),
+            icon: self.icon,
+        }
+    }
+}
+
+/// What the normal style of a style map is.
+#[derive(Debug, Clone)]
+enum Normal {
+    Named(String),
+    Written(Written),
+}
+
+/// The shared styles of a file, by their `id`, and its style maps.
+#[derive(Debug, Default)]
+pub(super) struct Styles {
+    styles: HashMap<String, Written>,
+    maps: HashMap<String, Normal>,
+}
+
+impl Styles {
+    /// The style that a `styleUrl` names: only one of this file, as `#id`. Nothing is fetched.
+    fn named(&self, url: &str) -> Option<&Written> {
+        let mut id = url.trim().strip_prefix('#')?;
+        for _ in 0..MOST_HOPS {
+            if let Some(style) = self.styles.get(id) {
+                return Some(style);
+            }
+            match self.maps.get(id)? {
+                Normal::Written(style) => return Some(style),
+                Normal::Named(url) => id = url.trim().strip_prefix('#')?,
+            }
+        }
+        None
+    }
+
+    fn is_full(&self) -> bool {
+        self.styles.len() + self.maps.len() >= MOST_STYLES
+    }
+}
+
+/// A style that is being read, and what holds it.
+struct Styling {
+    id: Option<String>,
+    written: Written,
+}
+
+/// A `Pair` of a style map that is being read.
+#[derive(Default)]
+struct Pairing {
+    key: Option<String>,
+    url: Option<String>,
+    written: Option<Written>,
+}
+
+/// A colour as KML writes it: `aabbggrr` in hexadecimal digits.
+fn colour(text: &str) -> Option<[u8; 4]> {
+    let text = text.trim();
+    let text = text.strip_prefix('#').unwrap_or(text);
+    if text.len() != 8 || !text.bytes().all(|it| it.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [alpha, blue, green, red] = u32::from_str_radix(text, 16).ok()?.to_be_bytes();
+    Some([red, green, blue, alpha])
+}
+
+fn yes_or_no(text: &str) -> Option<bool> {
+    match text.trim() {
+        "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
+    }
+}
 
 /// A `Document` or `Folder`, or the file itself for the places outside of both.
 struct Container {
@@ -42,6 +153,9 @@ struct Reading {
     shaping: Vec<Shaping>,
     /// The name of the value of `ExtendedData` that is being read.
     data: Option<String>,
+    style_url: Option<String>,
+    /// A style of its own, over the one that it names.
+    style: Option<Written>,
 }
 
 struct Kml<'c> {
@@ -53,15 +167,32 @@ struct Kml<'c> {
     layers: Vec<usize>,
     reading: Option<Reading>,
     links: usize,
+    styles: Styles,
+    /// Those of a pass before, which knows those that come later in the file too.
+    known: Option<&'c Styles>,
+    styling: Option<Styling>,
+    /// The `id` of the style map that is being read.
+    map: Option<String>,
+    pairing: Option<Pairing>,
 }
 
-/// Reads the text of a KML. Gives the names of its layers, and how many links it has, which are never followed.
+/// What a pass over a KML finds besides its features.
+pub(super) struct Read {
+    pub(super) names: Vec<String>,
+    /// How many links it has, which are never followed.
+    pub(super) links: usize,
+    pub(super) styles: Styles,
+}
+
+/// Reads the text of a KML. The looks of places come from the styles of an earlier pass, `known`, since a place can name
+/// a style that the file gives only later.
 pub(super) fn read(
     text: &str,
     stem: &str,
     collector: &mut Collector,
+    known: Option<&Styles>,
     mut progress: Progress,
-) -> Result<(Vec<String>, usize)> {
+) -> Result<Read> {
     let mut kml = Kml {
         collector,
         containers: vec![Container {
@@ -74,9 +205,18 @@ pub(super) fn read(
         layers: Vec::new(),
         reading: None,
         links: 0,
+        styles: Styles::default(),
+        known,
+        styling: None,
+        map: None,
+        pairing: None,
     };
     walk(text, "kml", &mut kml, &mut progress)?;
-    Ok((kml.names(stem), kml.links))
+    Ok(Read {
+        names: kml.names(stem),
+        links: kml.links,
+        styles: kml.styles,
+    })
 }
 
 /// The elements of KML that are a shape.
@@ -208,9 +348,19 @@ impl<'a> Handler<'a> for Kml<'_> {
                     place: Place::default(),
                     shaping: Vec::new(),
                     data: None,
+                    style_url: None,
+                    style: None,
                 });
             }
             b"NetworkLink" => self.links += 1,
+            b"Style" => {
+                self.styling = Some(Styling {
+                    id: attribute(element, b"id"),
+                    written: Written::default(),
+                });
+            }
+            b"StyleMap" => self.map = attribute(element, b"id"),
+            b"Pair" if self.map.is_some() => self.pairing = Some(Pairing::default()),
             _ => {}
         }
         let Some(reading) = &mut self.reading else {
@@ -254,12 +404,90 @@ impl<'a> Handler<'a> for Kml<'_> {
             }
             b"Placemark" => {
                 if let Some(reading) = self.reading.take() {
-                    let place = reading.is_wanted.then_some(reading.place);
+                    let place = reading.is_wanted.then(|| {
+                        let styles = self.known.unwrap_or(&self.styles);
+                        let named = reading
+                            .style_url
+                            .as_deref()
+                            .and_then(|url| styles.named(url));
+                        let written = match (named, &reading.style) {
+                            (None, None) => None,
+                            (named, own) => Some(
+                                named
+                                    .cloned()
+                                    .unwrap_or_default()
+                                    .under(own.as_ref().unwrap_or(&Written::default())),
+                            ),
+                        };
+                        Place {
+                            look: written.map(|it| it.look()),
+                            ..reading.place
+                        }
+                    });
                     self.collector.add(reading.layer, reading.kinds, place)?;
                 }
                 return Ok(());
             }
+            b"Style" => {
+                if let Some(Styling { id, written }) = self.styling.take() {
+                    if let Some(pairing) = &mut self.pairing {
+                        pairing.written = Some(written);
+                    } else if let Some(reading) = &mut self.reading {
+                        reading.style = Some(written);
+                    } else if let Some(id) = id
+                        && !self.styles.is_full()
+                    {
+                        self.styles.styles.insert(id, written);
+                    }
+                }
+                return Ok(());
+            }
+            b"Pair" => {
+                if let (Some(map), Some(pairing)) = (&self.map, self.pairing.take())
+                    && pairing.key.as_deref().map(str::trim) == Some("normal")
+                    && !self.styles.is_full()
+                {
+                    let normal = match (pairing.written, pairing.url) {
+                        (Some(written), _) => Some(Normal::Written(written)),
+                        (None, Some(url)) => Some(Normal::Named(url)),
+                        (None, None) => None,
+                    };
+                    if let Some(normal) = normal {
+                        self.styles.maps.insert(map.clone(), normal);
+                    }
+                }
+                return Ok(());
+            }
+            b"StyleMap" => {
+                self.map = None;
+                return Ok(());
+            }
             _ => {}
+        }
+        if let Some(styling) = &mut self.styling {
+            let written = &mut styling.written;
+            match (name, parent) {
+                (b"color", b"LineStyle") => written.line = colour(text),
+                (b"width", b"LineStyle") => {
+                    written.width = numeral(text)
+                        .filter(|width| *width >= 0.0)
+                        .map(|width| width.min(f64::from(VectorStyle::WIDEST)) as f32);
+                }
+                (b"color", b"PolyStyle") => written.fill = colour(text),
+                (b"fill", b"PolyStyle") => written.is_filled = yes_or_no(text),
+                (b"outline", b"PolyStyle") => written.is_outlined = yes_or_no(text),
+                (b"color", b"IconStyle") => written.icon = colour(text),
+                _ => {}
+            }
+            return Ok(());
+        }
+        if let Some(pairing) = &mut self.pairing {
+            match name {
+                b"key" => pairing.key = Some(text.to_owned()),
+                b"styleUrl" => pairing.url = Some(text.to_owned()),
+                _ => {}
+            }
+            return Ok(());
         }
         if self.reading.is_some() && is_shape(name, path) {
             let shaping = self.reading.as_mut().and_then(|it| it.shaping.pop());
@@ -284,6 +512,7 @@ impl<'a> Handler<'a> for Kml<'_> {
             (b"when", b"TimeStamp") => place.value("time", text),
             (b"begin", b"TimeSpan") => place.value("begin", text),
             (b"end", b"TimeSpan") => place.value("end", text),
+            (b"styleUrl", b"Placemark") => reading.style_url = Some(text.to_owned()),
             (b"value", b"Data") => {
                 if let Some(data) = &reading.data {
                     place.value(data, text);

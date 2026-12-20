@@ -76,6 +76,9 @@ class Vector:
         """The line of the first of them in the file, counted from 1."""
         self.link_count: int = about["links"]
         """How many links to other files or to addresses it has, such as the `NetworkLink` of a KML. None is ever followed."""
+        self.styled_count: int = about["styled"]
+        """How many features have a look of their own in the file, as the styles of a KML give them. A style whose
+        `colour_by` is `{"from_file": True}` draws them so."""
         self.separator: str | None = None
         """Of a table, what stands between its fields: "comma", "semicolon", "tab" or "spaces"."""
         self.decimal: str | None = None

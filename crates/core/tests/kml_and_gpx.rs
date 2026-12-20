@@ -5,7 +5,7 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use geotiffy_core::{Contents, Entry, Error, Features, Holds, ShapeKind};
+use geotiffy_core::{Contents, Entry, Error, Features, FileLook, Holds, ShapeKind};
 use test_files::write_zip;
 
 fn read(path: &Path, layer: Option<&str>) -> Result<Features, Error> {
@@ -347,6 +347,72 @@ const TRAIL: &str = r#"<?xml version="1.0"?>
   </trk>
 </gpx>
 "#;
+
+#[test]
+fn the_look_of_a_place_comes_from_the_styles_of_its_own_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("styled.kml");
+    let place = |name: &str, x: u32, inside: &str| {
+        format!(
+            "<Placemark><name>{name}</name>{inside}<Point><coordinates>{x},0</coordinates></Point></Placemark>"
+        )
+    };
+    let text = [
+        "<kml><Document>".to_owned(),
+        r#"<Style id="red"><LineStyle><color>ff0000ff</color><width>4</width></LineStyle>
+            <PolyStyle><color>7f00ff00</color><outline>0</outline></PolyStyle></Style>"#
+            .to_owned(),
+        r##"<StyleMap id="map"><Pair><key>highlight</key><styleUrl>#nothing</styleUrl></Pair>
+            <Pair><key>normal</key><styleUrl>#red</styleUrl></Pair></StyleMap>
+            <StyleMap id="loop"><Pair><key>normal</key><styleUrl>#round</styleUrl></Pair></StyleMap>
+            <StyleMap id="round"><Pair><key>normal</key><styleUrl>#loop</styleUrl></Pair></StyleMap>"##
+            .to_owned(),
+        place("shared", 0, "<styleUrl>#red</styleUrl>"),
+        place("mapped", 1, "<styleUrl> #map </styleUrl>"),
+        place(
+            "own",
+            2,
+            r##"<styleUrl>#red</styleUrl><Style><LineStyle><width>9</width></LineStyle>
+                <IconStyle><color>FFFF0000</color></IconStyle></Style>"##,
+        ),
+        place("later", 3, "<styleUrl>#later</styleUrl>"),
+        place("elsewhere", 4, "<styleUrl>other.kml#red</styleUrl>"),
+        place("looping", 5, "<styleUrl>#loop</styleUrl>"),
+        place("plain", 6, ""),
+        r#"<Style id="later"><PolyStyle><fill>0</fill></PolyStyle><LineStyle><color>not a colour</color></LineStyle></Style>"#
+            .to_owned(),
+        "</Document></kml>".to_owned(),
+    ]
+    .concat();
+    fs::write(&path, text).unwrap();
+    let features = read(&path, None).unwrap();
+    assert_eq!(features.info().styled, 4);
+    let red = FileLook {
+        line: Some([255, 0, 0, 255]),
+        width: Some(4.0),
+        fill: Some([0, 255, 0, 127]),
+        is_outlined: false,
+        ..FileLook::default()
+    };
+    assert_eq!(features.look(0), Some(&red));
+    assert_eq!(features.look(1), Some(&red));
+    let own = FileLook {
+        width: Some(9.0),
+        icon: Some([0, 0, 255, 255]),
+        ..red
+    };
+    assert_eq!(features.look(2), Some(&own));
+    let later = FileLook {
+        is_filled: false,
+        ..FileLook::default()
+    };
+    assert_eq!(features.look(3), Some(&later));
+    // Nothing is fetched from another file, and maps that name each other end.
+    assert_eq!(
+        (features.look(4), features.look(5), features.look(6)),
+        (None, None, None)
+    );
+}
 
 #[test]
 fn a_gpx_gives_its_waypoints_routes_tracks_and_the_points_of_its_tracks() {

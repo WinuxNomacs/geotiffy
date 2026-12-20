@@ -114,7 +114,8 @@ impl VectorStyle {
         match style {
             Some(style) => Self::load(style),
             // Another style than the one that was saved would go unnoticed in a script.
-            None => Self::kept_beside_layer(file, layer).unwrap_or_else(|| Ok(VectorStyle::nth(0))),
+            None => Self::kept_beside_layer(file, layer)
+                .unwrap_or_else(|| Ok(VectorStyle::nth_for(0, file))),
         }
     }
 }
@@ -263,15 +264,18 @@ impl LookDocument {
             shape,
             colours,
             label,
+            look_scale: 1.0,
         })
     }
 }
 
 /// What the colours of features follow from: the numbers of a column or the heights by a ramp, or by classes when there
-/// are `classes`, or the values of a column each by its own colour.
+/// are `classes`, or the values of a column each by its own colour, or the looks that the file gives, with `from_file`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ColourDocument {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    from_file: bool,
     /// The name of a column. Without it, the heights.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     column: Option<String>,
@@ -326,6 +330,7 @@ impl ColourDocument {
             Quantity::Height => None,
         };
         let empty = |column: Option<String>| ColourDocument {
+            from_file: false,
             column,
             ramp: None,
             reversed: false,
@@ -336,6 +341,10 @@ impl ColourDocument {
         };
         Some(match rule {
             ColourBy::One => return None,
+            ColourBy::File => ColourDocument {
+                from_file: true,
+                ..empty(None)
+            },
             ColourBy::Ramp {
                 of,
                 ramp,
@@ -398,6 +407,19 @@ impl ColourDocument {
                 .ok_or("gives colours by numbers without a ramp")?;
             Ramp::named(name).ok_or("names a ramp that this version of Geotiffy does not know")
         };
+        if self.from_file {
+            let is_alone = self.column.is_none()
+                && self.ramp.is_none()
+                && !self.reversed
+                && self.range.is_none()
+                && self.classes.is_none()
+                && self.values.is_none()
+                && self.others.is_none();
+            return match is_alone {
+                true => Ok(ColourBy::File),
+                false => Err("gives colours in more than one way at once"),
+            };
+        }
         let rule = match (self.values, self.classes, self.range) {
             (Some(values), None, None) if self.ramp.is_none() && !self.reversed => {
                 let key = |value: &Value| match value {
@@ -497,10 +519,12 @@ mod tests {
             ],
             others: [9, 9, 9],
         };
-        for rule in [ramp, classes, values] {
+        for rule in [ramp, classes, values, ColourBy::File] {
             assert_eq!(again(&rule), rule);
         }
         assert!(ColourDocument::of(&ColourBy::One).is_none());
+        let text = serde_json::to_string(&ColourDocument::of(&ColourBy::File)).unwrap();
+        assert_eq!(text, r#"{"from_file":true}"#);
         let text = serde_json::to_string(&ColourDocument::of(&ColourBy::Classes {
             of: Quantity::Height,
             ramp: Ramp::Grey,
@@ -544,6 +568,7 @@ mod tests {
                 size: 17.5,
                 colour: [250, 128, 0],
             }),
+            look_scale: 1.0,
         };
         let beside = VectorStyle::beside(&file);
         assert_eq!(beside, folder.path().join("fields.geojson.style.json"));
@@ -641,6 +666,13 @@ mod tests {
                     r#""fill": 0.5, "colour_by": {"column": "a"}"#,
                 ),
                 "without a ramp",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r#""fill": 0.5, "colour_by": {"from_file": true, "column": "a"}"#,
+                ),
+                "gives colours in more than one way at once",
             ),
             (
                 good.replace(

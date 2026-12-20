@@ -201,6 +201,11 @@ impl Ink {
 
     /// Lays all of it over a picture in one colour, and starts over.
     pub(crate) fn print(&mut self, rgba: &mut [u8], colour: [u8; 3]) {
+        self.print_faded(rgba, colour, 1.0);
+    }
+
+    /// As [`Ink::print`], covering only so much, from 0 to 1, of what lies below where the ink is whole.
+    pub(crate) fn print_faded(&mut self, rgba: &mut [u8], colour: [u8; 3], alpha: f32) {
         let Some((top, bottom)) = self.touched.take() else {
             return;
         };
@@ -210,7 +215,7 @@ impl Ink {
             let cover = &mut self.cover[row * self.width..][left..right];
             let pixels = &mut rgba[(row * self.width + left) * 4..][..(right - left) * 4];
             for (cover, pixel) in cover.iter_mut().zip(pixels.as_chunks_mut::<4>().0) {
-                let above = std::mem::take(cover);
+                let above = std::mem::take(cover) * alpha;
                 if above > 0.0 {
                     over(pixel, colour, above);
                 }

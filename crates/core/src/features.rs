@@ -97,6 +97,8 @@ pub struct VectorInfo {
     pub first_left_out: Option<usize>,
     /// How many links to other files or to addresses it has, such as KML's `NetworkLink`. None is ever followed.
     pub links: usize,
+    /// How many features the file gives a look of their own, as a KML does with its styles.
+    pub styled: usize,
     /// All points, and all corners of lines and polygons.
     pub corners: usize,
     /// The lowest and the highest, when there are any.
@@ -173,6 +175,41 @@ pub struct Features {
     memory: usize,
     /// The lowest and the highest corner of each feature, NaN without one, once somebody has asked for them.
     feature_heights: OnceLock<Vec<(f64, f64)>>,
+    /// The looks that the file gives its features, each once.
+    looks: Vec<FileLook>,
+    /// For each feature, its look in `looks`, or [`NO_LOOK`]. Empty when the file gives none.
+    look_of: Vec<u32>,
+}
+
+/// A feature without a look of its own.
+pub(crate) const NO_LOOK: u32 = u32::MAX;
+
+/// How a file says that a feature looks, as a KML does with its styles. What it leaves out is as the layer has it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FileLook {
+    /// Of lines and outlines: red, green, blue and how much it covers, from 0 to 255.
+    pub line: Option<[u8; 4]>,
+    /// Of lines and outlines, in pixels.
+    pub width: Option<f32>,
+    /// Of polygons.
+    pub fill: Option<[u8; 4]>,
+    pub is_filled: bool,
+    pub is_outlined: bool,
+    /// Of points.
+    pub icon: Option<[u8; 4]>,
+}
+
+impl Default for FileLook {
+    fn default() -> Self {
+        FileLook {
+            line: None,
+            width: None,
+            fill: None,
+            is_filled: true,
+            is_outlined: true,
+            icon: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -314,6 +351,17 @@ impl Features {
             Entries::Whole(all) => all[feature].map(Entry::Whole),
             Entries::Number(all) => all[feature].map(Entry::Number),
         }
+    }
+
+    /// The look that the file gives a feature. `None` when it gives none.
+    pub fn look(&self, feature: usize) -> Option<&FileLook> {
+        let index = *self.look_of.get(feature)?;
+        self.looks.get(index as usize)
+    }
+
+    /// The widest line of the looks that the file gives, in pixels.
+    pub(crate) fn widest_look(&self) -> f32 {
+        (self.looks.iter()).fold(0.0, |widest, look| widest.max(look.width.unwrap_or(0.0)))
     }
 }
 
@@ -607,6 +655,7 @@ fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Fea
                 left_out: 0,
                 first_left_out: None,
                 links: 0,
+                styled: 0,
                 corners: 0,
                 heights: None,
                 columns,
@@ -618,6 +667,8 @@ fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Fea
             ends: Vec::new(),
             memory: 0,
             feature_heights: OnceLock::new(),
+            looks: Vec::new(),
+            look_of: Vec::new(),
         },
     };
     let expected = layer.try_feature_count().unwrap_or(0) as usize;
@@ -670,6 +721,22 @@ impl Features {
     pub(crate) fn set_heights_for_tests(&mut self, height: impl Fn(usize) -> f64) {
         self.heights = (0..self.corners.len()).map(height).collect();
         self.feature_heights = OnceLock::new();
+    }
+
+    /// Gives each feature the look of the file, or none.
+    pub(crate) fn set_looks_for_tests(&mut self, looks: &[Option<FileLook>]) {
+        self.looks = looks.iter().flatten().copied().collect();
+        let mut next = 0;
+        self.look_of = (looks.iter())
+            .map(|look| match look {
+                Some(_) => {
+                    next += 1;
+                    next - 1
+                }
+                None => NO_LOOK,
+            })
+            .collect();
+        self.info.styled = next as usize;
     }
 
     /// Features made in memory: for each one its shapes, and for each shape its rings.
@@ -756,6 +823,7 @@ impl Reading {
                     left_out: 0,
                     first_left_out: None,
                     links: 0,
+                    styled: 0,
                     corners: 0,
                     heights: None,
                     columns: Vec::new(),
@@ -768,6 +836,8 @@ impl Reading {
                 entries: Vec::new(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
+                looks: Vec::new(),
+                look_of: Vec::new(),
             },
             shared: Vec::new(),
             memory: 0,

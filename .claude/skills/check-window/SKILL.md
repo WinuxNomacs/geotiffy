@@ -118,8 +118,9 @@ GeoPackage is only read (`gpkg-edit.png`).
 
 `markup.ps1` opens a KML or a GPX file, after `python -I .claude/skills/check-window/make_markup.py $out`: with `-File "$out\site.kml" -Kind KML
 -Count 2`, the dialog "Layers of a KML file" lists "Fields" (polygons, 1 feature) and "Survey - Wells" (points, 7 features) (`KML-dialog.png`;
-expect "dialog: True"), and "Add 2 layers" shows a filled ellipse with a row of points across it, filled everywhere inside, also in its
-middle (`KML-layers.png`, and `KML-later.png` 8 seconds on). With `-File "$out\walk.gpx" -Kind GPX -Count 3`, the dialog lists "waypoints",
+expect "dialog: True"), and "Add 2 layers" shows an ellipse as its style in the file says, half-covering green with a wide yellow
+outline, filled everywhere inside, also in its middle, with a row of points across it, and "As the file says" under "Fields"
+(`KML-layers.png`, and `KML-later.png` 8 seconds on). With `-File "$out\walk.gpx" -Kind GPX -Count 3`, the dialog lists "waypoints",
 "tracks" and "track_points", and the map shows the whole track with its points.
 
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its

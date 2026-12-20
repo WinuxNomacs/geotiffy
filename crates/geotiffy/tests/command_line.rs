@@ -138,6 +138,7 @@ fn info_describes_points_lines_and_polygons() {
         "left_out": 0,
         "first_left_out": null,
         "links": 0,
+        "styled": 0,
         "table": null,
         "corners": 2,
         "heights": { "lowest": 10.0, "highest": 12.5 },
@@ -366,6 +367,7 @@ fn info_reads_a_table_of_points_and_says_how() {
         "left_out": 1,
         "first_left_out": 3,
         "links": 0,
+        "styled": 0,
         "table": { "separator": "semicolon", "decimal": "comma", "header": true, "east": 2, "north": 3, "height": 4 },
         "corners": 2,
         "heights": { "lowest": 120.5, "highest": 120.5 },
@@ -1036,21 +1038,26 @@ fn picture_draws_a_file_in_the_style_it_is_given_or_that_is_kept_beside_it() {
 fn picture_draws_a_folder_of_a_kml_or_a_kmz_in_the_style_kept_for_it() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name);
-    let square = |name: &str, west: f64| {
+    let square = |name: &str, west: f64, look: &str| {
         let corners = format!(
             "{west},0 {},0 {},2 {west},2 {west},0",
             west + 1.0,
             west + 1.0
         );
         format!(
-            "<Folder><name>{name}</name><Placemark><Polygon><outerBoundaryIs><LinearRing>\
+            "<Folder><name>{name}</name><Placemark>{look}<Polygon><outerBoundaryIs><LinearRing>\
              <coordinates>{corners}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder>"
         )
     };
     let kml = format!(
         "<kml><Document>{}{}</Document></kml>",
-        square("West", 0.0),
-        square("East", 1.0)
+        // Green, without an outline, as the file says.
+        square(
+            "West",
+            0.0,
+            "<Style><PolyStyle><color>ff00ff00</color><outline>0</outline></PolyStyle></Style>"
+        ),
+        square("East", 1.0, "")
     );
     fs::write(at("site.kml"), &kml).unwrap();
     test_files::write_zip(&at("site.kmz"), &[("doc.kml", kml.as_bytes())]);
@@ -1087,6 +1094,22 @@ fn picture_draws_a_folder_of_a_kml_or_a_kmz_in_the_style_kept_for_it() {
         assert_eq!(size_of_png(&at(&picture)), (20, 40));
         assert_eq!(middle(&picture), [0, 0, 255, 255]);
     }
+    // Without a style kept for it, a folder is drawn as the file says.
+    assert_eq!(
+        draw(&["site.kmz", "west.png", "--layer", "West", "--size", "40"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(middle("west.png"), [0, 255, 0, 255]);
+    let output = geotiffy()
+        .args(["info", "site.kml", "--layer", "West"])
+        .current_dir(folder.path())
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        told.contains("Styled        1 with a look of their own"),
+        "{told}"
+    );
     let (code, errors) = draw(&["site.kml", "no.png"]);
     assert_eq!(code, Some(1));
     assert!(

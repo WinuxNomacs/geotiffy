@@ -1,4 +1,5 @@
-"""Writes a KML with two folders of places and a GPX with a waypoint and a track, synthetic, for the dialog "Layers of a ... file".
+"""Writes a KML with two folders of places, the field with a style of its own, and a GPX with a waypoint and a track, synthetic,
+for the dialog "Layers of a ... file".
 
     python -I make_markup.py <folder>
 """
@@ -15,7 +16,9 @@ wells = "".join(
 )
 (out / "site.kml").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Site</name>'
-    f"<Folder><name>Fields</name><Placemark><name>field</name><Polygon><outerBoundaryIs><LinearRing><coordinates>{ring}"
+    "<Style id='field'><LineStyle><color>ff00ffff</color><width>4</width></LineStyle>"
+    "<PolyStyle><color>8000ff00</color></PolyStyle></Style>"
+    f"<Folder><name>Fields</name><Placemark><name>field</name><styleUrl>#field</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>{ring}"
     "</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder>"
     f"<Folder><name>Survey</name><Folder><name>Wells</name>{wells}</Folder></Folder></Document></kml>\n",
     encoding="utf-8",

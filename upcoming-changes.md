@@ -13,7 +13,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
    ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is planned ([below](#part-7-kml-kmz-and-gpx)) and being built on the
-   branch `vector-kml`.
+   branch `vector-kml`: steps 1 to 3 are done, step 4 (the pictures of a KMZ) is next.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -916,6 +916,17 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
     The picture of the command line is right, since it is one tile.
   - Layers added by the dialog open one after the other, and the first one sets the view: a GPX whose waypoints are one point opens
     at 1:36 on it. Now, once all have opened, the map shows them whole; a map that already shows something keeps its view.
+- **Step 3, done (2026-12-20):** the colours of a KML. The reader takes each place's `Style` (its own, or one named by `styleUrl` in the
+  same file, through a `StyleMap`'s normal pair, up to 8 maps deep), and `Features::look` gives it as a `FileLook` (line colour and width,
+  fill colour, filled, outlined, icon colour); `VectorInfo.styled` counts the places with one (`"styled"` in `info`'s JSON, "Styled" in
+  its text). `ColourBy::File` draws each feature so, and the layer's own style where the file says nothing; a style file keeps it as
+  `{"from_file": true}`. A KML or KMZ starts with it on the command line and in Python (`VectorStyle::nth_for`); in the window only when
+  some place has a look. The panel "Style" offers "As the file says", and the legend names it. `VectorStyle.look_scale` makes the widths
+  of the file grow with the window's scale, as the layer's do. Python: `Vector.styled_count`. Tests: one in `kml_and_gpx.rs`, one for
+  drawing in `placed_features.rs`, two in `look_file.rs`, one on the command line, one in the window, one in `test_kml.py`, and the
+  scale in `app/tests/vectors.rs`. Windows: 926 of 926, Python 176 passed, clippy and fmt clean. Breaks on purpose: 16, all noticed
+  (two only after the test's line was made half covering and a tile's reach was checked). The real window: the field of `make_markup.py`
+  filled half green with its yellow outline 4 pixels wide, "As the file says" under the layer.
 
 ### Decided by the user, 2026-12-17
 

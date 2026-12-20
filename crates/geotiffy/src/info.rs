@@ -256,6 +256,7 @@ fn vector_as_json(info: &VectorInfo, table: Option<&TableLayout>) -> Value {
         "left_out": info.left_out,
         "first_left_out": info.first_left_out,
         "links": info.links,
+        "styled": info.styled,
         "table": table.map(|table| json!({
             "separator": match table.separator {
                 Separator::Comma => "comma",
@@ -311,6 +312,12 @@ fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
             many => format!("{many} rows are no points"),
         };
         line("Left out", format!("{rows}, the first in line {first}"));
+    }
+    if info.styled > 0 {
+        line(
+            "Styled",
+            format!("{} with a look of their own", info.styled),
+        );
     }
     if info.links > 0 {
         line("Links", format!("{}, which are not followed", info.links));
