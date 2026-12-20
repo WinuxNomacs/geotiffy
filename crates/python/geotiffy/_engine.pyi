@@ -12,6 +12,7 @@ __all__ = [
     "SavedCopy",
     "basemap",
     "basemaps",
+    "between",
     "build_overviews",
     "calculate",
     "colours",
