@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 3 of 8 are done and merged; part 4 (points from CSV)
-   is built on the branch `vector-csv`, and its last runs before the merge are under way.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Next is
+   part 5 (labels), which is planned with the user first.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,11 +40,16 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 3 of the vector layers is merged into `main`. Next: build part 4, points from CSV, as planned on 2026-12-19 (branch `vector-csv`). macOS is
+**Where to go on** (2026-12-19): part 4 of the vector layers (points from CSV) is merged into `main`. Next: plan part 5, labels, with the user. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
+- Vector layers, part 4 (2026-12-19): a CSV or TXT file with coordinates is a layer of points. The window asks how it is read in the dialog "Points
+  from a table", `info` and `picture` take `--columns`, `--separator`, `--decimal` (and `picture` `--crs`), Python has `open_points`, and a project
+  keeps how each table is read. Not released yet. Code in `crates/core/src/features/points.rs`, `crates/geotiffy/src/table.rs` and
+  `crates/geotiffy/src/app/tables.rs`, tests in `crates/core/tests/point_tables.rs`, `app/tests/tables.rs`, `crates/geotiffy/tests/command_line.rs`
+  and `crates/python/tests/test_points.py`, results [below](#part-4-points-from-csv).
 - Vector layers, part 3 (2026-12-19): a click tells what the features there hold, the panel "Style" gives a vector layer its colour, widths, shape of
   points and fill, colours by a column or the height (a ramp, classes, or a colour for each value) with a legend, and styles are kept as files, in
   `picture --style` and in Python. Not released yet. Code in `crates/core/src` (`feature_colours.rs`, `look_file.rs`, `placed_features.rs`) and
@@ -474,6 +479,8 @@ Planned with the user on 2026-12-19. Branch `vector-csv`.
   On Windows: 18 breaks made on purpose, all noticed (three after a case was added for each). The real window, with the new `tables.ps1` and
   `make_points.py` of the skill `check-window`: a table without header found on the hills by itself (85 points), one with semicolons and decimal
   commas (40 of 41 rows), read wrongly with commas (nothing to add), and left with "Cancel". Exit code 0x0.
+- **Before the merge (2026-12-19):** Windows: 866 of 866 tests, clippy, the format check, `cargo deny` and the notices clean; Python 167 passed and
+  7 skipped, ruff and mypy clean. Linux container (el9): 863 of 863, and Python's 173 (1 skipped).
 - **To tell the user, none of which blocks:**
   - `view` took no options: `geotiffy points.csv` opens the dialog, which asks instead of `--columns`, `--separator`, `--decimal` and `--crs`.
   - The command line cannot say whether the first row is a header (Python and the dialog can). It guesses, as planned.
