@@ -62,7 +62,10 @@ runs the 3D trial's check on macOS (Metal), as the skill `check-window` says und
 - The work then passes back to the session on Windows, which goes on from there: a failure found on the Mac is fixed there, before the 3D phase.
 
 **Where to go on** (2026-12-20): the 3D trial is merged; the Mac check (above) comes first, then planning "What changed between two surveys" with
-the user. macOS is merged, and nothing since 0.1.0 is released. Also still to try on the Mac by a person, when the user chooses: the trackpad on the
+the user. Also for the Windows session, before planning: the test
+`a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_plays_it` (`app/tests/indices.rs:225`) failed once, in the
+first full run of a fresh clone ("No nodes found" for the button "other" of the menu "Copy to"), and passed 10 times alone and in the next full
+run: find why it is flaky and fix it on its own branch. macOS is merged, and nothing since 0.1.0 is released. Also still to try on the Mac by a person, when the user chooses: the trackpad on the
 2D map, and light mode.
 
 **Done**
