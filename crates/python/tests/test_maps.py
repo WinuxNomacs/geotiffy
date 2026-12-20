@@ -66,6 +66,20 @@ def test_a_style_can_be_changed_and_given_back(hills, tmp_path):
     assert np.array_equal(first, green[-1, -1, :3])
 
 
+def test_limits_in_a_style_leave_only_what_lies_between_them_to_be_seen(hills, heights):
+    raster = geotiffy.open(hills)
+    style = raster.style()
+    plain = raster.picture(300, style=style)
+    style["finish"]["only"] = [100, 200]
+    limited = raster.picture(300, style=style)
+    between = (heights >= 100) & (heights <= 200)
+    assert (limited[..., 3] > 0).mean() == pytest.approx(between.mean(), abs=0.02)
+    # What is seen keeps its colour, and the style is one that 0.1.0 cannot read.
+    seen = limited[..., 3] > 0
+    assert np.array_equal(limited[seen], plain[seen])
+    assert raster.style(style)["geotiffy_style"] == 2 and raster.style(style)["finish"]["only"] == [100, 200]
+
+
 def test_the_ranges_of_a_style_are_found_for_each_raster(hills):
     style = {
         "geotiffy_style": 1,

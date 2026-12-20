@@ -157,7 +157,7 @@ mod _engine {
     };
     #[pymodule_export]
     use super::measuring::{
-        compare, count_values, histogram, profile, stats, validate, volumes, zones,
+        between, compare, count_values, histogram, profile, stats, validate, volumes, zones,
     };
     #[pymodule_export]
     use super::projects::{

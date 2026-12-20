@@ -345,6 +345,46 @@ pub fn volumes(
     })?
 }
 
+#[derive(IntoPyObject)]
+pub struct Between {
+    lower: f64,
+    upper: f64,
+    area: f64,
+    above_lower: Option<f64>,
+    below_upper: Option<f64>,
+    in_metres: bool,
+}
+
+/// The area between two heights, everywhere, with what lies above the lower one and what is missing below the upper one.
+#[pyfunction]
+pub fn between(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    lower: f64,
+    upper: f64,
+    progress: Progress,
+) -> PyResult<Between> {
+    let Some(limits) = Range::new(lower, upper) else {
+        return Err(PyValueError::new_err(
+            "the lower height must be a number that is not higher than the upper one",
+        ));
+    };
+    raster.open.with(py, |open| {
+        let found = job::run(progress, |on_progress| {
+            (open.raster).between(band, limits, on_progress)
+        })?;
+        Ok(Between {
+            lower,
+            upper,
+            area: found.area,
+            above_lower: found.above,
+            below_upper: found.below,
+            in_metres: found.in_metres,
+        })
+    })?
+}
+
 fn rim(name: &str) -> PyResult<Rim> {
     Ok(match name {
         "plane" => Rim::Plane,

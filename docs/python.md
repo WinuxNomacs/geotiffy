@@ -151,6 +151,7 @@ along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.dist
 | `raster.profile` | The values along a line |
 | `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster |
 | `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
+| `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.validate` | The damaged blocks of a file |
 
