@@ -85,7 +85,7 @@ impl Raster {
             .map(|&band| self.read(band, window, width, height))
             .collect::<Result<Vec<_>>>()?;
         let mut opacity = self.opacity(window, width, height)?;
-        if !style.finish.hidden.is_empty() {
+        if style.finish.hides_some() {
             let opacity = opacity.get_or_insert_with(|| vec![1.0; width * height]);
             hide(style, &self.inks(style), &slices(&values), opacity);
         }
@@ -235,11 +235,16 @@ fn slices(values: &[Vec<f64>]) -> Vec<&[f64]> {
     values.iter().map(Vec::as_slice).collect()
 }
 
-/// Makes the pixels see-through that a style hides: those in which every band holds a value to hide.
+/// Makes the pixels see-through that a style hides: those in which every band holds a value to hide, or one outside the
+/// limits of what is seen.
 pub(crate) fn hide(style: &Style, inks: &[Ink], values: &[&[f64]], opacity: &mut [f64]) {
+    let finish = &style.finish;
     for (index, opacity) in opacity.iter_mut().enumerate() {
         let mut bands = iter::zip(inks, values);
-        if bands.all(|(ink, values)| style.finish.hides(ink.band, values[index])) {
+        if bands.all(|(ink, values)| {
+            let value = values[index];
+            finish.hides(ink.band, value) || finish.leaves_out(ink.band, value)
+        }) {
             *opacity = 0.0;
         }
     }

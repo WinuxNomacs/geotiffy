@@ -1864,8 +1864,39 @@ fn zones_and_volumes_are_printed_in_three_ways() {
     assert!(text.contains(" m³"), "{text}");
     let (code, text, _) = run(&["volume", &hills, "--level", "0", "--csv"]);
     assert_eq!((code, text.lines().count()), (Some(0), 2));
+    // Between two heights: the area there, and what lies above and below them as --level finds it.
+    let whole = |more: &[&str]| -> Value {
+        let (code, text, errors) = run(&[&["volume", &hills][..], more, &["--json"]].concat());
+        assert_eq!((code, errors.as_str()), (Some(0), ""), "{more:?}");
+        serde_json::from_str(&text).unwrap()
+    };
+    let between = whole(&["--between", "5,15"]);
+    assert_eq!(
+        (&between["lower"], &between["upper"], &between["in_metres"]),
+        (&json!(5.0), &json!(15.0), &json!(true))
+    );
+    let everywhere = whole(&["--level", "0"])["volumes"][0]["area"]
+        .as_f64()
+        .unwrap();
+    let area = between["area"].as_f64().unwrap();
+    assert!(area > 0.0 && area < everywhere, "{between}");
+    let level = |height: &str, side: &str| whole(&["--level", height])["volumes"][0][side].clone();
+    assert_eq!(between["above_lower"], level("5", "above"));
+    assert_eq!(between["below_upper"], level("15", "below"));
+    let (code, text, _) = run(&["volume", &hills, "--between", "5,15", "--csv"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        text.lines().next(),
+        Some("lower,upper,area,above_lower,below_upper")
+    );
+    let (_, text, _) = run(&["volume", &hills, "--between", "-5,15"]);
+    assert!(text.contains("Above -5 ") && text.contains(" m³"), "{text}");
 
     for wrong in [
+        &["volume", &hills, "--between", "15,5"][..],
+        &["volume", &hills, "--between", "5"],
+        &["volume", &hills, "--between", "5,15", "--level", "0"],
+        &["volume", &hills, "--between", "5,15", "--outline", &corners],
         &["zones", &hills][..],
         &["zones", &hills, "--polygons", &areas, "--zones", &codes],
         &["volume", &hills],

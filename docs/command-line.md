@@ -210,6 +210,9 @@ How much lies above a base and how much is missing below it, as for stockpiles, 
   on a slope.
 - `--against FILE`: another surface, such as the ground or an earlier survey, with `--against-band`. It is brought onto the pixels
   of the first file, or onto an upright grid if that one is rotated. The two may have other units.
+- `--between LOW,HIGH`: two heights, for the whole file. It gives the area where the heights lie from the one to the other (as the
+  window's "Show only from ... to ..." shows them), what lies above the lower one and what is missing below the upper one, which is
+  what `--level` gives for each. Without `--outline` and `--polygons`.
 
 Where to measure:
 
@@ -225,6 +228,11 @@ the outline, from 0 to 1, has the heights that the base follows from. `in_metres
 `left_out` is as in [zones](#zones).
 Volumes are then in cubic metres and areas in square metres on the ground, also for a map in degrees. Otherwise a height counts as it
 is, and areas are in square units of the file.
+
+With `--between`, the JSON holds `lower`, `upper`, `area`, `above_lower` and `below_upper`, besides `file`, `band`, `unit` and
+`in_metres`. The volumes are `null` when the file has a coordinate system and the band names a unit that is not one of length, such as `%`: the
+area is then all there is.
+A table has the same names.
 
 <a id="units"></a>
 **Units of heights.** Heights count in the unit that the band names, and as metres if it names none. Known are metres, decimetres,

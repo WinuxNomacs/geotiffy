@@ -141,7 +141,7 @@ pub use style_file::STYLE_SUFFIX;
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
-pub use volumes::{Base, Rim, Volume, Volumes};
+pub use volumes::{Base, Between, Rim, Volume, Volumes};
 pub use web::Web;
 pub use zones::{Zone, ZoneName, Zoned, Zones};
 

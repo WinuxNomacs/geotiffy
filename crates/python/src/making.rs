@@ -238,7 +238,7 @@ pub fn colours(
     options: Options,
     progress: Progress,
 ) -> PyResult<Option<String>> {
-    let task = |open: &Opened| Ok(Task::Colour(look.style(&open.raster)?));
+    let task = |open: &Opened| Ok(Task::Colour(Box::new(look.style(&open.raster)?)));
     compute_one(py, raster, task, &result, options, progress)
 }
 
