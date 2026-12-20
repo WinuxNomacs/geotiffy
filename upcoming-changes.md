@@ -261,8 +261,8 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 ### Parts
 
-1. Histogram to drag, light from several sides (built on `see-it-change`, being checked)
-2. Values between two limits, with area and volume
+1. Histogram to drag, light from several sides (done, merged)
+2. Values between two limits, with area and volume (being built on `see-it-change`)
 3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
 4. Live layers in projects, `picture` and Python
 5. Indices
@@ -303,8 +303,12 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Histogram to drag** (`crates/geotiffy/src/app/handles.rs`): under each range in "Style", the histogram of the band from
   `quick_histogram`, counted on another thread, again when the file's version (an edit, a reload) or the hidden values change. A handle at
   each end, clamped by the other, rounded to what one point of the window tells apart; dragging makes the rule "Typed". Classes get one
-  handle at each limit over bars in their colours. A handle that has been taken moves with the arrow keys, by ten steps with Shift.
-  8-bit bands shown as stored get handles at 0 and 255.
+  handle at each limit over bars in their colours. A handle that has been taken moves with the arrow keys, by ten steps with Shift, and
+  locks them as egui's slider does: in the real window the first arrow moved the focus on to the other handle and the rest panned the map,
+  which the tests had missed with a single press. A screen reader's Increment and Decrement move it too. 8-bit bands shown as stored get
+  handles at 0 and 255.
+- **Checked:** the whole suite on Windows and Linux (el9), Python, clippy, fmt, deny, notices. In the real window (check-window,
+  `style-handles.ps1`): the relief lit from several sides, and the lower end of a range moved by the keys with the map following.
 
 ## Done: vector layers, viewing
 
