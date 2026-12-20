@@ -53,9 +53,17 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 1, 3, 5 and 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): the 3D trial is merged; next is planning "What changed between two surveys" with the user.
-macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode, and the 3D trial's check
-(before the 3D phase is merged).
+**A session on the Mac: the 3D check, and nothing else** (the user, 2026-12-20). The user is pulling `main` on the Mac to test. A session there
+runs the 3D trial's check on macOS (Metal), as the skill `check-window` says under "The 3D view", and does nothing more:
+- It does not begin any development work beyond that check (no phase, no planning, no fixes of what it finds) unless the user tells it to.
+  Writing the script `view3d-macos.sh` that the check calls for is part of the check.
+- It writes the results into [the trial's results](#results-merged-2026-12-20) (what passed, what failed with its output, the pictures it looked
+  at, the frame times, what the user saw by hand), commits them on `main`, pushes, and tells the user it is done.
+- The work then passes back to the session on Windows, which goes on from there: a failure found on the Mac is fixed there, before the 3D phase.
+
+**Where to go on** (2026-12-20): the 3D trial is merged; the Mac check (above) comes first, then planning "What changed between two surveys" with
+the user. macOS is merged, and nothing since 0.1.0 is released. Also still to try on the Mac by a person, when the user chooses: the trackpad on the
+2D map, and light mode.
 
 **Done**
 
@@ -339,7 +347,8 @@ what the phase keeps. Research behind it: [Later: 3D](#later-3d).
   treatment.
 - **Found on the way, fixed on `main`:** a test of GeoPackage rasters failed 8 times in 9 on Linux, where it clicked "Save" while the panel "Style"
   was still growing. It now waits for the panel.
-- **Left:** the check on the Mac (Metal), by the user, before the 3D phase is merged.
+- **Left:** the check on the Mac (Metal), by a session on the Mac ([what it does](#phases-current-and-upcoming), "A session on the Mac"), before
+  the 3D phase is merged. Its results go here.
 
 ## Done: planning up to the release
 
