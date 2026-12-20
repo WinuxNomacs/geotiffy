@@ -269,7 +269,7 @@ mod tests {
             unreachable!("made as a raster");
         };
         let sources = sources.iter().map(|id| (String::new(), *id)).collect();
-        let formula = crate::Formula::parse("1").unwrap();
+        let formula = crate::Formula::parse("A").unwrap();
         raster.live = Some(LiveOf {
             recipe: Recipe::Formula(formula),
             sources,

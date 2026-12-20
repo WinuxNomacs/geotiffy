@@ -20,6 +20,7 @@ mod comparing;
 mod editing;
 mod exporting;
 mod file_layers;
+mod live;
 mod map;
 mod projects;
 mod settings;
@@ -77,6 +78,8 @@ fn is_quiet(app: &App) -> bool {
         && app.vector_jobs.is_empty()
         && app.waiting.is_empty()
         && app.reloading.is_empty()
+        && app.making_live.is_empty()
+        && app.follows_sources()
         && app.moving.is_none()
         && app.building.is_none()
         && app.to_build.is_empty()

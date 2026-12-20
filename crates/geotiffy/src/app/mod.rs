@@ -709,7 +709,6 @@ impl App {
         self.receive_moved(context);
         self.receive_reloaded(context);
         self.receive_live(context);
-        self.follow_sources(context);
         self.receive_vector_jobs(context);
         self.receive_overviews(context);
         self.receive_edits(context);
@@ -719,6 +718,8 @@ impl App {
         self.receive_projects(context);
         self.give_up_unwanted_project();
         self.receive_found_file();
+        // After all that can change a file.
+        self.follow_sources(context);
         self.analysing.summing.receive(context);
         if self.is_analysing() {
             let rasters = candidates(&self.map, &self.shown);
@@ -859,13 +860,10 @@ impl App {
         }
     }
 
-    /// The versions of the files of the sources of a live layer, as they are now.
+    /// The versions of the files of the sources of a live layer, as they are now. One that stops being shown gets a new one
+    /// too.
     fn versions_of(&self, live: &LiveOf) -> Vec<Option<u64>> {
-        let version = |(_, source): &(String, LayerId)| {
-            let shown = self.shown.get(source)?;
-            // One that cannot be shown is as good as gone.
-            shown.position.is_ok().then_some(shown.version.file)
-        };
+        let version = |(_, source): &(String, LayerId)| Some(self.shown.get(source)?.version.file);
         live.sources.iter().map(version).collect()
     }
 
@@ -943,6 +941,17 @@ impl App {
                 self.work_out_again(layer, live, context);
             }
         }
+    }
+
+    /// Every live layer is worked out from its sources as they are now, or is being so.
+    #[cfg(test)]
+    fn follows_sources(&self) -> bool {
+        (self.map.layers().iter()).all(|layer| match (&layer.data, self.shown.get(&layer.id())) {
+            (LayerData::Raster(raster), Some(shown)) => {
+                (raster.live.as_ref()).is_none_or(|live| shown.followed == self.versions_of(live))
+            }
+            _ => true,
+        })
     }
 
     /// From the files of its sources as they are now. A live layer that one is missing from is not shown, and says why.
