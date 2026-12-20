@@ -158,14 +158,14 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
   be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
 - "Export" in the "..." menu of a layer makes a new file from it: the whole, a part drawn on the map or typed in, or the
-  inside of polygons from a file, with another coordinate system, pixel size, order of bands, kind of number or compression.
+  inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression.
   The panel shows how large the result will be before anything is written, and the new file becomes a layer.
 - The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
   It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
 - "Analyse" in the "..." menu of a layer shows how often its values occur (a histogram), the values along a line drawn on the
   map, for several layers at once, or how many pixels and how much ground each value covers. Charts are in a panel below
   the map. The numbers can be saved as CSV, for spreadsheets.
-- "Zones" sums up the values inside each polygon of a file, or for each class of another layer. "Volume" measures how much lies above
+- "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer. "Volume" measures how much lies above
   and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer.
   "Compare" says whether two layers hold the same, and by how much their values differ.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
@@ -174,7 +174,7 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
   lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
   looks on the map, in full resolution.
-- "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a file, or what
+- "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
   a brush paints, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
   surface; "Smooth what is filled" evens out the seams in large areas), raised or lowered, multiplied, or smoothed. It also corrects what the file says about itself: its coordinate system, the value for no data, the names and
   units of its bands, and its metadata. The map and every tool show the edits at once, and the file changes only with "Save" (Ctrl+S).

@@ -1012,6 +1012,14 @@ any point or line is refused ("it holds points or lines, and only polygons have 
   `polygon-layers.ps1`, seen on Windows: the four tools with "Layer: fields", the note of 2 features left out, the zones and volumes of the
   three fields, exit code 0. Breaks on purpose: 10, all noticed. Windows 940 of 940, clippy and fmt clean. Next: step 3, the command line
   and Python.
+- **Step 3, built (2026-12-20), Linux run and merge next:** `--polygons-layer NAME` for `convert` (and the commands that share its
+  options), `edit`, `zones` and `volume`, through `convert::polygons`, which writes the note of features left out; `left_out` in the JSON
+  of `zones` and `volume`. Python's `polygons=` takes a path or a `Vector` (`to_polygons` in `_basics.py`); the bindings read polygons
+  through `read_polygons` in `crates/python/src/lib.rs`, which has Python warn with `geotiffy.LeftOutFeatures` at the script's line.
+  A DXF is refused as a file of polygons everywhere, since it names no coordinate system; the window no longer offers it. Tests:
+  `polygons_come_from_a_named_layer_and_features_without_them_are_counted` (`crates/geotiffy/tests/command_line.rs`) and
+  `test_polygons_come_from_a_layer_and_what_has_no_inside_is_left_out_with_a_warning` (`test_measuring.py`). Breaks: 7, all noticed.
+  Windows 941 of 941, Python 178 passed. Documents: `docs/command-line.md`, `docs/python.md`, README, CHANGELOG.
 - **Found on the way, older than this part, fixed (2026-12-20, branch `fix-vector-open-messages`, merged into `main`):** the `gdal` crate
   clears GDAL's message when a file cannot be opened, so every vector file that GDAL refused was said to be no GeoJSON, Shapefile, DXF or
   GeoPackage. Such as a feature of GeoJSON that GDAL reckons needs more than 200 MB (about 1.3 million corners in one feature). Vector files

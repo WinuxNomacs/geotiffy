@@ -1809,7 +1809,8 @@ impl App {
         if self.choosing_polygons.is_some() {
             return;
         }
-        let endings = ["geojson", "json", "shp", "gpkg", "kml", "kmz", "dxf"];
+        // A DXF never says which coordinate system it has.
+        let endings = ["geojson", "json", "shp", "gpkg", "kml", "kmz"];
         let mut dialog = rfd::FileDialog::new()
             .add_filter("Files with polygons", &endings)
             .add_filter("All files", &["*"]);

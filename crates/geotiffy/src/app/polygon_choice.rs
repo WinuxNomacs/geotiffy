@@ -200,7 +200,7 @@ impl PolygonChoice {
                     .on_hover_text(polygons.file().display().to_string());
             }
         });
-        let kinds = "GeoJSON, a Shapefile, a GeoPackage, KML, KMZ or DXF.";
+        let kinds = "GeoJSON, a Shapefile, a GeoPackage, KML or KMZ.";
         note(ui, format!("{kinds} {about}").trim_end());
         let polygons = self.file.as_ref()?;
         left_out(ui, polygons.left_out);

@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import operator
 import os
+import sys
 import warnings
 from collections.abc import Callable, Iterable
-from typing import Any, Final, NamedTuple, TypeAlias
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypeAlias
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from ._vector import Vector
+
 Path: TypeAlias = "str | os.PathLike[str]"
+Polygons: TypeAlias = "str | os.PathLike[str] | Vector"
+"""A file with polygons: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ, or a layer of one that `geotiffy.open_vector`
+read."""
 Progress: TypeAlias = Callable[[float], object]
 """Called during long work with the part that is done, from 0 to 1. An error that it raises stops the work. It
 cannot use the raster that is being worked on."""
@@ -40,6 +47,10 @@ PIXELS_AT_ONCE = 4 * 1024 * 1024
 
 class InexactConversion(UserWarning):
     """Places in a new file can be off, since no exact way leads from one coordinate system to the other."""
+
+
+class LeftOutFeatures(UserWarning):
+    """Features of a file with polygons were left out, since they have only points or lines, which have no inside."""
 
 
 class Unset:
@@ -130,6 +141,27 @@ def to_corners(corners: Iterable[tuple[float, float]], least: int) -> list[tuple
 def to_path(path: Path) -> str:
     """As text. The engine makes it whole, so that it still names the same file when the script goes to another folder."""
     return os.fspath(path)
+
+
+def to_polygons(polygons: Polygons) -> tuple[str, str | None]:
+    """The file and its layer, as the engine takes them. A vector is read again, as its file is now."""
+    from ._vector import Vector
+
+    if isinstance(polygons, Vector):
+        return polygons.path, polygons.layer
+    return to_path(polygons), None
+
+
+def tell_left_out(count: int, path: str) -> None:
+    """Called by the engine, while it reads polygons for what the script called, with the features left out."""
+    features = "1 feature without polygons is" if count == 1 else f"{count} features without polygons are"
+    message = f"{os.path.basename(path)}: {features} left out"
+    # At the line of the script, however deep in this package the engine was called.
+    here, level = os.path.dirname(__file__), 2
+    frame = sys._getframe(1)
+    while frame.f_back is not None and os.path.dirname(frame.f_code.co_filename) == here:
+        frame, level = frame.f_back, level + 1
+    warnings.warn(message, LeftOutFeatures, stacklevel=level)
 
 
 def to_kind(dtype: Any) -> str:

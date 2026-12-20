@@ -174,7 +174,7 @@ fn an_outline_or_the_polygons_of_a_file_lose_their_data() {
     choose(&mut window, "They are:", "Set to no data");
     assert!(window.query_by_label("Value:").is_none());
     choose(&mut window, "Change:", "The polygons of a file");
-    window.get_by_label("GeoJSON, a Shapefile, a GeoPackage, KML, KMZ or DXF.");
+    window.get_by_label("GeoJSON, a Shapefile, a GeoPackage, KML or KMZ.");
     // A part of the first column, in the system of the file.
     let areas = folder.path().join("areas.shp");
     let outline = [

@@ -1862,6 +1862,150 @@ fn zones_and_volumes_are_printed_in_three_ways() {
 }
 
 #[test]
+fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
+    use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
+
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (hills, package, mixed) = (at("hills.tif"), at("fields.gpkg"), at("mixed.geojson"));
+    test_files::write_hills(
+        Path::new(&hills),
+        32631,
+        (500_000.0, 4_983_000.0),
+        (10.0, -10.0),
+    );
+    // Squares of 20 by 10 pixels, and a well.
+    let square = |west: f64| {
+        let (east, north, south) = (west + 200.0, 4_982_900.0, 4_982_800.0);
+        format!(
+            "POLYGON (({west} {north}, {east} {north}, {east} {south}, {west} {south}, {west} {north}))"
+        )
+    };
+    let (north, south) = (square(500_100.0), square(500_500.0));
+    test_files::write_geopackage(
+        Path::new(&package),
+        &[
+            test_files::PackageLayer {
+                name: "fields",
+                epsg: Some(32631),
+                shapes: wkbPolygon,
+                features: &[(&north, "north", 1), (&south, "south", 2)],
+            },
+            test_files::PackageLayer {
+                name: "wells",
+                epsg: Some(32631),
+                shapes: wkbPoint,
+                features: &[("POINT (500150 4982850)", "old", 7)],
+            },
+        ],
+    );
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let corners = "[[500100, 4982900], [500300, 4982900], [500300, 4982800], [500100, 4982800], [500100, 4982900]]";
+    let features = [
+        format!(r#"{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Polygon", "coordinates": [{corners}]}}}}"#),
+        r#"{"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [500150, 4982850]}}"#.to_owned(),
+        r#"{"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[500100, 4982900], [500300, 4982800]]}}"#.to_owned(),
+    ];
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [{}]}}"#,
+        features.join(", ")
+    );
+    fs::write(&mixed, text).unwrap();
+
+    let named = [
+        "zones",
+        &hills,
+        "--polygons",
+        &package,
+        "--polygons-layer",
+        "fields",
+    ];
+    let (code, text, errors) = run(&[&named[..], &["--name", "name", "--json"]].concat());
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["left_out"], 0);
+    let zones: Vec<_> = (json["zones"].as_array().unwrap().iter())
+        .map(|zone| (zone["zone"].clone(), zone["pixels"].clone()))
+        .collect();
+    assert_eq!(
+        zones,
+        [(json!("north"), json!(200)), (json!("south"), json!(200))]
+    );
+    // A file with several layers needs the name of one, and one that has no polygons is refused.
+    let (code, _, errors) = run(&["zones", &hills, "--polygons", &package]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("fields") && errors.contains("wells"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&[
+        "zones",
+        &hills,
+        "--polygons",
+        &package,
+        "--polygons-layer",
+        "wells",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("only points"), "{errors}");
+
+    // What has no inside is left out, and said to be.
+    let (code, text, errors) = run(&["zones", &hills, "--polygons", &mixed, "--json"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(errors, "note: 2 features without polygons are left out\n");
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (&json["left_out"], &json["zones"][0]["pixels"]),
+        (&json!(2), &json!(200))
+    );
+    let (code, text, errors) = run(&[
+        "volume",
+        &hills,
+        "--level",
+        "0",
+        "--polygons",
+        &mixed,
+        "--json",
+    ]);
+    assert_eq!(
+        (code, errors.as_str()),
+        (Some(0), "note: 2 features without polygons are left out\n")
+    );
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["left_out"], 2);
+    let (_, text, _) = run(&["volume", &hills, "--level", "0", "--json"]);
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["left_out"], Value::Null);
+
+    // Convert keeps the layer's polygons, and edit changes the pixels inside them.
+    let (cut, edited) = (at("cut.tif"), at("edited.tif"));
+    let layer = ["--polygons", &package, "--polygons-layer", "fields"];
+    let (code, _, errors) = run(&[&["convert", &hills, &cut][..], &layer].concat());
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let (_, text, _) = run(&["info", &cut, "--json"]);
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((&json["width"], &json["height"]), (&json!(60), &json!(10)));
+    let (code, text, errors) =
+        run(&[&["edit", &hills, &edited][..], &layer, &["--no-data"]].concat());
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert_eq!(text, "400 pixels without data\n");
+    // The layer belongs to the polygons.
+    let (code, _, _) = run(&[
+        "convert",
+        &hills,
+        &at("other.tif"),
+        "--polygons-layer",
+        "fields",
+    ]);
+    assert_eq!(code, Some(2));
+}
+
+#[test]
 fn edit_changes_pixels_and_what_a_file_says_about_itself() {
     let (folder, path) = sample("sample.tif");
     let original = fs::read(&path).unwrap();

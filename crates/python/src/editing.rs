@@ -7,7 +7,7 @@ use pyo3::prelude::*;
 
 use crate::crs::read;
 use crate::raster::{Corners, Opened, Raster, Source, area_of};
-use crate::{Open, failed, job};
+use crate::{Open, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
 
@@ -30,7 +30,7 @@ pub struct SavedCopy {
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
 pub struct Place {
-    polygons: Option<PathBuf>,
+    polygons: Option<PolygonFile>,
     area: Option<Corners>,
     outline: Option<Line>,
     line: Option<Line>,
@@ -48,7 +48,7 @@ impl Place {
         let crs = || read(self.crs.clone());
         let cut = |shape: Shape, crs: Option<Crs>| Spot::Inside(Cut { shape, crs });
         Ok(if let Some(file) = &self.polygons {
-            Spot::Inside(Cut::load(file, None).map_err(failed)?)
+            Spot::Inside(Cut::from(read_polygons(file, None)?))
         } else if let Some(corners) = self.area {
             cut(Shape::Area(area_of(corners)), crs()?)
         } else if let Some(corners) = &self.outline {

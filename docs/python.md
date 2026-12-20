@@ -157,6 +157,12 @@ along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.dist
 Areas and volumes are in square and cubic metres on the ground, also when the file is in degrees. `in_metres` is `False` in a
 result when the file does not say enough for that.
 
+Polygons, for `zones`, `volumes`, `convert` and `edit`, come from a GeoJSON file, a Shapefile, a GeoPackage, KML or KMZ, or from a
+layer of one that `geotiffy.open_vector` read, such as `surface.zones(geotiffy.open_vector("site.gpkg", layer="fields"))`. A file with
+several layers needs `open_vector` with the name of one. Points and lines beside the polygons are left out, with the warning
+`geotiffy.LeftOutFeatures`. Without `name=`, polygons are called by the number of their feature in the file, which counts the ones left
+out too.
+
 ## Edit
 
 `raster.edit()` starts edits that can be undone. The file stays as it is until `save`:
@@ -178,7 +184,7 @@ with surface.edit() as edit:
 
 | | |
 |---|---|
-| `polygons="lake.geojson"` | Those inside the polygons of a GeoJSON file or a Shapefile |
+| `polygons="lake.geojson"` | Those inside the polygons of a file, or of a layer that `open_vector` read |
 | `outline=[(x, y), ...]` | Those inside these corners |
 | `area=(west, south, east, north)` | Those that touch a rectangle |
 | `line=[(x, y), ...], brush=5` | Those at most 5 pixels from a line, or from one point |
@@ -422,6 +428,7 @@ Python. Some things work, but should not go unnoticed:
 | `IncompletePicture` | Tiles of a basemap are missing |
 | `UnsavedEdits` | Edits were given up |
 | `LossySave` | Saving an edited file took more from it than the edits did |
+| `LeftOutFeatures` | Features of a file with polygons were left out, since they have only points or lines |
 
 They are Python's usual warnings, so a script can make one an error or leave it out:
 
