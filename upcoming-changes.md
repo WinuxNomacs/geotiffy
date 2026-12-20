@@ -11,9 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
-   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is planned ([below](#part-7-kml-kmz-and-gpx)) and being built on the
-   branch `vector-kml`: steps 1 to 4 are done; step 5 (the documents, the Linux runs, the merge) is next.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 7 of 8 are done and merged
+   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is next, to be planned with the user.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -228,7 +227,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 4. Points from CSV (done, merged 2026-12-19)
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
-7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (planned 2026-12-20)
+7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (done, merged 2026-12-20)
 8. Polygon layers of the map in the tools
 
 ### Results of part 1
@@ -939,9 +938,13 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
   ("a raster of a KMZ is only read"). Found on the way: a VRT copy keeps a pointer to its source, which GDAL closed under it (a crash):
   `Raster` now keeps the picture open beneath it (`_beneath`), closed after it.
   Tests: two in `kml_and_gpx.rs`, one on the command line, one in the window, one in `test_kml.py`; `test_files::png`. Windows: 930 of
-  930, Python 177 passed, clippy, fmt, ruff and mypy clean. Breaks on purpose: 24, of which 23 noticed; the check for a link that leads out of the folder is tested
-  only on Linux, where a test can make a link: to see in the Linux run of step 5. The real window: the dialog lists the picture, and
+  930, Python 177 passed, clippy, fmt, ruff and mypy clean. Breaks on purpose: 24, all noticed; the check for a link that leads out of the folder is tested
+  only on Linux, where a test can make a link, and was seen there in step 5. The real window: the dialog lists the picture, and
   the map shows it turned the right way under the folders (`make_markup.py` writes `site.kmz`).
+- **Step 5, done (2026-12-20):** the documents: README, CHANGELOG, `docs/command-line.md` (KML, KMZ and GPX, their pictures, `links`,
+  `styled`, `--layer`, `{"from_file": true}`) and `docs/python.md`. Linux (el9 container): 927 of 927, Python 183 passed; the check for a
+  link that leads out of the folder failed there when broken, so all 24 breaks of step 4 were seen. `cargo deny` and the notices clean.
+  Merged into `main`.
 
 ### Decided by the user, 2026-12-17
 

@@ -245,7 +245,7 @@ as long as the service allows, in the same place as those of the window.
 
 ## Points, lines and polygons
 
-`open_vector` reads a GeoJSON, Shapefile or DXF file whole and says what it holds. It knows the file by the ending of its name.
+`open_vector` reads a GeoJSON, Shapefile, DXF, KML, KMZ or GPX file whole and says what it holds. It knows the file by the ending of its name.
 `picture` and `save_picture` draw all of it, with a margin of a few pixels for the points and outlines at its edge:
 
 ```python
@@ -294,6 +294,19 @@ photo.convert("photo.tif")
 - Its style is kept beside the file under its name (`site.gpkg.photo.style.json`).
 - Tiles that are PNG, JPEG or TIFF pictures are read. A raster with WebP pictures is listed, and opening it is an error.
 
+KML, KMZ and GPX files have layers too, and `layers`, `open_vector`, `rasters`, `open` and `Layer` take them as they take a
+GeoPackage: `geotiffy.open_vector("site.kmz", layer="Survey - Wells")`, `geotiffy.open("site.kmz", layer="Photo")`.
+
+- Each folder of a KML or KMZ that holds places is a layer, named after its folders from the top (`Survey - Wells`); a GPX has the
+  layers `waypoints`, `routes`, `tracks` and `track_points`. The columns are the name, description and times of a place and its
+  `ExtendedData`, and its heights count where the file says `absolute`.
+- A layer of a KML draws each place in the colours and widths that the file's styles give it, unless another style is given:
+  `colour_by={"from_file": True}` asks for that look, and `styled_count` says how many places have one.
+- Nothing is ever fetched: `link_count` counts the links to other files and addresses, which are not followed.
+- The pictures that a KML or KMZ lays on the ground are its rasters: PNG, JPEG or TIFF files inside the KMZ or beside the KML,
+  placed and turned as the file says, in WGS 84. They are only read, as the rasters of a GeoPackage are. One at a web address, or
+  outside the file, is listed, and opening it is an error that says why.
+
 `colour_by` gives each feature a colour of its own, by a column or by its height, as the panel "Style" of the window does:
 
 ```python
@@ -306,7 +319,8 @@ crops = geotiffy.VectorStyle(colour_by={
 })
 ```
 
-A feature without a value has the colour of the style, and `"reversed": True` turns a ramp around.
+A feature without a value has the colour of the style, and `"reversed": True` turns a ramp around. `colour_by={"from_file": True}`
+gives each feature of a KML the look that its file gives it.
 
 `label` writes at each feature what a column holds for it, or its height:
 

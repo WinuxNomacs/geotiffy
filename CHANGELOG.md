@@ -44,7 +44,18 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
   `geotiffy.open(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. They are only read: to edit one or to build overviews,
   convert it to a GeoTIFF file first. Tiles that are WebP pictures are not read.
-- The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage.
+- **KML, KMZ and GPX:** each folder of a KML or KMZ that holds places is a layer, named after its folders ("Survey - Wells"), and so are
+  the waypoints, routes, tracks and track points of a GPX. They open as a GeoPackage does, through the dialog "Layers of a KML file" when
+  there are several, and `geotiffy info`, `--layer NAME`, projects, styles beside the file (`site.kml.Wells.style.json`) and Python
+  (`geotiffy.layers`, `geotiffy.open_vector(path, layer=...)`) take them. Names, descriptions, times and the values of `ExtendedData`
+  are columns; heights count where the file says `absolute`. A place is drawn in the colours, widths and fills that its file's styles
+  give it, "As the file says" in the panel "Style", until another look is chosen; style files keep it as `{"from_file": true}`, and
+  `info` says how many places have one. The pictures that a KML or KMZ lays on the ground are read-only rasters, listed with the layers
+  and read by their names as those of a GeoPackage: a PNG, JPEG or TIFF picture inside the KMZ or beside the KML, turned as the file
+  says. Nothing is ever fetched: links, web addresses and pictures outside the file are counted or refused with a message. The file is
+  only read.
+- The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
+  For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.
 - `geotiffy info` describes GeoJSON, Shapefile and DXF files too: how many points, lines and polygons they hold, where they lie, and their columns.
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
