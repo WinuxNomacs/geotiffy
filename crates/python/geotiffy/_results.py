@@ -83,6 +83,23 @@ class Zone:
 
 
 @dataclass(frozen=True)
+class Between:
+    """What lies between two heights of a surface, everywhere in it."""
+
+    lower: float
+    upper: float
+    area: float
+    """Where the heights lie from the lower one to the upper one."""
+    above_lower: float | None
+    """What lies above the lower height, as `volume(lower)` finds it. None when the values are in a unit that is not one of
+    length."""
+    below_upper: float | None
+    """What is missing below the upper height, as `volume(upper)` finds it."""
+    in_metres: bool
+    """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+
+
+@dataclass(frozen=True)
 class Volume:
     """What lies between a surface and its base."""
 

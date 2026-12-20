@@ -1,6 +1,8 @@
 //! The panel "Style": ranges, colours, classes, values, relief, finishing, and style files.
 
 use super::*;
+use crate::app::status::number_text;
+use geotiffy_core::Range;
 
 fn type_into(window: &mut Window, field: usize, text: &str) {
     let fields: Vec<_> = window.get_all_by_role(egui::Role::TextInput).collect();
@@ -119,6 +121,97 @@ fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
     drag_handle(&mut window, LOWER, 2000.0);
     let (low, high) = range(&mut window, 0);
     assert_eq!(low, high);
+}
+
+const SEEN: &str = "Show only values between two limits";
+const LOWEST_SEEN: &str = "Lowest value seen of band 1";
+
+#[test]
+fn only_values_between_two_limits_are_seen_with_their_area_and_volumes() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_styled(&path);
+    wait(&mut window, "the values", is_quiet);
+    let before = style(&mut window, 0);
+    let opaque = colour(&mut window);
+    click(&mut window, SEEN);
+    wait(&mut window, "the area", is_quiet);
+    window.run_steps(2);
+    let only = style(&mut window, 0).finish.only.unwrap();
+    // Around the middle half of the values, which run from 0 to 572.5. The middle of the map, 287.5, is still seen.
+    assert!(only.low() > 100.0 && only.high() < 480.0, "{only:?}");
+    assert_eq!(style(&mut window, 0).channels(), before.channels());
+    assert_eq!(colour(&mut window), opaque);
+
+    // As the engine measures it, with the volumes against each limit, since these are heights.
+    let measured = |only: Range| {
+        let raster = geotiffy_core::Raster::open(&path).unwrap();
+        let go_on = &mut |_| std::ops::ControlFlow::Continue(());
+        raster.between(1, only, go_on).unwrap()
+    };
+    let found = measured(only);
+    let area = geotiffy_core::Measure {
+        value: found.area,
+        in_metres: found.in_metres,
+    };
+    window.get_by_label(&crate::app::measuring::area_text(Some(area)));
+    let above = format!("Above {}:", number_text(only.low()));
+    window.get_by_label(&above);
+    let volume = crate::app::summing::volume_text(found.above.unwrap(), found.in_metres);
+    window.get_by_label(&volume);
+
+    // The handles of the limits are on the histogram of the range, which they leave alone.
+    drag_handle(&mut window, LOWEST_SEEN, -30.0);
+    window.run_steps(2);
+    wait(&mut window, "the area", is_quiet);
+    window.run_steps(2);
+    let dragged = style(&mut window, 0);
+    let lower = dragged.finish.only.unwrap();
+    assert!(
+        lower.low() < only.low() && lower.high() == only.high(),
+        "{lower:?}"
+    );
+    assert_eq!(dragged.channels(), before.channels());
+    window.get_by_label(&format!("Above {}:", number_text(lower.low())));
+    // Typed in, so that the middle of the map lies below them.
+    type_number(&mut window, "From:", "300");
+    window.run_steps(2);
+    wait(&mut window, "the area", is_quiet);
+    let typed = style(&mut window, 0).finish.only.unwrap();
+    assert_eq!((typed.low(), typed.high()), (300.0, only.high()));
+    assert_eq!(colour(&mut window)[3], 0);
+    let area = measured(typed).area;
+    assert!(area < found.area, "{area} {}", found.area);
+
+    click(&mut window, SEEN);
+    assert_eq!(style(&mut window, 0).finish.only, None);
+    assert_eq!(colour(&mut window), opaque);
+    assert!(window.query_by_label(LOWEST_SEEN).is_none());
+}
+
+#[test]
+fn every_style_of_one_band_can_show_only_some_values_and_one_of_three_cannot() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_styled(&path);
+    // Classes have them on their histogram, with their own limits.
+    choose(&mut window, "Show as:", "Classes");
+    click(&mut window, SEEN);
+    wait(&mut window, "the area", is_quiet);
+    window.run_steps(2);
+    window.get_by_label("Where class 2 begins");
+    window.get_by_label(LOWEST_SEEN);
+    // Relief and unique values have no histogram of their own, so they get one for them.
+    for kind in ["Relief (hillshade)", "Unique values"] {
+        choose(&mut window, "Show as:", kind);
+        wait(&mut window, "the values", is_quiet);
+        window.run_steps(2);
+        assert!(style(&mut window, 0).finish.only.is_some(), "{kind}");
+        window.get_by_label(LOWEST_SEEN);
+        window.get_by_label("Area shown:");
+    }
+    let (_other, colours) = file(test_files::write_satellite);
+    let window = open_styled(&colours);
+    window.get_by_label("Red:");
+    assert!(window.query_by_label(SEEN).is_none());
 }
 
 #[test]

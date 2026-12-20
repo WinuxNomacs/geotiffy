@@ -1013,15 +1013,18 @@ fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
     }
 }
 
+/// In cubic metres, or in cubic units of a file that does not say enough for that.
+pub fn volume_text(volume: f64, in_metres: bool) -> String {
+    // Nobody knows a large one to the litre.
+    let decimals = if volume.abs() < 1e5 { 2 } else { 0 };
+    match in_metres {
+        true => format!("{volume:.decimals$} m³"),
+        false => format!("{volume:.decimals$} cubic units"),
+    }
+}
+
 fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>) {
-    let cubic = |volume: f64| {
-        // Nobody knows a large one to the litre.
-        let decimals = if volume.abs() < 1e5 { 2 } else { 0 };
-        match found.in_metres {
-            true => format!("{volume:.decimals$} m³"),
-            false => format!("{volume:.decimals$} cubic units"),
-        }
-    };
+    let cubic = |volume: f64| volume_text(volume, found.in_metres);
     if let [volume] = &found.volumes[..] {
         let mut rows = vec![
             ("Above the base", cubic(volume.above)),

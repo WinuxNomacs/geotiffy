@@ -49,6 +49,38 @@ fn hidden_values_are_not_drawn_and_count_for_no_range() {
 }
 
 #[test]
+fn only_values_between_the_limits_are_drawn_and_the_colours_of_the_others_stay() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let raster = placed(&path);
+    let style = Style::grey(Channel::new(1, Rule::Extremes));
+    let style = raster.raster().find_ranges(&style).unwrap();
+    let draw = |style: &Style| raster.draw(style, raster.extent(), WIDTH, HEIGHT).unwrap();
+    let plain = draw(&style);
+    // The band holds 32-bit numbers: a limit a little below one of them, as a number typed in can be, still takes it in.
+    let upper = f64::from(value(150, 60));
+    let mut limited = style.clone();
+    limited.finish.only = Range::new(100.25, upper - 1e-9);
+    assert_eq!(raster.raster().find_ranges(&limited).unwrap(), limited);
+    let drawing = draw(&limited);
+    for (column, row) in [
+        (0, 0),
+        (100, 40),
+        (150, 60),
+        (151, 60),
+        (200, 90),
+        (299, 199),
+    ] {
+        let value = f64::from(value(column, row));
+        let (one, other) = (pixel(&plain, column, row), pixel(&drawing, column, row));
+        match (100.25..=upper).contains(&value) {
+            true => assert_eq!(one, other, "{column}, {row}"),
+            false => assert_eq!(other[3], 0, "{column}, {row}"),
+        }
+    }
+    assert_ne!(pixel(&drawing, 150, 60)[3], 0);
+}
+
+#[test]
 fn hidden_heights_give_no_slope_to_the_pixels_beside_them() {
     let (_folder, path) = file(hills);
     let raster = placed(&path);

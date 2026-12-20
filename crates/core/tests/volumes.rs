@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Base, Crs, Outline, Outlines, Raster, Rim, Volume, Volumes};
+use geotiffy_core::{Base, Crs, Outline, Outlines, Range, Raster, Rim, Volume, Volumes};
 use tempfile::TempDir;
 
 const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
@@ -126,6 +126,38 @@ fn a_cone_on_level_ground_is_as_large_as_geometry_says() {
     let below = volume.area * 5.0 - (CONE - tip) * GROUND;
     assert_close(volume.below, below, CONE * 1e-3);
     assert_close(volume.net(), volume.above - volume.below, 1e-9);
+}
+
+#[test]
+fn between_two_limits_lie_the_area_there_and_the_volumes_against_each_level() {
+    let (_folder, at) = folder();
+    let file = at("cone.tif");
+    write(&file, |x, y| 100.0 + cone(x, y));
+    let limits = Range::new(105.0, 110.0).unwrap();
+    let raster = Raster::open(&file).unwrap();
+    let between = raster.between(1, limits, &mut go_on).unwrap();
+    drop(raster);
+    assert!(between.in_metres);
+    // A ring of the cone, from 30 metres from its middle, where it is 5 metres high, to 20, where it is 10.
+    let ring = PI * (30.0 * 30.0 - 20.0 * 20.0) * GROUND;
+    assert_close(between.area, ring, ring * 0.01);
+    let same = |found: f64, expected: f64| assert_close(found, expected, expected.abs() * 1e-12);
+    same(
+        between.above.unwrap(),
+        one(&file, None, &Base::Level(105.0)).above,
+    );
+    same(
+        between.below.unwrap(),
+        one(&file, None, &Base::Level(110.0)).below,
+    );
+    // Values in a unit that is not one of length have an area, but no volume.
+    test_files::measure_in(&file, "%");
+    let raster = Raster::open(&file).unwrap();
+    let other = raster.between(1, limits, &mut go_on).unwrap();
+    assert_eq!(
+        (other.area, other.above, other.below),
+        (between.area, None, None)
+    );
 }
 
 #[test]

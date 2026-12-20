@@ -68,6 +68,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   each direction as strong as a slope faces it, as GDAL's multidirectional shading: ridges show whichever way they run. So can
   "Terrain", `geotiffy terrain hillshade --several-sides` and `raster.terrain("hillshade", ..., several_sides=True)` in Python.
   A style with it is saved as one that Geotiffy 0.1.0 says is from a later version; other styles stay as they were.
+- **Only the values between two limits:** "Show only values between two limits" in the panel "Style" of a band leaves the rest of it
+  see-through, while the colours stay as the range gives them. The limits are typed or dragged on the histogram, which is darker outside
+  them, and the panel says how large the area shown is and, for heights, what lies above the lower limit and what is missing below the
+  upper one. A style with limits is saved as one that Geotiffy 0.1.0 says is from a later version. The same numbers come from
+  `geotiffy volume --between LOW,HIGH` and `raster.between(low, high)` in Python, and `geotiffy picture --style` draws such a style.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
   For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.

@@ -1,5 +1,5 @@
-//! A histogram in the panel "Style" with handles to drag: the ends of a range, or the limits of classes. The map follows while
-//! they move.
+//! A histogram in the panel "Style" with handles to drag: the ends of a range, the limits of classes, and the limits of what is
+//! seen. The map follows while they move.
 
 use std::collections::HashMap;
 
@@ -80,8 +80,7 @@ impl Histograms {
         self.kept.retain(|(layer, _), _| is_there(layer.to_owned()));
     }
 
-    /// What was counted for a band, if it could be.
-    #[cfg(test)]
+    /// What was counted last for a band, if it could be, and it has data.
     pub fn counted(&self, band: (LayerId, usize)) -> Option<&Histogram> {
         let kept = self.kept.get(&band)?;
         kept.counted.as_ref()?.as_ref().ok()?.as_ref()
@@ -119,7 +118,7 @@ impl Axis {
 }
 
 /// Rounded to what one point of the window can tell apart, so that a dragged end reads as 37.5 and not as 37.4831.
-fn rounded(value: f64, step: f64) -> f64 {
+pub fn rounded(value: f64, step: f64) -> f64 {
     let power = step.log10().floor();
     if !power.is_finite() {
         return value;
@@ -137,20 +136,30 @@ fn rounded(value: f64, step: f64) -> f64 {
     }
 }
 
-/// Draws a histogram with a handle at each of `values`, which stay in rising order. `names` say what each handle is, for
-/// those who do not see it. `colour` gives a value its colour on the map, if the bars are to show it. Says whether a handle
-/// was moved, by the pointer or by the arrow keys.
+/// Handles on one histogram that stay in rising order, each between those beside it.
+pub struct Group<'a> {
+    pub values: &'a mut [f64],
+    /// What each handle is, for those who do not see it.
+    pub names: &'a [String],
+    /// Whether they are the limits of what is seen. They are drawn in another colour, with what lies outside them shaded, and
+    /// beside other handles they are taken in the upper half of the histogram, the others in the lower one.
+    pub is_limit: bool,
+}
+
+/// Draws a histogram with the handles of each group. `colour` gives a value its colour on the map, if the bars are to show
+/// it. Says for each group whether one of its handles was moved, by the pointer or by the arrow keys.
 pub fn show(
     ui: &mut Ui,
     salt: impl std::hash::Hash + std::fmt::Debug,
     histogram: &Histogram,
-    values: &mut [f64],
-    names: &[String],
+    groups: &mut [Group],
     colour: impl Fn(f64) -> Option<Color32>,
-) -> bool {
+) -> Vec<bool> {
+    let mut moved = vec![false; groups.len()];
     let (whole, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
     let steps = histogram.counts.len();
-    let ends = values.iter().fold(
+    let values = groups.iter().flat_map(|group| group.values.iter());
+    let ends = values.fold(
         (histogram.edge(0), histogram.edge(steps)),
         |(low, high), &value| (low.min(value), high.max(value)),
     );
@@ -165,10 +174,10 @@ pub fn show(
         width: whole.width() - 2.0 * REACH,
     };
     if !(axis.width > 0.0 && (axis.high - axis.low).is_finite()) {
-        return false;
+        return moved;
     }
 
-    let visuals = ui.visuals();
+    let visuals = ui.visuals().clone();
     let painter = ui.painter_at(whole);
     let bottom = whole.bottom() - 4.0;
     let highest = histogram.counts.iter().copied().max().unwrap_or(0).max(1) as f32;
@@ -187,16 +196,76 @@ pub fn show(
     let line = visuals.widgets.noninteractive.bg_stroke;
     painter.hline(whole.x_range(), bottom, line);
 
+    let is_shared = groups.len() > 1;
+    let middle = whole.center().y;
+    for (number, group) in groups.iter_mut().enumerate() {
+        let rows = match (is_shared, group.is_limit) {
+            (false, _) => whole.y_range(),
+            (true, true) => (whole.top()..=middle).into(),
+            (true, false) => (middle..=whole.bottom()).into(),
+        };
+        let salt = (&salt, number);
+        moved[number] = show_group(ui, salt, &axis, rows, group);
+        if group.is_limit
+            && let [low, .., high] = group.values[..]
+        {
+            // What is not seen is shaded.
+            let shade = visuals.extreme_bg_color.gamma_multiply(0.7);
+            let outside =
+                |from: f32, to: f32| Rect::from_x_y_ranges(from..=to, whole.top()..=bottom);
+            painter.rect_filled(outside(whole.left(), axis.x(low)), 0.0, shade);
+            painter.rect_filled(outside(axis.x(high), whole.right()), 0.0, shade);
+        }
+    }
+    for (number, group) in groups.iter().enumerate() {
+        let id = |index: usize| ui.make_persistent_id(((&salt, number), "handle", index));
+        for (index, &value) in group.values.iter().enumerate() {
+            let is_held =
+                ui.ctx().dragged_id() == Some(id(index)) || ui.memory(|it| it.has_focus(id(index)));
+            let colour = match (is_held, group.is_limit) {
+                (true, _) => visuals.selection.bg_fill,
+                (false, true) => visuals.warn_fg_color,
+                (false, false) => visuals.strong_text_color(),
+            };
+            let x = axis.x(value);
+            painter.vline(x, whole.top()..=bottom, Stroke::new(1.5, colour));
+            // Limits are held at the top, the others at the bottom.
+            let at = match group.is_limit && is_shared {
+                true => whole.top() + 5.0,
+                false => bottom,
+            };
+            let grip = Rect::from_center_size(pos2(x, at), vec2(7.0, 9.0));
+            painter.rect(
+                grip,
+                2.0,
+                colour,
+                Stroke::new(1.0, visuals.extreme_bg_color),
+                StrokeKind::Middle,
+            );
+        }
+    }
+    moved
+}
+
+/// Lets the handles of a group be taken within `rows` of the histogram. Says whether one was moved.
+fn show_group(
+    ui: &mut Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    axis: &Axis,
+    rows: egui::Rangef,
+    group: &mut Group,
+) -> bool {
+    let values = &mut *group.values;
     let mut is_moved = false;
     for index in 0..values.len() {
         let x = axis.x(values[index]);
-        let reach = Rect::from_x_y_ranges(x - REACH..=x + REACH, whole.y_range());
+        let reach = Rect::from_x_y_ranges(x - REACH..=x + REACH, rows);
         let id = ui.make_persistent_id((&salt, "handle", index));
         let handle = ui.interact(reach, id, Sense::click_and_drag());
         if handle.clicked() || handle.drag_started() {
             handle.request_focus();
         }
-        let name = names.get(index).map_or("", String::as_str);
+        let name = group.names.get(index).map_or("", String::as_str);
         let value = values[index];
         handle.widget_info(|| {
             let mut info = egui::WidgetInfo::labeled(egui::Role::Slider, true, name);
@@ -244,23 +313,7 @@ pub fn show(
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
-        let handle = handle.on_hover_text(super::status::number_text(values[index]));
-
-        let x = axis.x(values[index]);
-        let is_held = handle.dragged() || handle.has_focus();
-        let colour = match is_held {
-            true => visuals.selection.bg_fill,
-            false => visuals.strong_text_color(),
-        };
-        painter.vline(x, whole.top()..=bottom, Stroke::new(1.5, colour));
-        let grip = Rect::from_center_size(pos2(x, bottom), vec2(7.0, 9.0));
-        painter.rect(
-            grip,
-            2.0,
-            colour,
-            Stroke::new(1.0, visuals.extreme_bg_color),
-            StrokeKind::Middle,
-        );
+        handle.on_hover_text(super::status::number_text(values[index]));
     }
     is_moved
 }

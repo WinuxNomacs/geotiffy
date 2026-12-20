@@ -519,7 +519,7 @@ impl Computing {
                 self.show_start_over(ui);
             });
         ui.separator();
-        let task = Ok(Task::Colour(raster.style.clone()));
+        let task = Ok(Task::Colour(Box::new(raster.style.clone())));
         self.use_one(ui, raster, around, task);
         self.show_end(ui, actions);
     }

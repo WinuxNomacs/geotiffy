@@ -12,6 +12,7 @@ __all__ = [
     "SavedCopy",
     "basemap",
     "basemaps",
+    "between",
     "build_overviews",
     "calculate",
     "colours",
@@ -230,6 +231,7 @@ def zones(
     values_band: int,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
+def between(raster: Raster, band: int, lower: float, upper: float, progress: _Progress | None) -> dict[str, Any]: ...
 def volumes(
     raster: Raster,
     band: int,

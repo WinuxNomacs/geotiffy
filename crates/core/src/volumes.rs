@@ -2,9 +2,11 @@
 
 use crate::cut::Outlines;
 use crate::error::{Error, Result};
+use crate::finish::takes_in;
 use crate::job::OnProgress;
 use crate::raster::Raster;
 use crate::relief::metres_of;
+use crate::style::Range;
 use crate::table::{Cell, Table};
 use crate::within::{RimPixel, Within};
 
@@ -61,6 +63,21 @@ impl Volume {
     pub fn net(&self) -> f64 {
         self.above - self.below
     }
+}
+
+/// What lies between two limits of a surface, everywhere in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Between {
+    pub limits: Range,
+    /// Where the values lie from the lower limit to the upper one.
+    pub area: f64,
+    /// What lies above the lower limit, as [`Raster::volumes`] finds it against that level. `None` when the values are in a
+    /// unit that is not one of length.
+    pub above: Option<f64>,
+    /// What is missing below the upper limit, as [`Raster::volumes`] finds it against that level.
+    pub below: Option<f64>,
+    /// As in [`Volumes`].
+    pub in_metres: bool,
 }
 
 /// A height that changes evenly: at a place, to the right and downwards.
@@ -211,6 +228,44 @@ impl Raster {
     }
 }
 
+impl Raster {
+    /// The area where the values of a band, counted from 1, lie between two limits, with what lies above the lower one and what
+    /// is missing below the upper one. The limits are what the values stand for, with the scale and the offset of the band, as
+    /// a level of [`Raster::volumes`] is.
+    pub fn between(&self, band: usize, limits: Range, on_progress: OnProgress) -> Result<Between> {
+        let about = self.number_band(band)?;
+        let within = Within::new(&[(self, band)], false, None)?;
+        let own = match within.in_metres() {
+            true => metres_of(about.unit.as_deref()).ok(),
+            false => Some(1.0),
+        };
+        let (mut area, mut above, mut below) = (0.0, 0.0, 0.0);
+        within.each_row(on_progress, &mut |row| {
+            let inside = row.inside.iter().enumerate().filter(|(_, inside)| **inside);
+            for (index, _) in inside {
+                let value = row.bands[0][index];
+                if value.is_nan() {
+                    continue;
+                }
+                let size = row.areas[index];
+                if takes_in(about, limits, value) {
+                    area += size;
+                }
+                above += (value - limits.low()).max(0.0) * size;
+                below += (limits.high() - value).max(0.0) * size;
+            }
+            Ok(())
+        })?;
+        Ok(Between {
+            limits,
+            area,
+            above: own.map(|own| above * own),
+            below: own.map(|own| below * own),
+            in_metres: within.in_metres(),
+        })
+    }
+}
+
 /// The base that follows from the heights along an outline.
 fn found_along(pixels: &[RimPixel], rim: Rim) -> Result<Plane> {
     if pixels.is_empty() {
@@ -256,6 +311,20 @@ fn found_along(pixels: &[RimPixel], rim: Rim) -> Result<Plane> {
         right: (xz * yy - yz * xy) / size,
         down: (yz * xx - xz * xy) / size,
     })
+}
+
+impl Between {
+    pub fn table(&self) -> Table {
+        let titles = ["lower", "upper", "area", "above_lower", "below_upper"];
+        let row = vec![
+            Cell::Number(self.limits.low()),
+            Cell::Number(self.limits.high()),
+            Cell::Number(self.area),
+            self.above.into(),
+            self.below.into(),
+        ];
+        Table::new(titles.map(str::to_owned).to_vec(), vec![row])
+    }
 }
 
 impl Volumes {

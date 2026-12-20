@@ -154,6 +154,8 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
 - A band can also be shown in classes, of equal steps or equal numbers of pixels, or with a colour for each of its values.
   Their limits, colours and names can be changed, and the limits dragged on a histogram. Heights can be shown as a relief, lit
   from any side or from several at once, alone or with colours.
+- "Show only values between two limits" leaves the rest of a band see-through, and says how large the area that remains is and
+  what lies above and below its limits.
 - "Finishing" in the same panel changes brightness, contrast, saturation and gamma, smooths the pixels, and hides values
   that stand for no data.
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also

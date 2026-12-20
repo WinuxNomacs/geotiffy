@@ -86,6 +86,7 @@ fn is_quiet(app: &App) -> bool {
         && app.finding.is_none()
         && app.to_find.is_empty()
         && !app.styling.histograms.is_counting()
+        && !app.styling.limits.is_measuring()
         && app.saving_files.is_empty()
         && app.fetching_styles.is_empty()
         && app.fetching_looks.is_empty()
@@ -168,6 +169,10 @@ fn layers(window: &mut Window) -> Vec<String> {
 }
 
 fn click(window: &mut Window, label: &str) {
+    // A button below the bottom of a panel that scrolls takes no click until it is scrolled to,
+    // as for a person, and the scroll takes a few frames.
+    window.get_by_label(label).scroll_to_me();
+    window.run_steps(4);
     window.get_by_label(label).click();
     // A menu shows only in the frame after the one it is measured in.
     window.run_steps(4);

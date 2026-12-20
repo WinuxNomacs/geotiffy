@@ -265,6 +265,26 @@ def test_volumes_are_those_of_a_box(tmp_path):
     assert [it.name for it in raster.volumes(tmp_path / "places.geojson", 50)] == ["1", "2"]
 
 
+def test_between_two_heights_lie_the_top_of_the_box_and_the_volumes_against_each(tmp_path):
+    surface = np.full((60, 80), 50, "float32")
+    surface[20:40, 30:40] = 53
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 60, WEST + 80, NORTH)}
+    geotiffy.write(tmp_path / "surface.tif", surface, units="m", **place)
+    raster = geotiffy.open(tmp_path / "surface.tif")
+
+    top = raster.between(52, 54)
+    assert (top.lower, top.upper, top.in_metres) == (52, 54, True)
+    assert top.area == pytest.approx(200 * GROUND, rel=1e-5)
+    assert top.above_lower == raster.volume(52).above == pytest.approx(200 * GROUND, rel=1e-5)
+    assert top.below_upper == raster.volume(54).below
+    with pytest.raises(ValueError, match="not higher"):
+        raster.between(54, 52)
+
+    geotiffy.write(tmp_path / "shares.tif", surface, units="%", **place)
+    shares = geotiffy.open(tmp_path / "shares.tif").between(52, 54)
+    assert (shares.area, shares.above_lower, shares.below_upper) == (top.area, None, None)
+
+
 def test_each_base_follows_from_the_outline_in_its_own_way(hills, heights):
     """On an even slope the tilted plane is the ground itself, and as much lies above the mean as is missing below it."""
     raster = geotiffy.open(hills)

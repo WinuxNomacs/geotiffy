@@ -22,8 +22,8 @@ pub const STYLE_SUFFIX: &str = ".style.json";
 /// Raised when an older program could not read the file any more.
 const VERSION: u32 = 2;
 
-/// Of a style that light from several sides is not part of. Version 0.1.0 reads it.
-const VERSION_WITHOUT_SEVERAL_SIDES: u32 = 1;
+/// Of a style without light from several sides and without limits of what is seen. Version 0.1.0 reads it.
+const VERSION_OF_0_1: u32 = 1;
 
 /// Far more than the largest style that can be made.
 const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -290,6 +290,9 @@ struct Finishing {
     smoothing: Smooth,
     /// The ends of each range of values.
     hidden: Vec<(f64, f64)>,
+    /// The lower and the upper limit of what is seen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    only: Option<(f64, f64)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -369,9 +372,9 @@ impl Document {
         };
         let is_from_several_sides = style.light().is_some_and(|light| light.from_several_sides);
         Document {
-            geotiffy_style: match is_from_several_sides {
+            geotiffy_style: match is_from_several_sides || style.finish.only.is_some() {
                 true => VERSION,
-                false => VERSION_WITHOUT_SEVERAL_SIDES,
+                false => VERSION_OF_0_1,
             },
             show,
             finish: Finishing::of(&style.finish),
@@ -553,6 +556,7 @@ impl Finishing {
             hidden: (finish.hidden.iter())
                 .map(|range| (range.low(), range.high()))
                 .collect(),
+            only: finish.only.map(|range| (range.low(), range.high())),
         }
     }
 
@@ -571,6 +575,10 @@ impl Finishing {
             hidden: hidden
                 .map(|(low, high)| Range::new(low, high))
                 .collect::<Option<_>>()?,
+            only: match self.only {
+                Some((low, high)) => Some(Range::new(low, high)?),
+                None => None,
+            },
         })
     }
 }
@@ -663,6 +671,7 @@ mod tests {
                     saturation: 33.3,
                     smoothing: Smoothing::Cubic,
                     hidden: vec![Range::new(-9999.0, -9999.0).unwrap()],
+                    only: Range::new(-0.5, 120.25),
                 },
             };
             let text = serde_json::to_vec(&Document::of(&style)).unwrap();
@@ -710,7 +719,8 @@ mod tests {
 
     /// Version 0.1.0 reads styles of version 1, and says that one of version 2 is from a later version.
     #[test]
-    fn only_a_style_with_light_from_several_sides_is_one_that_earlier_versions_cannot_read() {
+    fn only_a_style_with_light_from_several_sides_or_limits_is_one_that_earlier_versions_cannot_read()
+     {
         let version =
             |light: Light| Document::of(&Colours::Relief { band: 1, light }.into()).geotiffy_style;
         assert_eq!(version(Light::USUAL), 1);
@@ -736,7 +746,20 @@ mod tests {
             .into(),
         ))
         .unwrap();
-        assert!(!plain.contains("several_sides"), "{plain}");
+        assert!(
+            !plain.contains("several_sides") && !plain.contains("only"),
+            "{plain}"
+        );
+        let mut limited = Style::grey(Channel::new(1, Rule::USUAL));
+        assert_eq!(Document::of(&limited).geotiffy_style, 1);
+        limited.finish.only = Range::new(2.0, 3.0);
+        let document = Document::of(&limited);
+        assert_eq!(document.geotiffy_style, 2);
+        let text = serde_json::to_string(&document).unwrap();
+        assert!(text.contains("\"only\":[2.0,3.0]"), "{text}");
+        // Limits in the wrong order make no sense.
+        let wrong = text.replace("[2.0,3.0]", "[3.0,2.0]");
+        assert!(parse(wrong.as_bytes()).is_err());
     }
 
     #[test]

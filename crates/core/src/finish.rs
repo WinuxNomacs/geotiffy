@@ -21,6 +21,10 @@ pub struct Finish {
     pub smoothing: Smoothing,
     /// Values that count as no data. A pixel is hidden when every band that is shown holds one of them.
     pub hidden: Vec<Range>,
+    /// Only values from the lower limit to the upper one are seen: a pixel is hidden when every band that is shown holds
+    /// another one, or one of `hidden`. Unlike `hidden`, it leaves the ranges as they are, so that the colours stay while the
+    /// limits move.
+    pub only: Option<Range>,
 }
 
 /// How a pixel of the drawing follows from those of the raster around it.
@@ -43,6 +47,7 @@ impl Default for Finish {
             saturation: 0.0,
             smoothing: Smoothing::None,
             hidden: Vec::new(),
+            only: None,
         }
     }
 }
@@ -58,6 +63,16 @@ impl Finish {
             .all(|it| Self::PERCENT.contains(it))
             && Self::GAMMA.contains(&self.gamma)
             && self.hidden.len() <= MOST_HIDDEN
+    }
+
+    /// Whether some pixels with data may be hidden.
+    pub(crate) fn hides_some(&self) -> bool {
+        !self.hidden.is_empty() || self.only.is_some()
+    }
+
+    /// Whether a value of this band lies outside the limits of what is seen. Not a number does.
+    pub(crate) fn leaves_out(&self, band: &BandInfo, value: f64) -> bool {
+        self.only.is_some_and(|only| !takes_in(band, only, value))
     }
 
     /// Whether a value of this band is one of those to hide.
@@ -99,6 +114,15 @@ impl Finish {
         let steep = (1.0 + self.contrast / 100.0).powi(2);
         let light = (light - 0.5) * steep + 0.5 + self.brightness / 100.0;
         (light * 255.0).round() as u8
+    }
+}
+
+/// Whether a value of a band lies in a range, as the band holds its values: a limit typed as 0.1 takes in the 32-bit number
+/// that a band holds for it. Not a number does not.
+pub(crate) fn takes_in(band: &BandInfo, range: Range, value: f64) -> bool {
+    match band.data_type == "Float32" {
+        true => (range.low() as f32..=range.high() as f32).contains(&(value as f32)),
+        false => (range.low()..=range.high()).contains(&value),
     }
 }
 

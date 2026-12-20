@@ -39,7 +39,7 @@ pub enum Task {
     Terrain { band: usize, terrain: Terrain },
     /// Red, green and blue as a style shows one file, with the opacity where not all is opaque. The ranges of the style must
     /// have been found.
-    Colour(Style),
+    Colour(Box<Style>),
 }
 
 impl Task {

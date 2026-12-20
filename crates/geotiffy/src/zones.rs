@@ -5,7 +5,9 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
-use geotiffy_core::{Base, Crs, Outlines, Raster, Rim, Values, Volumes, ZoneName, Zoned, Zones};
+use geotiffy_core::{
+    Base, Between, Crs, Outlines, Range, Raster, Rim, Values, Volumes, ZoneName, Zoned, Zones,
+};
 use serde_json::{Value, json};
 
 use crate::convert::{epsg, polygons, wrong};
@@ -60,7 +62,7 @@ struct Form {
 }
 
 #[derive(Args)]
-#[group(id = "what", required = true, multiple = false, args = ["level", "base", "against"])]
+#[group(id = "what", required = true, multiple = false, args = ["level", "base", "against", "between"])]
 pub struct Measuring {
     /// The surface
     file: PathBuf,
@@ -82,6 +84,15 @@ pub struct Measuring {
         conflicts_with_all = ["level", "base"]
     )]
     against_band: usize,
+    /// The area between two heights, what lies above the lower one and what is missing below the upper one, in the whole file
+    #[arg(
+        long,
+        value_name = "LOW,HIGH",
+        value_parser = limits,
+        allow_hyphen_values = true,
+        conflicts_with_all = ["outline", "polygons"]
+    )]
+    between: Option<Range>,
     /// Only inside the polygons of a file, each on its own: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE")]
     polygons: Option<PathBuf>,
@@ -226,7 +237,21 @@ fn describe_zones(zoned: &Zoned) -> String {
     text
 }
 
+/// Two numbers with a comma between them, the second not lower than the first.
+fn limits(text: &str) -> Result<Range, String> {
+    let parts: Vec<&str> = text.split(',').collect();
+    let numbers: Option<Vec<f64>> = parts.iter().map(|part| part.trim().parse().ok()).collect();
+    match numbers.as_deref() {
+        Some(&[low, high]) => Range::new(low, high)
+            .ok_or_else(|| "the first height must not be higher than the second".to_owned()),
+        _ => Err("two heights with a comma between them, such as 100,120.5".to_owned()),
+    }
+}
+
 pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
+    if let Some(limits) = arguments.between {
+        return between(arguments, limits);
+    }
     let outline_of = |corners: &Corners| match corners.0.len() {
         0..3 => wrong("--outline takes three corners or more"),
         _ => vec![corners.0.clone()],
@@ -282,6 +307,56 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
         }));
     }
     output::print(&describe_volumes(&found, unit))
+}
+
+fn between(arguments: &Measuring, limits: Range) -> Result<(), Box<dyn Error>> {
+    let raster = Raster::open(&arguments.file)?;
+    let found = {
+        let mut progress = Progress::new("Reading");
+        raster.between(arguments.band, limits, &mut |done| progress.update(done))?
+    };
+    if arguments.form.csv {
+        return output::print(&found.table().csv());
+    }
+    let unit = raster.info().bands[arguments.band - 1].unit.as_deref();
+    if arguments.form.json {
+        // The names are documented in docs/command-line.md: scripts depend on them.
+        return output::print_json(&json!({
+            "file": raster.info().path.display().to_string(),
+            "band": arguments.band,
+            "unit": unit,
+            "in_metres": found.in_metres,
+            "lower": limits.low(),
+            "upper": limits.high(),
+            "area": found.area,
+            "above_lower": found.above.map(number),
+            "below_upper": found.below.map(number),
+        }));
+    }
+    output::print(&describe_between(&found, unit))
+}
+
+fn describe_between(found: &Between, unit: Option<&str>) -> String {
+    let (cubic, square) = match found.in_metres {
+        true => ("m³", "m²"),
+        false => ("cubic units", "square units"),
+    };
+    let unit = unit.map(|unit| format!(" {unit}")).unwrap_or_default();
+    let (low, high) = (found.limits.low(), found.limits.high());
+    let mut text = String::new();
+    let mut line = |label: &str, value: String| {
+        writeln!(text, "{label:<21} {value}").expect("a String takes any text")
+    };
+    line("Between", format!("{low} and {high}{unit}"));
+    line("Area", format!("{:.3} {square}", found.area));
+    if let (Some(above), Some(below)) = (found.above, found.below) {
+        line(&format!("Above {low}{unit}"), format!("{above:.3} {cubic}"));
+        line(
+            &format!("Below {high}{unit}"),
+            format!("{below:.3} {cubic}"),
+        );
+    }
+    text
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.

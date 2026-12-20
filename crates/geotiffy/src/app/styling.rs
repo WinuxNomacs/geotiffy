@@ -10,10 +10,11 @@ use geotiffy_core::{
 };
 
 use super::files::LayerFile;
-use super::handles::{self, Histograms, Of};
+use super::handles::{self, Group, Histograms, Of};
 use super::labels::MapLabels;
 use super::layers::{Action, note, warning};
 use super::legend::{class_names, class_spread, number, show_ramp, texts, value_name};
+use super::limits::Limits;
 use super::panels;
 use super::sources::conversion;
 use super::status::number_text;
@@ -34,6 +35,8 @@ pub struct Styling {
     /// What was last asked of the numbers of a vector layer to divide them into classes.
     pub(super) asked: Option<Asked>,
     pub(super) histograms: Histograms,
+    /// What lies between the limits of what is seen.
+    pub(super) limits: Limits,
 }
 
 /// The file of a layer as it is drawn, with its unsaved edits, and the version of that.
@@ -214,7 +217,9 @@ impl Styling {
         match &mut style.colours {
             Colours::Classes(classes) => {
                 ui.separator();
-                self.show_limits(ui, (id, file.as_ref()), &style.finish.hidden, classes);
+                let finish = &mut style.finish;
+                let only = &mut finish.only;
+                self.show_limits(ui, (id, file.as_ref()), &finish.hidden, classes, only);
                 show_classes(ui, classes);
             }
             Colours::Values(values) => {
@@ -222,6 +227,10 @@ impl Styling {
                 self.show_values(ui, id, &raster.info, values, is_finding, actions);
             }
             _ => {}
+        }
+        if let [band] = style.bands()[..] {
+            ui.separator();
+            self.show_only(ui, (id, file.as_ref()), &raster.info, band, &mut style);
         }
         ui.separator();
         egui::CollapsingHeader::new("Finishing")
@@ -306,6 +315,9 @@ impl Styling {
         actions: &mut Vec<Action>,
     ) {
         let hidden = style.finish.hidden.clone();
+        // On the histogram of one band, with the ends of its range.
+        let mut only = style.finish.only;
+        let is_one = style.channels().len() == 1;
         // Those of classes are their limits, which are shown with them.
         let has_handles = !matches!(style.colours, Colours::Classes(_));
         let is_byte = (style.channels().iter()).all(|channel| holds_bytes(info, channel.band));
@@ -330,7 +342,8 @@ impl Styling {
         for (index, channel) in channels.iter_mut().enumerate() {
             self.show_range(ui, layer, index, channel);
             if has_handles {
-                self.show_ends(ui, (layer, file), &hidden, channel);
+                let only = is_one.then_some(&mut only);
+                self.show_ends(ui, (layer, file), &hidden, channel, only);
             }
         }
         if can_centre
@@ -347,15 +360,18 @@ impl Styling {
             channels[0].range = Range::new(-far, far);
             channels[0].rule = Rule::Typed;
         }
+        style.finish.only = only;
     }
 
-    /// The histogram of the band of a channel, with a handle at each end of its range.
+    /// The histogram of the band of a channel, with a handle at each end of its range, and at the limits of what is seen if
+    /// there are some.
     fn show_ends(
         &mut self,
         ui: &mut Ui,
         (layer, file): (LayerId, Option<&(LayerFile, u64)>),
         hidden: &[Range],
         channel: &mut Channel,
+        only: Option<&mut Option<Range>>,
     ) {
         // Levels of 8 bits as they are go from 0 to 255.
         let as_stored = (channel.rule == Rule::AsStored).then(|| Range::new(0.0, 255.0));
@@ -368,19 +384,33 @@ impl Styling {
             format!("Lower end of the range of band {band}"),
             format!("Upper end of the range of band {band}"),
         ];
-        let no_colour = |_| None;
-        if self.show_handles(
-            ui,
-            (layer, band),
-            file,
-            hidden,
-            &mut ends,
-            &names,
-            no_colour,
-        ) && let Some(range) = Range::new(ends[0], ends[1])
+        let mut limits = only
+            .as_deref()
+            .copied()
+            .flatten()
+            .map(|it| [it.low(), it.high()]);
+        let limit_names = limit_names(band);
+        let mut groups = vec![Group {
+            values: &mut ends,
+            names: &names,
+            is_limit: false,
+        }];
+        groups.extend(limits.as_mut().map(|limits| Group {
+            values: limits,
+            names: &limit_names,
+            is_limit: true,
+        }));
+        let moved = self.show_handles(ui, (layer, band), file, hidden, &mut groups, |_| None);
+        if moved.first() == Some(&true)
+            && let Some(range) = Range::new(ends[0], ends[1])
         {
             channel.range = Some(range);
             channel.rule = Rule::Typed;
+        }
+        if moved.get(1) == Some(&true)
+            && let (Some(only), Some([low, high])) = (only, limits)
+        {
+            *only = Range::new(low, high);
         }
     }
 
@@ -391,6 +421,7 @@ impl Styling {
         (layer, file): (LayerId, Option<&(LayerFile, u64)>),
         hidden: &[Range],
         classes: &mut Classes,
+        only: &mut Option<Range>,
     ) {
         let before = classes.limits().to_vec();
         if before.is_empty() {
@@ -408,29 +439,127 @@ impl Styling {
         };
         let mut limits = before.clone();
         let band = (layer, classes.channel.band);
-        if self.show_handles(ui, band, file, hidden, &mut limits, &names, colour) {
+        let mut seen = only.map(|it| [it.low(), it.high()]);
+        let seen_names = limit_names(band.1);
+        let mut groups = vec![Group {
+            values: &mut limits,
+            names: &names,
+            is_limit: false,
+        }];
+        groups.extend(seen.as_mut().map(|seen| Group {
+            values: seen,
+            names: &seen_names,
+            is_limit: true,
+        }));
+        let moved = self.show_handles(ui, band, file, hidden, &mut groups, colour);
+        if moved.first() == Some(&true) {
             for (index, (&limit, &was)) in limits.iter().zip(&before).enumerate() {
                 if limit != was {
                     classes.set_limit(index, limit);
                 }
             }
         }
+        if moved.get(1) == Some(&true)
+            && let Some([low, high]) = seen
+        {
+            *only = Range::new(low, high);
+        }
     }
 
-    /// The histogram of a band, counted from 1, with handles at `values`. Says whether one was moved.
-    #[allow(clippy::too_many_arguments)]
+    /// "Show only values between two limits", for a style of one band, counted from 1: the limits, and what lies between
+    /// them. Ranges and classes show their handles on their own histogram, and other styles on one of their own here.
+    fn show_only(
+        &mut self,
+        ui: &mut Ui,
+        (layer, file): (LayerId, Option<&(LayerFile, u64)>),
+        info: &RasterInfo,
+        band: usize,
+        style: &mut Style,
+    ) {
+        let mut is_on = style.finish.only.is_some();
+        let hint = "Everything else is see-through. Below them: the area that they cover, and for heights what lies above the lower one and what is missing below the upper one";
+        let checkbox = ui.checkbox(&mut is_on, "Show only values between two limits");
+        if checkbox.on_hover_text(hint).changed() {
+            style.finish.only = match is_on {
+                true => self.first_limits(layer, style),
+                false => None,
+            };
+        }
+        let Some(only) = style.finish.only else {
+            return;
+        };
+        let (mut low, mut high) = (only.low(), only.high());
+        let speed = ((high - low).abs() / 200.0).max(1e-6);
+        ui.horizontal(|ui| {
+            let label = ui.label("From:");
+            ui.add(DragValue::new(&mut low).speed(speed))
+                .labelled_by(label.id);
+            let label = ui.label("to");
+            ui.add(DragValue::new(&mut high).speed(speed))
+                .labelled_by(label.id);
+        });
+        if (low, high) != (only.low(), only.high()) {
+            style.finish.only = Range::new(low.min(high), low.max(high));
+        }
+        let has_histogram = match &style.colours {
+            Colours::Ramp { channel, .. } => {
+                channel.range.is_some() || channel.rule == Rule::AsStored
+            }
+            Colours::Classes(classes) => !classes.limits().is_empty(),
+            _ => false,
+        };
+        if !has_histogram && let Some(only) = style.finish.only {
+            let mut ends = [only.low(), only.high()];
+            let names = limit_names(band);
+            let mut groups = [Group {
+                values: &mut ends,
+                names: &names,
+                is_limit: true,
+            }];
+            let hidden = style.finish.hidden.clone();
+            let moved = self.show_handles(ui, (layer, band), file, &hidden, &mut groups, |_| None);
+            if moved.first() == Some(&true) {
+                style.finish.only = Range::new(ends[0], ends[1]);
+            }
+        }
+        if let Some(only) = style.finish.only {
+            self.limits.show(ui, layer, file, info, band, only);
+        }
+    }
+
+    /// Where limits begin: around the middle half of the values, so that something is hidden at once and the handles stand
+    /// apart from the ends of the range.
+    fn first_limits(&self, layer: LayerId, style: &Style) -> Option<Range> {
+        let band = *style.bands().first()?;
+        let (low, high) = match self.histograms.counted((layer, band)) {
+            Some(histogram) => (histogram.edge(0), histogram.edge(histogram.counts.len())),
+            None => {
+                let range = style.channels().first().and_then(|channel| channel.range)?;
+                (range.low(), range.high())
+            }
+        };
+        let quarter = (high - low) / 4.0;
+        let step = (high - low) / 200.0;
+        Range::new(
+            handles::rounded(low + quarter, step),
+            handles::rounded(high - quarter, step),
+        )
+        .or(Range::new(low, high))
+    }
+
+    /// The histogram of a band, counted from 1, with groups of handles. Says for each group whether one of its handles was
+    /// moved, and nothing while there is no histogram.
     fn show_handles(
         &mut self,
         ui: &mut Ui,
         (layer, band): (LayerId, usize),
         file: Option<&(LayerFile, u64)>,
         hidden: &[Range],
-        values: &mut [f64],
-        names: &[String],
+        groups: &mut [Group],
         colour: impl Fn(f64) -> Option<egui::Color32>,
-    ) -> bool {
+    ) -> Vec<bool> {
         let Some((file, version)) = file else {
-            return false;
+            return Vec::new();
         };
         let of = Of {
             file: *version,
@@ -442,18 +571,18 @@ impl Styling {
                     ui.spinner();
                     ui.weak("Counting the values");
                 });
-                false
+                Vec::new()
             }
             // The notes say that there are no pixels with data.
-            Some(Ok(None)) => false,
+            Some(Ok(None)) => Vec::new(),
             Some(Err(problem)) => {
                 warning(ui, &problem);
-                false
+                Vec::new()
             }
             Some(Ok(Some(histogram))) => {
-                let salt = (layer, band, names.len());
-                let response =
-                    ui.scope(|ui| handles::show(ui, salt, &histogram, values, names, colour));
+                let sizes: Vec<usize> = groups.iter().map(|group| group.values.len()).collect();
+                let salt = (layer, band, sizes);
+                let response = ui.scope(|ui| handles::show(ui, salt, &histogram, groups, colour));
                 if histogram.is_estimate {
                     response
                         .response
@@ -704,6 +833,14 @@ fn hidden_values(text: &str) -> Option<Vec<Range>> {
 }
 
 /// A style is about the numbers in the file, and all else in the window shows what they stand for.
+/// Of the handles at the limits of what is seen.
+fn limit_names(band: usize) -> [String; 2] {
+    [
+        format!("Lowest value seen of band {band}"),
+        format!("Highest value seen of band {band}"),
+    ]
+}
+
 fn show_conversion(ui: &mut Ui, info: &RasterInfo, style: &Style) {
     let is_about_numbers = !matches!(
         style.colours,

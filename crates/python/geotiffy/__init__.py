@@ -27,6 +27,7 @@ from ._projects import Layer, Project, open_project
 from ._raster import Band, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
     BandComparison,
+    Between,
     Check,
     Comparison,
     Contours,
@@ -47,6 +48,7 @@ __all__ = [
     "Band",
     "BandComparison",
     "Basemap",
+    "Between",
     "Bounds",
     "Changes",
     "Check",

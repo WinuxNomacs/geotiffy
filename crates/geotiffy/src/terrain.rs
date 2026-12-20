@@ -156,7 +156,13 @@ pub fn colour(arguments: &Colouring) -> Result<(), Box<dyn Error>> {
     let style = source.style(arguments.style.as_deref())?;
     let sources = slice::from_ref(&arguments.source);
     let (result, changes) = (&arguments.result, &arguments.changes);
-    run(&Task::Colour(style), sources, result, changes, "Colouring")
+    run(
+        &Task::Colour(Box::new(style)),
+        sources,
+        result,
+        changes,
+        "Colouring",
+    )
 }
 
 pub fn contour(arguments: &Contouring) -> Result<(), Box<dyn Error>> {

@@ -34,7 +34,7 @@ impl Colouring {
             self.style.colours,
             Colours::Bands(_) | Colours::Ramp { .. } | Colours::Relief { .. }
         );
-        !shows_all || !self.style.finish.hidden.is_empty()
+        !shows_all || self.style.finish.hides_some()
     }
 
     /// How many pixels around one have a say in its colour.
@@ -70,7 +70,7 @@ impl Colouring {
             let parts = layer.iter().map(|value| value / self.opaque);
             parts.map(|part| part.clamp(0.0, 1.0)).collect()
         });
-        if !self.style.finish.hidden.is_empty() {
+        if self.style.finish.hides_some() {
             let opacity = opacity.get_or_insert_with(|| vec![1.0; window.width * window.height]);
             hide(&self.style, &inks, &shown, opacity);
         }

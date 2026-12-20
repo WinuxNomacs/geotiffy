@@ -19,4 +19,15 @@ try {
   Start-Sleep 2
   [Shot]::Save($h,"$Out\handles-moved.png")
   "moved"
+  # Only the values between two limits, with their own pair of handles, the rest of the histogram shaded, and what lies between them.
+  Press 'Show only values between two limits'; Start-Sleep 3
+  [Shot]::Save($h,"$Out\only.png")
+  "area shown: $([bool]$w.FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Area shown:'))))"
+  $r = (Find 'Lowest value seen of band 1').Current.BoundingRectangle
+  $from = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + 4))
+  [Shot]::Click($h, $from.X, $from.Y); Start-Sleep -Milliseconds 500
+  foreach ($i in 1..8) { [Shot]::Key($h, 0x25); Start-Sleep -Milliseconds 150 }
+  Start-Sleep 3
+  [Shot]::Save($h,"$Out\only-moved.png")
+  "limit moved"
 } catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

@@ -396,7 +396,7 @@ fn what_cannot_be_is_refused() {
     assert!(refusal(&Task::Terrain { band, terrain }, &usual).contains("band 2"));
     let (band, terrain) = (1, below);
     assert!(refusal(&Task::Terrain { band, terrain }, &usual).contains("light"));
-    let grey = |band| Task::Colour(Style::grey(Channel::new(band, Rule::Extremes)));
+    let grey = |band| Task::Colour(Box::new(Style::grey(Channel::new(band, Rule::Extremes))));
     assert!(refusal(&grey(3), &usual).contains("band 3"));
     for options in [
         ConvertOptions {
@@ -428,7 +428,12 @@ fn ramp(band: usize, light: Option<Light>) -> Colours {
 
 /// The file holds what the drawing shows, pixel by pixel. One that cannot be seen has no colour.
 fn assert_as_drawn(style: &Style, file: &Path, has_opacity: bool) {
-    let (_result, made) = attempt(&Task::Colour(style.clone()), file, &Default::default()).unwrap();
+    let (_result, made) = attempt(
+        &Task::Colour(Box::new(style.clone())),
+        file,
+        &Default::default(),
+    )
+    .unwrap();
     let info = made.info();
     let roles: Vec<_> = (info.bands.iter())
         .map(|band| band.role.clone().unwrap())
@@ -536,7 +541,7 @@ fn colours_can_be_stored_in_any_way() {
     let file = at("hills.tif");
     write_hills(&file);
     test_files::make_holes(&file, &[(100, 100)]);
-    let task = Task::Colour(shown(ramp(1, None), &file));
+    let task = Task::Colour(Box::new(shown(ramp(1, None), &file)));
     let jpeg = ConvertOptions {
         compression: Compression::Jpeg { quality: 90 },
         ..Default::default()

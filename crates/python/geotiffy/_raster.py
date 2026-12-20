@@ -40,6 +40,7 @@ from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Place, wanted
 from ._results import (
     BandComparison,
+    Between,
     Check,
     Comparison,
     Contours,
@@ -608,6 +609,16 @@ class Raster:
         compared = to_base(level, base, against, against_band)
         [found] = _engine.volumes(self._engine, self._one(band), compared, None, place, progress)
         return Volume(**{**found, "name": None})
+
+    def between(self, lower: float, upper: float, *, band: int = 1, progress: Progress | None = None) -> Between:
+        """The area where the heights lie from `lower` to `upper`, as the window shows it with "Show only from ... to ...", with
+        what lies above the lower height and what is missing below the upper one, in the whole file.
+
+            ring = dsm.between(105, 110)
+            print(ring.area, ring.above_lower, ring.below_upper)
+        """
+        found = _engine.between(self._engine, self._one(band), lower, upper, progress)
+        return Between(**found)
 
     def volumes(
         self,
