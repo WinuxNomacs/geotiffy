@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use eframe::egui::{self, DragValue, RichText, Ui, vec2};
 use geotiffy_core::{
-    ColourBy, Features, Finish, Holds, Key, LayerId, MOST_FEATURE_CLASSES, PointShape, Quantity,
-    Ramp, Split, VectorLayer, VectorStyle,
+    ColourBy, Features, Finish, Holds, Key, Label, LayerId, MOST_FEATURE_CLASSES, PointShape,
+    Quantity, Ramp, Split, VectorLayer, VectorStyle,
 };
 
-use super::layers::{Action, note};
+use super::labels::Told;
+
+use super::layers::{Action, note, warning};
 use super::legend::{number, show_ramp};
 use super::panels;
 use super::styling::{Styling, choice, choose_ramp, file_buttons, labelled, steady};
@@ -88,21 +90,24 @@ pub struct Others {
 }
 
 impl Styling {
-    /// `features` are those of the layer, once the window has them, and `others` the other layers of the kind.
+    /// `features` are those of the layer, once the window has them, with what its labels came to in the view, and `others`
+    /// the other layers of the kind.
     pub(super) fn show_vector(
         &mut self,
         ui: &mut Ui,
         id: LayerId,
         vector: &VectorLayer,
-        features: Option<&Arc<Features>>,
+        features: Option<(&Arc<Features>, Option<&Told>)>,
         others: &[(LayerId, &str)],
         actions: &mut Vec<Action>,
     ) {
         let mut style = vector.style.clone();
         show_marks(ui, &mut style);
         ui.separator();
-        if let Some(features) = features {
+        if let Some((features, labels)) = features {
             self.show_colours(ui, id, vector, features, &mut style);
+            ui.separator();
+            show_labels(ui, vector, features, &mut style, labels);
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
@@ -398,6 +403,99 @@ pub type Asked = ((LayerId, usize), Split, usize, Vec<f64>);
 fn set_reversed(colours: &mut ColourBy, reversed: bool) {
     if let ColourBy::Ramp { is_reversed, .. } | ColourBy::Classes { is_reversed, .. } = colours {
         *is_reversed = reversed;
+    }
+}
+
+/// What is written at the features, how large and in which colour.
+fn show_labels(
+    ui: &mut Ui,
+    vector: &VectorLayer,
+    features: &Features,
+    style: &mut VectorStyle,
+    counts: Option<&Told>,
+) {
+    const NONE: &str = "None";
+    let name = |by: &Quantity| match by {
+        Quantity::Height => By::Height.name().to_owned(),
+        Quantity::Column(name) => name.clone(),
+    };
+    let before = style.label.as_ref().map(|label| label.by.clone());
+    let mut by = before.clone();
+    let chosen = before.as_ref().map_or(NONE.to_owned(), name);
+    choice(ui, "Label by:", &chosen, |ui| {
+        ui.selectable_value(&mut by, None, NONE);
+        if vector.info.heights.is_some() {
+            let height = Some(Quantity::Height);
+            ui.selectable_value(&mut by, height, By::Height.name());
+        }
+        for column in &vector.info.columns {
+            // A style keeps names up to a length.
+            if is_kept(&column.name) {
+                let other = Some(Quantity::Column(column.name.clone()));
+                ui.selectable_value(&mut by, other, &column.name);
+            } else {
+                let entry = egui::Button::selectable(false, &column.name);
+                ui.add_enabled(false, entry)
+                    .on_disabled_hover_text("The name is too long to label by");
+            }
+        }
+    });
+    if by != before {
+        // The size and the colour stay when the labels are of something else.
+        style.label = by.map(|by| match style.label.take() {
+            Some(label) => Label { by, ..label },
+            None => Label::new(by),
+        });
+    }
+    let Some(label) = &mut style.label else {
+        return;
+    };
+    labelled(ui, "Text size:", |ui, id| {
+        let field = DragValue::new(&mut label.size)
+            .range(Label::SMALLEST..=Label::LARGEST)
+            .speed(0.1)
+            .max_decimals(0);
+        ui.add(field).labelled_by(id);
+    });
+    labelled(ui, "Text colour:", |ui, _| {
+        choose_colour(ui, &mut label.colour, "the labels");
+    });
+    if !label.is_in(features) {
+        note(
+            ui,
+            "The file has no such column, so that the layer has no labels.",
+        );
+        return;
+    }
+    match counts {
+        Some(Ok(counts)) => {
+            if counts.left_out > 0 {
+                let count = counts.left_out;
+                let are = if count == 1 { "label is" } else { "labels are" };
+                note(
+                    ui,
+                    &format!(
+                        "{count} {are} left out here, to keep the others readable. Zoom in to see more."
+                    ),
+                );
+            }
+            if counts.with_unknown_letters > 0 {
+                let count = counts.with_unknown_letters;
+                let have = if count == 1 {
+                    "label has"
+                } else {
+                    "labels have"
+                };
+                note(
+                    ui,
+                    &format!(
+                        "{count} {have} letters that the built-in font lacks. They show as small boxes."
+                    ),
+                );
+            }
+        }
+        Some(Err(message)) => warning(ui, message),
+        None => {}
     }
 }
 

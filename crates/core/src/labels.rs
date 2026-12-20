@@ -91,6 +91,12 @@ impl Label {
         (Self::SMALLEST..=Self::LARGEST).contains(&self.size) && is_short(self.by.name())
     }
 
+    /// Whether it can be drawn at this size in pixels. A screen with small pixels has several of them to a point, so
+    /// that this allows more than a style can ask for.
+    fn can_be_drawn(&self) -> bool {
+        (1.0..=Self::LARGEST * 8.0).contains(&self.size) && is_short(self.by.name())
+    }
+
     /// The colour around the letters, which they are read against on any ground: white around dark letters, and black
     /// around light ones.
     pub fn edge(&self) -> [u8; 3] {
@@ -197,7 +203,7 @@ impl PlacedFeatures {
             width,
             height,
         };
-        if style.label.is_none() || !label.is_possible() {
+        if style.label.is_none() || !label.can_be_drawn() {
             return Ok(labels);
         }
         let tile = Tile::new(area, width, height, style.reach());
@@ -1252,6 +1258,27 @@ mod tests {
         }
         let long = Label::new(Quantity::Column("x".repeat(100_000)));
         assert!(!long.is_possible());
+        // On a screen with small pixels a label has more of them than a style may ask for, and is drawn all the same.
+        let features = placed(&[point(20.0, 50.0)], &[(Some("well"), None, None)]);
+        let count = |size: f32| {
+            let style = VectorStyle {
+                label: Some(Label {
+                    size,
+                    ..Label::new(Quantity::Column("name".into()))
+                }),
+                ..VectorStyle::nth(0)
+            };
+            features
+                .labels(&style, area(0.0, 0.0, 2000.0, 1000.0), 2000, 1000)
+                .unwrap()
+                .placed
+                .len()
+        };
+        assert_eq!([13.0, 200.0, 800.0].map(count), [1, 1, 1]);
+        assert_eq!(
+            [0.5, 801.0, f32::NAN, f32::INFINITY].map(count),
+            [0, 0, 0, 0]
+        );
         assert_eq!(label(13.0, [0, 0, 120]).edge(), [255; 3]);
         assert_eq!(label(13.0, [255, 255, 0]).edge(), [0; 3]);
     }

@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 4 of 8 are done and merged. Part 5
-   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): steps 1 and 2 of 4 are done, the window is next.
+   (labels) is being built on the branch `vector-labels` ([plan and progress](#part-5-labels)): steps 1 to 3 of 4 are done; Python, the documents and the Linux runs are left.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -572,7 +572,21 @@ Planned with the user on 2026-12-19. Branch `vector-labels`.
     outside ends a run, which leaving the picture has ended already; it stays as a guard). One condition that could never matter was removed.
   - **To tell the user:** text follows a line as a straight piece, it does not bend with it letter by letter. A feature of points and lines
     has its label at the point; one with a polygon, inside the polygon.
-- **Step 3, next:** the window.
+- **Step 3, built:** the window. The panel "Style" of a vector layer has a section "Labels": "Label by:" (None, the height where the file has
+  heights, or a column), "Text size:" (6 to 100) and "Text colour:". Under them it says how many labels are left out in the view, how many have
+  letters that the font lacks, or that the file has no such column (`show_labels` in `crates/geotiffy/src/app/vector_styling.rs`). The map shows
+  one picture of labels for each labelled layer (`crates/geotiffy/src/app/labels.rs`): drawn in a job for the view at the pixels of the screen,
+  shown over its layer and under the next, as see-through as the layer, and moved with the map until the picture of the new view is ready.
+  A picture saved from the window has the labels at the size of its pixels. Tests in `app/tests/vectors.rs`.
+  - 887 of 887 tests on Windows, clippy clean. 18 breaks made on purpose, all noticed.
+  - The real window (`vectors.ps1` of the skill `check-window`, which now labels the fields): labels inside the fields, along the path and
+    beside the well, sharp; the style saved beside the file brings them back when the file is opened again. Exit code 0x0.
+  - **Changed in the core:** a label is drawn up to 800 pixels high, since a screen with several pixels to a point multiplies the 100 that a
+    style may ask for.
+  - **To tell the user:** the first colour of labels is black with a white edge, which on the dark ground of an empty map reads as white
+    outlines; over a raster or a basemap it reads well, and the colour can be chosen. "Zoom to all" leaves no room for labels beside points at
+    the edge, which are cut there. Not checked: a screen with two pixels to a point (the test harness cannot change it; the Mac has one).
+- **Step 4, next:** Python, the documents, the size of the Python package, the runs on Linux.
 
 **Decided by the user, 2026-12-19:**
 
