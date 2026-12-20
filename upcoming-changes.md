@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 7 of 8 are done and merged
-   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is next, to be planned with the user.
+   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is planned ([plan](#part-8-polygon-layers-in-the-tools)); step 1 is next.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -228,7 +228,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
 7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (done, merged 2026-12-20)
-8. Polygon layers of the map in the tools
+8. Polygon layers of the map in the tools (planned 2026-12-20)
 
 ### Results of part 1
 
@@ -945,6 +945,58 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
   `styled`, `--layer`, `{"from_file": true}`) and `docs/python.md`. Linux (el9 container): 927 of 927, Python 183 passed; the check for a
   link that leads out of the folder failed there when broken, so all 24 breaks of step 4 were seen. `cargo deny` and the notices clean.
   Merged into `main`.
+
+### Part 8: polygon layers in the tools
+
+Planned 2026-12-20 with the user, from reading our code.
+
+**What there is today:** "Export" ("Keep:"), "Edit" ("Where:"), and "Zones" ("Zones:") and "Volume" ("Within:") in the panel "Analyse" each offer
+"The polygons of a file". They, `--polygons` of `convert`, `edit`, `zones` and `volume`, and `polygons=` in Python all use one loader of their own
+(`Outlines::load` and `Cut::load` in `crates/core/src/cut.rs`): GeoJSON and Shapefile only, at most 256 MB and 2 million corners, and a file with
+any point or line is refused ("it holds points or lines, and only polygons have an inside").
+
+**Decided by the user, 2026-12-20:**
+
+- **Every format the map opens** (I recommended it): files of polygons are read through the map's reader (`Features`), so GeoPackage, KML,
+  KMZ and DXF work too, not only GeoJSON and Shapefile. For a file with several layers, the window asks which one as when opening, the command
+  line takes `--polygons-layer NAME`, and Python's `polygons=` also takes a vector from `open_vector(path, layer=)`.
+- **Polygons are used, the rest is counted** (I recommended it): a layer or file that holds points or lines beside its polygons is used for its
+  polygons, and the panel, the command line and Python say how many features without polygons were left out.
+
+**Design:**
+
+- **Core:** one conversion from `Features` to `Outlines` (each feature with polygons is one outline, named by a column or by its number among all
+  features, as now), in the layer's coordinate system: the file's own, or the one assumed for it. `Outlines::load` and `Cut::load` read through
+  `Features`, with a layer name. The limit of 2 million corners stays, counted over the polygons only, with a message that names it; the limit of
+  the file becomes that of `Features` (1 GB). How long the tools take near the limit is measured in step 1. A file that names no coordinate
+  system is still refused on the command line and in Python; a layer of the map has its assumed one.
+- **Window:** each of the four lists gets "The polygons of a layer", beside "The polygons of a file", with a "Layer:" pick of the map's vector
+  layers that hold polygons, hidden or not. It comes first when the map has such a layer. Without one, it says so, as "Zones" does when there is
+  no other layer. "Zones" and "Volume" offer the layer's columns under "Names:". The features already in memory are used, never read again. A
+  layer that changes or is removed while a tool runs stops it, with the message rasters get.
+- **Command line and Python:** `--polygons-layer NAME` for `convert`, `edit`, `zones` and `volume`; `polygons=` takes a path or a vector. The
+  messages and JSON say how many features were left out.
+- **For the later 3D view:** the conversion is in the core and uses the layer's own coordinates, so a 3D view can offer the same layers. Nothing else.
+
+**Steps:**
+
+1. Core: the conversion, the loader through `Features`, the count of what is left out, the measurement near the limit. Tests.
+2. Window: "The polygons of a layer" in the four tools, and other formats under "The polygons of a file". Tests, and the skill `check-window`.
+3. Command line and Python, the documents, the Linux run, the merge.
+
+**What can go wrong (each gets a test):**
+
+| What | What should happen |
+|---|---|
+| A layer or file with points and lines beside polygons | Its polygons are used, and how many features were left out is said |
+| A layer or file without polygons | The layer is not offered; the file is refused with "it holds no polygons" |
+| More than 2 million corners of polygons | Refused with the limit named |
+| A file with several layers and none named | The message names the layers |
+| A layer without a coordinate system of its own | Its assumed one is used |
+| A layer that changes or is removed while a tool runs | The tool stops with a message |
+| Polygons that the raster's coordinate system cannot show | The message of today |
+| GeoJSON and Shapefile, as today | The same results, pixel for pixel |
+| A KMZ's picture, or a table of points, named as polygons | A message that says what it holds |
 
 ### Decided by the user, 2026-12-17
 
