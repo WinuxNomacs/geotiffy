@@ -109,6 +109,7 @@ pub fn in_pixels(style: VectorStyle, pixels_per_point: f32) -> VectorStyle {
         width: style.width * pixels_per_point,
         size: style.size * pixels_per_point,
         label,
+        look_scale: style.look_scale * pixels_per_point,
         ..style
     }
 }
@@ -225,7 +226,11 @@ impl App {
         let others = self.map.layers().iter().filter(is_vector).count();
         // A file that names its coordinate system needs no other.
         let written_in = written_in.filter(|_| info.crs.is_none());
-        let first = VectorStyle::nth(others);
+        let mut first = VectorStyle::nth(others);
+        // A file that gives its features looks of their own, as a KML does with its styles, starts with them.
+        if info.styled > 0 {
+            first.colours = geotiffy_core::ColourBy::File;
+        }
         // A project says how its layers look. Otherwise the style kept beside the file does.
         let mut style_problem = None;
         let (style, assumed) = match (look, opened.saved.take()) {

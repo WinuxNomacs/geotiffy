@@ -1,6 +1,6 @@
 //! GeoPackages in the window: the dialog that asks which layers to add, projects, reloading and styles.
 
-use geotiffy_core::{LayerContent, Style, VectorStyle};
+use geotiffy_core::{ColourBy, LayerContent, Style, VectorStyle};
 use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 use test_files::{PackageLayer, add_to_geopackage, add_to_layers, write_geopackage};
 
@@ -290,6 +290,99 @@ fn the_style_of_a_layer_of_a_geopackage_is_saved_under_its_name_and_found_again(
     );
 }
 
+/// A field, and two wells in a folder of a folder.
+const SITE_KML: &str = r#"<kml><Document><name>Site</name>
+    <Folder><name>Fields</name><Placemark><name>oats</name><Polygon><outerBoundaryIs><LinearRing>
+        <coordinates>3,45 3.01,45 3.01,45.02 3,45.02 3,45</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+    </Folder>
+    <Folder><name>Survey</name><Folder><name>Wells</name>
+        <Placemark><name>old</name><Point><coordinates>3,45</coordinates></Point></Placemark>
+        <Placemark><name>new</name><Point><coordinates>3.02,45.02</coordinates></Point></Placemark>
+    </Folder></Folder>
+</Document></kml>"#;
+
+#[test]
+fn the_folders_of_a_kml_and_the_kinds_of_a_gpx_are_asked_for_as_layers() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kml");
+    fs::write(&site, SITE_KML).unwrap();
+    let before = fs::read(&site).unwrap();
+
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a KML file");
+    window.get_by_label("It holds 2 layers. Each ticked one becomes a layer of the map.");
+    window.get_by_label("polygons, 1 feature, WGS 84");
+    window.get_by_label("points, 2 features, WGS 84");
+    click(&mut window, "Add 2 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    window.get_by_label("KML, 2 features, points, WGS 84");
+    assert!(app(&mut window).messages.is_empty());
+
+    // Its style is kept beside it under the name of the layer.
+    click(&mut window, "More for Fields");
+    click(&mut window, "Style");
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    assert!(folder.path().join("site.kml.Fields.style.json").exists());
+
+    // A project opens them without asking.
+    let project = app(&mut window).current_project();
+    let saved = folder.path().join("site.geotiffy");
+    project.save(&saved, false).unwrap();
+    let mut window = open(&[&saved]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    assert_eq!(app(&mut window).current_project().layers, project.layers);
+    assert_eq!(fs::read(&site).unwrap(), before);
+
+    // A folder gone from the file: the project keeps its layer in its place, and it says why.
+    fs::write(
+        &site,
+        SITE_KML.replace("<name>Wells</name>", "<name>Pumps</name>"),
+    )
+    .unwrap();
+    let mut window = open(&[&saved]);
+    assert_eq!(layers(&mut window), ["Survey - Wells", "Fields"]);
+    let LayerData::Missing(missing) = &app(&mut window).map.layers()[0].data else {
+        panic!("not missing");
+    };
+    assert!(
+        missing
+            .reason
+            .contains("it has no layer Survey - Wells: it has Fields, Survey - Pumps"),
+        "{}",
+        missing.reason
+    );
+    assert_eq!(app(&mut window).current_project().layers, project.layers);
+
+    // A GPX file: its tracks, without the points of the tracks.
+    let trail = folder.path().join("trail.gpx");
+    let track = r#"<gpx><trk><name>Morning</name><trkseg><trkpt lat="45" lon="3"/><trkpt lat="45.01" lon="3.01"/></trkseg></trk></gpx>"#;
+    fs::write(&trail, track).unwrap();
+    let mut window = open(&[&trail]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a GPX file");
+    click(&mut window, "track_points");
+    click(&mut window, "Add 1 layer");
+    wait(&mut window, "the layer", is_quiet);
+    assert_eq!(layers(&mut window), ["tracks"]);
+
+    // A KMZ with one folder opens at once.
+    let alone = folder.path().join("alone.kmz");
+    let one = r#"<kml><Folder><name>Wells</name><Placemark><Point><coordinates>3,45</coordinates></Point></Placemark></Folder></kml>"#;
+    test_files::write_zip(&alone, &[("doc.kml", one.as_bytes())]);
+    let mut window = open(&[&alone]);
+    assert!(
+        app(&mut window).layers_dialog.is_none(),
+        "{:?}",
+        app(&mut window).messages
+    );
+    assert_eq!(named(&mut window), [Some("Wells".to_owned())]);
+}
+
 /// Which raster of its file each layer of the map is.
 fn rasters(window: &mut Window) -> Vec<Option<String>> {
     let layers = app(window).map.layers().iter();
@@ -459,6 +552,76 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
 }
 
 #[test]
+fn the_pictures_of_a_kmz_are_asked_for_with_its_folders_and_are_only_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kmz");
+    let picture = |name: &str, href: &str| {
+        format!(
+            "<GroundOverlay><name>{name}</name><Icon><href>{href}</href></Icon><LatLonBox><north>45.02</north>\
+             <south>45</south><east>3.02</east><west>3</west></LatLonBox></GroundOverlay>"
+        )
+    };
+    let kml = format!(
+        "<kml><Document><Folder><name>Wells</name><Placemark><Point><coordinates>3.01,45.01</coordinates></Point>\
+         </Placemark></Folder>{}{}</Document></kml>",
+        picture("Photo", "files/photo.png"),
+        picture("Web", "https://example.com/photo.png")
+    );
+    let photo = test_files::png(4, 2, |x, _| [60 * x as u8, 0, 0]);
+    test_files::write_zip(
+        &site,
+        &[("doc.kml", kml.as_bytes()), ("files/photo.png", &photo)],
+    );
+    let before = fs::read(&site).unwrap();
+
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a KMZ file");
+    window.get_by_label("It holds 3 layers. Each ticked one becomes a layer of the map.");
+    window.get_by_label("raster, 4 x 2 pixels, 3 bands, WGS 84");
+    window.get_by_label("raster, which cannot be opened");
+    click(&mut window, "Add 3 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    // The picture lies under the points, and the one on the web is never fetched.
+    assert_eq!(layers(&mut window), ["Wells", "Photo"]);
+    assert_eq!(rasters(&mut window), [None, Some("Photo".to_owned())]);
+    let messages = &app(&mut window).messages;
+    assert!(
+        messages.len() == 1
+            && messages[0].contains(
+                "it is at an address, https://example.com/photo.png, and nothing is fetched"
+            ),
+        "{messages:?}"
+    );
+
+    // It is only read.
+    let picture = app(&mut window).map.layers()[1].id();
+    app(&mut window).to_build.push_back((picture, true));
+    wait(&mut window, "the answer", is_quiet);
+    let Overviews::Missing(reason) = &app(&mut window).shown[&picture].overviews else {
+        panic!("it has no reason");
+    };
+    assert!(
+        reason.contains("a picture of a KML or KMZ is only read"),
+        "{reason}"
+    );
+    super::editing::edit(&mut window, "Photo");
+    window.get_by_label_contains(
+        "a raster of a KMZ is only read: convert it to a GeoTIFF file, and edit that",
+    );
+
+    // A project names it, and opens it without asking.
+    let project = app(&mut window).current_project();
+    let saved = folder.path().join("site.geotiffy");
+    project.save(&saved, false).unwrap();
+    let mut window = open(&[&saved]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(rasters(&mut window), [None, Some("Photo".to_owned())]);
+    assert!(fs::read(&site).unwrap() == before);
+}
+
+#[test]
 fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     let folder = tempfile::tempdir().unwrap();
     let site = folder.path().join("site.gpkg");
@@ -488,4 +651,48 @@ fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     window.run_steps(2);
     assert_eq!(layers(&mut window).len(), 5);
     assert_eq!(app(&mut window).view, view);
+}
+
+#[test]
+fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
+    let folder = tempfile::tempdir().unwrap();
+    let styled = folder.path().join("styled.kml");
+    let field = r#"<kml><Placemark><Style><PolyStyle><color>ffff0000</color></PolyStyle></Style><Polygon><outerBoundaryIs>
+        <LinearRing><coordinates>3,45 3.01,45 3.01,45.02 3,45.02 3,45</coordinates></LinearRing></outerBoundaryIs></Polygon>
+        </Placemark></kml>"#;
+    fs::write(&styled, field).unwrap();
+    let mut window = open(&[&styled]);
+    let colours = |window: &mut Window| match &app(window).map.layers()[0].data {
+        LayerData::Vector(vector) => vector.style.colours.clone(),
+        _ => panic!("not a vector"),
+    };
+    assert_eq!(colours(&mut window), ColourBy::File);
+    window.get_by_label("As the file says");
+    click(&mut window, "More for styled");
+    click(&mut window, "Style");
+    window.get_by_label_contains("Each feature has the colours and width that its file gives it.");
+    choose(&mut window, "Colour by:", "One colour");
+    assert_eq!(colours(&mut window), ColourBy::One);
+    choose(&mut window, "Colour by:", "As the file says");
+    assert_eq!(colours(&mut window), ColourBy::File);
+
+    // A file whose places have no styles starts in one colour, and does not offer them.
+    let plain = folder.path().join("plain.kml");
+    fs::write(
+        &plain,
+        field.replace(
+            "<Style><PolyStyle><color>ffff0000</color></PolyStyle></Style>",
+            "",
+        ),
+    )
+    .unwrap();
+    let mut window = open(&[&plain]);
+    assert_eq!(colours(&mut window), ColourBy::One);
+    click(&mut window, "More for plain");
+    click(&mut window, "Style");
+    window
+        .get_by_role_and_label(egui::Role::ComboBox, "Colour by:")
+        .click();
+    window.run_steps(4);
+    assert!(window.query_by_label("As the file says").is_none());
 }

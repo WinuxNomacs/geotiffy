@@ -56,8 +56,8 @@ class Layer:
             those of a table, which never names one. Without it, they are taken to be in that of the map.
         columns, separator, decimal, header: how a table is read as points, as for `geotiffy.open_points`. What is not
             given is guessed from the table when a picture is drawn or the project is saved.
-        layer: the name of the layer or of the raster of a file that holds several, as a GeoPackage does. One that holds
-            a single thing needs none, and neither does a `Raster` that was opened by its name.
+        layer: the name of the layer or of the raster of a file that holds several, as a GeoPackage, KML or GPX file does.
+            One that holds a single thing needs none, and neither does a `Raster` that was opened by its name.
         """
         if (file is None) == (basemap is None):
             raise ValueError("a layer is either a file or a basemap")

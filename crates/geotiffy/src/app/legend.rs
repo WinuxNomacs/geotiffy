@@ -97,6 +97,10 @@ pub fn show(ui: &mut Ui, info: &RasterInfo, style: &Style) {
 pub fn show_vector(ui: &mut Ui, style: &VectorStyle) {
     let (of, one, many) = match &style.colours {
         ColourBy::One => return,
+        ColourBy::File => {
+            ui.add(egui::Label::new(RichText::new("As the file says").weak().small()).truncate());
+            return;
+        }
         ColourBy::Ramp { of, .. } => (of, "", ""),
         ColourBy::Classes { of, .. } => (of, "class", "classes"),
         ColourBy::Values { column, .. } => (&Quantity::Column(column.clone()), "colour", "colours"),

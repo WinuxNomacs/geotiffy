@@ -116,6 +116,15 @@ ticked (`gpkg-dialog.png`; expect "dialog: True"). "Add 3 layers" puts them on t
 "shade" the two hills show in grey with three red points on them (`gpkg-ground.png`), and the panel "Edit" says that a raster of a
 GeoPackage is only read (`gpkg-edit.png`).
 
+`markup.ps1` opens a KML or a GPX file, after `python -I .claude/skills/check-window/make_markup.py $out`: with `-File "$out\site.kml" -Kind KML
+-Count 2`, the dialog "Layers of a KML file" lists "Fields" (polygons, 1 feature) and "Survey - Wells" (points, 7 features) (`KML-dialog.png`;
+expect "dialog: True"), and "Add 2 layers" shows an ellipse as its style in the file says, half-covering green with a wide yellow
+outline, filled everywhere inside, also in its middle, with a row of points across it, and "As the file says" under "Fields"
+(`KML-layers.png`, and `KML-later.png` 8 seconds on). With `-File "$out\walk.gpx" -Kind GPX -Count 3`, the dialog lists "waypoints",
+"tracks" and "track_points", and the map shows the whole track with its points. With `-File "$out\site.kmz" -Kind KMZ -Count 3`, the dialog
+lists "Photo" too (raster, 64 x 32 pixels, 3 bands, WGS 84), and the map shows a picture in bands of colour under the ellipse,
+turned 20 degrees against the clock (its top edge rises to the right), with a white corner at its top left.
+
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its
 shapes in one colour, its line under "Layers") and a project of a raster with a vector layer above it (the shapes on the raster, in the
 raster's coordinate system). The Python package writes such a project: `geotiffy.Project([geotiffy.Layer(shapes), geotiffy.Layer(raster)]).save(...)`.

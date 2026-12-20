@@ -11,8 +11,8 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 6 of 8 are done and merged
-   ([part 6, GeoPackage](#part-6-geopackage)). Part 7 (KML, KMZ and GPX) is next, and is planned with the user first.
+1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 7 of 8 are done and merged
+   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is next, to be planned with the user.
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,8 +40,8 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is planned ([below](#part-6-geopackage)) and being built on the branch `vector-geopackage`, step 1 first. macOS is
-merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+**Where to go on** (2026-12-20): part 6 of the vector layers (GeoPackage) is merged into `main`. Part 7 (KML, KMZ and GPX) is planned
+([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`: steps 1 and 2 are done (and two older bugs that step 2 found are fixed in `main`); step 3, the colours of a KML, is next. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
 
@@ -227,7 +227,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 4. Points from CSV (done, merged 2026-12-19)
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
-7. KML, KMZ and GPX. To be chosen then, after a look at their state: Expat for GDAL's readers, with KMZ unpacked by us, or a small reader of our own in Rust
+7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (done, merged 2026-12-20)
 8. Polygon layers of the map in the tools
 
 ### Results of part 1
@@ -808,6 +808,143 @@ clippy, fmt, ruff, mypy, `cargo deny check` and `cargo xtask notices --check` cl
     points, lines or polygons". GDAL writes no layer name with signs such as a slash, and reads them.
   - `info` on a GeoPackage always lists its layers unless `--layer` is given, also when there is one, so that scripts get one form.
   - The limit of 1 GB on the file does not apply to a GeoPackage (the limit on memory does). A file of 5 GB has no test: too large to write in one.
+
+### Part 7: KML, KMZ and GPX
+
+Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3.13.4.
+
+**Checked 2026-12-20 (GDAL's source, GitHub, crates.io):**
+
+- GDAL reads KML and GPX only with Expat (`ogr/ogrsf_frmts/kml/CMakeLists.txt`, `gpx/CMakeLists.txt`); without it our build reads neither.
+  Expat is not part of GDAL: it would be one more C library to download and build. Its state: MIT, active (commits on 2026-12-18), last
+  release 2.11.0 on 2026-11-23, 11 releases in the past year, two of them for a vulnerability (CVE-2026-72522 in 2.8.3, CVE-2026-93990 in 2.8.5).
+- GDAL's KML reader gives each feature only `Name` and `Description` (`ogrkmllayer.cpp`): what a file keeps in `ExtendedData` is lost.
+  It does not open a KMZ; LibKML does, which is a large library of its own.
+- **quick-xml** (github.com/tafia/quick-xml): MIT, commits on 2026-12-19, last release 0.42.0 on 2026-08-22, one main maintainer
+  (Mingun, 1,169 commits) and two others, 95 open issues that get answers. Needs only `memchr`. It expands no entities of a DTD, so a
+  "billion laughs" file cannot grow. **0.41.0 is already in `Cargo.lock`** (egui's Wayland code on Linux), so `cargo deny` checks it: we pin
+  `=0.41.0`, one copy. A panic in `Text::trimmed()` was fixed on 2026-12-13 and is in no release yet: our reader does not call it.
+- KMZ is a zip. GDAL reads inside zips (`/vsizip/`) with the zlib it has for PNG, so nothing new is needed for it.
+- Turned rasters are drawn already: `sheets.rs` warps a raster that is not upright.
+
+**Decided by the user, 2026-12-20:**
+
+- **Our own reader in Rust, with quick-xml** (I recommended it), and KMZ read through GDAL's zip reader. Not Expat.
+- **Each folder of a KML is a layer** (I recommended it), listed in the dialog of part 6. A file without folders opens at once.
+- **The colours of a KML are its starting look** (I had recommended leaving them for later): each feature is drawn in the colour and width
+  its file gives, until another style is chosen in the panel "Style".
+- **The pictures of a KMZ (GroundOverlay) are raster layers** (I had recommended leaving them for later), only read, as the rasters of a GeoPackage.
+
+**Design:**
+
+- **One reader of XML events** (`crates/core/src/features/xml.rs`, or as it turns out) under the readers of KML and GPX, which fill
+  `Features` from memory as the reader of tables does. Limits as for other files: 1 GB of file (or of what is read from a KMZ), 1 GB of memory,
+  4,096 columns; and a depth of 100 nested elements. A file beyond them is refused with the limit named.
+- **KML:** points, lines, polygons with holes, `MultiGeometry`, and Google's `gx:Track` and `gx:MultiTrack` as lines. Columns: name,
+  description, time (`TimeStamp`, `TimeSpan`) and each value of `ExtendedData` (`Data` and `SchemaData`), as numbers where every value is
+  one. A folder that holds places is a layer, named by its folders from the top ("Survey - Control points", made unique with " (2)"); the
+  places outside any folder are a layer named after the document. `NetworkLink` is never followed: it is counted, and `info` says so.
+- **GPX:** the layers `waypoints`, `routes`, `tracks` (one line for each track, its segments as parts) and `track_points` (each with its time,
+  so it can be coloured by it), each with what the file gives (name, description, time, and the values of `extensions` as columns).
+  Empty ones are left out.
+- **Heights:** GPX's `ele` is a height. In KML a height counts only with `altitudeMode` `absolute`; otherwise the file lays the feature on the
+  ground, and the column `altitudeMode` keeps what it said. This is what the later 3D view needs as well.
+- **KMZ:** its main KML (`doc.kml`, or else the first `.kml` at its top) is read through GDAL's zip reader, never unpacked to disk. Reading
+  stops at the limit, whatever the zip says about sizes (a zip bomb).
+- **Colours of a KML** (`ColourBy::File`, "As the file says" in the panel "Style"): each feature takes from its `Style` (in the place, or
+  named by `styleUrl` in the same file, through a `StyleMap`'s normal style) the colour and width of its lines, the colour and opacity of
+  its fill, whether it is filled and outlined, and the colour of its icon. Icons are not drawn: points take the shape from the panel. A
+  feature without a style has the colour of the layer. A KML layer with styles starts so; style files, projects, pictures and Python keep it.
+- **Pictures (GroundOverlay):** each is a raster layer named by the overlay, listed in the dialog after the layers, and by `info`. Its
+  picture is inside the KMZ, or a file in the folder of a KML or below it; any other place, and web addresses, are refused with a message.
+  It lies where its `LatLonBox` says, in WGS 84, turned by its `rotation`. It is only read: "Edit" and overviews refuse it as for a GeoPackage,
+  and "Export" makes a GeoTIFF. A `gx:LatLonQuad` (four free corners) is refused with a message that names it.
+- **Command line and Python** as for GeoPackage: `info` lists layers and pictures, `--layer` names one, `geotiffy.layers`, `geotiffy.rasters`,
+  `open_vector(path, layer=)`, `open(path, layer=)`. Styles beside the file, one for each layer (`site.kml.roads.style.json`). Projects keep the name.
+- **For the later 3D view:** the heights and `altitudeMode` as above; nothing else.
+
+**What can go wrong (each gets a test):**
+
+| What | What should happen |
+|---|---|
+| A DOCTYPE that declares entities, also "billion laughs" | Refused with a message; nothing grows |
+| An entity that names a file or an address (XXE) | Nothing is read or fetched |
+| A KMZ whose zip says little and unpacks to gigabytes | Reading stops at the limit, with a message |
+| A picture or link at `../../x.jpg`, an absolute path or `http://...` | Refused with a message (path traversal, SSRF); the other layers open |
+| Elements nested 100,000 deep, or a coordinate list of 2 GB in one element | A message, no crash and no stack overflow |
+| Broken XML, text in another encoding, numbers that are no numbers | A message, or the feature counted as without a place |
+| A place with no geometry, or a polygon that does not close | Counted as without a place; closed as other readers do |
+| A style named in another file, or a `StyleMap` that names itself | The colour of the layer; nothing is fetched, no loop |
+| Two folders of the same name | Two layers, the second with " (2)" |
+| A project whose folder is gone from the file | The layer keeps its place and style, and says so |
+| The file is not changed | Its checksum and folder are as before |
+
+**Steps:**
+
+1. The reader in the core: KML, KMZ and GPX, folders and GPX's layers, columns, heights, limits and the hostile files above; `info` and
+   `Contents::of`. quick-xml added.
+2. Projects, `picture --layer`, Python, styles beside the file for each layer, and the window (the dialog for KML and GPX; the real window).
+3. The colours of a KML: reading styles, `ColourBy::File`, the panel "Style", style files, projects, pictures and Python.
+4. The pictures of a KMZ as rasters: in the core, on the command line, in Python and in the window.
+5. The documents, the runs on Linux, and the merge.
+
+- **Step 1, done (2026-12-20):** the reader in the core: `crates/core/src/features/markup.rs` (the text of a file, inside a KMZ too, the
+  events of XML, `Features` from what was read), `markup/kml.rs` and `markup/gpx.rs`. `Features::layers`, `open_layer`, `only_layer`,
+  `can_hold_several` and `Contents::of` take KML, KMZ and GPX; `VectorInfo.links` counts the links that are never followed, and
+  `Contents.format` names the kind of file. `info` lists them ("Kind KML"), and describes one layer with `--layer`, with "Links" and
+  `"links"` in its JSON. quick-xml 0.41.0 is added, the copy that was in `Cargo.lock` already. Tests: 7 in `crates/core/tests/kml_and_gpx.rs`,
+  one in `features/markup.rs` and one in `crates/geotiffy/tests/command_line.rs`; `test_files::write_zip` writes KMZ files. Windows: 919 of
+  919, clippy and fmt clean. Breaks on purpose: 18, all noticed, after two cases were added (a `doc.kml` that is not the first file of the
+  zip, and the holes of an outline that is too far away).
+- **Found in step 1:**
+  - GDAL does not trust the size that a zip says a file has: it unpacked 64 MB of a file that said 100 bytes. Our own limit (1 GB of KML)
+    is what stops a zip bomb; GDAL refuses only files whose stated sizes differ more than 1,032 times.
+  - GDAL reads a zip by `/vsizip/{file}/entry`, so a folder named `old.zip` is no trouble; a name with braces that do not pair is refused
+    with a message.
+- **Step 2, done (2026-12-20):** the command line names KML, KMZ and GPX (`--layer` of `info` and `picture`), and `picture --layer`
+  draws a folder in the style kept beside the file for it (`site.kml.East.style.json`, also for a KMZ). The dialog of part 6 says
+  "Layers of a KML file" (or KMZ, GPX), from `Contents.format`. Python: `Vector.link_count`, and the documents name KML, KMZ and GPX.
+  Tests: one on the command line, one in the window (folders, GPX's kinds, a style saved under a folder's name, a project, a folder
+  gone from the file, a KMZ with one folder), 4 in `crates/python/tests/test_kml.py`. Windows: 921 of 921, Python 175 passed, clippy,
+  fmt, ruff and mypy clean. Breaks on purpose: 4, all noticed. The real window: the dialog for a KML and a GPX, and their layers on the
+  map (`markup.ps1` and `make_markup.py` in the skill `check-window`).
+- **Found in step 2,** both older than this part (on `main` too), fixed on the branch `fix-fill-and-first-view`, merged into `main` and
+  into `vector-kml` (2026-12-20; a test each, both seen to fail, and the real window shows them right):
+  - In the window, a tile of a vector layer that lies wholly inside a polygon, with none of its outline in it, is left unfilled: a
+    hole in the fill. `Tile::side` drops what lies right of a tile, and `Ink::fill` then adds up only the columns that sides touched.
+    The picture of the command line is right, since it is one tile.
+  - Layers added by the dialog open one after the other, and the first one sets the view: a GPX whose waypoints are one point opens
+    at 1:36 on it. Now, once all have opened, the map shows them whole; a map that already shows something keeps its view.
+- **Step 3, done (2026-12-20):** the colours of a KML. The reader takes each place's `Style` (its own, or one named by `styleUrl` in the
+  same file, through a `StyleMap`'s normal pair, up to 8 maps deep), and `Features::look` gives it as a `FileLook` (line colour and width,
+  fill colour, filled, outlined, icon colour); `VectorInfo.styled` counts the places with one (`"styled"` in `info`'s JSON, "Styled" in
+  its text). `ColourBy::File` draws each feature so, and the layer's own style where the file says nothing; a style file keeps it as
+  `{"from_file": true}`. A KML or KMZ starts with it on the command line and in Python (`VectorStyle::nth_for`); in the window only when
+  some place has a look. The panel "Style" offers "As the file says", and the legend names it. `VectorStyle.look_scale` makes the widths
+  of the file grow with the window's scale, as the layer's do. Python: `Vector.styled_count`. Tests: one in `kml_and_gpx.rs`, one for
+  drawing in `placed_features.rs`, two in `look_file.rs`, one on the command line, one in the window, one in `test_kml.py`, and the
+  scale in `app/tests/vectors.rs`. Windows: 926 of 926, Python 176 passed, clippy and fmt clean. Breaks on purpose: 16, all noticed
+  (two only after the test's line was made half covering and a tile's reach was checked). The real window: the field of `make_markup.py`
+  filled half green with its yellow outline 4 pixels wide, "As the file says" under the layer.
+- **Step 4, done (2026-12-20):** the pictures of a KML or KMZ (`GroundOverlay`) are read-only rasters. The reader keeps
+  each overlay's name, `href`, `LatLonBox` and rotation, and whether it has a `gx:LatLonQuad` (`markup/kml.rs`); one pass lists layers and
+  pictures together (`markup::listed`), each picture named by its overlay, or else its picture's file, told apart from the layers and
+  from each other by " (2)". `crates/core/src/ground_pictures.rs` opens the picture (PNG, JPEG or TIFF only) inside the KMZ, or in the
+  KML's folder or below it after following links, and lays it in WGS 84 by an in-memory VRT turned about its middle against the clock; a
+  box across 180 degrees keeps its west side. `Contents::of`, `Contents::names_raster`, `Raster::layers` and `Raster::open_layer` take
+  them, so `info`, `picture`, `convert`, `stats`, Python (`geotiffy.rasters`, `geotiffy.open(path, layer=)`), projects and the dialog of
+  the window do too. Refused with a message: a web address (never fetched), a path outside the file (`..`, rooted, a drive, a link that
+  leads out), `gx:LatLonQuad`, a box that is missing or no place on the earth, other kinds of picture. "Edit" and overviews refuse it
+  ("a raster of a KMZ is only read"). Found on the way: a VRT copy keeps a pointer to its source, which GDAL closed under it (a crash):
+  `Raster` now keeps the picture open beneath it (`_beneath`), closed after it.
+  Tests: two in `kml_and_gpx.rs`, one on the command line, one in the window, one in `test_kml.py`; `test_files::png`. Windows: 930 of
+  930, Python 177 passed, clippy, fmt, ruff and mypy clean. Breaks on purpose: 24, all noticed; the check for a link that leads out of the folder is tested
+  only on Linux, where a test can make a link, and was seen there in step 5. The real window: the dialog lists the picture, and
+  the map shows it turned the right way under the folders (`make_markup.py` writes `site.kmz`).
+- **Step 5, done (2026-12-20):** the documents: README, CHANGELOG, `docs/command-line.md` (KML, KMZ and GPX, their pictures, `links`,
+  `styled`, `--layer`, `{"from_file": true}`) and `docs/python.md`. Linux (el9 container): 927 of 927, Python 183 passed; the check for a
+  link that leads out of the folder failed there when broken, so all 24 breaks of step 4 were seen. `cargo deny` and the notices clean.
+  Merged into `main`.
 
 ### Decided by the user, 2026-12-17
 

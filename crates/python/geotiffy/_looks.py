@@ -97,6 +97,8 @@ class VectorStyle:
     - In classes: `{"column": "yield", "ramp": "viridis", "classes": {"split": "typed", "limits": [2, 5]}}`.
     - One colour for each value of a column of texts or whole numbers:
       `{"column": "crop", "values": [{"value": "wheat", "colour": "#ffe119"}], "others": "#808080"}`.
+    - As the file says each feature looks, as the styles of a KML give their places colours, widths and fills:
+      `{"from_file": True}`. A KML or KMZ starts so; what the file leaves out is as `colour` and the sizes say.
 
     Without `column`, a ramp and classes follow the heights. `"reversed": True` turns a ramp around.
     """

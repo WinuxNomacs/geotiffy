@@ -12,7 +12,8 @@ use crate::accuracy::{Accuracy, accuracy};
 use crate::crs::{self, Crs};
 use crate::engine;
 use crate::error::{Error, Result, printable};
-use crate::features::is_database;
+use crate::features::{Markup, is_database};
+use crate::ground_pictures;
 use crate::identify::short;
 use crate::overlay::EditedView;
 use crate::overviews::TemporaryOverviews;
@@ -44,6 +45,8 @@ pub struct Raster {
     ground: OnceCell<Ground>,
     /// The file that stands for the raster, when the program wrote one.
     tie: Option<PathBuf>,
+    /// What `dataset` reads from, when it has to be kept open as long as it: the picture of a KML or KMZ. Closed after it.
+    _beneath: Option<Dataset>,
 }
 
 /// What a raster file says about itself.
@@ -184,6 +187,7 @@ impl Raster {
             info,
             ground: OnceCell::new(),
             tie: None,
+            _beneath: None,
         }
     }
 
@@ -212,9 +216,10 @@ impl Raster {
         let path = path.as_ref();
         let listed = || {
             engine::start();
-            match is_database(path) {
-                true => package::rasters(&absolute(path)?),
-                false => Ok(Vec::new()),
+            match Markup::of(path).filter(|markup| markup.has_pictures()) {
+                Some(markup) => ground_pictures::rasters(&absolute(path)?, markup),
+                None if is_database(path) => package::rasters(&absolute(path)?),
+                None => Ok(Vec::new()),
             }
         };
         listed().map_err(|error| error.context(format_args!("cannot open {}", path.display())))
@@ -420,9 +425,18 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
         info.layer = Some(name);
         return Ok(Raster::new(dataset, info));
     }
+    if let Some(markup) = Markup::of(&path).filter(|markup| markup.has_pictures()) {
+        let (placed, name) = ground_pictures::open(&path, markup, layer)?;
+        let mut info = describe(&placed.dataset, path, markup.format(), metadata.len())?;
+        info.layer = Some(name);
+        return Ok(Raster {
+            _beneath: Some(placed.picture),
+            ..Raster::new(placed.dataset, info)
+        });
+    }
     if layer.is_some() {
         return Err(Error::new(
-            "only the rasters of a GeoPackage have names: this file is one raster",
+            "only the rasters of a GeoPackage, KML or KMZ have names: this file is one raster",
         ));
     }
     let dataset = Dataset::open_ex(

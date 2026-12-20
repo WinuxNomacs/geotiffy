@@ -23,6 +23,7 @@ gdal-src.workspace = true
 # Only for its "bundled" feature, which makes `gdal` link the GDAL built by crates/gdal-src.
 gdal-sys.workspace = true
 png.workspace = true
+quick-xml.workspace = true
 serde.workspace = true
 skrifa.workspace = true
 serde_json.workspace = true

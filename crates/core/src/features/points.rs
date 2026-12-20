@@ -629,6 +629,8 @@ impl PointTable {
                     without_place: 0,
                     left_out: 0,
                     first_left_out: None,
+                    links: 0,
+                    styled: 0,
                     corners: 0,
                     heights: None,
                     columns,
@@ -640,6 +642,8 @@ impl PointTable {
                 ends: Vec::new(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
+                looks: Vec::new(),
+                look_of: Vec::new(),
             },
         };
         let (mut left_out, mut first_left_out) = (0, None);
@@ -788,7 +792,7 @@ fn read(path: &Path) -> Result<PointTable> {
     })
 }
 
-fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
+pub(super) fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
     let units = bytes.as_chunks::<2>().0.iter().map(|pair| unit(*pair));
     char::decode_utf16(units)
         .map(|it| it.unwrap_or(char::REPLACEMENT_CHARACTER))
@@ -796,7 +800,7 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
 }
 
 /// A byte of Windows-1252 as a character. Latin-1 but for the places from 0x80 to 0x9F.
-fn windows_1252(byte: u8) -> char {
+pub(super) fn windows_1252(byte: u8) -> char {
     const HIGH: [char; 32] = [
         '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}',
         '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}',
@@ -812,7 +816,7 @@ fn windows_1252(byte: u8) -> char {
 
 /// A field as a number: digits with a sign, one decimal mark and an exponent, and nothing else. Words that Rust would
 /// read as numbers, such as `inf`, are none.
-fn number(field: &str, decimal: DecimalMark) -> Option<f64> {
+pub(super) fn number(field: &str, decimal: DecimalMark) -> Option<f64> {
     let field = field.trim();
     let mark = match decimal {
         DecimalMark::Point => b'.',
@@ -832,7 +836,7 @@ fn number(field: &str, decimal: DecimalMark) -> Option<f64> {
 }
 
 /// What a field is. Digits that begin with a zero, as the names of points do, are text: as a number they would lose it.
-fn kind(field: &str, decimal: DecimalMark) -> Holds {
+pub(super) fn kind(field: &str, decimal: DecimalMark) -> Holds {
     let digits = field.trim_start_matches(['+', '-']);
     let is_a_name =
         digits.len() > 1 && digits.starts_with('0') && digits.as_bytes()[1].is_ascii_digit();

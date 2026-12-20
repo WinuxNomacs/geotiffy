@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::classes::Split;
-use crate::features::{Entry, Features, Holds};
+use crate::features::{Entry, Features, FileLook, Holds};
 use crate::ramps::Ramp;
 
 /// The most classes that numbers are divided into.
@@ -80,6 +80,10 @@ pub enum ColourBy {
         values: Vec<(Key, [u8; 3])>,
         others: [u8; 3],
     },
+    /// As the file says each feature looks, as a KML does with its styles: the colours of its lines, fill and points, how
+    /// much they cover, the width of its lines, and whether a polygon is filled and outlined. What the file leaves out is as
+    /// the layer has it.
+    File,
 }
 
 /// What a legend shows of a rule.
@@ -272,7 +276,7 @@ impl ColourBy {
     /// more of anything than a rule may hold.
     pub fn is_possible(&self) -> bool {
         match self {
-            ColourBy::One => true,
+            ColourBy::One | ColourBy::File => true,
             ColourBy::Ramp { of, low, high, .. } => {
                 is_short(of.name()) && low.is_finite() && high.is_finite() && low <= high
             }
@@ -313,7 +317,7 @@ impl ColourBy {
     /// What says which colour stands for what. `None` for one colour.
     pub fn legend(&self) -> Option<Legend> {
         match self {
-            ColourBy::One => None,
+            ColourBy::One | ColourBy::File => None,
             ColourBy::Ramp {
                 ramp,
                 is_reversed,
@@ -376,6 +380,7 @@ impl ColourBy {
     pub(crate) fn painter<'a>(&'a self, features: &'a Features) -> Painter<'a> {
         let by = match self {
             ColourBy::One => By::Nothing,
+            ColourBy::File => By::File,
             ColourBy::Ramp {
                 of,
                 ramp,
@@ -491,6 +496,7 @@ enum By<'a> {
         colours: BTreeMap<&'a Key, [u8; 3]>,
         others: [u8; 3],
     },
+    File,
 }
 
 impl Painter<'_> {
@@ -499,10 +505,31 @@ impl Painter<'_> {
         matches!(self.by, By::Nothing)
     }
 
+    /// How the file says that a feature looks, when the rule follows the file.
+    pub(crate) fn look(&self, feature: usize) -> Option<&FileLook> {
+        match self.by {
+            By::File => self.features.look(feature),
+            _ => None,
+        }
+    }
+
+    /// The widest line that the rule draws, beyond the width of the layer, in pixels.
+    pub(crate) fn widest(&self) -> f32 {
+        match self.by {
+            By::File => self.features.widest_look(),
+            _ => 0.0,
+        }
+    }
+
     /// The colour of a feature. `None` when it is that of the layer.
     pub(crate) fn colour(&self, feature: usize) -> Option<[u8; 3]> {
         match &self.by {
             By::Nothing => None,
+            By::File => {
+                let look = self.features.look(feature)?;
+                let [red, green, blue, _] = look.line.or(look.fill).or(look.icon)?;
+                Some([red, green, blue])
+            }
             By::Ramp {
                 numbers,
                 ramp,

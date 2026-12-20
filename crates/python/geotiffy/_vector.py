@@ -41,8 +41,8 @@ class Feature:
 
 
 class Vector:
-    """What a GeoJSON, Shapefile or DXF file holds, as it was when `geotiffy.open_vector` read it, or the points of a table
-    that `geotiffy.open_points` read.
+    """What a GeoJSON, Shapefile, DXF, GeoPackage, KML, KMZ or GPX file holds, as it was when `geotiffy.open_vector` read it,
+    or the points of a table that `geotiffy.open_points` read.
 
     fields = geotiffy.open_vector("fields.geojson")
     print(fields.feature_count, fields.crs, fields.bounds)
@@ -59,9 +59,10 @@ class Vector:
         about = _engine.describe_vector(to_path(path), table, layer)
         self.path: str = os.fspath(about["path"])
         self.format: str = about["format"]
-        """The kind of file, such as "GeoJSON", "Shapefile", "GeoPackage" or "CSV"."""
+        """The kind of file, such as "GeoJSON", "Shapefile", "GeoPackage", "KML", "KMZ", "GPX" or "CSV"."""
         self.layer: str | None = about["layer"]
-        """The name of the layer that this is, of a file that holds several, as a GeoPackage does. `None` for other files."""
+        """The name of the layer that this is, of a file that holds several, as a GeoPackage, KML, KMZ or GPX file does. `None`
+        for other files."""
         self.file_size: int = about["file_size"]
         """In bytes, with the files that belong to it."""
         self.crs: Crs | None = None if about["crs"] is None else Crs(*about["crs"])
@@ -73,6 +74,11 @@ class Vector:
         """How many rows of a table are no points: those without numbers where the easting and the northing belong."""
         self.first_left_out: int | None = about["first_left_out"]
         """The line of the first of them in the file, counted from 1."""
+        self.link_count: int = about["links"]
+        """How many links to other files or to addresses it has, such as the `NetworkLink` of a KML. None is ever followed."""
+        self.styled_count: int = about["styled"]
+        """How many features have a look of their own in the file, as the styles of a KML give them. A style whose
+        `colour_by` is `{"from_file": True}` draws them so."""
         self.separator: str | None = None
         """Of a table, what stands between its fields: "comma", "semicolon", "tab" or "spaces"."""
         self.decimal: str | None = None
@@ -171,11 +177,13 @@ class Vector:
 
 
 def open_vector(path: Path, layer: str | None = None) -> Vector:
-    """Reads a GeoJSON, Shapefile or DXF file whole, or one layer of a GeoPackage, and says what it holds. The file is known
-    by the ending of its name. One that would take more than 1 GB of memory is an error.
+    """Reads a GeoJSON, Shapefile or DXF file whole, or one layer of a GeoPackage, KML, KMZ or GPX file, and says what it
+    holds. The file is known by the ending of its name. One that would take more than 1 GB of memory is an error.
 
-    layer: the name of the layer, for a GeoPackage that holds several: `geotiffy.layers` lists them. One with a single
-        layer needs no name. A GeoPackage is only read, and nothing is written into it or beside it."""
+    layer: the name of the layer, for a file that holds several: `geotiffy.layers` lists them. Each folder of a KML with
+        places is a layer, named by its folders from the top ("Survey - Control points"); a GPX file has "waypoints",
+        "routes", "tracks" and "track_points". One with a single layer needs no name. These files are only read, and
+        nothing is written into them or beside them."""
     if layer is not None and not isinstance(layer, str):
         raise TypeError(f"a layer is named by a text, and not by {layer!r}")
     return Vector(path, layer=layer)
@@ -194,9 +202,9 @@ class FileLayer:
 
 
 def layers(path: Path) -> list[FileLayer]:
-    """The layers of points, lines and polygons of a file, without reading them. A GeoPackage can hold several, each with a
-    name for `geotiffy.open_vector` and `geotiffy.Layer`; tables of it that have no shapes are not listed, and its rasters
-    are those of `geotiffy.rasters`. A GeoJSON, Shapefile or DXF file has one.
+    """The layers of points, lines and polygons of a file, without reading their shapes. A GeoPackage, KML, KMZ or GPX file
+    can hold several, each with a name for `geotiffy.open_vector` and `geotiffy.Layer`; tables of a GeoPackage that have no
+    shapes are not listed, and its rasters are those of `geotiffy.rasters`. A GeoJSON, Shapefile or DXF file has one.
 
     for layer in geotiffy.layers("site.gpkg"):
         print(layer.name, layer.shapes, layer.feature_count)

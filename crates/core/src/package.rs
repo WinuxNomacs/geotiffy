@@ -1,4 +1,4 @@
-//! The rasters of a GeoPackage.
+//! The rasters of a GeoPackage, and what a file that holds several things holds.
 
 use std::path::Path;
 
@@ -10,8 +10,10 @@ use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::features::{
-    self, FileLayer, GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, NO_SHAPES, refuse_unwritten_changes,
+    self, FileLayer, GEOPACKAGE, LAYERS_NAMED, MOST_LAYERS, Markup, NO_SHAPES,
+    refuse_unwritten_changes,
 };
+use crate::ground_pictures;
 
 /// One of the rasters of a file, as [`crate::Raster::layers`] lists it.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,10 +25,12 @@ pub struct FileRaster {
     pub crs: Option<Crs>,
 }
 
-/// What a file holds that can hold several things, as a GeoPackage does: layers of points, lines and polygons, and
-/// rasters. Each has a name, and no two the same one.
+/// What a file holds that can hold several things, as a GeoPackage, KML, KMZ or GPX file does: layers of points, lines and
+/// polygons, and rasters. Each has a name, and no two the same one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contents {
+    /// The kind of file, such as `GeoPackage` or `KML`.
+    pub format: &'static str,
     pub layers: Vec<FileLayer>,
     pub rasters: Vec<FileRaster>,
 }
@@ -38,18 +42,33 @@ impl Contents {
         let listed = || {
             engine::start();
             let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
-            let layers = match features::layers(&whole) {
-                // It may hold rasters.
-                Err(error) if error.to_string() == NO_SHAPES => Vec::new(),
-                layers => layers?,
-            };
-            let rasters = match features::is_database(&whole) {
-                true => rasters(&whole)?,
-                false => Vec::new(),
+            let markup = Markup::of(&whole).filter(|markup| markup.has_pictures());
+            let (layers, rasters) = match markup {
+                // One pass over the file finds both.
+                Some(markup) => {
+                    let (layers, overlays) = features::markup_contents(&whole, markup)?;
+                    (layers, ground_pictures::listed(&whole, markup, overlays))
+                }
+                None => {
+                    let layers = match features::layers(&whole) {
+                        // It may hold rasters.
+                        Err(error) if error.to_string() == NO_SHAPES => Vec::new(),
+                        layers => layers?,
+                    };
+                    let rasters = match features::is_database(&whole) {
+                        true => rasters(&whole)?,
+                        false => Vec::new(),
+                    };
+                    (layers, rasters)
+                }
             };
             match layers.is_empty() && rasters.is_empty() {
                 true => Err(Error::new(format!("{NO_SHAPES}, and no raster"))),
-                false => Ok(Contents { layers, rasters }),
+                false => Ok(Contents {
+                    format: Markup::of(&whole).map_or("GeoPackage", Markup::format),
+                    layers,
+                    rasters,
+                }),
             }
         };
         listed().map_err(|error| error.context(format_args!("cannot open {}", path.display())))
@@ -64,7 +83,7 @@ impl Contents {
     /// The same, where a file that holds several things and does not tell which is meant is an error that lists them.
     pub fn names_raster(path: impl AsRef<Path>, name: Option<&str>) -> Result<bool> {
         let path = path.as_ref();
-        if !features::is_database(path) {
+        if !features::is_database(path) && !Markup::of(path).is_some_and(Markup::has_pictures) {
             return Ok(false);
         }
         let is_raster = Contents::of(path)?.is_raster(name);

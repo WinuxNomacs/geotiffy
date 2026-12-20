@@ -393,6 +393,37 @@ pub fn write_pixel<T: GdalType + Copy>(path: &Path, bands: usize, value: T) {
     dataset.close().unwrap();
 }
 
+/// The bytes of a PNG picture with no place of its own, as a KMZ holds one: red, green and blue, each pixel as `colour`
+/// says.
+pub fn png(width: usize, height: usize, colour: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {
+    let memory = DriverManager::get_driver_by_name("MEM").unwrap();
+    let dataset = memory
+        .create_with_band_type::<u8, _>("", width, height, 3)
+        .unwrap();
+    for number in 1..=3 {
+        let values = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .map(|(x, y)| colour(x, y)[number - 1])
+            .collect();
+        let mut band = dataset.rasterband(number).unwrap();
+        band.write(
+            (0, 0),
+            (width, height),
+            &mut Buffer::new((width, height), values),
+        )
+        .unwrap();
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("picture.png");
+    let driver = DriverManager::get_driver_by_name("PNG").unwrap();
+    dataset
+        .create_copy(&driver, &path, &Default::default())
+        .unwrap()
+        .close()
+        .unwrap();
+    std::fs::read(&path).unwrap()
+}
+
 /// Has the first band say that its values are tenths of degrees above -20.
 pub fn describe_band(path: &Path) {
     let dataset = Dataset::open_ex(
@@ -1326,4 +1357,71 @@ pub fn write_rgba(
         written.write((0, 0), size, &mut values).unwrap();
     }
     dataset.close().unwrap();
+}
+
+/// Writes a zip, as a KMZ is: each file by its name, packed with deflate.
+pub fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
+    let files: Vec<_> = files
+        .iter()
+        .map(|&(name, bytes)| (name, bytes, None))
+        .collect();
+    write_zip_saying(path, &files);
+}
+
+/// Writes a zip whose files can say that they unpack to another size than they do: `Some` is the size each says.
+pub fn write_zip_saying(path: &Path, files: &[(&str, &[u8], Option<u32>)]) {
+    use std::io::Write;
+    let number = |all: &mut Vec<u8>, value: u32, bytes: usize| {
+        all.extend_from_slice(&value.to_le_bytes()[..bytes]);
+    };
+    let mut zip = Vec::new();
+    let mut directory = Vec::new();
+    for &(name, bytes, said) in files {
+        let mut packer =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        packer.write_all(bytes).unwrap();
+        let packed = packer.finish().unwrap();
+        let mut sum = flate2::Crc::new();
+        sum.update(bytes);
+        let offset = zip.len() as u32;
+        // Version 2.0, no flags, deflate, 1 January 1980, the sum, the sizes, the name and no extra field.
+        let fields = |all: &mut Vec<u8>| {
+            number(all, 20, 2);
+            number(all, 0, 2);
+            number(all, 8, 2);
+            number(all, 0, 2);
+            number(all, 0x21, 2);
+            number(all, sum.sum(), 4);
+            number(all, packed.len() as u32, 4);
+            number(all, said.unwrap_or(bytes.len() as u32), 4);
+            number(all, name.len() as u32, 2);
+            number(all, 0, 2);
+        };
+        number(&mut zip, 0x0403_4b50, 4);
+        fields(&mut zip);
+        zip.extend_from_slice(name.as_bytes());
+        zip.extend_from_slice(&packed);
+
+        number(&mut directory, 0x0201_4b50, 4);
+        number(&mut directory, 20, 2);
+        fields(&mut directory);
+        // No comment, the first disk, no attributes, and where its header is.
+        for _ in 0..3 {
+            number(&mut directory, 0, 2);
+        }
+        number(&mut directory, 0, 4);
+        number(&mut directory, offset, 4);
+        directory.extend_from_slice(name.as_bytes());
+    }
+    let start = zip.len() as u32;
+    zip.extend_from_slice(&directory);
+    number(&mut zip, 0x0605_4b50, 4);
+    number(&mut zip, 0, 2);
+    number(&mut zip, 0, 2);
+    number(&mut zip, files.len() as u32, 2);
+    number(&mut zip, files.len() as u32, 2);
+    number(&mut zip, directory.len() as u32, 4);
+    number(&mut zip, start, 4);
+    number(&mut zip, 0, 2);
+    std::fs::write(path, zip).unwrap();
 }

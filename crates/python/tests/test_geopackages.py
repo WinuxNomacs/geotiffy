@@ -137,7 +137,7 @@ def test_a_raster_of_a_geopackage_opens_by_its_name_and_is_only_read(hills, tmp_
         geotiffy.open(site)
     with pytest.raises(geotiffy.Error, match="it has no raster wells: it has photo, mirror"):
         geotiffy.open(site, layer="wells")
-    with pytest.raises(geotiffy.Error, match="only the rasters of a GeoPackage have names"):
+    with pytest.raises(geotiffy.Error, match="only the rasters of a GeoPackage, KML or KMZ have names"):
         geotiffy.open(hills, layer="photo")
 
     # It is a source as any other, also as the second one of a tool, which opens it again.

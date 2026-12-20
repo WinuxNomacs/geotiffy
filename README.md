@@ -66,6 +66,7 @@ geotiffy fields.geojson                # also the points, lines and polygons of 
 geotiffy survey.csv                    # a table (.csv, .txt) as points, after asking which columns hold the places
 geotiffy site.gpkg                     # a GeoPackage, after asking which of its layers to add
 geotiffy info site.gpkg                # the layers and rasters of a GeoPackage; --layer NAME describes one
+geotiffy site.kmz                      # the folders of a KML or KMZ, its pictures, or the tracks of a GPX, after asking which to add
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
@@ -125,6 +126,10 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   another program has not finished writing its changes to it, it is refused: close it there first.
   Its rasters are read by their names on the command line too (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
   and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
+- KML, KMZ and GPX files are read as a GeoPackage is: each folder of places of a KML is a layer ("Survey - Wells"), and so are the
+  waypoints, routes, tracks and track points of a GPX. A KML's places start in the colours and widths of its own styles ("As the file
+  says" in the panel "Style"), and the pictures it lays on the ground are read-only rasters, placed and turned as it says. Nothing is
+  ever fetched: links and web addresses are counted or refused, and a picture is read only from inside the KMZ or beside the KML.
   "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
   and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
   the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.

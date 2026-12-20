@@ -358,6 +358,8 @@ fn a_tile_is_drawn_with_lines_as_wide_as_asked_in_the_middle_of_its_sizes() {
     let asked = style.width * 2.0;
     assert!((narrowest * widest - asked * asked).abs() < 1e-3);
     assert!((drawn.size / drawn.width - style.size / style.width).abs() < 1e-6);
+    // The widths a file gives its features grow alike.
+    assert!((drawn.look_scale / drawn.width - style.look_scale / style.width).abs() < 1e-6);
     assert_eq!((drawn.colour, drawn.fill), (style.colour, style.fill));
 }
 

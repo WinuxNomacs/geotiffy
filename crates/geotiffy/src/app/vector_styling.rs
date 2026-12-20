@@ -24,6 +24,8 @@ const FIRST_CLASSES: usize = 5;
 #[derive(Debug, Clone, PartialEq)]
 enum By {
     One,
+    /// As the file says, as a KML does with its styles.
+    File,
     Height,
     Column(String),
 }
@@ -32,6 +34,7 @@ impl By {
     fn of(colours: &ColourBy) -> Self {
         let of = match colours {
             ColourBy::One => return By::One,
+            ColourBy::File => return By::File,
             ColourBy::Ramp { of, .. } | ColourBy::Classes { of, .. } => of,
             ColourBy::Values { column, .. } => return By::Column(column.clone()),
         };
@@ -44,6 +47,7 @@ impl By {
     fn name(&self) -> &str {
         match self {
             By::One => "One colour",
+            By::File => "As the file says",
             By::Height => "The height",
             By::Column(name) => name,
         }
@@ -144,6 +148,10 @@ impl Styling {
         let mut by = before.clone();
         choice(ui, "Colour by:", before.name(), |ui| {
             ui.selectable_value(&mut by, By::One, By::One.name());
+            // Only a file that gives its features looks of their own, or a style from elsewhere that asks for them.
+            if features.info().styled > 0 || before == By::File {
+                ui.selectable_value(&mut by, By::File, By::File.name());
+            }
             if vector.info.heights.is_some() {
                 ui.selectable_value(&mut by, By::Height, By::Height.name());
             }
@@ -162,6 +170,7 @@ impl Styling {
         if by != before {
             style.colours = match &by {
                 By::One => ColourBy::One,
+                By::File => ColourBy::File,
                 By::Height => ColourBy::ramp(features, Quantity::Height, FIRST_RAMP),
                 By::Column(name) if holds(name) == Some(Holds::Text) => {
                     (self.values(id, features, name)).unwrap_or_else(|| style.colours.clone())
@@ -175,6 +184,18 @@ impl Styling {
         }
         let (of, has_numbers, has_values) = match &by {
             By::One => return,
+            By::File => {
+                let text = match features.info().styled {
+                    0 => {
+                        "The file gives no feature a look of its own, so that all have the colour of the layer."
+                    }
+                    _ => {
+                        "Each feature has the colours and width that its file gives it. What the file leaves out is as above."
+                    }
+                };
+                note(ui, text);
+                return;
+            }
             By::Height => (Quantity::Height, true, false),
             By::Column(name) => {
                 let holds = holds(name);
@@ -246,7 +267,7 @@ impl Styling {
             set_reversed(&mut style.colours, is_reversed);
         }
         match &mut style.colours {
-            ColourBy::One => {}
+            ColourBy::One | ColourBy::File => {}
             ColourBy::Ramp {
                 ramp,
                 is_reversed,

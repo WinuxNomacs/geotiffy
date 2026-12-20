@@ -20,7 +20,7 @@ pub fn run(
 ) -> Result<(), Box<dyn Error>> {
     if layer.is_some() && !Features::is_named_so(file) {
         return Err(format!(
-            "--layer is for files that hold layers, as a GeoPackage does, and {} is none",
+            "--layer is for files that hold layers, as a GeoPackage, KML or GPX file does, and {} is none",
             file.display()
         )
         .into());
@@ -169,7 +169,7 @@ fn layers_as_json(file: &Path, contents: &Contents) -> Value {
     });
     json!({
         "file": std::path::absolute(file).unwrap_or(file.into()).display().to_string(),
-        "format": "GeoPackage",
+        "format": contents.format,
         "file_size": size_of(file),
         "layers": layers.collect::<Vec<_>>(),
         "rasters": rasters.collect::<Vec<_>>(),
@@ -184,7 +184,7 @@ fn describe_layers(file: &Path, contents: &Contents) -> String {
     };
     let whole = std::path::absolute(file).unwrap_or(file.into());
     line("File", whole.display().to_string());
-    line("Kind", "GeoPackage".into());
+    line("Kind", contents.format.into());
     line("Size", format!("{} bytes", size_of(file)));
     line("Layers", layers.len().to_string());
     for (index, layer) in layers.iter().enumerate() {
@@ -255,6 +255,8 @@ fn vector_as_json(info: &VectorInfo, table: Option<&TableLayout>) -> Value {
         "without_place": info.without_place,
         "left_out": info.left_out,
         "first_left_out": info.first_left_out,
+        "links": info.links,
+        "styled": info.styled,
         "table": table.map(|table| json!({
             "separator": match table.separator {
                 Separator::Comma => "comma",
@@ -310,6 +312,15 @@ fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
             many => format!("{many} rows are no points"),
         };
         line("Left out", format!("{rows}, the first in line {first}"));
+    }
+    if info.styled > 0 {
+        line(
+            "Styled",
+            format!("{} with a look of their own", info.styled),
+        );
+    }
+    if info.links > 0 {
+        line("Links", format!("{}, which are not followed", info.links));
     }
     if let Some(table) = table {
         let separator = match table.separator {

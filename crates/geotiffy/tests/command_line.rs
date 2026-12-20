@@ -137,6 +137,8 @@ fn info_describes_points_lines_and_polygons() {
         "without_place": 1,
         "left_out": 0,
         "first_left_out": null,
+        "links": 0,
+        "styled": 0,
         "table": null,
         "corners": 2,
         "heights": { "lowest": 10.0, "highest": 12.5 },
@@ -157,6 +159,78 @@ fn info_describes_points_lines_and_polygons() {
         assert!(text.lines().any(|it| it == line), "{text}");
     }
     assert!(!text.contains("Polygons"), "{text}");
+}
+
+#[test]
+fn info_lists_the_folders_of_a_kml_and_the_kinds_of_a_gpx_as_layers() {
+    let folder = tempfile::tempdir().unwrap();
+    let kml = folder.path().join("site.kml");
+    fs::write(
+        &kml,
+        r#"<kml><Document><name>Site</name>
+            <NetworkLink><Link><href>http://example.com/live.kml</href></Link></NetworkLink>
+            <Folder><name>Wells</name>
+                <Placemark><name>north</name><Point><coordinates>3,45</coordinates></Point></Placemark>
+                <Placemark><name>south</name><Point><coordinates>3.5,44</coordinates></Point></Placemark>
+            </Folder>
+            <Placemark><LineString><coordinates>3,45 3.5,44</coordinates></LineString></Placemark>
+        </Document></kml>"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str], file: &Path| {
+        let output = geotiffy().args(arguments).arg(file).output().unwrap();
+        (output.status.code(), stdout(&output))
+    };
+    let (code, printed) = run(&["info", "--json"], &kml);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        (
+            &found["format"],
+            &found["layers"][0]["name"],
+            &found["layers"][1]["name"]
+        ),
+        (&json!("KML"), &json!("Wells"), &json!("Site"))
+    );
+    assert_eq!(found["layers"][0]["crs"]["epsg"], json!(4326));
+
+    let (code, printed) = run(&["info", "--json", "--layer", "Wells"], &kml);
+    assert_eq!(code, Some(0));
+    let found: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        (
+            &found["layer"],
+            &found["points"],
+            &found["links"],
+            &found["columns"][0]["name"]
+        ),
+        (&json!("Wells"), &json!(2), &json!(1), &json!("name"))
+    );
+    let (_, text) = run(&["info", "--layer", "Wells"], &kml);
+    assert!(
+        text.lines()
+            .any(|it| it == "Links         1, which are not followed"),
+        "{text}"
+    );
+    assert!(text.lines().any(|it| it == "Kind          KML"), "{text}");
+
+    let gpx = folder.path().join("trail.gpx");
+    let trail = r#"<gpx><trk><name>Morning</name><trkseg><trkpt lat="45" lon="3"><ele>800</ele></trkpt>
+        <trkpt lat="45.1" lon="3.1"><ele>810</ele></trkpt></trkseg></trk></gpx>"#;
+    fs::write(&gpx, trail).unwrap();
+    let (_, text) = run(&["info"], &gpx);
+    for line in [
+        "Kind          GPX",
+        "Layer 1       tracks: lines, 1 feature, WGS 84 (EPSG:4326)",
+        "Layer 2       track_points: points, 2 features, WGS 84 (EPSG:4326)",
+    ] {
+        assert!(text.lines().any(|it| it == line), "{text}");
+    }
+    let (_, text) = run(&["info", "--layer", "tracks"], &gpx);
+    assert!(
+        text.lines().any(|it| it == "Heights       800 to 810"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -292,6 +366,8 @@ fn info_reads_a_table_of_points_and_says_how() {
         "without_place": 0,
         "left_out": 1,
         "first_left_out": 3,
+        "links": 0,
+        "styled": 0,
         "table": { "separator": "semicolon", "decimal": "comma", "header": true, "east": 2, "north": 3, "height": 4 },
         "corners": 2,
         "heights": { "lowest": 120.5, "highest": 120.5 },
@@ -956,6 +1032,90 @@ fn picture_draws_a_file_in_the_style_it_is_given_or_that_is_kept_beside_it() {
     assert_eq!(code, Some(1));
     assert!(errors.contains("band 2"), "{errors}");
     assert!(!at("no.png").exists());
+}
+
+#[test]
+fn picture_draws_a_folder_of_a_kml_or_a_kmz_in_the_style_kept_for_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let square = |name: &str, west: f64, look: &str| {
+        let corners = format!(
+            "{west},0 {},0 {},2 {west},2 {west},0",
+            west + 1.0,
+            west + 1.0
+        );
+        format!(
+            "<Folder><name>{name}</name><Placemark>{look}<Polygon><outerBoundaryIs><LinearRing>\
+             <coordinates>{corners}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder>"
+        )
+    };
+    let kml = format!(
+        "<kml><Document>{}{}</Document></kml>",
+        // Green, without an outline, as the file says.
+        square(
+            "West",
+            0.0,
+            "<Style><PolyStyle><color>ff00ff00</color><outline>0</outline></PolyStyle></Style>"
+        ),
+        square("East", 1.0, "")
+    );
+    fs::write(at("site.kml"), &kml).unwrap();
+    test_files::write_zip(&at("site.kmz"), &[("doc.kml", kml.as_bytes())]);
+    let style = r##"{"geotiffy_vector_style": 1, "vector": {"colour": "#0000ff", "line_width": 0, "point_size": 0, "fill": 1}}"##;
+    for file in ["site.kml", "site.kmz"] {
+        fs::write(at(&format!("{file}.East.style.json")), style).unwrap();
+    }
+    let draw = |arguments: &[&str]| {
+        let output = geotiffy()
+            .arg("picture")
+            .args(arguments)
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let middle = |name: &str| {
+        let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(at(name)).unwrap()));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let first = ((info.height / 2 * info.width + info.width / 2) * 4) as usize;
+        pixels[first..first + 4].to_vec()
+    };
+    for file in ["site.kml", "site.kmz"] {
+        let picture = format!("{file}.png");
+        assert_eq!(
+            draw(&[file, &picture, "--layer", "East", "--size", "40"]),
+            (Some(0), String::new())
+        );
+        assert_eq!(size_of_png(&at(&picture)), (20, 40));
+        assert_eq!(middle(&picture), [0, 0, 255, 255]);
+    }
+    // Without a style kept for it, a folder is drawn as the file says.
+    assert_eq!(
+        draw(&["site.kmz", "west.png", "--layer", "West", "--size", "40"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(middle("west.png"), [0, 255, 0, 255]);
+    let output = geotiffy()
+        .args(["info", "site.kml", "--layer", "West"])
+        .current_dir(folder.path())
+        .output()
+        .unwrap();
+    let told = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        told.contains("Styled        1 with a look of their own"),
+        "{told}"
+    );
+    let (code, errors) = draw(&["site.kml", "no.png"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("it has 2 layers, of which one has to be named: West, East"),
+        "{errors}"
+    );
 }
 
 #[test]
@@ -2760,7 +2920,7 @@ fn the_rasters_of_a_geopackage_are_listed_and_read_by_their_names() {
     let (code, _, errors) = run(&["stats", &ground, "--layer", "ground"]);
     assert_eq!(code, Some(1));
     assert!(
-        errors.contains("only the rasters of a GeoPackage have names"),
+        errors.contains("only the rasters of a GeoPackage, KML or KMZ have names"),
         "{errors}"
     );
 
@@ -2808,4 +2968,102 @@ fn the_rasters_of_a_geopackage_are_listed_and_read_by_their_names() {
     );
     assert!(fs::read(&site).unwrap() == before);
     assert!(!Path::new(&format!("{site}-wal")).exists());
+}
+
+#[test]
+fn the_pictures_of_a_kmz_are_listed_and_read_by_their_names() {
+    let folder = tempfile::tempdir().unwrap();
+    let site = folder.path().join("site.kmz");
+    let kml = "<kml><Document><Folder><name>Wells</name><Placemark><Point><coordinates>4,45.5</coordinates></Point>\
+               </Placemark></Folder><GroundOverlay><name>Photo</name><Icon><href>files/photo.png</href></Icon><LatLonBox>\
+               <north>46</north><south>45</south><east>5</east><west>3</west></LatLonBox></GroundOverlay></Document></kml>";
+    let photo = test_files::png(4, 2, |x, y| match (x, y) {
+        (0, 0) => [255, 0, 0],
+        _ => [100, 100, 100],
+    });
+    test_files::write_zip(
+        &site,
+        &[("doc.kml", kml.as_bytes()), ("files/photo.png", &photo)],
+    );
+    let before = fs::read(&site).unwrap();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy()
+            .args(arguments)
+            .current_dir(folder.path())
+            .output()
+            .unwrap();
+        let errors = String::from_utf8(output.stderr.clone()).unwrap();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let json_of = |arguments: &[&str]| -> Value {
+        let (code, printed, errors) = run(arguments);
+        assert_eq!(code, Some(0), "{errors}");
+        serde_json::from_str(&printed).unwrap()
+    };
+
+    let found = json_of(&["info", "site.kmz", "--json"]);
+    let degrees = json!({ "name": "WGS 84", "epsg": 4326 });
+    let expected =
+        json!([{ "name": "Photo", "width": 4, "height": 2, "bands": 3, "crs": degrees }]);
+    assert_eq!(
+        (found["format"].clone(), found["rasters"].clone()),
+        (json!("KMZ"), expected)
+    );
+    let told = json_of(&["info", "site.kmz", "--json", "--layer", "Photo"]);
+    assert_eq!(
+        (&told["format"], &told["layer"]),
+        (&json!("KMZ"), &json!("Photo"))
+    );
+    let placement = &told["placement"];
+    let sides = ["west", "south", "east", "north"].map(|side| placement[side].as_f64().unwrap());
+    assert_eq!(sides, [3.0, 45.0, 5.0, 46.0]);
+
+    // Drawn as a photo is, and copied to a GeoTIFF file that lies where it does.
+    let drawn = run(&[
+        "picture",
+        "site.kmz",
+        "photo.png",
+        "--layer",
+        "Photo",
+        "--size",
+        "40",
+    ]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        fs::File::open(folder.path().join("photo.png")).unwrap(),
+    ));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    assert_eq!((info.width, info.height), (4, 2));
+    assert_eq!(
+        (&pixels[..4], &pixels[pixels.len() - 4..]),
+        (&[255, 0, 0, 255][..], &[100, 100, 100, 255][..])
+    );
+    let copied = run(&["convert", "site.kmz", "photo.tif", "--layer", "Photo"]);
+    assert_eq!(copied.0, Some(0), "{}", copied.2);
+    let copy = json_of(&["info", "photo.tif", "--json"]);
+    assert_eq!((&copy["placement"], &copy["crs"]), (placement, &degrees));
+
+    // Its only picture needs no name, and is only read.
+    let (code, _, errors) = run(&[
+        "edit",
+        "site.kmz",
+        "--in-place",
+        "--everywhere",
+        "--value",
+        "1",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("a raster of a KMZ is only read"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["overviews", "site.kmz"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("a picture of a KML or KMZ is only read"),
+        "{errors}"
+    );
+    assert!(fs::read(&site).unwrap() == before);
 }

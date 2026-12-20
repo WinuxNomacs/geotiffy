@@ -28,6 +28,9 @@ pub struct VectorStyle {
     /// What is written at each feature. [`PlacedFeatures::draw`] leaves it out: labels are placed for a whole picture,
     /// with [`PlacedFeatures::labels`].
     pub label: Option<Label>,
+    /// How many pixels of the picture stand for a pixel that a file names, as a KML does for the width of its lines: as
+    /// many as stand for one of `width`. It belongs to the picture, so style files do not keep it.
+    pub look_scale: f32,
 }
 
 /// What a point is drawn as. Each is as wide and as high as the size of points.
@@ -87,6 +90,21 @@ impl VectorStyle {
             shape: PointShape::Circle,
             colours: ColourBy::One,
             label: None,
+            look_scale: 1.0,
+        }
+    }
+
+    /// As [`VectorStyle::nth`], for a layer of this file: a KML or KMZ starts as its file says each feature looks, since it
+    /// can give its places styles. Its places without one have the colour of the layer, so the file need not be read first.
+    pub fn nth_for(index: usize, file: &std::path::Path) -> Self {
+        use crate::features::Markup;
+        let colours = match Markup::of(file) {
+            Some(Markup::Kml | Markup::Kmz) => ColourBy::File,
+            _ => ColourBy::One,
+        };
+        VectorStyle {
+            colours,
+            ..Self::nth(index)
         }
     }
 
@@ -480,12 +498,14 @@ impl PlacedFeatures {
             height,
             rgba: vec![0; width * height * 4],
         };
-        let tile = Tile::new(area, width, height, style.reach() + 1.5);
+        let features = &*self.features;
+        let painter = style.colours.painter(features);
+        let widest = f64::from(painter.widest() * style.look_scale) / 2.0;
+        let tile = Tile::new(area, width, height, style.reach().max(widest) + 1.5);
         let reach = tile.reach();
         let found = self.found(&reach);
 
         let mut ink = Ink::new(width, height);
-        let features = &*self.features;
         let kind = |shape: usize| features.shapes[shape].0;
         let rings = |shape: usize| {
             let (first, end) = between(&features.shapes, shape, |shape| shape.1);
@@ -494,55 +514,121 @@ impl PlacedFeatures {
         // In one colour, all shapes of a pass are laid over the picture together, so that they do not darken each other
         // where they meet. With a colour for each feature, each feature is laid on its own: whether two of them are
         // laid together must not depend on what else a tile holds, or tiles would differ where they meet.
-        let painter = style.colours.painter(features);
-        let last = std::cell::Cell::new((style.colour, usize::MAX));
-        let inked = |ink: &mut Ink, rgba: &mut [u8], shape: usize| {
+        let plain = Paint {
+            colour: style.colour,
+            alpha: 1.0,
+            width: style.width,
+            fill: style.fill,
+        };
+        let paint = |shape: usize, pass: Pass| -> Option<Paint> {
+            let feature = features.ends.partition_point(|&end| end as usize <= shape);
+            let colour = painter.colour(feature).unwrap_or(style.colour);
+            let Some(look) = painter.look(feature) else {
+                return Some(Paint { colour, ..plain });
+            };
+            let split = |it: Option<[u8; 4]>, alpha: f32| {
+                it.map_or((style.colour, alpha), |[red, green, blue, alpha]| {
+                    ([red, green, blue], f32::from(alpha) / 255.0)
+                })
+            };
+            match pass {
+                Pass::Fill if !look.is_filled => None,
+                Pass::Fill => {
+                    let (colour, fill) = split(look.fill, style.fill);
+                    Some(Paint {
+                        colour,
+                        fill,
+                        ..plain
+                    })
+                }
+                Pass::Lines if !look.is_outlined && kind(shape) == ShapeKind::Polygon => None,
+                Pass::Lines => {
+                    let (colour, alpha) = split(look.line, 1.0);
+                    let width = look
+                        .width
+                        .map_or(style.width, |width| width * style.look_scale);
+                    Some(Paint {
+                        colour,
+                        alpha,
+                        width,
+                        ..plain
+                    })
+                }
+                Pass::Points => {
+                    let (colour, alpha) = split(look.icon, 1.0);
+                    Some(Paint {
+                        colour,
+                        alpha,
+                        ..plain
+                    })
+                }
+            }
+        };
+        // What the ink holds is drawn in, and of which feature in which pass.
+        let last = std::cell::Cell::new((plain, usize::MAX));
+        // Lays the ink of the feature before over the picture when a shape of another one comes, and says how to draw the shape.
+        let inked = |ink: &mut Ink, rgba: &mut [u8], shape: usize, pass: Pass| {
             if painter.is_plain() {
-                return;
+                return Some(plain);
             }
             let feature = features.ends.partition_point(|&end| end as usize <= shape);
-            let (colour, before) = last.get();
-            if feature != before {
-                ink.print(rgba, colour);
-                last.set((painter.colour(feature).unwrap_or(style.colour), feature));
+            let key = feature * 3 + pass as usize;
+            let (before, was) = last.get();
+            let now = paint(shape, pass);
+            if key != was {
+                ink.print_faded(rgba, before.colour, before.alpha);
+                last.set((now.unwrap_or(plain), key));
             }
+            now
+        };
+        // Between passes, all that was drawn is laid over the picture.
+        let flush = |ink: &mut Ink, rgba: &mut [u8]| {
+            let (before, _) = last.get();
+            ink.print_faded(rgba, before.colour, before.alpha);
+            last.set((plain, usize::MAX));
         };
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Polygon)
         {
-            inked(&mut ink, &mut picture.rgba, shape);
+            let Some(paint) = inked(&mut ink, &mut picture.rgba, shape, Pass::Fill) else {
+                continue;
+            };
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, true, &mut |from, to| {
                     tile.side(&mut ink, from, to);
                 });
             }
-            ink.fill(style.fill);
+            ink.fill(paint.fill);
         }
         // The lines lie over all fills.
-        ink.print(&mut picture.rgba, last.get().0);
+        flush(&mut ink, &mut picture.rgba);
 
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) != ShapeKind::Points)
         {
-            inked(&mut ink, &mut picture.rgba, shape);
+            let Some(paint) = inked(&mut ink, &mut picture.rgba, shape, Pass::Lines) else {
+                continue;
+            };
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, false, &mut |from, to| {
-                    tile.line(&mut ink, from, to, style.width);
+                    tile.line(&mut ink, from, to, paint.width);
                 });
             }
         }
         // With a colour for each feature, the points lie over all lines, as the lines lie over all fills: whether the points
         // of a feature share the ink of its lines must not depend on what else the tile holds.
         if !painter.is_plain() {
-            ink.print(&mut picture.rgba, last.get().0);
+            flush(&mut ink, &mut picture.rgba);
         }
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Points)
         {
-            inked(&mut ink, &mut picture.rgba, shape);
+            if inked(&mut ink, &mut picture.rgba, shape, Pass::Points).is_none() {
+                continue;
+            }
             for ring in rings(shape) {
                 let (first, end) = between(&features.rings, ring, |&end| end);
                 for &point in &self.corners()[first..end] {
@@ -550,7 +636,7 @@ impl PlacedFeatures {
                 }
             }
         }
-        ink.print(&mut picture.rgba, last.get().0);
+        flush(&mut ink, &mut picture.rgba);
         Ok(picture)
     }
 
@@ -624,6 +710,25 @@ fn sorted_by_place(boxes: Vec<Area>, order: Vec<u32>) -> (Vec<Area>, Vec<u32>) {
         *place = order[*place as usize];
     }
     (sorted, places)
+}
+
+/// The passes of a drawing, each over all that the one before drew.
+#[derive(Debug, Clone, Copy)]
+enum Pass {
+    Fill,
+    Lines,
+    Points,
+}
+
+/// How a shape is drawn in a pass.
+#[derive(Debug, Clone, Copy)]
+struct Paint {
+    colour: [u8; 3],
+    /// How much of what lies below its lines and points hides, from 0 to 1.
+    alpha: f32,
+    width: f32,
+    /// How much of what lies below its fill hides.
+    fill: f32,
 }
 
 /// Part of a map that is drawn.
@@ -841,6 +946,7 @@ pub(crate) fn cut(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::FileLook;
 
     fn placed(features: &[crate::features::Shapes]) -> PlacedFeatures {
         PlacedFeatures::new(Arc::new(Features::from_shapes(None, features)), None, None).unwrap()
@@ -1005,6 +1111,103 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// With the rule of the file, each feature is drawn as its file says: its fill, its outline and its points each in their
+    /// own colour and cover, its lines as wide as it says, and what it leaves out as the layer has it.
+    #[test]
+    fn each_feature_is_drawn_as_its_file_says() {
+        let square = |west: f64| {
+            vec![(
+                ShapeKind::Polygon,
+                vec![vec![
+                    (west, 10.0),
+                    (west + 15.0, 10.0),
+                    (west + 15.0, 40.0),
+                    (west, 40.0),
+                    (west, 10.0),
+                ]],
+            )]
+        };
+        let line = vec![(ShapeKind::Line, vec![vec![(5.0, 70.0), (95.0, 70.0)]])];
+        let point = vec![(ShapeKind::Points, vec![vec![(50.0, 90.0)]])];
+        let mut features = Features::from_shapes(
+            None,
+            &[square(5.0), square(40.0), line, point, square(70.0)],
+        );
+        let blue_half = FileLook {
+            fill: Some([0, 0, 255, 128]),
+            line: Some([0, 255, 0, 255]),
+            width: Some(8.0),
+            ..FileLook::default()
+        };
+        let neither = FileLook {
+            is_filled: false,
+            is_outlined: false,
+            ..FileLook::default()
+        };
+        let thick = FileLook {
+            line: Some([255, 255, 0, 128]),
+            width: Some(10.0),
+            ..FileLook::default()
+        };
+        let icon = FileLook {
+            icon: Some([0, 255, 255, 255]),
+            ..FileLook::default()
+        };
+        features.set_looks_for_tests(&[
+            Some(blue_half),
+            Some(neither),
+            Some(thick),
+            Some(icon),
+            None,
+        ]);
+        let features = PlacedFeatures::new(Arc::new(features), None, None).unwrap();
+        let from_file = VectorStyle {
+            colours: ColourBy::File,
+            fill: 1.0,
+            ..style()
+        };
+        let picture = features
+            .draw(&from_file, area(0.0, 0.0, 100.0, 100.0), 100, 100)
+            .unwrap();
+        let pixel = |column: usize, row: usize| {
+            let at = (row * 100 + column) * 4;
+            <[u8; 4]>::try_from(&picture.rgba[at..at + 4]).unwrap()
+        };
+        // The first square: half-covering blue inside, and its outline green and 8 pixels wide.
+        assert_eq!(pixel(12, 75), [0, 0, 255, 128]);
+        assert_eq!(pixel(5, 75), [0, 255, 0, 255]);
+        assert_eq!(pixel(8, 75), [0, 255, 0, 255]);
+        // The second neither filled nor outlined; the last has no look and is as the layer: red, filled whole.
+        assert_eq!(pixel(47, 75)[3], 0);
+        assert_eq!(pixel(40, 75)[3], 0);
+        assert_eq!(pixel(77, 75), [255, 0, 0, 255]);
+        // The line yellow, half covering and 10 wide, the point cyan.
+        assert_eq!(pixel(80, 34), [255, 255, 0, 128]);
+        assert_eq!(pixel(80, 26), [255, 255, 0, 128]);
+        assert_eq!(pixel(50, 10), [0, 255, 255, 255]);
+        // A tile reaches as far as the widest line of the file, beyond the width of the layer.
+        let tile = features
+            .draw(&from_file, area(40.0, 74.7, 50.0, 84.7), 10, 10)
+            .unwrap();
+        assert!(tile.rgba[9 * 40 + 3] > 0, "{:?}", &tile.rgba[9 * 40..]);
+        // The window draws at a scale of its own, and the widths of the file grow with it.
+        let doubled = VectorStyle {
+            look_scale: 2.0,
+            ..from_file.clone()
+        };
+        let wider = features
+            .draw(&doubled, area(0.0, 0.0, 100.0, 100.0), 100, 100)
+            .unwrap();
+        assert_eq!(&wider.rgba[(22 * 100 + 80) * 4..][..4], [255, 255, 0, 128]);
+        assert_eq!(pixel(80, 22)[3], 0);
+
+        // Another rule draws as the layer has it.
+        let one = features
+            .draw(&style(), area(0.0, 0.0, 100.0, 100.0), 100, 100)
+            .unwrap();
+        assert_eq!(&one.rgba[(75 * 100 + 47) * 4..][..4], [255, 0, 0, 255]);
     }
 
     /// An outline left open would be filled to the right edge of every tile that its box reaches.

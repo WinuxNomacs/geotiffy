@@ -44,8 +44,8 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since JSON has no such numbers. What is not
 known is `null`.
 
-Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, and a raster of a GeoPackage (`.gpkg`). `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files and GeoPackages (`.gpkg`), which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
+Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
+`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
 
 ## info
 
@@ -54,8 +54,8 @@ What the file says about itself. Its pixels are not read.
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes |
-| `format` | `GeoTIFF`, `PNG`, `JPEG`, `ERDAS Imagine`, `ASCII grid` or `GeoPackage` |
-| `layer` | The name of the raster of a GeoPackage, and `null` for other files |
+| `format` | `GeoTIFF`, `PNG`, `JPEG`, `ERDAS Imagine`, `ASCII grid`, `GeoPackage`, `KML` or `KMZ` |
+| `layer` | The name of the raster of a GeoPackage or the picture of a KML or KMZ, and `null` for other files |
 | `width`, `height` | In pixels |
 | `compression` | Such as `DEFLATE`, or `null` for none |
 | `crs` | `name` and `epsg` (`null` when the file gives no code). `null` without a coordinate system |
@@ -75,8 +75,8 @@ instead of pixels, and has other fields. It is read whole:
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes, with the files that belong to a Shapefile |
-| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile`, `DXF` or `GeoPackage` |
-| `layer` | The name of the layer of a GeoPackage, and `null` for other files |
+| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile`, `DXF`, `GeoPackage`, `KML`, `KMZ`, `GPX` or `CSV` |
+| `layer` | The name of the layer of a GeoPackage, KML, KMZ or GPX file, and `null` for other files |
 | `crs` | As above. DXF never names one |
 | `extent` | `west`, `south`, `east` and `north` of all that it holds, or `null` |
 | `features` | How many there are |
@@ -87,6 +87,8 @@ instead of pixels, and has other fields. It is read whole:
 | `corners` | Points, and corners of lines and polygons, all together |
 | `heights` | The `lowest` and the `highest`, or `null` without heights |
 | `columns` | What the file knows about each: `name`, and `type`, which is `text`, `whole number` or `number` |
+| `links` | Of a KML or KMZ: how many links to other files or addresses it has (`NetworkLink`), which are never followed. 0 for other files |
+| `styled` | Of a KML or KMZ: how many features have a look of their own in the file. 0 for other files |
 
 A GeoPackage (`.gpkg`) holds several layers and rasters, each with a name. Without `--layer`, `info` lists them and reads none:
 
@@ -106,6 +108,21 @@ Its rasters have tiles that are PNG, JPEG or TIFF pictures: one with WebP pictur
 commands read a GeoPackage that holds a single raster, which needs no name: for one of several, `convert` makes a GeoTIFF file
 first. [`edit`](#edit) and [`overviews`](#overviews) change a file, so they refuse a GeoPackage and say so.
 While another program has not finished writing its changes to it, it is refused: close it there first.
+
+KML, KMZ and GPX files are listed and read in the same way, and `format` names them. Each folder of a KML or KMZ that holds places
+(`Placemark`) is a layer, named after its folders from the top, as in `Survey - Wells`; the places outside of any folder are a layer
+named after the document, or else the file. A GPX has the layers `waypoints`, `routes`, `tracks` and `track_points`, those that it
+has. Two layers of the same name are told apart by a number, as in `Wells (2)`. A KMZ is read from its `doc.kml`, or else the first
+`.kml` at its top, without unpacking it. The columns are the `name`, `description`, `time`, `begin` and `end` of a place, and the
+values of its `ExtendedData`. Heights count only where the file says `absolute`, and `altitudeMode` keeps what it says. Nothing is
+ever fetched: links are only counted. Coordinates are in WGS 84. A place takes the colours, the width of lines and whether it is
+filled and outlined from its style in the same file (its own, or one that it names with `styleUrl`), which `picture` draws unless
+another style is given. More than 1 GB of KML, also inside a KMZ, is an error.
+
+The pictures that a KML or KMZ lays on the ground (`GroundOverlay`) are its rasters, named after the overlay or else its picture, and
+read as those of a GeoPackage: only read, in WGS 84, placed by their `LatLonBox` and turned by its `rotation`. A picture is a PNG, JPEG
+or TIFF file inside the KMZ, or in the folder of the KML or below it. One elsewhere, at a web address, or placed by `gx:LatLonQuad`, is
+listed, and opening it is an error that says why.
 
 A table of text (`.csv`, `.txt`) is read as points, one for each row: `format` is `CSV`, and it never names a coordinate system. What stands
 between its fields (commas, semicolons, tabs or spaces), whether its numbers have decimal points or decimal commas, and whether its first row
@@ -134,7 +151,7 @@ infinity) or are fully transparent do not count.
 last four are `null` when no pixel counts. The standard deviation is that of the pixels themselves (divided by their
 number, as GDAL does). Values are those that the file stores, without a scale or an offset that it names.
 
-- `--layer NAME`: the raster to read of a GeoPackage that holds several.
+- `--layer NAME`: the raster to read of a GeoPackage, KML or KMZ that holds several.
 - `--histogram STEPS` adds `histogram` to each band: `pixels`, the number of them in each of so many equal steps from the lowest
   value to the highest, and `edges`, one more than there are steps. A value on an edge counts for the step that begins there,
   and the highest for the last one, as numpy does it. `null` when no pixel counts. 65,536 steps at most.
@@ -264,7 +281,7 @@ pixels are resampled once at most.
 
 What to keep:
 
-- `--layer NAME`: the raster to read of a GeoPackage that holds several. The result is a GeoTIFF file as from any other source.
+- `--layer NAME`: the raster to read of a GeoPackage, KML or KMZ that holds several. The result is a GeoTIFF file as from any other source.
 - `--area W,S,E,N`: west, south, east and north. Whole pixels are kept, so the result can be up to a pixel larger on each
   side. Coordinates are those of the file, or of the system with the EPSG code in `--area-crs`. In a file without a
   position, pixels have a side of 1 and the top left corner is at 0, 0, so y counts down from 0: `0,-100,200,0` is the top
@@ -557,7 +574,8 @@ around its vector layers.
 A layer of a GeoPackage (`.gpkg`) is drawn in the same way, and a raster of one as any raster. `--layer NAME` says which one; a
 GeoPackage that holds a single layer or raster needs no name, and with several and no name the error lists them, as [`info`](#info)
 does. The style of a layer or raster is kept beside the file under its name (`site.gpkg.roads.style.json`), also when the file
-holds only that one.
+holds only that one. A KML, KMZ or GPX file is drawn in the same way: a layer of a KML in the looks that its file gives its places,
+unless a style is kept for it or given.
 
 A table of points (`.csv`, `.txt`) is drawn in the same way, read as [`info`](#info) reads it, with the same `--columns`, `--separator`
 and `--decimal`. A table whose header does not say where its places are is an error that names `--columns`.
@@ -576,7 +594,7 @@ the project itself lies on does not count.
   (`https://tiles.example.com/{z}/{x}/{y}.png`). A file without a coordinate system is then an error.
 - `--crs`: the EPSG code of the coordinate system that the numbers of a table are in, or those of a GeoJSON, Shapefile or DXF file
   that names none. A basemap needs it. For a raster or a project it is an error.
-- `--layer`: the name of the layer or raster to draw of a GeoPackage. For other files and for a project it is an error.
+- `--layer`: the name of the layer or raster to draw of a GeoPackage, KML, KMZ or GPX file. For other files and for a project it is an error.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 
@@ -621,9 +639,9 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `style` is what a style file holds.
 - A layer has either `file` and `style` (a raster), or `file` and `vector` (a GeoJSON, Shapefile or DXF file, a layer of a
   GeoPackage or a table of points, known by the ending of its name), or `basemap`.
-- `layer` beside `file` and `style` names the raster of a GeoPackage, as in `"layer": "ground"`. A GeoPackage with a single raster
-  needs none. For a layer without the style of a raster it is an error.
-- `layer` in `vector` names the layer of a GeoPackage, as in `"layer": "roads"`. A GeoPackage with a single layer needs none. A
+- `layer` beside `file` and `style` names the raster of a GeoPackage or the picture of a KML or KMZ, as in `"layer": "ground"`. A
+  file with a single raster needs none. For a layer without the style of a raster it is an error.
+- `layer` in `vector` names the layer of a GeoPackage, KML, KMZ or GPX file, as in `"layer": "roads"`. A file with a single layer needs none. A
   layer that the file no longer has cannot be drawn, and the message lists those it has. For a table it is an error.
 - `table` in `vector` says how a table of points (`.csv`, `.txt`) is read, as in
   `"table": { "separator": "semicolon", "decimal": "comma", "header": true, "east": "x", "north": "y", "height": "z" }`:
@@ -641,7 +659,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   `"ramp": "viridis", "classes": { "split": "equal_steps", "limits": [2.5, 5] }` (one colour of the ramp below the first limit, from
   each limit to the next, and from the last one on, at most 32; `split` says how the limits were found: `equal_steps`, `equal_counts`
   or `typed`), or `"values": [{ "value": "oak", "colour": "#e6194b" }], "others": "#808080"` (a colour for each text or whole
-  number of the column, at most 100, and one for all others).
+  number of the column, at most 100, and one for all others). `"colour_by": { "from_file": true }` draws each feature of a KML or KMZ
+  in the colours and widths of its own style in the file, and what that leaves out as the rest of `vector` says; it takes nothing else.
 - `label` in `vector` writes at each feature what it holds in a `column`, or without one its height: `"label": { "column": "name",
   "size": 13, "colour": "#000000" }`, with the height of the text in pixels (6 to 100) and its colour. Without `label`, nothing is
   written. The text is beside a point, inside a polygon and along a line, and has a thin edge that it is read against. A label that
