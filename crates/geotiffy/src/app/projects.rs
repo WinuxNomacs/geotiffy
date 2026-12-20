@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use eframe::egui::{self, Id, Ui, ViewportCommand};
 use geotiffy_core::{
     BasemapLayer, Layer, LayerContent, LayerData, LayerId, LiveOf, MissingLayer, MissingLook,
-    PROJECT_ENDING, Project, ProjectLayer, Style,
+    PROJECT_ENDING, Project, ProjectLayer, Shade, Style,
 };
 
 use super::jobs::{self, Job};
@@ -286,9 +286,19 @@ impl App {
             if let Some(place) = place {
                 self.map.move_to(id, place);
             }
-            self.map.remove(missing);
-            // Live layers read the one that takes its place, and those that could not be worked out try again.
+            let shade = self.map.layer(missing).and_then(|it| it.shade);
+            if let Some(layer) = self.map.layer_mut(id) {
+                layer.shade = shade;
+            }
+            for (waiting, ..) in &mut self.waiting_shades {
+                if *waiting == missing {
+                    *waiting = id;
+                }
+            }
+            // Live layers read the one that takes its place, and those that could not be worked out try again. What it shaded
+            // is shaded by the other, before removing it lets go of that.
             self.map.replace_source(missing, id);
+            self.map.remove(missing);
             for kept in self.project_places.values_mut() {
                 if *kept == missing {
                     *kept = id;
@@ -302,6 +312,10 @@ impl App {
                 .count();
             self.map.move_to(id, above);
             self.project_places.insert(place, id);
+            if let Some((heights, shade)) = queued.layer.shade {
+                self.waiting_shades.push((id, heights, shade));
+            }
+            self.shade_waiting();
             let (ready, waiting): (Vec<Queued>, Vec<Queued>) =
                 std::mem::take(&mut self.waiting_live)
                     .into_iter()
@@ -329,6 +343,21 @@ impl App {
             // raster replaces what a vector layer below it set.
             if current.follows_layers {
                 *crs = self.map.crs().cloned();
+            }
+        }
+    }
+
+    /// Layers of the project are shaded once their heights are on the map.
+    fn shade_waiting(&mut self) {
+        let places = &self.project_places;
+        let (ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.waiting_shades)
+            .into_iter()
+            .partition(|(_, heights, _)| places.contains_key(heights));
+        self.waiting_shades = waiting;
+        for (layer, heights, shade) in ready {
+            let heights = self.project_places[&heights];
+            if let Some(layer) = self.map.layer_mut(layer) {
+                layer.shade = Some((heights, shade));
             }
         }
     }
@@ -560,6 +589,7 @@ impl App {
                 place: queued.place,
                 layer: queued.layer.clone(),
                 reads,
+                shade: (queued.layer.shade).map(|(place, shade)| (Read::Place(place), shade)),
             });
         }
         for layer in self.map.layers() {
@@ -579,6 +609,7 @@ impl App {
                     content,
                 },
                 reads: live.map(on_the_map),
+                shade: layer.shade.map(|(heights, shade)| (Read::Layer(heights), shade)),
             });
         }
         // A live layer that waited for those above it is opened after them.
@@ -605,8 +636,17 @@ impl App {
                 Some(places.collect())
             })
             .collect();
-        let layers = entries.into_iter().zip(places).map(|(entry, places)| {
+        // Those whose heights are not kept are kept unshaded.
+        let shades: Vec<Option<(usize, Shade)>> = (entries.iter())
+            .map(|entry| {
+                let (heights, shade) = entry.shade.as_ref()?;
+                Some((find(&entries, heights)?, *shade))
+            })
+            .collect();
+        let layers = entries.into_iter().zip(places).zip(shades);
+        let layers = layers.map(|((entry, places), shade)| {
             let mut layer = entry.layer;
+            layer.shade = shade;
             if let (LayerContent::Live { sources, .. }, Some(places)) = (&mut layer.content, places)
             {
                 *sources = places;
@@ -661,6 +701,7 @@ impl App {
                 _ => false,
             };
             is_same_content
+                && one.shade == other.shade
                 && one.name == other.name
                 && one.is_visible == other.is_visible
                 && one.opacity == other.opacity
@@ -764,6 +805,7 @@ impl App {
         self.project_layers.clear();
         self.waiting_live.clear();
         self.project_places.clear();
+        self.waiting_shades.clear();
         self.layers_waiting.clear();
         self.is_whole_view_waiting = false;
         self.basemaps.forget_question();
@@ -957,6 +999,8 @@ struct Entry {
     place: Option<usize>,
     layer: ProjectLayer,
     reads: Option<Vec<(String, Read)>>,
+    /// The layer whose heights shade it.
+    shade: Option<(Read, Shade)>,
 }
 
 /// A layer that a live one reads.

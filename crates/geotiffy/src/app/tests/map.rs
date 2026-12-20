@@ -489,7 +489,7 @@ fn the_map_is_saved_as_it_is_seen() {
     assert!(problem.contains("no folder"), "{problem}");
     assert!(saving::save(&order, &at("heights.tif"), true).is_err());
     let mut order = order;
-    let saving::Content::Raster(file, _) = &mut order.layers[0].content else {
+    let saving::Content::Raster(file, ..) = &mut order.layers[0].content else {
         panic!("not a raster")
     };
     *file = LayerFile::new(at("gone.tif"));

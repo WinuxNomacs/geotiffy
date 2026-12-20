@@ -54,9 +54,9 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
-    Area, Channel, Crs, Features, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, Part,
-    PointTable, Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table,
-    Within,
+    Area, Channel, Crs, Features, Layer, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, Part,
+    PointTable, Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Style,
+    Table, Within,
 };
 
 use about::About;
@@ -73,7 +73,7 @@ use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
 use polygon_choice::{LayerKey, PolygonChoice, Polygons, polygon_layers};
-use reader::{Reader, Source, Version, What};
+use reader::{Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
 use tiles::{Division, Tiles};
@@ -203,6 +203,8 @@ struct App {
     waiting_live: Vec<projects::Queued>,
     /// The layers of the project that was opened last, by their places in it.
     project_places: HashMap<usize, LayerId>,
+    /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
+    waiting_shades: Vec<(LayerId, usize, Shade)>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -341,6 +343,8 @@ struct Shown {
     /// For a live layer: the versions of the files of its sources that it was last worked out from, `None` for one that is not
     /// on the map.
     followed: Vec<Option<u64>>,
+    /// The version of the file of the heights that it was last drawn with, if any shaded it.
+    shaded_with: Option<u64>,
 }
 
 enum Overviews {
@@ -394,6 +398,7 @@ impl App {
             opening_layer: None,
             waiting_live: Vec::new(),
             project_places: HashMap::new(),
+            waiting_shades: Vec::new(),
             loading_project: None,
             next_project: None,
             project: None,
@@ -730,6 +735,7 @@ impl App {
         self.receive_found_file();
         // After all that can change a file.
         self.follow_sources(context);
+        self.follow_shades();
         self.analysing.summing.receive(context);
         if self.is_analysing() {
             let rasters = candidates(&self.map, &self.shown);
@@ -1180,6 +1186,7 @@ impl App {
             problem: None,
             style_problem: opened.style_problem.clone(),
             followed: Vec::new(),
+            shaded_with: None,
         };
         self.shown.insert(layer, shown);
         if opened.needs_overviews {
@@ -1269,11 +1276,14 @@ impl App {
         let Some(style) = self.drawn_style(layer) else {
             return;
         };
+        let shading = self.shading_of(layer);
         let Some(shown) = self.shown.get_mut(&layer) else {
             return;
         };
         self.last_number += 1;
         shown.version.style = self.last_number;
+        shown.shaded_with = shading.as_ref().map(|shading| shading.version);
+        let heights_gate = (shading.as_ref()).map(|shading| shading.file.gate().clone());
         let source = shown.position.is_ok().then(|| Source {
             version: shown.version,
             what: What::Raster {
@@ -1281,11 +1291,51 @@ impl App {
                 style: Box::new(style),
                 map: self.map.crs().cloned(),
                 has_wide_blocks: shown.has_wide_blocks,
+                shading,
             },
         });
-        // While the file is being replaced it stays closed. Then the layer is read anew.
+        // While the file, or that of the heights, is being replaced it stays closed. Then the layer is read anew.
         let gate = shown.file.gate().clone();
-        gate.unless_shut(|| self.reader.set_source(layer, source));
+        let set = || gate.unless_shut(|| self.reader.set_source(layer, source));
+        match heights_gate.filter(|heights| !Arc::ptr_eq(heights, &gate)) {
+            Some(heights) => heights.unless_shut(set),
+            None => set(),
+        }
+    }
+
+    /// The heights that shade a layer, when they are on the map and placed.
+    fn shading_of(&self, layer: LayerId) -> Option<Shading> {
+        let (heights, shade) = self.map.layer(layer)?.shade?;
+        let shown = (self.shown.get(&heights)).filter(|shown| shown.position.is_ok())?;
+        Some(Shading {
+            file: shown.file.clone(),
+            version: shown.version.file,
+            shade,
+        })
+    }
+
+    /// Draws a shaded layer again when its heights have changed, as by an edit, or are gone.
+    fn follow_shades(&mut self) {
+        let layers: Vec<LayerId> = self.shown.keys().copied().collect();
+        for layer in layers {
+            let now = self.shading_of(layer).map(|shading| shading.version);
+            if (self.shown.get(&layer)).is_some_and(|shown| shown.shaded_with != now) {
+                self.draw_alone_anew(layer);
+            }
+        }
+    }
+
+    /// Removes a layer that the user chose, and says which layers its heights shaded.
+    fn remove_chosen(&mut self, layer: LayerId) {
+        let heights = (self.map.layer(layer)).map_or_else(String::new, |it| it.name.clone());
+        let is_shaded = |it: &&Layer| it.shade.is_some_and(|(shading, _)| shading == layer);
+        let shaded: Vec<String> = (self.map.layers().iter().filter(is_shaded))
+            .map(|it| it.name.clone())
+            .collect();
+        self.remove(layer);
+        for name in shaded {
+            (self.messages).push(format!("{name} is no longer shaded: {heights} was removed."));
+        }
     }
 
     fn act(&mut self, action: Action, context: &egui::Context, frame: Option<&eframe::Frame>) {
@@ -1309,6 +1359,12 @@ impl App {
                 self.add_live(*live, name, style.map(|it| *it), context);
             }
             Action::KeepPart(layer, part, band) => self.keep_part(layer, part, band),
+            Action::Shade(layer, shade) => {
+                if let Some(shaded) = self.map.layer_mut(layer) {
+                    shaded.shade = shade;
+                }
+                self.draw_alone_anew(layer);
+            }
             Action::BuildAgain(layer) => {
                 if let Some(shown) = self.shown.get_mut(&layer) {
                     let replace = matches!(shown.overviews, Overviews::Old);
@@ -1871,7 +1927,9 @@ impl App {
                     let shown = self.shown.get(&layer.id())?;
                     shown.position.as_ref().ok()?;
                     let style = self.drawn_style(layer.id())?;
-                    saving::Content::Raster(shown.file.clone(), Box::new(style))
+                    let shading = self.shading_of(layer.id());
+                    let shading = shading.map(|shading| (shading.file, shading.shade));
+                    saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
                 }
                 LayerData::Basemap(basemap) => {
                     let hidden =

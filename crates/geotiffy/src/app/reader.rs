@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, Crs, LayerId, Picture, PlacedFeatures, PlacedRaster, Style, VectorStyle,
+    Area, Crs, LayerId, Picture, PlacedFeatures, PlacedRaster, Shade, Style, VectorStyle,
 };
 
 use super::files::LayerFile;
@@ -65,12 +65,22 @@ pub enum What {
         map: Option<Crs>,
         /// The file is stored in wide blocks, such as whole rows. Each is decoded whole, so neighbours are drawn together.
         has_wide_blocks: bool,
+        /// The heights that light and darken its colours.
+        shading: Option<Shading>,
     },
     /// Points, lines and polygons that are in memory, with their place on the map. No file is open while they are drawn.
     Vector {
         features: Arc<PlacedFeatures>,
         style: VectorStyle,
     },
+}
+
+/// Another layer whose heights shade a raster, which each thread opens beside it.
+pub struct Shading {
+    pub file: LayerFile,
+    /// The [`Version::file`] of the layer of the heights: they are opened again when it changes.
+    pub version: u64,
+    pub shade: Shade,
 }
 
 impl Source {
@@ -225,6 +235,8 @@ struct Open {
     raster: PlacedRaster,
     /// Goes after the raster, since temporary files go with it.
     _opened: LayerFile,
+    /// Those of the heights that shade it, with the version of their layer.
+    heights: Option<(u64, PlacedRaster, LayerFile)>,
 }
 
 type Draw =
@@ -384,10 +396,14 @@ fn draw(
     tiles: &[Wanted],
 ) -> Result<Vec<Picture>, String> {
     let layer = tiles[0].key.layer;
-    let (file, style, map) = match &source.what {
+    let (file, style, map, shading) = match &source.what {
         What::Raster {
-            file, style, map, ..
-        } => (file, style, map),
+            file,
+            style,
+            map,
+            shading,
+            ..
+        } => (file, style, map, shading),
         // Never several at once, and nothing to open.
         What::Vector { features, style } => {
             let draw = |tile: &Wanted| features.draw(style, tile.area, TILE, TILE);
@@ -402,17 +418,36 @@ fn draw(
             file: source.version.file,
             raster,
             _opened: file.clone(),
+            heights: None,
         });
     }
-    let raster = &open[&layer].raster;
+    let opened = open.get_mut(&layer).expect("it was opened");
+    if shading.is_none() {
+        // So that their file can be replaced.
+        opened.heights = None;
+    }
+    if let Some(shading) = shading
+        && opened.heights.as_ref().is_none_or(|(version, ..)| *version != shading.version)
+    {
+        // The old ones are closed first.
+        opened.heights = None;
+        let heights = shading.file.open_to_draw()?;
+        let heights = PlacedRaster::new(heights, map.as_ref()).map_err(|error| error.to_string())?;
+        opened.heights = Some((shading.version, heights, shading.file.clone()));
+    }
+    let raster = &opened.raster;
     let area = tiles
         .iter()
         .map(|tile| tile.area)
         .reduce(|all, area| all.with(&area))
         .expect("there is a tile");
-    let drawing = raster
+    let mut drawing = raster
         .draw(style, area, TILE * tiles.len(), TILE)
         .map_err(|error| error.to_string())?;
+    if let (Some(shading), Some((_, heights, _))) = (shading, &opened.heights) {
+        let shaded = heights.shade(&mut drawing.picture, &shading.shade, area);
+        shaded.map_err(|error| format!("its heights cannot shade it: {error}"))?;
+    }
     if tiles.len() == 1 {
         return Ok(vec![drawing.picture]);
     }
@@ -469,6 +504,7 @@ mod tests {
                 file: LayerFile::new(file),
                 map: None,
                 has_wide_blocks: false,
+                shading: None,
             },
         };
         reader.set_source(layer, Some(source));
@@ -507,6 +543,7 @@ mod tests {
                 file: LayerFile::new(file),
                 map: None,
                 has_wide_blocks: true,
+                shading: None,
             },
         });
         let layer = layer(&raster);
