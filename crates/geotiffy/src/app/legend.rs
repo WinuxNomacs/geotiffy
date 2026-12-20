@@ -56,7 +56,10 @@ pub fn show(ui: &mut Ui, info: &RasterInfo, style: &Style) {
             show_entries(ui, "value", "values", finish, entries.collect());
         }
         Colours::Relief { light, .. } => {
-            let text = format!("Relief, with light from {}°", light.direction);
+            let text = match light.from_several_sides {
+                false => format!("Relief, with light from {}°", light.direction),
+                true => "Relief, with light from several sides".to_owned(),
+            };
             ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
         }
         Colours::Palette { band, found } => {

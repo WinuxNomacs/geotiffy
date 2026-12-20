@@ -105,12 +105,17 @@ fn the_shape_of_the_ground_is_that_of_gdal() {
     let (_folder, at) = folder();
     let file = at("hills.tif");
     write_hills(&file);
-    let cases: [(Terrain, &str, &[&str], f64); 7] = [
+    let several = Terrain::Hillshade(Light {
+        from_several_sides: true,
+        ..Light::USUAL
+    });
+    let cases: [(Terrain, &str, &[&str], f64); 8] = [
         (ALL[0], "slope", &[], 0.02),
         (ALL[1], "slope", &["-p"], 0.4),
         (ALL[2], "aspect", &[], 0.001),
         // GDAL's are rounded too.
         (ALL[3], "hillshade", &[], 1.0),
+        (several, "hillshade", &["-multidirectional"], 1.0),
         (ALL[4], "TRI", &["-alg", "Riley"], 1e-4),
         (ALL[5], "roughness", &[], 1e-4),
         (ALL[6], "TPI", &[], 1e-4),

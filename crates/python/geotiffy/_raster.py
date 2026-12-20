@@ -398,6 +398,7 @@ class Raster:
         *,
         percent: bool = False,
         direction: float | None = None,
+        several_sides: bool = False,
         height: float | None = None,
         exaggeration: float | None = None,
         band: int = 1,
@@ -411,16 +412,21 @@ class Raster:
             "position", how much higher a pixel lies than the mean of those around it.
         direction, height, exaggeration: for "hillshade". Where the light comes from (315 degrees, the top left), how high it
             stands above the horizon (45 degrees), and how many times higher the ground is made (1).
+        several_sides: for "hillshade", in place of `direction`. Light from the southwest round to the north at once, each
+            direction as strong as a slope faces it, as GDAL's multidirectional shading.
         options: see `Changes`.
         """
         if percent and what != "slope":
             raise ValueError('percent belongs to "slope"')
-        if what != "hillshade" and (direction, height, exaggeration) != (None, None, None):
-            raise ValueError('direction, height and exaggeration belong to "hillshade"')
+        if what != "hillshade" and ((direction, height, exaggeration) != (None, None, None) or several_sides):
+            raise ValueError('direction, several_sides, height and exaggeration belong to "hillshade"')
+        if several_sides and direction is not None:
+            raise ValueError("light from several_sides has no direction")
         light = (
             315.0 if direction is None else float(direction),
             45.0 if height is None else float(height),
             1.0 if exaggeration is None else float(exaggeration),
+            bool(several_sides),
         )
         request, progress = wanted("terrain", options)
         result = to_path(path)

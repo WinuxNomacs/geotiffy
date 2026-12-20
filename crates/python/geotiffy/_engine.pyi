@@ -193,7 +193,7 @@ def terrain(
     what: str,
     result: str,
     in_percent: bool,
-    light: tuple[float, float, float],
+    light: tuple[float, float, float, bool],
     band: int,
     options: _Options,
     progress: _Progress | None,

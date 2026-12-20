@@ -64,6 +64,78 @@ fn a_band_gets_the_colours_and_the_range_that_are_chosen() {
     assert!(app.tiles.count() >= tiles_before && shown.problem.is_none());
 }
 
+/// Drags a handle of a histogram sideways by so many points.
+fn drag_handle(window: &mut Window, name: &str, by: f32) {
+    wait(window, "the values", is_quiet);
+    window.run_steps(2);
+    let from = window.get_by_label(name).rect().center();
+    let to = from + egui::vec2(by, 0.0);
+    window.hover_at(from);
+    window.step();
+    window.drag_at(from);
+    window.step();
+    window.hover_at(to);
+    window.step();
+    window.drop_at(to);
+    window.run_steps(2);
+    wait(window, "the style", is_quiet);
+}
+
+const LOWER: &str = "Lower end of the range of band 1";
+const UPPER: &str = "Upper end of the range of band 1";
+
+#[test]
+fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_styled(&path);
+    let before = range(&mut window, 0);
+    let grey = colour(&mut window);
+    drag_handle(&mut window, LOWER, 40.0);
+    let dragged = range(&mut window, 0);
+    assert!(
+        dragged.0 > before.0 && dragged.1 == before.1,
+        "{before:?} {dragged:?}"
+    );
+    assert_eq!(
+        style(&mut window, 0).channels()[0].rule,
+        geotiffy_core::Rule::Typed
+    );
+    assert_ne!(colour(&mut window), grey);
+    // A dragged end is a round number, as near as a point of the window can tell.
+    assert_eq!(dragged.0, dragged.0.round(), "{dragged:?}");
+    // Not past the other end.
+    drag_handle(&mut window, LOWER, 2000.0);
+    let (low, high) = range(&mut window, 0);
+    assert_eq!(low, high);
+    // The keys move a handle that has been taken.
+    drag_handle(&mut window, UPPER, 0.0);
+    window.key_press(Key::ArrowRight);
+    window.run_steps(2);
+    wait(&mut window, "the style", is_quiet);
+    assert!(range(&mut window, 0).1 > high);
+}
+
+#[test]
+fn the_limits_of_classes_are_dragged_on_a_histogram_in_their_colours() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_styled(&path);
+    choose(&mut window, "Show as:", "Classes");
+    assert!(window.query_by_label(LOWER).is_none());
+    let limits = |window: &mut Window| match style(window, 0).colours {
+        Colours::Classes(classes) => (classes.limits().to_vec(), classes.split),
+        _ => panic!("no classes"),
+    };
+    let (before, _) = limits(&mut window);
+    drag_handle(&mut window, "Where class 2 begins", 30.0);
+    let (after, split) = limits(&mut window);
+    assert!(after[0] > before[0], "{before:?} {after:?}");
+    assert_eq!(after[1..], before[1..]);
+    assert_eq!(split, geotiffy_core::Split::Typed);
+    drag_handle(&mut window, "Where class 2 begins", 2000.0);
+    let (after, _) = limits(&mut window);
+    assert_eq!(after[0], after[1]);
+}
+
 #[test]
 fn a_typed_range_counts_once_it_makes_sense() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
@@ -329,6 +401,15 @@ fn a_relief_is_lit_alone_or_with_colours() {
     window.get_by_label("Relief, with light from 135°");
     type_number(&mut window, "At height:", "500");
     assert_eq!(style(&mut window, 0).light().unwrap().height, 90.0);
+    type_number(&mut window, "At height:", "45");
+    let one_side = colour(&mut window);
+    choose(&mut window, "Light:", "From several sides");
+    wait(&mut window, "the tiles", is_quiet);
+    assert!(style(&mut window, 0).light().unwrap().from_several_sides);
+    assert_ne!(colour(&mut window), one_side);
+    // It has no direction.
+    assert!(window.query_by_label("Light from:").is_none());
+    window.get_by_label("Relief, with light from several sides");
 }
 
 #[test]
@@ -336,6 +417,9 @@ fn a_file_without_data_says_so_for_a_range_classes_and_unique_values() {
     let (_folder, path) = file(test_files::write_nothing);
     let mut window = open_styled(&path);
     window.get_by_label("The file has no pixels with data.");
+    // Nothing to drag.
+    wait(&mut window, "the values", is_quiet);
+    assert!(window.query_by_label(LOWER).is_none());
     for kind in ["Classes", "Unique values"] {
         choose(&mut window, "Show as:", kind);
         window.get_by_label("The file has no pixels with data.");
@@ -466,8 +550,19 @@ fn colours_can_be_finished_and_values_hidden() {
     type_into(&mut window, 2, "0 to");
     window.get_by_label_contains("It has to be numbers or ranges");
     assert!(style(&mut window, 0).finish.hidden.is_empty());
+    let lowest_counted = |window: &mut Window| {
+        window.run_steps(2);
+        wait(window, "the values", is_quiet);
+        window.run_steps(2);
+        let app = app(window);
+        let layer = app.map.layers()[0].id();
+        app.styling.histograms.counted((layer, 1)).unwrap().edge(0)
+    };
+    assert!(lowest_counted(&mut window) < 1.0);
     type_into(&mut window, 2, "0 to 100");
     assert_eq!(range(&mut window, 0).0, 100.25);
+    // The histogram leaves them out too.
+    assert!(lowest_counted(&mut window) > 99.0);
     click(&mut window, "Reset");
     wait(&mut window, "the style", is_quiet);
     assert_eq!(range(&mut window, 0).0, 0.0);

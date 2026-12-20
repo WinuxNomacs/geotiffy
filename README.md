@@ -149,10 +149,11 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
   one of 15 colour ramps, or the palette of the file. The values at which the first and the last colour begin come from the
-  whole file or from what the map shows, with or without outliers, or are typed in. Below each layer a legend shows what
-  its colours stand for.
+  whole file or from what the map shows, with or without outliers, or are typed in, or dragged on the histogram of the band
+  while the map follows. Below each layer a legend shows what its colours stand for.
 - A band can also be shown in classes, of equal steps or equal numbers of pixels, or with a colour for each of its values.
-  Their limits, colours and names can be changed. Heights can be shown as a relief, lit from any side, alone or with colours.
+  Their limits, colours and names can be changed, and the limits dragged on a histogram. Heights can be shown as a relief, lit
+  from any side or from several at once, alone or with colours.
 - "Finishing" in the same panel changes brightness, contrast, saturation and gamma, smooths the pixels, and hides values
   that stand for no data.
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also

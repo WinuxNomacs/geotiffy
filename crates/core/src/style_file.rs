@@ -20,7 +20,10 @@ use crate::style::{Channel, Colours, Range, Rule, Style, Within};
 pub const STYLE_SUFFIX: &str = ".style.json";
 
 /// Raised when an older program could not read the file any more.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+
+/// Of a style that light from several sides is not part of. Version 0.1.0 reads it.
+const VERSION_WITHOUT_SEVERAL_SIDES: u32 = 1;
 
 /// Far more than the largest style that can be made.
 const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -269,6 +272,12 @@ struct Lamp {
     direction: f64,
     height: f64,
     exaggeration: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    several_sides: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 #[derive(Serialize, Deserialize)]
@@ -358,8 +367,12 @@ impl Document {
             },
             Colours::Palette { band, .. } => Show::Palette { band: *band },
         };
+        let is_from_several_sides = style.light().is_some_and(|light| light.from_several_sides);
         Document {
-            geotiffy_style: VERSION,
+            geotiffy_style: match is_from_several_sides {
+                true => VERSION,
+                false => VERSION_WITHOUT_SEVERAL_SIDES,
+            },
             show,
             finish: Finishing::of(&style.finish),
         }
@@ -511,6 +524,7 @@ impl Lamp {
             direction: light.direction,
             height: light.height,
             exaggeration: light.exaggeration,
+            several_sides: light.from_several_sides,
         }
     }
 
@@ -519,6 +533,7 @@ impl Lamp {
             direction: self.direction,
             height: self.height,
             exaggeration: self.exaggeration,
+            from_several_sides: self.several_sides,
         }
     }
 }
@@ -627,7 +642,13 @@ mod tests {
             },
             Colours::Classes(classes),
             Colours::Values(values),
-            Colours::Relief { band: 4, light },
+            Colours::Relief {
+                band: 4,
+                light: Light {
+                    from_several_sides: true,
+                    ..light
+                },
+            },
             Colours::Palette {
                 band: 1,
                 found: Vec::new(),
@@ -665,7 +686,7 @@ mod tests {
         assert!(problem("[[[[").starts_with("it is damaged"));
         assert!(problem("{\"type\": \"FeatureCollection\"}").contains("not a style"));
         // Whatever it holds, it is not called damaged.
-        let later = problem("{\"geotiffy_style\": 2, \"show\": {\"hologram\": 1}}");
+        let later = problem("{\"geotiffy_style\": 3, \"show\": {\"hologram\": 1}}");
         assert!(later.contains("later version"), "{later}");
         let unknown = format!("{{\"geotiffy_style\": 1, \"shade\": 1, {RELIEF}}}");
         assert!(problem(&unknown).contains("shade"));
@@ -681,10 +702,41 @@ mod tests {
         let new = named("geotiffy_style", 1).unwrap();
         assert_eq!(old.colours, new.colours);
         assert_eq!(old.finish, new.finish);
-        let later = named("geotiffication_style", 2).unwrap_err().to_string();
+        let later = named("geotiffication_style", 3).unwrap_err().to_string();
         assert!(later.contains("later version"), "{later}");
         let written = serde_json::to_string(&Document::of(&old)).unwrap();
         assert!(written.starts_with("{\"geotiffy_style\":1,"), "{written}");
+    }
+
+    /// Version 0.1.0 reads styles of version 1, and says that one of version 2 is from a later version.
+    #[test]
+    fn only_a_style_with_light_from_several_sides_is_one_that_earlier_versions_cannot_read() {
+        let version =
+            |light: Light| Document::of(&Colours::Relief { band: 1, light }.into()).geotiffy_style;
+        assert_eq!(version(Light::USUAL), 1);
+        let several = Light {
+            from_several_sides: true,
+            ..Light::USUAL
+        };
+        assert_eq!(version(several), 2);
+        let text = serde_json::to_string(&Document::of(
+            &Colours::Relief {
+                band: 1,
+                light: several,
+            }
+            .into(),
+        ))
+        .unwrap();
+        assert!(text.contains("\"several_sides\":true"), "{text}");
+        let plain = serde_json::to_string(&Document::of(
+            &Colours::Relief {
+                band: 1,
+                light: Light::USUAL,
+            }
+            .into(),
+        ))
+        .unwrap();
+        assert!(!plain.contains("several_sides"), "{plain}");
     }
 
     #[test]

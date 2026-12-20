@@ -16,6 +16,9 @@ pub struct Light {
     pub height: f64,
     /// How many times higher the relief is made than it is.
     pub exaggeration: f64,
+    /// From four directions at once, 225 to 360 degrees, each as strong as a slope faces it: GDAL's multidirectional shading
+    /// (Mark, 1992). `direction` is not used then.
+    pub from_several_sides: bool,
 }
 
 impl Light {
@@ -24,6 +27,7 @@ impl Light {
         direction: 315.0,
         height: 45.0,
         exaggeration: 1.0,
+        from_several_sides: false,
     };
 
     pub(crate) fn is_possible(&self) -> bool {
@@ -35,13 +39,32 @@ impl Light {
 
     /// How much of the light a slope gets, from 0 to 1. It rises this much for each metre to the east and to the north.
     pub(crate) fn on(&self, (east, north): (f64, f64)) -> f64 {
-        let (sin, cos) = self.direction.to_radians().sin_cos();
         let (up, along) = self.height.to_radians().sin_cos();
         let (east, north) = (east * self.exaggeration, north * self.exaggeration);
         let steep = (1.0 + east * east + north * north).sqrt();
-        let light = (up - east * sin * along - north * cos * along) / steep;
+        // Before the slope makes it weaker.
+        let from = |direction: f64| {
+            let (sin, cos) = direction.to_radians().sin_cos();
+            (up - east * sin * along - north * cos * along).max(0.0)
+        };
+        let light = match self.from_several_sides {
+            false => from(self.direction),
+            true => {
+                let squares = east * east + north * north;
+                if squares == 0.0 {
+                    return up;
+                }
+                // Each direction counts as much as the slope faces it: the square of the sine of the angle between them.
+                let across = east * north;
+                let weighed = (0.5 * squares + across) * from(225.0)
+                    + east * east * from(270.0)
+                    + (0.5 * squares - across) * from(315.0)
+                    + north * north * from(360.0);
+                weighed / (2.0 * squares)
+            }
+        } / steep;
         match light.is_finite() {
-            true => light.max(0.0),
+            true => light,
             false => up,
         }
     }

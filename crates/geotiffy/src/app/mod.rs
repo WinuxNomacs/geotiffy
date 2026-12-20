@@ -11,6 +11,7 @@ mod editing;
 mod exporting;
 mod file_layers;
 mod files;
+mod handles;
 #[cfg(windows)]
 mod helper_window;
 mod identify;
@@ -525,11 +526,17 @@ impl App {
                 let finding: Vec<_> = finding
                     .chain(self.to_find.iter().map(|(it, _)| it))
                     .collect();
+                let shown = &self.shown;
+                let file = |layer| {
+                    shown
+                        .get(&layer)
+                        .map(|it| (it.file.clone(), it.version.file))
+                };
                 return self.styling.show(
                     ui,
                     &self.map,
                     (&self.vectors, &self.labels),
-                    &finding,
+                    (&finding, &file),
                     actions,
                 );
             }

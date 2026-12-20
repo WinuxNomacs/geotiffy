@@ -390,6 +390,13 @@ def test_light_falls_from_where_it_was_told_to(hills, tmp_path):
     assert brightness(direction=348) > usual > brightness(direction=168)
     assert brightness(direction=168, height=80) > brightness(direction=168)
     assert brightness(direction=168, exaggeration=2) < brightness(direction=168)
+    several = brightness(several_sides=True)
+    assert several != usual
+    assert brightness(several_sides=True, height=80) != several
+    with pytest.raises(ValueError, match="no direction"):
+        brightness(several_sides=True, direction=10)
+    with pytest.raises(ValueError, match="belong to"):
+        raster.terrain("slope", tmp_path / "slope.tif", several_sides=True)
 
 
 def test_colours_are_those_of_the_map(hills, tmp_path):

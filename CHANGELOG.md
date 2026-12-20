@@ -61,6 +61,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   beside the polygons are left out and counted, where before such a file was refused: the panel says how many, the commands write a
   note and `left_out` in the JSON of `zones` and `volume`, and Python warns with `geotiffy.LeftOutFeatures`. The limit of 256 MB for a
   file of polygons is now that of any vector file, 1 GB; that of 2 million corners stays.
+- **Ranges and classes to drag:** the panel "Style" shows the histogram of a band under its range, with a handle at each end, and the
+  map follows while one is dragged. Classes have one at each limit, over bars in their colours. A handle that has been taken moves
+  with the arrow keys too.
+- **Light from several sides:** a relief, and a ramp with "Shade the relief", can be lit from the southwest round to the north at once,
+  each direction as strong as a slope faces it, as GDAL's multidirectional shading: ridges show whichever way they run. So can
+  "Terrain", `geotiffy terrain hillshade --several-sides` and `raster.terrain("hillshade", ..., several_sides=True)` in Python.
+  A style with it is saved as one that Geotiffy 0.1.0 says is from a later version; other styles stay as they were.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
   For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.

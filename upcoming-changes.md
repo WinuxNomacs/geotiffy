@@ -261,7 +261,7 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 ### Parts
 
-1. Histogram to drag, light from several sides
+1. Histogram to drag, light from several sides (built on `see-it-change`, being checked)
 2. Values between two limits, with area and volume
 3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
 4. Live layers in projects, `picture` and Python
@@ -277,7 +277,8 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 ### What can go wrong (each gets a test)
 
-- A handle dragged past the other: the lower end stays the lower one. A band with no data, or with one value only, shows no handles, and says why.
+- A handle dragged past the other: the lower end stays the lower one. A band with no data shows no handles: the notes say why. One with a single
+  value still has them, so that a range can be widened.
 - Multidirectional light differs from GDAL's beyond the tolerance written in the test.
 - The area and volume between two limits differ from `zones` and `volume` against a level on the same file.
 - A live layer and the file made from it differ at full detail.
@@ -288,6 +289,22 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - Bands of an index that cannot be found, and an answer kept for a file whose bands have changed since.
 - A height layer for shading in another coordinate system, or covering only part of the raster.
 - Contour lines that do not meet at the edge of a tile, or so many lines zoomed out that drawing slows: the interval grows with the zoom.
+
+### Results of part 1
+
+- **Light from several sides** (`Light.from_several_sides` in `crates/core/src/relief.rs`): GDAL 3.13.4's formula, read in its
+  `gdaldem_lib.cpp` (`GDALHillshadeMultiDirectionalAlg`): light from 225, 270, 315 and 360 degrees, each weighted by the square of the sine
+  of the angle between it and the way the slope faces, which GDAL works out as 0.5 (x² + y²) ± xy, x² and y². Within 1.5 levels of
+  `gdaldem hillshade -multidirectional` (`crates/core/tests/relief.rs`, `terrain.rs`). In "Style" and "Terrain" as "Light: From one side /
+  From several sides", which hides "Light from:"; `terrain hillshade --several-sides` (refused with `--direction`, as GDAL refuses
+  `-az`); `several_sides=True` in Python.
+- **Style files** are version 2 only when they hold light from several sides (`several_sides` in the light), so 0.1.0 says "made by a later
+  version" for those alone; every other style is still written as version 1.
+- **Histogram to drag** (`crates/geotiffy/src/app/handles.rs`): under each range in "Style", the histogram of the band from
+  `quick_histogram`, counted on another thread, again when the file's version (an edit, a reload) or the hidden values change. A handle at
+  each end, clamped by the other, rounded to what one point of the window tells apart; dragging makes the rule "Typed". Classes get one
+  handle at each limit over bars in their colours. A handle that has been taken moves with the arrow keys, by ten steps with Shift.
+  8-bit bands shown as stored get handles at 0 and 255.
 
 ## Done: vector layers, viewing
 
