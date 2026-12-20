@@ -310,6 +310,18 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 - **Checked:** the whole suite on Windows and Linux (el9), Python, clippy, fmt, deny, notices. In the real window (check-window,
   `style-handles.ps1`): the relief lit from several sides, and the lower end of a range moved by the keys with the map following.
 
+### Part 2 so far
+
+- Built and tested: `Finish.only` (limits of what is seen: see-through outside, ranges unchanged, Float32 compared as stored), kept in
+  style files and projects as version 2; `Raster::between` (area between the limits, volume above the lower one and room below the
+  upper one, the same as `volume --level` for each; no volumes for a unit that is not of length); `volume --between LOW,HIGH`;
+  Python `raster.between` and `"only"` in a style dictionary.
+- Decided while building: the limits leave ranges alone (otherwise each drag would read the file again and the colours jump); the
+  limits are in stored values, as the style's range is, and the window converts them with the band's scale and offset for
+  `between`, whose limits are what the values stand for, as `--level` is.
+- Next: the window. "Show only from ... to ..." under the range, a second pair of handles on the histogram, and below it the area and
+  the volumes, counted as a job that starts again when the limits stop moving.
+
 ## Done: vector layers, viewing
 
 Planned 2026-12-17 with the user, from reading the code and GDAL's source.
