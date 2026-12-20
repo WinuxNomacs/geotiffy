@@ -238,10 +238,16 @@ fn info_reads_a_table_of_points_and_says_how() {
     assert_eq!(code, Some(0), "{errors}");
     let (code, _, errors) = run(&["info", "--columns", "x"], &path);
     assert_eq!(code, Some(1));
-    assert!(errors.contains("two or three columns"), "{errors}");
+    assert!(
+        errors.contains("two or three columns hold a place"),
+        "{errors}"
+    );
     let (code, _, errors) = run(&["info", "--columns", "x,y,z,nr"], &path);
     assert_eq!(code, Some(1));
-    assert!(errors.contains("two or three columns"), "{errors}");
+    assert!(
+        errors.contains("two or three columns hold a place"),
+        "{errors}"
+    );
     let (code, printed, _) = run(&["info", "--json", "--decimal", "point"], &path);
     assert_eq!(code, Some(0));
     let found: Value = serde_json::from_str(&printed).unwrap();
@@ -257,6 +263,72 @@ fn info_reads_a_table_of_points_and_says_how() {
     let (code, _, errors) = run(&["info", "--columns", "1,2"], &other);
     assert_eq!(code, Some(1));
     assert!(errors.contains("are for CSV and TXT files"), "{errors}");
+}
+
+#[test]
+fn picture_draws_a_table_of_points_as_it_is_told_to_read_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    // Two points in the south and one halfway up in the east, when the second column is the easting.
+    fs::write(at("bare.csv"), "0,0\n0,10\n5,10\n").unwrap();
+    fs::write(at("named.csv"), "y;x\n0;0\n0;10,0\n5,0;10,0\n").unwrap();
+    let draw = |arguments: &[&str]| {
+        let mut command = geotiffy();
+        command
+            .arg("picture")
+            .args(arguments)
+            .current_dir(folder.path());
+        let output = command.output().unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    // The engine's own tests look at where the points are drawn. Here: the same points give the same picture.
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    let (code, errors) = draw(&["bare.csv", "no.png", "--size", "64"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--columns EAST,NORTH") && !at("no.png").exists(),
+        "{errors}"
+    );
+    assert_eq!(
+        draw(&["bare.csv", "bare.png", "--size", "64", "--columns", "2,1"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        draw(&["bare.csv", "turned.png", "--size", "64", "--columns", "1,2"]).0,
+        Some(0)
+    );
+    assert!(read("turned.png") != read("bare.png"));
+    // The header and the rows say all of it.
+    assert_eq!(
+        draw(&["named.csv", "named.png", "--size", "64"]),
+        (Some(0), String::new())
+    );
+    assert!(read("named.png") == read("bare.png"));
+    assert_eq!(
+        draw(&["named.csv", "in.png", "--size", "64", "--crs", "32631"]).0,
+        Some(0)
+    );
+    assert!(read("in.png") == read("bare.png"));
+
+    // The options of a table are for tables, and a coordinate system is for files that may name none.
+    fs::write(
+        at("point.geojson"),
+        r#"{"type": "Point", "coordinates": [3.5, 45.25]}"#,
+    )
+    .unwrap();
+    let (code, errors) = draw(&["point.geojson", "no.png", "--separator", "tab"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("are for CSV and TXT files"), "{errors}");
+    let (_folder, raster) = sample("sample.tif");
+    let (code, errors) = draw(&[raster.to_str().unwrap(), "no.png", "--crs", "4326"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--crs is for a table"), "{errors}");
+    let (code, errors) = draw(&["named.csv", "no.png", "--crs", "1"]);
+    assert_eq!(code, Some(1));
+    assert!(!errors.is_empty() && !at("no.png").exists());
 }
 
 #[test]

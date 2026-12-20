@@ -4,7 +4,9 @@ use std::error::Error;
 use std::path::Path;
 
 use clap::{Args, ValueEnum};
-use geotiffy_core::{DecimalMark, Features, PointTable, Separator, TableLayout};
+use geotiffy_core::{
+    DecimalMark, Features, PointTable, Separator, TableColumn, TableLayout, TableReading,
+};
 
 use crate::progress::Progress;
 
@@ -57,6 +59,19 @@ impl HowToRead {
     /// The points of a table, and how it was read.
     pub fn read(&self, file: &Path) -> Result<(Features, TableLayout), Box<dyn Error>> {
         let table = PointTable::read(file)?;
+        let layout = self.layout(&table)?;
+        let mut progress = Progress::new("Reading");
+        let features = table.features(&layout, &mut |done| progress.update(done))?;
+        Ok((features, layout))
+    }
+
+    /// How a table is read, as a layer keeps it. The table is read for it, and let go.
+    pub fn reading(&self, file: &Path) -> Result<TableReading, Box<dyn Error>> {
+        let table = PointTable::read(file)?;
+        Ok(table.reading(&self.layout(&table)?))
+    }
+
+    fn layout(&self, table: &PointTable) -> Result<TableLayout, Box<dyn Error>> {
         let separator = self.separator.map(|it| match it {
             Between::Comma => Separator::Comma,
             Between::Semicolon => Separator::Semicolon,
@@ -67,26 +82,15 @@ impl HowToRead {
             Mark::Point => DecimalMark::Point,
             Mark::Comma => DecimalMark::Comma,
         });
-        let guess = table.guess(separator, decimal);
-        let cannot = |why: String| format!("cannot read {} as points: {why}", file.display());
-        let layout = match self.columns.as_slice() {
-            [] => guess.layout().ok_or_else(|| {
-                cannot(format!(
-                    "{}. Name them with --columns EAST,NORTH, by their names or counted from 1. It has: {}",
-                    match guess.has_header {
-                        true => "its header does not say which columns hold the easting and the northing",
-                        false => "it has no header to say which columns hold the easting and the northing",
-                    },
-                    guess.names.join(", ")
-                ))
-            })?,
-            [east, north] => guess.with_columns(east, north, None).map_err(|it| cannot(it.to_string()))?,
-            [east, north, height] => (guess.with_columns(east, north, Some(height)))
-                .map_err(|it| cannot(it.to_string()))?,
-            _ => return Err("--columns takes two or three columns: EAST,NORTH or EAST,NORTH,HEIGHT".into()),
-        };
-        let mut progress = Progress::new("Reading");
-        let features = table.features(&layout, &mut |done| progress.update(done))?;
-        Ok((features, layout))
+        // A number is a column counted from 1, and anything else a name of the header.
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| match column.trim().parse() {
+                Ok(number) => TableColumn::Numbered(number),
+                Err(_) => TableColumn::Named(column.clone()),
+            });
+        let columns: Vec<TableColumn> = columns.collect();
+        Ok(table.layout_with(separator, decimal, None, &columns, "--columns EAST,NORTH")?)
     }
 }

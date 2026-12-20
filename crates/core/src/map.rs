@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use crate::basemap::Service;
 use crate::crs::Crs;
-use crate::features::VectorInfo;
+use crate::features::{TableReading, VectorInfo};
 use crate::placed_features::VectorStyle;
 use crate::raster::RasterInfo;
 use crate::style::Style;
@@ -55,6 +55,8 @@ pub struct VectorLayer {
     pub style: VectorStyle,
     /// The coordinate system its numbers are taken to be in, when the file names none. `None` for that of the map.
     pub assumed: Option<Crs>,
+    /// How its file was read, when that is a table of text.
+    pub table: Option<TableReading>,
 }
 
 impl VectorLayer {
@@ -91,6 +93,7 @@ pub enum MissingLook {
     Vector {
         style: VectorStyle,
         assumed: Option<Crs>,
+        table: Option<TableReading>,
     },
 }
 
@@ -263,6 +266,7 @@ mod tests {
             info: features.info().clone(),
             style: VectorStyle::nth(0),
             assumed: None,
+            table: None,
         }))
     }
 

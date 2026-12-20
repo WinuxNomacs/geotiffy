@@ -93,7 +93,7 @@ pub use feature_colours::{
 };
 pub use features::{
     Column, DecimalMark, Entry, FeatureShape, Features, Holds, PointTable, Separator, ShapeKind,
-    TableGuess, TableLayout, VectorInfo,
+    TableColumn, TableGuess, TableLayout, TableReading, VectorInfo,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};

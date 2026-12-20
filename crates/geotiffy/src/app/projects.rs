@@ -168,9 +168,10 @@ impl App {
                 file,
                 style,
                 assumed,
+                table,
             } => {
                 let look = Some((style.clone(), assumed.clone()));
-                self.open_vector(file.clone(), look, context);
+                self.open_vector(file.clone(), look, table.clone(), context);
                 self.opening_layer = Some(queued);
                 return;
             }
@@ -243,11 +244,13 @@ impl App {
                 file,
                 style,
                 assumed,
+                table,
             } => LayerData::Missing(Box::new(MissingLayer {
                 file: file.clone(),
                 look: MissingLook::Vector {
                     style: style.clone(),
                     assumed: assumed.clone(),
+                    table: table.clone(),
                 },
                 reason,
             })),
@@ -329,10 +332,15 @@ impl App {
                         file,
                         style: style.clone(),
                     },
-                    MissingLook::Vector { style, assumed } => LayerContent::Vector {
+                    MissingLook::Vector {
+                        style,
+                        assumed,
+                        table,
+                    } => LayerContent::Vector {
                         file,
                         style: style.clone(),
                         assumed: assumed.clone(),
+                        table: table.clone(),
                     },
                 },
             },
@@ -681,10 +689,15 @@ fn content(layer: &Layer) -> Option<LayerContent> {
         LayerData::Raster(raster) => file(&raster.info.path, &raster.style),
         LayerData::Missing(missing) => match &missing.look {
             MissingLook::Raster(style) => file(&missing.file, style),
-            MissingLook::Vector { style, assumed } => LayerContent::Vector {
+            MissingLook::Vector {
+                style,
+                assumed,
+                table,
+            } => LayerContent::Vector {
                 file: missing.file.clone(),
                 style: style.clone(),
                 assumed: assumed.clone(),
+                table: table.clone(),
             },
         },
         LayerData::Basemap(basemap) => LayerContent::Basemap(basemap.service.clone()),
@@ -692,6 +705,7 @@ fn content(layer: &Layer) -> Option<LayerContent> {
             file: vector.info.path.clone(),
             style: vector.style.clone(),
             assumed: vector.assumed.clone(),
+            table: vector.table.clone(),
         },
         _ => return None,
     })

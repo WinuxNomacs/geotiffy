@@ -4,8 +4,8 @@ use std::fs;
 use std::ops::ControlFlow;
 
 use geotiffy_core::{
-    DecimalMark, Entry, Error, Features, Holds, PointTable, Separator, ShapeKind, TableGuess,
-    TableLayout,
+    DecimalMark, Entry, Error, Features, Holds, PointTable, Separator, ShapeKind, TableColumn,
+    TableGuess, TableLayout,
 };
 
 fn table(name: &str, bytes: &[u8]) -> (tempfile::TempDir, PointTable) {
@@ -175,14 +175,6 @@ fn a_table_without_a_header_does_not_say_where_its_places_are() {
     assert_eq!(named.column("0"), None);
     assert_eq!(found.column("3"), Some(2));
     assert_eq!(found.column("column 3"), None);
-    let layout = named.with_columns("3", "NORTH", Some("nr")).unwrap();
-    assert_eq!((layout.east, layout.north, layout.height), (2, 2, Some(0)));
-    assert!(layout.has_header && layout.separator == Separator::Comma);
-    let error = named
-        .with_columns("east", "up", None)
-        .unwrap_err()
-        .to_string();
-    assert_eq!(error, "it has no column up. It has: Nr, East, North");
 
     // Given by somebody, it is read.
     let (_folder, table) = table("points.csv", b"1,4980020.25,500010.5,120.5,oak\n");
@@ -343,4 +335,156 @@ fn reading_a_table_can_be_stopped_and_files_are_known_by_their_names() {
     }
     // The first rows, for somebody to look at.
     assert_eq!(table.rows(Separator::Comma, 2), [["x", "y"], ["0", "0"]]);
+}
+
+#[test]
+fn a_reading_is_kept_by_the_names_of_the_header_and_found_again() {
+    let (_folder, first) = table("points.csv", b"nr,East,North,z,note\n1,10,20,5,a\n");
+    let named = |name: &str| TableColumn::Named(name.to_owned());
+    let how = "columns";
+    // Somebody names the columns: by the header, whatever the case of its letters, or counted from 1.
+    let columns = [named("east"), TableColumn::Numbered(3), named("Z")];
+    let layout = first.layout_with(None, None, None, &columns, how).unwrap();
+    assert_eq!((layout.east, layout.north, layout.height), (1, 2, Some(3)));
+    assert!(layout.has_header && layout.separator == Separator::Comma);
+    let error = |columns: &[TableColumn]| {
+        let error = first
+            .layout_with(None, None, None, columns, how)
+            .unwrap_err();
+        error.to_string()
+    };
+    let no_such = error(&[named("east"), named("up")]);
+    assert!(
+        no_such.ends_with("it has no column up. It has: nr, East, North, z, note"),
+        "{no_such}"
+    );
+    assert!(no_such.contains("points.csv"), "{no_such}");
+    assert!(error(&[named("east"), TableColumn::Numbered(6)]).contains("it has no column 6"));
+    assert!(error(&[TableColumn::Numbered(0), named("north")]).contains("it has no column 0"));
+    assert!(error(&[named("east")]).contains("two or three columns hold a place"));
+    assert!(
+        error(&[columns.as_slice(), &columns[..1]].concat())
+            .contains("two or three columns hold a place")
+    );
+    // Without them the header has to say, and the message tells how to name them.
+    let (_folder, bare) = table("bare.csv", b"1,10,20\n2,30,40\n");
+    let unsaid = bare
+        .layout_with(None, None, None, &[], "--columns EAST,NORTH")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        unsaid.contains("it has no header to say which columns"),
+        "{unsaid}"
+    );
+    assert!(
+        unsaid.contains("Name them with --columns EAST,NORTH"),
+        "{unsaid}"
+    );
+    assert!(
+        unsaid.ends_with("It has: column 1, column 2, column 3"),
+        "{unsaid}"
+    );
+    let (_folder, unnamed) = table("unnamed.csv", b"a,b\n1,2\n");
+    let unsaid = unnamed
+        .layout_with(None, None, None, &[], how)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        unsaid.contains("its header does not say which columns"),
+        "{unsaid}"
+    );
+    // Somebody who knows that the first row is no header is believed: it is a row then, and here no point.
+    let numbered = [TableColumn::Numbered(1), TableColumn::Numbered(2)];
+    let layout = unnamed
+        .layout_with(None, None, Some(false), &numbered, how)
+        .unwrap();
+    assert!(!layout.has_header);
+    let features = unnamed
+        .features(&layout, &mut |_| ControlFlow::Continue(()))
+        .unwrap();
+    assert_eq!(
+        (features.len(), features.info().first_left_out),
+        (1, Some(1))
+    );
+    assert!(
+        bare.layout_with(None, None, Some(true), &numbered, how)
+            .unwrap()
+            .has_header
+    );
+
+    // Kept by name where the header has one that no other column has, and by number otherwise.
+    let kept = first.reading(&layout_of(&first));
+    assert_eq!(
+        (&kept.east, &kept.north, &kept.height),
+        (&named("East"), &named("North"), &Some(named("z")))
+    );
+    assert_eq!(
+        bare.reading(&bare.layout_with(None, None, None, &numbered, how).unwrap())
+            .east,
+        TableColumn::Numbered(1)
+    );
+    let (_folder, twice) = table("twice.csv", b"x,X,y\n1,2,3\n");
+    let columns = [TableColumn::Numbered(2), named("y")];
+    let reading = twice.reading(&twice.layout_with(None, None, None, &columns, how).unwrap());
+    assert_eq!(
+        (&reading.east, &reading.north),
+        (&TableColumn::Numbered(2), &named("y"))
+    );
+
+    // The table gets a column in front and another order: the names still find the places, and the numbers do not move.
+    let (_folder, later) = table("points.csv", b"id,nr,z,North,East\n7,1,5,20,10\n");
+    let layout = later.layout(&kept).unwrap();
+    assert_eq!((layout.east, layout.north, layout.height), (4, 3, Some(2)));
+    let (folder, gone) = table("points.csv", b"nr,East,z\n1,10,5\n");
+    let missing = gone.layout(&kept).unwrap_err().to_string();
+    assert!(
+        missing.ends_with("it has no column North. It has: nr, East, z"),
+        "{missing}"
+    );
+    let go_on = &mut |_| ControlFlow::Continue(());
+    let missing = PointTable::open(folder.path().join("points.csv"), Some(&kept), go_on)
+        .unwrap_err()
+        .to_string();
+    assert!(missing.contains("it has no column North"), "{missing}");
+
+    // A file is opened as it was read before, or as it seems to be; only a table is read as one.
+    let path = later.path().to_owned();
+    assert_eq!(
+        places(&Features::open_as(&path, Some(&kept), go_on).unwrap()),
+        [(10.0, 20.0)]
+    );
+    assert_eq!(
+        places(&Features::open_as(&path, None, go_on).unwrap()),
+        [(10.0, 20.0)]
+    );
+    let unsaid = Features::open_as(bare.path(), None, go_on)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        unsaid.contains("nothing in it says which columns"),
+        "{unsaid}"
+    );
+    let other = folder.path().join("points.geojson");
+    fs::write(&other, r#"{"type": "FeatureCollection", "features": []}"#).unwrap();
+    assert_eq!(Features::open_as(&other, None, go_on).unwrap().len(), 0);
+    let refused = Features::open_as(&other, Some(&kept), go_on)
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("only a table of text"), "{refused}");
+    assert!(Features::is_vector_file(&path) && Features::is_vector_file(&other));
+    assert!(!Features::is_vector_file("a.tif".as_ref()) && !Features::is_named_so(&path));
+    for separator in Separator::ALL {
+        assert_eq!(Separator::of_word(separator.word()), Some(separator));
+    }
+    for decimal in DecimalMark::ALL {
+        assert_eq!(DecimalMark::of_word(decimal.word()), Some(decimal));
+    }
+    assert_eq!(
+        (Separator::of_word("dots"), DecimalMark::of_word("")),
+        (None, None)
+    );
+}
+
+fn layout_of(table: &PointTable) -> TableLayout {
+    table.guess(None, None).layout().unwrap()
 }

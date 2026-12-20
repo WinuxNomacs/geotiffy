@@ -9,6 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
+use crate::projects::GivenTable;
 use crate::{failed, job};
 
 /// Checks a look, given as the text of a style file, and returns it as such a file would hold it.
@@ -49,9 +50,13 @@ pub struct Placed(PlacedFeatures);
 
 /// Reads a file of points, lines and polygons whole, and keeps it.
 #[pyfunction]
-pub fn place_vector(py: Python, file: PathBuf) -> PyResult<Placed> {
+#[pyo3(signature = (file, table=None))]
+pub fn place_vector(py: Python, file: PathBuf, table: Option<GivenTable>) -> PyResult<Placed> {
     py.detach(|| {
-        let features = job::run(None, |on_progress| Features::open(&file, on_progress))?;
+        let reading = table.map(|table| table.reading(&file)).transpose()?;
+        let features = job::run(None, |on_progress| {
+            Features::open_as(&file, reading.as_ref(), on_progress)
+        })?;
         (PlacedFeatures::new(Arc::new(features), None, None).map(Placed)).map_err(failed)
     })
 }

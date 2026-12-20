@@ -23,7 +23,7 @@ const ROWS_TO_GUESS_FROM: usize = 200;
 const ROWS_AT_ONCE: usize = 4096;
 
 /// What stands between the fields of a row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Separator {
     Comma,
     Semicolon,
@@ -32,8 +32,47 @@ pub enum Separator {
     Spaces,
 }
 
+impl Separator {
+    pub const ALL: [Separator; 4] = [
+        Separator::Comma,
+        Separator::Semicolon,
+        Separator::Tab,
+        Separator::Spaces,
+    ];
+
+    /// As projects and the command line call it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Separator::Comma => "comma",
+            Separator::Semicolon => "semicolon",
+            Separator::Tab => "tab",
+            Separator::Spaces => "spaces",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.word() == word)
+    }
+}
+
+impl DecimalMark {
+    pub const ALL: [DecimalMark; 2] = [DecimalMark::Point, DecimalMark::Comma];
+
+    /// As projects and the command line call it.
+    pub fn word(self) -> &'static str {
+        match self {
+            DecimalMark::Point => "point",
+            DecimalMark::Comma => "comma",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.word() == word)
+    }
+}
+
 /// What stands before the decimals of a number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DecimalMark {
     Point,
     Comma,
@@ -49,6 +88,27 @@ pub struct TableLayout {
     pub east: usize,
     pub north: usize,
     pub height: Option<usize>,
+}
+
+/// A column as somebody names it, or as a project keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TableColumn {
+    /// By its name in the header, whatever the case of its letters.
+    Named(String),
+    /// Counted from 1.
+    Numbered(usize),
+}
+
+/// How a table is read as points, in a way that holds when the table gets more columns or another order of them: with
+/// the names of its header, where it has one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TableReading {
+    pub separator: Separator,
+    pub decimal: DecimalMark,
+    pub has_header: bool,
+    pub east: TableColumn,
+    pub north: TableColumn,
+    pub height: Option<TableColumn>,
 }
 
 /// What a table seems to be. The columns of a place are `None` where its header does not say, or it has none.
@@ -90,32 +150,6 @@ impl TableGuess {
             (1..=self.names.len()).contains(&number).then(|| number - 1)
         })
     }
-
-    /// How to read the table with the columns that somebody names, as [`TableGuess::column`] knows them.
-    pub fn with_columns(
-        &self,
-        east: &str,
-        north: &str,
-        height: Option<&str>,
-    ) -> Result<TableLayout> {
-        let find = |named: &str| {
-            self.column(named).ok_or_else(|| {
-                Error::new(format!(
-                    "it has no column {}. It has: {}",
-                    printable(named.trim()),
-                    self.names.join(", ")
-                ))
-            })
-        };
-        Ok(TableLayout {
-            separator: self.separator,
-            decimal: self.decimal,
-            has_header: self.has_header,
-            east: find(east)?,
-            north: find(north)?,
-            height: height.map(find).transpose()?,
-        })
-    }
 }
 
 /// A table of text, held whole.
@@ -149,6 +183,167 @@ impl PointTable {
         &self.path
     }
 
+    /// A layout as it can be kept: each column by its name, when the header has one for it that no other column has.
+    pub fn reading(&self, layout: &TableLayout) -> TableReading {
+        let header = self.header(layout.separator, layout.has_header);
+        let keep = |column: usize| {
+            let name = header.get(column).map(|name| name.trim());
+            let is_it =
+                |other: &&String| name.is_some_and(|name| other.trim().eq_ignore_ascii_case(name));
+            match name {
+                Some(name) if !name.is_empty() && header.iter().filter(is_it).count() == 1 => {
+                    TableColumn::Named(name.to_owned())
+                }
+                _ => TableColumn::Numbered(column + 1),
+            }
+        };
+        TableReading {
+            separator: layout.separator,
+            decimal: layout.decimal,
+            has_header: layout.has_header,
+            east: keep(layout.east),
+            north: keep(layout.north),
+            height: layout.height.map(keep),
+        }
+    }
+
+    /// Where the columns of a kept reading are in the table as it is now.
+    pub fn layout(&self, reading: &TableReading) -> Result<TableLayout> {
+        let header = self.header(reading.separator, reading.has_header);
+        let find = |column: &TableColumn| match column {
+            TableColumn::Numbered(0) => Err(Error::new("its columns are counted from 1")),
+            TableColumn::Numbered(number) => Ok(number - 1),
+            TableColumn::Named(name) => (header.iter())
+                .position(|other| other.trim().eq_ignore_ascii_case(name.trim()))
+                .ok_or_else(|| {
+                    let has = match header.is_empty() {
+                        true => "It has no header".to_owned(),
+                        false => format!("It has: {}", header.join(", ")),
+                    };
+                    Error::new(format!(
+                        "it has no column {}. {has}",
+                        printable(name.trim())
+                    ))
+                }),
+        };
+        let found = (|| {
+            Ok(TableLayout {
+                separator: reading.separator,
+                decimal: reading.decimal,
+                has_header: reading.has_header,
+                east: find(&reading.east)?,
+                north: find(&reading.north)?,
+                height: reading.height.as_ref().map(find).transpose()?,
+            })
+        })();
+        found.map_err(|error: Error| {
+            error.context(format_args!(
+                "cannot read {} as points",
+                self.path.display()
+            ))
+        })
+    }
+
+    /// How to read the table with what somebody knows of it, the rest being guessed: `columns` are those of easting and
+    /// northing, and of the height if there is one. Without them the header has to say, and the error names
+    /// `how_to_name`, which is how the caller is given columns.
+    pub fn layout_with(
+        &self,
+        separator: Option<Separator>,
+        decimal: Option<DecimalMark>,
+        has_header: Option<bool>,
+        columns: &[TableColumn],
+        how_to_name: &str,
+    ) -> Result<TableLayout> {
+        let guess = self.guess_as(separator, decimal, has_header);
+        let has = || format!("It has: {}", guess.names.join(", "));
+        let find = |column: &TableColumn| {
+            let found = match column {
+                TableColumn::Named(name) => (guess.names.iter())
+                    .position(|other| guess.has_header && other.eq_ignore_ascii_case(name.trim())),
+                TableColumn::Numbered(number) => {
+                    (1..=guess.names.len()).contains(number).then(|| number - 1)
+                }
+            };
+            found.ok_or_else(|| {
+                let named = match column {
+                    TableColumn::Named(name) => printable(name.trim()),
+                    TableColumn::Numbered(number) => number.to_string(),
+                };
+                Error::new(format!("it has no column {named}. {}", has()))
+            })
+        };
+        let found = match columns {
+            [] => guess.layout().ok_or_else(|| {
+                let why = match guess.has_header {
+                    true => "its header does not say",
+                    false => "it has no header to say",
+                };
+                Error::new(format!(
+                    "{why} which columns hold the easting and the northing. Name them with {how_to_name}, by their \
+                     names or counted from 1. {}",
+                    has()
+                ))
+            }),
+            [east, north] | [east, north, _] => (|| {
+                Ok(TableLayout {
+                    separator: guess.separator,
+                    decimal: guess.decimal,
+                    has_header: guess.has_header,
+                    east: find(east)?,
+                    north: find(north)?,
+                    height: columns.get(2).map(find).transpose()?,
+                })
+            })(),
+            _ => Err(Error::new(
+                "two or three columns hold a place: easting and northing, or easting, northing and height",
+            )),
+        };
+        found.map_err(|error: Error| {
+            error.context(format_args!(
+                "cannot read {} as points",
+                self.path.display()
+            ))
+        })
+    }
+
+    /// The points of a table: read as it was before, or else as it seems to be, which is an error when nothing in it
+    /// says where its places are.
+    pub fn open(
+        path: impl AsRef<Path>,
+        reading: Option<&TableReading>,
+        on_progress: OnProgress,
+    ) -> Result<Features> {
+        let table = Self::read(path)?;
+        let layout = match reading {
+            Some(reading) => table.layout(reading)?,
+            None => {
+                let guess = table.guess(None, None);
+                guess.layout().ok_or_else(|| {
+                    Error::new(format!(
+                        "cannot read {} as points: nothing in it says which columns hold the easting and the northing. \
+                         It has: {}",
+                        table.path.display(),
+                        guess.names.join(", ")
+                    ))
+                })?
+            }
+        };
+        table.features(&layout, on_progress)
+    }
+
+    /// The names in the first row, when it is a header.
+    fn header(&self, separator: Separator, has_header: bool) -> Vec<String> {
+        match has_header {
+            true => self
+                .rows(separator, 1)
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
+            false => Vec::new(),
+        }
+    }
+
     /// The first rows as they are split by a separator, for somebody to look at.
     pub fn rows(&self, separator: Separator, most: usize) -> Vec<Vec<String>> {
         let mut rows = Rows::new(&self.text, separator);
@@ -162,6 +357,16 @@ impl PointTable {
 
     /// What the table seems to be, with what is known of it already.
     pub fn guess(&self, separator: Option<Separator>, decimal: Option<DecimalMark>) -> TableGuess {
+        self.guess_as(separator, decimal, None)
+    }
+
+    /// As [`PointTable::guess`], also for somebody who knows whether the first row is a header.
+    pub fn guess_as(
+        &self,
+        separator: Option<Separator>,
+        decimal: Option<DecimalMark>,
+        has_header: Option<bool>,
+    ) -> TableGuess {
         let candidates = match separator {
             Some(separator) => vec![separator],
             None => vec![
@@ -172,7 +377,7 @@ impl PointTable {
             ],
         };
         let looked: Vec<Looked> = (candidates.iter())
-            .map(|&separator| self.look(separator, decimal))
+            .map(|&separator| self.look(separator, decimal, has_header))
             .collect();
         // Two columns of numbers are what a table of points has. Without them, the one that splits the rows at all.
         let best = (looked.iter().position(|it| it.numbers.len() >= 2))
@@ -216,7 +421,12 @@ impl PointTable {
     }
 
     /// What the first rows are like when split by a separator.
-    fn look(&self, separator: Separator, decimal: Option<DecimalMark>) -> Looked {
+    fn look(
+        &self,
+        separator: Separator,
+        decimal: Option<DecimalMark>,
+        known_header: Option<bool>,
+    ) -> Looked {
         let mut rows = Rows::new(&self.text, separator);
         let mut fields = Vec::new();
         let mut sample: Vec<Vec<String>> = Vec::new();
@@ -257,6 +467,7 @@ impl PointTable {
             Some(first) if below.is_empty() => !(0..columns).any(|column| is_number(first, column)),
             Some(first) => !below.iter().any(|&column| is_number(first, column)),
         };
+        let has_header = known_header.unwrap_or(has_header) && !sample.is_empty();
         let (header, numbers) = match has_header {
             true => (Some(sample[0].clone()), below),
             false => (None, numbers_in(&sample)),

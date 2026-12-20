@@ -21,7 +21,9 @@ use crate::placed::Area;
 
 mod points;
 
-pub use points::{DecimalMark, PointTable, Separator, TableGuess, TableLayout};
+pub use points::{
+    DecimalMark, PointTable, Separator, TableColumn, TableGuess, TableLayout, TableReading,
+};
 
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in.
 const FORMATS: [(&str, &str, &[&str]); 4] = [
@@ -151,6 +153,30 @@ impl Features {
         let path = path.as_ref();
         open(path, on_progress)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Reads a file that [`Features::open`] reads, or a table of text as points: as `table` says, or else as it seems to
+    /// be. Only a table has use for one.
+    pub fn open_as(
+        path: impl AsRef<Path>,
+        table: Option<&TableReading>,
+        on_progress: OnProgress,
+    ) -> Result<Self> {
+        let path = path.as_ref();
+        match (PointTable::is_named_so(path), table) {
+            (true, table) => PointTable::open(path, table, on_progress),
+            (false, None) => Features::open(path, on_progress),
+            (false, Some(_)) => Err(Error::new(format!(
+                "cannot open {}: only a table of text (.csv, .txt) is read as a table",
+                path.display()
+            ))),
+        }
+    }
+
+    /// Whether the name of a file ends as those do that [`Features::open_as`] reads: the files of points, lines and
+    /// polygons, and tables of points.
+    pub fn is_vector_file(path: &Path) -> bool {
+        Features::is_named_so(path) || PointTable::is_named_so(path)
     }
 
     /// Whether the name of a file ends as those do that [`Features::open`] reads.

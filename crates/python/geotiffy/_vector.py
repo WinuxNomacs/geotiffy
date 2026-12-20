@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,9 +12,9 @@ import numpy.typing as npt
 
 from . import _engine
 from ._basics import Bounds, Path, to_path
-from ._crs import Crs
+from ._crs import AnyCrs, Crs, to_crs
 from ._looks import Basemap, VectorStyle
-from ._projects import Layer, Project
+from ._projects import Layer, Project, to_table
 
 
 @dataclass(frozen=True)
@@ -40,21 +41,42 @@ class Feature:
 
 
 class Vector:
-    """What a GeoJSON, Shapefile or DXF file holds, as it was when `geotiffy.open_vector` read it.
+    """What a GeoJSON, Shapefile or DXF file holds, as it was when `geotiffy.open_vector` read it, or the points of a table
+    that `geotiffy.open_points` read.
 
     fields = geotiffy.open_vector("fields.geojson")
     print(fields.feature_count, fields.crs, fields.bounds)
     fields.save_picture("fields.png", 2000)
     """
 
-    def __init__(self, path: Path) -> None:
-        about = _engine.describe_vector(to_path(path))
+    def __init__(self, path: Path, table: dict[str, Any] | None = None, crs: AnyCrs | None = None) -> None:
+        about = _engine.describe_vector(to_path(path), table)
         self.path: str = os.fspath(about["path"])
         self.format: str = about["format"]
-        """The kind of file, such as "GeoJSON" or "Shapefile"."""
+        """The kind of file, such as "GeoJSON", "Shapefile" or "CSV"."""
         self.file_size: int = about["file_size"]
         """In bytes, with the files that belong to it."""
         self.crs: Crs | None = None if about["crs"] is None else Crs(*about["crs"])
+        """What the file says, or what `geotiffy.open_points` was given for a table, which says nothing."""
+        self._assumed: Crs | None = None
+        if crs is not None and self.crs is None:
+            self.crs = self._assumed = to_crs(crs)
+        self.left_out: int = about["left_out"]
+        """How many rows of a table are no points: those without numbers where the easting and the northing belong."""
+        self.first_left_out: int | None = about["first_left_out"]
+        """The line of the first of them in the file, counted from 1."""
+        self.separator: str | None = None
+        """Of a table, what stands between its fields: "comma", "semicolon", "tab" or "spaces"."""
+        self.decimal: str | None = None
+        """Of a table, what stands before the decimals of its numbers: "point" or "comma"."""
+        self.header: bool | None = None
+        """Of a table, whether its first row names the columns."""
+        self.place_columns: tuple[str | int, ...] | None = None
+        """Of a table, the columns of easting and northing, and of the height if it has one: by their names in the header,
+        or else by their numbers, counted from 1."""
+        if about["table"] is not None:
+            self.separator, self.decimal, self.header, columns = about["table"]
+            self.place_columns = tuple(number if name is None else name for name, number in columns)
         self.bounds: Bounds | None = None if about["bounds"] is None else Bounds(*about["bounds"])
         """Where its features lie, in its own coordinates. `None` when it has none."""
         self.feature_count: int = about["features"]
@@ -118,7 +140,7 @@ class Vector:
         if not 0 <= reach < float("inf"):
             raise ValueError(f"a reach is 0 or more, and not {reach}")
         if self._placed is None:
-            self._placed = _engine.place_vector(self.path)
+            self._placed = _engine.place_vector(self.path, self._table())
         told = self._placed.at(float(x), float(y), reach)
         return [Feature(index, tuple(shapes), values, heights) for index, shapes, values, heights in told]
 
@@ -130,10 +152,52 @@ class Vector:
         if style is not None and not isinstance(style, VectorStyle):
             raise TypeError(f"points, lines and polygons take a VectorStyle, and not {type(style).__name__}")
         below = [] if basemap is None else [Layer(basemap=basemap)]
-        return Project([Layer(self.path, style=style), *below])
+        table = self._table() or {}
+        table.pop("columns", None)
+        layer = Layer(self.path, style=style, crs=self._assumed, columns=self.place_columns, **table)
+        return Project([layer, *below])
+
+    def _table(self) -> dict[str, Any] | None:
+        """How its table was read, for the engine to read it so again."""
+        return to_table(self.place_columns, self.separator, self.decimal, self.header)
 
 
 def open_vector(path: Path) -> Vector:
     """Reads a GeoJSON, Shapefile or DXF file whole, and says what it holds. The file is known by the ending of its name. One
     that would take more than 1 GB of memory is an error."""
     return Vector(path)
+
+
+def open_points(
+    path: Path,
+    columns: Sequence[str | int] | None = None,
+    *,
+    separator: str | None = None,
+    decimal: str | None = None,
+    header: bool | None = None,
+    crs: AnyCrs | None = None,
+) -> Vector:
+    """Reads a table of text (`.csv`, `.txt`) as points, one for each row, and says what it holds. The other columns are the
+    columns of the points. What is not given is guessed from the table, and the result says how it was read.
+
+    points = geotiffy.open_points("survey.csv", columns=("x", "y", "z"), crs=32631)
+    print(points.feature_count, points.left_out, points.bounds)
+
+    columns: those of easting and northing, and of the height if there is one, each by its name in the header or by its
+        number, counted from 1. Without them the header has to name them, as with `x`, `easting`, `lon`, `y`, `north`,
+        `lat`, `z` or `elevation`: a table that does not is an error that lists its columns.
+    separator: what stands between the fields: "comma", "semicolon", "tab" or "spaces".
+    decimal: what stands before the decimals of the numbers: "point" or "comma".
+    header: whether the first row names the columns.
+    crs: what the numbers are in, since a table never says. Pictures with a basemap need it.
+
+    Coordinates are plain numbers. A row without them is no point: it is left out and counted in `left_out`. A table
+    without any point is an error."""
+    # An empty table of options still says that this is a table, and that all of it is to be guessed.
+    table = to_table(columns, separator, decimal, header) or {
+        "columns": [],
+        "separator": None,
+        "decimal": None,
+        "header": None,
+    }
+    return Vector(path, table, crs)

@@ -180,7 +180,7 @@ def test_a_look_comes_back_from_a_project_as_it_was_given(field, tmp_path):
     assert geotiffy.open_project(tmp_path / "site.geotiffy").layers[0].style == look
 
     # A project is no way around the name either.
-    renamed = (tmp_path / "site.geotiffy").read_text().replace("field.geojson", "field.txt")
+    renamed = (tmp_path / "site.geotiffy").read_text().replace("field.geojson", "field.tif")
     (tmp_path / "renamed.geotiffy").write_text(renamed)
     with pytest.raises(geotiffy.Error, match="its file is not named as one"):
         geotiffy.open_project(tmp_path / "renamed.geotiffy")

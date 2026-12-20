@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use geotiffy_core::{
-    Features, LayerContent, MapPicture, PlacedRaster, Project, ProjectLayer, Raster, Service,
-    VectorStyle, Web,
+    Crs, Features, LayerContent, MapPicture, PlacedRaster, PointTable, Project, ProjectLayer,
+    Raster, Service, VectorStyle, Web,
 };
 
 use crate::output;
+use crate::table::HowToRead;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -33,6 +34,12 @@ pub struct Arguments {
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
+    /// The coordinate system of a table, or of a file of points, lines and polygons that names none, as an EPSG code. A
+    /// basemap needs it
+    #[arg(long, value_name = "EPSG")]
+    crs: Option<u32>,
+    #[command(flatten)]
+    table: HowToRead,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -49,6 +56,15 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         opacity: 1.0,
         content: LayerContent::Basemap(service),
     };
+    let is_table = PointTable::is_named_so(&arguments.file);
+    if !is_table {
+        arguments.table.refuse_for(&arguments.file)?;
+    }
+    if arguments.crs.is_some() && !Features::is_vector_file(&arguments.file) {
+        return Err(
+            "--crs is for a table, or a file of points, lines and polygons that names no coordinate system".into(),
+        );
+    }
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
             return Err(
@@ -69,7 +85,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let picture = project.draw(size, &web(), &own, &mut |_| ControlFlow::Continue(()))?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         (picture, files.map(Path::to_path_buf).collect())
-    } else if Features::is_named_so(&arguments.file) {
+    } else if Features::is_vector_file(&arguments.file) {
         // A map of this one layer, which sets its coordinate system. The engine reads the file whole, within its limits.
         let file = ProjectLayer {
             name: String::new(),
@@ -78,7 +94,11 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             content: LayerContent::Vector {
                 file: std::path::absolute(&arguments.file)?,
                 style: VectorStyle::of_file(&arguments.file, arguments.style.as_deref())?,
-                assumed: None,
+                assumed: arguments.crs.map(Crs::from_epsg).transpose()?,
+                table: match is_table {
+                    true => Some(arguments.table.reading(&arguments.file)?),
+                    false => None,
+                },
             },
         };
         let project = Project {

@@ -40,7 +40,7 @@ from ._results import (
     Zone,
 )
 from ._tools import calculate, merge, stack
-from ._vector import Column, Feature, Vector, open_vector
+from ._vector import Column, Feature, Vector, open_points, open_vector
 from ._writing import NewRaster, create, write
 
 __all__ = [
@@ -88,6 +88,7 @@ __all__ = [
     "licences",
     "merge",
     "open",
+    "open_points",
     "open_project",
     "open_vector",
     "stack",
