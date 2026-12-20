@@ -21,6 +21,7 @@ from ._basics import (
     PIXELS_AT_ONCE,
     Bounds,
     Path,
+    Polygons,
     Progress,
     Window,
     tell,
@@ -28,6 +29,7 @@ from ._basics import (
     to_corners,
     to_count,
     to_path,
+    to_polygons,
     to_range,
     to_size,
     to_window,
@@ -538,7 +540,7 @@ class Raster:
 
     def zones(
         self,
-        polygons: Path | None = None,
+        polygons: Polygons | None = None,
         *,
         name: str | None = None,
         zones: Raster | Path | None = None,
@@ -551,8 +553,10 @@ class Raster:
             for zone in dsm.zones("fields.geojson", name="field"):
                 print(zone.name, zone.mean, zone.area)
 
-        polygons: a GeoJSON file or a Shapefile. Each of its polygons is a zone, and a pixel belongs to it when its middle lies
-            inside. `name` is the column that names them. Without it they are called "1", "2" and so on.
+        polygons: a file with polygons, or a vector that `geotiffy.open_vector` read from one: GeoJSON, a Shapefile, a
+            GeoPackage, KML or KMZ. Each of its polygons is a zone, and a pixel belongs to it when its middle lies inside.
+            `name` is the column that names them. Without it they are called by the number of their feature: "1", "2" and so
+            on. Points and lines beside them are left out, with a warning, `geotiffy.LeftOutFeatures`.
         zones: or a raster in which the pixels of a zone have the same value, in `zones_band`, which is the first without it.
         """
         if (polygons is None) == (zones is None):
@@ -561,7 +565,7 @@ class Raster:
             raise ValueError("a name is a column of the file with polygons")
         if zones_band is not None and zones is None:
             raise ValueError("zones_band is a band of the raster whose values are the zones, and there is none")
-        outlines = None if polygons is None else to_path(polygons)
+        outlines = None if polygons is None else to_polygons(polygons)
         other = None if zones is None else to_source(zones)
         number = self._one(band)
         its_band = 1 if zones_band is None else to_count(zones_band)
@@ -601,7 +605,7 @@ class Raster:
 
     def volumes(
         self,
-        polygons: Path,
+        polygons: Polygons,
         level: float | None = None,
         *,
         name: str | None = None,
@@ -611,12 +615,13 @@ class Raster:
         band: int = 1,
         progress: Progress | None = None,
     ) -> list[Volume]:
-        """The same as `volume`, for each polygon of a GeoJSON file or a Shapefile on its own.
+        """The same as `volume`, for each polygon of a file on its own, as `zones` takes them.
 
-        name: the column that names the polygons. Without it they are called "1", "2" and so on.
+        name: the column that names the polygons. Without it they are called by the number of their feature: "1", "2" and so
+            on.
         """
         compared = to_base(level, base, against, against_band)
-        place = (to_path(polygons), name)
+        place = (*to_polygons(polygons), name)
         found = _engine.volumes(self._engine, self._one(band), compared, place, None, progress)
         return [Volume(**volume) for volume in found]
 

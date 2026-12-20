@@ -153,12 +153,12 @@ fn the_polygons_of_a_file_are_exported() {
     choose(&mut window, "Keep:", "The polygons of a file");
     window.get_by_label("Choose a file with polygons");
     let areas = folder.path().join("areas.geojson");
-    assert!(Polygons::load(&areas).is_err());
+    assert!(ChosenFile::of(&areas).is_err());
     let corners = "[[[3.0, 44.99], [3.01, 44.99], [3.01, 45.0], [3.0, 45.0], [3.0, 44.99]]]";
     let text = format!(r#"{{"type": "Polygon", "coordinates": {corners}}}"#);
     fs::write(&areas, text).unwrap();
     let context = window.ctx.clone();
-    let job = Job::start(&context, move || Polygons::load(&areas).map(Some));
+    let job = Job::start(&context, move || ChosenFile::of(&areas).map(Some));
     app(&mut window).choosing_polygons = Some((PolygonsFor::File(Maker::Export), job));
     wait(&mut window, "the polygons", is_quiet);
     window.get_by_label("areas.geojson");
@@ -167,6 +167,43 @@ fn the_polygons_of_a_file_are_exported() {
         window
             .query_by_label_contains("300 x 200 pixels of")
             .is_none()
+    );
+}
+
+#[test]
+fn the_polygons_of_a_layer_are_exported_and_a_map_without_one_says_so() {
+    let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    // Points have no inside.
+    let wells = folder.path().join("wells.geojson");
+    let point = r#"{"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [3.01, 44.99]}}"#;
+    fs::write(
+        &wells,
+        format!(r#"{{"type": "FeatureCollection", "features": [{point}]}}"#),
+    )
+    .unwrap();
+    let mut window = open(&[&path, &wells]);
+    click(&mut window, "More for map");
+    click(&mut window, "Export");
+    choose(&mut window, "Keep:", "The polygons of a layer");
+    window.get_by_label("There is no layer with polygons on the map");
+
+    let fields = folder.path().join("fields.geojson");
+    write_fields(&fields, &[("field", 10.0, 10.0, 20.0)]);
+    app(&mut window).waiting.push_back(fields);
+    wait(&mut window, "the layer", is_quiet);
+    // The panel stays with the raster.
+    window.get_by_label("20 x 20 pixels of 10, 1 band. 1.6 KB before compression.");
+    window.get_by_label("1 feature without polygons is left out.");
+    let result = folder.path().join("field.tif");
+    export(&mut window, &result);
+    assert_eq!((info(&result).width, info(&result).height), (20, 20));
+    let (before, after) = (
+        info(&path).placement.unwrap(),
+        info(&result).placement.unwrap(),
+    );
+    assert_eq!(
+        (after.west, after.north),
+        (before.west + 100.0, before.north - 100.0)
     );
 }
 

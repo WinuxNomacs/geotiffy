@@ -102,6 +102,13 @@ well when the map shows it, "path" turned along one side of the path, each in bl
 its columns under "Results" (`vector-clicked.png`). Expect "style file exists: True". `check-windows.ps1` with the same file then shows it
 in the saved colours, with its labels.
 
+`polygon-layers.ps1` uses those fields as the polygons of a layer. The program opens one file from the command line, so make a project of
+the fields over the hills with the Python of `crates/python/.venv`:
+`geotiffy.Project([geotiffy.Layer(fields), geotiffy.Layer(hills)]).save(f"{out}/two.geotiffy")`, and give it as `-File`. It chooses "The
+polygons of a layer" in "Zones" (`zones-layer.png`, then summed by "kind": `zones-summed.png`, with "wood", "field", "wood" under
+"Results"), in "Volume" (`volume-layer.png`), in "Export" (`export-layer.png`: about 111 x 112 pixels) and in "Edit" (`edit-layer.png`).
+Expect "left out said: True": 2 features without polygons. The fields lie under the panel "Layers", at the west edge of the hills.
+
 `tables.ps1` opens tables of points over the hills, after `python -I .claude/skills/check-window/make_points.py $out` and with
 `-Tables $out`: through "Open" and the system's dialog it opens `points.txt`, which has no header and its northing before its easting, and
 the dialog "Points from a table" finds the two columns by where the points fall (`table-found.png`; expect "found on the map: True").

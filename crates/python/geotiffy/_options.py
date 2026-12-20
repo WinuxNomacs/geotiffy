@@ -4,7 +4,7 @@ from typing import Any, Literal, TypeAlias, TypedDict
 
 import numpy.typing as npt
 
-from ._basics import Path, Progress, to_bounds, to_kind, to_path, to_range
+from ._basics import Polygons, Progress, to_bounds, to_kind, to_polygons, to_range
 from ._crs import AnyCrs, definition
 
 Compression: TypeAlias = Literal["none", "lzw", "deflate", "zstd", "jpeg", "lerc"]
@@ -18,7 +18,9 @@ class Place(TypedDict, total=False):
 
     area: the west, south, east and north of the part to keep, in the coordinates of the file or of `area_crs`. Whole pixels
         are kept. In a file without a position, pixels have a side of 1 and y counts down from 0 at the top.
-    polygons: a GeoJSON file or a Shapefile. Pixels whose middle lies outside its polygons hold no data.
+    polygons: a file with polygons, or a vector that `geotiffy.open_vector` read from one: GeoJSON, a Shapefile, a GeoPackage,
+        KML or KMZ. Pixels whose middle lies outside its polygons hold no data. Points and lines beside them are left out,
+        with a warning, `geotiffy.LeftOutFeatures`.
     crs: the coordinate system to convert to.
     pixel_size: the side of a pixel, in the units of the coordinate system of the result.
     resampling: how new pixels are found. Without it, "nearest" for classes and palettes, "average" when pixels become much
@@ -29,7 +31,7 @@ class Place(TypedDict, total=False):
 
     area: tuple[float, float, float, float] | None
     area_crs: AnyCrs | None
-    polygons: Path | None
+    polygons: Polygons | None
     crs: AnyCrs | None
     pixel_size: float | None
     resampling: Resampling | None
@@ -103,7 +105,7 @@ def wanted(
     request = {
         "area": None if area is None else to_bounds(area),
         "area_crs": definition(area_crs),
-        "polygons": None if polygons is None else to_path(polygons),
+        "polygons": None if polygons is None else to_polygons(polygons),
         "crs": definition(given.get("crs")),
         "pixel_size": None if size is None else float(size),
         "resampling": given.get("resampling"),

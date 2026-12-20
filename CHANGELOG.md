@@ -54,6 +54,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and read by their names as those of a GeoPackage: a PNG, JPEG or TIFF picture inside the KMZ or beside the KML, turned as the file
   says. Nothing is ever fetched: links, web addresses and pictures outside the file are counted or refused with a message. The file is
   only read.
+- **Polygons of a layer in the tools:** "Export", "Edit", "Zones" and "Volume" take the polygons of a layer of the map ("The polygons of
+  a layer"), hidden or not, and "Zones" and "Volume" name them by one of its columns. "The polygons of a file", `--polygons` and
+  `polygons=` take a GeoPackage, KML or KMZ too, not only GeoJSON and Shapefile: the window asks which layer of a file that holds
+  several, the commands take `--polygons-layer NAME`, and Python a vector from `geotiffy.open_vector(path, layer=...)`. Points and lines
+  beside the polygons are left out and counted, where before such a file was refused: the panel says how many, the commands write a
+  note and `left_out` in the JSON of `zones` and `volume`, and Python warns with `geotiffy.LeftOutFeatures`. The limit of 256 MB for a
+  file of polygons is now that of any vector file, 1 GB; that of 2 million corners stays.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
   For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.

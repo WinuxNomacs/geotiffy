@@ -2,7 +2,6 @@
 //! their own until they are done or stopped. Their numbers are in the panel with the results.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
@@ -13,8 +12,9 @@ use geotiffy_core::{
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
-use super::making::{Polygons, field};
+use super::making::{Around, field};
 use super::measuring::{Kind as Drawing, Measuring, area_text};
+use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::status::number_text;
 use super::styling::{band_name, choice};
@@ -69,6 +69,7 @@ impl Kind {
 /// Which pixels are looked at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Inside {
+    LayerPolygons,
     Polygons,
     Outline,
     Layer,
@@ -78,6 +79,7 @@ enum Inside {
 impl Inside {
     fn name(self) -> &'static str {
         match self {
+            Inside::LayerPolygons => "The polygons of a layer",
             Inside::Polygons => "The polygons of a file",
             Inside::Outline => "A drawn outline",
             Inside::Layer => "The values of a layer",
@@ -128,8 +130,8 @@ impl Against {
 /// Outlines that are still to be read.
 enum Shapes {
     Drawn(Outlines),
-    File {
-        file: PathBuf,
+    Chosen {
+        polygons: Polygons,
         /// The column with their names.
         names: Option<String>,
     },
@@ -139,9 +141,7 @@ impl Shapes {
     fn outlines(self) -> Result<Outlines, String> {
         match self {
             Shapes::Drawn(outlines) => Ok(outlines),
-            Shapes::File { file, names } => {
-                Outlines::load(&file, names.as_deref()).map_err(|error| error.to_string())
-            }
+            Shapes::Chosen { polygons, names } => polygons.outlines(names.as_deref()),
         }
     }
 }
@@ -165,6 +165,8 @@ struct About {
     unit: Option<String>,
     /// They are about the outline that the user has drawn.
     is_drawn: bool,
+    /// The layer of the map whose polygons they are about, and its name.
+    polygons: Option<(LayerId, String)>,
 }
 
 struct Running {
@@ -183,7 +185,7 @@ pub struct Summing {
     tolerance: String,
     /// The layer with the zones, or the one to compare with.
     other: Pick,
-    polygons: Option<Polygons>,
+    polygons: PolygonChoice,
     /// The column with the names of the polygons.
     names: Option<String>,
     /// The outline.
@@ -214,6 +216,7 @@ impl Subject<'_, '_> {
             names: None,
             unit: self.unit().map(str::to_owned),
             is_drawn: false,
+            polygons: None,
         }
     }
 
@@ -246,7 +249,7 @@ impl Summing {
             level: String::new(),
             tolerance: String::new(),
             other: Pick::default(),
-            polygons: None,
+            polygons: PolygonChoice::default(),
             names: None,
             drawing: None,
             running: None,
@@ -270,14 +273,17 @@ impl Summing {
         self.drawing = Some(Measuring::new(Drawing::Area));
     }
 
-    pub fn use_polygons(&mut self, polygons: Polygons) {
-        self.names.take_if(|name| !polygons.columns.contains(name));
-        self.polygons = Some(polygons);
+    /// The polygons that make zones, or that volumes are measured in.
+    pub fn polygons(&mut self) -> &mut PolygonChoice {
+        &mut self.polygons
     }
 
     /// The file of a layer has changed, or the layer is gone.
     pub fn forget(&mut self, layer: LayerId) {
-        let is_about = |about: &About| about.sources.iter().any(|it| it.layer == layer);
+        let is_about = |about: &About| {
+            let polygons = about.polygons.as_ref().map(|(polygons, _)| *polygons);
+            about.sources.iter().any(|it| it.layer == layer) || polygons == Some(layer)
+        };
         let found = self.found.take_if(|(about, _)| is_about(about));
         let running = self.running.as_ref().filter(|it| is_about(&it.about));
         if let Some(running) = running {
@@ -285,7 +291,11 @@ impl Summing {
         }
         let about = (running.map(|it| &it.about)).or(found.as_ref().map(|(about, _)| about));
         if let Some(about) = about {
-            let problem = format!("{} has changed, or is gone. Start again.", about.name);
+            let name = match &about.polygons {
+                Some((polygons, name)) if *polygons == layer => name,
+                _ => &about.name,
+            };
+            let problem = format!("{name} has changed, or is gone. Start again.");
             self.problem = Some((about.kind, problem));
         }
     }
@@ -400,6 +410,7 @@ impl Summing {
         ui: &mut Ui,
         kind: Kind,
         all: &[Inside],
+        layers: &[PolygonLayer],
         actions: &mut Vec<Action>,
     ) -> Option<&'static str> {
         let (label, inside) = match kind {
@@ -414,18 +425,19 @@ impl Summing {
         });
         let inside = *inside;
         match inside {
-            Inside::Polygons => {
-                ui.horizontal(|ui| {
-                    if ui.button("Choose a file").clicked() {
-                        actions.push(Action::ChoosePolygons(PolygonsFor::Summing));
-                    }
-                    if let Some(polygons) = &self.polygons {
-                        ui.add(egui::Label::new(polygons.name()).truncate());
-                    }
-                });
-                let Some(polygons) = &self.polygons else {
-                    return Some("Choose a file with polygons");
+            Inside::LayerPolygons | Inside::Polygons => {
+                let purpose = PolygonsFor::Summing;
+                let polygons = match inside {
+                    Inside::LayerPolygons => self.polygons.show_layer(ui, purpose, layers, actions),
+                    _ => (self.polygons.show_file(ui, purpose, "", actions))
+                        .ok_or("Choose a file with polygons"),
                 };
+                let polygons = match polygons {
+                    Ok(polygons) => polygons,
+                    Err(missing) => return Some(missing),
+                };
+                // Another file or layer may not have that column.
+                self.names.take_if(|name| !polygons.columns.contains(name));
                 if !polygons.columns.is_empty() {
                     let numbers = "Their numbers";
                     let chosen = self.names.clone();
@@ -468,8 +480,12 @@ impl Summing {
     /// The outlines that have been chosen. None when something else makes the zones.
     fn shapes(&self, inside: Inside, map: Option<&Crs>) -> Option<Shapes> {
         match inside {
-            Inside::Polygons => Some(Shapes::File {
-                file: self.polygons.as_ref()?.file().to_owned(),
+            Inside::LayerPolygons => Some(Shapes::Chosen {
+                polygons: self.polygons.of_layer()?.clone(),
+                names: self.names.clone(),
+            }),
+            Inside::Polygons => Some(Shapes::Chosen {
+                polygons: self.polygons.file.clone()?,
                 names: self.names.clone(),
             }),
             Inside::Outline => match self.drawing.as_ref()?.shape()? {
@@ -481,6 +497,12 @@ impl Summing {
             },
             Inside::Layer | Inside::Everything => None,
         }
+    }
+
+    /// The layer of the map whose polygons are chosen.
+    fn polygons_of(&self, inside: Inside) -> Option<(LayerId, String)> {
+        let polygons = (inside == Inside::LayerPolygons).then(|| self.polygons.of_layer())??;
+        Some((polygons.layer()?, polygons.name()))
     }
 
     /// The band of another layer, for zones or as a base.
@@ -505,15 +527,20 @@ impl Summing {
         ui: &mut Ui,
         subject: Subject,
         rasters: &[Candidate],
-        map: Option<&Crs>,
+        around: Around,
         actions: &mut Vec<Action>,
     ) {
-        const ALL: [Inside; 3] = [Inside::Polygons, Inside::Outline, Inside::Layer];
+        const ALL: [Inside; 4] = [
+            Inside::LayerPolygons,
+            Inside::Polygons,
+            Inside::Outline,
+            Inside::Layer,
+        ];
         note(
             ui,
             "The mean, the sum and other numbers about the values in each zone.",
         );
-        let mut missing = self.show_inside(ui, Kind::Zones, &ALL, actions);
+        let mut missing = self.show_inside(ui, Kind::Zones, &ALL, around.polygons, actions);
         let mut other = None;
         if self.zones == Inside::Layer {
             other = self.choose_other(ui, "Their layer:", subject, rasters);
@@ -529,6 +556,7 @@ impl Summing {
             let band = subject.band;
             let mut about = subject.about(Kind::Zones);
             about.is_drawn = self.zones == Inside::Outline;
+            about.polygons = self.polygons_of(self.zones);
             let open = subject.opener();
             if let Some(other) = other {
                 about.sources.push(other.raster.source.clone());
@@ -544,7 +572,7 @@ impl Summing {
                     let zoned = raster.zones(band, &zones, &mut |done| progress.report(done));
                     Ok(unless_stopped(zoned)?.map(Found::Zones))
                 });
-            } else if let Some(shapes) = self.shapes(self.zones, map) {
+            } else if let Some(shapes) = self.shapes(self.zones, around.map) {
                 self.start(ui.ctx(), about, move |progress| {
                     let zones = Zones::Outlines(&shapes.outlines()?);
                     let (_in_use, raster) = open()?;
@@ -561,10 +589,15 @@ impl Summing {
         ui: &mut Ui,
         subject: Subject,
         rasters: &[Candidate],
-        map: Option<&Crs>,
+        around: Around,
         actions: &mut Vec<Action>,
     ) {
-        const ALL: [Inside; 3] = [Inside::Outline, Inside::Polygons, Inside::Everything];
+        const ALL: [Inside; 4] = [
+            Inside::Outline,
+            Inside::LayerPolygons,
+            Inside::Polygons,
+            Inside::Everything,
+        ];
         choice(ui, "Base:", self.against.name(), |ui| {
             for against in Against::ALL {
                 ui.selectable_value(&mut self.against, against, against.name());
@@ -578,7 +611,7 @@ impl Summing {
         let mut all = &ALL[..];
         match self.against {
             Against::Rim(_) => {
-                all = &ALL[..2];
+                all = &ALL[..3];
                 if self.volume == Inside::Everything {
                     self.volume = Inside::Outline;
                 }
@@ -600,7 +633,7 @@ impl Summing {
                 }
             }
         }
-        let without = self.show_inside(ui, Kind::Volume, all, actions);
+        let without = self.show_inside(ui, Kind::Volume, all, around.polygons, actions);
         if subject.unit().is_none() && subject.raster.info.crs.is_some() {
             note(
                 ui,
@@ -608,10 +641,11 @@ impl Summing {
             );
         }
         if self.start_button(ui, Kind::Volume, without.or(missing)) {
-            let shapes = self.shapes(self.volume, map);
+            let shapes = self.shapes(self.volume, around.map);
             let band = subject.band;
             let mut about = subject.about(Kind::Volume);
             about.is_drawn = self.volume == Inside::Outline;
+            about.polygons = self.polygons_of(self.volume);
             let other_source = other.map(|it| it.raster.source.clone());
             about.sources.extend(other_source);
             let (open, against) = (subject.opener(), self.against);
@@ -675,6 +709,7 @@ impl Summing {
                 names: None,
                 unit: unit(first).filter(|_| unit(first) == unit(second)),
                 is_drawn: false,
+                polygons: None,
             };
             let direction = format!("Differences are {} minus {}.", second.name, first.name);
             self.start(ui.ctx(), about, move |progress| {

@@ -5,8 +5,8 @@ use std::str::FromStr;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory as _, ValueEnum};
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Outlook,
-    Range, Raster, Resampling, Shape, convert, join, preview, preview_joined,
+    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Outlines,
+    Outlook, Range, Raster, Resampling, Shape, convert, join, preview, preview_joined,
 };
 
 use crate::output::note;
@@ -87,9 +87,12 @@ pub struct Place {
         conflicts_with = "polygons"
     )]
     area_crs: Option<u32>,
-    /// Keep only what lies inside the polygons of this GeoJSON file or Shapefile
+    /// Keep only what lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE")]
     polygons: Option<PathBuf>,
+    /// The layer of that file whose polygons are used, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "polygons")]
+    polygons_layer: Option<String>,
     /// The EPSG code of the coordinate system to convert to
     #[arg(long, value_name = "EPSG", value_parser = epsg)]
     crs: Option<u32>,
@@ -282,10 +285,28 @@ impl Changes {
     }
 }
 
+/// The polygons of a file, or of one of its layers, named from a column. Says how many features without polygons are left out.
+pub fn polygons(
+    file: &Path,
+    layer: Option<&str>,
+    names: Option<&str>,
+) -> geotiffy_core::Result<Outlines> {
+    let outlines = Outlines::load(file, layer, names)?;
+    match outlines.left_out {
+        0 => {}
+        1 => note("1 feature without polygons is left out"),
+        count => note(format_args!(
+            "{count} features without polygons are left out"
+        )),
+    }
+    Ok(outlines)
+}
+
 impl Place {
     fn cut(&self) -> geotiffy_core::Result<Option<Cut>> {
         if let Some(file) = &self.polygons {
-            return Cut::load(file).map(Some);
+            let outlines = polygons(file, self.polygons_layer.as_deref(), None)?;
+            return Ok(Some(Cut::from(outlines)));
         }
         let Some(Numeric([west, south, east, north])) = self.area else {
             return Ok(None);

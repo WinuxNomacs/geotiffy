@@ -224,7 +224,7 @@ def profile(raster: Raster, line: list[tuple[float, float]], crs: str | None, ba
 def zones(
     raster: Raster,
     band: int,
-    polygons: str | None,
+    polygons: tuple[str, str | None] | None,
     column: str | None,
     values: _Source | None,
     values_band: int,
@@ -234,7 +234,7 @@ def volumes(
     raster: Raster,
     band: int,
     against: float | str | tuple[_Source, int],
-    polygons: tuple[str, str | None] | None,
+    polygons: tuple[str, str | None, str | None] | None,
     outline: tuple[list[tuple[float, float]], str | None] | None,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...

@@ -8,7 +8,7 @@ use geotiffy_core::{
     Spot,
 };
 
-use crate::convert::{Numeric, epsg, wrong};
+use crate::convert::{Numeric, epsg, polygons, wrong};
 use crate::output::{note, print};
 use crate::progress::Progress;
 
@@ -94,9 +94,12 @@ struct Pixels {
         conflicts_with_all = ["value", "no_data", "add", "multiply"]
     )]
     smooth: Option<usize>,
-    /// Change the pixels whose middle lies inside the polygons of this GeoJSON file or Shapefile
+    /// Change the pixels whose middle lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", group = "place")]
     polygons: Option<PathBuf>,
+    /// The layer of that file whose polygons are used, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "polygons")]
+    polygons_layer: Option<String>,
     /// Change the pixels that touch this area: west, south, east and north, in the coordinate system of the file
     #[arg(
         long,
@@ -227,7 +230,8 @@ impl Pixels {
             (self.smooth).map(|radius| Change::Smooth { radius })
         };
         let spot = if let Some(file) = &self.polygons {
-            Some(Spot::Inside(Cut::load(file)?))
+            let outlines = polygons(file, self.polygons_layer.as_deref(), None)?;
+            Some(Spot::Inside(Cut::from(outlines)))
         } else if let Some(Numeric([west, south, east, north])) = self.area {
             Some(Spot::Inside(Cut {
                 shape: Shape::Area(Area {

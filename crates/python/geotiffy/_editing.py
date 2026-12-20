@@ -15,7 +15,19 @@ from typing import TYPE_CHECKING, Any, TypedDict, Unpack
 import numpy as np
 
 from . import _engine
-from ._basics import UNSET, Path, Progress, Unset, to_bounds, to_corners, to_count, to_path, to_whole
+from ._basics import (
+    UNSET,
+    Path,
+    Polygons,
+    Progress,
+    Unset,
+    to_bounds,
+    to_corners,
+    to_count,
+    to_path,
+    to_polygons,
+    to_whole,
+)
 from ._crs import AnyCrs, definition
 
 if TYPE_CHECKING:
@@ -33,7 +45,9 @@ class LossySave(UserWarning):
 class Where(TypedDict, total=False):
     """Which pixels an edit changes. One of the first six has to be given.
 
-    polygons: a GeoJSON file or a Shapefile. The pixels whose middle lies inside its polygons.
+    polygons: a file with polygons, or a vector that `geotiffy.open_vector` read from one: GeoJSON, a Shapefile, a GeoPackage,
+        KML or KMZ. The pixels whose middle lies inside its polygons. Points and lines beside them are left out, with a
+        warning, `geotiffy.LeftOutFeatures`.
     outline: the corners of one polygon instead, each with its x and y.
     area: the west, south, east and north of a rectangle. The pixels that touch it.
     line: the corners of a line that a brush follows, or one point. The pixels whose middle lies at most `brush` pixels from
@@ -45,7 +59,7 @@ class Where(TypedDict, total=False):
     progress: called with the part that is done, from 0 to 1. An error that it raises stops the work, and nothing is changed.
     """
 
-    polygons: Path | None
+    polygons: Polygons | None
     outline: Iterable[tuple[float, float]] | None
     area: tuple[float, float, float, float] | None
     line: Iterable[tuple[float, float]] | None
@@ -321,7 +335,7 @@ def to_place(tool: str, where: Where) -> tuple[dict[str, Any], Progress | None]:
     bands = given.get("bands")
     numbers = [] if bands is None else to_bands(bands)
     place = {
-        "polygons": None if polygons is None else to_path(polygons),
+        "polygons": None if polygons is None else to_polygons(polygons),
         "outline": None if outline is None else to_corners(outline, 3),
         "area": None if area is None else to_bounds(area),
         "line": None if line is None else to_corners(line, 1),

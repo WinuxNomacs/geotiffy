@@ -13,6 +13,7 @@ mod raster;
 mod vectors;
 mod writing;
 
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
 
@@ -29,6 +30,25 @@ create_exception!(
 
 fn failed(error: geotiffy_core::Error) -> PyErr {
     Error::new_err(error.to_string())
+}
+
+/// A file with polygons and its layer, as `to_polygons` gives them.
+type PolygonFile = (PathBuf, Option<String>);
+
+/// Reads the polygons of a file, named from a column, and has Python warn of the features without polygons that are left out.
+fn read_polygons(
+    (file, layer): &PolygonFile,
+    names: Option<&str>,
+) -> PyResult<geotiffy_core::Outlines> {
+    let outlines = geotiffy_core::Outlines::load(file, layer.as_deref(), names).map_err(failed)?;
+    if outlines.left_out > 0 {
+        Python::attach(|py| {
+            let tell = py.import("geotiffy._basics")?.getattr("tell_left_out")?;
+            tell.call1((outlines.left_out, file.display().to_string()))
+                .map(drop)
+        })?;
+    }
+    Ok(outlines)
 }
 
 /// Something that is open in this process, until it is closed. Threads take turns with it.

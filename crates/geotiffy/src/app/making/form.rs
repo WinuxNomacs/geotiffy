@@ -1,17 +1,15 @@
 //! What can be chosen for a new file: the area, the pixels, the numbers and the storage.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Outlines,
-    Range, RasterInfo, Resampling, SMOOTHEST, Shape,
+    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Range,
+    RasterInfo, Resampling, SMOOTHEST, Shape,
 };
 
 use super::{Around, Making, Model, Recipe, Request};
 use crate::app::layers::{Action, PolygonsFor, note, warning};
 use crate::app::measuring::{Kind, Measuring};
+use crate::app::polygon_choice::PolygonChoice;
 use crate::app::styling::{choice, labelled, steady};
 
 /// What to keep of the file.
@@ -22,16 +20,18 @@ pub(super) enum Keep {
     Rectangle,
     Outline,
     Limits,
+    LayerPolygons,
     Polygons,
 }
 
 impl Keep {
-    const ALL: [Keep; 6] = [
+    const ALL: [Keep; 7] = [
         Keep::Whole,
         Keep::View,
         Keep::Rectangle,
         Keep::Outline,
         Keep::Limits,
+        Keep::LayerPolygons,
         Keep::Polygons,
     ];
 
@@ -42,6 +42,7 @@ impl Keep {
             Keep::Rectangle => "A drawn rectangle",
             Keep::Outline => "A drawn outline",
             Keep::Limits => "Typed limits",
+            Keep::LayerPolygons => "The polygons of a layer",
             Keep::Polygons => "The polygons of a file",
         }
     }
@@ -105,53 +106,13 @@ impl Pack {
     }
 }
 
-/// Polygons that the user has chosen a file for.
-#[derive(Clone)]
-pub struct Polygons {
-    file: PathBuf,
-    cut: Arc<Cut>,
-    /// The names of those that the file has.
-    pub columns: Vec<String>,
-}
-
-impl Polygons {
-    pub fn load(file: &Path) -> Result<Self, String> {
-        let mut outlines = Outlines::load(file, None).map_err(|error| error.to_string())?;
-        Ok(Polygons {
-            file: file.to_owned(),
-            columns: std::mem::take(&mut outlines.fields),
-            cut: Arc::new(outlines.into()),
-        })
-    }
-
-    pub fn file(&self) -> &Path {
-        &self.file
-    }
-
-    pub fn cut(&self) -> Cut {
-        (*self.cut).clone()
-    }
-
-    pub fn name(&self) -> String {
-        let name = self.file.file_name().unwrap_or_default();
-        name.to_string_lossy().into_owned()
-    }
-}
-
-impl PartialEq for Polygons {
-    /// There can be millions of corners, and this is asked in every frame.
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.cut, &other.cut)
-    }
-}
-
 /// What the user has chosen. At first everything is as in the files.
 #[derive(Clone, PartialEq)]
 pub(super) struct Form {
     pub(super) keep: Keep,
     /// West, south, east and north. Empty until they are asked for.
     limits: [String; 4],
-    pub(super) polygons: Option<Polygons>,
+    pub(super) polygons: PolygonChoice,
     crs: Option<Crs>,
     pixel_size: String,
     resampling: Option<Resampling>,
@@ -175,7 +136,7 @@ impl Form {
         Form {
             keep: Keep::Whole,
             limits: Default::default(),
-            polygons: None,
+            polygons: PolygonChoice::default(),
             crs: None,
             pixel_size: String::new(),
             resampling: None,
@@ -221,10 +182,20 @@ impl Request {
                     crs: None,
                 })
             }
-            Keep::Polygons => {
-                let polygons = (form.polygons.as_ref()).ok_or("Choose a file with polygons")?;
-                Some((*polygons.cut).clone())
+            Keep::LayerPolygons => {
+                let polygons = form.polygons.of_layer();
+                Some(polygons.ok_or("Choose a layer with polygons")?.cut())
             }
+            Keep::Polygons => {
+                let polygons =
+                    (form.polygons.file.as_ref()).ok_or("Choose a file with polygons")?;
+                Some(polygons.cut())
+            }
+        };
+        let polygons = match form.keep {
+            Keep::LayerPolygons => form.polygons.of_layer(),
+            Keep::Polygons => form.polygons.file.as_ref(),
+            _ => None,
         };
         let pixel_size = match form.pixel_size.trim() {
             "" => None,
@@ -290,7 +261,7 @@ impl Request {
             layout: form.layout,
             // The dialog asks about a file that exists.
             overwrite: false,
-            made_from: (form.polygons.iter().map(|it| it.file.clone())).collect(),
+            made_from: (polygons.iter().map(|it| it.file().to_owned())).collect(),
         })
     }
 }
@@ -358,18 +329,19 @@ impl Making {
                     field(ui, label, text, "", &hint);
                 }
             }
+            Keep::LayerPolygons => {
+                let purpose = PolygonsFor::File(self.maker);
+                match (form.polygons).show_layer(ui, purpose, around.polygons, actions) {
+                    Ok(_) => note(ui, "What lies outside is no data."),
+                    // The rest is said beside the choice.
+                    Err(missing) if around.polygons.is_empty() => note(ui, missing),
+                    Err(_) => {}
+                }
+            }
             Keep::Polygons => {
-                ui.horizontal(|ui| {
-                    if ui.button("Choose a file").clicked() {
-                        actions.push(Action::ChoosePolygons(PolygonsFor::File(self.maker)));
-                    }
-                    if let Some(polygons) = &form.polygons {
-                        let name = polygons.file.file_name().unwrap_or_default();
-                        ui.add(egui::Label::new(name.to_string_lossy()).truncate())
-                            .on_hover_text(polygons.file.display().to_string());
-                    }
-                });
-                note(ui, "GeoJSON or a Shapefile. What lies outside is no data.");
+                let purpose = PolygonsFor::File(self.maker);
+                let about = "What lies outside is no data.";
+                form.polygons.show_file(ui, purpose, about, actions);
             }
         }
         if form.keep == Keep::View && around.map.is_some() {

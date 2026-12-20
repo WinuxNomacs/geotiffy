@@ -62,6 +62,7 @@ fn all(list: Vec<Outline>) -> Outlines {
         list,
         crs: Some(Crs::from_epsg(32631).unwrap()),
         fields: Vec::new(),
+        left_out: 0,
     }
 }
 

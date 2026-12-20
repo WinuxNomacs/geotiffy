@@ -8,7 +8,7 @@ use clap::{Args, ValueEnum};
 use geotiffy_core::{Base, Crs, Outlines, Raster, Rim, Values, Volumes, ZoneName, Zoned, Zones};
 use serde_json::{Value, json};
 
-use crate::convert::{epsg, wrong};
+use crate::convert::{epsg, polygons, wrong};
 use crate::output::{self, number};
 use crate::profile::Corners;
 use crate::progress::Progress;
@@ -16,9 +16,12 @@ use crate::progress::Progress;
 #[derive(Args)]
 pub struct Zoning {
     file: PathBuf,
-    /// A GeoJSON file or a Shapefile whose polygons are the zones
+    /// A file whose polygons are the zones: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", required_unless_present = "zones")]
     polygons: Option<PathBuf>,
+    /// The layer of that file whose polygons are used, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "polygons")]
+    polygons_layer: Option<String>,
     /// The column of that file that names the zones. Without it they have numbers
     #[arg(
         long,
@@ -79,9 +82,12 @@ pub struct Measuring {
         conflicts_with_all = ["level", "base"]
     )]
     against_band: usize,
-    /// Only inside the polygons of a GeoJSON file or a Shapefile, each on its own
+    /// Only inside the polygons of a file, each on its own: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE")]
     polygons: Option<PathBuf>,
+    /// The layer of that file whose polygons are used, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "polygons")]
+    polygons_layer: Option<String>,
     /// The column of that file that names the polygons. Without it they have numbers
     #[arg(
         long,
@@ -126,8 +132,9 @@ enum Along {
 
 pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
     let raster = Raster::open(&arguments.file)?;
+    let layer = arguments.polygons_layer.as_deref();
     let outlines = (arguments.polygons.as_ref())
-        .map(|file| Outlines::load(file, arguments.name.as_deref()))
+        .map(|file| polygons(file, layer, arguments.name.as_deref()))
         .transpose()?;
     let other = arguments.zones.as_ref().map(Raster::open).transpose()?;
     let zones = match (&outlines, &other) {
@@ -152,6 +159,7 @@ pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
             "band": arguments.band,
             "unit": unit,
             "area_in_square_metres": zoned.in_metres,
+            "left_out": outlines.as_ref().map(|outlines| outlines.left_out),
             "zones": zones_as_json(&zoned),
         }));
     }
@@ -229,7 +237,10 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     }
     let raster = Raster::open(&arguments.file)?;
     let outlines = match (&arguments.polygons, outline) {
-        (Some(file), _) => Some(Outlines::load(file, arguments.name.as_deref())?),
+        (Some(file), _) => {
+            let layer = arguments.polygons_layer.as_deref();
+            Some(polygons(file, layer, arguments.name.as_deref())?)
+        }
         (None, Some(polygon)) => {
             let crs = arguments.outline_crs.map(Crs::from_epsg).transpose()?;
             Some(Outlines::one(polygon, crs))
@@ -266,6 +277,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             "band": arguments.band,
             "unit": unit,
             "in_metres": found.in_metres,
+            "left_out": (arguments.polygons.as_ref()).and(outlines.as_ref().map(|outlines| outlines.left_out)),
             "volumes": volumes_as_json(&found),
         }));
     }

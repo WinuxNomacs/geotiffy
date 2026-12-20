@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use crate::crs::read;
 use crate::options::{range_of, unknown};
 use crate::raster::{Named, Opened, Raster};
-use crate::{Error, failed, job};
+use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
 
@@ -206,7 +206,7 @@ pub fn zones(
     py: Python,
     raster: &Raster,
     band: usize,
-    polygons: Option<PathBuf>,
+    polygons: Option<PolygonFile>,
     column: Option<String>,
     values: Option<Named>,
     values_band: usize,
@@ -217,9 +217,9 @@ pub fn zones(
         .map(|values| values.source(py))
         .transpose()?;
     raster.open.with(py, |open| {
-        let outlines = (polygons.map(|file| Outlines::load(&file, column.as_deref())))
-            .transpose()
-            .map_err(failed)?;
+        let outlines = (polygons.as_ref())
+            .map(|polygons| read_polygons(polygons, column.as_deref()))
+            .transpose()?;
         let other = (values.as_ref().map(|values| values.open()))
             .transpose()
             .map_err(failed)?;
@@ -288,7 +288,7 @@ pub struct Volume {
 /// Each with its x and y.
 type Corners = Vec<(f64, f64)>;
 
-/// Measures inside each of the `polygons` of a file, named by a column, or inside an `outline` with its coordinate system, or
+/// Measures inside each of the `polygons` of a file or one of its layers, named by a column, or inside an `outline` with its coordinate system, or
 /// everywhere.
 #[pyfunction]
 pub fn volumes(
@@ -296,7 +296,7 @@ pub fn volumes(
     raster: &Raster,
     band: usize,
     against: Against,
-    polygons: Option<(PathBuf, Option<String>)>,
+    polygons: Option<(PathBuf, Option<String>, Option<String>)>,
     outline: Option<(Corners, Option<String>)>,
     progress: Progress,
 ) -> PyResult<Vec<Volume>> {
@@ -307,8 +307,8 @@ pub fn volumes(
     };
     raster.open.with(py, |open| {
         let outlines = match (polygons, outline) {
-            (Some((file, column)), _) => {
-                Some(Outlines::load(&file, column.as_deref()).map_err(failed)?)
+            (Some((file, layer, column)), _) => {
+                Some(read_polygons(&(file, layer), column.as_deref())?)
             }
             (None, Some((corners, crs))) => Some(Outlines::one(vec![corners], read(crs)?)),
             (None, None) => None,

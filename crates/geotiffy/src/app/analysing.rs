@@ -402,9 +402,9 @@ impl Analysing {
                 match self.tool {
                     Tool::Count => self.summing.show_count(ui, subject),
                     Tool::Zones => {
-                        (self.summing).show_zones(ui, subject, rasters, around.map, actions);
+                        (self.summing).show_zones(ui, subject, rasters, around, actions);
                     }
-                    _ => (self.summing).show_volume(ui, subject, rasters, around.map, actions),
+                    _ => (self.summing).show_volume(ui, subject, rasters, around, actions),
                 }
             }
             Tool::Compare => {

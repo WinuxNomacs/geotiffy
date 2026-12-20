@@ -13,6 +13,7 @@ use super::editing::{Editor, Step};
 use super::jobs::Build;
 use super::making::Maker;
 use super::panels::name;
+use super::polygon_choice::PolygonLayer;
 use super::vectors::VectorShown;
 use super::{Overviews, Shown, legend};
 
@@ -77,6 +78,8 @@ pub enum Action {
     },
     /// Asks for a file with polygons.
     ChoosePolygons(PolygonsFor),
+    /// Reads the polygons of a layer of the map, which can have millions of corners.
+    ReadPolygons(PolygonsFor, PolygonLayer),
     /// Asks for a file with new values for old ones.
     LoadTable,
     /// Finds the ranges of a layer again, in what the map shows now.

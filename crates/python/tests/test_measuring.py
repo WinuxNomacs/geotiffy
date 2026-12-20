@@ -1,6 +1,8 @@
 """The tools that find numbers, against numpy and geometry."""
 
+import json
 import math
+import warnings
 
 import numpy as np
 import pytest
@@ -140,6 +142,65 @@ def test_zones_sum_up_what_lies_in_polygons(hills, heights, tmp_path):
     assert [zone.name for zone in raster.zones(str(tmp_path / "fields.geojson"))] == ["1", "2", "3"]
     with pytest.raises(geotiffy.Error, match="owner"):
         raster.zones(tmp_path / "fields.geojson", name="owner")
+
+
+FIELDS_KML = """<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Folder>
+      <name>Fields</name>
+      <Placemark>
+        <name>north</name>
+        <Polygon><outerBoundaryIs><LinearRing>
+          <coordinates>3.005,44.993 3.015,44.993 3.015,44.997 3.005,44.997 3.005,44.993</coordinates>
+        </LinearRing></outerBoundaryIs></Polygon>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>Wells</name>
+      <Placemark><name>old</name><Point><coordinates>3.01,44.995</coordinates></Point></Placemark>
+    </Folder>
+  </Document>
+</kml>
+"""
+
+
+def test_polygons_come_from_a_layer_and_what_has_no_inside_is_left_out_with_a_warning(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    kml = tmp_path / "fields.kml"
+    kml.write_text(FIELDS_KML, encoding="utf-8")
+    corners = [(3.005, 44.993), (3.015, 44.993), (3.015, 44.997), (3.005, 44.997)]
+    write_polygons(tmp_path / "north.geojson", {"name": "north", "corners": corners}, epsg=4326)
+    [expected] = raster.zones(tmp_path / "north.geojson")
+    [zone] = raster.zones(geotiffy.open_vector(kml, layer="Fields"))
+    assert (zone.name, zone.pixels, zone.sum) == ("1", expected.pixels, expected.sum)
+    assert expected.pixels > 100
+    with pytest.raises(geotiffy.Error, match="only points"):
+        raster.zones(geotiffy.open_vector(kml, layer="Wells"))
+    with pytest.raises(geotiffy.Error, match="Fields"):
+        raster.zones(kml)
+
+    mixed = tmp_path / "mixed.geojson"
+    shapes = [
+        {"type": "Polygon", "coordinates": [[*corners, corners[0]]]},
+        {"type": "Point", "coordinates": [3.01, 44.995]},
+        {"type": "LineString", "coordinates": corners},
+    ]
+    features = [{"type": "Feature", "properties": {}, "geometry": shape} for shape in shapes]
+    mixed.write_text(json.dumps({"type": "FeatureCollection", "features": features}))
+    left_out = "mixed.geojson: 2 features without polygons are left out"
+    for use in [
+        lambda: raster.zones(mixed),
+        lambda: raster.volumes(mixed, 0),
+        lambda: raster.convert(tmp_path / "cut.tif", polygons=mixed),
+    ]:
+        with pytest.warns(geotiffy.LeftOutFeatures, match=left_out) as told:
+            use()
+        # At the line of the script.
+        assert [warning.filename for warning in told] == [__file__]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        [zone] = raster.zones(tmp_path / "north.geojson")
 
 
 def test_zones_can_be_the_values_of_another_raster(hills, heights, tmp_path):

@@ -17,7 +17,7 @@ Coordinates are the easting and then the northing, or the longitude and then the
 from the top left corner. Bands are counted from 1.
 """
 
-from ._basics import Bounds, InexactConversion, Window
+from ._basics import Bounds, InexactConversion, LeftOutFeatures, Window
 from ._crs import Crs
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
@@ -66,6 +66,7 @@ __all__ = [
     "InexactConversion",
     "LargestDifference",
     "Layer",
+    "LeftOutFeatures",
     "LossySave",
     "NewRaster",
     "Pixel",

@@ -180,9 +180,12 @@ file has a coordinate system. The distance is then that on the ground, along the
 
 Numbers about the values in each of several zones. Either one is needed:
 
-- `--polygons FILE`: each polygon of a GeoJSON file or a Shapefile is a zone. A pixel belongs to it when its middle lies inside.
-  Where polygons lie over each other, a pixel counts for each of them. `--name COLUMN` says which column of the file names
-  them. Without it they are called 1, 2 and so on, in the order of the file.
+- `--polygons FILE`: each polygon of a file is a zone: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ. A DXF drawing is refused,
+  since it never says which coordinate system it has. `--polygons-layer NAME` names the layer of a file that holds several, as
+  [info](#info) lists them. Points and lines beside the polygons are left out, and a note on stderr says how many. A pixel belongs
+  to a zone when its middle lies inside. Where polygons lie over each other, a pixel counts for each of them. `--name COLUMN` says
+  which column of the file names them. Without it they are called by the number of their feature in the file, 1, 2 and so on,
+  which counts the features left out too.
 - `--zones FILE`: the pixels with the same value in another raster are one zone, such as a class. It may have other pixels or
   another coordinate system: it is brought onto the pixels of the first file, each of which gets the nearest value. `--zones-band`
   is its band. 100,000 zones at most. A rotated first file is brought onto an upright grid, so its values are then interpolated.
@@ -195,7 +198,8 @@ In JSON, `zones` holds for each: `zone` (its name, or the value), `pixels`, `are
 only count in `area_without_data`, as does the part of a polygon beside the raster, which is measured as one area however often its
 outline crosses itself. Values are those that a click on the map
 shows: with the scale and the offset that the file names. `area_in_square_metres` is as in [stats](#stats). `most_common` is `null`
-for all when the zones hold more than 5 million different values together.
+for all when the zones hold more than 5 million different values together. `left_out` is how many features without polygons were
+left out, or `null` without `--polygons`.
 
 ## volume
 
@@ -210,7 +214,7 @@ How much lies above a base and how much is missing below it, as for stockpiles, 
 Where to measure:
 
 - `--outline X,Y,X,Y...`: its corners, as in [profile](#profile), with `--outline-crs`.
-- `--polygons FILE`: each polygon on its own, with a base of its own, and `--name` as in [zones](#zones).
+- `--polygons FILE`: each polygon on its own, with a base of its own, and `--polygons-layer` and `--name` as in [zones](#zones).
 - Without either, the whole file. `--base` needs one of them.
 
 `--band` and `--csv` are as in [zones](#zones).
@@ -218,6 +222,7 @@ Where to measure:
 In JSON, `volumes` holds for each outline: `outline` (its name), `above`, `below` (not negative), `net` (the first without the
 second), `area`, `area_without_data`, `base_lowest` and `base_highest` in the unit of the surface, and `outline_with_data`: how much of
 the outline, from 0 to 1, has the heights that the base follows from. `in_metres` is `true` when the file has a coordinate system.
+`left_out` is as in [zones](#zones).
 Volumes are then in cubic metres and areas in square metres on the ground, also for a map in degrees. Otherwise a height counts as it
 is, and areas are in square units of the file.
 
@@ -286,7 +291,8 @@ What to keep:
   side. Coordinates are those of the file, or of the system with the EPSG code in `--area-crs`. In a file without a
   position, pixels have a side of 1 and the top left corner is at 0, 0, so y counts down from 0: `0,-100,200,0` is the top
   left part of 200 by 100 pixels.
-- `--polygons FILE`: the inside of the polygons in a GeoJSON file or Shapefile. Pixels with their middle outside hold no data.
+- `--polygons FILE`: the inside of the polygons of a file, with `--polygons-layer`, as in [zones](#zones). Pixels with their middle
+  outside hold no data.
 - `--bands 3,2,1`: these bands, counted from 1, in this order.
 
 What to change:
@@ -353,7 +359,7 @@ that would be the nodata value gets the one beside it; the command says how many
 
 | Option | Changes |
 |---|---|
-| `--polygons FILE` | Pixels whose middle lies inside the polygons of a GeoJSON file or Shapefile |
+| `--polygons FILE` | Pixels whose middle lies inside the polygons of a file, with `--polygons-layer`, as in [zones](#zones) |
 | `--area W,S,E,N` | Pixels that touch this area. `--area-crs EPSG` when it is in another system than the file |
 | `--pixel COLUMN,ROW` | One pixel, counted from 0 from the top left corner |
 | `--everywhere` | All of them |

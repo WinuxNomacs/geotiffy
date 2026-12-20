@@ -24,6 +24,7 @@ mod making;
 mod measuring;
 mod open_dialog;
 mod panels;
+mod polygon_choice;
 mod projects;
 mod reader;
 mod saving;
@@ -65,9 +66,10 @@ use files::LayerFile;
 use identify::{Asked, AskedFeatures, Identified};
 use jobs::{Build, Built, Job, Opened, Position, Progress};
 use layers::{Action, CrsChoice, PolygonsFor};
-use making::{Around, Made, Maker, Making, Polygons};
+use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
+use polygon_choice::{LayerKey, PolygonChoice, Polygons, polygon_layers};
 use reader::{Reader, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
@@ -230,6 +232,10 @@ struct App {
     may_close: bool,
     /// The panel to take polygons for.
     choosing_polygons: Option<(PolygonsFor, Job<ChosenPolygons>)>,
+    /// A file with several layers, one of which gives the polygons.
+    polygon_layers_dialog: Option<file_layers::PolygonLayersDialog>,
+    /// The polygons of layers of the map that are being read, and for which panel.
+    reading_polygons: Vec<(PolygonsFor, LayerKey, Job<ReadPolygons>)>,
     loading_table: Option<Job<LoadedTable>>,
     /// The layer whose ranges are being found, and those that are next, with the part of the map that was seen.
     finding: Option<(LayerId, Job<Result<Style, String>>)>,
@@ -293,7 +299,8 @@ enum Leaving {
 }
 
 /// `None` when no file was chosen.
-type ChosenPolygons = Result<Option<Polygons>, String>;
+type ChosenPolygons = Result<Option<file_layers::ChosenFile>, String>;
+type ReadPolygons = Result<Polygons, String>;
 
 /// `None` when no file was chosen.
 type Chosen = Result<Option<PathBuf>, String>;
@@ -401,6 +408,8 @@ impl App {
             after_saving: None,
             may_close: false,
             choosing_polygons: None,
+            polygon_layers_dialog: None,
+            reading_polygons: Vec::new(),
             loading_table: None,
             finding: None,
             to_find: VecDeque::new(),
@@ -487,6 +496,7 @@ impl App {
         self.ask_about_project(&context);
         self.show_table_dialog(&context);
         self.show_layers_dialog(&context);
+        self.show_polygon_layers_dialog(&context);
         self.show_about(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
@@ -525,9 +535,11 @@ impl App {
             }
             EXPORT => {
                 let rasters = candidates(&self.map, &self.shown);
+                let polygons = polygon_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
+                    polygons: &polygons,
                 };
                 let was_drawing = self.exporting.making.is_drawing();
                 self.exporting.show(ui, &rasters, around, actions);
@@ -538,9 +550,11 @@ impl App {
             }
             ANALYSE => {
                 let rasters = candidates(&self.map, &self.shown);
+                let polygons = polygon_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
+                    polygons: &polygons,
                 };
                 let was_drawing = self.analysing.computing.making.is_drawing();
                 self.analysing.show(ui, &rasters, around, actions);
@@ -1171,6 +1185,11 @@ impl App {
                 sources,
             } => self.save_table(*table, &name, sources, context, frame),
             Action::ChoosePolygons(purpose) => self.choose_polygons(purpose, context, frame),
+            Action::ReadPolygons(purpose, layer) => {
+                let key = layer.key();
+                let job = Job::start(context, move || Polygons::of_layer(layer));
+                self.reading_polygons.push((purpose, key, job));
+            }
             Action::LoadTable => self.load_table(context, frame),
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
             Action::ChangeVectorStyle(layer, style) => {
@@ -1772,6 +1791,15 @@ impl App {
         self.making(maker).write(order, context, work);
     }
 
+    /// The polygons that a panel takes.
+    fn polygon_choice(&mut self, purpose: PolygonsFor) -> &mut PolygonChoice {
+        match purpose {
+            PolygonsFor::File(maker) => self.making(maker).polygons(),
+            PolygonsFor::Summing => self.analysing.summing.polygons(),
+            PolygonsFor::Editing => self.editing.polygons(),
+        }
+    }
+
     fn choose_polygons(
         &mut self,
         purpose: PolygonsFor,
@@ -1781,8 +1809,10 @@ impl App {
         if self.choosing_polygons.is_some() {
             return;
         }
+        // A DXF never says which coordinate system it has.
+        let endings = ["geojson", "json", "shp", "gpkg", "kml", "kmz"];
         let mut dialog = rfd::FileDialog::new()
-            .add_filter("GeoJSON and Shapefiles", &["geojson", "json", "shp"])
+            .add_filter("Files with polygons", &endings)
             .add_filter("All files", &["*"]);
         if let Some(frame) = frame {
             dialog = dialog.set_parent(frame);
@@ -1790,7 +1820,7 @@ impl App {
         let folders = self.folders.clone();
         let job = Job::start(context, move || {
             match open_dialog::ask(dialog, "Choose polygons", &folders)?.first() {
-                Some(file) => Polygons::load(file).map(Some),
+                Some(file) => file_layers::ChosenFile::of(file).map(Some),
                 None => Ok(None),
             }
         });
@@ -1832,18 +1862,30 @@ impl App {
         if let Some((purpose, job)) = self.choosing_polygons.take() {
             match job.result() {
                 None => self.choosing_polygons = Some((purpose, job)),
-                Some(Some(Ok(polygons))) => {
-                    if let Some(polygons) = polygons {
-                        match purpose {
-                            PolygonsFor::File(maker) => self.making(maker).use_polygons(polygons),
-                            PolygonsFor::Summing => self.analysing.summing.use_polygons(polygons),
-                            PolygonsFor::Editing => self.editing.use_polygons(polygons),
-                        }
-                    }
+                Some(Some(Ok(None))) => {}
+                Some(Some(Ok(Some(file_layers::ChosenFile::Polygons(polygons))))) => {
+                    self.polygon_choice(purpose).file = Some(polygons);
+                }
+                Some(Some(Ok(Some(file_layers::ChosenFile::Layers(dialog))))) => {
+                    self.polygon_layers_dialog = Some(dialog.for_panel(purpose));
                 }
                 Some(Some(Err(message))) => self.messages.push(message),
                 Some(None) => (self.messages).push("Reading polygons stopped unexpectedly".into()),
             }
+        }
+        let mut read = Vec::new();
+        self.reading_polygons
+            .retain(|(purpose, key, job)| match job.result() {
+                None => true,
+                Some(result) => {
+                    let result =
+                        result.unwrap_or_else(|| Err("Reading them stopped unexpectedly".into()));
+                    read.push((*purpose, key.clone(), result));
+                    false
+                }
+            });
+        for (purpose, key, result) in read {
+            self.polygon_choice(purpose).receive(key, result);
         }
         if let Some(job) = self.loading_table.take() {
             match job.result() {

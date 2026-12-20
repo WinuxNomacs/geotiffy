@@ -11,11 +11,9 @@ are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster
 The user's priorities of 2026-12-17: comparing surveys, seeing while changing, water and sight, and vector viewing, in the order that the design asks for
 ([why this order](#why-this-order)).
 
-1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 7 of 8 are done and merged
-   ([part 7, KML, KMZ and GPX](#part-7-kml-kmz-and-gpx)). Part 8 (polygon layers of the map in the tools) is planned ([plan](#part-8-polygon-layers-in-the-tools)); step 1 is next.
-2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
-3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
-4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
+1. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
+2. What changed between two surveys: change map, numbered areas of cut and fill, lining up
+3. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (11 below) should come first**
    (the user, 2026-12-19): the depth of water and what can be seen from a place are what a 3D view shows best. If not, it stays under "Later".
 
 **Before the next release** (the user, 2026-12-17)
@@ -24,27 +22,35 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 
 **Later**
 
-5. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
-6. From raw surface to clean ground: repairs, smoothing, slope over a distance
-7. Vector layers: editing and analysis
-8. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
-9. The raster features marked "Later"
-10. Background themes
-11. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
+4. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made
+5. From raw surface to clean ground: repairs, smoothing, slope over a distance
+6. Vector layers: editing and analysis
+7. Remote files (cloud-optimized GeoTIFF over HTTP), and a folder of tiles as one layer
+8. The raster features marked "Later"
+9. Background themes
+10. Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio` ([plan](#planned-python-sdk-concurrent-and-async))
 
-12. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
+11. 3D: first a view of a surface that can be tilted and turned, then perhaps point clouds, meshes and rasters with more dimensions
     ([what is known, and what to research first](#later-3d)). Nothing is decided.
 
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-20): part 6 of the vector layers (GeoPackage) is merged into `main`. Part 7 (KML, KMZ and GPX) is planned
-([below](#part-7-kml-kmz-and-gpx)) and being built on the branch `vector-kml`: steps 1 and 2 are done (and two older bugs that step 2 found are fixed in `main`); step 3, the colours of a KML, is next. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
+**Where to go on** (2026-12-20): the vector layers (viewing) are done, all 8 parts merged into `main`. Next is planning "See it while you
+change it" with the user. macOS is merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+light mode.
 
 **Done**
 
+- Vector layers, viewing, parts 6 to 8 (2026-12-20): GeoPackage layers and rasters ([part 6](#next-vector-layers-viewing)), KML, KMZ and
+  GPX with a reader of our own ([part 7](#part-7-kml-kmz-and-gpx)), and the polygons of a layer of the map in "Export", "Edit", "Zones" and
+  "Volume", with files of polygons in every format but DXF, `--polygons-layer` and Python's `polygons=` taking a vector
+  ([part 8](#part-8-polygon-layers-in-the-tools)). Not released yet. Part 8's code is in `crates/core/src/cut.rs`,
+  `crates/geotiffy/src/app/polygon_choice.rs`, `app/file_layers.rs`, `crates/geotiffy/src/convert.rs` (`polygons`) and
+  `crates/python/src/lib.rs` (`read_polygons`); its tests in `crates/core/tests/polygon_layers.rs`, the app's `tests/analysing.rs`,
+  `exporting.rs`, `editing.rs` and `file_layers.rs`, `crates/geotiffy/tests/command_line.rs` and `crates/python/tests/test_measuring.py`.
 - Vector layers, part 5 (2026-12-19): labels. "Label by:" in the panel "Style" writes at each feature what a column holds, or its height: beside a
   point, inside a polygon, along a line. Style files, projects, pictures and Python's `VectorStyle(label=...)` carry them. Not released yet. Code
   in `crates/core/src/text.rs`, `crates/core/src/labels.rs`, `crates/geotiffy/src/app/labels.rs` and `show_labels` in `app/vector_styling.rs`, tests
@@ -228,7 +234,7 @@ Planned 2026-12-17 with the user, from reading the code and GDAL's source.
 5. Labels, the same in window, pictures and Python (done, merged 2026-12-19)
 6. GeoPackage, its layers and its rasters (done, merged 2026-12-19)
 7. KML, KMZ and GPX: a reader of our own, the colours of KML files, and the pictures of a KMZ as rasters (done, merged 2026-12-20)
-8. Polygon layers of the map in the tools (planned 2026-12-20)
+8. Polygon layers of the map in the tools (done, merged 2026-12-20)
 
 ### Results of part 1
 
@@ -971,7 +977,7 @@ any point or line is refused ("it holds points or lines, and only polygons have 
   the file becomes that of `Features` (1 GB). How long the tools take near the limit is measured in step 1. A file that names no coordinate
   system is still refused on the command line and in Python; a layer of the map has its assumed one.
 - **Window:** each of the four lists gets "The polygons of a layer", beside "The polygons of a file", with a "Layer:" pick of the map's vector
-  layers that hold polygons, hidden or not. It comes first when the map has such a layer. Without one, it says so, as "Zones" does when there is
+  layers that hold polygons, hidden or not. It is listed before "The polygons of a file". Without one, it says so, as "Zones" does when there is
   no other layer. "Zones" and "Volume" offer the layer's columns under "Names:". The features already in memory are used, never read again. A
   layer that changes or is removed while a tool runs stops it, with the message rasters get.
 - **Command line and Python:** `--polygons-layer NAME` for `convert`, `edit`, `zones` and `volume`; `polygons=` takes a path or a vector. The
@@ -983,6 +989,50 @@ any point or line is refused ("it holds points or lines, and only polygons have 
 1. Core: the conversion, the loader through `Features`, the count of what is left out, the measurement near the limit. Tests.
 2. Window: "The polygons of a layer" in the four tools, and other formats under "The polygons of a file". Tests, and the skill `check-window`.
 3. Command line and Python, the documents, the Linux run, the merge.
+
+**Progress** (branch `vector-polygons`):
+
+- **Step 1, done (2026-12-20):** `Outlines::of_features`, and `Outlines::load` and `Cut::load` through `Features` with a layer name
+  (`crates/core/src/cut.rs`). A raster's name given as the layer says so. Tests in `crates/core/tests/polygon_layers.rs`; the tests of
+  "Export", "Edit", "Zones" and "Volume" pass unchanged, but for the messages of `exporting.rs`, which now say what a file holds.
+  Breaks on purpose: 11, all noticed. Measured on Windows, a raster of 8,000 x 8,000 pixels and a circle of polygons:
+
+  | Corners | `zones` | `volume` | `convert` | `edit` |
+  |---|---|---|---|---|
+  | 1,000 | 0.59 s | 0.47 s | 1.00 s | 0.66 s |
+  | 200,000 | 0.80 s | 0.71 s | 1.22 s | |
+  | 1,999,000 | 2.87 s | 2.76 s | 3.30 s | 4.10 s |
+
+  So the limit of 2 million corners stays as it is.
+  Windows: 934 of 934, Python 177 passed, clippy and fmt clean. Next: step 2, the window.
+- **Step 2, done (2026-12-20):** `app/polygon_choice.rs` holds
+  the choice of the four tools: "The polygons of a layer" with "Layer:", read in a job from the features in memory and read again when the
+  layer is, and "The polygons of a file", which now takes GeoJSON, Shapefile, GeoPackage, KML, KMZ and DXF. A file with several layers that
+  can hold polygons asks which one (`PolygonLayersDialog` in `app/file_layers.rs`); with one such layer it is taken, with none it is refused.
+  "Zones" and "Volume" stop when their layer of polygons is read again or removed, and the message names that layer. "Export" and "Edit"
+  keep the polygons they had when they were read. Tests: `zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again` and
+  `a_volume_is_measured_inside_the_polygons_of_a_layer_as_inside_those_of_its_file` (`tests/analysing.rs`),
+  `the_polygons_of_a_layer_are_exported_and_a_map_without_one_says_so` (`tests/exporting.rs`),
+  `the_polygons_of_a_layer_lose_their_data_as_they_are_when_the_pixels_change` (`tests/editing.rs`) and
+  `a_file_with_several_layers_of_polygons_asks_which_one_a_tool_takes` (`tests/file_layers.rs`). The skill `check-window` has
+  `polygon-layers.ps1`, seen on Windows: the four tools with "Layer: fields", the note of 2 features left out, the zones and volumes of the
+  three fields, exit code 0. Breaks on purpose: 10, all noticed. Windows 940 of 940, clippy and fmt clean. Next: step 3, the command line
+  and Python.
+- **Step 3, done (2026-12-20):** `--polygons-layer NAME` for `convert` (and the commands that share its
+  options), `edit`, `zones` and `volume`, through `convert::polygons`, which writes the note of features left out; `left_out` in the JSON
+  of `zones` and `volume`. Python's `polygons=` takes a path or a `Vector` (`to_polygons` in `_basics.py`); the bindings read polygons
+  through `read_polygons` in `crates/python/src/lib.rs`, which has Python warn with `geotiffy.LeftOutFeatures` at the script's line.
+  A DXF is refused as a file of polygons everywhere, since it names no coordinate system; the window no longer offers it. Tests:
+  `polygons_come_from_a_named_layer_and_features_without_them_are_counted` (`crates/geotiffy/tests/command_line.rs`) and
+  `test_polygons_come_from_a_layer_and_what_has_no_inside_is_left_out_with_a_warning` (`test_measuring.py`). Breaks: 7, all noticed.
+  Windows 941 of 941, Python 178 passed; Linux (el9 container) 938 of 938, Python 184 passed. `cargo deny` and the notices clean.
+  Documents: `docs/command-line.md`, `docs/python.md`, README, CHANGELOG. Merged into `main`.
+- **Found on the way, older than this part, fixed (2026-12-20, branch `fix-vector-open-messages`, merged into `main`):** the `gdal` crate
+  clears GDAL's message when a file cannot be opened, so every vector file that GDAL refused was said to be no GeoJSON, Shapefile, DXF or
+  GeoPackage. Such as a feature of GeoJSON that GDAL reckons needs more than 200 MB (about 1.3 million corners in one feature). Vector files
+  now open through `engine::open_read_only`, which keeps the first error GDAL reports (`At line 1, character 44: Unterminated object`,
+  `GeoJSON object too complex/large`). Test in `crates/core/tests/features.rs`, seen to fail with the old code and with the last error
+  instead of the first. Windows 931 of 931, Python 177.
 
 **What can go wrong (each gets a test):**
 

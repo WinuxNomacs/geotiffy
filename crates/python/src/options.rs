@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use geotiffy_core::{
     Compression, ConvertOptions, Cut, Fit, Layout, Numbers, Range, Resampling, Shape,
 };
@@ -7,8 +5,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
-use crate::failed;
 use crate::raster::{Corners, area_of};
+use crate::{PolygonFile, read_polygons};
 
 /// What a tool is to make, by the names that the Python code gives it. They are those of the commands.
 #[derive(FromPyObject)]
@@ -16,7 +14,7 @@ use crate::raster::{Corners, area_of};
 pub struct Options {
     area: Option<Corners>,
     area_crs: Option<String>,
-    polygons: Option<PathBuf>,
+    polygons: Option<PolygonFile>,
     crs: Option<String>,
     pixel_size: Option<f64>,
     resampling: Option<String>,
@@ -35,9 +33,9 @@ pub struct Options {
 impl Options {
     /// Reads the file with polygons, if there is one.
     pub fn read(self) -> PyResult<ConvertOptions> {
-        let made_from = self.polygons.iter().cloned().collect();
-        let cut = match (self.polygons, self.area) {
-            (Some(file), _) => Some(Cut::load(&file).map_err(failed)?),
+        let made_from = self.polygons.iter().map(|(file, _)| file.clone()).collect();
+        let cut = match (&self.polygons, self.area) {
+            (Some(polygons), _) => Some(Cut::from(read_polygons(polygons, None)?)),
             (None, Some(corners)) => Some(Cut {
                 shape: Shape::Area(area_of(corners)),
                 crs: read(self.area_crs)?,

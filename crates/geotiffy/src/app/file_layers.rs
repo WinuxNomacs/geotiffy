@@ -1,13 +1,15 @@
 //! The dialog "Layers of a GeoPackage" (or of a KML, KMZ or GPX file): which layers of a file that holds several become layers
-//! of the map.
+//! of the map, or whose polygons a tool takes.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Id, RichText, Ui};
 use geotiffy_core::{Contents, Features, FileLayer, FileRaster};
 
 use super::App;
 use super::jobs::Job;
+use super::layers::PolygonsFor;
+use super::polygon_choice::Polygons;
 
 /// How high the list of the layers is at most, in points.
 const LIST_HEIGHT: f32 = 320.0;
@@ -164,6 +166,116 @@ impl LayersDialog {
     }
 }
 
+/// A file chosen for its polygons: what they are, or which of its layers is asked.
+pub enum ChosenFile {
+    Polygons(Polygons),
+    Layers(PolygonLayersDialog),
+}
+
+impl ChosenFile {
+    /// Reads the polygons of a file, or lists its layers when several of them can hold polygons. Not for the thread of the
+    /// window.
+    pub fn of(file: &Path) -> Result<Self, String> {
+        if Features::can_hold_several(file) {
+            let contents = Contents::of(file).map_err(|error| error.to_string())?;
+            let count = contents.layers.len();
+            let mut layers: Vec<FileLayer> = (contents.layers.into_iter())
+                .filter(|layer| !matches!(layer.shapes, "points" | "lines"))
+                .collect();
+            match layers.len() {
+                // Its only layer needs no name.
+                _ if count == 1 => {}
+                0 => {
+                    let file = file.display();
+                    return Err(format!(
+                        "cannot use the polygons in {file}: none of its layers holds polygons"
+                    ));
+                }
+                1 => {
+                    let layer = layers.pop().map(|layer| layer.name);
+                    return Polygons::load(file, layer.as_deref()).map(ChosenFile::Polygons);
+                }
+                _ => {
+                    return Ok(ChosenFile::Layers(PolygonLayersDialog {
+                        file: file.to_owned(),
+                        format: contents.format,
+                        layers,
+                        chosen: 0,
+                        purpose: None,
+                    }));
+                }
+            }
+        }
+        Polygons::load(file, None).map(ChosenFile::Polygons)
+    }
+}
+
+/// The dialog that asks which layer of a file gives a tool its polygons.
+pub struct PolygonLayersDialog {
+    file: PathBuf,
+    format: &'static str,
+    /// The layers that can hold polygons.
+    layers: Vec<FileLayer>,
+    chosen: usize,
+    /// The tool that asked. Set before the dialog is shown.
+    purpose: Option<PolygonsFor>,
+}
+
+impl PolygonLayersDialog {
+    pub fn for_panel(self, purpose: PolygonsFor) -> Self {
+        PolygonLayersDialog {
+            purpose: Some(purpose),
+            ..self
+        }
+    }
+
+    /// Says `true` to use the chosen layer, and `false` to leave the file.
+    fn show(&mut self, ui: &mut Ui) -> Option<bool> {
+        ui.set_width(520.0);
+        ui.heading(match self.format {
+            "GeoPackage" => "Layers of a GeoPackage".to_owned(),
+            format => format!("Layers of a {format} file"),
+        });
+        let name = self.file.file_name().unwrap_or_default().to_string_lossy();
+        ui.label(name)
+            .on_hover_text(self.file.display().to_string());
+        ui.add_space(4.0);
+        ui.label(format!(
+            "{} of its layers can hold polygons. Choose the one whose polygons are used.",
+            self.layers.len()
+        ));
+        ui.separator();
+        let row = ui.spacing().interact_size.y;
+        egui::ScrollArea::vertical()
+            .max_height(LIST_HEIGHT)
+            .auto_shrink([false, true])
+            .show_rows(ui, row, self.layers.len(), |ui, rows| {
+                for index in rows {
+                    let layer = &self.layers[index];
+                    ui.horizontal(|ui| {
+                        let name: String = (layer.name.chars())
+                            .map(|c| if c.is_control() { ' ' } else { c })
+                            .collect();
+                        ui.radio_value(&mut self.chosen, index, name);
+                        ui.label(RichText::new(summary(layer)).weak());
+                    });
+                }
+            });
+        ui.separator();
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("Use it").clicked() {
+                Some(true)
+            } else if ui.button("Cancel").clicked() {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .inner
+    }
+}
+
 impl App {
     /// Starts finding out which layers and rasters a file holds that is named as one of points, lines and polygons, to open it
     /// or ask which are wanted.
@@ -248,6 +360,34 @@ impl App {
                 || (self.map.crs().is_none() && super::basemaps::is_bare(&self.map));
             self.is_whole_view_waiting |= is_new;
             (self.layers_waiting).extend(parts.map(|part| (dialog.file.clone(), part)));
+        }
+        context.request_repaint();
+    }
+
+    /// Shows the dialog that asks which layer gives a tool its polygons, and reads them once one is chosen.
+    pub(super) fn show_polygon_layers_dialog(&mut self, context: &egui::Context) {
+        let Some(dialog) = &mut self.polygon_layers_dialog else {
+            return;
+        };
+        let modal = egui::Modal::new(Id::unique("layers with polygons"))
+            .show(context, |ui| dialog.show(ui));
+        let closed = modal.should_close().then_some(false);
+        let Some(is_wanted) = modal.inner.or(closed) else {
+            return;
+        };
+        let Some(dialog) = self.polygon_layers_dialog.take() else {
+            return;
+        };
+        if let (true, Some(purpose)) = (is_wanted, dialog.purpose)
+            && let Some(layer) = dialog.layers.get(dialog.chosen)
+            && self.choosing_polygons.is_none()
+        {
+            let (file, layer) = (dialog.file.clone(), layer.name.clone());
+            let job = Job::start(context, move || {
+                Polygons::load(&file, Some(&layer))
+                    .map(|polygons| Some(ChosenFile::Polygons(polygons)))
+            });
+            self.choosing_polygons = Some((purpose, job));
         }
         context.request_repaint();
     }

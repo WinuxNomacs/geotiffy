@@ -283,6 +283,10 @@ impl App {
         // A layer that set the system of the map was placed before the map had one, at its own numbers, which are those of
         // the map now.
         let is_placed_here = opened.map == map || (opened.map.is_none() && own == map);
+        if is_read {
+            // What is summed up inside its polygons stops, as for a raster that is read again.
+            self.analysing.forget(layer);
+        }
         let Some(shown) = self.vectors.get_mut(&layer) else {
             return;
         };
