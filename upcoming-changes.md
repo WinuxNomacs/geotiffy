@@ -889,9 +889,19 @@ Planned 2026-12-20 with the user, from reading our code and the source of GDAL 3
 4. The pictures of a KMZ as rasters: in the core, on the command line, in Python and in the window.
 5. The documents, the runs on Linux, and the merge.
 
-- **Step 1, in progress (2026-12-20):** the reader is built (`crates/core/src/features/markup.rs`, with `markup/kml.rs` and `markup/gpx.rs`), and
-  `info` lists and describes KML, KMZ and GPX files; tests in `crates/core/tests/kml_and_gpx.rs` and `crates/geotiffy/tests/command_line.rs`
-  pass. Next: the breaks on purpose, the whole suite, clippy.
+- **Step 1, done (2026-12-20):** the reader in the core: `crates/core/src/features/markup.rs` (the text of a file, inside a KMZ too, the
+  events of XML, `Features` from what was read), `markup/kml.rs` and `markup/gpx.rs`. `Features::layers`, `open_layer`, `only_layer`,
+  `can_hold_several` and `Contents::of` take KML, KMZ and GPX; `VectorInfo.links` counts the links that are never followed, and
+  `Contents.format` names the kind of file. `info` lists them ("Kind KML"), and describes one layer with `--layer`, with "Links" and
+  `"links"` in its JSON. quick-xml 0.41.0 is added, the copy that was in `Cargo.lock` already. Tests: 7 in `crates/core/tests/kml_and_gpx.rs`,
+  one in `features/markup.rs` and one in `crates/geotiffy/tests/command_line.rs`; `test_files::write_zip` writes KMZ files. Windows: 919 of
+  919, clippy and fmt clean. Breaks on purpose: 18, all noticed, after two cases were added (a `doc.kml` that is not the first file of the
+  zip, and the holes of an outline that is too far away).
+- **Found in step 1:**
+  - GDAL does not trust the size that a zip says a file has: it unpacked 64 MB of a file that said 100 bytes. Our own limit (1 GB of KML)
+    is what stops a zip bomb; GDAL refuses only files whose stated sizes differ more than 1,032 times.
+  - GDAL reads a zip by `/vsizip/{file}/entry`, so a folder named `old.zip` is no trouble; a name with braces that do not pair is refused
+    with a message.
 
 ### Decided by the user, 2026-12-17
 

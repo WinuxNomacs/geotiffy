@@ -40,8 +40,11 @@ fn entry<'a>(features: &'a Features, feature: usize, name: &str) -> Option<Entry
     features.entry(feature, column)
 }
 
+/// A shape with its rings, each corner with its height.
+type Shape = (ShapeKind, Vec<Vec<(f64, f64, f64)>>);
+
 /// The shapes of a feature, each with its rings of corners and their heights.
-fn shapes(features: &Features, feature: usize) -> Vec<(ShapeKind, Vec<Vec<(f64, f64, f64)>>)> {
+fn shapes(features: &Features, feature: usize) -> Vec<Shape> {
     let shapes = features.shapes(feature).map(|shape| {
         let rings = shape.rings().map(|(corners, heights)| {
             let height = |index: usize| heights.get(index).copied().unwrap_or(f64::NAN);
@@ -56,14 +59,14 @@ fn shapes(features: &Features, feature: usize) -> Vec<(ShapeKind, Vec<Vec<(f64, 
 }
 
 /// The same, with NaN as a number that equals itself.
-fn same(
-    one: &[(ShapeKind, Vec<Vec<(f64, f64, f64)>>)],
-    other: &[(ShapeKind, Vec<Vec<(f64, f64, f64)>>)],
-) -> bool {
-    let bits = |shapes: &[(ShapeKind, Vec<Vec<(f64, f64, f64)>>)]| -> Vec<(ShapeKind, Vec<Vec<[u64; 3]>>)> {
+fn same(one: &[Shape], other: &[Shape]) -> bool {
+    type Bits = (ShapeKind, Vec<Vec<[u64; 3]>>);
+    let bits = |shapes: &[Shape]| -> Vec<Bits> {
         let shapes = shapes.iter().map(|(kind, rings)| {
             let rings = rings.iter().map(|ring| {
-                ring.iter().map(|&(x, y, z)| [x.to_bits(), y.to_bits(), z.to_bits()]).collect()
+                ring.iter()
+                    .map(|&(x, y, z)| [x.to_bits(), y.to_bits(), z.to_bits()])
+                    .collect()
             });
             (*kind, rings.collect())
         });
