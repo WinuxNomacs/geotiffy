@@ -115,6 +115,9 @@ Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/g
 along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
 then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
 
+If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME` chooses another by a part of its name, such as
+`Microsoft Basic Render Driver`, which draws on the processor in Windows; `WGPU_BACKEND` chooses the graphics system (`dx12`, `vulkan`, `gl`).
+
 - GeoJSON, Shapefile and DXF files open as layers of points, lines and polygons, each in a colour of its own, over and under rasters
   and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
