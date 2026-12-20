@@ -109,6 +109,13 @@ the dialog "Points from a table" finds the two columns by where the points fall 
 (`table-named.png`: x, y and z, and 40 of its 41 rows are points), read with commas, which leaves nothing to choose and "Add as a layer"
 greyed (`table-commas.png`), with semicolons again and no height (`table-flat.png`), and left with "Cancel" (`table-left.png`, the map as before).
 
+`geopackage.ps1` opens a GeoPackage with two rasters and a layer of points, after
+`uv run --no-project --with rasterio==1.5.2 python -I .claude/skills/check-window/make_geopackage.py "$out\site.gpkg"` and with that file as
+`-File`: the dialog "Layers of a GeoPackage" lists "wells" (points, 3 features), "ground" (raster, 1 band) and "shade" (raster, 4 bands), all
+ticked (`gpkg-dialog.png`; expect "dialog: True"). "Add 3 layers" puts them on the map with the points on top (`gpkg-layers.png`); without
+"shade" the two hills show in grey with three red points on them (`gpkg-ground.png`), and the panel "Edit" says that a raster of a
+GeoPackage is only read (`gpkg-edit.png`).
+
 The file may also be a vector file (GeoJSON, Shapefile, DXF) or a project: after a change to vector layers, capture a GeoJSON alone (its
 shapes in one colour, its line under "Layers") and a project of a raster with a vector layer above it (the shapes on the raster, in the
 raster's coordinate system). The Python package writes such a project: `geotiffy.Project([geotiffy.Layer(shapes), geotiffy.Layer(raster)]).save(...)`.

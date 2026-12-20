@@ -88,7 +88,11 @@ pub struct MissingLayer {
 /// How a layer whose file cannot be opened would be shown, by the kind of file it is.
 #[derive(Debug, Clone)]
 pub enum MissingLook {
-    Raster(Style),
+    Raster {
+        style: Style,
+        /// Which raster of a file that holds several.
+        layer: Option<String>,
+    },
     /// With the coordinate system its numbers are taken to be in, as [`VectorLayer::assumed`].
     Vector {
         style: VectorStyle,

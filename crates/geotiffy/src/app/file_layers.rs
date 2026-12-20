@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use eframe::egui::{self, Id, RichText, Ui};
-use geotiffy_core::{Features, FileLayer};
+use geotiffy_core::{Contents, Features, FileLayer, FileRaster};
 
 use super::App;
 use super::jobs::Job;
@@ -14,14 +14,68 @@ const LIST_HEIGHT: f32 = 320.0;
 /// A file whose layers are being listed. `None` comes back for a file that has one layer without a name.
 pub struct ListingLayers {
     pub file: PathBuf,
-    job: Job<Result<Option<Vec<FileLayer>>, String>>,
+    job: Job<Result<Option<Contents>, String>>,
 }
 
-/// The dialog, with the layers of the file and which of them are wanted.
+/// One of the things that a file holds, by its name: a layer of points, lines and polygons, or a raster.
+pub enum Part {
+    Layer(String),
+    Raster(String),
+}
+
+/// What the dialog lists.
+enum Listed {
+    Layer(FileLayer),
+    Raster(FileRaster),
+}
+
+impl Listed {
+    fn name(&self) -> &str {
+        match self {
+            Listed::Layer(layer) => &layer.name,
+            Listed::Raster(raster) => &raster.name,
+        }
+    }
+
+    fn part(self) -> Part {
+        match self {
+            Listed::Layer(layer) => Part::Layer(layer.name),
+            Listed::Raster(raster) => Part::Raster(raster.name),
+        }
+    }
+
+    fn summary(&self) -> String {
+        match self {
+            Listed::Layer(layer) => summary(layer),
+            Listed::Raster(raster) => raster_summary(raster),
+        }
+    }
+}
+
+/// The dialog, with the layers and rasters of the file and which of them are wanted.
 pub struct LayersDialog {
     file: PathBuf,
-    layers: Vec<FileLayer>,
+    layers: Vec<Listed>,
     ticked: Vec<bool>,
+}
+
+/// What a raster is said to hold: "raster, 300 x 200 pixels, 1 band, WGS 84".
+fn raster_summary(raster: &FileRaster) -> String {
+    let mut parts = vec!["raster".to_owned()];
+    match raster.size {
+        Some((width, height)) => parts.push(format!("{width} x {height} pixels")),
+        // Adding it says why.
+        None => return "raster, which cannot be opened".to_owned(),
+    }
+    parts.push(match raster.bands {
+        1 => "1 band".to_owned(),
+        count => format!("{count} bands"),
+    });
+    parts.push(match &raster.crs {
+        Some(crs) => crs.name.clone(),
+        None => "no coordinate system".to_owned(),
+    });
+    parts.join(", ")
 }
 
 /// What a layer is said to hold: "points, 12 features, WGS 84".
@@ -76,11 +130,11 @@ impl LayersDialog {
                     let layer = &self.layers[index];
                     ui.horizontal(|ui| {
                         // A name from a file: one line of it, without what would drive the screen.
-                        let name: String = (layer.name.chars())
+                        let name: String = (layer.name().chars())
                             .map(|c| if c.is_control() { ' ' } else { c })
                             .collect();
                         ui.checkbox(&mut self.ticked[index], name);
-                        ui.label(RichText::new(summary(layer)).weak());
+                        ui.label(RichText::new(layer.summary()).weak());
                     });
                 }
             });
@@ -105,14 +159,15 @@ impl LayersDialog {
 }
 
 impl App {
-    /// Starts finding out which layers a file of points, lines and polygons holds, to open it or ask which are wanted.
+    /// Starts finding out which layers and rasters a file holds that is named as one of points, lines and polygons, to open it
+    /// or ask which are wanted.
     pub(super) fn list_layers(&mut self, file: PathBuf, context: &egui::Context) {
         let path = file.clone();
         let job = Job::start(context, move || {
             if !Features::can_hold_several(&path) {
                 return Ok(None);
             }
-            (Features::layers(&path).map(Some)).map_err(|error| error.to_string())
+            (Contents::of(&path).map(Some)).map_err(|error| error.to_string())
         });
         self.listing_layers = Some(ListingLayers { file, job });
     }
@@ -126,22 +181,31 @@ impl App {
         let failed = match listing.job.result() {
             None => return self.listing_layers = Some(ListingLayers { file, ..listing }),
             Some(Some(Ok(None))) => return self.open_vector(file, None, None, None, context),
-            Some(Some(Ok(Some(layers)))) => match layers.len() {
-                0 => format!(
-                    "Cannot open {}: it holds no points, lines or polygons",
-                    file.display()
-                ),
-                // The only one needs no name.
-                1 => return self.open_vector(file, None, None, None, context),
-                count => {
-                    let ticked = vec![true; count];
-                    return self.layers_dialog = Some(LayersDialog {
-                        file,
-                        layers,
-                        ticked,
-                    });
-                }
-            },
+            Some(Some(Ok(Some(contents)))) => {
+                let layers = contents.layers.into_iter().map(Listed::Layer);
+                let rasters = contents.rasters.into_iter().map(Listed::Raster);
+                let mut layers: Vec<Listed> = layers.chain(rasters).collect();
+                return match layers.pop() {
+                    // The only one needs no name.
+                    Some(Listed::Layer(_)) if layers.is_empty() => {
+                        self.open_vector(file, None, None, None, context)
+                    }
+                    Some(Listed::Raster(_)) if layers.is_empty() => {
+                        self.open_raster(file, None, context)
+                    }
+                    Some(last) => {
+                        layers.push(last);
+                        let ticked = vec![true; layers.len()];
+                        self.layers_dialog = Some(LayersDialog {
+                            file,
+                            layers,
+                            ticked,
+                        });
+                    }
+                    // A file that holds nothing is an error before.
+                    None => self.open_vector(file, None, None, None, context),
+                };
+            }
             Some(Some(Err(message))) => message,
             Some(None) => format!("Opening {} stopped unexpectedly", file.display()),
         };
@@ -167,8 +231,12 @@ impl App {
         if is_wanted {
             let wanted = dialog.layers.into_iter().zip(dialog.ticked);
             let wanted = wanted.filter(|(_, is_ticked)| *is_ticked);
-            (self.layers_waiting)
-                .extend(wanted.map(|(layer, _)| (dialog.file.clone(), layer.name)));
+            // The rasters first, so that the points, lines and polygons lie on top of them.
+            let (rasters, layers): (Vec<Part>, Vec<Part>) = wanted
+                .map(|(layer, _)| layer.part())
+                .partition(|part| matches!(part, Part::Raster(_)));
+            let parts = rasters.into_iter().chain(layers);
+            (self.layers_waiting).extend(parts.map(|part| (dialog.file.clone(), part)));
         }
         context.request_repaint();
     }

@@ -184,7 +184,7 @@ struct App {
     /// and are opened next, each with its file.
     listing_layers: Option<file_layers::ListingLayers>,
     layers_dialog: Option<file_layers::LayersDialog>,
-    layers_waiting: VecDeque<(PathBuf, String)>,
+    layers_waiting: VecDeque<(PathBuf, file_layers::Part)>,
     /// The layers of a project that are opened next, before what waits.
     project_layers: VecDeque<projects::Queued>,
     /// The layer of a project that is being opened.
@@ -758,8 +758,13 @@ impl App {
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
-        } else if let Some((file, layer)) = self.layers_waiting.pop_front() {
-            self.open_vector(file, None, None, Some(layer), context);
+        } else if let Some((file, part)) = self.layers_waiting.pop_front() {
+            match part {
+                file_layers::Part::Layer(layer) => {
+                    self.open_vector(file, None, None, Some(layer), context);
+                }
+                file_layers::Part::Raster(raster) => self.open_raster(file, Some(raster), context),
+            }
         } else if let Some(file) = self.waiting.pop_front() {
             if Project::is_project(&file) {
                 return self.load_project(file, context);
@@ -770,12 +775,17 @@ impl App {
             if Features::is_named_so(&file) {
                 return self.list_layers(file, context);
             }
-            let (path, map) = (file.clone(), self.crs_for_a_raster());
-            let job = Job::start(context, move || {
-                jobs::open(&LayerFile::new(path), map.as_ref(), None)
-            });
-            self.opening = Some((file, job));
+            self.open_raster(file, None, context);
         }
+    }
+
+    /// Starts opening a raster: the one of this name, in a file that holds several.
+    fn open_raster(&mut self, file: PathBuf, layer: Option<String>, context: &egui::Context) {
+        let (path, map) = (file.clone(), self.crs_for_a_raster());
+        let job = Job::start(context, move || {
+            jobs::open(&LayerFile::of(path, layer), map.as_ref(), None)
+        });
+        self.opening = Some((file, job));
     }
 
     fn receive_reloaded(&mut self, context: &egui::Context) {
@@ -927,8 +937,13 @@ impl App {
         if let Some(other) = (self.shown.values()).find(|it| it.file.is_same_file(&file)) {
             file.share_gate(&other.file);
         }
-        let name = info.path.file_stem().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
+        // A raster of a file that holds several goes by its own name, as the layers of such a file do.
+        let name = match &info.layer {
+            Some(layer) => layer.clone(),
+            None => (info.path.file_stem().unwrap_or_default())
+                .to_string_lossy()
+                .into_owned(),
+        };
         // The raster sets the system of a map that held only basemaps, so what was seen before has no meaning in it. A
         // project brings its own view.
         if self.map.crs().is_none() && basemaps::is_bare(&self.map) && self.opening_layer.is_none()
@@ -1362,11 +1377,14 @@ impl App {
             return;
         };
         shown.style_problem = None;
-        let raster = shown.file.path().to_owned();
+        let (raster, beside) = (shown.file.path().to_owned(), shown.file.style_file());
         let job = Job::start(context, move || {
-            let file = Style::beside(&raster);
-            match style.save(&file, &[&raster], true) {
-                Ok(()) => Ok(Some(format!(
+            let saved = beside.and_then(|file| {
+                style.save(&file, &[&raster], true)?;
+                Ok(file)
+            });
+            match saved {
+                Ok(file) => Ok(Some(format!(
                     "Saved {}. The file opens in this style from now on.",
                     file.display()
                 ))),

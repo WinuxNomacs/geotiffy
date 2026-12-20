@@ -118,11 +118,12 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
   A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
   Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
-- A GeoPackage (`.gpkg`) holds several layers. One with a single layer opens at once; with more, the dialog "Layers of a GeoPackage"
-  lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name. Each keeps its own
-  style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it: "Contours" writes a new one. While
+- A GeoPackage (`.gpkg`) holds several layers and rasters. One that holds a single thing opens at once; with more, the dialog "Layers of a GeoPackage"
+  lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name, the rasters below the
+  points, lines and polygons. A raster of a GeoPackage is a layer as any raster, for every tool but "Edit": to change one, export it to a
+  GeoTIFF file first. Each keeps its own style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it: "Contours" writes a new one. While
   another program has not finished writing its changes to it, it is refused: close it there first.
-  The rasters of a GeoPackage are read by their names on the command line (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
+  Its rasters are read by their names on the command line too (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
   and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
   "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
   and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and

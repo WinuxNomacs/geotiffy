@@ -1079,6 +1079,17 @@ fn a_geopackage_that_holds_one_raster_and_nothing_else_is_read_without_a_name() 
     let (packed, source) = (Raster::open(&site).unwrap(), Raster::open(&photo).unwrap());
     assert_eq!(packed.info().layer.as_deref(), Some("photo"));
     assert_eq!(whole(&packed, 1), whole(&source, 1));
+    // Overviews of another program beside it are not its own, however old they are.
+    let beside = folder.path().join("photo.gpkg.ovr");
+    fs::write(&beside, "").unwrap();
+    let long_ago =
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let file = fs::File::options().write(true).open(&beside).unwrap();
+    file.set_modified(long_ago).unwrap();
+    drop(file);
+    assert!(!packed.has_old_overviews());
+    drop((packed, source));
+    fs::remove_file(&beside).unwrap();
 
     // One with a single layer of points is no raster, and a file that is no database holds no raster to name.
     let wells = folder.path().join("wells.gpkg");

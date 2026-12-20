@@ -729,8 +729,7 @@ Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3
 | Another program writes the file while it is read | A message, or the file as it was: never a crash |
 | "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
 
-**Progress (2026-12-19):** steps 1 to 5 are built and committed on `vector-geopackage`. Step 6 (rasters of a GeoPackage in the window, the real
-window, the Linux container run, then the merge) is next.
+**Progress (2026-12-19):** steps 1 to 6 are built and committed on `vector-geopackage`. Left before the merge: the Linux container run.
 
 - **Step 1, done:** GDAL is built with SQLite and its GeoPackage reader (`crates/gdal-src/build.rs`); `geotiffy.exe` grew by 1.10 MB
   (77,991,936 to 79,087,616 bytes). `Features::open_layer`, `Features::layers`, `Features::can_hold_several`, `FileLayer` and
@@ -773,6 +772,16 @@ window, the Linux container run, then the merge) is next.
   one in `crates/python/tests/test_geopackages.py` (its raster is written with Python's `sqlite3`, not by the engine), and the guide's example.
   Windows: 909 of 909, clippy and fmt clean; Python 171 passed, 7 skipped, ruff and mypy clean. Breaks on purpose: 17 in Rust, of which 3 went
   unnoticed at first and got tests (a GeoPackage that holds only a raster, and no question about overviews for a huge one), and 4 in Python, all noticed.
+- **Step 6, done:** the rasters of a GeoPackage in the window. The dialog "Layers of a GeoPackage" lists them after the layers
+  ("raster, 300 x 200 pixels, 1 band, WGS 84 / UTM zone 31N"), from `Contents::of`; the ticked rasters are added first, so that points, lines
+  and polygons lie on top. A file that holds one raster and nothing else opens at once. The layer has the name of the raster, and
+  `LayerFile` (`app/files.rs`) carries it, so the map, every tool, "Save" of a style (`site.gpkg.<name>.style.json`), pictures and projects
+  read that raster; `MissingLook::Raster` keeps it for a layer whose raster is gone. "Edit" says "a raster of a GeoPackage is only read:
+  convert it to a GeoTIFF file, and edit that", and no overviews are asked for. Tests: one in `app/tests/file_layers.rs`, more in two core
+  tests. Windows: 910 of 910, clippy and fmt clean, `cargo deny check` and `cargo xtask notices --check` fine. Breaks on purpose: 15, of which
+  one went unnoticed at first and got a test (the style of the only raster of a file). Real window: the skill `check-window` has
+  `make_geopackage.py` (written by rasterio's GDAL, so by another program) and `geopackage.ps1`; dialog, layers and the panel "Edit" looked at.
+  The first look showed the points under the rasters, which is why rasters are now added first.
 - **Found in step 5:**
   - GDAL's GeoPackage reader reports a tile it cannot make out ("Cannot parse tile data"), gives an empty tile and says the read went well.
     `engine::read_outcome` now makes any failure that GDAL reported during a read an error, for every format.
@@ -783,7 +792,6 @@ window, the Linux container run, then the merge) is next.
   - A raster that claims 1e9 x 1e9 pixels opens, and a read takes the memory of what is read. A name is only ever between quotes in SQL.
   - A GeoPackage that holds both needs a name for `picture`, also when it has one layer and one raster: the message lists both kinds.
   - Only `info`, `stats`, `convert` and `picture` take `--layer` for a raster. The other commands read a GeoPackage with one raster.
-  - The window still opens only the vector layers: `LayerContent::File` carries `layer`, and `app/projects.rs` sets `None` until step 6.
 - **Found in step 1:**
   - A database is opened with `IMMUTABLE=YES`: without it, SQLite makes `-wal` and `-shm` files beside a database in write-ahead mode, and
     GDAL opens the database to write when it closes it, to take them away again.

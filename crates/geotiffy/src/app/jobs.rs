@@ -2,7 +2,7 @@
 //! on its own thread and hands its result over once.
 
 use std::ops::ControlFlow;
-use std::path::Path;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -159,7 +159,11 @@ pub fn open(file: &LayerFile, map: Option<&Crs>, style: Option<&Style>) -> Resul
         Err(error) => (Err(error.to_string()), true),
     };
     Ok(Opened {
-        file: file.clone(),
+        // An edited file is a raster of its own, and has no name.
+        file: match file.layer() {
+            None => file.named(info.layer.clone()),
+            Some(_) => file.clone(),
+        },
         info,
         style,
         style_problem,
@@ -259,7 +263,7 @@ impl Build {
         let progress = Progress::default();
         let shown = progress.clone();
         let job = Job::start(context, move || {
-            let outcome = build(file.path(), replace, layer, &closer, &mut |done| {
+            let outcome = build(&file, replace, layer, &closer, &mut |done| {
                 shown.report(done)
             });
             let overviews = match outcome {
@@ -267,8 +271,8 @@ impl Build {
                 Err(error) if error.is_cancelled() => return Built::Stopped,
                 Err(error) => {
                     // Another window may have been quicker.
-                    let has_some =
-                        Raster::open(file.path()).is_ok_and(|raster| !raster.needs_overviews());
+                    let has_some = Raster::open_layer(file.path(), file.layer())
+                        .is_ok_and(|raster| !raster.needs_overviews());
                     if replace || !has_some {
                         return Built::Failed(error.to_string());
                     }
@@ -290,13 +294,13 @@ impl Build {
 }
 
 fn build(
-    file: &Path,
+    file: &LayerFile,
     replace: bool,
     layer: LayerId,
     closer: &Closer,
     on_progress: OnProgress,
 ) -> geotiffy_core::Result<Option<TemporaryOverviews>> {
-    let raster = Raster::open(file)?;
+    let raster = Raster::open_layer(file.path(), file.layer())?;
     let new = raster.build_overviews(replace, on_progress)?;
     drop(raster);
     if replace {

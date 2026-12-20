@@ -1,10 +1,11 @@
 //! GeoPackages in the window: the dialog that asks which layers to add, projects, reloading and styles.
 
-use geotiffy_core::{LayerContent, VectorStyle};
+use geotiffy_core::{LayerContent, Style, VectorStyle};
 use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
-use test_files::{PackageLayer, write_geopackage};
+use test_files::{PackageLayer, add_to_geopackage, add_to_layers, write_geopackage};
 
 use super::*;
+use crate::app::file_layers::Part;
 
 const WEST: PackageLayer = PackageLayer {
     name: "west",
@@ -139,7 +140,7 @@ fn a_geopackage_with_several_layers_asks_which_to_add_and_one_with_a_single_laye
     wait(&mut window, "the other file", is_quiet);
     assert_eq!(layers(&mut window), ["east"]);
     let context = window.ctx.clone();
-    let chosen = (site.clone(), "west".to_owned());
+    let chosen = (site.clone(), Part::Layer("west".to_owned()));
     app(&mut window).layers_waiting.push_back(chosen);
     app(&mut window).new_map(&context);
     wait(&mut window, "the new map", is_quiet);
@@ -269,6 +270,174 @@ fn the_style_of_a_layer_of_a_geopackage_is_saved_under_its_name_and_found_again(
             "site.gpkg",
             "site.gpkg.east.style.json",
             "site.gpkg.west.style.json"
+        ]
+    );
+}
+
+/// Which raster of its file each layer of the map is.
+fn rasters(window: &mut Window) -> Vec<Option<String>> {
+    let layers = app(window).map.layers().iter();
+    layers
+        .map(|layer| match &layer.data {
+            LayerData::Raster(raster) => raster.info.layer.clone(),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_any_raster() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let (ground, photo, site) = (at("ground.tif"), at("photo.tif"), at("site.gpkg"));
+    let corner = (500_000.0, 4_983_000.0);
+    test_files::write_hills(&ground, 32631, corner, (10.0, -10.0));
+    let greys: Vec<u8> = (0..60 * 100).map(|index| (index % 251) as u8).collect();
+    test_files::write_numbers(&photo, (100, 60), &greys);
+    test_files::lie_at(&photo, 32631, &[corner.0, 30.0, 0.0, corner.1, 0.0, -30.0]);
+    add_to_geopackage(&site, "ground", "TIFF", &ground);
+    add_to_geopackage(&site, "photo", "PNG", &photo);
+    add_to_layers(&site, &[WELLS]);
+    let before = fs::read(&site).unwrap();
+
+    let mut window = open(&[&site]);
+    window.run_steps(2);
+    window.get_by_label("Layers of a GeoPackage");
+    window.get_by_label("It holds 3 layers. Each ticked one becomes a layer of the map.");
+    window.get_by_label("points, 2 features, WGS 84");
+    window.get_by_label("raster, 300 x 200 pixels, 1 band, WGS 84 / UTM zone 31N");
+    window.get_by_label("raster, 100 x 60 pixels, 1 band, WGS 84 / UTM zone 31N");
+    assert!(layers(&mut window).is_empty());
+    click(&mut window, "Add 3 layers");
+    wait(&mut window, "the layers", is_quiet);
+    window.run_steps(2);
+    // Each has its name in the file. The rasters lie in their order, and the points on top of them.
+    assert_eq!(layers(&mut window), ["wells", "photo", "ground"]);
+    let both = [Some("photo".to_owned()), Some("ground".to_owned())];
+    assert_eq!(rasters(&mut window)[1..], both);
+    assert!(app(&mut window).messages.is_empty());
+    // Their overviews are inside the file, so none are asked for.
+    let lowest = app(&mut window).map.layers()[2].id();
+    assert!(matches!(
+        app(&mut window).shown[&lowest].overviews,
+        Overviews::Fine
+    ));
+    app(&mut window).to_build.push_back((lowest, true));
+    wait(&mut window, "the answer", is_quiet);
+    let Overviews::Missing(reason) = &app(&mut window).shown[&lowest].overviews else {
+        panic!("it has no reason");
+    };
+    assert!(
+        reason.contains("a GeoPackage is only read, and its overviews are inside it"),
+        "{reason}"
+    );
+
+    // A tool reads the one that its layer shows, of the two that the file holds.
+    click(&mut window, "More for ground");
+    click(&mut window, "Export");
+    wait(&mut window, "what will be made", is_quiet);
+    export(&mut window, &at("copy.tif"));
+    assert_eq!(layers(&mut window), ["copy", "wells", "photo", "ground"]);
+    assert_eq!(stored(&at("copy.tif")), stored(&ground));
+
+    // The style is kept under the name of the raster.
+    click(&mut window, "More for photo");
+    click(&mut window, "Style");
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    let kept = at("site.gpkg.photo.style.json");
+    assert_eq!(Style::load(&kept).unwrap(), style(&mut window, 2));
+    assert!(!Style::beside(&site).exists());
+
+    // It is only read, and the panel "Edit" says what to do instead.
+    super::editing::edit(&mut window, "ground");
+    window.get_by_label_contains(
+        "a raster of a GeoPackage is only read: convert it to a GeoTIFF file, and edit that",
+    );
+
+    // A project names each, opens them without asking, and keeps one that the file no longer has.
+    let project = app(&mut window).current_project();
+    let saved = at("site.geotiffy");
+    project.save(&saved, false).unwrap();
+    let mut window = open(&[&saved]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(layers(&mut window), ["copy", "wells", "photo", "ground"]);
+    assert_eq!(rasters(&mut window)[2..], both);
+    assert_eq!(app(&mut window).current_project().layers, project.layers);
+    let text = fs::read_to_string(&saved).unwrap();
+    assert_eq!(text.matches("\"layer\": \"photo\"").count(), 1);
+    let lost = at("lost.geotiffy");
+    fs::write(
+        &lost,
+        text.replace("\"layer\": \"photo\"", "\"layer\": \"gone\""),
+    )
+    .unwrap();
+    let mut window = open(&[&lost]);
+    assert_eq!(layers(&mut window), ["copy", "wells", "photo", "ground"]);
+    let LayerData::Missing(missing) = &app(&mut window).map.layers()[2].data else {
+        panic!("not missing");
+    };
+    assert!(
+        missing
+            .reason
+            .contains("it has no raster gone: it has ground, photo"),
+        "{}",
+        missing.reason
+    );
+    let kept_so = app(&mut window).current_project();
+    let LayerContent::File { layer, .. } = &kept_so.layers[2].content else {
+        panic!("not a raster");
+    };
+    assert_eq!(layer.as_deref(), Some("gone"));
+
+    // The only thing in a file needs no question, and goes by its name too.
+    let alone = at("alone.gpkg");
+    add_to_geopackage(&alone, "photo", "PNG", &photo);
+    let mut window = open(&[&alone]);
+    assert!(app(&mut window).layers_dialog.is_none());
+    assert_eq!(layers(&mut window), ["photo"]);
+    assert_eq!(rasters(&mut window), [Some("photo".to_owned())]);
+    click(&mut window, "More for photo");
+    click(&mut window, "Style");
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    let kept = at("alone.gpkg.photo.style.json");
+    assert_eq!(Style::load(&kept).unwrap(), style(&mut window, 0));
+    assert!(!Style::beside(&alone).exists());
+
+    // One that cannot be read says why, and the others are added.
+    let mixed = at("mixed.gpkg");
+    add_to_geopackage(&mixed, "old", "PNG", &photo);
+    add_to_geopackage(&mixed, "photo", "PNG", &photo);
+    let webp = "UPDATE old SET tile_data = x'524946461a000000574542505650384c0d0000002f00000010071011118888fe07'";
+    test_files::change_database(&mixed, &[webp], false);
+    let mut window = open(&[&mixed]);
+    window.run_steps(2);
+    window.get_by_label("It holds 2 layers. Each ticked one becomes a layer of the map.");
+    click(&mut window, "Add 2 layers");
+    wait(&mut window, "the layers", is_quiet);
+    assert_eq!(layers(&mut window), ["photo"]);
+    let messages = &app(&mut window).messages;
+    assert!(
+        messages.len() == 1
+            && messages[0].contains("its tiles are WebP pictures, which are not read"),
+        "{messages:?}"
+    );
+
+    assert!(fs::read(&site).unwrap() == before);
+    assert_eq!(
+        names(&folder),
+        [
+            "alone.gpkg",
+            "alone.gpkg.photo.style.json",
+            "copy.tif",
+            "ground.tif",
+            "lost.geotiffy",
+            "mixed.gpkg",
+            "photo.tif",
+            "site.geotiffy",
+            "site.gpkg",
+            "site.gpkg.photo.style.json"
         ]
     );
 }

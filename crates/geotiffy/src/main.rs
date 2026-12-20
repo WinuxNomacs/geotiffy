@@ -25,8 +25,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use geotiffy_core::{Joining, Raster};
 
-/// View, edit and analyse GeoTIFF files. Also reads PNG, JPEG, ERDAS Imagine and ASCII grid files, and shows the
-/// points, lines and polygons of GeoJSON, Shapefile and DXF files.
+/// View, edit and analyse GeoTIFF files. Also reads PNG, JPEG, ERDAS Imagine and ASCII grid files and the rasters of
+/// GeoPackages, and shows the points, lines and polygons of GeoJSON, Shapefile, DXF and GeoPackage files.
 ///
 /// With only a file, or nothing, opens the window.
 #[derive(Parser)]
@@ -89,7 +89,7 @@ enum Command {
     Terrain(terrain::Surveying),
     /// Make a new GeoTIFF file in colour, as a style shows another file
     Colours(terrain::Colouring),
-    /// Draw lines of equal height into a GeoJSON file, a Shapefile or a DXF drawing
+    /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
     Contours(terrain::Contouring),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {

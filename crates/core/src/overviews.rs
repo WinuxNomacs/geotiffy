@@ -76,6 +76,8 @@ impl Raster {
         let changed = |path: &Path| fs::metadata(path).and_then(|about| about.modified()).ok();
         let path = &self.info().path;
         match (changed(&with_suffix(path, ".ovr")), changed(path)) {
+            // Those of a GeoPackage are inside it.
+            _ if self.info().layer.is_some() => false,
             (Some(overviews), Some(file)) => overviews < file,
             _ => false,
         }

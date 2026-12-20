@@ -39,7 +39,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
   beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
   or beside it. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
-- **Rasters of a GeoPackage:** `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
+- **Rasters of a GeoPackage:** the dialog "Layers of a GeoPackage" lists them with the layers, and each is a layer of the map as any
+  raster, for every tool but "Edit". `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
   reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
   `geotiffy.open(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. They are only read: to edit one or to build overviews,
   convert it to a GeoTIFF file first. Tiles that are WebP pictures are not read.
