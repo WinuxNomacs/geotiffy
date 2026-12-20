@@ -9,6 +9,8 @@ use geotiffy_core::{
     UniqueValues, Within,
 };
 
+use super::files::LayerFile;
+use super::handles::{self, Histograms, Of};
 use super::labels::MapLabels;
 use super::layers::{Action, note, warning};
 use super::legend::{class_names, class_spread, number, show_ramp, texts, value_name};
@@ -31,7 +33,11 @@ pub struct Styling {
     pub(super) others: Option<Others>,
     /// What was last asked of the numbers of a vector layer to divide them into classes.
     pub(super) asked: Option<Asked>,
+    pub(super) histograms: Histograms,
 }
+
+/// The file of a layer as it is drawn, with its unsaved edits, and the version of that.
+type FileOf<'a> = &'a dyn Fn(LayerId) -> Option<(LayerFile, u64)>;
 
 /// The ends of a range that the user is typing.
 struct Typed {
@@ -86,9 +92,11 @@ impl Styling {
         ui: &mut Ui,
         map: &Map,
         (vectors, labels): (&HashMap<LayerId, VectorShown>, &MapLabels),
-        finding: &[&LayerId],
+        (finding, file_of): (&[&LayerId], FileOf),
         actions: &mut Vec<Action>,
     ) {
+        self.histograms
+            .keep_only(|layer| map.layers().iter().any(|it| it.id() == layer));
         let has_style =
             |layer: &&Layer| matches!(layer.data, LayerData::Raster(_) | LayerData::Vector(_));
         let styled: Vec<&Layer> = map.layers().iter().filter(has_style).collect();
@@ -190,9 +198,10 @@ impl Styling {
             Colours::Classes(classes) => classes.split == Split::EqualSteps,
             _ => !style.channels().is_empty(),
         };
+        let file = file_of(id);
         if has_range {
             ui.separator();
-            self.show_ranges(ui, id, &raster.info, &mut style, actions);
+            self.show_ranges(ui, (id, file.as_ref()), &raster.info, &mut style, actions);
         }
         if let Colours::Classes(classes) = &mut style.colours
             && classes.split == Split::EqualCounts
@@ -205,6 +214,7 @@ impl Styling {
         match &mut style.colours {
             Colours::Classes(classes) => {
                 ui.separator();
+                self.show_limits(ui, (id, file.as_ref()), &style.finish.hidden, classes);
                 show_classes(ui, classes);
             }
             Colours::Values(values) => {
@@ -290,11 +300,14 @@ impl Styling {
     fn show_ranges(
         &mut self,
         ui: &mut Ui,
-        layer: LayerId,
+        (layer, file): (LayerId, Option<&(LayerFile, u64)>),
         info: &RasterInfo,
         style: &mut Style,
         actions: &mut Vec<Action>,
     ) {
+        let hidden = style.finish.hidden.clone();
+        // Those of classes are their limits, which are shown with them.
+        let has_handles = !matches!(style.colours, Colours::Classes(_));
         let is_byte = (style.channels().iter()).all(|channel| holds_bytes(info, channel.band));
         let can_centre = match &style.colours {
             Colours::Ramp { ramp, .. } => {
@@ -316,6 +329,9 @@ impl Styling {
 
         for (index, channel) in channels.iter_mut().enumerate() {
             self.show_range(ui, layer, index, channel);
+            if has_handles {
+                self.show_ends(ui, (layer, file), &hidden, channel);
+            }
         }
         if can_centre
             && let Some(range) = channels[0].range
@@ -330,6 +346,121 @@ impl Styling {
             let far = range.low().abs().max(range.high().abs());
             channels[0].range = Range::new(-far, far);
             channels[0].rule = Rule::Typed;
+        }
+    }
+
+    /// The histogram of the band of a channel, with a handle at each end of its range.
+    fn show_ends(
+        &mut self,
+        ui: &mut Ui,
+        (layer, file): (LayerId, Option<&(LayerFile, u64)>),
+        hidden: &[Range],
+        channel: &mut Channel,
+    ) {
+        // Levels of 8 bits as they are go from 0 to 255.
+        let as_stored = (channel.rule == Rule::AsStored).then(|| Range::new(0.0, 255.0));
+        let Some(range) = channel.range.or(as_stored.flatten()) else {
+            return;
+        };
+        let mut ends = [range.low(), range.high()];
+        let band = channel.band;
+        let names = [
+            format!("Lower end of the range of band {band}"),
+            format!("Upper end of the range of band {band}"),
+        ];
+        let no_colour = |_| None;
+        if self.show_handles(
+            ui,
+            (layer, band),
+            file,
+            hidden,
+            &mut ends,
+            &names,
+            no_colour,
+        ) && let Some(range) = Range::new(ends[0], ends[1])
+        {
+            channel.range = Some(range);
+            channel.rule = Rule::Typed;
+        }
+    }
+
+    /// The histogram of the band of classes, with a handle at each limit, and the bars in the colours of the classes.
+    fn show_limits(
+        &mut self,
+        ui: &mut Ui,
+        (layer, file): (LayerId, Option<&(LayerFile, u64)>),
+        hidden: &[Range],
+        classes: &mut Classes,
+    ) {
+        let before = classes.limits().to_vec();
+        if before.is_empty() {
+            return;
+        }
+        let names: Vec<String> = (2..=before.len() + 1)
+            .map(|class| format!("Where class {class} begins"))
+            .collect();
+        let colours: Vec<[u8; 4]> = (classes.classes().iter())
+            .map(|class| class.colour)
+            .collect();
+        let colour = |value: f64| {
+            let [red, green, blue, _] = colours[before.partition_point(|&limit| limit <= value)];
+            Some(egui::Color32::from_rgb(red, green, blue))
+        };
+        let mut limits = before.clone();
+        let band = (layer, classes.channel.band);
+        if self.show_handles(ui, band, file, hidden, &mut limits, &names, colour) {
+            for (index, (&limit, &was)) in limits.iter().zip(&before).enumerate() {
+                if limit != was {
+                    classes.set_limit(index, limit);
+                }
+            }
+        }
+    }
+
+    /// The histogram of a band, counted from 1, with handles at `values`. Says whether one was moved.
+    #[allow(clippy::too_many_arguments)]
+    fn show_handles(
+        &mut self,
+        ui: &mut Ui,
+        (layer, band): (LayerId, usize),
+        file: Option<&(LayerFile, u64)>,
+        hidden: &[Range],
+        values: &mut [f64],
+        names: &[String],
+        colour: impl Fn(f64) -> Option<egui::Color32>,
+    ) -> bool {
+        let Some((file, version)) = file else {
+            return false;
+        };
+        let of = Of {
+            file: *version,
+            hidden: hidden.to_vec(),
+        };
+        match self.histograms.of((layer, band), file, of, ui.ctx()) {
+            None => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak("Counting the values");
+                });
+                false
+            }
+            // The notes say that there are no pixels with data.
+            Some(Ok(None)) => false,
+            Some(Err(problem)) => {
+                warning(ui, &problem);
+                false
+            }
+            Some(Ok(Some(histogram))) => {
+                let salt = (layer, band, names.len());
+                let response =
+                    ui.scope(|ui| handles::show(ui, salt, &histogram, values, names, colour));
+                if histogram.is_estimate {
+                    response
+                        .response
+                        .on_hover_text("Counted from samples, since the file is large");
+                }
+                response.inner
+            }
         }
     }
 
@@ -665,12 +796,22 @@ pub fn show_light(ui: &mut Ui, light: &mut Light, info: &RasterInfo) {
     let number = |value, range: std::ops::RangeInclusive<f64>| {
         DragValue::new(value).range(range).max_decimals(2)
     };
-    labelled(ui, "Light from:", |ui, label| {
-        let field = number(&mut light.direction, 0.0..=360.0).suffix("°");
-        let hint =
-            "Clockwise from the top: 315° is the top left. From below, mountains look like valleys";
-        ui.add(field).labelled_by(label).on_hover_text(hint);
+    let name = |several: bool| match several {
+        false => "From one side",
+        true => "From several sides",
+    };
+    choice(ui, "Light:", name(light.from_several_sides), |ui| {
+        ui.selectable_value(&mut light.from_several_sides, false, name(false));
+        let hint = "From the southwest round to the north at once, each as strong as a slope faces it, so that ridges show whichever way they run";
+        (ui.selectable_value(&mut light.from_several_sides, true, name(true))).on_hover_text(hint);
     });
+    if !light.from_several_sides {
+        labelled(ui, "Light from:", |ui, label| {
+            let field = number(&mut light.direction, 0.0..=360.0).suffix("°");
+            let hint = "Clockwise from the top: 315° is the top left. From below, mountains look like valleys";
+            ui.add(field).labelled_by(label).on_hover_text(hint);
+        });
+    }
     labelled(ui, "At height:", |ui, label| {
         let field = number(&mut light.height, 1.0..=90.0).suffix("°");
         let hint = "Above the horizon. A low light brings out gentle slopes";

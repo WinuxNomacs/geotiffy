@@ -1639,9 +1639,26 @@ fn terrain_colours_and_contours_make_what_they_say() {
     let shade = ["terrain", "hillshade", &hills, &at("level.tif")];
     assert_eq!(run(&[&shade[..], &light].concat()), done);
     assert_eq!(stats("level.tif")["bands"][0]["lowest"], 255.0);
+    let mean = |name: &str| stats(name)["bands"][0]["mean"].as_f64().unwrap();
+    let several = [
+        "terrain",
+        "hillshade",
+        &hills,
+        &at("several.tif"),
+        "--several-sides",
+    ];
+    assert_eq!(run(&several), done);
+    assert!((mean("several.tif") - mean("hillshade.tif")).abs() > 1.0);
+    // GDAL's light from several sides has no direction either.
+    let both = [&several[..], &["--direction", "30", "--overwrite"]].concat();
+    assert_eq!(run(&both).0, Some(2));
     // What belongs to another tool is a mistake, and not passed over.
     let wrong = ["terrain", "aspect", &hills, &at("no.tif")];
-    for option in [&["--percent"][..], &["--height", "20"]] {
+    for option in [
+        &["--percent"][..],
+        &["--height", "20"],
+        &["--several-sides"],
+    ] {
         assert_eq!(run(&[&wrong[..], option].concat()).0, Some(2), "{option:?}");
     }
 

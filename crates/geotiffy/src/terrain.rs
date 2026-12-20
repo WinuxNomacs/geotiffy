@@ -27,6 +27,10 @@ pub struct Surveying {
     /// For hillshade: where the light comes from, in degrees clockwise from the top of the map. 315 by default
     #[arg(long, value_name = "DEGREES", allow_hyphen_values = true)]
     direction: Option<f64>,
+    /// For hillshade: light from the southwest round to the north at once, each direction as strong as a slope faces it,
+    /// as GDAL's -multidirectional
+    #[arg(long, conflicts_with = "direction")]
+    several_sides: bool,
     /// For hillshade: how high the light stands above the horizon, from 1 to 90 degrees. 45 by default
     #[arg(long, value_name = "DEGREES")]
     height: Option<f64>,
@@ -116,8 +120,9 @@ pub fn survey(arguments: &Surveying) -> Result<(), Box<dyn Error>> {
         arguments.height,
         arguments.exaggeration,
     ];
-    if light.iter().any(Option::is_some) && arguments.what != What::Hillshade {
-        wrong("--direction, --height and --exaggeration are for hillshade");
+    let has_light = light.iter().any(Option::is_some) || arguments.several_sides;
+    if has_light && arguments.what != What::Hillshade {
+        wrong("--direction, --several-sides, --height and --exaggeration are for hillshade");
     }
     let terrain = match arguments.what {
         What::Slope => Terrain::Slope {
@@ -128,6 +133,7 @@ pub fn survey(arguments: &Surveying) -> Result<(), Box<dyn Error>> {
             direction: arguments.direction.unwrap_or(usual.direction),
             height: arguments.height.unwrap_or(usual.height),
             exaggeration: arguments.exaggeration.unwrap_or(usual.exaggeration),
+            from_several_sides: arguments.several_sides,
         }),
         What::Ruggedness => Terrain::Ruggedness,
         What::Roughness => Terrain::Roughness,

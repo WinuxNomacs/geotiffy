@@ -38,7 +38,11 @@ fn greys(path: &Path, light: Light) -> Vec<u8> {
 fn assert_like_gdal(path: &Path, light: Light, options: &[&str], tolerance: f64) {
     let direction = light.direction.to_string();
     let height = light.height.to_string();
-    let mut all = vec!["-az", &direction, "-alt", &height];
+    // GDAL takes no direction with light from several sides.
+    let mut all = match light.from_several_sides {
+        false => vec!["-az", &direction, "-alt", &height],
+        true => vec!["-multidirectional", "-alt", &height],
+    };
     all.extend(options);
     let (own, reference) = (
         greys(path, light),
@@ -65,13 +69,18 @@ fn assert_like_gdal(path: &Path, light: Light, options: &[&str], tolerance: f64)
 #[test]
 fn the_light_falls_as_in_gdal() {
     let (_folder, path) = file(|path| test_files::write_hills(path, UTM, CORNER, (10.0, -10.0)));
-    for (direction, height, exaggeration) in
-        [(315.0, 45.0, 1.0), (90.0, 30.0, 1.0), (200.0, 60.0, 3.0)]
-    {
+    for (direction, height, exaggeration, from_several_sides) in [
+        (315.0, 45.0, 1.0, false),
+        (90.0, 30.0, 1.0, false),
+        (200.0, 60.0, 3.0, false),
+        (0.0, 45.0, 1.0, true),
+        (0.0, 30.0, 4.0, true),
+    ] {
         let light = Light {
             direction,
             height,
             exaggeration,
+            from_several_sides,
         };
         let higher = exaggeration.to_string();
         assert_like_gdal(&path, light, &["-z", &higher], 1.5);

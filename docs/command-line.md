@@ -519,6 +519,8 @@ Works out the shape of the ground from the heights in a band: each pixel from it
 
 - `--direction`, `--height` and `--exaggeration` are for `hillshade`: where the light comes from (315, the top left), how high it
   stands above the horizon (45 degrees), and how many times higher the ground is made (1).
+- `--several-sides`, for `hillshade` in place of `--direction`: light from 225, 270, 315 and 360 degrees at once, each as strong as a
+  slope faces it, as GDAL's `-multidirectional` (Mark, 1992).
 - `--band`: counted from 1, which is the default.
 
 Distances are metres on the ground, also for files in degrees or in Web Mercator. Heights count in the [unit](#units) that the band

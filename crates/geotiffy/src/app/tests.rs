@@ -85,6 +85,7 @@ fn is_quiet(app: &App) -> bool {
         && app.saving.is_none()
         && app.finding.is_none()
         && app.to_find.is_empty()
+        && !app.styling.histograms.is_counting()
         && app.saving_files.is_empty()
         && app.fetching_styles.is_empty()
         && app.fetching_looks.is_empty()

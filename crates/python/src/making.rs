@@ -194,7 +194,7 @@ pub fn sieve(
     compute_one(py, raster, task, &result, options, progress)
 }
 
-/// `light` is its direction, its height and the exaggeration of the ground.
+/// `light` is its direction, its height, the exaggeration of the ground, and whether it comes from several sides instead.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub fn terrain(
@@ -203,7 +203,7 @@ pub fn terrain(
     what: &str,
     result: PathBuf,
     in_percent: bool,
-    light: (f64, f64, f64),
+    light: (f64, f64, f64, bool),
     band: usize,
     options: Options,
     progress: Progress,
@@ -215,6 +215,7 @@ pub fn terrain(
             direction: light.0,
             height: light.1,
             exaggeration: light.2,
+            from_several_sides: light.3,
         }),
         "ruggedness" => Terrain::Ruggedness,
         "roughness" => Terrain::Roughness,

@@ -48,6 +48,11 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
+    #[cfg(test)]
+    pub fn is_finished(&self) -> bool {
+        self.thread.is_finished()
+    }
+
     /// Waits until the thread has ended, but not forever.
     pub fn wait(&self, within: Duration) {
         let deadline = Instant::now() + within;
