@@ -53,6 +53,9 @@ docker run --rm -v "${PWD}:/src:ro" -v geotiffy-cargo-el9:/cache geotiffy-build:
 
 The container is for amd64 and runs poorly on a Mac with Apple silicon: do the Linux runs on the Windows machine (the user, 2026-12-19).
 The tarball for Linux is made there too: make `dist`, and add `-v "${PWD}/dist:/src/dist"` to `docker run` for `cargo xtask package`.
+Another checkout mounted at `/src` (a worktree of `main`, say) builds into the same cache volume, and cargo goes by file times: afterwards, run
+`git diff --name-only <its branch> | xargs touch` in this checkout, or its next run links the other checkout's crates. A worktree has no
+`third_party/`: make the empty folder in it, and mount this checkout's over it (`-v <this checkout>/third_party:/src/third_party:ro`).
 
 After a change to the app, use the `check-window` skill: the tests draw without a real window and miss driver crashes.
 
@@ -60,7 +63,9 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 
 - `crates/core`: the engine. No GDAL types in its public API. Long work reports through `job.rs`, every file is
   written through `new_file.rs`, and `web.rs` is the only place that uses the network.
-- `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`).
+- `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`). Its window tests (`app/tests/`) click
+  with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
+  wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.
 - `crates/core/tests`: one program for all files (`main.rs` names them), since each program has GDAL in it and takes seconds to link and start.
 - `docs/command-line.md`: the commands. Scripts depend on its JSON names and exit codes, so change them with care.
 - `docs/python.md`: the guide to the Python package. A test runs its examples, and those of the README and of `crates/python/README.md`
