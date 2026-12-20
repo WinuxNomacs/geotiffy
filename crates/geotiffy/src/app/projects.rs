@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{self, Id, Ui, ViewportCommand};
 use geotiffy_core::{
-    BasemapLayer, Layer, LayerContent, LayerData, LayerId, MissingLayer, MissingLook,
+    BasemapLayer, Layer, LayerContent, LayerData, LayerId, LiveOf, MissingLayer, MissingLook,
     PROJECT_ENDING, Project, ProjectLayer, Style,
 };
 
 use super::jobs::{self, Job};
 use super::view::View;
-use super::{App, Leaving, open_dialog, saving};
+use super::{App, LayerFile, Leaving, open_dialog, saving};
 
 /// A project that is about to replace the map.
 pub struct Next {
@@ -43,6 +43,8 @@ pub struct Queued {
     pub replaces: Option<LayerId>,
     /// Its place in the project that is being opened, from the top.
     pub place: Option<usize>,
+    /// What a live layer is worked out from on the map, once that is known.
+    pub live: Option<LiveOf>,
 }
 
 /// What saving a project ends in: the file and what was saved, or `None` when no file was chosen.
@@ -145,7 +147,9 @@ impl App {
 
     /// Whether layers of a project are still to come.
     pub(super) fn is_opening_project(&self) -> bool {
-        self.opening_layer.is_some() || !self.project_layers.is_empty()
+        self.opening_layer.is_some()
+            || !self.project_layers.is_empty()
+            || !self.waiting_live.is_empty()
     }
 
     /// Opens the next layer of a project: the one at the bottom first, since each new layer goes on top.
@@ -178,6 +182,10 @@ impl App {
                 self.opening_layer = Some(queued);
                 return;
             }
+            LayerContent::Live { style, .. } => {
+                let style = style.clone();
+                return self.open_queued_live(queued, style, context);
+            }
         };
         let map = self.crs_for_a_raster();
         let opened = path.clone();
@@ -192,6 +200,63 @@ impl App {
         self.opening_layer = Some(queued);
     }
 
+    /// A live layer of a project is worked out once the layers that it reads are open, and one that cannot be stays in its
+    /// place.
+    fn open_queued_live(&mut self, mut queued: Queued, style: Style, context: &egui::Context) {
+        let live = match queued.live.take().or_else(|| self.live_of_queued(&queued)) {
+            Some(live) => live,
+            None => return self.waiting_live.push(queued),
+        };
+        queued.live = Some(live.clone());
+        let files = live.sources.iter().map(|(name, source)| {
+            let shown = self
+                .shown
+                .get(source)
+                .filter(|shown| shown.position.is_ok());
+            shown.map(|shown| shown.file.clone()).ok_or(name)
+        });
+        let files = match files.collect::<Result<Vec<LayerFile>, &String>>() {
+            Ok(files) => files,
+            Err(name) => {
+                let reason = format!("{name}, which it is worked out from, cannot be shown");
+                return self.not_opened(queued, reason);
+            }
+        };
+        let map = self.crs_for_a_raster();
+        let name = queued.layer.name.clone();
+        let job = Job::start(context, move || {
+            jobs::open_live(&live, &name, files, map.as_ref(), Some(&style))
+        });
+        self.opening = Some((PathBuf::from(&queued.layer.name), job));
+        self.opening_layer = Some(queued);
+    }
+
+    /// What a live layer of the project being opened reads on the map, once all of it is there.
+    fn live_of_queued(&self, queued: &Queued) -> Option<LiveOf> {
+        let LayerContent::Live {
+            recipe, sources, ..
+        } = &queued.layer.content
+        else {
+            return None;
+        };
+        let sources = sources.iter().map(|(name, place)| {
+            let id = self.project_places.get(place)?;
+            Some((name.clone(), *id))
+        });
+        Some(LiveOf {
+            recipe: recipe.clone(),
+            sources: sources.collect::<Option<_>>()?,
+        })
+    }
+
+    /// Live layers that wait for what can no longer come are kept in their places.
+    pub(super) fn give_up_waiting_live(&mut self) {
+        for queued in std::mem::take(&mut self.waiting_live) {
+            let reason = "A layer that it is worked out from is not on the map".to_owned();
+            self.add_missing(queued, reason);
+        }
+    }
+
     /// Gives a layer that has just been added what the project says about it.
     pub(super) fn opened_queued(&mut self, queued: Queued, added: Option<LayerId>) {
         let id = match added {
@@ -202,6 +267,15 @@ impl App {
             layer.name.clone_from(&queued.layer.name);
             layer.is_visible = queued.layer.is_visible;
             layer.opacity = queued.layer.opacity;
+            if let (LayerData::Raster(raster), Some(live)) = (&mut layer.data, &queued.live) {
+                raster.live = Some(live.clone());
+            }
+        }
+        if let Some(live) = &queued.live {
+            let followed = self.versions_of(live);
+            if let Some(shown) = self.shown.get_mut(&id) {
+                shown.followed = followed;
+            }
         }
         if let Some(missing) = queued.replaces {
             let place = self
@@ -213,14 +287,43 @@ impl App {
                 self.map.move_to(id, place);
             }
             self.map.remove(missing);
+            // Live layers read the one that takes its place, and those that could not be worked out try again.
+            self.map.replace_source(missing, id);
+            for kept in self.project_places.values_mut() {
+                if *kept == missing {
+                    *kept = id;
+                }
+            }
+            self.work_out_missing_live();
+        } else if let Some(place) = queued.place {
+            // Below those of the project above it that are open already, as a live layer that waited is.
+            let above = (self.project_places.iter())
+                .filter(|&(other, layer)| *other < place && self.map.layer(*layer).is_some())
+                .count();
+            self.map.move_to(id, above);
+            self.project_places.insert(place, id);
+            let (ready, waiting): (Vec<Queued>, Vec<Queued>) =
+                std::mem::take(&mut self.waiting_live)
+                    .into_iter()
+                    .partition(|queued| self.live_of_queued(queued).is_some());
+            self.waiting_live = waiting;
+            for queued in ready {
+                self.project_layers.push_front(queued);
+            }
         }
         // Its style may have been replaced, which is no change by the user.
         let content = self.map.layer(id).and_then(content);
-        if let (Some(place), Some(content), Some(current)) =
+        if let (Some(place), Some((content, _)), Some(current)) =
             (queued.place, content, &mut self.project)
             && let Some(layer) = current.saved.layers.get_mut(place)
         {
-            layer.content = content;
+            match (content, &mut layer.content) {
+                // What it reads stays as the project says.
+                (LayerContent::Live { style, .. }, LayerContent::Live { style: kept, .. }) => {
+                    *kept = style;
+                }
+                (content, kept) => *kept = content,
+            }
             let crs = &mut current.saved.crs;
             // A project that names no coordinate system has that of its layers, which is settled once all are open: a
             // raster replaces what a vector layer below it set.
@@ -228,6 +331,51 @@ impl App {
                 *crs = self.map.crs().cloned();
             }
         }
+    }
+
+    /// Live layers that could not be worked out are tried again once all that they read is shown.
+    fn work_out_missing_live(&mut self) {
+        let lives = self
+            .map
+            .layers()
+            .iter()
+            .filter_map(|layer| match &layer.data {
+                LayerData::Missing(missing) => match &missing.look {
+                    MissingLook::Live { live, style } => Some((layer, live, style)),
+                    _ => None,
+                },
+                _ => None,
+            });
+        let is_shown = |source: &LayerId| {
+            self.shown
+                .get(source)
+                .is_some_and(|shown| shown.position.is_ok())
+        };
+        let queued: Vec<LayerId> = (self.project_layers.iter().chain(&self.opening_layer))
+            .filter_map(|queued| queued.replaces)
+            .collect();
+        let ready = lives.filter(|(layer, live, _)| {
+            !queued.contains(&layer.id()) && live.sources.iter().all(|(_, source)| is_shown(source))
+        });
+        let ready: Vec<Queued> = ready
+            .map(|(layer, live, style)| Queued {
+                layer: ProjectLayer {
+                    name: layer.name.clone(),
+                    is_visible: layer.is_visible,
+                    opacity: layer.opacity,
+                    content: LayerContent::Live {
+                        recipe: live.recipe.clone(),
+                        sources: Vec::new(),
+                        style: style.clone(),
+                    },
+                },
+                left_out: None,
+                replaces: Some(layer.id()),
+                place: None,
+                live: Some(live.clone()),
+            })
+            .collect();
+        self.project_layers.extend(ready);
     }
 
     /// A layer of a project whose file could not be opened stays in its place as a missing one. A file that was chosen
@@ -271,6 +419,21 @@ impl App {
             LayerContent::Basemap(service) => LayerData::Basemap(Box::new(BasemapLayer {
                 service: service.clone(),
             })),
+            LayerContent::Live { style, .. } => {
+                let Some(live) = queued.live.clone().or_else(|| self.live_of_queued(&queued))
+                else {
+                    let name = &queued.layer.name;
+                    return (self.messages).push(format!("{name} cannot be shown: {reason}."));
+                };
+                LayerData::Missing(Box::new(MissingLayer {
+                    file: PathBuf::new(),
+                    look: MissingLook::Live {
+                        live,
+                        style: style.clone(),
+                    },
+                    reason,
+                }))
+            }
         };
         let id = self.map.add(queued.layer.name.clone(), data);
         self.opened_queued(queued, Some(id));
@@ -336,6 +499,9 @@ impl App {
         let LayerData::Missing(missing) = &found.data else {
             return;
         };
+        if matches!(missing.look, MissingLook::Live { .. }) {
+            return;
+        }
         let queued = Queued {
             layer: ProjectLayer {
                 name: found.name.clone(),
@@ -359,29 +525,91 @@ impl App {
                         table: table.clone(),
                         layer: layer.clone(),
                     },
+                    MissingLook::Live { .. } => return,
                 },
             },
             left_out: None,
             replaces: Some(layer),
             place: None,
+            live: None,
         };
         self.project_layers.push_front(queued);
     }
 
-    /// The map as a project.
+    /// The map as a project. A live layer is kept with all that it reads.
     pub(super) fn current_project(&self) -> Project {
-        let layers = self.map.layers().iter().filter_map(|layer| {
-            Some(ProjectLayer {
-                name: layer.name.clone(),
-                is_visible: layer.is_visible,
-                opacity: layer.opacity,
-                content: content(layer)?,
-            })
-        });
+        let mut entries: Vec<Entry> = Vec::new();
         // Those that are still to come go on top, the last one uppermost.
-        let coming = self.project_layers.iter().rev().chain(&self.opening_layer);
-        let coming = coming.filter(|queued| queued.replaces.is_none());
-        let layers = coming.map(|queued| queued.layer.clone()).chain(layers);
+        let coming = (self.project_layers.iter().rev())
+            .chain(&self.opening_layer)
+            .chain(&self.waiting_live);
+        for queued in coming.filter(|queued| queued.replaces.is_none()) {
+            let reads = match (&queued.live, &queued.layer.content) {
+                (Some(live), _) => Some(on_the_map(live)),
+                (None, LayerContent::Live { sources, .. }) => Some(
+                    (sources.iter())
+                        .map(|(name, place)| (name.clone(), Read::Place(*place)))
+                        .collect(),
+                ),
+                _ => None,
+            };
+            entries.push(Entry {
+                id: None,
+                place: queued.place,
+                layer: queued.layer.clone(),
+                reads,
+            });
+        }
+        for layer in self.map.layers() {
+            let Some((content, live)) = content(layer) else {
+                continue;
+            };
+            let id = layer.id();
+            entries.push(Entry {
+                id: Some(id),
+                place: (self.project_places.iter())
+                    .find_map(|(place, other)| (*other == id).then_some(*place)),
+                layer: ProjectLayer {
+                    name: layer.name.clone(),
+                    is_visible: layer.is_visible,
+                    opacity: layer.opacity,
+                    content,
+                },
+                reads: live.map(on_the_map),
+            });
+        }
+        // A live layer that waited for those above it is opened after them.
+        if self.is_opening_project() && entries.iter().all(|entry| entry.place.is_some()) {
+            entries.sort_by_key(|entry| entry.place);
+        }
+        let find = |entries: &[Entry], read: &Read| {
+            entries.iter().position(|entry| match read {
+                Read::Layer(id) => entry.id == Some(*id),
+                Read::Place(place) => entry.place == Some(*place),
+            })
+        };
+        while let Some(unread) = entries.iter().position(|entry| {
+            (entry.reads.iter().flatten()).any(|(_, read)| find(&entries, read).is_none())
+        }) {
+            entries.remove(unread);
+        }
+        let places: Vec<Option<Vec<(String, usize)>>> = (entries.iter())
+            .map(|entry| {
+                let reads = entry.reads.as_ref()?.iter();
+                let places = reads.map(|(name, read)| {
+                    (name.clone(), find(&entries, read).expect("each is found"))
+                });
+                Some(places.collect())
+            })
+            .collect();
+        let layers = entries.into_iter().zip(places).map(|(entry, places)| {
+            let mut layer = entry.layer;
+            if let (LayerContent::Live { sources, .. }, Some(places)) = (&mut layer.content, places)
+            {
+                *sources = places;
+            }
+            layer
+        });
         Project {
             crs: self.map.crs().cloned(),
             view: self.view.map(|view| view.area(self.canvas)),
@@ -410,6 +638,22 @@ impl App {
                 (LayerContent::Basemap(one), LayerContent::Basemap(other)) => one.is_same(other),
                 (LayerContent::Vector { .. }, LayerContent::Vector { .. }) => {
                     one.content == other.content
+                }
+                (
+                    LayerContent::Live {
+                        recipe,
+                        sources,
+                        style,
+                    },
+                    LayerContent::Live {
+                        recipe: other_recipe,
+                        sources: other_sources,
+                        style: other_style,
+                    },
+                ) => {
+                    recipe == other_recipe
+                        && sources == other_sources
+                        && looks_alike(style, other_style)
                 }
                 _ => false,
             };
@@ -515,6 +759,8 @@ impl App {
     /// Empties the map, and forgets the project.
     pub(super) fn new_map(&mut self, context: &egui::Context) {
         self.project_layers.clear();
+        self.waiting_live.clear();
+        self.project_places.clear();
         self.layers_waiting.clear();
         self.is_whole_view_waiting = false;
         self.basemaps.forget_question();
@@ -563,6 +809,7 @@ impl App {
                 left_out,
                 replaces: None,
                 place: Some(place),
+                live: None,
             });
         }
         let file = next.file;
@@ -699,18 +946,49 @@ impl App {
     }
 }
 
-/// What a project says about the data of a layer.
-fn content(layer: &Layer) -> Option<LayerContent> {
+/// A layer of the map as a project has it, with what a live layer reads, by the places of those layers in the project.
+struct Entry {
+    /// On the map.
+    id: Option<LayerId>,
+    /// In the project being opened, or that was opened last.
+    place: Option<usize>,
+    layer: ProjectLayer,
+    reads: Option<Vec<(String, Read)>>,
+}
+
+/// A layer that a live one reads.
+enum Read {
+    Layer(LayerId),
+    /// In the project being opened, for a layer that is still to come.
+    Place(usize),
+}
+
+fn on_the_map(live: &LiveOf) -> Vec<(String, Read)> {
+    (live.sources.iter())
+        .map(|(name, source)| (name.clone(), Read::Layer(*source)))
+        .collect()
+}
+
+/// What a project says about the data of a layer, with what a live layer reads. Its sources are left to the caller, who
+/// knows their places.
+fn content(layer: &Layer) -> Option<(LayerContent, Option<&LiveOf>)> {
     let file = |file: &Path, style: &Style, layer: &Option<String>| LayerContent::File {
         file: file.to_owned(),
         style: style.clone(),
         layer: layer.clone(),
     };
-    Some(match &layer.data {
-        // Kept from the next part on.
-        LayerData::Raster(raster) if raster.live.is_some() => return None,
-        LayerData::Raster(raster) => file(&raster.info.path, &raster.style, &raster.info.layer),
+    let live = |live: &LiveOf, style: &Style| LayerContent::Live {
+        recipe: live.recipe.clone(),
+        sources: Vec::new(),
+        style: style.clone(),
+    };
+    let content = match &layer.data {
+        LayerData::Raster(raster) => match &raster.live {
+            Some(of) => return Some((live(of, &raster.style), Some(of))),
+            None => file(&raster.info.path, &raster.style, &raster.info.layer),
+        },
         LayerData::Missing(missing) => match &missing.look {
+            MissingLook::Live { live: of, style } => return Some((live(of, style), Some(of))),
             MissingLook::Raster { style, layer } => file(&missing.file, style, layer),
             MissingLook::Vector {
                 style,
@@ -734,7 +1012,8 @@ fn content(layer: &Layer) -> Option<LayerContent> {
             layer: vector.info.layer.clone(),
         },
         _ => return None,
-    })
+    };
+    Some((content, None))
 }
 
 /// Two styles alike, also when the ranges of one have been found again since.

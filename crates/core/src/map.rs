@@ -112,6 +112,8 @@ pub enum MissingLook {
         /// Which layer of a file that holds several.
         layer: Option<String>,
     },
+    /// A live layer that cannot be worked out, as when a layer that it reads cannot be shown. It has no file.
+    Live { live: LiveOf, style: Style },
 }
 
 impl Layer {
@@ -225,6 +227,25 @@ impl Map {
             }
         }
         readers
+    }
+
+    /// Live layers worked out from one layer are worked out from another from now on, which takes its place.
+    pub fn replace_source(&mut self, old: LayerId, new: LayerId) {
+        for layer in &mut self.layers {
+            let live = match &mut layer.data {
+                LayerData::Raster(raster) => raster.live.as_mut(),
+                LayerData::Missing(missing) => match &mut missing.look {
+                    MissingLook::Live { live, .. } => Some(live),
+                    _ => None,
+                },
+                _ => None,
+            };
+            for (_, source) in live.into_iter().flat_map(|live| &mut live.sources) {
+                if *source == old {
+                    *source = new;
+                }
+            }
+        }
     }
 
     /// Moves a layer to a place counted from the top, as it will be when the layer is there.

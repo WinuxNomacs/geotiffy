@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Crs, LayerData, LayerId, LiveOf, Map, RasterInfo, Style, Table, VectorInfo, VectorStyle,
+    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, RasterInfo, Style, Table, VectorInfo,
+    VectorStyle,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -273,11 +274,18 @@ impl Panel<'_> {
             }
             LayerData::Missing(missing) => {
                 warning(ui, &format!("Not shown: {}", missing.reason));
-                let text = RichText::new(missing.file.display().to_string())
-                    .weak()
-                    .small();
+                let text = match &missing.look {
+                    MissingLook::Live { live, .. } => {
+                        let names: Vec<&str> =
+                            live.sources.iter().map(|(name, _)| &name[..]).collect();
+                        format!("Worked out from {}", names.join(", "))
+                    }
+                    _ => missing.file.display().to_string(),
+                };
+                let text = RichText::new(text).weak().small();
                 ui.add(egui::Label::new(text).wrap());
-                if ui.small_button("Find the file").clicked() {
+                let has_file = !matches!(missing.look, MissingLook::Live { .. });
+                if has_file && ui.small_button("Find the file").clicked() {
                     self.actions.push(Action::FindFile(id));
                 }
             }

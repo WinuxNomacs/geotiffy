@@ -40,7 +40,9 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is next. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is being built on `see-it-change`: the engine keeps them as version 4 and draws them
+(`crates/core/src/project.rs`, tests in `crates/core/tests/projects.rs`); the window saves and opens them (`app/projects.rs`), still to be
+tested there; Python is next. Found and fixed on the way: a live formula that named layers by letters read the wrong ones (`Formula::for_used`). macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
