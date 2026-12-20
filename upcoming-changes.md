@@ -12,7 +12,7 @@ The user's priorities of 2026-12-17: comparing surveys, seeing while changing, w
 ([why this order](#why-this-order)).
 
 1. Vector layers: viewing, with points from CSV files ([plan](#next-vector-layers-viewing)). Parts 1 to 5 of 8 are done and merged. Part 6
-   (GeoPackage) is next, and is planned with the user first.
+   (GeoPackage) is planned and being built on the branch `vector-geopackage` ([plan and progress](#part-6-geopackage)).
 2. See it while you change it: histogram to drag, light from several sides, values between two limits, indices, live layers
 3. What changed between two surveys: change map, numbered areas of cut and fill, lining up
 4. Water and sight: fill with water, viewshed, watershed. **Before it is planned, assess whether the 3D view of a surface (12 below) should come first**
@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 2 to 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
-**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is to be planned next. macOS is
+**Where to go on** (2026-12-19): part 5 of the vector layers (labels) is merged into `main`. Part 6 (GeoPackage) is planned ([below](#part-6-geopackage)) and being built on the branch `vector-geopackage`, step 1 first. macOS is
 merged too, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and light mode.
 
 **Done**
@@ -656,6 +656,80 @@ Planned with the user on 2026-12-19. Branch `vector-labels`.
 | A polygon with a hole in its middle | The label lies in the polygon, not in the hole |
 | A label at the edge of the picture | Cut there, as shapes are |
 | A style file from before labels | Read as before, without labels |
+
+### Part 6: GeoPackage
+
+Planned 2026-12-19 with the user, from reading our code and the source of GDAL 3.13.4, which is the version we build.
+
+**Decided by the user, 2026-12-19:**
+
+- **A file with several layers asks with a list.** One layer opens at once. With more, a dialog lists them with their kind and how many features
+  each has, all ticked, and the ticked ones become layers of the map. The command line and Python name a layer, and `info` lists them.
+- **Rasters inside a GeoPackage are read in this part too** (I had recommended a later part). They are stored as tiles in the database.
+- **"Contours" writes a GeoPackage:** a new file with one layer, through `new_file.rs`. Geotiffy never adds a layer to a GeoPackage that exists.
+- **Styles are kept beside the file, one for each layer** (`site.gpkg.roads.style.json`). Nothing is written into the GeoPackage.
+
+**What was checked:**
+
+- GDAL's reader (`OGR_ENABLE_DRIVER_GPKG`) needs its SQLite reader and a SQLite with RTree, column metadata and mutexes. The SQLite that PROJ
+  brings (`libsqlite3-sys` 0.40.0, bundled) is compiled with all three. No new dependency. GDAL is built again on every system.
+- Opened to read, GDAL leaves the schema of the database untrusted (it trusts it only when it opens to write), and it loads extensions only
+  when built with `OGR_SQLITE_ALLOW_LOAD_EXTENSIONS`, which we do not set. No Spatialite, no PCRE.
+- A database in write-ahead mode gets two files beside it when it is opened, also to read. GDAL can open "immutable", which writes nothing and
+  takes no lock. To find out in step 1: what a file shows whose latest changes are still in its `-wal` file, and what we say then.
+- Our reader takes the first layer of a file (`dataset.layer(0)` in `features.rs`) and refuses a file over 1 GB. A GeoPackage has many layers
+  and is often large while the layer wanted is small: a layer is named, and the limit is on what is read (the memory limit of 1 GB stays).
+- Columns other than whole numbers and numbers are text already (dates, true and false). Curves have to be made lines: to check in step 1.
+- Raster tiles are JPEG, PNG or WebP for pictures, and PNG of 16 bits or TIFF for heights. We build JPEG, PNG and GeoTIFF. **WebP is not built
+  in, and would be a new library (libwebp):** such a raster is refused with a message that says so. Whether to add it is asked only if it is missed.
+
+**Design:**
+
+- **A layer of a file has a name.** `Features::open` takes the name of a layer, `VectorInfo` says it, and `Features::layers(path)` lists what a
+  file holds: name, kind of shapes, count, coordinate system, and its rasters. Tables without shapes are left out. For other formats nothing changes.
+- **Each layer of the map is one layer of the file,** with its own coordinate system, style and place in the order. Projects keep the name of
+  the layer (`layer` in the entry of a vector layer, still version 3), and so does a reload.
+- **Command line:** `info site.gpkg` lists the layers; with `--layer roads` it describes one. `picture site.gpkg map.png --layer roads`. A file
+  with one layer needs no name; with several and no name, the message lists them. Python: `geotiffy.open_vector(path, layer="roads")`,
+  `geotiffy.layers(path)`, `geotiffy.Layer(path, layer="roads")`.
+- **Window:** the dialog "Layers of a GeoPackage", built as "Points from a table" is. A project opens its layers without asking.
+- **Style beside the file:** `<file>.<layer>.style.json`, for a file with one layer too, so that a second layer added later changes nothing. A
+  layer whose name cannot be part of a file name (a slash, a colon and the like, or too long) has no style beside the file, and "Save" says so.
+- **Rasters:** a raster of a GeoPackage is a raster layer that is only read: drawn (its zoom levels are its overviews), styled, measured, used by
+  the tools, exported. Editing is refused with the reason, and "Export" makes a GeoTIFF of it that can be edited. It is named as the vector
+  layers are (`--layer`, `layer=`), and the dialog lists it with them.
+- **Writing:** "Contours" with a name that ends in `.gpkg` writes a new GeoPackage, checked by reading it again before it is put in place.
+- **Never damage the source:** every GeoPackage is opened immutable, and a test compares the folder and the checksum before and after.
+- **Untrusted input:** a database that is no GeoPackage, a broken one, one with a view or a trigger in place of a table, endless columns, a
+  layer name of any length, and geometry that is not what its table says, each end as a message.
+- **For the later 3D view:** nothing new. Heights of features come through `Features` as for other files.
+
+**Steps:**
+
+1. Build GDAL with SQLite and the GeoPackage reader on Windows and in the Linux container, and measure what the program and the Python package
+   grow by. The core reads a named layer and lists layers; the limits; the file untouched; broken files. `info`.
+2. Projects, `picture --layer`, Python, and styles for each layer.
+3. The window: the dialog, reload, a missing file, "Save" of a style. The real window.
+4. "Contours" writes a GeoPackage.
+5. Rasters of a GeoPackage in the core, on the command line and in Python.
+6. Rasters in the window, the documents, the runs on Linux, and the merge. The Mac builds GDAL anew at its next session: noted for then.
+
+**What can go wrong (each gets a test):**
+
+| What | What should happen |
+|---|---|
+| A GeoPackage in write-ahead mode, with and without changes still in its `-wal` file | Nothing is written beside it; what is said about the changes is decided in step 1 |
+| A file with 500 layers | The list shows them, and nothing is read until layers are chosen |
+| A file of 5 GB with one small layer | The layer opens; only what is read counts |
+| A layer named `../x`, or with a colon, or 10,000 letters long | It opens under its name; no style file is written outside the folder (path traversal) |
+| A database with a trigger or a view that calls functions | Nothing runs: the schema is not trusted |
+| A table that says points and holds polygons, or curves | Drawn as what it holds, curves as lines |
+| A raster in WebP | A message that names WebP, and the other layers open |
+| A project whose layer is no longer in the file | The layer keeps its place and style, and says that the file has no such layer |
+| Another program writes the file while it is read | A message, or the file as it was: never a crash |
+| "Contours" to a `.gpkg` that exists | The usual question; the old file is replaced whole, never added to |
+
+**Progress (2026-12-19):** planned. Step 1 is next.
 
 ### Decided by the user, 2026-12-17
 
