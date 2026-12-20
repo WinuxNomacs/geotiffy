@@ -4,8 +4,8 @@
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Colours, Formula, Levels, Light, LineFile, Numbers, Patches, Reclassification, Row, Task,
-    Terrain,
+    Colours, Formula, Levels, Light, LineFile, LiveOf, Numbers, Patches, Reclassification, Row,
+    Task, Terrain,
 };
 
 use super::layers::{Action, note, warning};
@@ -74,6 +74,8 @@ const FUNCTIONS: [(&str, &str, &str); 24] = [
     ("a ^ b", "^", "To the power of"),
 ];
 
+const TYPE_A_FORMULA: &str = "Type a formula, such as \"surface@1\" - \"ground@1\". The buttons put in the bands of the layers.";
+
 /// What the user has typed for each of the tools.
 pub struct Computing {
     formula: String,
@@ -91,6 +93,8 @@ pub struct Computing {
     base: String,
     heights: String,
     lines: LineFile,
+    /// Whether a formula or the terrain becomes a live layer, and not a file.
+    is_live: bool,
     pub making: Making,
 }
 
@@ -116,6 +120,7 @@ impl Computing {
             base: String::new(),
             heights: String::new(),
             lines: LineFile::GeoJson,
+            is_live: false,
             making: Making::new(Maker::Analysis),
         }
     }
@@ -146,15 +151,39 @@ impl Computing {
             Ok((_, used)) => &rasters[used[0]],
             Err(_) => &rasters[0],
         };
+        self.show_result(ui);
+        if self.is_live {
+            let live = match read {
+                Err(_) if self.formula.trim().is_empty() => {
+                    note(ui, TYPE_A_FORMULA);
+                    Err(String::new())
+                }
+                Err(mistake) => Err(format!("The formula is wrong {mistake}.")),
+                Ok((formula, used)) => Ok(LiveOf {
+                    recipe: geotiffy_core::Recipe::Formula(formula),
+                    sources: (used.iter())
+                        .map(|&index| (names[index].clone(), rasters[index].layer()))
+                        .collect(),
+                }),
+            };
+            let text = format!(
+                "Worked out while the map is drawn, on the pixels of {}, and again when a layer that it reads is edited.",
+                first.name
+            );
+            note(ui, &text);
+            let formula = self.formula.trim();
+            let name = match formula.chars().count() <= 40 {
+                true => formula.to_owned(),
+                false => "Calculated".to_owned(),
+            };
+            return self.show_live_end(ui, live, name, actions);
+        }
         self.making.begin(("calculate", None), 0);
         self.show_new_file(ui, first, around, "What suits", None, actions);
         match read {
             Err(_) if self.formula.trim().is_empty() => {
                 self.making.rest();
-                note(
-                    ui,
-                    "Type a formula, such as \"surface@1\" - \"ground@1\". The buttons put in the bands of the layers.",
-                );
+                note(ui, TYPE_A_FORMULA);
             }
             Err(mistake) => {
                 self.making.rest();
@@ -490,6 +519,21 @@ impl Computing {
             let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
             note(ui, text);
         }
+        self.show_result(ui);
+        if self.is_live {
+            note(
+                ui,
+                "Worked out while the map is drawn, and again when the layer is edited. Zoomed out, it is worked out on \
+                 larger pixels, where slopes look gentler.",
+            );
+            let terrain = self.terrain;
+            let live = LiveOf {
+                recipe: geotiffy_core::Recipe::Terrain { band, terrain },
+                sources: vec![(raster.name.to_owned(), raster.layer())],
+            };
+            let name = format!("{} of {}", terrain_text(terrain).0, raster.name);
+            return self.show_live_end(ui, Ok(live), name, actions);
+        }
         self.making.begin(("terrain", Some(raster.layer())), 0);
         self.show_new_file(ui, raster, around, "What suits", None, actions);
         let terrain = self.terrain;
@@ -694,6 +738,44 @@ impl Computing {
     fn show_start_over(&mut self, ui: &mut Ui) {
         if ui.button("Start over").clicked() {
             self.making.start_over();
+        }
+    }
+
+    /// Whether the result is a file or a live layer.
+    fn show_result(&mut self, ui: &mut Ui) {
+        let text = |is_live: bool| match is_live {
+            true => "A layer on the map",
+            false => "A file",
+        };
+        choice(ui, "Result:", text(self.is_live), |ui| {
+            for is_live in [false, true] {
+                ui.selectable_value(&mut self.is_live, is_live, text(is_live));
+            }
+        });
+    }
+
+    /// The button that adds a live layer, or why it cannot be added. An empty reason says nothing.
+    fn show_live_end(
+        &mut self,
+        ui: &mut Ui,
+        live: Result<LiveOf, String>,
+        name: String,
+        actions: &mut Vec<Action>,
+    ) {
+        self.making.rest();
+        ui.separator();
+        if let Err(problem) = &live
+            && !problem.is_empty()
+        {
+            warning(ui, problem);
+        }
+        let button = ui.add_enabled(live.is_ok(), egui::Button::new("Add to the map"));
+        let hint =
+            "Adds a layer that is worked out from the others while it is drawn. No file is written";
+        if button.on_hover_text(hint).clicked()
+            && let Ok(live) = live
+        {
+            actions.push(Action::AddLive(Box::new(live), name));
         }
     }
 

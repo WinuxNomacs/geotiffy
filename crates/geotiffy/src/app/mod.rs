@@ -54,8 +54,8 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
-    Area, Channel, Crs, Features, LayerData, LayerId, Map, PROJECT_ENDING, PointTable, Project,
-    RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table, Within,
+    Area, Channel, Crs, Features, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, PointTable,
+    Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Style, Table, Within,
 };
 
 use about::About;
@@ -66,7 +66,7 @@ use editing::Editor;
 use exporting::Exporting;
 use files::LayerFile;
 use identify::{Asked, AskedFeatures, Identified};
-use jobs::{Build, Built, Job, Opened, Position, Progress};
+use jobs::{Build, Built, Closing, Job, Opened, Position, Progress};
 use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
@@ -213,6 +213,8 @@ struct App {
     /// The folder that each file dialog was last left in.
     folders: open_dialog::Folders,
     reloading: Vec<(LayerId, Job<Result<Opened, String>>)>,
+    /// Live layers being worked out, with their names.
+    making_live: Vec<(LiveOf, String, Job<Opening>)>,
     asking: Option<Job<Result<Vec<PathBuf>, String>>>,
     /// Layers, and whether overviews that they have already are to be replaced.
     to_build: VecDeque<(LayerId, bool)>,
@@ -307,6 +309,8 @@ type ReadPolygons = Result<Polygons, String>;
 /// `None` when no file was chosen.
 type Chosen = Result<Option<PathBuf>, String>;
 
+type Opening = Result<Opened, String>;
+
 /// `None` when no file was chosen.
 type LoadedTable = Result<Option<Vec<Row>>, String>;
 
@@ -327,6 +331,9 @@ struct Shown {
     problem: Option<String>,
     /// Why the style kept beside the file is not used.
     style_problem: Option<String>,
+    /// For a live layer: the versions of the files of its sources that it was last worked out from, `None` for one that is not
+    /// on the map.
+    followed: Vec<Option<u64>>,
 }
 
 enum Overviews {
@@ -388,6 +395,7 @@ impl App {
             folders: open_dialog::Folders::default(),
             opening: None,
             reloading: Vec::new(),
+            making_live: Vec::new(),
             asking: None,
             to_build: VecDeque::new(),
             building: None,
@@ -700,6 +708,7 @@ impl App {
         self.basemaps.receive(context);
         self.receive_moved(context);
         self.receive_reloaded(context);
+        self.receive_live(context);
         self.receive_vector_jobs(context);
         self.receive_overviews(context);
         self.receive_edits(context);
@@ -709,6 +718,8 @@ impl App {
         self.receive_projects(context);
         self.give_up_unwanted_project();
         self.receive_found_file();
+        // After all that can change a file.
+        self.follow_sources(context);
         self.analysing.summing.receive(context);
         if self.is_analysing() {
             let rasters = candidates(&self.map, &self.shown);
@@ -841,6 +852,139 @@ impl App {
         }
     }
 
+    /// What a live layer is worked out from. `None` for any other layer.
+    fn live_of(&self, layer: LayerId) -> Option<LiveOf> {
+        match &self.map.layer(layer)?.data {
+            LayerData::Raster(raster) => raster.live.clone(),
+            _ => None,
+        }
+    }
+
+    /// The versions of the files of the sources of a live layer, as they are now. One that stops being shown gets a new one
+    /// too.
+    fn versions_of(&self, live: &LiveOf) -> Vec<Option<u64>> {
+        let version = |(_, source): &(String, LayerId)| Some(self.shown.get(source)?.version.file);
+        live.sources.iter().map(version).collect()
+    }
+
+    /// Starts working out a new live layer, which is added to the map once it is ready.
+    fn add_live(&mut self, live: LiveOf, name: String, context: &egui::Context) {
+        let files = live
+            .sources
+            .iter()
+            .map(|(_, source)| self.shown.get(source));
+        let Some(files) = files
+            .map(|it| Some(it?.file.clone()))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return self.messages.push(format!(
+                "{name} cannot be worked out: a layer that it reads has been removed."
+            ));
+        };
+        let map = self.crs_for_a_raster();
+        let (asked, called) = (live.clone(), name.clone());
+        let job = Job::start(context, move || {
+            jobs::open_live(&asked, &called, files, map.as_ref(), None)
+        });
+        self.making_live.push((live, name, job));
+    }
+
+    fn receive_live(&mut self, context: &egui::Context) {
+        let mut finished = Vec::new();
+        self.making_live
+            .retain_mut(|(live, name, job)| match job.result() {
+                None => true,
+                Some(result) => {
+                    finished.push((live.clone(), std::mem::take(name), result));
+                    false
+                }
+            });
+        for (live, name, result) in finished {
+            match result.unwrap_or_else(|| Err("working it out stopped unexpectedly".into())) {
+                Ok(opened) => {
+                    let followed = self.versions_of(&live);
+                    let layer = self.add(opened, context);
+                    if let Some(added) = self.map.layer_mut(layer) {
+                        added.name = name;
+                        if let LayerData::Raster(raster) = &mut added.data {
+                            raster.live = Some(live);
+                        }
+                    }
+                    if let Some(shown) = self.shown.get_mut(&layer) {
+                        shown.followed = followed;
+                    }
+                }
+                Err(message) => self
+                    .messages
+                    .push(format!("{name} cannot be shown: {message}")),
+            }
+        }
+    }
+
+    /// Works out a live layer again when a file that it reads has changed, as by an edit, or is gone.
+    fn follow_sources(&mut self, context: &egui::Context) {
+        let lives = self
+            .map
+            .layers()
+            .iter()
+            .filter_map(|layer| match &layer.data {
+                LayerData::Raster(raster) => Some((layer.id(), raster.live.clone()?)),
+                _ => None,
+            });
+        let lives: Vec<(LayerId, LiveOf)> = lives.collect();
+        for (layer, live) in lives {
+            let now = self.versions_of(&live);
+            if let Some(shown) = self.shown.get_mut(&layer)
+                && shown.followed != now
+            {
+                shown.followed = now;
+                self.work_out_again(layer, live, context);
+            }
+        }
+    }
+
+    /// Every live layer is worked out from its sources as they are now, or is being so.
+    #[cfg(test)]
+    fn follows_sources(&self) -> bool {
+        (self.map.layers().iter()).all(|layer| match (&layer.data, self.shown.get(&layer.id())) {
+            (LayerData::Raster(raster), Some(shown)) => {
+                (raster.live.as_ref()).is_none_or(|live| shown.followed == self.versions_of(live))
+            }
+            _ => true,
+        })
+    }
+
+    /// From the files of its sources as they are now. A live layer that one is missing from is not shown, and says why.
+    fn work_out_again(&mut self, layer: LayerId, live: LiveOf, context: &egui::Context) {
+        let files = live.sources.iter().map(|(name, source)| {
+            let shown = self
+                .shown
+                .get(source)
+                .filter(|shown| shown.position.is_ok());
+            shown.map(|shown| shown.file.clone()).ok_or(name)
+        });
+        let files: Result<Vec<LayerFile>, &String> = files.collect();
+        let files = match files {
+            Ok(files) => files,
+            Err(name) => {
+                let why = format!("{name}, which it is worked out from, is not on the map");
+                self.reloading.retain(|(other, _)| *other != layer);
+                if let Some(shown) = self.shown.get_mut(&layer) {
+                    shown.position = Err(why);
+                }
+                // Those that read this one follow.
+                return self.read_anew(layer);
+            }
+        };
+        let (map, style) = (self.map.crs().cloned(), self.style(layer).cloned());
+        let name = (self.map.layer(layer)).map_or_else(String::new, |it| it.name.clone());
+        let job = Job::start(context, move || {
+            jobs::open_live(&live, &name, files, map.as_ref(), style.as_ref())
+        });
+        self.reloading.retain(|(other, _)| *other != layer);
+        self.reloading.push((layer, job));
+    }
+
     fn receive_overviews(&mut self, context: &egui::Context) {
         if let Some(build) = self.building.take() {
             match build.job.result() {
@@ -866,8 +1010,11 @@ impl App {
             if let Some(shown) = self.shown.get(&layer) {
                 let (file, map) = (shown.file.clone(), self.map.crs().cloned());
                 let style = self.style(layer).cloned();
-                let closer = self.reader.closer();
-                let build = Build::start(context, layer, file, replace, map, style, closer);
+                let closing = Closing {
+                    closer: self.reader.closer(),
+                    layers: self.closed_with(layer),
+                };
+                let build = Build::start(context, layer, file, replace, map, style, closing);
                 self.building = Some(build);
             }
         }
@@ -979,7 +1126,11 @@ impl App {
         {
             self.start_over();
         }
-        let data = LayerData::Raster(Box::new(RasterLayer { info, style }));
+        let data = LayerData::Raster(Box::new(RasterLayer {
+            info,
+            style,
+            live: None,
+        }));
         let before = self.map.crs().cloned();
         let shown_before = self.shown_crs().cloned();
         let layer = self.map.add(name, data);
@@ -1009,6 +1160,7 @@ impl App {
             version: Version { file: 0, style: 0 },
             problem: None,
             style_problem: opened.style_problem.clone(),
+            followed: Vec::new(),
         };
         self.shown.insert(layer, shown);
         if opened.needs_overviews {
@@ -1134,6 +1286,7 @@ impl App {
                 }
             }
             Action::Reload(layer) => self.leave(Leaving::Reload(layer), context),
+            Action::AddLive(live, name) => self.add_live(*live, name, context),
             Action::BuildAgain(layer) => {
                 if let Some(shown) = self.shown.get_mut(&layer) {
                     let replace = matches!(shown.overviews, Overviews::Old);
@@ -1238,6 +1391,9 @@ impl App {
         let Some(shown) = self.shown.get(&layer) else {
             return self.reload_vector(layer, context);
         };
+        if let Some(live) = self.live_of(layer) {
+            return self.work_out_again(layer, live, context);
+        }
         let file = shown.file.clone();
         let (map, style) = (self.map.crs().cloned(), self.style(layer).cloned());
         let job = Job::start(context, move || {

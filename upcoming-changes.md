@@ -40,7 +40,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 and 2 are merged. Next is part 3, on a branch `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is next. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
@@ -263,11 +263,52 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
 
 1. Histogram to drag, light from several sides (done, merged)
 2. Values between two limits, with area and volume (done, merged)
-3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits
+3. Live layers in the engine and the window: formula and terrain, "Make a file", following unsaved edits (done, merged)
 4. Live layers in projects, `picture` and Python
 5. Indices
 6. Shading with a height layer
 7. Contour lines as a style
+
+### Part 3: how live layers are built (2026-12-20, from GDAL 3.13.4's source)
+
+- **A live layer is a GDAL virtual raster (VRT) in memory** whose band is computed by a pixel function written in Rust and
+  registered with GDAL (`GDALAddDerivedBandPixelFuncWithArgs`). So it is a `Raster` like any other: drawing, styles, histograms,
+  clicks, statistics and every tool read it without knowing, and "Make a file" is `convert` of it. Drawing it opens it on each
+  thread, as a file is. Read in `frmts/vrt/vrtderivedrasterband.cpp`: a derived band reads each source at the size asked for, so a
+  source's overviews serve a map zoomed out.
+- **Formula:** one source band for each band the formula names, all on the pixels of the first source (warped as `sheets.rs` does for
+  `calculate`). The pixel function runs the same `Program` as `calculate`. Correction to the decision above: `calculate` itself works
+  on the finest pixels of its files; "Make a file" of a live layer keeps the pixels of its first source, so the two agree.
+- **Terrain:** GDAL refuses `<BufferRadius>` for pixel functions not in Python, and we do not patch it. So the band has nine sources,
+  the heights shifted by one pixel each way: the function gets each pixel with its neighbours, also across the edge of a request.
+  Where a source has nothing, beyond the edge or outside the place of a file, it gives the band's no data, which is NaN. It learns where the request
+  begins (`xoff`, `yoff`) and the geotransform, but not how much the request is reduced. So the VRT names an `<Overview>` for each power
+  of two, each a VRT of its own over that level of the source (its overview, or the source read reduced), shifted by one pixel of that
+  level. The map reads in powers of two aligned to them (`placed.rs`), so each read is 1:1 at some level. Reads at other sizes go
+  through one level at 1:1 and are resampled in Rust. All of this is checked in `live.rs`'s first test, which an update of GDAL runs.
+  The processed datasets of GDAL (`vrtprocesseddataset.cpp`) know the spacing but read no border, so they do not serve.
+- **Levels for formulas too,** read from the sources reduced, so that a live layer says it has overviews and the map never draws it
+  from samples.
+- **Built and tested** (`crates/core/src/live.rs`, `crates/core/tests/live.rs`): `Live::new(&Recipe, &[Named])` for formulas and the six
+  kinds of terrain. Each source is first written as a VRT that names it with its mask and open options (warped VRTs keep no open
+  options, `vrtwarped.cpp`); sources on other pixels are warped per level as `calculate` would choose (bilinear, or nearest for
+  classes), from their overviews. Checked against `calculate`, `terrain` (also in degrees, where the latitude of each row counts) and
+  `gdalwarp`, zoomed out against the heights read at that size, and parts read alone against the whole. Every piece broken on purpose
+  was noticed. Terrain read at a size between two levels is read one to one from the finer level, each pixel taken from the nearest
+  (so a slope is never worked out on heights GDAL has thinned); a formula read so is the sources read at that size, as GDAL does it.
+- **The window, built and tested** (`app/files.rs`, `app/jobs.rs`, `app/mod.rs`, tests in `app/tests/live.rs`): a live layer is a raster
+  layer (`RasterLayer::live` in `map.rs`, not a kind of its own as planned, so that every tool reads it without a change) whose
+  `LayerFile` opens the live raster. "Calculate" and "Terrain" have "Result: A file / A layer on the map". Each frame, after all that can
+  change a file, a live layer whose sources' files have a new version (an edit, an undo, a save, a reload) is worked out again; one whose
+  source is gone is not shown and says which. Saving a source first closes the live layers that read it (GDAL closes a VRT's sources
+  with it: `~GDALProxyPoolDataset`), and a tool reading a live layer keeps its sources from being replaced. "Export" is "Make a file" in
+  its menu; editing it and keeping its style beside a file are refused, with the reason. Projects leave live layers out until part 4. A
+  live layer can never read itself: its sources are layers that exist before it, and nothing changes them later (part 4 checks
+  projects). Every piece the tests cover was broken once and noticed.
+- **Results of part 3** (2026-12-20): Windows 960 Rust tests and 180 Python tests pass, Linux (el9) 957 and 186; clippy, fmt, deny and
+  notices clean. In the real window (`live.ps1`), the slope of the hills is added as a live layer, a raised triangle of the hills makes
+  it level (black) inside, "Undo" brings it back, and "Make a file" opens "Export" for it; the window closes with exit code 0. Seen there:
+  one raised pixel cannot be seen zoomed out, and Horn's slope at a pixel leaves out its own height, so the script raises an outline.
 
 ### For a 3D view later
 

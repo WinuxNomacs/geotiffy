@@ -100,7 +100,7 @@ impl Tool {
 #[derive(Clone, PartialEq)]
 enum Question {
     Histogram {
-        source: Source,
+        source: Box<Source>,
         band: usize,
         finish: Finish,
     },
@@ -318,7 +318,7 @@ impl Analysing {
         }
         self.question = match self.tool {
             Tool::Histogram => self.chosen(rasters).map(|raster| Question::Histogram {
-                source: raster.source.clone(),
+                source: Box::new(raster.source.clone()),
                 band: self.pick.band(raster),
                 finish: Finish {
                     hidden: raster.style.finish.hidden.clone(),

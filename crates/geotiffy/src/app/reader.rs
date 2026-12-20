@@ -442,7 +442,11 @@ mod tests {
 
     fn layer(raster: &Raster) -> LayerId {
         let (info, style) = (raster.info().clone(), raster.first_style().unwrap());
-        let data = LayerData::Raster(Box::new(RasterLayer { info, style }));
+        let data = LayerData::Raster(Box::new(RasterLayer {
+            info,
+            style,
+            live: None,
+        }));
         Map::default().add("map", data)
     }
 

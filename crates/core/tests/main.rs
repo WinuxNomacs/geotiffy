@@ -20,6 +20,7 @@ mod geopackages;
 mod joining;
 mod kml_and_gpx;
 mod labels;
+mod live;
 mod map_tools;
 mod measuring;
 mod overviews;

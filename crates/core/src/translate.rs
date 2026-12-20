@@ -94,6 +94,19 @@ pub(crate) fn pick(source: &Dataset, arguments: &[String]) -> Result<Dataset> {
 
 /// A raster on another grid, as `gdalwarp` makes it. Its pixels are computed when they are read. Close it before `source`.
 pub(crate) fn warp(source: &Dataset, arguments: &[String]) -> Result<Dataset> {
+    warp_into(source, None, arguments)
+}
+
+/// The same, kept in a file when `result` names one, which names `source` by its file.
+pub(crate) fn warp_into(
+    source: &Dataset,
+    result: Option<&Path>,
+    arguments: &[String],
+) -> Result<Dataset> {
+    let name = match result {
+        Some(result) => name_of(result)?,
+        None => CString::default(),
+    };
     let mut all = vec!["-of".to_owned(), "VRT".to_owned()];
     all.extend_from_slice(arguments);
     let mut arguments = Arguments::new(&all)?;
@@ -108,7 +121,7 @@ pub(crate) fn warp(source: &Dataset, arguments: &[String]) -> Result<Dataset> {
             return Err(engine::last_error());
         }
         let dataset = gdal_sys::GDALWarp(
-            c"".as_ptr(),
+            name.as_ptr(),
             ptr::null_mut(),
             1,
             sources.as_mut_ptr(),

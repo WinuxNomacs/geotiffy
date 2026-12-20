@@ -649,7 +649,11 @@ mod tests {
                 range,
                 ..Channel::new(1, Rule::Typed)
             });
-            RasterLayer { info, style }
+            RasterLayer {
+                info,
+                style,
+                live: None,
+            }
         };
         let metres = layer((1.0, 0.0), Some("m"), 350.0, 420.0);
         let mut below = layer((-0.01, 500.0), None, 10_000.0, 20_000.0);

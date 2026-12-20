@@ -69,6 +69,10 @@ outside them, and the area and the two volumes below) and lowers the lower limit
 "direction hidden: True", "moved", "area shown: True" and "limit moved".
 It clicks the handle rather than dragging it: a posted drag of a small handle is lost, since Windows says between the posted moves that the
 mouse has left the window while the real pointer is elsewhere.
+After a change to live layers, `live.ps1` (same arguments, on a copy of the file) adds the slope of the hills as a live layer (`live-slope.png`:
+the slope in grey over the hills, "Worked out from live" under it), raises a drawn outline of the hills to 5000 in the panel "Edit" (`live-edited.png`:
+the slope black inside it, where the ground is level now), takes that back (`live-undone.png`: the slope as before) and opens "Make a file" for it (`live-make.png`: the
+panel "Export" for "Slope of live"). Expect "True" in all of its lines.
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect

@@ -73,6 +73,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   them, and the panel says how large the area shown is and, for heights, what lies above the lower limit and what is missing below the
   upper one. A style with limits is saved as one that Geotiffy 0.1.0 says is from a later version. The same numbers come from
   `geotiffy volume --between LOW,HIGH` and `raster.between(low, high)` in Python, and `geotiffy picture --style` draws such a style.
+- **Live layers:** "Calculate" and "Terrain" in the panel "Analyse" give, with "Result: A layer on the map", a layer that is worked out while
+  the map is drawn, and has no file. It follows the edits of the layers it reads as they are made, also when they are taken back, and a
+  live layer can read another one. Zoomed out, terrain is worked out on larger pixels, where slopes look gentler. "Make a file" in its "..."
+  menu writes what it shows, as "Write to a file" would. A layer whose source is removed says so and is not shown. Projects do not keep live
+  layers yet.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
   For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.

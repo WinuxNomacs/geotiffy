@@ -47,6 +47,8 @@ pub struct Raster {
     tie: Option<PathBuf>,
     /// What `dataset` reads from, when it has to be kept open as long as it: the picture of a KML or KMZ. Closed after it.
     _beneath: Option<Dataset>,
+    /// It is computed from the pixels around each, so it is read reduced only from a level of its own, one to one.
+    reads_by_level: bool,
 }
 
 /// What a raster file says about itself.
@@ -188,6 +190,7 @@ impl Raster {
             ground: OnceCell::new(),
             tie: None,
             _beneath: None,
+            reads_by_level: false,
         }
     }
 
@@ -392,6 +395,9 @@ impl Raster {
             return Err(Error::new("the area to read is not inside the raster"));
         }
         check_block_size(band.block_size())?;
+        if self.reads_by_level && (width, height) != (window.width, window.height) {
+            return self.read_levelled(band, window, width, height);
+        }
         engine::forget_error();
         let buffer = band.read_as::<f64>(
             (window.x as isize, window.y as isize),
@@ -401,6 +407,69 @@ impl Raster {
         )?;
         engine::read_outcome(gdal_sys::CPLErr::CE_None)?;
         Ok(buffer.into_shape_and_vec().1)
+    }
+}
+
+impl Raster {
+    /// Reads a computed raster from the level that is as fine as needed or a little finer, one to one, and takes the nearest of
+    /// its pixels: a function that looks at the pixels around one is only told how far apart they are on a level.
+    fn read_levelled(
+        &self,
+        band: &RasterBand,
+        window: Window,
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<f64>> {
+        let reduction =
+            (window.width as f64 / width as f64).min(window.height as f64 / height as f64);
+        let mut level = None;
+        for index in 0..band.overview_count()? {
+            let overview = band.overview(index as usize)?;
+            let across = self.info.width as f64 / overview.x_size() as f64;
+            if across <= reduction * (1.0 + 1e-9)
+                && level.as_ref().is_none_or(|(_, known)| across > *known)
+            {
+                level = Some((overview, across));
+            }
+        }
+        let (scales, chosen) = match &level {
+            Some((overview, across)) => {
+                let down = self.info.height as f64 / overview.y_size() as f64;
+                ((*across, down), overview)
+            }
+            None => ((1.0, 1.0), band),
+        };
+        let (level_width, level_height) = chosen.size();
+        // The pixels of the level that the window touches.
+        let along = |start: usize, length: usize, scale: f64, whole: usize| {
+            let from = ((start as f64 / scale).floor() as usize).min(whole.saturating_sub(1));
+            let to =
+                (((start + length) as f64 / scale).ceil() as usize).clamp(from + 1, whole.max(1));
+            (from, to - from)
+        };
+        let (x, read_width) = along(window.x, window.width, scales.0, level_width);
+        let (y, read_height) = along(window.y, window.height, scales.1, level_height);
+        let read = Window {
+            x,
+            y,
+            width: read_width,
+            height: read_height,
+        };
+        let values = self.read_from(chosen, read, read.width, read.height)?;
+        let mut taken = Vec::with_capacity(width * height);
+        for row in 0..height {
+            let middle =
+                window.y as f64 + (row as f64 + 0.5) * window.height as f64 / height as f64;
+            let row = ((middle / scales.1).floor() as usize).clamp(y, y + read.height - 1) - y;
+            for column in 0..width {
+                let middle =
+                    window.x as f64 + (column as f64 + 0.5) * window.width as f64 / width as f64;
+                let column =
+                    ((middle / scales.0).floor() as usize).clamp(x, x + read.width - 1) - x;
+                taken.push(values[row * read.width + column]);
+            }
+        }
+        Ok(taken)
     }
 }
 
@@ -460,6 +529,27 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
         .ok_or_else(|| Error::new(format!("GDAL opened it as {driver}")))?;
     let info = describe(&dataset, path, format.1, metadata.len())?;
     Ok(Raster::new(dataset, info))
+}
+
+/// What [`RasterInfo::format`] says of a raster that a file of GDAL computes.
+pub(crate) const COMPUTED: &str = "computed";
+
+/// A raster that a file of GDAL computes, which this program wrote. `reads_by_level` when each of its pixels is worked out from
+/// those around it.
+pub(crate) fn open_computed(path: &Path, reads_by_level: bool) -> Result<Raster> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+            allowed_drivers: Some(&["VRT"]),
+            ..Default::default()
+        },
+    )?;
+    let info = describe(&dataset, path.to_owned(), COMPUTED, 0)?;
+    Ok(Raster {
+        reads_by_level,
+        ..Raster::new(dataset, info)
+    })
 }
 
 /// `tie` is a file this program wrote, which points to the raster and has the overviews beside it.

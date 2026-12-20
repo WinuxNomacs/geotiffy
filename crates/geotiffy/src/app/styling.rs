@@ -238,7 +238,7 @@ impl Styling {
             .show(ui, |ui| self.show_finish(ui, id, &mut style.finish));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            file_buttons(ui, id, actions);
+            file_buttons(ui, id, raster.live.is_none(), actions);
             if rasters.len() > 1 {
                 ui.menu_button("Copy to", |ui| {
                     for (other, name, _) in rasters.iter().filter(|(other, ..)| *other != id) {
@@ -1075,8 +1075,8 @@ fn choose_value_colours(ui: &mut Ui, values: &mut UniqueValues, palette: Option<
 
 /// A row whose fields keep what is being typed when something appears or goes above it: egui tells fields apart by counting
 /// what comes before them. `name` has to be the only one of its kind beside the others.
-/// What keeps a style, brings one back, or starts over.
-pub fn file_buttons(ui: &mut Ui, id: LayerId, actions: &mut Vec<Action>) {
+/// What keeps a style, brings one back, or starts over. A live layer has no file to keep it beside.
+pub fn file_buttons(ui: &mut Ui, id: LayerId, has_file: bool, actions: &mut Vec<Action>) {
     for (text, hint, action) in [
         (
             "Save",
@@ -1099,7 +1099,14 @@ pub fn file_buttons(ui: &mut Ui, id: LayerId, actions: &mut Vec<Action>) {
             Action::FirstStyle(id),
         ),
     ] {
-        if ui.button(text).on_hover_text(hint).clicked() {
+        let is_possible = has_file || !matches!(action, Action::SaveStyle(_));
+        let button = ui.add_enabled(is_possible, egui::Button::new(text));
+        let why = "It is worked out from other layers, and has no file to keep it beside. Save it elsewhere";
+        if button
+            .on_hover_text(hint)
+            .on_disabled_hover_text(why)
+            .clicked()
+        {
             actions.push(action);
         }
     }

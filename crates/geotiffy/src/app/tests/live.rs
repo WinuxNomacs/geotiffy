@@ -1,0 +1,218 @@
+//! Live layers: worked out from other layers while the map is drawn, and again when those change.
+
+use super::editing::{edit, held};
+use super::*;
+
+/// Chooses a live layer as the result of the tool in the panel, and adds it to the map.
+fn add_live(window: &mut Window) {
+    choose(window, "Result:", "A layer on the map");
+    click(window, "Add to the map");
+    wait(window, "the live layer", is_quiet);
+}
+
+/// The values of the first band of a layer of the map, as the map and the tools read them.
+fn values_of(window: &mut Window, place: usize) -> Vec<f64> {
+    let app = app(window);
+    let layer = app.map.layers()[place].id();
+    let (_in_use, raster) = app.shown[&layer].file.open().unwrap();
+    let (width, height) = (raster.info().width, raster.info().height);
+    let whole = geotiffy_core::Window {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    raster.read(1, whole, width, height).unwrap()
+}
+
+/// Opens the panel "Analyse" for a layer, also when it is open already.
+fn look_into(window: &mut Window, layer: &str) {
+    click(window, &format!("More for {layer}"));
+    (window.get_by_role_and_label(egui::Role::Button, "Analyse")).click();
+    window.run_steps(4);
+    wait(window, "the panel", is_quiet);
+}
+
+fn same(one: &[f64], other: &[f64]) -> bool {
+    one.len() == other.len()
+        && (one.iter().zip(other)).all(|(one, other)| {
+            (one.is_nan() && other.is_nan()) || (one - other).abs() <= 1e-4 * one.abs().max(1.0)
+        })
+}
+
+fn hills() -> (TempDir, PathBuf) {
+    let corner = (500_000.0, 4_983_000.0);
+    file(|path| test_files::write_hills(path, 32631, corner, (10.0, -10.0)))
+}
+
+/// Gives the pixel in the middle of the map a value, in the panel "Edit".
+fn change_middle(window: &mut Window, value: &str) -> (usize, usize) {
+    let (x, y) = click_map(window, 0.0, 0.0);
+    wait(window, "the values", is_quiet);
+    write_in(window, "Value:", value);
+    click(window, "Change the pixels");
+    wait(window, "the edit", is_quiet);
+    let column = (x - 500_000.0) / 10.0;
+    (column as usize, ((4_983_000.0 - y) / 10.0) as usize)
+}
+
+#[test]
+fn a_formula_becomes_a_live_layer_that_its_file_agrees_with() {
+    // 20 above with a hole in the fourth column, 10 below.
+    let (folder, mut window) = open_two_for_export();
+    look_into(&mut window, "above");
+    choose(&mut window, "Tool:", "Calculate");
+    choose(&mut window, "Result:", "A layer on the map");
+    window.get_by_label_contains("Type a formula, such as");
+    assert!(!is_enabled(&window, "Add to the map"));
+    let formula = "\"above@1\" * 2 - \"below@1\"";
+    let field = window.get_by_role(egui::Role::MultilineTextInput);
+    field.focus();
+    window.step();
+    (window.get_by_role(egui::Role::MultilineTextInput)).type_text(formula);
+    window.run_steps(2);
+    window.get_by_label_contains("Worked out while the map is drawn, on the pixels of above");
+    click(&mut window, "Add to the map");
+    wait(&mut window, "the live layer", is_quiet);
+    assert_eq!(layers(&mut window), [formula, "above", "below"]);
+    window.get_by_label("Worked out from above, below");
+    let live = values_of(&mut window, 0);
+    assert_eq!((live.len(), live[2], live[4]), (600, 30.0, 30.0));
+    assert!(live[3].is_nan(), "where above has no data");
+
+    // "Make a file" writes what the map shows, and so does "Write to a file".
+    click(&mut window, &format!("More for {formula}"));
+    click(&mut window, "Make a file");
+    wait(&mut window, "what will be made", is_quiet);
+    let made = folder.path().join("made.tif");
+    export(&mut window, &made);
+    assert!(same(&stored(&made), &live));
+    look_into(&mut window, "above");
+    choose(&mut window, "Result:", "A file");
+    let written = folder.path().join("written.tif");
+    make(&mut window, Maker::Analysis, &written);
+    assert!(same(&stored(&written), &live));
+}
+
+#[test]
+fn live_terrain_follows_the_edits_of_its_layer_also_through_another_live_layer() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    add_live(&mut window);
+    assert_eq!(layers(&mut window), ["Slope of map", "map"]);
+    window.get_by_label("Worked out from map");
+    // As the file that "Terrain" writes.
+    choose(&mut window, "Result:", "A file");
+    let written = folder.path().join("slope.tif");
+    make(&mut window, Maker::Analysis, &written);
+    assert_eq!(layers(&mut window), ["slope", "Slope of map", "map"]);
+    let slopes = values_of(&mut window, 1);
+    assert!(same(&stored(&written), &slopes));
+
+    // A formula over the live layer is live too.
+    look_into(&mut window, "Slope of map");
+    choose(&mut window, "Tool:", "Calculate");
+    choose(&mut window, "Result:", "A layer on the map");
+    click(&mut window, "Use the values of Slope of map");
+    click(&mut window, "Add to the map");
+    wait(&mut window, "the live layer", is_quiet);
+    assert_eq!(layers(&mut window)[0], "\"Slope of map@1\"");
+    assert!(same(&values_of(&mut window, 0), &slopes));
+
+    // An edit of the heights, its undo and its redo reach both.
+    edit(&mut window, "map");
+    let (x, y) = change_middle(&mut window, "5000");
+    let width = info(&path).width;
+    let beside = y * width + x + 1;
+    let steep = values_of(&mut window, 2)[beside];
+    assert!(
+        steep > 80.0 && slopes[beside] < 45.0,
+        "{steep}, {}",
+        slopes[beside]
+    );
+    assert_eq!(values_of(&mut window, 0)[beside], steep);
+    click(&mut window, "Undo");
+    wait(&mut window, "the edit", is_quiet);
+    assert!(same(&values_of(&mut window, 2), &slopes));
+    assert!(same(&values_of(&mut window, 0), &slopes));
+    click(&mut window, "Redo");
+    wait(&mut window, "the edit", is_quiet);
+    assert_eq!(values_of(&mut window, 0)[beside], steep);
+
+    // Saved, the file is replaced, which nothing that reads it keeps from being done.
+    click(&mut window, "Save");
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(held(&path, (x, y)), 5000.0);
+    assert_eq!(values_of(&mut window, 2)[beside], steep);
+    assert_eq!(values_of(&mut window, 0)[beside], steep);
+}
+
+#[test]
+fn a_live_layer_whose_source_is_removed_is_not_shown_and_says_why() {
+    let (_folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    choose(&mut window, "Find:", "Aspect");
+    add_live(&mut window);
+    look_into(&mut window, "Aspect of map");
+    choose(&mut window, "Tool:", "Terrain");
+    add_live(&mut window);
+    assert_eq!(
+        layers(&mut window),
+        ["Aspect of Aspect of map", "Aspect of map", "map"]
+    );
+    click(&mut window, "More for map");
+    click(&mut window, "Remove from the map");
+    wait(&mut window, "the layers", is_quiet);
+    window.get_by_label("Not shown: map, which it is worked out from, is not on the map");
+    // Which leaves the one that reads it without a source too.
+    window.get_by_label("Not shown: Aspect of map, which it is worked out from, is not on the map");
+}
+
+#[test]
+fn a_live_layer_has_no_file_to_edit_or_to_keep_its_style_beside() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    choose(&mut window, "Find:", "Hillshade");
+    add_live(&mut window);
+    assert_eq!(layers(&mut window)[0], "Hillshade of map");
+    edit(&mut window, "Hillshade of map");
+    window.get_by_label_contains("It is worked out from other layers and has no file of its own.");
+    click(&mut window, "More for Hillshade of map");
+    click(&mut window, "Style");
+    assert!(!is_enabled(&window, "Save"));
+    assert!(is_enabled(&window, "Save as"));
+    // Nothing is written beside the file of its source either.
+    assert_eq!(names(&folder), ["map.tif"]);
+}
+
+/// As for the file itself: Windows refuses to replace a file that is open.
+#[test]
+fn a_source_is_saved_only_when_nothing_reads_a_live_layer_of_it() {
+    let (_folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    add_live(&mut window);
+    edit(&mut window, "map");
+    let pixel = change_middle(&mut window, "5000");
+    let live = app(&mut window).map.layers()[0].id();
+    let reading = app(&mut window).shown[&live].file.open().unwrap();
+    click(&mut window, "Save");
+    let text = "Waiting until nothing else reads the file, such as an export";
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while window.query_by_label(text).is_none() {
+        assert!(Instant::now() < deadline);
+        window.step();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_ne!(held(&path, pixel), 5000.0);
+    drop(reading);
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(held(&path, pixel), 5000.0);
+}

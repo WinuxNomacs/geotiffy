@@ -123,10 +123,7 @@ impl Order {
     /// What the user is told while it is being written.
     fn doing(&self) -> String {
         let from = match &self.sources[..] {
-            [source] => {
-                let name = source.path().file_name().unwrap_or_default();
-                name.to_string_lossy().into_owned()
-            }
+            [source] => source.file_name(),
             several => format!("{} layers", several.len()),
         };
         match &self.recipe {
@@ -143,8 +140,8 @@ impl Order {
     }
 
     pub fn suggested_name(&self) -> String {
-        let stem = self.sources[0].path().file_stem().unwrap_or_default();
-        let after = |ending: &str| format!("{}-{ending}.tif", stem.to_string_lossy());
+        let stem = self.sources[0].stem();
+        let after = |ending: &str| format!("{stem}-{ending}.tif");
         match &self.recipe {
             Recipe::Convert => after("export"),
             Recipe::Join(Joining::OnTop) => "merged.tif".into(),
@@ -164,7 +161,7 @@ impl Order {
                 Task::Colour(_) => after("colours"),
             },
             Recipe::Contours { kind, .. } => {
-                format!("{}-contours.{}", stem.to_string_lossy(), kind.endings()[0])
+                format!("{stem}-contours.{}", kind.endings()[0])
             }
         }
     }

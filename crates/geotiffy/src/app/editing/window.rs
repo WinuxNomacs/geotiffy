@@ -123,7 +123,29 @@ impl App {
             .collect()
     }
 
+    /// Those that show the file of a layer, and the live layers that read it: what closes it before it is replaced.
+    pub(in crate::app) fn closed_with(&self, layer: LayerId) -> Vec<LayerId> {
+        let mut layers = self.with_same_file(layer);
+        for same in layers.clone() {
+            for reader in self.map.readers_of(same) {
+                if !layers.contains(&reader) {
+                    layers.push(reader);
+                }
+            }
+        }
+        layers
+    }
+
     fn why_not_to_edit(&self, layer: LayerId) -> Option<String> {
+        if self
+            .shown
+            .get(&layer)
+            .is_some_and(|shown| shown.file.is_live())
+        {
+            return Some(
+                "It is worked out from other layers and has no file of its own. Export it to a file to edit that.".into(),
+            );
+        }
         let same = self.with_same_file(layer);
         let is_asked = |layer: &LayerId| {
             (self.shown.get(layer)).is_some_and(|it| matches!(it.overviews, Overviews::Asked))
@@ -166,7 +188,7 @@ impl App {
             file: shown.file.clone(),
             map: self.map.crs().cloned(),
             style: self.style(layer).cloned(),
-            layers: self.with_same_file(layer),
+            layers: self.closed_with(layer),
             closer: self.reader.closer(),
         };
         self.editing.start(context, layer, step, place);

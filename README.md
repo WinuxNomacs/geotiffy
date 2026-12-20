@@ -173,7 +173,8 @@ then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for th
   "Compare" says whether two layers hold the same, and by how much their values differ.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
-  to match: they are brought onto the same pixels first.
+  to match: they are brought onto the same pixels first. A formula, and the terrain below, can also be a live layer on the map instead
+  of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" in its "..." menu writes it.
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
   lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Colours of the style" writes a layer as it
   looks on the map, in full resolution.
