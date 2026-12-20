@@ -30,6 +30,7 @@ mod polygon_choice;
 mod projects;
 mod reader;
 mod saving;
+mod scene3d;
 mod settings;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
