@@ -731,6 +731,35 @@ mod tests {
     }
 
     #[test]
+    fn a_map_in_degrees_has_its_sides_in_metres_and_one_without_a_place_on_the_earth_in_its_units()
+    {
+        let around = |x: f64, y: f64, half: f64| Area {
+            west: x - half,
+            south: y - half,
+            east: x + half,
+            north: y + half,
+        };
+        let degrees = Ruler::new(Some(&geotiffy_core::Crs::from_epsg(4326).unwrap())).unwrap();
+        let (across, down) = metres_per_unit(Some(&degrees), &around(3.0, 45.0, 0.1));
+        // A degree of longitude at 45 degrees north, and one of latitude there, on WGS 84.
+        assert!((across / 78_847.0 - 1.0).abs() < 0.002, "{across}");
+        assert!((down / 111_132.0 - 1.0).abs() < 0.002, "{down}");
+        let utm = Ruler::new(Some(&geotiffy_core::Crs::from_epsg(32631).unwrap())).unwrap();
+        let (across, down) = metres_per_unit(Some(&utm), &around(500_000.0, 4_983_000.0, 1_000.0));
+        // On the middle meridian of the zone, UTM shortens by 0.9996.
+        assert!(
+            (across - 1.0 / 0.9996).abs() < 1e-4 && (down - 1.0 / 0.9996).abs() < 1e-4,
+            "{across} {down}"
+        );
+        let flat = Ruler::new(None).unwrap();
+        assert_eq!(
+            metres_per_unit(Some(&flat), &around(10.0, 10.0, 1.0)),
+            (1.0, 1.0)
+        );
+        assert_eq!(metres_per_unit(None, &around(10.0, 10.0, 1.0)), (1.0, 1.0));
+    }
+
+    #[test]
     fn a_new_style_keeps_the_old_tiles_until_it_comes_and_a_new_file_does_not() {
         let mut scene = scene();
         let needed = [place(2, 0, 0)];

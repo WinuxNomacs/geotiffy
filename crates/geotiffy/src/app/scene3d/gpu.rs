@@ -888,6 +888,44 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_far_from_the_origin_of_its_map_is_drawn_as_one_near_it() {
+        let state = card();
+        let (device, queue) = (&state.device, &state.queue);
+        // A UTM place in the north of France, in metres with millimetres.
+        let mut pictures = Vec::new();
+        for (east, north) in [(0.0, 0.0), (500_123.456, 4_982_234.567)] {
+            let mut renderer = Renderer::new(device);
+            let camera = Camera {
+                target: (east, north),
+                height: 0.0,
+                heading: 0.4,
+                tilt: 1.3,
+                distance: 300.0,
+            };
+            let area = Area {
+                west: east - 500.0,
+                south: north - 500.0,
+                east: east + 500.0,
+                north: north + 500.0,
+            };
+            // Ripples a metre high, two metres apart.
+            let ripples = heights(area, |x, y| {
+                ((x - east) * 3.0).sin() + ((y - north) * 3.0).cos()
+            });
+            renderer.upload(device, queue, 1, &plain(ORANGE), &ripples);
+            pictures.push(draw(
+                &state,
+                &mut renderer,
+                &camera,
+                &[placed(&camera, 1, area)],
+                SIZE,
+            ));
+        }
+        let differ = (pictures[0].iter().zip(&pictures[1])).filter(|(one, other)| one != other);
+        assert_eq!(differ.count(), 0);
+    }
+
+    #[test]
     fn a_frame_is_drawn_at_the_size_asked_for_and_leaves_out_tiles_not_on_the_card() {
         let state = card();
         let mut renderer = Renderer::new(&state.device);
