@@ -84,6 +84,7 @@ impl App {
             || self.opening_vector.is_some()
             || !self.waiting.is_empty()
             || !self.project_layers.is_empty()
+            || !self.waiting_live.is_empty()
             || self.loading_project.is_some();
         if self.map.layers().is_empty() && !is_opening {
             let chosen = show_hint(&context, window, &self.recent);

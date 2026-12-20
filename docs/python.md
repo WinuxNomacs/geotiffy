@@ -123,6 +123,28 @@ Most of them take the options of `convert` too, so `surface.terrain("slope", "sl
 `geotiffy.Changes` lists them. An existing file is replaced only with `overwrite=True`. [The commands](command-line.md) have the same
 tools, and describe them, and [the formulas](command-line.md#calculate), in more detail.
 
+## Live rasters
+
+A live raster is worked out as it is read, and has no file. It reads its sources as they are on the disk, or with the edits that a
+view of them shows:
+
+```python
+slope = geotiffy.live_terrain("slope", surface)
+steep = geotiffy.live_formula("A > 30", [slope])                    # 1 where the ground is steeper than 30 degrees
+print(steep.read(size=(300, 375)).mean())                           # on larger pixels, where slopes look gentler
+steep.convert("steep.tif")                                          # what it shows, as a file
+steep.close()
+slope.close()
+```
+
+- `live_formula` takes a formula and its sources as `calculate` does, and `live_terrain` what `raster.terrain` does, without the file. A
+  live raster can read another one, and every tool that reads a raster takes one.
+- Its pixels are those of the first raster that it uses. Read at a smaller size, terrain is worked out on larger pixels. Shades keep
+  their fractions, which a file of them rounds.
+- It keeps the files of its sources open until it is closed, as `geotiffy.open` does, and on Windows a file that is open cannot be
+  replaced by saving edits to it. One that reads `edit.view()` is closed with the view, when the edits are saved or given up.
+- It has no file to edit, to give overviews or to send to another process: `convert` writes one.
+
 ## Tools that return numbers
 
 ```python
@@ -394,6 +416,24 @@ again.view = (391000, 5818000, 392000, 5819000)                      # in the co
 picture = again.picture((1000, 1000))
 ```
 
+A live layer is worked out from other layers of its project while the map is drawn, as a live raster is, and the project keeps how:
+
+```python
+ground = geotiffy.Layer("surface.tif", visible=False)
+shaded = geotiffy.Project([
+    geotiffy.Layer(formula="surface - 100", of={"surface": ground}, opacity=0.5),
+    geotiffy.Layer(terrain="hillshade", of=ground, several_sides=True),
+    ground,
+])
+shaded.save_picture("shaded.png", 1000)
+```
+
+- A live layer takes `formula` or `terrain`, and `of`: a layer, or a list or dictionary of them, which must be in the same project, also
+  when they are hidden. A formula calls them as `calculate` calls files: A is the first, or by the name of a layer or of the dictionary.
+  A terrain takes `band`, `percent`, `direction`, `several_sides`, `height` and `exaggeration` as `raster.terrain` does.
+- It can be worked out from another live layer, down to 16 of them, but never from itself. Its name is that of its terrain and source,
+  as in "Hillshade of surface", or its formula. The window shows such a project with the same live layers, which follow edits there.
+- Geotiffy 0.1.0 refuses a project with live layers as one from a later version; other projects are saved as before.
 - `crs` is the coordinate system of the map. Without it, the map has that of the lowest raster, or else of the lowest file of points,
   lines and polygons.
 - A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each

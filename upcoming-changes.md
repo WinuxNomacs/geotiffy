@@ -40,11 +40,17 @@ Say in each plan what that means for it. What it means in general is [below](#la
 1 to 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): "See it while you change it" is planned with the user ([plan](#next-see-it-while-you-change-it)), and
-parts 1 to 3 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 4, live layers in projects, `picture` and Python, is next. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
+parts 1 to 4 are merged ([how live layers are built](#part-3-how-live-layers-are-built-2026-12-20-from-gdal-3134s-source)). Part 5,
+indices (NDVI, NDRE, NDWI, SAVI, EVI; VARI, ExG, GLI), is next, on `see-it-change`. macOS is merged, and nothing since 0.1.0 is released. Still to try on the Mac by a person: the trackpad and
 light mode.
 
 **Done**
 
+- See it while you change it, part 4 (2026-12-20): live layers in projects (version 4), `picture` and Python (`Layer(formula=...,
+  of=...)`, `Layer(terrain=..., of=...)`, `live_formula`, `live_terrain`). Not released yet. Code in `crates/core/src/project.rs`,
+  `crates/geotiffy/src/app/projects.rs`, `crates/python/geotiffy/_projects.py` and `_tools.py`; tests in `crates/core/tests/projects.rs`,
+  `app/tests/live.rs`, `crates/geotiffy/tests/command_line.rs`, `crates/python/tests/test_maps.py` and `test_tools.py`; what was found
+  [in the plan](#part-4-live-layers-in-projects-picture-and-python). Checked on Windows, on Linux (el9) and in the real window.
 - Vector layers, viewing, parts 6 to 8 (2026-12-20): GeoPackage layers and rasters ([part 6](#part-6-geopackage)), KML, KMZ and
   GPX with a reader of our own ([part 7](#part-7-kml-kmz-and-gpx)), and the polygons of a layer of the map in "Export", "Edit", "Zones" and
   "Volume", with files of polygons in every format but DXF, `--polygons-layer` and Python's `polygons=` taking a vector
@@ -309,6 +315,25 @@ limits, layers that are computed and have no file, indices, an orthophoto shaded
   notices clean. In the real window (`live.ps1`), the slope of the hills is added as a live layer, a raised triangle of the hills makes
   it level (black) inside, "Undo" brings it back, and "Make a file" opens "Export" for it; the window closes with exit code 0. Seen there:
   one raised pixel cannot be seen zoomed out, and Horn's slope at a pixel leaves out its own height, so the script raises an outline.
+
+### Part 4: live layers in projects, `picture` and Python
+
+- **Decided by the user, 2026-12-20:** Python makes live layers both ways: `geotiffy.Layer` takes a formula or a terrain over other
+  layers of its project (`geotiffy.Layer(terrain="slope", of=ground)`, `geotiffy.Layer(formula='"new@1" - "old@1"', of={"new": new,
+  "old": ground})`), so a script makes the same projects as the window; and `geotiffy.live_formula` and `geotiffy.live_terrain` give a
+  `Raster` whose values are worked out as they are read, without a file.
+- **Projects, version 4:** a live layer is an entry with its style and `"live"`: the formula, or the terrain with its band and settings
+  (the light as style files write it), and its sources as places in the list of layers, counted from 1, each with the name the formula
+  calls it. Written as version 4 only when a project has a live layer; earlier versions refuse it as made by a later version. Reading
+  refuses a source that is not a raster or a live layer, a place outside the list, and a live layer that reads itself, directly or
+  through others.
+- **Drawing** (`Project::draw`, so `geotiffy picture` and Python): live layers are made from their sources' files as they are on the
+  disk, in the order that their sources need.
+- **The window** opens such a project with each live layer worked out once its sources are open, and saves them.
+- **Built (2026-12-20):** as above. A live layer whose source cannot be shown keeps its place as a missing layer that says from what it
+  is worked out, and comes back when "Find the file" brings that source back. A live raster in Python keeps its sources' files open, as
+  `open` does; one over `edit.view()` closes with the view, since on Windows the edits could not be saved while it read them. A live
+  hillshade keeps the fractions that a file of shades rounds. Every test was seen to fail with the code it covers broken.
 
 ### For a 3D view later
 

@@ -4,6 +4,7 @@ every option reaches it.
 
 import json
 import math
+import pickle
 import warnings
 
 import numpy as np
@@ -583,3 +584,53 @@ def test_a_short_name_still_works_from_another_folder(hills, heights, tmp_path, 
     geotiffy.calculate("A * 2", [raster], "twice.tif")
     assert same(tmp_path / "other" / "twice.tif", heights * 2)
     assert raster.at(WEST + 5, NORTH - 2, crs=32631).values == [0]
+
+
+def test_live_rasters_are_worked_out_as_they_are_read(hills, heights, tmp_path):
+    raster = geotiffy.open(hills)
+    raster.terrain("slope", tmp_path / "slope.tif")
+    slope = geotiffy.live_terrain("slope", raster)
+    assert slope.is_live and not raster.is_live
+    assert np.array_equal(slope.read(), geotiffy.open(tmp_path / "slope.tif").read(), equal_nan=True)
+    # A live raster reads another, as a tool does.
+    steep = geotiffy.live_formula("A * 2 - B", [slope, hills])
+    expected = slope.read() * 2 - heights
+    assert np.allclose(steep.read(), expected, atol=1e-4, equal_nan=True)
+    shade = geotiffy.live_terrain("hillshade", hills, several_sides=True, height=30)
+    raster.terrain("hillshade", tmp_path / "shade.tif", several_sides=True, height=30)
+    # A file of shades holds whole numbers, and a live one keeps their fractions.
+    assert np.allclose(shade.read(), geotiffy.open(tmp_path / "shade.tif").read(), atol=0.5, equal_nan=True)
+    assert shade.read().dtype == np.float32
+
+    for it in (slope, steep, shade):
+        it.close()
+
+    # Edits that are not saved are read as they are now, and the raster closes with them, so that they can be saved.
+    with raster.edit() as edit:
+        edit.set(1000, pixel=(7, 5))
+        doubled = geotiffy.live_formula("twice * 2", {"twice": edit.view()})
+        over = geotiffy.live_terrain("slope", doubled)
+        assert doubled.read()[5, 7] == 2000
+        edit.save()
+    assert raster.read()[5, 7] == 1000
+    for closed in (doubled, over):
+        with pytest.raises(geotiffy.Error, match="closed"):
+            closed.read()
+
+    # It has no file of its own.
+    for use in [
+        lambda: geotiffy.Layer(slope),
+        slope.edit,
+        slope.build_overviews,
+        lambda: pickle.dumps(slope),
+    ]:
+        with pytest.raises(geotiffy.Error, match="a live raster has no file of its own"):
+            use()
+    for wrong, message in [
+        (lambda: geotiffy.live_terrain("aspect", hills, percent=True), 'percent belongs to "slope"'),
+        (lambda: geotiffy.live_terrain("curvature", hills), "terrain"),
+        (lambda: geotiffy.live_formula("A +", [hills]), "at character"),
+        (lambda: geotiffy.live_formula("B", {"B": hills}), "single letter"),
+    ]:
+        with pytest.raises((ValueError, geotiffy.Error), match=message):
+            wrong()

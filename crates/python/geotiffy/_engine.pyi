@@ -29,6 +29,7 @@ __all__ = [
     "join",
     "kept_vector_style",
     "licences",
+    "live",
     "load_project",
     "load_vector_style",
     "place_vector",
@@ -171,6 +172,14 @@ def join(
 def calculate(
     formula: str, files: list[tuple[str, _Source]], result: str, options: _Options, progress: _Progress | None
 ) -> str | None: ...
+def live(
+    formula: str | None,
+    terrain: str | None,
+    band: int,
+    in_percent: bool,
+    light: tuple[float, float, float, bool],
+    sources: list[tuple[str, _Source]],
+) -> Raster: ...
 def reclassify(
     raster: Raster,
     result: str,

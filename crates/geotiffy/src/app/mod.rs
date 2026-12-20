@@ -196,6 +196,10 @@ struct App {
     project_layers: VecDeque<projects::Queued>,
     /// The layer of a project that is being opened.
     opening_layer: Option<projects::Queued>,
+    /// Live layers of a project that wait for layers they read, which lie above them.
+    waiting_live: Vec<projects::Queued>,
+    /// The layers of the project that was opened last, by their places in it.
+    project_places: HashMap<usize, LayerId>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -384,6 +388,8 @@ impl App {
             waiting: VecDeque::new(),
             project_layers: VecDeque::new(),
             opening_layer: None,
+            waiting_live: Vec::new(),
+            project_places: HashMap::new(),
             loading_project: None,
             next_project: None,
             project: None,
@@ -798,6 +804,8 @@ impl App {
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
+        } else if !self.waiting_live.is_empty() {
+            self.give_up_waiting_live();
         } else if let Some((file, part)) = self.layers_waiting.pop_front() {
             match part {
                 file_layers::Part::Layer(layer) => {

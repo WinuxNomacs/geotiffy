@@ -268,7 +268,7 @@ struct Entry {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Lamp {
+pub(crate) struct Lamp {
     direction: f64,
     height: f64,
     exaggeration: f64,
@@ -522,7 +522,7 @@ impl Band {
 }
 
 impl Lamp {
-    fn of(light: &Light) -> Self {
+    pub(crate) fn of(light: &Light) -> Self {
         Lamp {
             direction: light.direction,
             height: light.height,
@@ -531,7 +531,7 @@ impl Lamp {
         }
     }
 
-    fn light(self) -> Light {
+    pub(crate) fn light(self) -> Light {
         Light {
             direction: self.direction,
             height: self.height,

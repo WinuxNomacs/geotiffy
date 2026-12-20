@@ -15,7 +15,9 @@ use crate::error::{Error, Result, printable};
 use crate::features::{
     DecimalMark, Features, MOST_MEMORY, PointTable, Separator, TableColumn, TableReading,
 };
+use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
+use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, LabelDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
@@ -23,7 +25,8 @@ use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
 use crate::style::Style;
-use crate::style_file::Document;
+use crate::style_file::{Document, Lamp};
+use crate::terrain::Terrain;
 use crate::web::Web;
 
 /// The ending of a project's name, without the dot.
@@ -33,10 +36,15 @@ pub const PROJECT_ENDING: &str = "geotiffy";
 pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
-/// hold it, which the programs before the later ones read: 1 without basemaps, and 2 without vector layers.
-const VERSION: u32 = 3;
+/// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, and 3 without live
+/// layers.
+const VERSION: u32 = 4;
+const VERSION_WITHOUT_LIVE: u32 = 3;
 const VERSION_WITHOUT_VECTORS: u32 = 2;
 const VERSION_WITHOUT_BASEMAPS: u32 = 1;
+
+/// The most live layers that one is worked out through, itself included.
+const DEEPEST_LIVE: usize = 16;
 
 /// Far more than the largest project that can be made: a thousand layers with large styles.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
@@ -91,6 +99,14 @@ pub enum LayerContent {
         /// Which layer of a file that holds several, by its name. Without it, the only one the file has.
         layer: Option<String>,
     },
+    /// A raster worked out while it is drawn, as by [`Live`], from other layers of the project: rasters, or live layers
+    /// themselves. Each source is the place of one in the list, counted from 0, with the name that a formula calls it by. A
+    /// formula reads all of them, and a terrain its one.
+    Live {
+        recipe: Recipe,
+        sources: Vec<(String, usize)>,
+        style: Style,
+    },
 }
 
 /// How many pixels a picture of a map has.
@@ -121,14 +137,14 @@ impl ProjectLayer {
     pub fn file(&self) -> Option<&Path> {
         match &self.content {
             LayerContent::File { file, .. } | LayerContent::Vector { file, .. } => Some(file),
-            LayerContent::Basemap(_) => None,
+            LayerContent::Basemap(_) | LayerContent::Live { .. } => None,
         }
     }
 
     /// The style of its raster, if it shows one.
     pub fn style(&self) -> Option<&Style> {
         match &self.content {
-            LayerContent::File { style, .. } => Some(style),
+            LayerContent::File { style, .. } | LayerContent::Live { style, .. } => Some(style),
             LayerContent::Basemap(_) | LayerContent::Vector { .. } => None,
         }
     }
@@ -207,7 +223,8 @@ impl Project {
     /// when it is among `own`, the services this computer knows by the same name and address: a project alone never makes
     /// the program connect to an address it names. Without a coordinate system, the map has that of its lowest raster that
     /// has one, or else of its lowest vector layer. The progress is that of the tiles: for each basemap it goes from 0 to 1.
-    /// Vector files are read whole before, which stops when the progress says so.
+    /// Vector files are read whole before, which stops when the progress says so. Live layers are worked out from the files of
+    /// their sources as they are on the disk, also from those of hidden layers.
     pub fn draw(
         &self,
         size: impl Into<PictureSize>,
@@ -221,13 +238,19 @@ impl Project {
             Vector(VectorStyle, f32, Arc<PlacedFeatures>),
         }
         let mut notes = Vec::new();
-        let layers = self.layers.iter().rev();
-        let layers: Vec<&ProjectLayer> = layers
-            .filter(|layer| layer.is_visible && layer.opacity > 0.0)
+        let layers = self.layers.iter().enumerate().rev();
+        let layers: Vec<(usize, &ProjectLayer)> = layers
+            .filter(|(_, layer)| layer.is_visible && layer.opacity > 0.0)
             .collect();
         let cannot = |file: &Path, error: Error| {
             error.context(format_args!("cannot draw {}", file.display()))
         };
+        let cannot_live = |layer: &ProjectLayer, error: Error| {
+            error.context(format_args!("cannot draw {}", layer.name))
+        };
+        // Before the rasters opened from them, which have to be closed first.
+        let shown_places: Vec<usize> = layers.iter().map(|(place, _)| *place).collect();
+        let lives = self.lives(&shown_places)?;
         let mut rasters = Vec::new();
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
@@ -242,7 +265,7 @@ impl Project {
             ))
         };
         let mut memory = 0;
-        for layer in &layers {
+        for (place, layer) in &layers {
             match &layer.content {
                 LayerContent::File { file, style, layer } => {
                     let raster = Raster::open_layer(file, layer.as_deref()).and_then(|raster| {
@@ -250,6 +273,13 @@ impl Project {
                         Ok(raster)
                     });
                     rasters.push(raster.map_err(|error| cannot(file, error))?);
+                }
+                LayerContent::Live { style, .. } => {
+                    let raster = lives[place].open().and_then(|raster| {
+                        style.check(raster.info())?;
+                        Ok(raster)
+                    });
+                    rasters.push(raster.map_err(|error| cannot_live(layer, error))?);
                 }
                 LayerContent::Vector {
                     file,
@@ -315,12 +345,18 @@ impl Project {
         let mut placed_before: Vec<(Arc<Features>, Option<&Crs>, Arc<PlacedFeatures>)> = Vec::new();
         let mut shown = Vec::new();
         let mut empty = None;
-        for layer in layers {
+        for (_, layer) in layers {
             match &layer.content {
                 LayerContent::File { file, style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot(file, error))?;
+                    shown.push(Shown::Raster(style.clone(), layer.opacity, placed.into()));
+                }
+                LayerContent::Live { style, .. } => {
+                    let raster = rasters.next().expect("each has been opened above");
+                    let placed = PlacedRaster::new(raster, crs.as_ref())
+                        .map_err(|error| cannot_live(layer, error))?;
                     shown.push(Shown::Raster(style.clone(), layer.opacity, placed.into()));
                 }
                 LayerContent::Vector { file, style, .. } => {
@@ -419,10 +455,62 @@ impl Project {
         Ok(MapPicture { notes, ..drawn })
     }
 
+    /// Works out the live layers at these places, after those that they are worked out from, each once.
+    fn lives(&self, wanted: &[usize]) -> Result<HashMap<usize, Live>> {
+        if let Some((place, mistake)) = live_mistake(&self.layers) {
+            return Err(Error::new(format!("layer {} {mistake}", place + 1)));
+        }
+        let mut needed: Vec<usize> = Vec::new();
+        let mut next = wanted.to_vec();
+        while let Some(place) = next.pop() {
+            if let LayerContent::Live { sources, .. } = &self.layers[place].content
+                && !needed.contains(&place)
+            {
+                needed.push(place);
+                next.extend(sources.iter().map(|(_, source)| *source));
+            }
+        }
+        // Each lies more steps from the files than those it is worked out from.
+        let steps = steps(&self.layers);
+        needed.sort_by_key(|&place| steps[place]);
+        let mut made: HashMap<usize, Live> = HashMap::new();
+        for place in needed {
+            let layer = &self.layers[place];
+            let LayerContent::Live {
+                recipe, sources, ..
+            } = &layer.content
+            else {
+                continue;
+            };
+            let mut rasters = Vec::new();
+            for (_, source) in sources {
+                let raster = match &self.layers[*source].content {
+                    LayerContent::File { file, layer, .. } => {
+                        Raster::open_layer(file, layer.as_deref()).map_err(|error| {
+                            error.context(format_args!("cannot open {}", file.display()))
+                        })?
+                    }
+                    _ => made[source].open()?,
+                };
+                rasters.push(raster);
+            }
+            let named: Vec<Named> = (sources.iter().zip(&rasters))
+                .map(|((name, _), raster)| Named { name, raster })
+                .collect();
+            let live = Live::new(recipe, &named)
+                .map_err(|error| error.context(format_args!("cannot work out {}", layer.name)))?;
+            made.insert(place, live);
+        }
+        Ok(made)
+    }
+
     fn document(&self, folder: &Path) -> Result<ProjectFile> {
         // What could not be opened again.
         if self.layers.len() > MOST_LAYERS {
             return Err(Error::new(format!("it has more than {MOST_LAYERS} layers")));
+        }
+        if let Some((place, mistake)) = live_mistake(&self.layers) {
+            return Err(Error::new(format!("layer {} {mistake}", place + 1)));
         }
         if let Some(view) = self.view
             && !([view.west, view.south, view.east, view.north].iter()).all(|it| it.is_finite())
@@ -459,6 +547,7 @@ impl Project {
                 layer: None,
                 basemap: None,
                 vector: None,
+                live: None,
             };
             let name = |file: &Path| match relative(file, folder) {
                 Some(name) => Ok(name),
@@ -496,6 +585,14 @@ impl Project {
                     });
                 }
                 LayerContent::Basemap(service) => entry.basemap = Some(BasemapEntry::of(service)),
+                LayerContent::Live {
+                    recipe,
+                    sources,
+                    style,
+                } => {
+                    entry.style = Some(Document::of(style));
+                    entry.live = Some(LiveEntry::of(recipe, sources));
+                }
             }
             Ok(entry)
         });
@@ -503,8 +600,10 @@ impl Project {
             self.layers.iter().any(|layer| is_one(&layer.content))
         };
         Ok(ProjectFile {
-            geotiffy_project: if has(|content| matches!(content, LayerContent::Vector { .. })) {
+            geotiffy_project: if has(|content| matches!(content, LayerContent::Live { .. })) {
                 VERSION
+            } else if has(|content| matches!(content, LayerContent::Vector { .. })) {
+                VERSION_WITHOUT_LIVE
             } else if has(|content| matches!(content, LayerContent::Basemap(_))) {
                 VERSION_WITHOUT_VECTORS
             } else {
@@ -766,13 +865,13 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 return Err(wrong("has too long a name"));
             }
             let named = entry.layer;
-            if named.is_some() && entry.style.is_none() {
+            if named.is_some() && (entry.style.is_none() || entry.live.is_some()) {
                 return Err(wrong(
-                    "names a raster of its file, but has no style of a raster",
+                    "names a raster of its file, but has no style of a raster, or no file",
                 ));
             }
-            let content = match (entry.file, entry.style, entry.basemap, entry.vector) {
-                (Some(file), None, None, Some(vector)) => {
+            let content = match (entry.file, entry.style, entry.basemap, entry.vector, entry.live) {
+                (Some(file), None, None, Some(vector), None) => {
                     let look = LookDocument {
                         colour: vector.colour,
                         line_width: vector.line_width,
@@ -813,7 +912,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                         layer: vector.layer,
                     }
                 }
-                (Some(file), Some(style), None, None) => {
+                (Some(file), Some(style), None, None, None) => {
                     if !style.is_known() {
                         return Err(wrong("has a style made by a later version of Geotiffy"));
                     }
@@ -826,12 +925,25 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                             .ok_or_else(|| wrong("names its file in a way that is not allowed"))?,
                     }
                 }
-                (None, None, Some(basemap), None) => {
+                (None, None, Some(basemap), None, None) => {
                     LayerContent::Basemap(basemap.service().map_err(|error| {
                         wrong(&format!("shows a basemap that cannot be used: {error}"))
                     })?)
                 }
-                _ => return Err(wrong("is neither a raster with its style, nor a vector file with its look, nor a basemap")),
+                (None, Some(style), None, None, Some(live)) => {
+                    if !style.is_known() {
+                        return Err(wrong("has a style made by a later version of Geotiffy"));
+                    }
+                    let (recipe, sources) = live.live().map_err(|mistake| wrong(&mistake))?;
+                    LayerContent::Live {
+                        recipe,
+                        sources,
+                        style: style
+                            .style()
+                            .ok_or_else(|| wrong("has a style that is damaged"))?,
+                    }
+                }
+                _ => return Err(wrong("is neither a raster with its style, nor a vector file with its look, nor a basemap, nor a live layer")),
             };
             Ok(ProjectLayer {
                 name: printable(&entry.name),
@@ -840,11 +952,139 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 content,
             })
         });
-    Ok(Project {
-        crs,
-        view,
-        layers: layers.collect::<Result<_>>()?,
-    })
+    let layers: Vec<ProjectLayer> = layers.collect::<Result<_>>()?;
+    if let Some((place, mistake)) = live_mistake(&layers) {
+        return Err(Error::new(format!("layer {} {mistake}", place + 1)));
+    }
+    Ok(Project { crs, view, layers })
+}
+
+/// The first live layer that cannot be worked out as it is, by its place, and why: a source that is not in the list or not a
+/// raster, a recipe that does not suit its sources, too many live layers that it is worked out through, or itself among
+/// them.
+fn live_mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
+    for (place, layer) in layers.iter().enumerate() {
+        let LayerContent::Live {
+            recipe, sources, ..
+        } = &layer.content
+        else {
+            continue;
+        };
+        for (name, source) in sources {
+            match layers.get(*source).map(|layer| &layer.content) {
+                None => {
+                    return Some((
+                        place,
+                        "is worked out from a layer that is not in the project".into(),
+                    ));
+                }
+                Some(LayerContent::File { .. } | LayerContent::Live { .. }) => {}
+                Some(_) => {
+                    return Some((
+                        place,
+                        "is worked out from a layer that is not a raster".into(),
+                    ));
+                }
+            }
+            if name.is_empty() || name.chars().count() > LONGEST_NAME {
+                return Some((
+                    place,
+                    "calls a layer that it is worked out from by no name, or too long a one".into(),
+                ));
+            }
+        }
+        match recipe {
+            Recipe::Formula(formula) => {
+                let names: Vec<&str> = sources.iter().map(|(name, _)| name.as_str()).collect();
+                match formula.uses(&names) {
+                    Err(mistake) => {
+                        let text = format!(
+                            "has a formula that does not suit the layers it is worked out from, {mistake}"
+                        );
+                        return Some((place, text));
+                    }
+                    Ok(used) if used.len() < sources.len() => {
+                        return Some((
+                            place,
+                            "is worked out from a layer that its formula does not use".into(),
+                        ));
+                    }
+                    Ok(_) => {}
+                }
+            }
+            Recipe::Terrain { band, terrain } => {
+                if sources.len() != 1 {
+                    return Some((
+                        place,
+                        "is a terrain, which is worked out from one layer".into(),
+                    ));
+                }
+                if *band == 0 {
+                    return Some((place, "counts the bands from 0, and not from 1".into()));
+                }
+                if !terrain.is_possible() {
+                    return Some((place, "has a light that cannot be".into()));
+                }
+            }
+        }
+    }
+    let steps = steps(layers);
+    if let Some(first) = steps.iter().position(Option::is_none) {
+        // Going on through sources that are not known either comes round to one that is worked out from itself.
+        let mut place = first;
+        for _ in 0..layers.len() {
+            let LayerContent::Live { sources, .. } = &layers[place].content else {
+                break;
+            };
+            match sources.iter().find(|(_, source)| steps[*source].is_none()) {
+                Some((_, source)) => place = *source,
+                None => break,
+            }
+        }
+        return Some((
+            place,
+            "is worked out from itself, directly or through other layers".into(),
+        ));
+    }
+    let place = steps
+        .iter()
+        .position(|steps| steps.is_some_and(|steps| steps > DEEPEST_LIVE))?;
+    Some((
+        place,
+        format!("is worked out through more than {DEEPEST_LIVE} live layers"),
+    ))
+}
+
+/// How many live layers each is worked out through, itself included: 0 for the others, and `None` for one that is worked out
+/// from itself, directly or through others. Every source is in the list.
+fn steps(layers: &[ProjectLayer]) -> Vec<Option<usize>> {
+    let mut steps: Vec<Option<usize>> = (layers.iter())
+        .map(|layer| match layer.content {
+            LayerContent::Live { .. } => None,
+            _ => Some(0),
+        })
+        .collect();
+    loop {
+        let mut is_done = true;
+        for (place, layer) in layers.iter().enumerate() {
+            let LayerContent::Live { sources, .. } = &layer.content else {
+                continue;
+            };
+            if steps[place].is_some() {
+                continue;
+            }
+            let known: Option<Vec<usize>> = (sources.iter())
+                .map(|(_, source)| steps.get(*source).copied().flatten())
+                .collect();
+            if let Some(known) = known {
+                steps[place] = Some(1 + known.into_iter().max().unwrap_or(0));
+                is_done = false;
+            }
+        }
+        if is_done {
+            return steps;
+        }
+    }
 }
 
 /// The name of a file, from the folder of the project.
@@ -1000,6 +1240,133 @@ struct LayerEntry {
     basemap: Option<BasemapEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vector: Option<VectorEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    live: Option<LiveEntry>,
+}
+
+/// What a live layer works out, and from which layers: a formula, or a terrain with its band and settings.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LiveEntry {
+    /// As the command `calculate` takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    formula: Option<String>,
+    /// As the command `terrain` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    terrain: Option<String>,
+    /// Of the heights, counted from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    band: Option<usize>,
+    /// A slope in percent, and not in degrees.
+    #[serde(default, skip_serializing_if = "is_false")]
+    percent: bool,
+    /// Of a hillshade, as in a style file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    light: Option<Lamp>,
+    sources: Vec<SourceEntry>,
+}
+
+/// A layer that a live layer is worked out from.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SourceEntry {
+    /// Its place in the list, counted from 1.
+    layer: usize,
+    /// What a formula calls it.
+    name: String,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+impl LiveEntry {
+    fn of(recipe: &Recipe, sources: &[(String, usize)]) -> LiveEntry {
+        let mut entry = LiveEntry {
+            formula: None,
+            terrain: None,
+            band: None,
+            percent: false,
+            light: None,
+            sources: (sources.iter())
+                .map(|(name, place)| SourceEntry {
+                    layer: place + 1,
+                    name: name.clone(),
+                })
+                .collect(),
+        };
+        match recipe {
+            Recipe::Formula(formula) => entry.formula = Some(formula.text().to_owned()),
+            Recipe::Terrain { band, terrain } => {
+                entry.band = Some(*band);
+                let word = match terrain {
+                    Terrain::Slope { in_percent } => {
+                        entry.percent = *in_percent;
+                        "slope"
+                    }
+                    Terrain::Aspect => "aspect",
+                    Terrain::Hillshade(light) => {
+                        entry.light = Some(Lamp::of(light));
+                        "hillshade"
+                    }
+                    Terrain::Ruggedness => "ruggedness",
+                    Terrain::Roughness => "roughness",
+                    Terrain::Position => "position",
+                };
+                entry.terrain = Some(word.to_owned());
+            }
+        }
+        entry
+    }
+
+    /// What it works out and from where, or what is wrong with it. The sources are checked with the other layers.
+    fn live(self) -> std::result::Result<(Recipe, Vec<(String, usize)>), String> {
+        let sources = (self.sources.into_iter())
+            .map(|source| {
+                (
+                    source.name,
+                    source.layer.checked_sub(1).unwrap_or(usize::MAX),
+                )
+            })
+            .collect();
+        let recipe = match (self.formula, self.terrain) {
+            (Some(text), None) => {
+                if self.band.is_some() || self.percent || self.light.is_some() {
+                    return Err("has a formula with the settings of a terrain".into());
+                }
+                let formula = Formula::parse(&text)
+                    .map_err(|mistake| format!("has a formula that cannot be read, {mistake}"))?;
+                Recipe::Formula(formula)
+            }
+            (None, Some(word)) => {
+                let band = self
+                    .band
+                    .ok_or("has a terrain without the band of its heights")?;
+                let terrain = match (word.as_str(), self.percent, self.light) {
+                    ("slope", in_percent, None) => Terrain::Slope { in_percent },
+                    ("aspect", false, None) => Terrain::Aspect,
+                    ("hillshade", false, Some(lamp)) => Terrain::Hillshade(lamp.light()),
+                    ("ruggedness", false, None) => Terrain::Ruggedness,
+                    ("roughness", false, None) => Terrain::Roughness,
+                    ("position", false, None) => Terrain::Position,
+                    (
+                        "slope" | "aspect" | "hillshade" | "ruggedness" | "roughness" | "position",
+                        ..,
+                    ) => {
+                        return Err("has a terrain with settings that do not belong to it".into());
+                    }
+                    _ => {
+                        return Err(
+                            "has a terrain that this version of Geotiffy does not know".into()
+                        );
+                    }
+                };
+                Recipe::Terrain { band, terrain }
+            }
+            _ => return Err("is worked out neither by a formula nor as a terrain".into()),
+        };
+        Ok((recipe, sources))
+    }
 }
 
 /// How the points, lines and polygons of a file look. Sizes are in pixels.

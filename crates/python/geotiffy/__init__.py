@@ -40,7 +40,7 @@ from ._results import (
     Volume,
     Zone,
 )
-from ._tools import calculate, merge, stack
+from ._tools import calculate, live_formula, live_terrain, merge, stack
 from ._vector import Column, Feature, FileLayer, Vector, layers, open_points, open_vector
 from ._writing import NewRaster, create, write
 
@@ -92,6 +92,8 @@ __all__ = [
     "engine_version",
     "layers",
     "licences",
+    "live_formula",
+    "live_terrain",
     "merge",
     "open",
     "open_points",

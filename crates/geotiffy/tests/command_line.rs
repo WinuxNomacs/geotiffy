@@ -1387,6 +1387,24 @@ fn picture_draws_a_project_with_the_styles_of_its_layers() {
     assert_eq!(draw(&file, "project.png", &[]), (Some(0), String::new()));
     let read = |name: &str| fs::read(at(name)).unwrap();
     assert_eq!(read("project.png"), read("file.png"));
+    // A live layer is worked out from the file of a hidden one.
+    let live = json!({
+        "geotiffy_project": 4,
+        "crs": null,
+        "view": null,
+        "layers": [
+            {"name": "Same", "shown": true, "opacity": 1.0, "style": relief, "live": {"formula": "A", "sources": [{"layer": 2, "name": "Sample"}]}},
+            {"file": "sample.tif", "name": "Sample", "shown": false, "opacity": 1.0, "style": relief},
+        ],
+    });
+    let lives = at("live.geotiffy");
+    fs::write(&lives, live.to_string()).unwrap();
+    assert_eq!(draw(&lives, "live.png", &[]), (Some(0), String::new()));
+    assert_eq!(read("live.png"), read("file.png"));
+    fs::write(&lives, live.to_string().replace("sample.tif", "gone.tif")).unwrap();
+    let (code, errors) = draw(&lives, "no.png", &[]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("gone.tif"), "{errors}");
     let (code, errors) = draw(&file, "sample.tif", &["--overwrite"]);
     assert_eq!(code, Some(1));
     assert!(errors.contains("sample.tif"), "{errors}");

@@ -3,14 +3,15 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Contents, DecimalMark, Features, LayerContent, MapPicture, PointTable, Project, ProjectLayer,
-    Separator, TableColumn, TableReading, VectorStyle,
+    Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture, PointTable,
+    Project, ProjectLayer, Recipe, Rule, Separator, Style, TableColumn, TableReading, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::crs::{Described, describe, read};
 use crate::looks::{Look, Service, Shown, web};
+use crate::making::{Lighting, terrain_of, words_of};
 use crate::raster::{Corners, Size, area_of};
 use crate::{Error, failed, job};
 
@@ -42,6 +43,62 @@ struct GivenLayer {
     table: Option<GivenTable>,
     /// Which layer of a file that holds several.
     layer: Option<String>,
+    /// What a live layer is worked out from, and how.
+    live: Option<Live>,
+}
+
+/// A formula or a terrain, with what it is worked out from: the layers by their places, each with the name that a formula
+/// calls it.
+#[derive(FromPyObject, IntoPyObject)]
+#[pyo3(from_item_all)]
+struct Live {
+    formula: Option<String>,
+    terrain: Option<String>,
+    band: usize,
+    percent: bool,
+    /// Of a hillshade, as `terrain` takes it.
+    light: Option<Lighting>,
+    sources: Vec<(String, usize)>,
+}
+
+impl Live {
+    fn recipe(&self) -> PyResult<Recipe> {
+        match (&self.formula, &self.terrain) {
+            (Some(text), None) => {
+                let formula = Formula::parse(text).map_err(|mistake| failed(mistake.into()))?;
+                Ok(Recipe::Formula(formula))
+            }
+            (None, Some(what)) => {
+                let light = self.light.unwrap_or((315.0, 45.0, 1.0, false));
+                let terrain = terrain_of(what, self.percent, light)?;
+                Ok(Recipe::Terrain {
+                    band: self.band,
+                    terrain,
+                })
+            }
+            _ => Err(Error::new_err(
+                "a live layer is worked out either by a formula or as a terrain",
+            )),
+        }
+    }
+
+    fn of(recipe: &Recipe, sources: &[(String, usize)]) -> Live {
+        let (formula, terrain, band, percent, light) = match recipe {
+            Recipe::Formula(formula) => (Some(formula.text().to_owned()), None, 1, false, None),
+            Recipe::Terrain { band, terrain } => {
+                let (what, percent, light) = words_of(*terrain);
+                (None, Some(what.to_owned()), *band, percent, light)
+            }
+        };
+        Live {
+            formula,
+            terrain,
+            band,
+            percent,
+            light,
+            sources: sources.to_vec(),
+        }
+    }
 }
 
 /// What Python knows of how a table is read. The rest is guessed from the table.
@@ -151,6 +208,7 @@ struct LoadedLayer {
     assumed: Option<Described>,
     table: Option<ToldTable>,
     layer: Option<String>,
+    live: Option<Live>,
 }
 
 impl Given {
@@ -160,6 +218,21 @@ impl Given {
         let mut layers = Vec::new();
         let mut vectors = 0;
         for layer in self.layers {
+            if let Some(live) = &layer.live {
+                // Its ranges are found where it is drawn.
+                let usual = || Style::grey(Channel::new(1, Rule::USUAL));
+                layers.push(ProjectLayer {
+                    content: LayerContent::Live {
+                        recipe: live.recipe()?,
+                        sources: live.sources.clone(),
+                        style: layer.style.given()?.unwrap_or_else(usual),
+                    },
+                    name: layer.name,
+                    is_visible: layer.visible,
+                    opacity: layer.opacity,
+                });
+                continue;
+            }
             // A GeoPackage, KML or KMZ holds rasters too: what the name stands for says which this is.
             let is_raster = match &layer.file {
                 Some(file) => {
@@ -264,8 +337,17 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
     let project = py.detach(|| Project::load(&file)).map_err(failed)?;
     let computers = project.other_computers(&std::path::absolute(&file)?);
     let layers = project.layers.into_iter().map(|layer| {
-        let (mut vector, mut assumed, mut table, mut named) = (None, None, None, None);
+        let (mut vector, mut assumed, mut table, mut named, mut live) =
+            (None, None, None, None, None);
         let (file, style, basemap) = match layer.content {
+            LayerContent::Live {
+                recipe,
+                sources,
+                style,
+            } => {
+                live = Some(Live::of(&recipe, &sources));
+                (None, Some(style.to_json().map_err(failed)?), None)
+            }
             LayerContent::File { file, style, layer } => {
                 named = layer;
                 (Some(file), Some(style.to_json().map_err(failed)?), None)
@@ -296,6 +378,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             assumed,
             table,
             layer: named,
+            live,
         })
     });
     let loaded = Loaded {

@@ -102,6 +102,7 @@ fn is_quiet(app: &App) -> bool {
         && !app.identified.as_ref().is_some_and(Identified::is_waiting)
         && app.loading_project.is_none()
         && app.project_layers.is_empty()
+        && app.waiting_live.is_empty()
         && app.saving_project.is_none()
         && app.finding_file.is_none()
         && app.basemaps.is_idle()

@@ -76,8 +76,16 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Live layers:** "Calculate" and "Terrain" in the panel "Analyse" give, with "Result: A layer on the map", a layer that is worked out while
   the map is drawn, and has no file. It follows the edits of the layers it reads as they are made, also when they are taken back, and a
   live layer can read another one. Zoomed out, terrain is worked out on larger pixels, where slopes look gentler. "Make a file" in its "..."
-  menu writes what it shows, as "Write to a file" would. A layer whose source is removed says so and is not shown. Projects do not keep live
-  layers yet.
+  menu writes what it shows, as "Write to a file" would. A layer whose source is removed says so and is not shown.
+- **Live layers in projects:** a project keeps how each live layer is worked out and from which layers, and opening it works them out
+  again. While a layer that one reads is missing, the live layer keeps its place, and comes back with "Find the file". A project with
+  live layers is saved as one that Geotiffy 0.1.0 says is from a later version; other projects stay as they were. `geotiffy picture`
+  draws them.
+- **Live layers in Python:** `geotiffy.Layer(terrain="slope", of=ground)` and `geotiffy.Layer(formula="surface - 100", of={"surface": ground})`
+  are live layers of a project, worked out from other layers in it. `geotiffy.live_formula` and `geotiffy.live_terrain` give a raster
+  that is worked out as it is read, without a file, which every tool takes.
+- A live formula that names layers by their letters reads the layers that they name. Before, "B" alone was refused and "B - A" read the
+  two the other way round.
 - The JSON of `geotiffy info` has `layer` for a raster too, which is `null` but for a raster of a GeoPackage or a picture of a KML or KMZ.
   For points, lines and polygons it has `links` and `styled`.
 - A part of a raster that cannot be read is now an error in every format. Before, a tile that GDAL could not make out was read as empty in some.

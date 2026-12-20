@@ -153,7 +153,8 @@ mod _engine {
     use super::editing::{Editing, SavedCopy};
     #[pymodule_export]
     use super::making::{
-        build_overviews, calculate, colours, contours, convert, join, reclassify, sieve, terrain,
+        build_overviews, calculate, colours, contours, convert, join, live, reclassify, sieve,
+        terrain,
     };
     #[pymodule_export]
     use super::measuring::{

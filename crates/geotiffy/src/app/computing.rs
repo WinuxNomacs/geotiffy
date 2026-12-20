@@ -159,12 +159,18 @@ impl Computing {
                     Err(String::new())
                 }
                 Err(mistake) => Err(format!("The formula is wrong {mistake}.")),
-                Ok((formula, used)) => Ok(LiveOf {
-                    recipe: geotiffy_core::Recipe::Formula(formula),
-                    sources: (used.iter())
-                        .map(|&index| (names[index].clone(), rasters[index].layer()))
-                        .collect(),
-                }),
+                // It keeps only the layers that it reads.
+                Ok((formula, used)) => match formula.for_used(&used) {
+                    Some(formula) => Ok(LiveOf {
+                        recipe: geotiffy_core::Recipe::Formula(formula),
+                        sources: (used.iter())
+                            .map(|&index| (names[index].clone(), rasters[index].layer()))
+                            .collect(),
+                    }),
+                    None => {
+                        Err("A live layer reads at most 26 layers by their letters.".to_owned())
+                    }
+                },
             };
             let text = format!(
                 "Worked out while the map is drawn, on the pixels of {}, and again when a layer that it reads is edited.",

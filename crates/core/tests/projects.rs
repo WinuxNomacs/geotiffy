@@ -3,10 +3,10 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, ColourBy, Colours, Crs, DecimalMark, Drawn, Key, LayerContent, MOST_LAYERS,
-    Picture, PictureSize, PlacedRaster, PointShape, Project, ProjectLayer, Quantity, Ramp, Raster,
-    Separator, Service, Split, Style, TableColumn, TableReading, Tiles, VectorStyle, Web,
-    convert_points, draw_map,
+    Area, Basemap, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, Key, LayerContent, Light,
+    Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape, Project,
+    ProjectLayer, Quantity, Ramp, Raster, Recipe, Separator, Service, Split, Style, TableColumn,
+    TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -132,7 +132,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 4.into()),
+            changed(&|it| it["geotiffy_project"] = 5.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -1047,5 +1047,297 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
     }
     assert!(
         refused(&|layer| layer["vector"]["table"]["more"] = 1.into()).contains("points.geotiffy")
+    );
+}
+
+fn live_layer(name: &str, recipe: Recipe, sources: &[(&str, usize)]) -> ProjectLayer {
+    ProjectLayer {
+        name: name.into(),
+        is_visible: true,
+        opacity: 1.0,
+        content: LayerContent::Live {
+            recipe,
+            sources: (sources.iter())
+                .map(|(name, place)| (name.to_string(), *place))
+                .collect(),
+            style: Style::grey(geotiffy_core::Channel::new(1, geotiffy_core::Rule::USUAL)),
+        },
+    }
+}
+
+fn terrain(terrain: Terrain) -> Recipe {
+    Recipe::Terrain { band: 1, terrain }
+}
+
+fn formula(text: &str) -> Recipe {
+    Recipe::Formula(Formula::parse(text).unwrap())
+}
+
+/// Over the hills of the survey: a formula over them and a live layer below it, and that live layer, a hillshade of them.
+fn with_live() -> (TempDir, PathBuf, Project) {
+    let (folder, file, mut project) = survey();
+    let light = Light {
+        direction: 300.0,
+        height: 40.0,
+        exaggeration: 2.0,
+        from_several_sides: true,
+    };
+    let lives = [
+        live_layer(
+            "Difference",
+            formula("hills - \"shade@1\""),
+            &[("hills", 2), ("shade", 1)],
+        ),
+        live_layer("Shade", terrain(Terrain::Hillshade(light)), &[("Hills", 2)]),
+    ];
+    project.layers.splice(0..0, lives);
+    (folder, file, project)
+}
+
+#[test]
+fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
+    let (folder, file, project) = with_live();
+    project.save(&file, false).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // 0.1.0 reads version 3 at most.
+    assert_eq!(document["geotiffy_project"], 4);
+    assert_eq!(Project::load(&file).unwrap(), project);
+    let sources = serde_json::json!([{"layer": 3, "name": "hills"}, {"layer": 2, "name": "shade"}]);
+    assert_eq!(document["layers"][0]["live"]["sources"], sources);
+    assert_eq!(
+        document["layers"][1]["live"]["light"]["several_sides"],
+        true
+    );
+    for kind in [
+        Terrain::Slope { in_percent: true },
+        Terrain::Slope { in_percent: false },
+        Terrain::Aspect,
+        Terrain::Ruggedness,
+        Terrain::Roughness,
+        Terrain::Position,
+    ] {
+        let mut other = project.clone();
+        let LayerContent::Live { recipe, .. } = &mut other.layers[1].content else {
+            panic!()
+        };
+        *recipe = Recipe::Terrain {
+            band: 1,
+            terrain: kind,
+        };
+        other.save(&file, true).unwrap();
+        assert_eq!(Project::load(&file).unwrap(), other, "{kind:?}");
+    }
+
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["layers"]);
+        let hostile = folder.path().join("hostile.geotiffy");
+        fs::write(&hostile, changed.to_string()).unwrap();
+        let error = Project::load(&hostile).unwrap_err().to_string();
+        let start = format!("cannot open the project {}: ", hostile.display());
+        error.strip_prefix(&start).expect(&error).to_owned()
+    };
+    type Change<'a> = &'a dyn Fn(&mut serde_json::Value);
+    let cases: Vec<(Change, &str)> = vec![
+        (
+            &|layers| layers[1]["live"]["sources"][0]["layer"] = 9.into(),
+            "layer 2 is worked out from a layer that is not in the project",
+        ),
+        (
+            &|layers| layers[1]["live"]["sources"][0]["layer"] = 0.into(),
+            "layer 2 is worked out from a layer that is not in the project",
+        ),
+        (
+            &|layers| {
+                layers[3] = serde_json::json!({"name": "Streets", "shown": true, "opacity": 1.0, "basemap": {"service": "openstreetmap"}});
+                layers[1]["live"]["sources"][0]["layer"] = 4.into();
+            },
+            "layer 2 is worked out from a layer that is not a raster",
+        ),
+        (
+            &|layers| layers[1]["live"]["sources"][0]["layer"] = 2.into(),
+            "layer 2 is worked out from itself, directly or through other layers",
+        ),
+        (
+            &|layers| layers[1]["live"]["sources"][0]["layer"] = 1.into(),
+            "is worked out from itself, directly or through other layers",
+        ),
+        (
+            &|layers| layers[1]["live"]["sources"][0]["name"] = "".into(),
+            "layer 2 calls a layer that it is worked out from by no name, or too long a one",
+        ),
+        (
+            &|layers| layers[0]["live"]["formula"] = "hills +".into(),
+            "layer 1 has a formula that cannot be read, at character",
+        ),
+        (
+            &|layers| layers[0]["live"]["formula"] = "nothing * 2".into(),
+            "layer 1 has a formula that does not suit the layers it is worked out from, at character 1: no file is called nothing",
+        ),
+        (
+            &|layers| layers[0]["live"]["formula"] = "hills * 2".into(),
+            "layer 1 is worked out from a layer that its formula does not use",
+        ),
+        (
+            &|layers| layers[0]["live"]["band"] = 1.into(),
+            "layer 1 has a formula with the settings of a terrain",
+        ),
+        (
+            &|layers| layers[0]["live"]["terrain"] = "slope".into(),
+            "layer 1 is worked out neither by a formula nor as a terrain",
+        ),
+        (
+            &|layers| {
+                let more = layers[1]["live"]["sources"][0].clone();
+                layers[1]["live"]["sources"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(more);
+            },
+            "layer 2 is a terrain, which is worked out from one layer",
+        ),
+        (
+            &|layers| layers[1]["live"]["terrain"] = "curvature".into(),
+            "layer 2 has a terrain that this version of Geotiffy does not know",
+        ),
+        (
+            &|layers| layers[1]["live"]["percent"] = true.into(),
+            "layer 2 has a terrain with settings that do not belong to it",
+        ),
+        (
+            &|layers| layers[1]["live"]["light"] = serde_json::Value::Null,
+            "layer 2 has a terrain with settings that do not belong to it",
+        ),
+        (
+            &|layers| layers[1]["live"]["light"]["height"] = 0.into(),
+            "layer 2 has a light that cannot be",
+        ),
+        (
+            &|layers| layers[1]["live"]["band"] = 0.into(),
+            "layer 2 counts the bands from 0, and not from 1",
+        ),
+        (
+            &|layers| layers[1]["live"]["band"] = serde_json::Value::Null,
+            "layer 2 has a terrain without the band of its heights",
+        ),
+        (
+            &|layers| layers[1]["file"] = "hills.tif".into(),
+            "layer 2 is neither a raster with its style, nor a vector file with its look, nor a basemap, nor a live layer",
+        ),
+        (
+            &|layers| layers[1]["layer"] = "first".into(),
+            "layer 2 names a raster of its file, but has no style of a raster, or no file",
+        ),
+        (
+            &|layers| layers[1]["live"]["extra"] = 1.into(),
+            "it is damaged: unknown field",
+        ),
+    ];
+    for (change, expected) in cases {
+        let error = refused(change);
+        assert!(error.contains(expected), "{error}\nexpected: {expected}");
+    }
+
+    // What could not be opened again is not written either: a chain of live layers, each worked out from the one below
+    // it, over the hills.
+    let chain = |count: usize| {
+        let lives = (0..count).map(|place| live_layer("Copy", formula("A"), &[("a", place + 1)]));
+        let mut layers: Vec<ProjectLayer> = lives.collect();
+        layers.push(project.layers[2].clone());
+        Project {
+            crs: project.crs.clone(),
+            view: project.view,
+            layers,
+        }
+    };
+    chain(16).save(&file, true).unwrap();
+    let before = fs::read_to_string(&file).unwrap();
+    let error = chain(17).save(&file, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with("layer 1 is worked out through more than 16 live layers"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+}
+
+#[test]
+fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_ones_above() {
+    let (_folder, _file, survey) = survey();
+    let hills = survey.layers[0].clone();
+    let light = Light {
+        direction: 315.0,
+        height: 45.0,
+        exaggeration: 1.0,
+        from_several_sides: false,
+    };
+    // The shade lies above the formula that reads it, and both it and the hills are hidden.
+    let mut shade = live_layer("Shade", terrain(Terrain::Hillshade(light)), &[("Hills", 2)]);
+    shade.is_visible = false;
+    let twice = live_layer("Twice", formula("A * 2"), &[("Shade", 0)]);
+    let mut hidden = hills.clone();
+    hidden.is_visible = false;
+    let project = Project {
+        crs: survey.crs.clone(),
+        view: survey.view,
+        layers: vec![shade, twice, hidden],
+    };
+
+    // The same, made by hand.
+    let source = Raster::open(hills.file().unwrap()).unwrap();
+    let made_shade = Live::new(
+        &terrain(Terrain::Hillshade(light)),
+        &[Named {
+            name: "Hills",
+            raster: &source,
+        }],
+    )
+    .unwrap();
+    let shaded = made_shade.open().unwrap();
+    let made_twice = Live::new(
+        &formula("A * 2"),
+        &[Named {
+            name: "Shade",
+            raster: &shaded,
+        }],
+    )
+    .unwrap();
+    let placed = PlacedRaster::new(made_twice.open().unwrap(), project.crs.as_ref()).unwrap();
+    let view = project.view.unwrap();
+    let style = placed
+        .find_ranges(project.layers[1].style().unwrap(), view)
+        .unwrap();
+    let drawn = Drawn::Raster {
+        raster: &placed,
+        style: &style,
+        opacity: 1.0,
+    };
+    let expected = draw_map(&[drawn], view, 200, 200).unwrap().picture;
+
+    let web = Web::new(None);
+    let picture = project
+        .draw(1000, &web, &[], &mut go_on)
+        .unwrap()
+        .drawing
+        .picture;
+    assert_eq!((picture.width, picture.height), (200, 200));
+    assert_eq!(picture.rgba, expected.rgba);
+    assert!(
+        picture
+            .rgba
+            .chunks(4)
+            .any(|pixel| pixel[..3] != expected.rgba[..3]),
+        "a picture with more than one colour"
+    );
+
+    // Without the file of a source, it says which.
+    drop((placed, made_twice, shaded, made_shade, source));
+    fs::remove_file(hills.file().unwrap()).unwrap();
+    let error = (project.draw(100, &web, &[], &mut go_on))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with(&format!("cannot open {}", hills.file().unwrap().display())),
+        "{error}"
     );
 }
