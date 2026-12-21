@@ -55,12 +55,12 @@ Say in each plan what that means for it. What it means in general is [below](#la
 
 **Where to go on** (2026-12-20): the 3D trial is merged and its check on the Mac (Metal) passed, by script and by hand
 ([results](#results-merged-2026-12-20)); the Mac session did only that check, as the user asked. The flaky test
-`a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_plays_it` (`app/tests/indices.rs`) is being fixed on the branch
-`fix-indices-copy-style`. It failed once, in the first full run of a fresh clone ("No nodes found" for the button "other" of the menu "Copy to"),
+`a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_plays_it` (`app/tests/indices.rs`) is fixed (branch
+`fix-indices-copy-style`, merged; the full suite passed 3 times over afterwards). It failed once, in the first full run of a fresh clone ("No nodes found" for the button "other" of the menu "Copy to"),
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
