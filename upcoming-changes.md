@@ -13,25 +13,23 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. What changed between two surveys: change map, numbered areas of cut and fill, lining up; with raster to polygons, aligning to one grid and
-   statistics across rasters.
-2. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
+1. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
    polyhedral surfaces, which are read today and drawn flat) ([what is known](#later-3d)). It builds on the trial
    ([what it showed](#done-the-3d-trial)), and the trial's check on the Mac must pass before it is merged.
-3. Water and sight: fill with water, viewshed, watershed; with hydrology.
-4. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
-5. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-6. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-7. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+2. Water and sight: fill with water, viewshed, watershed; with hydrology.
+3. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+4. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+5. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+6. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-8. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-9. Maps for print: scale bar, north arrow, grid, title, print layouts.
-10. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-11. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-12. Coming from QGIS: its styles and projects, raster attribute tables.
-13. The georeferencer.
-14. Other languages, once the text of the interface has settled.
-15. The review before the release, and 0.2.0.
+7. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+8. Maps for print: scale bar, north arrow, grid, title, print layouts.
+9. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+10. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+11. Coming from QGIS: its styles and projects, raster attribute tables.
+12. The georeferencer.
+13. Other languages, once the text of the interface has settled.
+14. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -51,7 +49,7 @@ placed when it is planned.
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-1, 3, 5 and 6 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+The surveys phase (done), 2, 4 and 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): the 3D trial is merged and its check on the Mac (Metal) passed, by script and by hand
 ([results](#results-merged-2026-12-20)); the Mac session did only that check, as the user asked. The flaky test
@@ -60,11 +58,18 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is being built on `surveys-4-change`: engine, `geotiffy change`, Python, the window and the docs built and tested; the full suites, the el9 container, `check-window` in WSL and the merge are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). Next: plan 3D with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- What changed between two surveys (2026-12-20), in four parts ([planning and design](#planning-what-changed-between-two-surveys)):
+  onto one grid and statistics across layers (`--like`, `calculate`'s `mean` and the rest), raster to polygons (`geotiffy polygons`,
+  `crates/core/src/polygonize.rs`), line up (`geotiffy lineup`, `crates/core/src/lineup.rs`, the tool "Line up"), and cut and fill
+  (`geotiffy change`, `crates/core/src/change.rs`, the tool "Cut and fill" with the change on the map and numbered areas,
+  `raster.cut_and_fill` and `raster.change_areas` in Python). Tests in `crates/core/tests/change.rs`, `lineup.rs`, `polygonize.rs`,
+  `command_line.rs`, `app/tests/analysing.rs` and `crates/python/tests/test_tools.py`. Part 4 checked on Windows (1068 passed, Python 191),
+  on Linux (el9: 1065, Python 197) and in the real window on Windows and in WSL. Not released yet.
 - The 3D trial (2026-12-20): the hills tilted and turned in the real window, behind `GEOTIFFY_3D`, on Windows (graphics card and WARP), in the
   Linux tests (Mesa) and in WSL; a frame in 2 to 8 ms ([plan and results](#done-the-3d-trial)). Code in `crates/core/src/scene.rs` and
   `crates/geotiffy/src/app/scene3d/`. Checked on the Mac (Metal) too, by script and by hand.
