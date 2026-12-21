@@ -922,7 +922,8 @@ impl Computing {
         actions: &mut Vec<Action>,
     ) {
         let hint = "In the unit of its coordinate system. Empty looks a 32nd of the overlap far, and 64 pixels at most";
-        field(ui, "Farthest shift:", &mut self.farthest, "", hint);
+        let usual = "a 32nd of the overlap";
+        field(ui, "Farthest shift:", &mut self.farthest, usual, hint);
         note(
             ui,
             "Finds how far the layer lies from the other, from the slopes of the ground that both show, and writes a copy moved onto it. Its pixels stay as they are.",
