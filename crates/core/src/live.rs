@@ -187,8 +187,7 @@ fn formula_levels(formula: &Formula, files: &[Named], folder: &Path) -> Result<L
         kept.insert(file, (path, is_same));
     }
     let numbers = match (program.inputs.iter()).any(|&(file, band)| {
-        let about = &files[file].raster.info().bands[band - 1];
-        ["UInt32", "Int32", "UInt64", "Int64", "Float64"].contains(&about.data_type.as_str())
+        holding(&files[file].raster.info().bands[band - 1].data_type) == "Float64"
     }) {
         true => "Float64",
         false => "Float32",
@@ -375,9 +374,20 @@ fn warp_level(
     let has_classes = about.palette.is_some() || raster.seems_classified();
     let method = choose_resampling(None, has_classes, about, || Ok(1.0))?;
     let [west, south, east, north] = grid.bounds();
-    let mut arguments: Vec<String> = ["-r", method.name(), "-ovr", "AUTO", "-dstalpha"]
-        .map(String::from)
-        .into();
+    // No data where the raster does not reach. Not an alpha band: of another type than Byte, as it would be for heights, GDAL
+    // would not take it as the mask of the values, and they would read 0 there.
+    let mut arguments: Vec<String> = [
+        "-r",
+        method.name(),
+        "-ovr",
+        "AUTO",
+        "-ot",
+        holding(&about.data_type),
+        "-dstnodata",
+        "nan",
+    ]
+    .map(String::from)
+    .into();
     if raster.hiding_band().is_some() {
         arguments.push("-srcalpha".into());
     }
@@ -390,6 +400,14 @@ fn warp_level(
     arguments.extend([size.0, size.1].map(|it| it.to_string()));
     let source = gdal::Dataset::open(kept)?;
     warp_into(&source, Some(warped), &arguments).map(drop)
+}
+
+/// The type of floating-point numbers that holds the values of a band's type, as GDAL names them.
+fn holding(data_type: &str) -> &'static str {
+    match data_type {
+        "UInt32" | "Int32" | "UInt64" | "Int64" | "Float64" => "Float64",
+        _ => "Float32",
+    }
 }
 
 fn written(error: std::io::Error) -> Error {
