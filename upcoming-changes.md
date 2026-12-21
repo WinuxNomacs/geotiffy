@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)).
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done; part 2, the viewshed, is next.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -58,14 +58,21 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is under way on branch `water-1-fill`: the engine is built and tested (`crates/core/src/water.rs`,
-`crates/core/tests/water.rs`), and so are the command `geotiffy water` (`crates/geotiffy/src/water.rs`, documented) and `raster.water` in
-Python (`crates/python/src/measuring.rs`, in the guide), and the tool in the window, on the map and in 3D (`crates/geotiffy/src/app/water.rs`,
-tested in `app/tests/analysing.rs` and `app/tests/scene3d.rs`); next the README, the check of the real window and the full runs, then the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Next: part 2, what can be seen (the viewshed). macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Water and sight, part 1: "Fill with water" (2026-12-21, branch `water-1-fill`). The engine (`crates/core/src/water.rs`, tests in
+  `crates/core/tests/water.rs`) runs water from a place down to its bottom and raises it until the hollow spills over, over a pass, off the
+  edge or into no data, with the area, volume, depths and a curve of 200 levels; a level above the spill spreads as a bathtub, hollows less
+  deep than "Pass over hollows less deep than:" (0.1 at first) are passed over, and past 40 million cells it works on a coarser level and
+  says so. The command `geotiffy water` (`crates/geotiffy/src/water.rs`, `docs/command-line.md`), `raster.water` in Python
+  (`crates/python/src/measuring.rs`, `docs/python.md`), and the tool in the panel "Analyse" (`crates/geotiffy/src/app/water.rs`, `summing.rs`,
+  `chart.rs`): a click on the map or on the ground in 3D, the water in blues over the map and as a surface at its level in 3D, the numbers in
+  "Results", the curve in "Chart", "Water at:" for another height and "Make a file" for the depths. Window tests in `app/tests/analysing.rs`
+  and `app/tests/scene3d.rs`; `check-window` has steps for it on the map and in 3D. Full suites passed on Windows and in the el9 container,
+  Rust and Python, and the real window was seen on Windows and in WSL.
 - Live layers left no data where a file on other pixels does not reach (2026-12-21, branch `fix-live-warp-edge`). They read 0 there, so
   "surface - shifted" over two surveys of different extents, and the change map of "Cut and fill", gave values outside the second survey.
   The warped copy of such a file had an alpha band of the file's type, which GDAL takes as the mask only when it is Byte or UInt16: for
