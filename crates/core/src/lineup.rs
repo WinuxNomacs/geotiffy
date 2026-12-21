@@ -43,12 +43,14 @@ const LEAST_RELIEF: f64 = 0.01;
 const MOST_DIFFERENCES: usize = 4_000_000;
 
 /// What [`Raster::find_shift`] finds.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Shift {
     /// What the surface is moved by to lie on the other: across and down, in its pixels.
     pub pixels: (f64, f64),
     /// The same towards the east and the north, in the unit of its coordinate system.
     pub distance: (f64, f64),
+    /// That unit, such as "metre", unless the surface has no coordinate system or it has no name.
+    pub unit: Option<String>,
     /// The samples with enough relief to say something, and those of them that agree on the shift.
     pub samples: usize,
     pub agreeing: usize,
@@ -68,7 +70,7 @@ pub struct LineUp {
 }
 
 /// What [`line_up`] has written.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LinedUp {
     pub shift: Shift,
     /// How much higher the surface lay than the other on the unchanged ground, which was taken off its heights.
@@ -328,12 +330,23 @@ fn find(
         found.extend(sizes.compare(&own, &others));
     }
     report(on_progress, 1, 1)?;
+    let unit = match &source.info().crs {
+        Some(crs) => {
+            let reference = crs.reference()?;
+            match reference.is_geographic() {
+                true => reference.angular_units_name(),
+                false => reference.linear_units_name(),
+            }
+        }
+        None => None,
+    };
     agreed(&found).map(|(pixels, agreeing, spread)| {
         let affine = Affine(transform);
         let (start, end) = (affine.apply((0.0, 0.0)), affine.apply(pixels));
         Shift {
             pixels,
             distance: (end.0 - start.0, end.1 - start.1),
+            unit,
             samples: found.len(),
             agreeing,
             spread,

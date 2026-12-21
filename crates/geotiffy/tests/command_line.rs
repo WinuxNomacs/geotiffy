@@ -1814,6 +1814,128 @@ fn polygons_are_drawn_around_values_and_small_ones_left_out() {
     assert!(!Path::new(&at("no.gpkg")).exists());
 }
 
+#[test]
+fn lineup_finds_how_a_survey_is_shifted_and_writes_a_copy_moved_back() {
+    use test_files::{GROUND_CORNER as CORNER, write_ground};
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (before, after) = (at("before.tif"), at("after.tif"));
+    let corner = (CORNER.0 + 30.0, CORNER.1 + 270.0);
+    write_ground(
+        Path::new(&before),
+        corner,
+        1.0,
+        (240, 240),
+        (0.0, 0.0),
+        |_, _| 0.0,
+    );
+    // Taken 2 m further west and 1 m further north than it says, and 0.8 m too high.
+    write_ground(
+        Path::new(&after),
+        corner,
+        1.0,
+        (240, 240),
+        (-2.0, 1.0),
+        |_, _| 0.8,
+    );
+    let near = |value: &Value, wanted: f64| (value.as_f64().unwrap() - wanted).abs() < 0.05;
+
+    let found = run_json(&["lineup", &after, &before, "--json"]);
+    let moved = &found["moved"];
+    assert!(
+        near(&moved["east"], 2.0) && near(&moved["north"], -1.0),
+        "{found}"
+    );
+    assert!(
+        near(&moved["across"], 2.0) && near(&moved["down"], 1.0),
+        "{found}"
+    );
+    assert_eq!(moved["unit"], "metre");
+    assert!(found["agreeing"].as_u64().unwrap() >= 3, "{found}");
+    assert!(found["agreeing"].as_u64() <= found["samples"].as_u64());
+    assert!(found["result"].is_null() && found["higher_by"].is_null());
+    let output = geotiffy()
+        .args(["lineup", &after, &before])
+        .output()
+        .unwrap();
+    let text = stdout(&output);
+    assert!(
+        text.starts_with("To be moved 2.0") && text.contains(" m east and 1.0"),
+        "{text}"
+    );
+    assert!(
+        text.contains(" m south: 2.00 pixels across and 1.00 down, on which "),
+        "{text}"
+    );
+
+    let road = [
+        (CORNER.0 + 50.0, CORNER.1 + 60.0),
+        (CORNER.0 + 110.0, CORNER.1 + 60.0),
+        (CORNER.0 + 110.0, CORNER.1 + 80.0),
+        (CORNER.0 + 50.0, CORNER.1 + 80.0),
+    ];
+    let roads = at("roads.shp");
+    test_files::write_shapefile(Path::new(&roads), &[&road], Some(32631));
+    let copy = at("copy.tif");
+    let written = run_json(&[
+        "lineup",
+        &after,
+        &before,
+        &copy,
+        "--unchanged",
+        &roads,
+        "--json",
+        "--compression",
+        "zstd",
+    ]);
+    assert!(near(&written["higher_by"], 0.8), "{written}");
+    assert!(
+        written["unchanged_pixels"].as_u64().unwrap() > 1000,
+        "{written}"
+    );
+    let info = run_json(&["info", "--json", &copy]);
+    assert_eq!(info["compression"], "ZSTD", "{info}");
+    let output = geotiffy()
+        .args([
+            "lineup",
+            &after,
+            &before,
+            &copy,
+            "--unchanged",
+            &roads,
+            "--overwrite",
+        ])
+        .output()
+        .unwrap();
+    let text = stdout(&output);
+    assert!(
+        text.starts_with("Moved ") && text.contains("\nLowered by 0.8"),
+        "{text}"
+    );
+    assert!(text.ends_with(" pixels of unchanged ground.\n"), "{text}");
+
+    let code = |arguments: &[&str]| geotiffy().args(arguments).output().unwrap().status.code();
+    assert_eq!(
+        code(&["lineup", &after, &before, "--unchanged", &roads]),
+        Some(2)
+    );
+    assert_eq!(
+        code(&["lineup", &after, &before, &at("no.tif"), "--crs", "4326"]),
+        Some(2)
+    );
+    let output = geotiffy()
+        .args(["lineup", &after, &before, "--farthest", "1000"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.contains("it can look at most 256 pixels far"),
+        "{errors}"
+    );
+    assert!(!Path::new(&at("no.tif")).exists());
+}
+
 fn run_json(arguments: &[&str]) -> Value {
     let output = geotiffy().args(arguments).output().unwrap();
     serde_json::from_slice(&output.stdout).unwrap()

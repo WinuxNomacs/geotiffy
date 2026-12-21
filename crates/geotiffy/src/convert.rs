@@ -123,6 +123,13 @@ pub struct Changes {
     /// The values to stretch. By default from the lowest to the highest
     #[arg(long, value_name = "LOW,HIGH", allow_hyphen_values = true)]
     range: Option<Numeric<2>>,
+    #[command(flatten)]
+    storing: Storing,
+}
+
+/// How a new raster is stored.
+#[derive(Args)]
+pub struct Storing {
     /// How to store the pixels. Only jpeg and lerc change them
     #[arg(long, value_enum, default_value_t = Compress::Deflate)]
     compression: Compress,
@@ -227,7 +234,7 @@ pub fn wrong(message: &str) -> ! {
         .exit()
 }
 
-impl Changes {
+impl Storing {
     fn compression(&self) -> Compression {
         if self.quality.is_some() && self.compression != Compress::Jpeg {
             wrong("--quality is for --compression jpeg");
@@ -250,6 +257,21 @@ impl Changes {
         }
     }
 
+    pub fn options(&self) -> ConvertOptions {
+        ConvertOptions {
+            compression: self.compression(),
+            layout: match self.layout {
+                Arrange::Tiles => Layout::Tiles,
+                Arrange::Strips => Layout::Strips,
+                Arrange::Cog => Layout::CloudOptimized,
+            },
+            overwrite: self.overwrite,
+            ..Default::default()
+        }
+    }
+}
+
+impl Changes {
     fn fit(&self) -> Fit {
         if self.range.is_some() && self.fit != Fitting::Stretch {
             wrong("--range is for --fit stretch");
@@ -265,7 +287,7 @@ impl Changes {
     }
 
     pub fn options(&self) -> Result<ConvertOptions, Box<dyn Error>> {
-        let (compression, fit) = (self.compression(), self.fit());
+        let (stored, fit) = (self.storing.options(), self.fit());
         Ok(ConvertOptions {
             numbers: self.numbers.map(|numbers| match numbers {
                 Kind::Uint8 => Numbers::UInt8,
@@ -277,13 +299,9 @@ impl Changes {
                 Kind::Float64 => Numbers::Float64,
             }),
             fit,
-            compression,
-            layout: match self.layout {
-                Arrange::Tiles => Layout::Tiles,
-                Arrange::Strips => Layout::Strips,
-                Arrange::Cog => Layout::CloudOptimized,
-            },
-            overwrite: self.overwrite,
+            compression: stored.compression,
+            layout: stored.layout,
+            overwrite: stored.overwrite,
             like: self.like.as_deref().map(like).transpose()?,
             ..self.place.options()?
         })

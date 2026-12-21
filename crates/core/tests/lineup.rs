@@ -88,6 +88,7 @@ fn a_survey_placed_wrongly_is_found_to_a_tenth_of_a_pixel() {
             "{shift:?}"
         );
         assert!(shift.spread < 0.1, "{shift:?}");
+        assert_eq!(shift.unit.as_deref(), Some("metre"));
     }
 }
 
