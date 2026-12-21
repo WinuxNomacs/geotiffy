@@ -359,14 +359,20 @@ impl App {
             return;
         }
         self.waiting_scene = None;
-        if let (Some(layer), true, true) = (layer, is_ready, self.scene_card.is_some()) {
-            self.start_scene(layer);
-            if let Some(scene) = &mut self.scene {
-                scene.place_camera(waiting.camera);
-                scene.ground.exaggeration = waiting.exaggeration;
-                scene.is_lit = waiting.is_lit;
+        let reason = match (layer, is_ready, self.scene_card.is_some()) {
+            (Some(layer), true, true) => {
+                self.start_scene(layer);
+                if let Some(scene) = &mut self.scene {
+                    scene.place_camera(waiting.camera);
+                    scene.ground.exaggeration = waiting.exaggeration;
+                    scene.is_lit = waiting.is_lit;
+                }
+                return;
             }
-        }
+            (_, _, false) => "needs a graphics card that Geotiffy draws with",
+            _ => "takes its heights from a layer that cannot be shown",
+        };
+        (self.messages).push(format!("The project opens in 2D: its 3D view {reason}."));
     }
 
     /// Layers of the project are shaded once their heights are on the map.

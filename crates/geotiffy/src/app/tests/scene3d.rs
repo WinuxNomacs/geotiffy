@@ -373,12 +373,39 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
         "{opened:?} {camera:?}"
     );
 
-    // Without a graphics card, it opens flat.
+    // Without a graphics card, it opens flat, and says why.
     let mut flat = open(&[&file]);
     flat.run_steps(4);
     assert!(app(&mut flat).scene.is_none());
     assert_eq!(app(&mut flat).map.layers().len(), 2);
     assert!(app(&mut flat).waiting_scene.is_none());
+    let says = |window: &mut Window, why: &str| {
+        let wanted = format!("The project opens in 2D: its 3D view {why}.");
+        assert!(
+            app(window).messages.contains(&wanted),
+            "{:?}",
+            app(window).messages
+        );
+    };
+    says(&mut flat, "needs a graphics card that Geotiffy draws with");
+
+    // Nor without the layer of its heights: a copy beside the other file only.
+    let moved = folder.path().join("moved");
+    std::fs::create_dir(&moved).unwrap();
+    std::fs::copy(&path, moved.join(path.file_name().unwrap())).unwrap();
+    std::fs::copy(&file, moved.join("3d.geotiffy")).unwrap();
+    app(&mut window).new_map(&context);
+    app(&mut window)
+        .waiting
+        .push_back(moved.join("3d.geotiffy"));
+    wait(&mut window, "the project", |app| {
+        is_quiet(app) && app.waiting_scene.is_none() && !app.map.layers().is_empty()
+    });
+    assert!(app(&mut window).scene.is_none());
+    says(
+        &mut window,
+        "takes its heights from a layer that cannot be shown",
+    );
 }
 
 #[test]
