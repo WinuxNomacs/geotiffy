@@ -60,7 +60,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts ([results](#the-check-on-the-mac-of-all-three-parts)): the script passed on 2026-12-21, the hand checks are the user's, after which the phase is done; then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts ([results](#the-check-on-the-mac-of-all-three-parts)): passed on 2026-12-21, by script and by hand, so the phase is done (moving it to "Done" is the Windows session's); then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -343,8 +343,8 @@ Drafted 2026-12-20 from reading the code; the open decisions are the user's. Pha
 - **Frame times** (`frame_times`, Task Manager TMOG at about 30% of a core and WindowServer at 25% running): the hills, a frame 2.0 and 2.4 ms,
   drawing 2.6 and 4.2 ms, 135 tiles kept; the large file made on the Mac as for the trial, 2.9 and 9.1 ms, 4.5 and 7.9 ms, 553 tiles kept.
   A little slower than the trial's (1.7 and 2.5 ms medians), with every layer draped and lit, and within a frame at 60 per second.
-- **By hand, still to do by the user:** a drag, a right-drag, the wheel, two fingers and a pinch on the trackpad; the list "Heights from:";
-  "Save picture" in 3D; a project saved in 3D opening in 3D.
+- **By hand, by the user (2026-12-21):** a drag, a right-drag, the wheel, two fingers and a pinch on the trackpad; the list "Heights from:";
+  "Save picture" in 3D; a project saved in 3D opening in 3D: all as expected. The Mac check passes.
 
 
 **1. The 3D view in its place.**
