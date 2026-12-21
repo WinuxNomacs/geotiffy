@@ -361,8 +361,7 @@ layers and vector layers on the map.
    `vector_looks_waiting`); "Results" lists the areas, and a click on a number shows it (`Action::ShowPlace`, which converts the bounds
    into the map's system). Files of areas name their layer `areas`. Test in `app/tests/analysing.rs`; a `check-window` step
    (`cut-and-fill.png`, `change.png`, `numbered.png`), checked on Windows. Docs: `## change` in `docs/command-line.md`, `docs/python.md`,
-   the README and the CHANGELOG. Not done, as small: the volume left out by the threshold shows in "Results" as "Smaller than", but the
-   change layer cannot be edited into a file from the tool itself ("Make a file" in its "..." menu does that).
+   the README and the CHANGELOG. "Make a file" in the "..." menu of the change layer keeps it, as for any live layer.
 
 Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
 
