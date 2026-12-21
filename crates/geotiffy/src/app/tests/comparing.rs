@@ -19,7 +19,7 @@ fn compare_two() -> (TempDir, Window) {
     (folder, window)
 }
 
-fn start(window: &mut Window, left: &str, right: &str) {
+pub(super) fn start(window: &mut Window, left: &str, right: &str) {
     click(window, &format!("More for {left}"));
     click(window, "Compare with");
     let entries = window.query_all_by_role_and_label(egui::Role::Button, right);

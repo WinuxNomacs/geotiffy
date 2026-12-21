@@ -1,5 +1,6 @@
 # The 3D view in the real window: opens the file, presses "3D", and captures the view as it loads, after keys that move, turn,
-# tilt and zoom, after the compass and "Light", after a drag, smaller and larger, and back in 2D. With -Warp it draws with WARP,
+# tilt and zoom, after the compass and "Light", after a drag, after a click for the values and a measured line on the ground, smaller
+# and larger, and back in 2D. With -Warp it draws with WARP,
 # the software renderer of Windows, in place of the graphics card. Run from the repository root.
 # The drag goes through even while the real mouse is elsewhere, but hover and the wheel do not: Windows says at once that the
 # mouse has left the window. Keys are sent to the window, which leaves the real mouse and keyboard alone.
@@ -25,6 +26,12 @@ try {
   Keys 0x26 2; Start-Sleep 3; [Shot]::Save($h, "$Out\3d-ahead.png")
   [Shot]::Drag($h, $c.X, $c.Y, $c.X + 200, $c.Y + 100); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-dragged.png")
   Keys 0x24 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-home.png")
+  # Below the middle, on the hills: the values there, and a line measured over them, finished with Enter.
+  Click $c.X ($c.Y + 120); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-values.png")
+  Press 'Measure length'
+  foreach ($by in @(-150, 0, 150)) { Click ($c.X + $by) ($c.Y + 80 + [math]::Abs($by) / 3) }
+  Keys 0x0D 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-measured.png")
+  Press 'Measure length'
   [Shot]::Size($h, 900, 600); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-small.png")
   [Shot]::Size($h, 1900, 1150); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-large.png")
   Press '3D'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-off.png")

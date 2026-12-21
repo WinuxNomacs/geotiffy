@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke, Ui};
+use eframe::egui::{self, Color32, Painter, Rect, Stroke, Ui};
 use geotiffy_core::{
     BandValue, Crs, Entry, Features, LayerData, LayerId, Map, Number, Pixel, PlacedFeatures,
     PlacedRaster, Reach, ShapeKind, convert_points,
@@ -12,7 +12,7 @@ use super::files::LayerFile;
 use super::jobs::Job;
 use super::layers::warning;
 use super::status::{degrees_text, number_text, place_text};
-use super::view::View;
+use super::view::Placing;
 
 /// A layer to be asked.
 pub struct Asked {
@@ -150,6 +150,13 @@ impl Identified {
         Some((pixel.column, pixel.row))
     }
 
+    /// What a raster layer holds there.
+    #[cfg(test)]
+    pub fn answer(&self, layer: LayerId) -> Option<&Pixel> {
+        let (_, answer) = self.answers.iter().find(|(other, _)| *other == layer)?;
+        answer.as_ref().ok()?.as_ref()
+    }
+
     /// Says the place again, after the map has moved to another coordinate system or scale.
     pub fn name_place(&mut self, scale: f64) {
         self.scale = scale;
@@ -162,12 +169,13 @@ impl Identified {
         &self.features
     }
 
-    /// Draws around the features that were found, and marks the place. `is_shown` says which layers can be seen.
+    /// Draws around the features that were found, and marks the place. `is_shown` says which layers can be seen. Over
+    /// the ground of the 3D view, the lines follow its heights and lie over everything.
     pub fn draw(
         &self,
         painter: &Painter,
         window: Rect,
-        view: View,
+        placing: &Placing,
         is_shown: impl Fn(LayerId) -> bool,
     ) {
         let strokes = [(4.0, Color32::from_black_alpha(170)), (1.8, Color32::WHITE)];
@@ -178,29 +186,35 @@ impl Identified {
                 .flat_map(|it| &it.rings)
             {
                 let seen = window.expand(20.0);
-                // North is up, so that the least of the map is at the bottom.
-                let (left_bottom, right_top) = (
-                    view.to_window(window, ring.from),
-                    view.to_window(window, ring.to),
-                );
-                if !seen.intersects(Rect::from_two_pos(left_bottom, right_top)) {
-                    continue;
+                // On the flat map, north is up, so that the least of the map is at the bottom.
+                if let Placing::Flat(view) = placing {
+                    let (left_bottom, right_top) = (
+                        view.to_window(window, ring.from),
+                        view.to_window(window, ring.to),
+                    );
+                    if !seen.intersects(Rect::from_two_pos(left_bottom, right_top)) {
+                        continue;
+                    }
                 }
-                let points = (ring.corners.iter()).map(|&place| view.to_window(window, place));
-                let points: Vec<Pos2> = points.collect();
                 match ring.kind {
                     ShapeKind::Points => {
-                        for at in points.into_iter().filter(|at| seen.contains(*at)) {
+                        let points = (ring.corners.iter())
+                            .filter_map(|&place| placing.to_window(window, place));
+                        for at in points.filter(|at| seen.contains(*at)) {
                             painter.circle_stroke(at, 9.0, Stroke::new(width, colour));
                         }
                     }
                     _ => {
-                        painter.add(egui::Shape::line(points, Stroke::new(width, colour)));
+                        for piece in placing.path(window, &ring.corners) {
+                            painter.add(egui::Shape::line(piece, Stroke::new(width, colour)));
+                        }
                     }
                 }
             }
         }
-        let at = view.to_window(window, self.place);
+        let Some(at) = placing.to_window(window, self.place) else {
+            return;
+        };
         if !window.expand(20.0).contains(at) {
             return;
         }
