@@ -340,6 +340,15 @@ layers and vector layers on the map.
    - `geotiffy change before.tif after.tif --ignore-below 0.05 [--areas areas.gpkg] [--json]` and Python (`after.change(before, ...)`).
    - **3D:** the change map is a raster layer like any, so the 3D view drapes it over the "after" surface with no work of its own; the numbered
      areas are a vector layer, which the 3D phase draws on the surface.
+   **How (2026-12-20):** `crates/core/src/change.rs`. `Raster::change` reads both on the pixels of "after" (`Within`, no outlines) and sums
+   cut and fill beyond the threshold, the volume and area of the changes ignored, and the area without data. The amounts are positive, and
+   whether it is cut or fill is said apart. `write_change_areas` does the same in one pass, and labels the pixels of cut and of fill that
+   touch (4 neighbours, as GDAL draws them) with a union of groups row by row, which sums each area's pixels, ground, volume, largest change
+   and bounds as it goes; it also writes the classes (-1, 1) to a file aside, which GDAL draws (`polygonize.rs`). Each drawn polygon is
+   matched to its group by its first pixel (the top left corner of its outer ring), so no area is read twice. Areas are numbered by volume,
+   largest first; those of fewer than `smallest` pixels are not numbered, and their volume is said apart. Columns of the file: `number`,
+   `change` (`cut` or `fill`), `area`, `volume`, `largest`. Totals count all changes beyond the threshold, also in areas too small to number.
+   Steps: engine, `geotiffy change`, Python, the window (live layer, table in "Results", areas layer, the warning when shifted).
 
 Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
 
