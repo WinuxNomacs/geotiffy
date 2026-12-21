@@ -1896,6 +1896,7 @@ mod tests {
             }],
             shape: PointShape::Square,
             lifted: vec![true],
+            anchors: Vec::new(),
             heights: Some((0.0, 80.0)),
         };
         renderer.upload_shapes(&state.device, &state.queue, 7, &shapes);

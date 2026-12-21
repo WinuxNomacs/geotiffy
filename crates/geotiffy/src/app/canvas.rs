@@ -167,8 +167,7 @@ impl App {
             }
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
-            && let Some(place) = placing.to_map(window, pointer)
-            && let Some(scale) = placing.scale_at(window, place)
+            && let Some((place, scale)) = placing.clicked(window, pointer)
         {
             self.identify(place, scale, context);
         } else {

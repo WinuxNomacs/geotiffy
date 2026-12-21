@@ -780,6 +780,150 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
     assert!(pixels_of(&mut window, CYAN) > 1000);
 }
 
+#[test]
+fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_and_a_click_on_a_roof_names_it()
+ {
+    let (folder, path) = hills();
+    // A roof raised over the hills, a point high above them and one deep under them.
+    let file = folder.path().join("named.geojson");
+    let ring = [
+        (501_200.0, 4_982_300.0),
+        (501_800.0, 4_982_300.0),
+        (501_800.0, 4_981_700.0),
+        (501_200.0, 4_981_700.0),
+        (501_200.0, 4_982_300.0),
+    ];
+    let ring: Vec<String> = (ring.iter())
+        .map(|(x, y)| format!("[{x}, {y}, 0]"))
+        .collect();
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let point = |name: &str, (x, y, z): (f64, f64, f64)| {
+        format!(
+            r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {{"type": "Point", "coordinates": [{x}, {y}, {z}]}}}}"#
+        )
+    };
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [
+            {{"type": "Feature", "properties": {{"name": "roof"}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}},
+            {}, {}
+        ]}}"#,
+        ring.join(", "),
+        point("high", (502_400.0, 4_981_400.0, 400.0)),
+        point("deep", (501_000.0, 4_982_000.0, -100.0)),
+    );
+    fs::write(&file, text).unwrap();
+    let mut window = in_3d(
+        &[&path, &file],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    let layer = app(&mut window).map.layers()[0].id();
+    let context = window.ctx.clone();
+    let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
+        panic!("not a vector");
+    };
+    let mut style = vector.style.clone();
+    style.label = Some(geotiffy_core::Label::new(geotiffy_core::Quantity::Column(
+        "name".to_string(),
+    )));
+    style.in_3d = geotiffy_core::In3d::Raised(geotiffy_core::Raise::By(50.0));
+    app(&mut window).change_vector_style(layer, style, &context);
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+
+    let canvas = app(&mut window).canvas;
+    let shown = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .labels_shown
+        .clone();
+    let names: Vec<&str> = shown.iter().map(|(text, _)| text.as_str()).collect();
+    assert!(
+        names.contains(&"roof") && names.contains(&"high"),
+        "{names:?}"
+    );
+    // The deep point lies in the window, but the hills are in front of it.
+    let ground = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .in_sight
+        .clone()
+        .unwrap();
+    let deep = ground.to_window(canvas, (501_000.0, 4_982_000.0), -100.0);
+    assert!(deep.is_some_and(|deep| canvas.contains(deep)), "{deep:?}");
+    assert!(!names.contains(&"deep"), "{names:?}");
+    // Each stands where its feature is drawn.
+    let high = ground
+        .to_window(canvas, (502_400.0, 4_981_400.0), 400.0)
+        .unwrap();
+    let (_, at) = shown.iter().find(|(text, _)| text == "high").unwrap();
+    assert!(at.distance(high) < 1.0, "{at:?} {high:?}");
+
+    // A click on the roof names the place on the roof, not the ground behind it.
+    let (_, roof) = *shown.iter().find(|(text, _)| text == "roof").unwrap();
+    let behind = ground_at(&mut window, roof);
+    click_at(&mut window, roof);
+    wait(&mut window, "the values", is_quiet);
+    let place = app(&mut window).identified.as_ref().unwrap().place();
+    let from_middle = |(x, y): (f64, f64)| (x - 501_500.0).hypot(y - 4_982_000.0);
+    assert!(from_middle(place) < 5.0, "{place:?}");
+    assert!(from_middle(behind) > 15.0, "{behind:?}");
+    let identified = app(&mut window).identified.as_ref().unwrap();
+    let found: Vec<usize> = (identified.features().iter())
+        .map(|found| found.features.len())
+        .collect();
+    assert_eq!(found, [1]);
+}
+
+#[test]
+fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
+    let (folder, path) = hills();
+    // A line 300 up across the hills, in 20 pieces.
+    let file = folder.path().join("long.geojson");
+    let corners: Vec<String> = (0..=20)
+        .map(|step| format!("[{}, 4982000, 300]", 500_500 + step * 100))
+        .collect();
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [
+            {{"type": "Feature", "properties": {{}}, "geometry": {{"type": "LineString", "coordinates": [{}]}}}}
+        ]}}"#,
+        corners.join(", ")
+    );
+    fs::write(&file, text).unwrap();
+    let mut window = in_3d(
+        &[&path, &file],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    let layer = app(&mut window).map.layers()[0].id();
+    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out.clone();
+    assert!(left_out(&mut window).is_some());
+    assert!(
+        window
+            .query_by_label_contains("lies on the ground")
+            .is_none()
+    );
+
+    // Drawn anew with room for fewer pieces than it has.
+    app(&mut window).scene.as_mut().unwrap().most_lifted = 10;
+    let context = window.ctx.clone();
+    let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
+        panic!("not a vector");
+    };
+    let mut style = vector.style.clone();
+    style.colour = [0, 0, 255];
+    app(&mut window).change_vector_style(layer, style, &context);
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+    window.get_by_label_contains("long lies on the ground, since");
+    window.get_by_label_contains("more corners than the 3D view takes of a layer, 10");
+    assert!(left_out(&mut window).is_none());
+    assert!(shapes_on_card(&mut window, layer).is_empty());
+}
+
 /// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):
 /// the frame of the window, which works out the tiles in sight and picks, and the drawing, which here includes reading the
 /// picture back from the card.

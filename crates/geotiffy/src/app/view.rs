@@ -170,6 +170,23 @@ impl Placing {
         pieces
     }
 
+    /// What a click at a point of the window names: its place, and what a point of the window is on the map there. In the
+    /// 3D view a feature drawn above the ground is clicked when it is nearer than the ground under the point.
+    pub fn clicked(&self, window: Rect, point: Pos2) -> Option<((f64, f64), f64)> {
+        let Placing::Ground(ground) = self else {
+            let place = self.to_map(window, point)?;
+            return Some((place, self.scale_at(window, place)?));
+        };
+        let on_ground = ground.place(window, point);
+        let lifted = (ground.lifted_at(window, point)).filter(|&(place, height)| {
+            on_ground.is_none_or(|(under, low)| {
+                ground.distance(place, height) <= ground.distance(under, low)
+            })
+        });
+        let (place, height) = lifted.or(on_ground)?;
+        Some((place, ground.scale_at(window, place, height)))
+    }
+
     /// What a point of the window is on the map at a place.
     pub fn scale_at(&self, window: Rect, place: (f64, f64)) -> Option<f64> {
         match self {

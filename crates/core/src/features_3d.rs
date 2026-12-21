@@ -70,6 +70,16 @@ pub struct Point3d {
     pub size: f32,
 }
 
+/// Where the label of a feature drawn in 3D belongs: at its point, the middle corner of its line, or the middle of its
+/// polygon, at the top of one that is raised.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor3d {
+    pub feature: usize,
+    pub at: [f32; 3],
+    /// What its first shape is: the label of a point goes beside it, others over their place.
+    pub kind: ShapeKind,
+}
+
 /// What the 3D view draws of a layer of features.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shapes3d {
@@ -84,6 +94,8 @@ pub struct Shapes3d {
     pub shape: PointShape,
     /// For each feature, whether it is drawn here. The others lie on the ground.
     pub lifted: Vec<bool>,
+    /// One for each feature drawn here, in their order.
+    pub anchors: Vec<Anchor3d>,
     /// The lowest and the highest of the heights.
     pub heights: Option<(f64, f64)>,
 }
@@ -112,7 +124,8 @@ impl PlacedFeatures {
         self.shapes_3d_within(style, metres_per_unit, ground, MOST_IN_3D)
     }
 
-    fn shapes_3d_within(
+    /// As [`Self::shapes_3d`], with another limit than [`MOST_IN_3D`].
+    pub fn shapes_3d_within(
         &self,
         style: &VectorStyle,
         metres_per_unit: (f64, f64),
@@ -141,6 +154,7 @@ impl PlacedFeatures {
             pieces: Vec::new(),
             points: Vec::new(),
             lifted: vec![false; features.len()],
+            anchors: Vec::new(),
             heights: None,
             most,
         };
@@ -306,6 +320,7 @@ struct Building<'a> {
     pieces: Vec<Piece3d>,
     points: Vec<Point3d>,
     lifted: Vec<bool>,
+    anchors: Vec<Anchor3d>,
     heights: Option<(f64, f64)>,
     most: usize,
 }
@@ -358,6 +373,7 @@ impl Building<'_> {
         self.lifted[feature] = true;
         let placed = self.placed;
         let (corners, heights) = (placed.corners(), self.corner_heights);
+        self.anchor(feature, |corner| heights[corner]);
         for (kind, rings) in placed.features().shapes_of(feature) {
             match kind {
                 ShapeKind::Points => {
@@ -445,6 +461,7 @@ impl Building<'_> {
 
     fn raise(&mut self, feature: usize, base: f64, top: f64) {
         self.lifted[feature] = true;
+        self.anchor(feature, |_| top);
         let placed = self.placed;
         let corners = placed.corners();
         let fill = self.paint(feature, ShapeKind::Polygon, Pass::Fill);
@@ -509,7 +526,46 @@ impl Building<'_> {
             points: self.points,
             shape: self.style.shape,
             lifted: self.lifted,
+            anchors: self.anchors,
             heights: self.heights,
+        }
+    }
+
+    /// The anchor of a feature, from the corners of its first shape at their heights: the first of a point, the middle one
+    /// of a line, and the middle of all of an outline, without the corner that closes it.
+    fn anchor(&mut self, feature: usize, height: impl Fn(usize) -> f64) {
+        let placed = self.placed;
+        let Some((kind, rings)) = placed.features().shapes_of(feature).next() else {
+            return;
+        };
+        let Some(&(first, end)) = rings.first().filter(|ring| ring.1 > ring.0) else {
+            return;
+        };
+        let corners = placed.corners();
+        let taken = match kind {
+            ShapeKind::Points => first..first + 1,
+            ShapeKind::Line => {
+                let middle = first + (end - first) / 2;
+                middle..middle + 1
+            }
+            ShapeKind::Polygon => first..(end - 1).max(first + 1),
+        };
+        let count = taken.len() as f64;
+        let mut sum = [0.0; 3];
+        for corner in taken {
+            let (x, y) = corners[corner];
+            for (total, value) in sum.iter_mut().zip([x, y, height(corner)]) {
+                *total += value;
+            }
+        }
+        let [x, y, z] = sum.map(|total| total / count);
+        if [x, y, z].iter().all(|value| value.is_finite()) {
+            let at = [
+                (x - self.origin.0) as f32,
+                (y - self.origin.1) as f32,
+                z as f32,
+            ];
+            self.anchors.push(Anchor3d { feature, at, kind });
         }
     }
 }
@@ -563,6 +619,14 @@ mod tests {
             shapes.origin.1 + f64::from(at[1]),
             f64::from(at[2]),
         )
+    }
+
+    /// Where the labels go: the feature, its place on the map and height, and its kind.
+    fn anchors(shapes: &Shapes3d) -> Vec<(usize, (f64, f64, f64), ShapeKind)> {
+        let anchors = shapes.anchors.iter();
+        anchors
+            .map(|anchor| (anchor.feature, on_map(shapes, anchor.at), anchor.kind))
+            .collect()
     }
 
     fn no_ground(_: &[(f64, f64)]) -> Result<Vec<Option<f64>>> {
@@ -638,6 +702,15 @@ mod tests {
         assert!((area(&shapes, false) - 100.0).abs() < 1e-3);
         assert_eq!(shapes.heights, Some((50.0, 103.0)));
         assert_eq!(shapes.size(), 13);
+        // Labels go at the point, the middle corner of the line, and the middle of the polygon.
+        assert_eq!(
+            anchors(&shapes),
+            [
+                (0, (10.0, 20.0, 100.0), ShapeKind::Points),
+                (1, (10.0, 0.0, 102.0), ShapeKind::Line),
+                (2, (25.0, 25.0, 50.0), ShapeKind::Polygon)
+            ]
+        );
 
         // On the ground, nothing is.
         let mut features = Features::from_shapes(None, &[polygon(square(0.0, 0.0, 1.0))]);
@@ -773,6 +846,14 @@ mod tests {
         );
         assert_eq!(on_map(&shapes, shapes.points[0].at), (5.0, 5.0, 33.0));
         assert_eq!(shapes.heights, Some((33.0, 120.0)));
+        // The label of a raised polygon is on its roof.
+        assert_eq!(
+            anchors(&shapes),
+            [
+                (0, (5.0, 5.0, 120.0), ShapeKind::Polygon),
+                (3, (5.0, 5.0, 33.0), ShapeKind::Points)
+            ]
+        );
         // Text that is a number raises too, by a height of its own.
         let shapes = placed
             .shapes_3d(&raised("name"), (1.0, 1.0), &mut ground)

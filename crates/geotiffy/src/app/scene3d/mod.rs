@@ -9,8 +9,9 @@ use eframe::egui::{self, Pos2, Rect, Ui, pos2};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
     Area, CELLS, Camera, Crs, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
-    In3d, LayerData, LayerId, Light, MOST_TILT, Picture, PlacedFeatures, PlacedRaster, Ruler,
-    Service, Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, hit, tiles_in_sight,
+    In3d, Label, LayerData, LayerId, Light, MOST_TILT, Picture, PlacedFeatures, PlacedRaster,
+    Ruler, Service, ShapeKind, Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, hit,
+    tiles_in_sight,
 };
 
 use super::App;
@@ -73,7 +74,23 @@ pub struct Lifting {
     pub opacity: f32,
     /// The file, the coordinate system of the map and the band of the heights, for polygons raised from the ground.
     pub ground: Option<(LayerFile, Option<Crs>, usize)>,
+    /// What is written at the features, in points of the window, and how large points are.
+    pub label: Option<Label>,
+    pub point_size: f32,
+    /// The most that is drawn of the layer.
+    pub most: usize,
 }
+
+/// The label of a feature drawn above the ground, where its shapes count from.
+struct Text3d {
+    at: [f32; 3],
+    text: String,
+    /// The label of a point goes beside it.
+    is_point: bool,
+}
+
+/// What a job makes of a vector layer for the 3D view.
+type Made = (Shapes3d, Vec<Text3d>);
 
 /// What the shapes of a lifted layer follow: when any of it changes, they are made again.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,9 +108,13 @@ pub struct MadeOf {
 struct KeptShapes {
     made_of: MadeOf,
     /// Until the shapes of `made_of` are there.
-    job: Option<Job<Result<Shapes3d, String>>>,
+    job: Option<Job<Result<Made, String>>>,
     /// The latest that came, with what the card knows them by. Those of another style stay until the new ones come.
     shapes: Option<(Version, Arc<Shapes3d>)>,
+    /// Those of the features in `shapes`.
+    texts: Vec<Text3d>,
+    label: Option<Label>,
+    point_size: f32,
     /// The features among them that are above the ground, when any are.
     left_out: Option<Arc<Vec<bool>>>,
     opacity: f32,
@@ -136,6 +157,10 @@ pub struct Scene {
     lifted: Vec<(LayerId, KeptShapes)>,
     /// The last number given to shapes, which the card knows them by.
     last_shapes: u64,
+    /// The labels written in the last frame, with their places in the window.
+    pub labels_shown: Vec<(String, Pos2)>,
+    /// The most that the scene draws of a vector layer above the ground, as [`Shapes3d::size`] counts it.
+    pub most_lifted: usize,
 }
 
 struct KeptHeights {
@@ -187,6 +212,8 @@ impl Scene {
             to_read: None,
             lifted: Vec::new(),
             last_shapes: 0,
+            labels_shown: Vec::new(),
+            most_lifted: geotiffy_core::MOST_IN_3D,
         }
     }
 
@@ -203,18 +230,24 @@ impl Scene {
                     made_of: lifting.made_of.clone(),
                     job: None,
                     shapes: None,
+                    texts: Vec::new(),
+                    label: None,
+                    point_size: 0.0,
                     left_out: None,
                     opacity: lifting.opacity,
                     problem: None,
                 },
             };
             kept.opacity = lifting.opacity;
+            kept.label = lifting.label.clone();
+            kept.point_size = lifting.point_size;
             let is_new = found.is_none() || kept.made_of != lifting.made_of;
             if is_new {
                 // The features of another file have other numbers.
                 let file = lifting.made_of.file;
                 if (kept.shapes.as_ref()).is_some_and(|(version, _)| version.file != file) {
                     kept.shapes = None;
+                    kept.texts = Vec::new();
                     kept.left_out = None;
                 }
                 kept.made_of = lifting.made_of.clone();
@@ -225,7 +258,8 @@ impl Scene {
             if let Some(result) = finished {
                 kept.job = None;
                 match result.unwrap_or_else(|| Err("making them stopped unexpectedly".into())) {
-                    Ok(shapes) => {
+                    Ok((shapes, texts)) => {
+                        kept.texts = texts;
                         self.last_shapes += 1;
                         let version = Version {
                             file: kept.made_of.file,
@@ -238,6 +272,7 @@ impl Scene {
                     Err(problem) => {
                         kept.problem = Some(format!("{name} lies on the ground, since {problem}"));
                         kept.shapes = None;
+                        kept.texts = Vec::new();
                         kept.left_out = None;
                     }
                 }
@@ -677,9 +712,13 @@ impl Scene {
                     (*place, kept.heights.clone())
                 })
                 .collect(),
+            lifted: (self.lifted.iter())
+                .filter_map(|(_, kept)| Some(kept.shapes.as_ref()?.1.clone()))
+                .collect(),
         };
         self.pointed = (response.hover_pos()).and_then(|pointer| in_sight.place(window, pointer));
-        self.in_sight = Some(Arc::new(in_sight));
+        let in_sight = Arc::new(in_sight);
+        self.in_sight = Some(in_sight.clone());
         let mut heights = Vec::new();
         let mut pictures = Vec::new();
         let mut tiles = Vec::new();
@@ -746,6 +785,7 @@ impl Scene {
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
+        self.show_labels(ui, window, &in_sight);
         self.show_compass(ui, window);
         let lifting = (self.lifted.iter()).filter_map(|(_, kept)| kept.problem.as_ref());
         if let Some(problem) = lifting.chain(&self.problem).next() {
@@ -856,6 +896,79 @@ impl Scene {
         }
     }
 
+    /// Writes the labels of the features drawn above the ground at their places in the window, the nearest first, leaving
+    /// out those that the ground is in front of and those that would lie over another.
+    fn show_labels(&mut self, ui: &Ui, window: Rect, in_sight: &InSight) {
+        self.labels_shown.clear();
+        let mut near = Vec::new();
+        // From the top layer down, so that its labels win between two at the same distance.
+        for (_, kept) in self.lifted.iter().rev() {
+            let (Some(label), Some((_, shapes))) = (&kept.label, &kept.shapes) else {
+                continue;
+            };
+            for text in &kept.texts {
+                let place = (
+                    shapes.origin.0 + f64::from(text.at[0]),
+                    shapes.origin.1 + f64::from(text.at[1]),
+                );
+                let height = f64::from(text.at[2]);
+                let Some(at) = in_sight.to_window(window, place, height) else {
+                    continue;
+                };
+                if window.contains(at) {
+                    let distance = in_sight.distance(place, height);
+                    near.push((distance, at, text, label, kept.point_size));
+                }
+            }
+        }
+        near.sort_by(|one, other| one.0.total_cmp(&other.0));
+        let painter = ui.painter().with_clip_rect(window);
+        let mut taken: Vec<Rect> = Vec::new();
+        for (distance, at, text, label, point_size) in near {
+            if taken.len() >= MOST_LABELS_IN_3D {
+                break;
+            }
+            let ground = in_sight.place(window, at);
+            let is_behind = ground
+                .is_some_and(|(place, height)| in_sight.distance(place, height) < distance * 0.99);
+            if is_behind {
+                continue;
+            }
+            let font = egui::FontId::proportional(label.size);
+            let [red, green, blue] = label.colour;
+            let colour = egui::Color32::from_rgb(red, green, blue);
+            let galley = painter.layout_no_wrap(text.text.clone(), font.clone(), colour);
+            let size = galley.size();
+            let corner = match text.is_point {
+                true => at + egui::vec2(point_size / 2.0 + 3.0, -size.y / 2.0),
+                false => at - size / 2.0,
+            };
+            let around = Rect::from_min_size(corner, size).expand(2.0);
+            if taken.iter().any(|other| other.intersects(around)) {
+                continue;
+            }
+            taken.push(around);
+            let [red, green, blue] = label.edge();
+            let edge = egui::Color32::from_rgb(red, green, blue);
+            let edged = painter.layout_no_wrap(text.text.clone(), font, edge);
+            for (x, y) in [
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ] {
+                let offset = egui::vec2(x as f32, y as f32);
+                painter.galley(corner + offset, edged.clone(), edge);
+            }
+            painter.galley(corner, galley, colour);
+            self.labels_shown.push((text.text.clone(), at));
+        }
+    }
+
     /// A compass at the bottom right of the view, above the credits of basemaps, whose needle points north. A click turns
     /// north up.
     fn show_compass(&mut self, ui: &mut Ui, window: Rect) {
@@ -955,6 +1068,8 @@ pub struct InSight {
     coarsest: i32,
     /// The heights of the tiles that were drawn.
     tiles: HashMap<TilePlace, Arc<HeightGrid>>,
+    /// What was drawn above the ground.
+    lifted: Vec<Arc<Shapes3d>>,
 }
 
 impl InSight {
@@ -997,6 +1112,76 @@ impl InSight {
             centre.x + (x / w) as f32 * window.width() / 2.0,
             centre.y - (y / w) as f32 * window.height() / 2.0,
         ))
+    }
+
+    /// How far a place at a height is from the eye, in metres as the view has them.
+    pub fn distance(&self, place: (f64, f64), height: f64) -> f64 {
+        let local = self.camera.local(&self.ground, place, height);
+        let squares = (0..3).map(|axis| (local[axis] - self.sight.eye[axis]).powi(2));
+        squares.sum::<f64>().sqrt()
+    }
+
+    /// What is drawn above the ground under a point of the window: its place on the map and its height. Surfaces are met by
+    /// the ray through the point, lines and points where they are drawn within a few points of it. The nearest counts.
+    pub fn lifted_at(&self, window: Rect, point: Pos2) -> Option<((f64, f64), f64)> {
+        let ray = Camera::ray(&self.sight, ndc(window, point));
+        let mut nearest: Option<(f64, (f64, f64), f64)> = None;
+        let mut take = |distance: f64, place: (f64, f64), height: f64| {
+            if nearest.is_none_or(|(before, _, _)| distance < before) {
+                nearest = Some((distance, place, height));
+            }
+        };
+        for shapes in &self.lifted {
+            let on_map = |at: [f32; 3]| {
+                let place = (
+                    shapes.origin.0 + f64::from(at[0]),
+                    shapes.origin.1 + f64::from(at[1]),
+                );
+                (place, f64::from(at[2]))
+            };
+            for corners in shapes.triangles.as_chunks::<3>().0 {
+                let local = |index: usize| {
+                    let (place, height) = on_map(corners[index].at);
+                    self.camera.local(&self.ground, place, height)
+                };
+                if let Some(t) = through_triangle(&ray, [local(0), local(1), local(2)]) {
+                    let at = std::array::from_fn(|axis| ray.origin[axis] + t * ray.direction[axis]);
+                    let (place, height) = self.camera.on_map(&self.ground, at);
+                    take(t, place, height);
+                }
+            }
+            for piece in &shapes.pieces {
+                let ((from, low), (to, high)) = (on_map(piece.from), on_map(piece.to));
+                let ends =
+                    (self.to_window(window, from, low)).zip(self.to_window(window, to, high));
+                let Some((start, end)) = ends else {
+                    continue;
+                };
+                let along = end - start;
+                let share = match along.length_sq() > 0.0 {
+                    true => ((point - start).dot(along) / along.length_sq()).clamp(0.0, 1.0),
+                    false => 0.0,
+                };
+                if (start + along * share).distance(point) <= piece.width / 2.0 + PICK {
+                    let share = f64::from(share);
+                    let place = (
+                        from.0 + (to.0 - from.0) * share,
+                        from.1 + (to.1 - from.1) * share,
+                    );
+                    let height = low + (high - low) * share;
+                    take(self.distance(place, height), place, height);
+                }
+            }
+            for shown in &shapes.points {
+                let (place, height) = on_map(shown.at);
+                let is_near = (self.to_window(window, place, height))
+                    .is_some_and(|at| at.distance(point) <= shown.size / 2.0 + PICK);
+                if is_near {
+                    take(self.distance(place, height), place, height);
+                }
+            }
+        }
+        nearest.map(|(_, place, height)| (place, height))
     }
 
     /// How long a point of the window is, in units of the map, at a place on the ground at a height.
@@ -1224,6 +1409,9 @@ impl App {
                 features,
                 opacity: layer.opacity,
                 ground,
+                label: vector.style.label.clone(),
+                point_size: vector.style.size,
+                most: scene.most_lifted,
             })
         });
         liftings.collect()
@@ -1358,6 +1546,34 @@ fn on_plane(ray: &geotiffy_core::Ray) -> Option<[f64; 3]> {
     }))
 }
 
+/// Where a ray meets a triangle, in metres from the eye: `None` when it misses it.
+fn through_triangle(ray: &geotiffy_core::Ray, [a, b, c]: [[f64; 3]; 3]) -> Option<f64> {
+    let minus = |one: [f64; 3], other: [f64; 3]| -> [f64; 3] {
+        std::array::from_fn(|axis| one[axis] - other[axis])
+    };
+    let cross = |one: [f64; 3], other: [f64; 3]| {
+        [
+            one[1] * other[2] - one[2] * other[1],
+            one[2] * other[0] - one[0] * other[2],
+            one[0] * other[1] - one[1] * other[0],
+        ]
+    };
+    let dot =
+        |one: [f64; 3], other: [f64; 3]| (0..3).map(|axis| one[axis] * other[axis]).sum::<f64>();
+    let (first, second) = (minus(b, a), minus(c, a));
+    let across = cross(ray.direction, second);
+    let determinant = dot(first, across);
+    if determinant.abs() < 1e-12 {
+        return None;
+    }
+    let from = minus(ray.origin, a);
+    let u = dot(from, across) / determinant;
+    let turned = cross(from, first);
+    let v = dot(ray.direction, turned) / determinant;
+    let t = dot(second, turned) / determinant;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
+}
+
 /// How many metres a unit of the map is long along its x and y, in the middle of the extent. 1 without a place on the
 /// earth.
 fn metres_per_unit(ruler: Option<&Ruler>, extent: &Area) -> (f64, f64) {
@@ -1394,7 +1610,7 @@ pub fn grid(corner: (f64, f64), unit: f64) -> TileGrid {
 
 /// What the 3D view draws of a vector layer above the ground. Opens the file of the heights when it needs them: for
 /// polygons raised from the ground, and for heights above it. Not for the thread of the window.
-fn make_shapes(lifting: &Lifting) -> Result<Shapes3d, String> {
+fn make_shapes(lifting: &Lifting) -> Result<Made, String> {
     let mut opened = None;
     let mut failed = None;
     let mut ground_at = |places: &[(f64, f64)]| {
@@ -1416,14 +1632,38 @@ fn make_shapes(lifting: &Lifting) -> Result<Shapes3d, String> {
         Ok(raster.values_at_places(places, *band)?.values)
     };
     let made = &lifting.made_of;
-    let shapes = (lifting.features).shapes_3d(&made.style, made.metres_per_unit, &mut ground_at);
+    let shapes = (lifting.features).shapes_3d_within(
+        &made.style,
+        made.metres_per_unit,
+        &mut ground_at,
+        lifting.most,
+    );
     if let Some(problem) = failed {
         return Err(format!(
             "the heights of the ground cannot be read: {problem}"
         ));
     }
-    shapes.map_err(|error| error.to_string())
+    let shapes = shapes.map_err(|error| error.to_string())?;
+    let features = lifting.features.features();
+    let texts = (lifting.label.iter())
+        .flat_map(|label| {
+            (shapes.anchors.iter()).filter_map(|anchor| {
+                Some(Text3d {
+                    at: anchor.at,
+                    text: label.text(features, anchor.feature)?,
+                    is_point: anchor.kind == ShapeKind::Points,
+                })
+            })
+        })
+        .collect();
+    Ok((shapes, texts))
 }
+
+/// The most labels the 3D view writes at once.
+const MOST_LABELS_IN_3D: usize = 200;
+
+/// How near a line or a point a click names it, in points of the window, beyond its width.
+const PICK: f32 = 4.0;
 
 /// A frame of the scene, for the graphics card.
 struct Paint {
@@ -1907,6 +2147,7 @@ mod tests {
             grid,
             coarsest: 1,
             tiles: tiles.collect(),
+            lifted: Vec::new(),
         };
         (ground, window)
     }
@@ -1946,6 +2187,100 @@ mod tests {
         );
         assert_eq!(ground.to_window(window, (512.0, -3000.0), 0.0), None);
         assert_eq!(ground.height_at((512.0, 1500.0)), None);
+    }
+
+    #[test]
+    fn what_is_drawn_above_the_ground_is_found_under_the_pointer_and_the_nearest_counts() {
+        let (mut ground, window) = ground_of(&[(0, 0)], |_, _| Some(0.0));
+        let origin = (500.0, 500.0);
+        let at = |x: f64, y: f64, height: f64| {
+            [(x - origin.0) as f32, (y - origin.1) as f32, height as f32]
+        };
+        let colour = [255, 0, 0, 255];
+        // A roof 100 up over a square, a line 90 up that passes under it, and a point 50 up.
+        let roof = [
+            at(450.0, 450.0, 100.0),
+            at(550.0, 450.0, 100.0),
+            at(550.0, 550.0, 100.0),
+            at(450.0, 550.0, 100.0),
+        ];
+        let shapes = Shapes3d {
+            origin,
+            triangles: [0, 1, 2, 0, 2, 3]
+                .map(|index| geotiffy_core::Corner3d {
+                    at: roof[index],
+                    colour,
+                })
+                .to_vec(),
+            opaque: 6,
+            pieces: vec![geotiffy_core::Piece3d {
+                from: at(300.0, 500.0, 90.0),
+                to: at(700.0, 500.0, 90.0),
+                colour,
+                width: 2.0,
+            }],
+            points: vec![geotiffy_core::Point3d {
+                at: at(500.0, 300.0, 50.0),
+                colour,
+                size: 10.0,
+            }],
+            shape: geotiffy_core::PointShape::Circle,
+            lifted: vec![true; 3],
+            anchors: Vec::new(),
+            heights: Some((50.0, 100.0)),
+        };
+        ground.lifted = vec![Arc::new(shapes)];
+        let shown =
+            |place: (f64, f64), height: f64| ground.to_window(window, place, height).unwrap();
+        // The middle of the roof.
+        let (place, height) = ground
+            .lifted_at(window, shown((500.0, 500.0), 100.0))
+            .unwrap();
+        assert!(
+            (place.0 - 500.0).abs() < 0.5 && (place.1 - 500.0).abs() < 0.5,
+            "{place:?}"
+        );
+        assert!((height - 100.0).abs() < 1e-3);
+        // Where the roof hides the line, the roof.
+        let hidden = shown((500.0, 500.0), 90.0);
+        let (place, height) = ground.lifted_at(window, hidden).unwrap();
+        assert!(
+            (height - 100.0).abs() < 1e-3 && place.1 < 500.0,
+            "{place:?} {height}"
+        );
+        // The line beside the roof, a little off it on the window.
+        let beside = shown((650.0, 500.0), 90.0) + egui::vec2(0.0, 3.0);
+        let (place, height) = ground.lifted_at(window, beside).unwrap();
+        assert!(
+            (place.1 - 500.0).abs() < 5.0 && (height - 90.0).abs() < 1e-3,
+            "{place:?}"
+        );
+        assert!(
+            ground
+                .lifted_at(window, beside + egui::vec2(0.0, 10.0))
+                .is_none()
+        );
+        // The point, within its size.
+        let point = shown((500.0, 300.0), 50.0) + egui::vec2(6.0, 0.0);
+        let (place, _) = ground.lifted_at(window, point).unwrap();
+        assert_eq!(place, (500.0, 300.0));
+        assert!(
+            ground
+                .lifted_at(window, point + egui::vec2(10.0, 0.0))
+                .is_none()
+        );
+
+        // A click on the roof names it; one on the ground beside it names the ground.
+        let placing = crate::app::view::Placing::Ground(Arc::new(ground));
+        let crate::app::view::Placing::Ground(ground) = &placing else {
+            unreachable!()
+        };
+        let roof = ground.to_window(window, (500.0, 500.0), 100.0).unwrap();
+        let ((x, y), _) = placing.clicked(window, roof).unwrap();
+        assert!((x - 500.0).abs() < 0.5 && (y - 500.0).abs() < 0.5);
+        let off = ground.to_window(window, (300.0, 700.0), 0.0).unwrap();
+        let ((x, y), _) = placing.clicked(window, off).unwrap();
+        assert!((x - 300.0).abs() < 0.5 && (y - 700.0).abs() < 0.5);
     }
 
     #[test]

@@ -113,7 +113,8 @@ pub use features::{
     VectorInfo,
 };
 pub use features_3d::{
-    Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise, Shapes3d,
+    Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,
+    Shapes3d,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};
