@@ -67,6 +67,10 @@ impl App {
         if self.scene.is_some() && self.needs_flat_map() {
             self.scene = None;
         }
+        if self.scene.is_none() {
+            // The flat map draws every feature again.
+            self.follow_lifted();
+        }
         if self.scene.is_some() {
             self.show_scene(ui, &map, window);
             let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());

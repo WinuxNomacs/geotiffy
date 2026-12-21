@@ -9,7 +9,7 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use eframe::wgpu;
-use geotiffy_core::{CELLS, HeightGrid, Picture, Sight};
+use geotiffy_core::{CELLS, HeightGrid, Picture, PointShape, Shapes3d, Sight};
 
 /// The format of what is drawn, which egui shows as it is.
 pub const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -30,12 +30,23 @@ const MISSING: f32 = -3.0e38;
 const DRAW_BYTES: u64 = 80 + 16 * (CELLS as u64 + 1);
 const _: () = assert!(CELLS == 64);
 const FRAME_BYTES: u64 = 128;
+/// Of the uniforms of a layer at its heights, as lifted.wgsl has them.
+const LIFT_BYTES: u64 = 48;
 
-/// What is kept on the card: the heights of a tile, or the picture of a layer over a tile. Each has a key of its own.
+/// How the corners of triangles, the pieces of lines and the points of layers at their heights are laid out for the shader.
+const SOLID: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+const PIECE: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4, 3 => Float32];
+const POINT: [wgpu::VertexAttribute; 3] =
+    wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32];
+
+/// What is kept on the card: the heights of a tile, the picture of a layer over a tile, or what a layer draws at its
+/// heights. Each has a key of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Held<K> {
     Heights(K),
     Picture(K),
+    Shapes(K),
 }
 
 /// A tile to draw, placed in metres around the place the camera looks at.
@@ -78,6 +89,17 @@ impl<K> Drape<K> {
     }
 }
 
+/// A layer whose points, lines and polygons are drawn at their heights.
+#[derive(Debug, Clone, Copy)]
+pub struct Lifted<K> {
+    pub shapes: K,
+    /// From the place the camera looks at to the origin of the shapes, in the units of the map.
+    pub shift: [f64; 2],
+    pub metres_per_unit: [f64; 2],
+    /// From 0 to 1.
+    pub opacity: f32,
+}
+
 /// What a frame shows.
 pub struct View<'a, K> {
     pub sight: &'a Sight,
@@ -89,10 +111,26 @@ pub struct View<'a, K> {
     /// In pixels.
     pub size: (u32, u32),
     pub tiles: &'a [Placed<K>],
+    /// Drawn after the ground.
+    pub lifted: &'a [Lifted<K>],
 }
 
 struct OnCard {
     group: wgpu::BindGroup,
+    last_seen: u64,
+}
+
+/// What a layer draws at its heights, on the card. A buffer is left out when it would be empty.
+struct ShapesOnCard {
+    triangles: Option<wgpu::Buffer>,
+    /// Corners of triangles, of which the first `opaque` hide what lies behind.
+    corners: u32,
+    opaque: u32,
+    pieces: Option<wgpu::Buffer>,
+    piece_count: u32,
+    points: Option<wgpu::Buffer>,
+    point_count: u32,
+    shape: u32,
     last_seen: u64,
 }
 
@@ -107,15 +145,23 @@ pub struct Renderer<K> {
     sky: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
     picture: wgpu::RenderPipeline,
+    /// Of layers at their heights: triangles that hide what lies behind, and those that do not, pieces of lines, and points.
+    solid: wgpu::RenderPipeline,
+    glass: wgpu::RenderPipeline,
+    lines: wgpu::RenderPipeline,
+    points: wgpu::RenderPipeline,
     frame_buffer: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
     heights_layout: wgpu::BindGroupLayout,
     picture_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
     draws: Draws,
+    lift_layout: wgpu::BindGroupLayout,
+    lifts: Draws,
     indices: wgpu::Buffer,
     index_count: u32,
     held: HashMap<Held<K>, OnCard>,
+    shapes: HashMap<K, ShapesOnCard>,
     /// What is on the card, for whoever holds the heights and pictures until they are.
     on_card: Arc<Mutex<HashSet<Held<K>>>>,
     target: Option<Target>,
@@ -127,8 +173,9 @@ struct Draws {
     buffer: wgpu::Buffer,
     group: wgpu::BindGroup,
     stride: u64,
-    /// How many there is room for.
+    /// How many there is room for, of how many bytes each.
     room: usize,
+    bytes: u64,
 }
 
 impl<K: Copy + Eq + Hash> Renderer<K> {
@@ -208,7 +255,12 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 },
             ],
         });
-        let draws = Draws::new(device, &draw_layout, MOST_DRAWN * 4);
+        let draws = Draws::new(device, &draw_layout, MOST_DRAWN * 4, DRAW_BYTES);
+        let lift_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("3D view: a layer at its heights"),
+            entries: &[uniform(0, LIFT_BYTES, true)],
+        });
+        let lifts = Draws::new(device, &lift_layout, 16, LIFT_BYTES);
         let layout = |layouts: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3D view"),
@@ -281,6 +333,79 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             "fs_picture",
             Depth::Over,
         );
+        let lifted_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("3D view: layers at their heights"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("lifted.wgsl"))),
+        });
+        let lifted_layout = layout(&[Some(&frame_layout), Some(&lift_layout)]);
+        let lifted =
+            |vertex: &str, fragment: &str, depth: Depth, buffer: wgpu::VertexBufferLayout| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("3D view: a layer at its heights"),
+                    layout: Some(&lifted_layout),
+                    vertex: wgpu::VertexState {
+                        module: &lifted_module,
+                        entry_point: Some(vertex),
+                        buffers: &[Some(buffer)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH,
+                        depth_write_enabled: Some(depth == Depth::Nearest),
+                        depth_compare: Some(match depth {
+                            Depth::Nearest => wgpu::CompareFunction::Greater,
+                            _ => wgpu::CompareFunction::GreaterEqual,
+                        }),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &lifted_module,
+                        entry_point: Some(fragment),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: COLOUR,
+                            blend: (depth == Depth::Over)
+                                .then_some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let buffer = |stride: u64, step_mode, attributes| wgpu::VertexBufferLayout {
+            array_stride: stride,
+            step_mode,
+            attributes,
+        };
+        let (vertex, instance) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
+        let solid = lifted(
+            "vs_solid",
+            "fs_solid",
+            Depth::Nearest,
+            buffer(16, vertex, &SOLID),
+        );
+        let glass = lifted(
+            "vs_solid",
+            "fs_solid",
+            Depth::Over,
+            buffer(16, vertex, &SOLID),
+        );
+        let lines = lifted(
+            "vs_piece",
+            "fs_flat",
+            Depth::Over,
+            buffer(32, instance, &PIECE),
+        );
+        let points = lifted(
+            "vs_point",
+            "fs_point",
+            Depth::Over,
+            buffer(20, instance, &POINT),
+        );
         let index_list = indices();
         let indices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("3D view: triangles of a tile"),
@@ -300,15 +425,22 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             sky,
             ground,
             picture,
+            solid,
+            glass,
+            lines,
+            points,
             frame_buffer,
             frame_group,
             heights_layout,
             picture_layout,
             draw_layout,
             draws,
+            lift_layout,
+            lifts,
             indices,
             index_count: index_list.len() as u32,
             held: HashMap::new(),
+            shapes: HashMap::new(),
             on_card: Arc::default(),
             target: None,
             frame: 0,
@@ -321,7 +453,68 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
     }
 
     pub fn has(&self, held: &Held<K>) -> bool {
-        self.held.contains_key(held)
+        match held {
+            Held::Shapes(key) => self.shapes.contains_key(key),
+            _ => self.held.contains_key(held),
+        }
+    }
+
+    /// Puts what a layer draws at its heights on the card.
+    pub fn upload_shapes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: K,
+        shapes: &Shapes3d,
+    ) {
+        let buffer = |label: &str, bytes: Vec<u8>| {
+            (!bytes.is_empty()).then(|| {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: bytes.len() as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(&buffer, 0, &bytes);
+                buffer
+            })
+        };
+        let corners = (shapes.triangles.iter())
+            .flat_map(|corner| floats(&corner.at).chain(corner.colour).collect::<Vec<u8>>())
+            .collect();
+        let pieces = (shapes.pieces.iter())
+            .flat_map(|piece| {
+                let ends = floats(&piece.from).chain(floats(&piece.to));
+                ends.chain(piece.colour)
+                    .chain(piece.width.to_le_bytes())
+                    .collect::<Vec<u8>>()
+            })
+            .collect();
+        let points = (shapes.points.iter())
+            .flat_map(|point| {
+                let at = floats(&point.at).chain(point.colour);
+                at.chain(point.size.to_le_bytes()).collect::<Vec<u8>>()
+            })
+            .collect();
+        let on_card = ShapesOnCard {
+            triangles: buffer("3D view: triangles of a layer", corners),
+            corners: shapes.triangles.len() as u32,
+            opaque: shapes.opaque.min(shapes.triangles.len()) as u32,
+            pieces: buffer("3D view: lines of a layer", pieces),
+            piece_count: shapes.pieces.len() as u32,
+            points: buffer("3D view: points of a layer", points),
+            point_count: shapes.points.len() as u32,
+            shape: match shapes.shape {
+                PointShape::Circle => 0,
+                PointShape::Square => 1,
+                PointShape::Triangle => 2,
+                PointShape::Diamond => 3,
+                PointShape::Cross => 4,
+            },
+            last_seen: self.frame,
+        };
+        self.shapes.insert(key, on_card);
+        self.lock().insert(Held::Shapes(key));
     }
 
     /// Puts the heights of a tile on the card, those of [`CELLS`] cells.
@@ -427,14 +620,23 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         }
         if uniforms.len() > self.draws.room {
             let room = uniforms.len().next_power_of_two();
-            self.draws = Draws::new(device, &self.draw_layout, room);
+            self.draws = Draws::new(device, &self.draw_layout, room, DRAW_BYTES);
         }
-        let stride = self.draws.stride as usize;
-        let mut bytes = vec![0; uniforms.len() * stride];
-        for (index, uniform) in uniforms.iter().enumerate() {
-            bytes[index * stride..index * stride + uniform.len()].copy_from_slice(uniform);
+        self.draws.write(queue, &uniforms);
+        // Then the layers at their heights whose shapes are on the card.
+        let lifted: Vec<(Lifted<K>, Vec<u8>)> = (view.lifted.iter())
+            .filter_map(|lifted| {
+                let kept = self.shapes.get_mut(&lifted.shapes)?;
+                kept.last_seen = frame;
+                Some((*lifted, lift_bytes(lifted, kept.shape, view)))
+            })
+            .collect();
+        if lifted.len() > self.lifts.room {
+            let room = lifted.len().next_power_of_two();
+            self.lifts = Draws::new(device, &self.lift_layout, room, LIFT_BYTES);
         }
-        queue.write_buffer(&self.draws.buffer, 0, &bytes);
+        let lift_uniforms: Vec<Vec<u8>> = lifted.iter().map(|(_, bytes)| bytes.clone()).collect();
+        self.lifts.write(queue, &lift_uniforms);
         let target = self.target.as_ref().expect("made above");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -476,6 +678,36 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                     pass.set_bind_group(2, &self.draws.group, &[offset]);
                     pass.draw_indexed(0..self.index_count, 0, 0..1);
                     offset += self.draws.stride as u32;
+                }
+            }
+            // Those that hide what lies behind them first, of all layers, then those that let it show through, then the
+            // lines and points over them.
+            let stride = self.lifts.stride as u32;
+            for pass_of in [Pass::Solid, Pass::Glass, Pass::Lines, Pass::Points] {
+                for (index, (lifted, _)) in lifted.iter().enumerate() {
+                    let kept = &self.shapes[&lifted.shapes];
+                    // A layer that is not wholly opaque lets everything show through.
+                    let opaque = if lifted.opacity >= 1.0 {
+                        kept.opaque
+                    } else {
+                        0
+                    };
+                    let (pipeline, buffer, drawn, instances) = match pass_of {
+                        Pass::Solid => (&self.solid, &kept.triangles, 0..opaque, 0..1),
+                        Pass::Glass => (&self.glass, &kept.triangles, opaque..kept.corners, 0..1),
+                        Pass::Lines => (&self.lines, &kept.pieces, 0..6, 0..kept.piece_count),
+                        Pass::Points => (&self.points, &kept.points, 0..6, 0..kept.point_count),
+                    };
+                    let Some(buffer) = buffer else {
+                        continue;
+                    };
+                    if drawn.is_empty() || instances.is_empty() {
+                        continue;
+                    }
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, &self.lifts.group, &[index as u32 * stride]);
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(drawn, instances);
                 }
             }
         }
@@ -569,21 +801,38 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 (is_heights(held) == heights && is_old).then_some(*held)
             }));
         }
+        // What a layer draws at its heights is large, and goes as soon as a frame leaves it out.
+        let frame = self.frame;
+        (self.shapes.iter())
+            .filter(|(_, kept)| kept.last_seen < frame)
+            .for_each(|(key, _)| forgotten.push(Held::Shapes(*key)));
         let mut on_card = self.lock();
         for held in &forgotten {
             on_card.remove(held);
         }
         drop(on_card);
         for held in forgotten {
-            self.held.remove(&held);
+            match held {
+                Held::Shapes(key) => self.shapes.remove(&key).map(|_| ()),
+                _ => self.held.remove(&held).map(|_| ()),
+            };
         }
     }
 }
 
+/// The passes in which layers at their heights are drawn.
+#[derive(Clone, Copy)]
+enum Pass {
+    Solid,
+    Glass,
+    Lines,
+    Points,
+}
+
 impl Draws {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: usize) -> Self {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: usize, bytes: u64) -> Self {
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
-        let stride = DRAW_BYTES.next_multiple_of(alignment);
+        let stride = bytes.next_multiple_of(alignment);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("3D view: drawings"),
             size: stride * room as u64,
@@ -598,7 +847,7 @@ impl Draws {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &buffer,
                     offset: 0,
-                    size: NonZeroU64::new(DRAW_BYTES),
+                    size: NonZeroU64::new(bytes),
                 }),
             }],
         });
@@ -607,7 +856,19 @@ impl Draws {
             group,
             stride,
             room,
+            bytes,
         }
+    }
+
+    /// Writes the uniforms of a frame, one after the other, each `bytes` long.
+    fn write(&self, queue: &wgpu::Queue, uniforms: &[Vec<u8>]) {
+        let stride = self.stride as usize;
+        let mut all = vec![0; uniforms.len() * stride];
+        for (index, uniform) in uniforms.iter().enumerate() {
+            debug_assert_eq!(uniform.len() as u64, self.bytes);
+            all[index * stride..index * stride + uniform.len()].copy_from_slice(uniform);
+        }
+        queue.write_buffer(&self.buffer, 0, &all);
     }
 }
 
@@ -778,6 +1039,23 @@ fn draw_bytes<K>(placed: &Placed<K>, drape: &Drape<K>, view: &View<'_, K>) -> Ve
         })));
     }
     debug_assert_eq!(bytes.len() as u64, DRAW_BYTES);
+    bytes
+}
+
+fn lift_bytes<K>(lifted: &Lifted<K>, shape: u32, view: &View<'_, K>) -> Vec<u8> {
+    let mut bytes: Vec<u8> = floats(&[
+        lifted.shift[0] as f32,
+        lifted.shift[1] as f32,
+        lifted.metres_per_unit[0] as f32,
+        lifted.metres_per_unit[1] as f32,
+        view.base as f32,
+        view.exaggeration as f32,
+        lifted.opacity,
+    ])
+    .collect();
+    bytes.extend(shape.to_le_bytes());
+    bytes.extend(floats(&[view.size.0 as f32, view.size.1 as f32, 0.0, 0.0]));
+    debug_assert_eq!(bytes.len() as u64, LIFT_BYTES);
     bytes
 }
 
@@ -972,6 +1250,18 @@ mod tests {
         size: (u32, u32),
         light: Option<[f64; 3]>,
     ) -> Vec<[u8; 4]> {
+        draw_all(state, renderer, camera, tiles, &[], size, light)
+    }
+
+    fn draw_all(
+        state: &egui_wgpu::RenderState,
+        renderer: &mut Renderer<u32>,
+        camera: &Camera,
+        tiles: &[Placed<u32>],
+        lifted: &[Lifted<u32>],
+        size: (u32, u32),
+        light: Option<[f64; 3]>,
+    ) -> Vec<[u8; 4]> {
         let (device, queue) = (&state.device, &state.queue);
         let sight = camera.sight(f64::from(size.0) / f64::from(size.1));
         let view = View {
@@ -981,6 +1271,7 @@ mod tests {
             light,
             size,
             tiles,
+            lifted,
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         renderer.draw(device, queue, &mut encoder, &view);
@@ -1535,4 +1826,169 @@ mod tests {
                 .all(|pixel| *pixel == brown)
         );
     }
+
+    #[test]
+    fn a_layer_at_its_heights_is_drawn_over_the_ground_where_it_lies_and_leaves_the_card_with_its_frames()
+     {
+        use geotiffy_core::{Corner3d, Piece3d, Point3d};
+
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 1.2,
+            distance: 600.0,
+        };
+        let area = Area {
+            west: -1_000.0,
+            south: -1_000.0,
+            east: 1_000.0,
+            north: 1_000.0,
+        };
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(GREEN),
+            &heights(area, |_, _| 0.0),
+        );
+        // All of it counts from a place away from the one the camera looks at.
+        let origin = (10.0, 20.0);
+        let at = |x: f64, y: f64, height: f64| {
+            [(x - origin.0) as f32, (y - origin.1) as f32, height as f32]
+        };
+        // A wall facing the camera, 80 high; a line 40 up, from behind the camera to before it; a square point 30 up.
+        let wall = [
+            at(-50.0, 100.0, 0.0),
+            at(50.0, 100.0, 0.0),
+            at(50.0, 100.0, 80.0),
+            at(-50.0, 100.0, 80.0),
+        ];
+        let triangles = [0, 1, 2, 0, 2, 3].map(|index| Corner3d {
+            at: wall[index],
+            colour: ORANGE,
+        });
+        let shapes = Shapes3d {
+            origin,
+            triangles: triangles.to_vec(),
+            opaque: 6,
+            pieces: vec![
+                Piece3d {
+                    from: at(0.0, -3_000.0, 40.0),
+                    to: at(0.0, 0.0, 40.0),
+                    colour: RED,
+                    width: 4.0,
+                },
+                // From behind the camera on the left, across.
+                Piece3d {
+                    from: at(-3_000.0, -3_000.0, 40.0),
+                    to: at(300.0, 300.0, 40.0),
+                    colour: PURPLE,
+                    width: 4.0,
+                },
+            ],
+            points: vec![Point3d {
+                at: at(150.0, 0.0, 30.0),
+                colour: BLUE,
+                size: 12.0,
+            }],
+            shape: PointShape::Square,
+            lifted: vec![true],
+            heights: Some((0.0, 80.0)),
+        };
+        renderer.upload_shapes(&state.device, &state.queue, 7, &shapes);
+        assert!(
+            renderer.has(&Held::Shapes(7))
+                && renderer
+                    .on_card()
+                    .lock()
+                    .unwrap()
+                    .contains(&Held::Shapes(7))
+        );
+        let lifted = |opacity: f32| Lifted {
+            shapes: 7,
+            shift: [origin.0 - camera.target.0, origin.1 - camera.target.1],
+            metres_per_unit: [1.0, 1.0],
+            opacity,
+        };
+        let tiles = [placed(&camera, 1, area)];
+        let picture = draw_all(
+            &state,
+            &mut renderer,
+            &camera,
+            &tiles,
+            &[lifted(1.0)],
+            SIZE,
+            None,
+        );
+        keep("lifted", &picture, SIZE);
+        let wall = pixel(&camera, [0.0, 100.0, 40.0], SIZE);
+        assert_eq!(at_pixel(&picture, wall), ORANGE);
+        // The line, where it lies before the camera, and nothing of it behind.
+        let line = pixel(&camera, [0.0, -300.0, 40.0], SIZE);
+        assert_eq!(at_pixel(&picture, line), RED);
+        // It ends 40 up over the place the camera looks at, a little above the middle: what lies behind the camera would
+        // reach the top.
+        let upper = &picture[..(SIZE.0 * 60) as usize];
+        assert!(!upper.contains(&RED));
+        // The one across is as wide where it is seen as it should be: four pixels, and a little more down a column, which
+        // it crosses at a slant.
+        let (column, row) = pixel(&camera, [100.0, 100.0, 40.0], SIZE);
+        let down = (row.saturating_sub(15)..row + 15)
+            .filter(|&row| at_pixel(&picture, (column, row)) == PURPLE)
+            .count();
+        assert!((4..=6).contains(&down), "{down}");
+        assert!(is_sky(at_pixel(&picture, (5, 2))));
+        // The point, as a square of 12 pixels.
+        let (column, row) = pixel(&camera, [150.0, 0.0, 30.0], SIZE);
+        assert_eq!(at_pixel(&picture, (column, row)), BLUE);
+        assert_eq!(at_pixel(&picture, (column + 5, row + 5)), BLUE);
+        assert_ne!(at_pixel(&picture, (column + 9, row)), BLUE);
+        // Half see-through, the ground shows through the wall.
+        let picture = draw_all(
+            &state,
+            &mut renderer,
+            &camera,
+            &tiles,
+            &[lifted(0.5)],
+            SIZE,
+            None,
+        );
+        let seen = at_pixel(&picture, wall);
+        let half = [135, 170, 25];
+        assert!(
+            (0..3).all(|index| seen[index].abs_diff(half[index]) <= 6),
+            "{seen:?}"
+        );
+        // A frame without the layer lets it go, and then there is only the ground.
+        let picture = draw_all(&state, &mut renderer, &camera, &tiles, &[], SIZE, None);
+        assert!(
+            !renderer.has(&Held::Shapes(7))
+                && !renderer
+                    .on_card()
+                    .lock()
+                    .unwrap()
+                    .contains(&Held::Shapes(7))
+        );
+        assert_eq!(at_pixel(&picture, wall), GREEN);
+        let picture = draw_all(
+            &state,
+            &mut renderer,
+            &camera,
+            &tiles,
+            &[lifted(1.0)],
+            SIZE,
+            None,
+        );
+        assert_eq!(at_pixel(&picture, wall), GREEN);
+    }
+
+    fn at_pixel(picture: &[[u8; 4]], place: (usize, usize)) -> [u8; 4] {
+        at(picture, place)
+    }
+
+    const BLUE: [u8; 4] = [30, 30, 220, 255];
+    const PURPLE: [u8; 4] = [160, 30, 160, 255];
 }

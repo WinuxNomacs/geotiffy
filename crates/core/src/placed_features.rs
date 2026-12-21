@@ -490,6 +490,19 @@ impl PlacedFeatures {
         width: usize,
         height: usize,
     ) -> Result<Picture> {
+        self.draw_leaving_out(style, area, width, height, &[])
+    }
+
+    /// As [`Self::draw`], without the features that `left_out` says yes to, by their number: those that the 3D view
+    /// draws at their heights. Those past its end are drawn.
+    pub fn draw_leaving_out(
+        &self,
+        style: &VectorStyle,
+        area: Area,
+        width: usize,
+        height: usize,
+        left_out: &[bool],
+    ) -> Result<Picture> {
         let pixels = width
             .checked_mul(height)
             .filter(|&pixels| pixels > 0 && pixels <= MAX_DRAWING);
@@ -508,7 +521,13 @@ impl PlacedFeatures {
         let widest = f64::from(painter.widest() * style.look_scale) / 2.0;
         let tile = Tile::new(area, width, height, style.reach().max(widest) + 1.5);
         let reach = tile.reach();
-        let found = self.found(&reach);
+        let mut found = self.found(&reach);
+        if left_out.contains(&true) {
+            found.retain(|&shape| {
+                let feature = features.ends.partition_point(|&end| end as usize <= shape);
+                !left_out.get(feature).copied().unwrap_or(false)
+            });
+        }
 
         let mut ink = Ink::new(width, height);
         let kind = |shape: usize| features.shapes[shape].0;
@@ -1731,5 +1750,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn features_left_out_of_a_drawing_leave_nothing_of_themselves_in_it() {
+        let features = placed(&[
+            vec![(
+                ShapeKind::Polygon,
+                vec![vec![(0.0, 0.0), (4.0, 0.0), (4.0, 10.0), (0.0, 10.0)]],
+            )],
+            vec![(
+                ShapeKind::Polygon,
+                vec![vec![(6.0, 0.0), (10.0, 0.0), (10.0, 10.0), (6.0, 10.0)]],
+            )],
+        ]);
+        let whole = area(0.0, 0.0, 10.0, 10.0);
+        let all = features.draw(&style(), whole, 10, 10).unwrap();
+        let without = (features.draw_leaving_out(&style(), whole, 10, 10, &[true, false])).unwrap();
+        let alpha = |picture: &Picture, column: usize| picture.rgba[(5 * 10 + column) * 4 + 3];
+        assert_eq!((alpha(&all, 2), alpha(&all, 8)), (255, 255));
+        assert_eq!((alpha(&without, 2), alpha(&without, 8)), (0, 255));
+        // A list too short says nothing of those past its end.
+        let short = (features.draw_leaving_out(&style(), whole, 10, 10, &[false])).unwrap();
+        assert_eq!(short, all);
     }
 }

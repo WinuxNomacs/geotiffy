@@ -111,6 +111,7 @@ fn is_quiet(app: &App) -> bool {
         && app.saving_project.is_none()
         && app.finding_file.is_none()
         && app.basemaps.is_idle()
+        && !app.scene.as_ref().is_some_and(|scene| scene.is_lifting())
         // A project waits for an answer, or for nothing.
         && (app.next_project.is_none() || app.question.is_some() || app.project_question.is_some()
             || app.next_project.as_ref().is_some_and(|next| next.is_asking))

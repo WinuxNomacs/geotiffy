@@ -8,13 +8,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Pos2, Rect, Ui, pos2};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
-    LayerData, LayerId, Light, MOST_TILT, Picture, Ruler, Service, Sight, Surface, TileGrid,
-    TilePlace, hit, tiles_in_sight,
+    Area, CELLS, Camera, Crs, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
+    In3d, LayerData, LayerId, Light, MOST_TILT, Picture, PlacedFeatures, PlacedRaster, Ruler,
+    Service, Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, hit, tiles_in_sight,
 };
 
 use super::App;
 use super::basemaps::Basemaps;
+use super::files::LayerFile;
+use super::jobs::Job;
 use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
 
 pub use gpu::Held;
@@ -60,6 +62,45 @@ pub struct Draped {
 /// Where the picture of a frame of the 3D view comes, once it is read from the graphics card.
 pub type PictureSlot = Arc<Mutex<Option<Result<Picture, String>>>>;
 
+/// A vector layer that the 3D view may draw above the ground, as it is now.
+pub struct Lifting {
+    pub layer: LayerId,
+    /// The name of the layer, for what is said of it.
+    pub name: String,
+    pub made_of: MadeOf,
+    pub features: Arc<PlacedFeatures>,
+    /// From 0 to 1.
+    pub opacity: f32,
+    /// The file, the coordinate system of the map and the band of the heights, for polygons raised from the ground.
+    pub ground: Option<(LayerFile, Option<Crs>, usize)>,
+}
+
+/// What the shapes of a lifted layer follow: when any of it changes, they are made again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadeOf {
+    /// The [`Version::file`] of the layer.
+    pub file: u64,
+    /// In the pixels of the screen.
+    pub style: VectorStyle,
+    /// The [`Version::file`] of the layer of the heights, for polygons raised from the ground.
+    pub ground: Option<u64>,
+    pub metres_per_unit: (f64, f64),
+}
+
+/// What the 3D view keeps of a vector layer it may draw above the ground.
+struct KeptShapes {
+    made_of: MadeOf,
+    /// Until the shapes of `made_of` are there.
+    job: Option<Job<Result<Shapes3d, String>>>,
+    /// The latest that came, with what the card knows them by. Those of another style stay until the new ones come.
+    shapes: Option<(Version, Arc<Shapes3d>)>,
+    /// The features among them that are above the ground, when any are.
+    left_out: Option<Arc<Vec<bool>>>,
+    opacity: f32,
+    /// Why it lies on the ground.
+    problem: Option<String>,
+}
+
 /// The 3D view of the map, over the heights of one raster layer.
 pub struct Scene {
     /// The layer of the heights.
@@ -91,6 +132,10 @@ pub struct Scene {
     pub in_sight: Option<Arc<InSight>>,
     /// Where to put the picture of the next frame, when one is wanted.
     to_read: Option<PictureSlot>,
+    /// The vector layers that may be drawn above the ground, from the bottom up.
+    lifted: Vec<(LayerId, KeptShapes)>,
+    /// The last number given to shapes, which the card knows them by.
+    last_shapes: u64,
 }
 
 struct KeptHeights {
@@ -140,7 +185,77 @@ impl Scene {
             pointed: None,
             in_sight: None,
             to_read: None,
+            lifted: Vec::new(),
+            last_shapes: 0,
         }
+    }
+
+    /// Follows the vector layers that may be drawn above the ground, from the bottom up: makes their shapes anew when they
+    /// have changed, and takes those that are made.
+    pub fn lift(&mut self, context: &egui::Context, liftings: Vec<Lifting>) {
+        let mut before = std::mem::take(&mut self.lifted);
+        for lifting in liftings {
+            let (layer, name) = (lifting.layer, lifting.name.clone());
+            let found = before.iter().position(|(before, _)| *before == layer);
+            let mut kept = match found {
+                Some(index) => before.swap_remove(index).1,
+                None => KeptShapes {
+                    made_of: lifting.made_of.clone(),
+                    job: None,
+                    shapes: None,
+                    left_out: None,
+                    opacity: lifting.opacity,
+                    problem: None,
+                },
+            };
+            kept.opacity = lifting.opacity;
+            let is_new = found.is_none() || kept.made_of != lifting.made_of;
+            if is_new {
+                // The features of another file have other numbers.
+                let file = lifting.made_of.file;
+                if (kept.shapes.as_ref()).is_some_and(|(version, _)| version.file != file) {
+                    kept.shapes = None;
+                    kept.left_out = None;
+                }
+                kept.made_of = lifting.made_of.clone();
+                kept.problem = None;
+                kept.job = Some(Job::start(context, move || make_shapes(&lifting)));
+            }
+            let finished = kept.job.as_ref().and_then(Job::result);
+            if let Some(result) = finished {
+                kept.job = None;
+                match result.unwrap_or_else(|| Err("making them stopped unexpectedly".into())) {
+                    Ok(shapes) => {
+                        self.last_shapes += 1;
+                        let version = Version {
+                            file: kept.made_of.file,
+                            style: self.last_shapes,
+                        };
+                        let lifted = shapes.lifted.contains(&true);
+                        kept.left_out = lifted.then(|| Arc::new(shapes.lifted.clone()));
+                        kept.shapes = Some((version, Arc::new(shapes)));
+                    }
+                    Err(problem) => {
+                        kept.problem = Some(format!("{name} lies on the ground, since {problem}"));
+                        kept.shapes = None;
+                        kept.left_out = None;
+                    }
+                }
+            }
+            self.lifted.push((layer, kept));
+        }
+    }
+
+    /// The features of a vector layer that are drawn above the ground, and so not over it, when any are.
+    pub fn left_out(&self, layer: LayerId) -> Option<Arc<Vec<bool>>> {
+        let kept = self.lifted.iter().find(|(lifted, _)| *lifted == layer);
+        kept.and_then(|(_, kept)| kept.left_out.clone())
+    }
+
+    /// Whether shapes of the vector layers are still being made.
+    #[cfg(test)]
+    pub fn is_lifting(&self) -> bool {
+        self.lifted.iter().any(|(_, kept)| kept.job.is_some())
     }
 
     /// Looks from where a project says, at the height it says, which the first heights do not change.
@@ -596,10 +711,32 @@ impl Scene {
                 drapes,
             });
         }
+        let mut shapes = Vec::new();
+        let mut lifted = Vec::new();
+        for (layer, kept) in &self.lifted {
+            let Some((version, made)) = &kept.shapes else {
+                continue;
+            };
+            if made.size() == 0 {
+                continue;
+            }
+            let key = (shapes_key(*layer), *version);
+            shapes.push((key, made.clone()));
+            let target = self.camera.target;
+            let (across, down) = self.ground.metres_per_unit;
+            lifted.push(gpu::Lifted {
+                shapes: key,
+                shift: [made.origin.0 - target.0, made.origin.1 - target.1],
+                metres_per_unit: [across, down],
+                opacity: kept.opacity,
+            });
+        }
         let paint = Paint {
             heights,
             pictures,
             tiles,
+            shapes,
+            lifted,
             sight,
             base: self.camera.height,
             exaggeration: self.ground.exaggeration,
@@ -610,12 +747,17 @@ impl Scene {
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
         self.show_compass(ui, window);
-        if let Some(problem) = &self.problem {
+        let lifting = (self.lifted.iter()).filter_map(|(_, kept)| kept.problem.as_ref());
+        if let Some(problem) = lifting.chain(&self.problem).next() {
+            let problem = match Some(problem) == self.problem.as_ref() {
+                true => format!("Part of it cannot be shown: {problem}"),
+                false => problem.clone(),
+            };
             egui::Area::new(egui::Id::unique("problem in 3D"))
                 .fixed_pos(window.left_bottom() + egui::vec2(8.0, -40.0))
                 .show(&context, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.label(format!("Part of it cannot be shown: {problem}"));
+                        ui.label(problem);
                     });
                 });
         }
@@ -1052,6 +1194,44 @@ impl App {
         draped.collect()
     }
 
+    /// The vector layers that the 3D view may draw above the ground, from the bottom up: those shown that do not lie on it.
+    fn liftings(&self, scene: &Scene) -> Vec<Lifting> {
+        let layers = self.map.layers().iter().rev();
+        let seen = layers.filter(|layer| layer.is_visible && layer.opacity > 0.0);
+        let heights = self.shown.get(&scene.layer);
+        let liftings = seen.filter_map(|layer| {
+            let LayerData::Vector(vector) = &layer.data else {
+                return None;
+            };
+            let shown = self.vectors.get(&layer.id())?;
+            let features = shown.placed.as_ref().ok()?.clone();
+            let ground = match &vector.style.in_3d {
+                In3d::OnGround => return None,
+                In3d::AtHeights => None,
+                In3d::Raised(_) => {
+                    let heights = heights?;
+                    let map = self.map.crs().cloned();
+                    Some((heights.file.clone(), map, scene.band))
+                }
+            };
+            let made_of = MadeOf {
+                file: shown.version.file,
+                style: super::vectors::in_pixels(vector.style.clone(), self.pixels_per_point),
+                ground: ground.as_ref().map(|_| scene.version.file),
+                metres_per_unit: scene.ground.metres_per_unit,
+            };
+            Some(Lifting {
+                layer: layer.id(),
+                name: layer.name.clone(),
+                made_of,
+                features,
+                opacity: layer.opacity,
+                ground,
+            })
+        });
+        liftings.collect()
+    }
+
     /// The 3D view. When the layer of its heights is gone another gives them, and without one the map is flat again.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, map: &egui::Response, window: Rect) {
         let Some(scene) = &self.scene else {
@@ -1067,6 +1247,13 @@ impl App {
                 }
             }
         }
+        if let Some(mut scene) = self.scene.take() {
+            let liftings = self.liftings(&scene);
+            scene.lift(ui.ctx(), liftings);
+            self.scene = Some(scene);
+        }
+        // What is drawn above the ground is left out of the pictures over it, with a new version of them.
+        self.follow_lifted();
         let draped = self.draped();
         let Some(scene) = &mut self.scene else {
             return;
@@ -1110,6 +1297,16 @@ impl App {
 fn keep_together(ui: &mut Ui, width: f32) {
     if ui.available_size_before_wrap().x < width {
         ui.end_row();
+    }
+}
+
+/// What the card knows the shapes of a vector layer by, with their version: no tile has this place.
+fn shapes_key(layer: LayerId) -> TileKey {
+    TileKey {
+        layer,
+        level: i32::MAX,
+        x: 0,
+        y: 0,
     }
 }
 
@@ -1198,11 +1395,36 @@ pub fn grid(corner: (f64, f64), unit: f64) -> TileGrid {
     }
 }
 
+/// What the 3D view draws of a vector layer above the ground. Opens the file of the heights for polygons raised from it.
+/// Not for the thread of the window.
+fn make_shapes(lifting: &Lifting) -> Result<Shapes3d, String> {
+    let ground = match &lifting.ground {
+        Some((file, map, band)) => {
+            let (in_use, raster) = file.open()?;
+            let raster =
+                PlacedRaster::new(raster, map.as_ref()).map_err(|error| error.to_string())?;
+            Some((in_use, raster, *band))
+        }
+        None => None,
+    };
+    let mut ground_at = |places: &[(f64, f64)]| match &ground {
+        Some((_, raster, band)) => Ok(raster.values_at_places(places, *band)?.values),
+        None => Ok(vec![None; places.len()]),
+    };
+    let made = &lifting.made_of;
+    (lifting.features)
+        .shapes_3d(&made.style, made.metres_per_unit, &mut ground_at)
+        .map_err(|error| error.to_string())
+}
+
 /// A frame of the scene, for the graphics card.
 struct Paint {
     heights: Vec<(Key, Arc<HeightGrid>)>,
     pictures: Vec<(Key, Arc<Picture>)>,
     tiles: Vec<gpu::Placed<Key>>,
+    /// Of the vector layers drawn above the ground, to put on the card when it has not got them.
+    shapes: Vec<(Key, Arc<Shapes3d>)>,
+    lifted: Vec<gpu::Lifted<Key>>,
     sight: Sight,
     base: f64,
     exaggeration: f64,
@@ -1234,6 +1456,11 @@ impl egui_wgpu::CallbackTrait for Paint {
                 renderer.upload_picture(device, queue, *key, picture);
             }
         }
+        for (key, shapes) in &self.shapes {
+            if !renderer.has(&Held::Shapes(*key)) {
+                renderer.upload_shapes(device, queue, *key, shapes);
+            }
+        }
         let view = gpu::View {
             sight: &self.sight,
             base: self.base,
@@ -1241,6 +1468,7 @@ impl egui_wgpu::CallbackTrait for Paint {
             light: self.light,
             size: self.size,
             tiles: &self.tiles,
+            lifted: &self.lifted,
         };
         match &self.read {
             None => renderer.draw(device, queue, encoder, &view),
