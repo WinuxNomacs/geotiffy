@@ -89,6 +89,7 @@ geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
+geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
@@ -180,7 +181,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the map. The numbers can be saved as CSV, for spreadsheets.
 - "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer. "Volume" measures how much lies above
   and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer.
-  "Compare" says whether two layers hold the same, and by how much their values differ.
+  "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from
+  another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
+  that did not change, such as roads, when they are marked.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
