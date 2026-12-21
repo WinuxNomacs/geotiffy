@@ -61,10 +61,11 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
 ([planning](#planning-3d)). Part 1, the 3D view in its place, is under way on the branch `3d-1-view`: built and tested so far, the button "3D" without
-`GEOTIFFY_3D`, "Heights from:", every visible raster, live and vector layer draped in its order and opacity, "Light", and skirts only beside
-coarser tiles (no more teeth), basemaps draped too (drawn again as their tiles arrive), a compass whose click turns north up, and
-"Save picture" of the 3D view (read back from the graphics card, with the basemaps' credits). Next in part 1: projects (version 5), docs,
-check-window, then the full checks and the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try
+`GEOTIFFY_3D`, "Heights from:", every visible raster, live and vector layer draped in its order and opacity, "Light", and skirts only where
+tiles of two levels meet, on both sides (no more teeth, and no sky through the crack below the higher edge, which the real window showed),
+basemaps draped too (drawn again as their tiles arrive), a compass whose click turns north up, "Save picture" of the 3D view (read back
+from the graphics card, with the basemaps' credits), projects (version 5) that keep the 3D view, the docs, check-window, and a toolbar
+that wraps the 3D controls to a second row. Next in part 1: the check in WSL, the full checks on Windows and in the el9 container, then the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
