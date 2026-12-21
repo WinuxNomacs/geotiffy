@@ -18,6 +18,9 @@ const DEEPEST: usize = 100;
 /// How many pixels are worked out at once: few enough to stay in the fast memory of a processor.
 const BLOCK: usize = 1024;
 
+/// The most values that a function of many takes, such as `mean`: each holds a block on the stack.
+const MOST_VALUES: usize = 1000;
+
 /// What to compute from the values of pixels.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Formula {
@@ -81,6 +84,21 @@ enum Step {
     IfMissing,
     /// A value, and the two ranges to take it from and to.
     Rescale,
+    /// Of so many values, those with data.
+    Many(Many, usize),
+}
+
+/// Works on the values with data among many, and gives none only where none has data, except for `Count`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Many {
+    Mean,
+    Median,
+    Sum,
+    /// The standard deviation, divided by their number.
+    Stdev,
+    /// From the lowest to the highest.
+    Range,
+    Count,
 }
 
 /// Works on one value.
@@ -132,6 +150,7 @@ impl Step {
             Step::Two(_) | Step::IfMissing => 2,
             Step::Choose => 3,
             Step::Rescale => 5,
+            Step::Many(_, count) => count,
         }
     }
 }
@@ -191,6 +210,47 @@ impl Two {
     fn is_truth(self) -> bool {
         use Two::{And, Less, LessOrSame, More, MoreOrSame, Or, Other, Same};
         [Less, LessOrSame, More, MoreOrSame, Same, Other, And, Or].contains(&self)
+    }
+}
+
+impl Many {
+    /// `values` all have data, and are put in order for the median.
+    fn apply(self, values: &mut [f64]) -> f64 {
+        let count = values.len() as f64;
+        if self == Many::Count {
+            return count;
+        }
+        if values.is_empty() {
+            return f64::NAN;
+        }
+        let mean = || values.iter().sum::<f64>() / count;
+        match self {
+            Many::Mean => mean(),
+            Many::Sum => values.iter().sum(),
+            Many::Stdev => {
+                let mean = mean();
+                (values
+                    .iter()
+                    .map(|value| (value - mean).powi(2))
+                    .sum::<f64>()
+                    / count)
+                    .sqrt()
+            }
+            Many::Range => {
+                let lowest = values.iter().copied().fold(f64::INFINITY, f64::min);
+                let highest = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                highest - lowest
+            }
+            Many::Median => {
+                values.sort_unstable_by(f64::total_cmp);
+                let middle = values.len() / 2;
+                match values.len() % 2 {
+                    1 => values[middle],
+                    _ => (values[middle - 1] + values[middle]) / 2.0,
+                }
+            }
+            Many::Count => unreachable!("counted above"),
+        }
     }
 }
 
@@ -391,6 +451,8 @@ impl Program {
                 (Step::Band(input), _) => Reach::Within(inputs[*input]),
                 (Step::Choose, &[condition, one, other]) => condition.and(one.or(other)),
                 (Step::IfMissing, &[one, other]) => one.or(other),
+                (Step::Many(Many::Count, _), _) => Reach::Everywhere,
+                (Step::Many(..), _) => taken.into_iter().fold(Reach::Nowhere, Reach::or),
                 _ => taken.into_iter().fold(Reach::Everywhere, Reach::and),
             });
         }
@@ -428,6 +490,7 @@ impl Program {
     pub(crate) fn run(&self, inputs: &[f64], from: usize, result: &mut [f64]) {
         let count = inputs.len() / self.inputs.len();
         let mut stack: Vec<[f64; BLOCK]> = Vec::new();
+        let mut present: Vec<f64> = Vec::new();
         for (index, result) in result.chunks_mut(BLOCK).enumerate() {
             let first = from + index * BLOCK;
             let length = result.len();
@@ -460,6 +523,15 @@ impl Program {
                                 0.0 => others[1][index],
                                 _ => others[0][index],
                             };
+                        }
+                    }
+                    Step::Many(many, count) => {
+                        for (index, own) in own.iter_mut().enumerate() {
+                            present.clear();
+                            let others = others[..count - 1].iter().map(|other| other[index]);
+                            present
+                                .extend(iter::once(*own).chain(others).filter(|it| !it.is_nan()));
+                            *own = many.apply(&mut present);
                         }
                     }
                     Step::Rescale => {
@@ -837,6 +909,12 @@ impl Reader<'_> {
             "atan2" => (Step::Two(Two::Atan2), 2, 2),
             "round" => (Step::Two(Two::Round), 1, 2),
             "rescale" => (Step::Rescale, 5, 5),
+            "mean" => (Step::Many(Many::Mean, 0), 1, MOST_VALUES),
+            "median" => (Step::Many(Many::Median, 0), 1, MOST_VALUES),
+            "sum" => (Step::Many(Many::Sum, 0), 1, MOST_VALUES),
+            "stdev" => (Step::Many(Many::Stdev, 0), 1, MOST_VALUES),
+            "range" => (Step::Many(Many::Range, 0), 1, MOST_VALUES),
+            "count" => (Step::Many(Many::Count, 0), 1, MOST_VALUES),
             _ => {
                 return Err(self.mistake(place, format!("there is no function {written}")));
             }
@@ -861,6 +939,7 @@ impl Reader<'_> {
             let takes = match (fewest, most) {
                 (1, 1) => "one value".to_owned(),
                 (fewest, usize::MAX) => format!("{fewest} values or more"),
+                (1, MOST_VALUES) => format!("1 to {MOST_VALUES} values"),
                 (fewest, most) if fewest == most => format!("{fewest} values"),
                 (fewest, most) => format!("{fewest} or {most} values"),
             };
@@ -871,8 +950,10 @@ impl Reader<'_> {
         if name == "round" && count == 1 {
             self.steps.push(Step::Constant(1.0));
         }
-        if most != usize::MAX {
-            self.steps.push(step);
+        match step {
+            Step::Many(many, _) => self.steps.push(Step::Many(many, count)),
+            _ if most != usize::MAX => self.steps.push(step),
+            _ => {}
         }
         Ok(())
     }
@@ -1233,5 +1314,94 @@ mod tests {
         assert_eq!(reach("-A * 2", &[a]), Some(a));
         assert_eq!(reach("A + B", &[a, window(20, 3)]), None);
         assert_eq!(reach("A + nodata", &[a]), None);
+        // Statistics have data where one of their values has.
+        assert_eq!(reach("mean(A, B)", &[a, b]), Some(window(0, 16)));
+        assert_eq!(reach("median(A, nodata)", &[a]), Some(a));
+        assert_eq!(reach("A + range(B, nodata)", &[a, b]), Some(window(6, 4)));
+        assert_eq!(
+            reach("count(A, B)", &[a, window(20, 3)]),
+            Some(window(0, 23))
+        );
+    }
+
+    #[test]
+    fn statistics_across_values_leave_out_those_without_data() {
+        let gap = f64::NAN;
+        let values = [4.0, gap, 1.0, 7.0];
+        for (formula, expected) in [
+            ("mean(A, B, C, D)", 4.0),
+            ("median(A, B, C, D)", 4.0),
+            ("median(A, C, D, 10)", 5.5),
+            ("sum(A, B, C, D)", 12.0),
+            // From 4: 0, 3 and 3, squared and divided by 3.
+            ("stdev(A, B, C, D)", 6.0_f64.sqrt()),
+            ("range(A, B, C, D)", 6.0),
+            ("count(A, B, C, D)", 3.0),
+            ("count(B)", 0.0),
+            ("count(B, nodata)", 0.0),
+            ("mean(A)", 4.0),
+            ("stdev(A)", 0.0),
+            ("mean(A, B) * 2", 8.0),
+            ("min(mean(A, C), 2)", 2.0),
+            ("mean(A, mean(C, D), 1)", 3.0),
+        ] {
+            let found = result(formula, &values);
+            assert!((found - expected).abs() < 1e-12, "{formula}: {found}");
+        }
+        for formula in [
+            "mean(B)",
+            "median(B, nodata)",
+            "sum(B)",
+            "stdev(B)",
+            "range(B)",
+        ] {
+            assert!(result(formula, &values).is_nan(), "{formula}");
+        }
+    }
+
+    #[test]
+    fn statistics_take_from_one_to_a_thousand_values() {
+        let mistake = |text: &str| Formula::parse(text).unwrap_err().to_string();
+        assert_eq!(
+            mistake("mean()"),
+            "at character 1: mean takes 1 to 1000 values, with commas between them, and has 0"
+        );
+        let many = vec!["A"; 1001].join(", ");
+        assert!(mistake(&format!("Count({many})")).contains("Count takes 1 to 1000 values"));
+        let most = vec!["A"; 1000].join(", ");
+        assert_eq!(result(&format!("count({most})"), &[2.0]), 1000.0);
+    }
+
+    #[test]
+    fn statistics_of_many_pixels_take_the_values_of_each() {
+        let formula = Formula::parse("median(A, B, C) + count(A, B, C)").unwrap();
+        let program = Program {
+            steps: formula.steps,
+            // Each name as often as the formula has it.
+            inputs: vec![(0, 1), (1, 1), (2, 1), (0, 1), (1, 1), (2, 1)],
+        };
+        let count = 2 * BLOCK + 77;
+        let value = |input: usize, index: usize| match (index + input) % 4 {
+            0 => f64::NAN,
+            other => (other * 10 + input) as f64,
+        };
+        let inputs: Vec<f64> = (0..6)
+            .flat_map(|input| (0..count).map(move |index| value(input % 3, index)))
+            .collect();
+        let mut result = vec![0.0; count];
+        program.run(&inputs, 0, &mut result);
+        for (index, found) in result.into_iter().enumerate() {
+            let mut present: Vec<f64> = (0..3)
+                .map(|input| value(input, index))
+                .filter(|it| !it.is_nan())
+                .collect();
+            present.sort_by(f64::total_cmp);
+            let middle = present.len() / 2;
+            let median = match present.len() % 2 {
+                1 => present[middle],
+                _ => (present[middle - 1] + present[middle]) / 2.0,
+            };
+            assert_eq!(found, median + present.len() as f64, "{index}");
+        }
     }
 }
