@@ -28,8 +28,8 @@ with geotiffy.open("surface.tif") as surface, surface.edit() as edit:
     edit.save(keep_old=True)
 ```
 
-It also merges, calculates, reclassifies, fills gaps, measures volumes, profiles and zones, fills hollows with water, works out what
-an eye sees, and draws maps with basemaps. Formulas
+It also merges, calculates, reclassifies, fills gaps, measures volumes, profiles and zones, fills hollows with water, follows where
+water runs, works out what an eye sees, and draws maps with basemaps. Formulas
 and terrain can be live, worked out as they are read or drawn, without a file.
 
 - [The guide](https://github.com/WinuxNomacs/geotiffy/blob/main/docs/python.md) goes through all of it.
