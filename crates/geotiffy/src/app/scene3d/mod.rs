@@ -1754,6 +1754,22 @@ mod tests {
         };
         assert!(second.iter().map(off).fold(0.0, f32::max) > 20.0);
         assert!(second.len() > 10);
+        // The outline of a large feature, with long sides, is drawn with no more points than a few short lines.
+        let zigzag: Vec<(f64, f64)> = (0..10_000)
+            .map(|index| {
+                (
+                    if index % 2 == 0 { 320.0 } else { 900.0 },
+                    400.0 + index as f64 * 0.04,
+                )
+            })
+            .collect();
+        let (ground, window) = ground_of(&[(0, 0), (1, 0), (0, 1), (1, 1)], |_, _| Some(0.0));
+        let drawn: usize = (Placing::Ground(Arc::new(ground))
+            .path(window, &zigzag)
+            .iter())
+        .map(Vec::len)
+        .sum();
+        assert!((10_000..=30_000).contains(&drawn), "{drawn}");
         // On the flat map, the corners as they are.
         let view = View {
             centre: (512.0, 512.0),

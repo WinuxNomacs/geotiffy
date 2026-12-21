@@ -101,9 +101,11 @@ pub enum Placing {
     Ground(Arc<InSight>),
 }
 
-/// Along a side of a line on the ground of the 3D view, at most this many pieces, each that many points long on the window.
-const MOST_PIECES: f32 = 64.0;
+/// Along a side of a line on the ground of the 3D view, at most this many pieces, each that many points long on the window,
+/// and along all sides together at most so many, so that the outline of a large feature costs no more than a short line.
+const MOST_PIECES: usize = 64;
 const PIECE: f32 = 4.0;
+const MOST_IN_ALL: usize = 20_000;
 
 impl Placing {
     /// The place under a point of the window. `None` over the sky of the 3D view.
@@ -138,14 +140,13 @@ impl Placing {
         };
         let mut pieces = Vec::new();
         let mut piece = Vec::new();
+        let most = (MOST_IN_ALL / places.len().max(2)).clamp(1, MOST_PIECES) as f32;
         for (index, side) in places.windows(2).enumerate() {
             let (from, to) = (side[0], side[1]);
             let ends = (self.to_window(window, from), self.to_window(window, to));
             let steps = match ends {
-                (Some(one), Some(other)) => {
-                    (one.distance(other) / PIECE).ceil().clamp(1.0, MOST_PIECES)
-                }
-                _ => MOST_PIECES,
+                (Some(one), Some(other)) => (one.distance(other) / PIECE).ceil().clamp(1.0, most),
+                _ => most,
             } as usize;
             // Each side begins where the last one ended.
             for step in usize::from(index > 0)..=steps {
