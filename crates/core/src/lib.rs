@@ -24,6 +24,7 @@ mod feature_colours;
 mod features;
 mod features_3d;
 mod finish;
+mod flow;
 mod formula;
 mod gaps;
 mod ground_pictures;
@@ -119,6 +120,7 @@ pub use features_3d::{
     Shapes3d,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
+pub use flow::{FLOWS_OUT, Flow, FlowFiles, NO_DIRECTION};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use identify::{BandValue, Number, Pixel, number_text};
