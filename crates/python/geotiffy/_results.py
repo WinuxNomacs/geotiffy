@@ -99,6 +99,53 @@ class Between:
     """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
 
 
+@dataclass(frozen=True, eq=False)
+class WaterCurve:
+    """The area and the volume under the water at evenly spaced levels, from the bottom of a hollow up to the water, or to the
+    height at which it spills over when that is higher. Empty when the water has no depth."""
+
+    levels: npt.NDArray[np.float64]
+    areas: npt.NDArray[np.float64]
+    volumes: npt.NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class Water:
+    """The water of a hollow: what it holds up to a level. It is not a flood: no rain, no flow and no time. Places are in the
+    coordinates of the place given."""
+
+    ground: float
+    """The height of the ground at the place given."""
+    bottom: tuple[float, float]
+    """Where the water from the place gathers: the lowest point of the hollow."""
+    bottom_height: float
+    spill: tuple[float, float]
+    """Where the hollow spills over."""
+    spill_height: float
+    """The height at which it spills over."""
+    outlet: Literal["pass", "edge", "no data"]
+    """Over a pass into lower ground, off the edge of the file, or into ground without heights."""
+    holds_water: bool
+    """Whether the hollow holds the water up to the place given, at least as deep as asked. If not, water from the place runs out
+    at the spill, and the water is what it fills on its way."""
+    level: float
+    """The height of the water."""
+    area: float
+    volume: float
+    deepest: float
+    """The greatest depth, in the unit of the heights. 0 without water."""
+    mean_depth: float | None
+    """In the unit of the heights. None without water."""
+    unit: str | None
+    """That of the heights."""
+    in_metres: bool
+    """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+    reduction: int
+    """How many pixels each cell that the water was worked out on spans across and down: 1 at full detail, more when the water
+    reaches too much ground for that."""
+    curve: WaterCurve
+
+
 @dataclass(frozen=True)
 class Volume:
     """What lies between a surface and its base."""

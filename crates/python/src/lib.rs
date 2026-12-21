@@ -159,7 +159,7 @@ mod _engine {
     #[pymodule_export]
     use super::measuring::{
         between, compare, count_values, cut_and_fill, find_shift, histogram, profile, stats,
-        validate, volumes, zones,
+        validate, volumes, water, zones,
     };
     #[pymodule_export]
     use super::projects::{

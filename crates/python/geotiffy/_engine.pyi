@@ -52,6 +52,7 @@ __all__ = [
     "vector_layers",
     "vector_style",
     "volumes",
+    "water",
     "zones",
 ]
 
@@ -291,6 +292,16 @@ def volumes(
     outline: tuple[list[tuple[float, float]], str | None] | None,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
+def water(
+    raster: Raster,
+    at: tuple[float, float],
+    crs: str | None,
+    band: int,
+    level: float | None,
+    least_depth: float,
+    depths: tuple[str, bool] | None,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
 def compare(raster: Raster, other: _Source, tolerance: float, progress: _Progress | None) -> dict[str, Any]: ...
 def find_shift(
     raster: Raster, other: _Source, band: int, other_band: int, farthest: float | None, progress: _Progress | None
