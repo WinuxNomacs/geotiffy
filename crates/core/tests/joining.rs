@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Joining, Layout, Numbers, Raster,
+    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Joining, Layout, Like, Numbers, Raster,
     Resampling, Shape, Window, convert, join, preview_joined,
 };
 use tempfile::TempDir;
@@ -234,6 +234,46 @@ fn files_on_other_grids_and_in_other_systems_are_converted_as_gdalwarp_does() {
     assert!(missing > 1000, "{missing}");
     // Only along edges, where one of the two finds a pixel just inside.
     assert!(differing < 60, "{differing} of {}", found.len());
+}
+
+#[test]
+fn a_merge_can_have_the_pixels_of_another_file() {
+    let (_folder, at) = folder();
+    let files = ["west.tif", "east.tif", "other.tif"].map(&at);
+    test_files::write_hills(&files[0], 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    test_files::write_hills(&files[1], 32631, (502_500.0, 4_983_000.0), (10.0, -10.0));
+    // From the middle of the first to beyond the second.
+    test_files::write_hills(&files[2], 32631, (501_000.0, 4_983_500.0), (25.0, -25.0));
+    let like = Raster::open(&files[2]).unwrap();
+    let options = ConvertOptions {
+        like: Some(Like::of(&like).unwrap()),
+        resampling: Some(Resampling::Bilinear),
+        ..Default::default()
+    };
+    let (_result_folder, result) = joined(&files[..2], Joining::OnTop, &options);
+    let place = result.info().placement.unwrap();
+    assert_eq!(Some(place), like.info().placement);
+    let area = [place.west, place.south, place.east, place.north].map(|it| it.to_string());
+    let size = [WIDTH, HEIGHT].map(|it| it.to_string());
+    let mut arguments = vec!["-r", "bilinear", "-ovr", "NONE", "-te"];
+    arguments.extend(area.iter().map(String::as_str));
+    arguments.push("-ts");
+    arguments.extend(size.iter().map(String::as_str));
+    let paths: Vec<&Path> = files[..2].iter().map(PathBuf::as_path).collect();
+    let reference = test_files::gdalwarp_all(&paths, &arguments);
+    let found = pixels(&result, 1);
+    let (mut compared, mut missing) = (0, 0);
+    for (&found, &expected) in found.iter().zip(&reference.bands[0]) {
+        assert_eq!(found == NODATA, expected == NODATA, "{found}, {expected}");
+        match expected == NODATA {
+            true => missing += 1,
+            false => {
+                assert!((found - expected).abs() < 1e-3, "{found}, {expected}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 5_000 && missing > 5_000, "{compared}, {missing}");
 }
 
 #[test]

@@ -808,8 +808,10 @@ impl Computed<'_> {
 
     /// Lays the sheets over each other in a window of the grid.
     fn lay(&self, window: Window, values: &mut Vec<f64>, scratch: &mut Vec<f64>) -> Result<()> {
-        if let [sheet] = self.sheets.as_slice() {
-            // Most files: nothing needs copying.
+        if let [sheet] = self.sheets.as_slice()
+            && window.overlap(sheet.place) == Some(window)
+        {
+            // Most files: nothing needs copying. On the pixels of another file, one can cover only part of the window.
             return sheet.read(window, values).map_err(|error| match self.work {
                 Some(_) => error.context(sheet.source.info().path.display()),
                 None => error,

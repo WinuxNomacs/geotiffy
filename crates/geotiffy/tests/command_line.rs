@@ -1731,6 +1731,49 @@ fn calculate_reclassify_and_sieve_make_what_they_say() {
 }
 
 #[test]
+fn calculate_puts_statistics_on_the_pixels_of_another_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let corner = (500_000.0, 4_983_000.0);
+    let (survey, grid) = (at("survey.tif"), at("grid.tif"));
+    test_files::write_bytes(Path::new(&survey), (4, 2, 1), corner, 10.0, |_, _, _| 10);
+    // Half the size, and reaching 10 m beyond the survey on the east.
+    test_files::write_bytes(Path::new(&grid), (10, 4, 1), corner, 5.0, |_, _, _| 0);
+
+    let calculate = ["calculate", "mean(A, A * 3)", &survey, &at("mean.tif")];
+    let (code, errors) = run(&[&calculate[..], &["--like", &grid]].concat());
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let output = run_json(&["info", "--json", &at("mean.tif")]);
+    assert_eq!(
+        (&output["width"], &output["height"]),
+        (&10.into(), &4.into())
+    );
+    let output = run_json(&["stats", "--values", "--json", &at("mean.tif")]);
+    // The pixels beyond the survey have no data.
+    let values = output["bands"][0]["values"].as_array().unwrap();
+    let pair = |it: &Value| (it["value"].as_f64(), it["pixels"].as_u64());
+    let values: Vec<_> = values.iter().map(pair).collect();
+    assert_eq!(values, [(Some(20.0), Some(32))], "{output}");
+
+    // Another grid or none.
+    let (code, _) = run(&[&calculate[..], &["--like", &grid, "--pixel-size", "5"]].concat());
+    assert_eq!(code, Some(2));
+    let (code, errors) = run(&[&calculate[..], &["--like", &at("missing.tif")]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("missing.tif"), "{errors}");
+}
+
+fn run_json(arguments: &[&str]) -> Value {
+    let output = geotiffy().args(arguments).output().unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
 fn terrain_colours_and_contours_make_what_they_say() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

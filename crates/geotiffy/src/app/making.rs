@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, LineFile, Named, Outlook,
+    Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like, LineFile, Named, Outlook,
     Raster, RasterInfo, Shape, Style, Task, Terrain, compute, convert, join, preview,
     preview_computed, preview_contours, preview_joined, write_contours,
 };
@@ -18,7 +18,7 @@ use super::layers::{Action, note, warning};
 use super::measuring::Measuring;
 use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
-use super::sources::Source;
+use super::sources::{Candidate, Source};
 use super::status::number_text;
 use form::{Form, Keep};
 pub use form::{USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled};
@@ -113,6 +113,8 @@ pub struct Order {
     recipe: Recipe,
     sources: Vec<LayerFile>,
     options: ConvertOptions,
+    /// The layer whose pixels the result is to have.
+    like: Option<LayerFile>,
     /// The names of the layers, with their files.
     pub layers: Vec<(String, PathBuf)>,
 }
@@ -195,6 +197,12 @@ impl Order {
             return Made::Failed(problem);
         }
         self.options.overwrite = overwrite;
+        if let Some(file) = &self.like {
+            match like_of(file) {
+                Ok(like) => self.options.like = Some(like),
+                Err(message) => return Made::Failed(message),
+            }
+        }
         let options = &self.options;
         let on_progress = &mut |done| progress.report(done);
         let outcome = open_all(&self.sources);
@@ -240,6 +248,12 @@ pub fn is_shown(result: &Path, layers: &[(String, PathBuf)]) -> Option<String> {
     ))
 }
 
+/// The pixels of the file of a layer.
+fn like_of(file: &LayerFile) -> Result<Like, String> {
+    let (_in_use, raster) = file.open()?;
+    Like::of(&raster).map_err(|error| format!("{}: {error}", file.file_name()))
+}
+
 /// What says that they are in use comes first, so that it is dropped last.
 fn open_all(files: &[LayerFile]) -> Result<(Vec<InUse>, Vec<Raster>), String> {
     files.iter().map(LayerFile::open).collect()
@@ -258,6 +272,8 @@ pub struct Around<'a> {
     pub view: Option<Area>,
     /// The layers of the map with polygons.
     pub polygons: &'a [PolygonLayer],
+    /// Those with pixels.
+    pub rasters: &'a [Candidate<'a>],
 }
 
 /// The file that the result is like where nothing else is chosen.
@@ -372,7 +388,10 @@ impl Making {
         };
         let asked = request.clone();
         let job = Job::start(context, move || {
-            let options = asked.options()?;
+            let mut options = asked.options()?;
+            if let Some(source) = &asked.form.like {
+                options.like = Some(like_of(&source.file)?);
+            }
             let files: Vec<LayerFile> = asked.sources.into_iter().map(|it| it.file).collect();
             let (_in_use, sources) = open_all(&files)?;
             asked.recipe.preview(&sources, &options)
@@ -387,6 +406,7 @@ impl Making {
             recipe: request.recipe.clone(),
             sources: request.sources.iter().map(|it| it.file.clone()).collect(),
             options: request.options().ok()?,
+            like: request.form.like.as_ref().map(|source| source.file.clone()),
             layers: Vec::new(),
         })
     }

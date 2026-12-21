@@ -601,6 +601,7 @@ impl App {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    rasters: &rasters,
                 };
                 let was_drawing = self.exporting.making.is_drawing();
                 self.exporting.show(ui, &rasters, around, actions);
@@ -616,6 +617,7 @@ impl App {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    rasters: &rasters,
                 };
                 let was_drawing = self.analysing.computing.making.is_drawing();
                 self.analysing.show(ui, &rasters, around, actions);

@@ -15,7 +15,7 @@ use super::sources::Candidate;
 use super::styling::{band_name, choice, show_light};
 
 /// What a formula can use: as it is listed, what it puts into the formula, and what it does.
-const FUNCTIONS: [(&str, &str, &str); 24] = [
+const FUNCTIONS: [(&str, &str, &str); 30] = [
     (
         "if(test, then, else)",
         "if()",
@@ -32,6 +32,36 @@ const FUNCTIONS: [(&str, &str, &str); 24] = [
     ("NOT a", "NOT ", "1 when it is not true, otherwise 0"),
     ("min(a, b, ...)", "min()", "The lowest"),
     ("max(a, b, ...)", "max()", "The highest"),
+    (
+        "mean(a, b, ...)",
+        "mean()",
+        "The mean of the values that have data",
+    ),
+    (
+        "median(a, b, ...)",
+        "median()",
+        "The middle one of the values that have data",
+    ),
+    (
+        "sum(a, b, ...)",
+        "sum()",
+        "The sum of the values that have data",
+    ),
+    (
+        "stdev(a, b, ...)",
+        "stdev()",
+        "How far the values that have data lie from their mean",
+    ),
+    (
+        "range(a, b, ...)",
+        "range()",
+        "The highest minus the lowest of the values that have data",
+    ),
+    (
+        "count(a, b, ...)",
+        "count()",
+        "How many of the values have data",
+    ),
     ("abs(a)", "abs()", "The value without its sign"),
     (
         "round(a, step)",
@@ -705,7 +735,7 @@ impl Computing {
         egui::CollapsingHeader::new("Area, pixels and storage")
             .id_salt("the new file")
             .show(ui, |ui| {
-                self.show_place(ui, raster, around, actions);
+                self.show_place(ui, raster, around, actions, true);
                 self.making.show_storage(ui);
                 self.show_start_over(ui);
             });
@@ -769,7 +799,8 @@ impl Computing {
         egui::CollapsingHeader::new("Area and pixels")
             .id_salt("the new file")
             .show(ui, |ui| {
-                self.show_place(ui, raster, around, actions);
+                // Lines are drawn on the pixels of their raster.
+                self.show_place(ui, raster, around, actions, false);
                 note(ui, "Larger pixels give smoother and fewer lines.");
                 self.show_start_over(ui);
             });
@@ -858,7 +889,7 @@ impl Computing {
         egui::CollapsingHeader::new("Area, pixels and storage")
             .id_salt("the new file")
             .show(ui, |ui| {
-                self.show_place(ui, model, around, actions);
+                self.show_place(ui, model, around, actions, true);
                 self.making.show_numbers(ui, same, own);
                 self.making.show_storage(ui);
                 self.show_start_over(ui);
@@ -873,13 +904,14 @@ impl Computing {
         model: &Candidate,
         around: Around,
         actions: &mut Vec<Action>,
+        offers_like: bool,
     ) {
         let model = Model {
             name: model.name,
             info: model.info,
         };
         self.making.show_area(ui, model, around, actions);
-        self.making.show_grid(ui, model, around);
+        self.making.show_grid(ui, model, around, offers_like);
     }
 
     fn show_start_over(&mut self, ui: &mut Ui) {

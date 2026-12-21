@@ -126,7 +126,8 @@ name of a file of one band, as here; `bands={"nir": 4}` says it where they do no
 reflectance for SAVI and EVI. `geotiffy.index_formula` gives the formula instead, for `live_formula` and `Layer(formula=...)`.
 [The command `index`](command-line.md#index) describes the indices, and how the bands are found.
 
-Most of them take the options of `convert` too, so `surface.terrain("slope", "slope.tif", pixel_size=2)` needs one step.
+Most of them take the options of `convert` too, so `surface.terrain("slope", "slope.tif", pixel_size=2)` needs one step, and
+`like=` gives a result the pixels of another raster, or of the file at a path: its coordinate system, pixel size and place.
 `geotiffy.Changes` lists them. An existing file is replaced only with `overwrite=True`. [The commands](command-line.md) have the same
 tools, and describe them, and [the formulas](command-line.md#calculate), in more detail.
 

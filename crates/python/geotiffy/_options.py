@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict
 
 import numpy.typing as npt
 
-from ._basics import Polygons, Progress, to_bounds, to_kind, to_polygons, to_range
+from ._basics import Path, Polygons, Progress, to_bounds, to_kind, to_polygons, to_range
 from ._crs import AnyCrs, definition
+
+if TYPE_CHECKING:
+    from ._raster import Raster
 
 Compression: TypeAlias = Literal["none", "lzw", "deflate", "zstd", "jpeg", "lerc"]
 Layout: TypeAlias = Literal["tiles", "strips", "cog"]
@@ -50,8 +53,11 @@ class Changes(Place, total=False):
     compression: "deflate" unless told otherwise. `quality`, from 1 to 100 and usually 90, is for "jpeg", and `tolerance`, the
         most that a value may change, for "lerc".
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
+    like: a raster, or the path of one, whose pixels the result is to have: its coordinate system, the size of its pixels and
+        where they lie. Where the sources do not reach, the result has no data. Not with `crs` or `pixel_size`.
     """
 
+    like: Raster | Path | None
     dtype: npt.DTypeLike | None
     fit: Fit
     range: tuple[float, float] | None
@@ -102,12 +108,18 @@ def wanted(
     )
     if values is not None and fit != "stretch":
         raise ValueError('a range belongs to the fit "stretch"')
+    like = given.get("like")
+    if like is not None and (given.get("crs") is not None or size is not None):
+        raise ValueError(
+            "a result with the pixels of another raster has its coordinate system and pixel size, and no others"
+        )
     request = {
         "area": None if area is None else to_bounds(area),
         "area_crs": definition(area_crs),
         "polygons": None if polygons is None else to_polygons(polygons),
         "crs": definition(given.get("crs")),
         "pixel_size": None if size is None else float(size),
+        "like": None if like is None else grid_of(like),
         "resampling": given.get("resampling"),
         "bands": bands or [],
         "kind": None if dtype is None else to_kind(dtype),
@@ -122,3 +134,13 @@ def wanted(
         ),
     }
     return request, given.get("progress")
+
+
+def grid_of(raster: Raster | Path) -> tuple[str | None, tuple[float, ...] | None, tuple[int, int]]:
+    """The coordinate system, geotransform, and columns and rows of a raster or of the file at a path."""
+    from ._raster import Raster, open
+
+    if not isinstance(raster, Raster):
+        with open(raster) as opened:
+            return grid_of(opened)
+    return definition(raster.crs), raster.geotransform, (raster.width, raster.height)

@@ -6,9 +6,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Formula, Layout, Named, Numbers,
-    Patches, Range, Raster, Reclassification, Resampling, Row, Shape, Task, Window, compute,
-    preview_computed,
+    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Formula, Layout, Like, Named,
+    Numbers, Patches, Range, Raster, Reclassification, Resampling, Row, Shape, Task, Window,
+    compute, preview_computed,
 };
 use tempfile::TempDir;
 use test_files::{HEIGHT, Hiding, NODATA, WIDTH, hill};
@@ -549,6 +549,142 @@ fn other_pixels_and_another_system_can_be_asked_for() {
         }
     }
     assert!(compared > 10_000, "{compared}");
+}
+
+/// The west, south, east and north of a raster, and its columns and rows, as `gdalwarp` takes them.
+fn extent(raster: &Raster) -> Vec<String> {
+    let place = raster.info().placement.unwrap();
+    let numbers = [place.west, place.south, place.east, place.north];
+    let size = [raster.info().width, raster.info().height];
+    (numbers.iter().map(f64::to_string))
+        .chain(size.iter().map(usize::to_string))
+        .collect()
+}
+
+#[test]
+fn a_result_takes_the_pixels_of_another_file_also_where_its_sources_do_not_reach() {
+    let (_folder, at) = folder();
+    let (path, other) = (at("hills.tif"), at("other.tif"));
+    write_hills(&path, 0.0);
+    // Larger pixels, half of them beyond the hills.
+    test_files::write_hills(&other, 32631, (501_503.0, 4_983_507.0), (15.0, -15.0));
+    let like = Raster::open(&other).unwrap();
+    let options = ConvertOptions {
+        like: Some(Like::of(&like).unwrap()),
+        resampling: Some(Resampling::Bilinear),
+        ..Default::default()
+    };
+    let (_result_folder, result) = attempt(&formula("A * 2"), &[&path], &options).unwrap();
+    assert_eq!(result.info().placement, like.info().placement);
+    assert_eq!(
+        (result.info().width, result.info().height),
+        (like.info().width, like.info().height)
+    );
+    let numbers = extent(&like);
+    let mut arguments = vec!["-r", "bilinear", "-te"];
+    arguments.extend(numbers[..4].iter().map(String::as_str));
+    arguments.push("-ts");
+    arguments.extend(numbers[4..].iter().map(String::as_str));
+    let reference = test_files::gdalwarp(&path, &arguments);
+    let (mut compared, mut missing) = (0, 0);
+    for (value, &expected) in values(&result).iter().zip(&reference.bands[0]) {
+        if expected == NODATA {
+            assert!(value.is_nan(), "{value}");
+            missing += 1;
+        } else {
+            assert!((value / 2.0 - expected).abs() < 1e-3, "{value}, {expected}");
+            compared += 1;
+        }
+    }
+    assert!(
+        compared > 10_000 && missing > 10_000,
+        "{compared}, {missing}"
+    );
+
+    // In another coordinate system: as if it had been asked for.
+    let asked = ConvertOptions {
+        crs: Some(Crs::from_epsg(3857).unwrap()),
+        pixel_size: Some(25.0),
+        ..Default::default()
+    };
+    let (_asked_folder, there) = attempt(&formula("A * 2"), &[&path], &asked).unwrap();
+    let options = ConvertOptions {
+        like: Some(Like::of(&there).unwrap()),
+        ..Default::default()
+    };
+    let (_like_folder, result) = attempt(&formula("A * 2"), &[&path], &options).unwrap();
+    assert_eq!(result.info().placement, there.info().placement);
+    assert_eq!(result.info().crs.as_ref().unwrap().epsg, Some(3857));
+    assert!(
+        values(&result)
+            .iter()
+            .zip(values(&there))
+            .all(|(&one, other)| same(one, other))
+    );
+}
+
+#[test]
+fn a_file_with_the_pixels_already_keeps_them() {
+    let (_folder, at) = folder();
+    let path = at("hills.tif");
+    write_hills(&path, 0.0);
+    let source = Raster::open(&path).unwrap();
+    let options = ConvertOptions {
+        like: Some(Like::of(&source).unwrap()),
+        ..Default::default()
+    };
+    let task = formula("A + 1");
+    let named = [Named {
+        name: "hills",
+        raster: &source,
+    }];
+    assert_eq!(
+        preview_computed(&task, &named, &options)
+            .unwrap()
+            .resampling,
+        None
+    );
+    let (_result_folder, result) = attempt(&task, &[&path], &options).unwrap();
+    let expected = values(&source).into_iter().map(|value| value + 1.0);
+    assert!(
+        values(&result)
+            .into_iter()
+            .zip(expected)
+            .all(|(one, other)| same(one, other))
+    );
+}
+
+#[test]
+fn the_pixels_of_another_file_are_refused_where_they_cannot_be_had() {
+    let (_folder, at) = folder();
+    let (path, far, plain) = (at("hills.tif"), at("far.tif"), at("plain.tif"));
+    write_hills(&path, 0.0);
+    test_files::write_hills(&far, 32631, (600_000.0, 4_983_000.0), (10.0, -10.0));
+    let of = |file: &Path| Like::of(&Raster::open(file).unwrap());
+    let options = |like: Like| ConvertOptions {
+        like: Some(like),
+        ..Default::default()
+    };
+    let error = refusal(&formula("A"), &[&path], &options(of(&far).unwrap()));
+    assert!(
+        error.contains("it lies outside the file whose pixels the result is to have"),
+        "{error}"
+    );
+    let with_crs = ConvertOptions {
+        crs: Some(Crs::from_epsg(3857).unwrap()),
+        ..options(of(&path).unwrap())
+    };
+    let error = refusal(&formula("A"), &[&path], &with_crs);
+    assert!(
+        error.contains("its coordinate system and the size of its pixels"),
+        "{error}"
+    );
+    test_files::write_numbers(&plain, (4, 4), &[1_u8; 16]);
+    let error = of(&plain).unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "a result cannot have the pixels of a file that does not say where it lies"
+    );
 }
 
 #[test]

@@ -169,7 +169,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
   be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
 - "Export" in the "..." menu of a layer makes a new file from it: the whole, a part drawn on the map or typed in, or the
-  inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression.
+  inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression,
+  or on the pixels of another layer ("Grid:"), so that two surveys can be compared pixel by pixel.
   The panel shows how large the result will be before anything is written, and the new file becomes a layer.
 - The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
   It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
@@ -181,7 +182,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Compare" says whether two layers hold the same, and by how much their values differ.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
-  to match: they are brought onto the same pixels first. A formula, and the terrain below, can also be a live layer on the map instead
+  to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
+  which leave out those without data. A formula, and the terrain below, can also be a live layer on the map instead
   of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" in its "..." menu writes it.
   Projects keep live layers, and Python makes them too.
   "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and

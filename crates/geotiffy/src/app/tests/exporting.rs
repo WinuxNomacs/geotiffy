@@ -436,3 +436,54 @@ fn an_export_that_is_stopped_or_cut_off_by_closing_leaves_no_trace() {
         assert_eq!(names(&folder), before);
     }
 }
+
+#[test]
+fn an_export_can_take_the_pixels_of_another_layer() {
+    let folder = tempfile::tempdir().unwrap();
+    let coarse = folder.path().join("coarse.tif");
+    test_files::write_bytes(
+        &coarse,
+        (30, 20, 1),
+        (500_000.0, 4_983_000.0),
+        10.0,
+        |_, _, _| 10,
+    );
+    // Smaller pixels, half a pixel off those of the other, and lying partly beyond it.
+    let fine = folder.path().join("fine.tif");
+    test_files::write_bytes(
+        &fine,
+        (80, 10, 1),
+        (500_052.5, 4_982_947.5),
+        5.0,
+        |_, _, _| 20,
+    );
+    let mut window = open(&[&coarse, &fine]);
+    click(&mut window, "More for coarse");
+    click(&mut window, "Export");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("30 x 20 pixels of 10, 1 band");
+    choose(&mut window, "Grid:", "That of fine");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("80 x 10 pixels of 5, 1 band");
+    window.get_by_label_contains("The coordinate system, pixels and place of fine.");
+    assert!(window.query_by_label("System:").is_none());
+    assert!(window.query_by_label("Pixel size:").is_none());
+    let result = folder.path().join("result.tif");
+    export(&mut window, &result);
+    assert_eq!(info(&result).placement, info(&fine).placement);
+    // The coarse file ends at 500 300, in the 50th column: the pixels beyond it have no data.
+    let raster = geotiffy_core::Raster::open(&result).unwrap();
+    let statistics = raster.statistics(1, &mut |_| std::ops::ControlFlow::Continue(()));
+    let statistics = statistics.unwrap();
+    assert!(
+        (490..=500).contains(&statistics.pixels_with_data),
+        "{statistics:?}"
+    );
+    let values = statistics.values.unwrap();
+    assert_eq!((values.lowest, values.highest), (10.0, 10.0));
+
+    choose(&mut window, "Grid:", "Its own");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("30 x 20 pixels of 10, 1 band");
+    window.get_by_label("System:");
+}

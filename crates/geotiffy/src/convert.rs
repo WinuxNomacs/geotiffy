@@ -5,8 +5,8 @@ use std::str::FromStr;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory as _, ValueEnum};
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Outlines,
-    Outlook, Range, Raster, Resampling, Shape, convert, join, preview, preview_joined,
+    Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Like, Numbers,
+    Outlines, Outlook, Range, Raster, Resampling, Shape, convert, join, preview, preview_joined,
 };
 
 use crate::output::note;
@@ -110,6 +110,10 @@ pub struct Place {
 pub struct Changes {
     #[command(flatten)]
     place: Place,
+    /// Give the result the pixels of this file: its coordinate system, the size of its pixels and where they lie. Where the
+    /// sources do not reach, the result has no data
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["crs", "pixel_size"])]
+    like: Option<PathBuf>,
     /// The kind of number to store
     #[arg(long, value_enum)]
     numbers: Option<Kind>,
@@ -280,9 +284,17 @@ impl Changes {
                 Arrange::Cog => Layout::CloudOptimized,
             },
             overwrite: self.overwrite,
+            like: self.like.as_deref().map(like).transpose()?,
             ..self.place.options()?
         })
     }
+}
+
+/// The pixels of a file, for a result that is to have them.
+fn like(file: &Path) -> Result<Like, String> {
+    Raster::open(file)
+        .and_then(|raster| Like::of(&raster))
+        .map_err(|error| format!("{}: {error}", file.display()))
 }
 
 /// The polygons of a file, or of one of its layers, named from a column. Says how many features without polygons are left out.
@@ -372,7 +384,7 @@ fn make(
     let mut progress = Progress::new(doing);
     convert(&source, result, options, &mut |done| progress.update(done))?;
     drop(progress);
-    if options.crs.is_some() {
+    if options.crs.is_some() || options.like.is_some() {
         warn_about(preview(&source, options));
     }
     Ok(())

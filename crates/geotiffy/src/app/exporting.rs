@@ -107,7 +107,7 @@ impl Exporting {
         };
         making.show_area(ui, model, around, actions);
         ui.separator();
-        making.show_grid(ui, model, around);
+        making.show_grid(ui, model, around, true);
         making.show_gaps(ui);
         ui.separator();
         show_bands(ui, info, making.bands());

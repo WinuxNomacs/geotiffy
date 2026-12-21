@@ -272,7 +272,7 @@ layers and vector layers on the map.
   no areas of their own and no threshold.
 - **Onto one grid:** `sheets.rs` brings files onto the grid of a result for "Calculate" and `calculate`. No command can take its grid from another
   file (`--like`).
-- **Across rasters:** the calculator has `min` and `max` of any number of values (`formula.rs`), but no mean, median, spread or count.
+- **Across rasters:** the calculator has `min` and `max` of any number of values (`formula.rs`), but no mean, median, standard deviation or count.
 - **Areas:** `patches.rs` only counts and removes patches; nothing turns pixels into polygons. `lines.rs` writes lines as GeoJSON, Shapefile,
   GeoPackage and DXF.
 - **Live layers** (`live.rs`) compute a formula over layers while they are drawn, follow unsaved edits, and become a file with "Make a file".
@@ -281,8 +281,14 @@ layers and vector layers on the map.
 ### Design, in four parts
 
 1. **Onto one grid, and statistics across layers.** `--like <file>` for the commands that write rasters (`calculate`, `convert`): the grid, place
-   and coordinate system of that file. The calculator gets `mean`, `median`, `spread` (standard deviation), `range` and `count` (the values with
-   data) of any number of values, so that "statistics across several rasters" is one formula, in the window, the command line and Python. Small.
+   and coordinate system of that file. The calculator gets `mean`, `median`, `sum`, `stdev` (standard deviation), `range` and `count` (the values
+   with data) of any number of values, so that "statistics across several rasters" is one formula, in the window, the command line and Python. Small.
+   **Built** on the branch `surveys-1-grid-and-statistics`: the functions in `formula.rs` (at most 1000 values; those without data are left out);
+   `Like` in `convert.rs`, through `sheets::arrange` (a fixed grid, `Grid::overlap_of`) and `task.rs` (`common_grid`, `plan_on`: a result with
+   `like` covers all of that grid). Every command with `--pixel-size` takes `--like`, but `contours`, which refuses it. Window: "Grid:" in
+   "Export" and "Analyse" (`app/making/form.rs`), the layer's file read in the job threads (`making.rs`, `like_of`). Python: `like=` a raster or a
+   path (`_options.py`, `options.rs`). Tests in `formula.rs`, `crates/core/tests/{computing,exporting,joining}.rs`, `app/tests/exporting.rs`,
+   `test_tools.py`. Left: the full suite, `check-window`, the merge.
 2. **Raster to polygons.** The tool "Polygons" in "Analyse", and `geotiffy polygons`: the pixels of one value that touch become a polygon with
    that value, written as GeoJSON, Shapefile or GeoPackage (as contours are), and shown as a layer. Read by rows, never the whole raster; a limit
    on the number of polygons, said before writing, since a noisy raster makes millions. With GDAL's polygonize if it reads by rows (to check in its
@@ -313,6 +319,7 @@ Each part ends with its tests, the README and `docs/command-line.md`, `check-win
   only from outlines the user draws or chooses over ground that did not change (a road, a roof), since real cut or fill would skew an offset found
   over the whole overlap. The copy gets both.
 - **"Ignore changes smaller than:" starts at 0:** nothing is ignored until the user raises it, and the volume left out is always shown.
+
 ## Done: the 3D trial
 
 Planned with the user on 2026-12-20. Like the proof of the stack: it settles what the 3D phase rests on before that phase is designed, and builds only
