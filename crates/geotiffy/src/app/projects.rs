@@ -656,6 +656,7 @@ impl App {
             layer
         });
         Project {
+            scene: None,
             crs: self.map.crs().cloned(),
             view: self.view.map(|view| view.area(self.canvas)),
             layers: layers.collect(),

@@ -34,6 +34,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         opacity,
     };
     let project = Project {
+        scene: None,
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(Area {
             west: 500_050.0,

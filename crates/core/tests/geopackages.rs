@@ -497,6 +497,7 @@ fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
     halves(&path);
     let (red, blue) = ([255, 0, 0], [0, 0, 255]);
     let project = Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![
@@ -532,6 +533,7 @@ fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
 
     // One of them alone is the whole picture.
     let east = Project {
+        scene: None,
         layers: vec![layer_of(&path, Some("east"), blue)],
         ..project.clone()
     };
@@ -539,6 +541,7 @@ fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
     // A layer that the file does not have, and none named where there are two, say so.
     let wrong = |layer| {
         let project = Project {
+            scene: None,
             layers: vec![layer_of(&path, layer, red)],
             ..project.clone()
         };
@@ -558,6 +561,7 @@ fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
     let alone = folder.path().join("wells.gpkg");
     write_geopackage(&alone, &[WELLS]);
     let unnamed = Project {
+        scene: None,
         layers: vec![layer_of(&alone, None, red)],
         ..project.clone()
     };
@@ -1008,6 +1012,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
     };
     let draw = |layers: Vec<ProjectLayer>| {
         let project = Project {
+            scene: None,
             crs: None,
             view: None,
             layers,
@@ -1022,6 +1027,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
     assert!(draw(vec![layer(&site, Some("ground"))]).unwrap() == own);
 
     let project = Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![layer(&site, Some("ground")), layer(&site, Some("photo"))],

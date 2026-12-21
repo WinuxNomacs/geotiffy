@@ -13,6 +13,9 @@ pub const FIELD_OF_VIEW: f64 = std::f64::consts::FRAC_PI_4;
 /// Further, and the camera would look along the ground or under it.
 pub const MOST_TILT: f64 = 1.45;
 
+/// How many times heights can be raised, or lowered.
+pub const EXAGGERATION: std::ops::RangeInclusive<f64> = 0.1..=20.0;
+
 /// Tiles finer than the pixels of the raster by this many levels: a tile of this level has a height for each pixel.
 pub const FINEST_3D_LEVEL: i32 = -3;
 

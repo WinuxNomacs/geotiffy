@@ -124,6 +124,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             },
         };
         let project = Project {
+            scene: None,
             crs: None,
             view: None,
             layers: [file].into_iter().chain(basemap.map(below)).collect(),
@@ -165,6 +166,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 };
                 drop(raster);
                 let project = Project {
+                    scene: None,
                     crs: Some(crs),
                     view: None,
                     layers: vec![file, below(service)],

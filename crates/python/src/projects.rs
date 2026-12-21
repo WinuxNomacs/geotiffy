@@ -351,6 +351,7 @@ impl Given {
             });
         }
         let project = Project {
+            scene: None,
             crs: read(self.crs)?,
             view: self.view.map(area_of),
             layers,

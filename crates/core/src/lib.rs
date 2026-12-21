@@ -142,6 +142,7 @@ pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, w
 pub use profile::{Profile, ProfilePoint, ProfileValues};
 pub use project::{
     LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project, ProjectLayer,
+    ProjectScene,
 };
 pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
@@ -150,8 +151,8 @@ pub use relief::{Light, Shade};
 pub use ruler::{Measure, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{
-    CELLS, Camera, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT, Matrix, Ray,
-    Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+    CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT,
+    Matrix, Ray, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
 pub use settings_place::settings_file;
 pub use sheets::Joining;

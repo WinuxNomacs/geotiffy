@@ -25,6 +25,7 @@ use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
 use crate::relief::Shade;
+use crate::scene::{Camera, EXAGGERATION, MOST_TILT};
 use crate::style::Style;
 use crate::style_file::{Document, Lamp};
 use crate::terrain::Terrain;
@@ -37,9 +38,10 @@ pub const PROJECT_ENDING: &str = "geotiffy";
 pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
-/// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, and 3 without live
-/// layers.
-const VERSION: u32 = 4;
+/// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
+/// layers, and 4 without a 3D view.
+const VERSION: u32 = 5;
+const VERSION_WITHOUT_SCENE: u32 = 4;
 const VERSION_WITHOUT_LIVE: u32 = 3;
 const VERSION_WITHOUT_VECTORS: u32 = 2;
 const VERSION_WITHOUT_BASEMAPS: u32 = 1;
@@ -65,6 +67,20 @@ pub struct Project {
     pub view: Option<Area>,
     /// From the top down.
     pub layers: Vec<ProjectLayer>,
+    /// When the map is seen in 3D, how.
+    pub scene: Option<ProjectScene>,
+}
+
+/// How a map is seen in 3D.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProjectScene {
+    /// The layer that gives the heights of the ground, by its place in the list counted from 0: a raster or a live layer.
+    pub heights: usize,
+    pub camera: Camera,
+    /// How many times the heights are raised: within [`EXAGGERATION`].
+    pub exaggeration: f64,
+    /// Whether the ground is lit, as a relief is.
+    pub is_lit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -641,11 +657,23 @@ impl Project {
         let has = |is_one: fn(&LayerContent) -> bool| {
             self.layers.iter().any(|layer| is_one(&layer.content))
         };
+        let scene = self.scene.map(|scene| SceneEntry {
+            heights: scene.heights,
+            target: [scene.camera.target.0, scene.camera.target.1],
+            height: scene.camera.height,
+            heading: scene.camera.heading.to_degrees(),
+            tilt: scene.camera.tilt.to_degrees(),
+            distance: scene.camera.distance,
+            exaggeration: scene.exaggeration,
+            light: scene.is_lit,
+        });
         Ok(ProjectFile {
-            geotiffy_project: if has(|content| matches!(content, LayerContent::Live { .. }))
+            geotiffy_project: if scene.is_some() {
+                VERSION
+            } else if has(|content| matches!(content, LayerContent::Live { .. }))
                 || self.layers.iter().any(|layer| layer.shade.is_some())
             {
-                VERSION
+                VERSION_WITHOUT_SCENE
             } else if has(|content| matches!(content, LayerContent::Vector { .. })) {
                 VERSION_WITHOUT_LIVE
             } else if has(|content| matches!(content, LayerContent::Basemap(_))) {
@@ -662,6 +690,7 @@ impl Project {
                 north: area.north,
             }),
             layers: layers.collect::<Result<_>>()?,
+            scene,
         })
     }
 }
@@ -1014,7 +1043,16 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     if let Some((place, mistake)) = mistake(&layers) {
         return Err(Error::new(format!("layer {} {mistake}", place + 1)));
     }
-    Ok(Project { crs, view, layers })
+    let scene = document
+        .scene
+        .map(|entry| entry.scene(&layers))
+        .transpose()?;
+    Ok(Project {
+        crs,
+        view,
+        layers,
+        scene,
+    })
 }
 
 /// The first layer that cannot be drawn as it is, by its place, and why.
@@ -1264,6 +1302,69 @@ struct ProjectFile {
     crs: Option<System>,
     view: Option<View>,
     layers: Vec<LayerEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene: Option<SceneEntry>,
+}
+
+/// The 3D view, with its angles in degrees.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SceneEntry {
+    heights: usize,
+    target: [f64; 2],
+    height: f64,
+    heading: f64,
+    tilt: f64,
+    distance: f64,
+    exaggeration: f64,
+    light: bool,
+}
+
+impl SceneEntry {
+    fn scene(self, layers: &[ProjectLayer]) -> Result<ProjectScene> {
+        let gives_heights = |layer: &ProjectLayer| {
+            matches!(
+                layer.content,
+                LayerContent::File { .. } | LayerContent::Live { .. }
+            )
+        };
+        if !layers.get(self.heights).is_some_and(gives_heights) {
+            return Err(Error::new(
+                "its 3D view takes its heights from a layer that is not a raster of the project",
+            ));
+        }
+        let numbers = [
+            self.target[0],
+            self.target[1],
+            self.height,
+            self.heading,
+            self.tilt,
+            self.distance,
+        ];
+        let tilt = self.tilt.to_radians();
+        // A little more than the most, which degrees written out round to.
+        if !numbers.iter().all(|it| it.is_finite())
+            || !(0.0..=MOST_TILT + 1e-9).contains(&tilt)
+            || self.distance <= 0.0
+            || !EXAGGERATION.contains(&self.exaggeration)
+        {
+            return Err(Error::new(
+                "it is damaged: some numbers of its 3D view make no sense",
+            ));
+        }
+        Ok(ProjectScene {
+            heights: self.heights,
+            camera: Camera {
+                target: (self.target[0], self.target[1]),
+                height: self.height,
+                heading: self.heading.to_radians().rem_euclid(std::f64::consts::TAU),
+                tilt: tilt.min(MOST_TILT),
+                distance: self.distance,
+            },
+            exaggeration: self.exaggeration,
+            is_lit: self.light,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1676,6 +1777,7 @@ mod tests {
         };
         let [near, server, other] = [r"C:\maps\a.tif", r"\\Server\maps\b.tif", r"\\other\c\d.tif"];
         let project = Project {
+            scene: None,
             crs: None,
             view: None,
             layers: [near, server, other].map(layer).to_vec(),
@@ -1748,6 +1850,7 @@ mod tests {
             },
         };
         let project = Project {
+            scene: None,
             crs: None,
             view: None,
             layers: [
