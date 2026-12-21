@@ -96,6 +96,7 @@ fn is_quiet(app: &App) -> bool {
         && !app.styling.histograms.is_counting()
         && !app.styling.limits.is_measuring()
         && app.saving_files.is_empty()
+        && app.writing_depths.is_empty()
         && app.fetching_styles.is_empty()
         && app.fetching_looks.is_empty()
         && app.choosing_polygons.is_none()

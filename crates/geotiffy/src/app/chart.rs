@@ -1,10 +1,10 @@
-//! Two charts: how often values occur, and how they change along a line.
+//! Charts: how often values occur, how they change along a line, and how much water a hollow holds at each level.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke,
     Tooltip, Ui, epaint::PathStroke, pos2, vec2,
 };
-use geotiffy_core::{Histogram, Profile};
+use geotiffy_core::{Histogram, Profile, Stage, Water};
 
 use super::status::number_text;
 
@@ -411,6 +411,83 @@ pub fn show_profile(
             });
     });
     Some(place)
+}
+
+/// The area and the volume under the water at each level, side by side: they have different units, so each has a chart of its
+/// own. The level of the water is marked.
+pub fn show_water(ui: &mut Ui, water: &Water) {
+    let curve = &water.curve;
+    let (Some(first), Some(last)) = (curve.first(), curve.last()) else {
+        ui.weak("The water has no depth.");
+        return;
+    };
+    let unit = water.unit.as_deref().unwrap_or_default();
+    let (square, cubic) = match water.in_metres {
+        true => ("m²", "m³"),
+        false => ("square units", "cubic units"),
+    };
+    let bottom = water.bottom_height;
+    let Some(across) = Axis::new(bottom, last.level.max(first.level)) else {
+        ui.weak("The levels lie too far apart to show.");
+        return;
+    };
+    let pointed = ui.columns(2, |columns| {
+        let charts = [
+            ("Area under the water", square, 0),
+            ("Volume under the water", cubic, 1),
+        ];
+        let mut pointed = None;
+        for (ui, (title, up_unit, which)) in columns.iter_mut().zip(charts) {
+            let value = |stage: &Stage| if which == 0 { stage.area } else { stage.volume };
+            ui.strong(title);
+            let highest = curve.iter().map(value).fold(0.0, f64::max);
+            let Some(up) = Axis::new(0.0, highest.max(f64::MIN_POSITIVE) * 1.05) else {
+                continue;
+            };
+            let text = |count, step| count_text(count, step, highest);
+            let describe = format!("{title}, at each level");
+            let Some(plot) = Plot::new(ui, (across, unit), (up, up_unit), text, &describe) else {
+                continue;
+            };
+            let painter = ui.painter_at(plot.area.expand(2.0));
+            // Nothing lies under the water at the bottom.
+            let points = std::iter::once(plot.place(bottom, 0.0));
+            let points = points.chain(
+                curve
+                    .iter()
+                    .map(|stage| plot.place(stage.level, value(stage))),
+            );
+            painter.add(Shape::line(
+                points.collect(),
+                PathStroke::new(2.0, colour(ui, 0)),
+            ));
+            let ink = ui.visuals().weak_text_color();
+            if (across.low..=across.high).contains(&water.level) {
+                let x = plot.place(water.level, 0.0).x;
+                painter.vline(x, plot.area.y_range(), Stroke::new(1.5, ink));
+            }
+            pointed = pointed.or(plot.pointed().map(|level| (level, plot)));
+        }
+        pointed
+    });
+    let Some((level, plot)) = pointed else {
+        return;
+    };
+    // The last level that the pointer has passed.
+    let index = curve.partition_point(|stage| stage.level <= level);
+    let (area, volume) = match index.checked_sub(1) {
+        Some(index) => (curve[index].area, curve[index].volume),
+        None => (0.0, 0.0),
+    };
+    let level = match index.checked_sub(1) {
+        Some(index) => curve[index].level,
+        None => bottom,
+    };
+    plot.explain(|ui| {
+        ui.strong(format!("{} {unit}", number_text(level)).trim_end());
+        ui.label(format!("{} {square}", number_text(area)));
+        ui.label(format!("{} {cubic}", number_text(volume)));
+    });
 }
 
 /// Which colour belongs to which layer.

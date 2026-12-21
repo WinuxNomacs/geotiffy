@@ -24,6 +24,7 @@ geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
+geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
@@ -244,6 +245,39 @@ A table has the same names.
 centimetres, millimetres and kilometres, and inches, feet, yards, fathoms and miles, also those of the US survey, in short or in
 full. Any other unit is an error, here and in `terrain`, since a guess could be wrong without anyone noticing: `edit --unit`
 changes what the file names.
+
+## water
+
+How much water a hollow holds: water from a place runs down the steepest way to the bottom of the hollow it reaches, and rises there,
+over the lowest ground at its shore first, until it would run out. That is the height at which the hollow spills over: over a pass into
+lower ground, off the edge of the file, or into ground without heights. It is the water a hollow holds, not a flood: no rain, no flow and
+no time.
+
+- `--at X,Y`: the place, as easting and northing, or longitude and latitude, in the coordinates of the file or of the system with the
+  EPSG code in `--at-crs`. In the hollow, or above it on the slope.
+- `--level HEIGHT`: the height of the water, in the unit of the heights. Without it, the height at which the hollow spills over. A level
+  above that spreads over the spill to all the ground below it that the water reaches, as in a bathtub, and a note on stderr says that
+  real water would run out at the spill height.
+- `--least-depth DEPTH`: a hollow less deep than this, in the unit of the heights, is passed over: the water fills it and runs on over
+  its pass, down to the next one, as on the ground of a survey with many small ones. 0.1 when not given, and 0 keeps every hollow.
+- `--depths FILE`: writes the depth of the water as a GeoTIFF file of 32-bit floats, with no data where it is dry, in the unit of the
+  heights. `--overwrite` replaces that file if it exists.
+- `--band`: the band of the heights, counted from 1, which is the default.
+- `--csv`: the area and the volume under each level, evenly spaced from the bottom up to the water (or to the spill height when that is
+  higher), with the columns `level`, `area` and `volume`.
+
+The water is worked out at full detail while it reaches at most about 40 million pixels, and somewhat fewer when it spreads thinly over
+a large area. Past that it is worked out on cells of 2 x 2 pixels or more, and a note on stderr says so.
+
+In JSON, `ground` is the height at the place given. `bottom` holds `x`, `y` and `height` of the lowest point of the hollow, and `spill`
+holds `x`, `y` and `height` of where it spills over, with `outlet`: `pass`, `edge` or `no data`. Places are in the coordinates of
+`--at`. `holds_water` is `true` when the hollow holds the water up to the place given, at least as deep as `--least-depth`; when
+`false`, water from the place runs out at the spill, and the water is what it fills on its way. `level` is the height of the water,
+`area` the area under it, `volume` its volume, `deepest` and `mean_depth` the greatest and the mean depth (`null` without water) in
+the unit of the heights, and `reduction` how many pixels each cell spans across and down, 1 at full detail. `curve` holds the `level`,
+`area` and `volume` of each of 200 levels, as in the table, and is empty when the water has no depth. `in_metres` is as in [volume](#volume): areas are then in square metres and
+volumes in cubic metres on the ground, also for a map in degrees, and heights count in their [units](#units). Otherwise areas are in
+square units of the file, and volumes are areas times heights.
 
 ## compare
 

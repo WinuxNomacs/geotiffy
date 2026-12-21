@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula, LayerId,
-    LiveOf, Measure, Outlines, Ramp, Range, Raster, Rim, Rule, Shape, Shift, Style, Values, Volume,
-    Volumes, ZoneName, Zoned, Zones, height_ratio,
+    Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
+    LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shape,
+    Shift, Style, Values, Volume, Volumes, ZoneName, Zoned, Zones, height_ratio,
 };
 
 use crate::lineup::describe;
@@ -21,7 +22,8 @@ use super::measuring::{Kind as Drawing, Measuring, area_text};
 use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::status::number_text;
-use super::styling::{band_name, choice};
+use super::styling::{band_name, choice, labelled};
+use super::water::{self, Asked, Filled};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -30,6 +32,7 @@ pub enum Kind {
     Volume,
     Comparison,
     CutAndFill,
+    Water,
 }
 
 impl Kind {
@@ -40,6 +43,7 @@ impl Kind {
             Kind::Volume => "Measure",
             Kind::Comparison => "Compare them",
             Kind::CutAndFill => "Measure",
+            Kind::Water => "Fill",
         }
     }
 
@@ -50,6 +54,7 @@ impl Kind {
             Kind::Volume => "Measuring the volume of",
             Kind::Comparison => "Comparing",
             Kind::CutAndFill => "Measuring the cut and fill of",
+            Kind::Water => "Filling a hollow of",
         }
     }
 
@@ -61,6 +66,7 @@ impl Kind {
             Kind::Volume => "volume",
             Kind::Comparison => "comparison",
             Kind::CutAndFill => "cut-and-fill",
+            Kind::Water => "curve",
         }
     }
 
@@ -71,6 +77,7 @@ impl Kind {
             Kind::Volume => "The volume cannot be measured",
             Kind::Comparison => "They cannot be compared",
             Kind::CutAndFill => "The change cannot be measured",
+            Kind::Water => "The water cannot be worked out",
         }
     }
 }
@@ -305,6 +312,7 @@ enum Found {
         surveys: Box<Surveys>,
     },
     Areas(Box<AreasWritten>),
+    Water(Arc<Filled>),
 }
 
 /// What the numbers are about.
@@ -349,6 +357,12 @@ pub struct Summing {
     running: Option<Running>,
     found: Option<(About, Found)>,
     problem: Option<(Kind, String)>,
+    /// Hollows less deep than this are passed over, as typed.
+    least_depth: String,
+    /// Where on the map the water is to come from: a place clicked, until the panel has seen it.
+    pub water_place: Option<(f64, f64)>,
+    /// As chosen.
+    water_level: f64,
 }
 
 /// The band of a layer to look at.
@@ -413,13 +427,16 @@ impl Summing {
             running: None,
             found: None,
             problem: None,
+            least_depth: String::new(),
+            water_place: None,
+            water_level: 0.0,
         }
     }
 
     /// Whether what is summed up lies inside a drawn outline.
     pub fn takes_outline(&self, kind: Kind) -> bool {
         match kind {
-            Kind::Values | Kind::Comparison | Kind::CutAndFill => false,
+            Kind::Values | Kind::Comparison | Kind::CutAndFill | Kind::Water => false,
             Kind::Zones => self.zones == Inside::Outline,
             Kind::Volume => self.volume == Inside::Outline,
         }
@@ -490,7 +507,12 @@ impl Summing {
                 context.request_repaint_after(std::time::Duration::from_millis(100));
                 self.running = Some(running);
             }
-            Some(Some(Ok(Some(found)))) => self.found = Some((running.about, found)),
+            Some(Some(Ok(Some(found)))) => {
+                if let Found::Water(filled) = &found {
+                    self.water_level = filled.water.level;
+                }
+                self.found = Some((running.about, found));
+            }
             // Stopped.
             Some(Some(Ok(None))) => {}
             Some(Some(Err(problem))) => self.problem = Some((kind, problem)),
@@ -889,6 +911,125 @@ impl Summing {
         self.show_progress(ui, Kind::Volume);
     }
 
+    /// The water that is shown, when there is any.
+    pub fn water(&self) -> Option<&Arc<Filled>> {
+        match &self.found {
+            Some((_, Found::Water(filled))) => Some(filled),
+            _ => None,
+        }
+    }
+
+    /// The tool "Fill with water". The place comes from a click on the map, through `water_place`.
+    pub fn show_water(
+        &mut self,
+        ui: &mut Ui,
+        subject: Subject,
+        map: Option<&Crs>,
+        actions: &mut Vec<Action>,
+    ) {
+        note(
+            ui,
+            "Click a hollow on the map. Water from there runs down to its bottom, and fills it until it would run out. It is the water the hollow holds, not a flood: no rain, no flow and no time.",
+        );
+        let unit = subject.unit().map(str::to_owned);
+        let in_unit = unit.as_ref().map(|unit| format!(", in {unit}"));
+        let hint = format!(
+            "Water fills smaller hollows and runs on over them, as on the ground of a survey with many small ones{}",
+            in_unit.unwrap_or_default()
+        );
+        let usual = LEAST_DEPTH.to_string();
+        field(
+            ui,
+            "Pass over hollows less deep than:",
+            &mut self.least_depth,
+            &usual,
+            &hint,
+        );
+        let least_depth = match self.least_depth.trim() {
+            "" => Some(LEAST_DEPTH),
+            typed => (typed.parse().ok()).filter(|depth: &f64| depth.is_finite() && *depth >= 0.0),
+        };
+        if least_depth.is_none() {
+            warning(ui, "Type a depth of 0 or more.");
+        }
+        let filled = self.water().cloned();
+        let is_of_subject = |filled: &&Arc<Filled>| {
+            filled.asked.source == subject.raster.source && filled.asked.band == subject.band
+        };
+        let mut asked = None;
+        if let Some(place) = self.water_place.take() {
+            asked = least_depth.map(|least_depth| Asked {
+                source: subject.raster.source.clone(),
+                band: subject.band,
+                place,
+                map: map.cloned(),
+                least_depth,
+                level: None,
+            });
+        }
+        if let Some(filled) = filled.as_ref().filter(is_of_subject) {
+            let water = &filled.water;
+            // Up to half as high again above the spill, and higher when typed.
+            let depth = (water.spill.height - water.bottom_height).max(0.0);
+            let top = water.spill.height.max(water.level) + depth.max(1.0) / 2.0;
+            let suffix = unit
+                .as_ref()
+                .map(|unit| format!(" {unit}"))
+                .unwrap_or_default();
+            let mut is_chosen = false;
+            labelled(ui, "Water at:", |ui, label| {
+                let slider = egui::Slider::new(&mut self.water_level, water.bottom_height..=top)
+                    .clamping(egui::SliderClamping::Never)
+                    .suffix(suffix);
+                let response = ui.add(slider).labelled_by(label).on_hover_text(
+                    "The height of the water. Above the height at which the hollow spills over, it spreads over the ground around as in a bathtub.",
+                );
+                is_chosen = response.drag_stopped() || response.changed() && !response.dragged();
+            });
+            let level = self.water_level;
+            if is_chosen && level.is_finite() && level != water.level && asked.is_none() {
+                asked = Some(Asked {
+                    level: Some(level),
+                    ..filled.asked.clone()
+                });
+            }
+            let button = egui::Button::new("Make a file");
+            let response = ui.add_enabled(filled.drawn.is_some(), button);
+            if response
+                .on_hover_text(
+                    "Writes the depth of the water into a GeoTIFF file, which becomes a layer",
+                )
+                .clicked()
+            {
+                actions.push(Action::WriteDepths(filled.clone()));
+            }
+        }
+        if let Some(asked) = asked {
+            self.fill(ui.ctx(), subject, asked);
+        }
+        self.show_progress(ui, Kind::Water);
+    }
+
+    /// Works the water out, while that of before stays until the new one is there.
+    fn fill(&mut self, context: &egui::Context, subject: Subject, asked: Asked) {
+        if let Some(running) = &self.running {
+            running.progress.stop();
+        }
+        let about = subject.about(Kind::Water);
+        let open = subject.opener();
+        let progress = Progress::default();
+        let reported = progress.clone();
+        self.problem = None;
+        self.running = Some(Running {
+            about,
+            progress,
+            job: Job::start(context, move || {
+                let filled = water::fill(asked, open, &reported)?;
+                Ok(filled.map(|filled| Found::Water(Arc::new(filled))))
+            }),
+        });
+    }
+
     /// With all bands, so there is none to choose.
     pub fn show_comparison(&mut self, ui: &mut Ui, first: &Candidate, rasters: &[Candidate]) {
         note(
@@ -1059,6 +1200,7 @@ impl Summing {
             Kind::Zones => format!("Zones of {}", about.name),
             Kind::Volume => format!("Volume of {}", about.name),
             Kind::Comparison => format!("Comparison of {}", about.name),
+            Kind::Water => format!("Water in {}", about.name),
             Kind::CutAndFill => match found {
                 Found::CutAndFill { surveys, .. } => {
                     format!(
@@ -1116,6 +1258,7 @@ impl Summing {
                     actions,
                 );
             }
+            Found::Water(filled) => show_water(ui, filled, about.unit.as_deref()),
         }
         ui.horizontal_wrapped(|ui| {
             let numbers = match found {
@@ -1141,6 +1284,7 @@ impl Summing {
             Found::Comparison(found, _) => found.table(),
             Found::CutAndFill { totals, .. } => totals.table(),
             Found::Areas(written) => written.areas.table(),
+            Found::Water(filled) => filled.water.table(),
         };
         let numbers = match found {
             Found::Areas(_) => "areas",
@@ -1383,6 +1527,58 @@ fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
             });
         }
     }
+}
+
+fn show_water(ui: &mut Ui, filled: &Filled, unit: Option<&str>) {
+    let water = &filled.water;
+    let unit = unit.map(|unit| format!(" {unit}")).unwrap_or_default();
+    let height = |value: f64| format!("{value:.2}{unit}");
+    let way = match water.spill.outlet {
+        Outlet::Pass => "over a pass",
+        Outlet::Edge => "off the edge of the layer",
+        Outlet::NoData => "into ground without data",
+    };
+    let mut rows = vec![
+        ("Water at", height(water.level)),
+        (
+            "Spills over at",
+            format!("{}, {way}", height(water.spill.height)),
+        ),
+        ("Area", area(water.area, water.in_metres)),
+        ("Volume", volume_text(water.volume, water.in_metres)),
+        ("Deepest", height(water.deepest)),
+    ];
+    if let Some(mean) = water.mean_depth() {
+        rows.push(("Mean depth", height(mean)));
+    }
+    rows.push(("Bottom", height(water.bottom_height)));
+    rows.push(("Ground at the place", height(water.clicked)));
+    show_list(ui, &rows);
+    if !water.holds_water {
+        warning(
+            ui,
+            "Water from the place runs on: no hollow holds it there as deep as asked. What is shown is what it fills on its way.",
+        );
+    }
+    if water.level > water.spill.height {
+        note(
+            ui,
+            "The water stands above the height at which the hollow spills over: real water would run out there.",
+        );
+    }
+    if water.reduction > 1 {
+        note(
+            ui,
+            &format!(
+                "The water reaches so much ground that it is worked out on cells of {0} x {0} pixels.",
+                water.reduction
+            ),
+        );
+    }
+    note(
+        ui,
+        "The water that the hollow holds, not a flood: no rain, no flow and no time.",
+    );
 }
 
 /// In cubic metres, or in cubic units of a file that does not say enough for that.

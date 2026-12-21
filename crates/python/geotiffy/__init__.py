@@ -44,6 +44,8 @@ from ._results import (
     Stats,
     ValueCounts,
     Volume,
+    Water,
+    WaterCurve,
     Zone,
 )
 from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, stack
@@ -95,6 +97,8 @@ __all__ = [
     "Vector",
     "VectorStyle",
     "Volume",
+    "Water",
+    "WaterCurve",
     "Where",
     "Window",
     "Zone",

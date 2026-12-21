@@ -265,6 +265,58 @@ def test_volumes_are_those_of_a_box(tmp_path):
     assert [it.name for it in raster.volumes(tmp_path / "places.geojson", 50)] == ["1", "2"]
 
 
+def test_water_fills_a_pool_up_to_its_notch_and_spreads_over_it_as_a_bathtub(tmp_path):
+    """A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high."""
+    ground = np.full((40, 40), 1, "float32")
+    ground[9:31, 9:31] = 5
+    ground[10:30, 10:30] = 0
+    ground[20, 30] = 3
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 40, WEST + 40, NORTH)}
+    geotiffy.write(tmp_path / "pool.tif", ground, units="m", **place)
+    raster = geotiffy.open(tmp_path / "pool.tif")
+    middle = (WEST + 20.5, NORTH - 20.5)
+
+    pond = raster.water(middle)
+    assert (pond.outlet, pond.spill, pond.spill_height) == ("pass", (WEST + 30.5, NORTH - 20.5), 3)
+    assert (pond.ground, pond.bottom_height, pond.level, pond.deepest) == (0, 0, 3, 3)
+    assert pond.mean_depth == pytest.approx(3)
+    assert (pond.holds_water, pond.unit, pond.in_metres, pond.reduction) == (True, "m", True, 1)
+    assert pond.area == pytest.approx(400 * GROUND, rel=1e-5)
+    assert pond.volume == pytest.approx(1200 * GROUND, rel=1e-5)
+    curve = pond.curve
+    assert isinstance(curve.levels, np.ndarray) and len(curve.levels) == len(curve.volumes) == 200
+    assert (curve.levels[0], curve.levels[-1]) == (pytest.approx(3 / 200), 3)
+    assert curve.volumes[-1] == pytest.approx(pond.volume, rel=1e-12)
+    assert np.all(np.diff(curve.volumes) >= 0)
+
+    bathtub = raster.water(middle, level=4)
+    assert (bathtub.level, bathtub.spill_height) == (4, 3)
+    assert bathtub.area == pytest.approx((1600 - 83) * GROUND, rel=1e-5)
+    assert raster.water(middle, least_depth=3.5).holds_water is False
+
+    # In degrees: the notch lies 10 m east of the middle.
+    degrees = (3 + 20.5 / 78_715, 45.000257)
+    found = raster.water(degrees, 4326)
+    assert (found.level, found.outlet) == (3, "pass")
+    assert found.spill[0] - degrees[0] == pytest.approx(10 / 78_715, abs=1e-6)
+
+    depths = tmp_path / "depths.tif"
+    raster.water(middle, depths=depths)
+    written = geotiffy.open(depths).read()
+    assert np.nanmin(written) == np.nanmax(written) == 3
+    assert np.count_nonzero(~np.isnan(written)) == 400
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.water(middle, depths=depths)
+    raster.water(middle, depths=depths, overwrite=True)
+    with pytest.raises(ValueError, match="overwrite"):
+        raster.water(middle, overwrite=True)
+    with pytest.raises(geotiffy.Error, match="outside the layer"):
+        raster.water((WEST - 5, NORTH))
+    geotiffy.write(tmp_path / "nowhere.tif", ground)
+    with pytest.raises(geotiffy.Error, match="no coordinate system"):
+        geotiffy.open(tmp_path / "nowhere.tif").water((20, 20), 4326)
+
+
 def test_between_two_heights_lie_the_top_of_the_box_and_the_volumes_against_each(tmp_path):
     surface = np.full((60, 80), 50, "float32")
     surface[20:40, 30:40] = 53

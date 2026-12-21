@@ -147,6 +147,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   where the ground does not hide them, and a click names what is under the pointer. Style files and projects keep the choice (`in_3d`),
   and so does Python's `VectorStyle`. KML heights relative to the ground stand on it in 3D, and count as no height elsewhere. A layer
   with more than the 3D view takes lies on the ground and says why.
+- **Fill with water:** `geotiffy water ground.tif --at X,Y` fills the hollow that water from a place runs down to, until it would run out:
+  the height at which it spills over and where (over a pass, off the edge or into ground without heights), the area, the volume, and the
+  greatest and the mean depth, with the area and the volume under each level (`--csv`). `--level` sets the water higher, as in a bathtub,
+  shallow hollows are passed over (`--least-depth`), and `--depths` writes the depth as a file. It is the water a hollow holds, not a flood.
+  In the window, the tool "Fill with water" in the panel "Analyse" takes a click on the map or on the ground of the 3D view, shows the
+  water over it, the numbers in "Results" and the area and the volume under each level in the panel "Chart"; "Water at:" sets another
+  height, and "Make a file" writes the depth as a layer. Python has it as `raster.water`.
 
 ## 0.1.0 - 2026-12-16
 

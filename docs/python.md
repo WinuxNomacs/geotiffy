@@ -174,6 +174,8 @@ if not found.same and found.bands:
     print(found.bands[0].different, found.bands[0].largest)
 
 along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.distances and along.values
+pond = surface.water((392500, 5818000))                              # the hollow that water from there runs down to, filled
+print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to where it spills over
 ```
 
 | Tool | What it returns |
@@ -185,6 +187,7 @@ along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.dist
 | `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster |
 | `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
+| `raster.water` | The water that a hollow holds: where and at what height it spills over (`outlet` says over a pass, off the edge or into no data), the area, the volume and the depth under the water, as high as `level` asks, and the area and the volume under each level in `curve`. `depths=` writes the depth as a file. It is not a flood: no rain, no flow, no time |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.find_shift` | How far it lies from another survey of the same ground: `east`, `north` and `unit`, and `across` and `down` in pixels |
 | `raster.cut_and_fill` | How much was taken away and added since an earlier survey, on how much ground, and how much changed by less than `ignore_below`. Check `find_shift` first: shifted surveys show slopes as cut and fill |

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use geotiffy_core::{
-    Base, CutAndFill, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones,
+    Base, CutAndFill, Filling, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -485,6 +485,82 @@ pub fn between(
             above_lower: found.above,
             below_upper: found.below,
             in_metres: found.in_metres,
+        })
+    })?
+}
+
+/// The water of a hollow, with its places on the map that was asked for.
+#[derive(IntoPyObject)]
+pub struct Filled {
+    ground: f64,
+    bottom: (f64, f64),
+    bottom_height: f64,
+    spill: (f64, f64),
+    spill_height: f64,
+    outlet: &'static str,
+    holds_water: bool,
+    level: f64,
+    area: f64,
+    volume: f64,
+    deepest: f64,
+    mean_depth: Option<f64>,
+    unit: Option<String>,
+    in_metres: bool,
+    reduction: usize,
+    levels: Vec<f64>,
+    areas: Vec<f64>,
+    volumes: Vec<f64>,
+}
+
+/// Fills the hollow that water from a place runs down to, and writes the depth of the water into `depths` if it is given.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn water(
+    py: Python,
+    raster: &Raster,
+    at: (f64, f64),
+    crs: Option<String>,
+    band: usize,
+    level: Option<f64>,
+    least_depth: f64,
+    depths: Option<(PathBuf, bool)>,
+    progress: Progress,
+) -> PyResult<Filled> {
+    let crs = read(crs)?;
+    raster.open.with(py, |open| {
+        if crs.is_some() && open.raster.info().crs.is_none() {
+            return Err(Error::new_err(
+                "the file names no coordinate system, so the place cannot be converted to it",
+            ));
+        }
+        let path = open.raster.info().path.clone();
+        let placed = open.on_map(crs).map_err(failed)?;
+        let filling = Filling { level, least_depth };
+        let water = job::run(progress, |on_progress| {
+            placed.water(band, at, &filling, on_progress)
+        })?;
+        if let Some((result, overwrite)) = depths {
+            (water.write_depths(&result, &[&path], overwrite)).map_err(failed)?;
+        }
+        Ok(Filled {
+            ground: water.clicked,
+            bottom: water.bottom,
+            bottom_height: water.bottom_height,
+            spill: water.spill.place,
+            spill_height: water.spill.height,
+            outlet: water.spill.outlet.name(),
+            holds_water: water.holds_water,
+            level: water.level,
+            area: water.area,
+            volume: water.volume,
+            deepest: water.deepest,
+            mean_depth: water.mean_depth(),
+            in_metres: water.in_metres,
+            reduction: water.reduction,
+            levels: water.curve.iter().map(|it| it.level).collect(),
+            areas: water.curve.iter().map(|it| it.area).collect(),
+            volumes: water.curve.iter().map(|it| it.volume).collect(),
+            unit: water.unit,
         })
     })?
 }

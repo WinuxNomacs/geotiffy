@@ -2397,6 +2397,175 @@ fn zones_and_volumes_are_printed_in_three_ways() {
 }
 
 #[test]
+fn water_fills_a_hollow_from_a_place_and_says_where_it_spills_over() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high.
+    let pool = at("pool.tif");
+    test_files::write_surface(Path::new(&pool), (40, 40), 1.0, |column, row| {
+        let inside =
+            |from: usize, to: usize| (from..to).contains(&column) && (from..to).contains(&row);
+        match (column, row) {
+            _ if inside(10, 30) => 0.0,
+            (30, 20) => 3.0,
+            _ if inside(9, 31) => 5.0,
+            _ => 1.0,
+        }
+    });
+    let (west, north) = test_files::GROUND_CORNER;
+    let place = |(column, row): (f64, f64)| (west + column + 0.5, north - row - 0.5);
+    let middle = place((20.0, 20.0));
+    let middle = format!("{},{}", middle.0, middle.1);
+    let near = |found: &Value, expected: f64, within: f64| {
+        (found.as_f64().unwrap() - expected).abs() <= within
+    };
+    let filled = |more: &[&str]| -> (Value, String) {
+        let (code, text, errors) =
+            run(&[&["water", &pool, "--at", &middle][..], more, &["--json"]].concat());
+        assert_eq!(code, Some(0), "{more:?}: {errors}");
+        (serde_json::from_str(&text).unwrap(), errors)
+    };
+
+    let (found, errors) = filled(&[]);
+    assert_eq!(errors, "");
+    let notch = place((30.0, 20.0));
+    assert_eq!(
+        (
+            &found["spill"]["outlet"],
+            &found["spill"]["x"],
+            &found["spill"]["y"]
+        ),
+        (&json!("pass"), &json!(notch.0), &json!(notch.1))
+    );
+    assert_eq!(
+        (
+            &found["level"],
+            &found["ground"],
+            &found["bottom"]["height"],
+            &found["deepest"]
+        ),
+        (&json!(3.0), &json!(0.0), &json!(0.0), &json!(3.0))
+    );
+    assert_eq!(
+        (
+            &found["holds_water"],
+            &found["in_metres"],
+            &found["reduction"],
+            &found["unit"]
+        ),
+        (&json!(true), &json!(true), &json!(1), &json!(null))
+    );
+    // Ground in UTM is a little larger than its pixels.
+    assert!(near(&found["area"], 400.0, 1.0), "{found}");
+    assert!(near(&found["volume"], 1200.0, 3.0), "{found}");
+    assert!(near(&found["mean_depth"], 3.0, 1e-9), "{found}");
+    let curve = found["curve"].as_array().unwrap();
+    let last = curve.last().unwrap();
+    // Evenly spaced from the bottom, which holds nothing, up to the level.
+    assert_eq!(curve.len(), geotiffy_core::CURVE_STEPS);
+    assert!(near(&curve[0]["level"], 3.0 / 200.0, 1e-12), "{found}");
+    assert_eq!(last["level"], 3.0);
+    for name in ["area", "volume"] {
+        let total = found[name].as_f64().unwrap();
+        assert!(near(&last[name], total, total * 1e-12), "{name}: {found}");
+    }
+
+    // Above the notch, the water spreads over the ground around, and a note says that real water would run out.
+    let (higher, errors) = filled(&["--level", "4"]);
+    assert_eq!(higher["level"], 4.0);
+    assert!(near(&higher["area"], 1600.0 - 83.0, 3.0), "{higher}");
+    assert!(
+        errors.contains("above the height at which the hollow spills over, 3"),
+        "{errors}"
+    );
+    // A hollow less deep than asked is passed over: the water runs on, over the notch.
+    let (passed, _) = filled(&["--least-depth", "3.5"]);
+    assert_eq!(passed["holds_water"], false);
+
+    let (code, text, _) = run(&["water", &pool, "--at", &middle]);
+    assert_eq!(code, Some(0));
+    for expected in [
+        "Ground here           0.000\n",
+        &format!(
+            "Spills over           at 3.000, over a pass at {}, {}\n",
+            notch.0, notch.1
+        ),
+        "Holds water           yes",
+        "Water at              3.000\n",
+        " m²\n",
+        " m³\n",
+        "Mean depth            3.000\n",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    let (code, text, _) = run(&["water", &pool, "--at", &middle, "--csv"]);
+    assert_eq!(code, Some(0));
+    assert_eq!(text.lines().next(), Some("level,area,volume"));
+    assert_eq!(text.lines().count(), curve.len() + 1);
+
+    // The place in another coordinate system, with the places of the answer in it too.
+    let (x, y) = middle.split_once(',').unwrap();
+    let (x, y) = (x.parse().unwrap(), y.parse().unwrap());
+    let degrees = geotiffy_core::transform_point(32631, 4326, x, y).unwrap();
+    let (code, text, errors) = run(&[
+        "water",
+        &pool,
+        "--at",
+        &format!("{},{}", degrees.0, degrees.1),
+        "--at-crs",
+        "4326",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0), "{errors}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    let notch = geotiffy_core::transform_point(32631, 4326, notch.0, notch.1).unwrap();
+    assert!(
+        near(&found["spill"]["x"], notch.0, 1e-9) && near(&found["spill"]["y"], notch.1, 1e-9),
+        "{found}"
+    );
+    assert_eq!(found["level"], 3.0);
+
+    // The depths, in a file that is only replaced when asked.
+    let depths = at("depths.tif");
+    let with_depths = ["water", &pool, "--at", &middle, "--depths", &depths];
+    assert_eq!(run(&with_depths).0, Some(0));
+    let (code, text, _) = run(&["stats", &depths, "--json"]);
+    assert_eq!(code, Some(0));
+    let stats: Value = serde_json::from_str(&text).unwrap();
+    let band = &stats["bands"][0];
+    assert_eq!(
+        (&band["lowest"], &band["highest"]),
+        (&json!(3.0), &json!(3.0))
+    );
+    let (code, _, errors) = run(&with_depths);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    assert_eq!(
+        run(&[&with_depths[..], &["--overwrite"]].concat()).0,
+        Some(0)
+    );
+
+    let (code, _, errors) = run(&["water", &pool, "--at", "0,0"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("outside the layer"), "{errors}");
+    for wrong in [
+        &["water", &pool][..],
+        &["water", &pool, "--at", "1"],
+        &["water", &pool, "--at", "1,2,3"],
+        &["water", &pool, "--at", &middle, "--overwrite"],
+        &["water", &pool, "--at", &middle, "--json", "--csv"],
+        &["water", &pool, "--at", &middle, "--at-crs", "x"],
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
     use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 

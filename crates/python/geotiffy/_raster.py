@@ -58,6 +58,8 @@ from ._results import (
     Stats,
     ValueCounts,
     Volume,
+    Water,
+    WaterCurve,
     Zone,
     arrays,
 )
@@ -806,6 +808,53 @@ class Raster:
         """
         found = _engine.between(self._engine, self._one(band), lower, upper, progress)
         return Between(**found)
+
+    def water(
+        self,
+        at: tuple[float, float],
+        crs: AnyCrs | None = None,
+        *,
+        level: float | None = None,
+        least_depth: float = 0.1,
+        band: int = 1,
+        depths: Path | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> Water:
+        """Fills the hollow that water from a place runs down to, until it would run out: how high it rises, where it spills
+        over, and the area, the volume and the depth under it. It is the water a hollow holds, not a flood: no rain, no flow and
+        no time.
+
+            pond = ground.water((500200, 4980300))
+            print(pond.spill_height, pond.outlet, pond.area, pond.volume)
+            plt.plot(pond.curve.levels, pond.curve.volumes)
+
+        at: the place, with its x and y, in the coordinates of the file or in those of `crs`. The places of the answer are in
+            them too.
+        level: the height of the water, in the unit of the heights. Without it, the height at which the hollow spills over. A
+            level above that spreads over the spill to all the ground below it that the water reaches, as in a bathtub, where
+            real water would run out at the spill.
+        least_depth: hollows less deep than this, in the unit of the heights, are passed over: the water fills them and runs on.
+            0 keeps every hollow.
+        depths: a GeoTIFF file to write the depth of the water into, with no data where it is dry. `overwrite` replaces it if
+            it exists.
+        """
+        x, y = at
+        written = None if depths is None else (to_path(depths), overwrite)
+        if depths is None and overwrite:
+            raise ValueError("overwrite is for the file of depths, and there is none")
+        found = _engine.water(
+            self._engine,
+            (float(x), float(y)),
+            definition(crs),
+            self._one(band),
+            None if level is None else float(level),
+            float(least_depth),
+            written,
+            progress,
+        )
+        curve = WaterCurve(**arrays({name: found.pop(name) for name in ("levels", "areas", "volumes")}))
+        return Water(**found, curve=curve)
 
     def volumes(
         self,
