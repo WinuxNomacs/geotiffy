@@ -107,7 +107,7 @@ Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each bec
 renamed and made see-through. Layers in other coordinate systems are placed where they belong.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
-system and the view in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
+system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
 the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
 style, and "Find the file" brings it back. The window asks before it opens files on other computers (`picture` needs
 `--other-computers`), and before changes to a project are lost. "New" empties the map.
@@ -150,6 +150,12 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
   along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
+- "3D" on the bar above the map shows it in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
+  layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
+  turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
+  Home work too. "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
+  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, and projects keep it. Values at a click,
+  measuring and drawing on the map work on the flat map.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar

@@ -60,11 +60,21 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Next: part 1, the 3D view in its place, on the branch `3d-1-view`. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Next: part 2, tools on the surface. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- 3D, part 1: the 3D view in its place (2026-12-20, [plan](#planning-3d)). The button "3D" always on the toolbar, with "Heights from:",
+  "× heights" and "Light" beside it (on a second row when the first has no room); every visible raster, live, vector and basemap layer draped in
+  its order and opacity; a compass whose click turns north up; "Save picture" of the 3D view; projects of version 5 that keep it, and open in 2D
+  saying why when the layer of its heights or a graphics card is missing. The edges: a finer tile takes the heights of the coarser one beside it,
+  each corner those of the coarsest tile touching it, and skirts of a tenth of a cell cover what rounding leaves; deep skirts had hung out below
+  the edge of the ground, at the sides and at holes. Code in `crates/geotiffy/src/app/scene3d/`, `app/projects.rs`, `crates/core/src/project.rs`
+  and `scene.rs`; tests in `scene3d/gpu.rs`, `scene3d/mod.rs`, `app/tests/scene3d.rs`, `crates/core/tests/projects.rs` and
+  `crates/python/tests/test_maps.py`. Checked on Windows (1083 passed, Python 198 in el9), on Linux (el9: 1080) and in the real window on
+  Windows and in WSL. Still open: a single pixel of sky at the same place of one view (`3d-turned.png` of `view3d.ps1`, at 611, 878), there
+  before these changes and not reproduced by the tests. Not released yet.
 - What changed between two surveys (2026-12-20), in four parts ([planning and design](#planning-what-changed-between-two-surveys)):
   onto one grid and statistics across layers (`--like`, `calculate`'s `mean` and the rest), raster to polygons (`geotiffy polygons`,
   `crates/core/src/polygonize.rs`), line up (`geotiffy lineup`, `crates/core/src/lineup.rs`, the tool "Line up"), and cut and fill

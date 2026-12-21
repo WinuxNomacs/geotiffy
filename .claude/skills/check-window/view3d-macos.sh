@@ -5,7 +5,7 @@
 set -u
 out=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-export GEOTIFFY_SETTINGS="$out/settings.ron" GEOTIFFY_3D=1
+export GEOTIFFY_SETTINGS="$out/settings.ron"
 rm -f "$GEOTIFFY_SETTINGS"
 log="$out/3d.log"
 target/release/geotiffy view "$2" >"$log" 2>&1 &

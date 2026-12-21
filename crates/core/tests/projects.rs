@@ -3,10 +3,10 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, Key, LayerContent, Light,
-    Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape, Project,
-    ProjectLayer, Quantity, Ramp, Raster, Recipe, Separator, Service, Shade, Split, Style,
-    TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
+    Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, Key, LayerContent,
+    Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape, Project,
+    ProjectLayer, ProjectScene, Quantity, Ramp, Raster, Recipe, Separator, Service, Shade, Split,
+    Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -30,6 +30,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         style
     };
     let project = Project {
+        scene: None,
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(Area {
             west: 500_050.0,
@@ -134,7 +135,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 5.into()),
+            changed(&|it| it["geotiffy_project"] = 6.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -243,6 +244,111 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
     fs::write(&hostile, vec![b' '; 64 * 1024 * 1024 + 1]).unwrap();
     let error = Project::load(&hostile).unwrap_err().to_string();
     assert!(error.ends_with("it is too large for a project"), "{error}");
+}
+
+#[test]
+fn a_project_keeps_its_3d_view_and_only_then_older_programs_refuse_it() {
+    let (folder, file, mut project) = survey();
+    let saved = |file: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    project.save(&file, false).unwrap();
+    assert_eq!(saved(&file)["geotiffy_project"], 1);
+    assert!(saved(&file).get("scene").is_none());
+    let scene = ProjectScene {
+        heights: 1,
+        camera: Camera {
+            target: (500_200.0, 4_499_700.0),
+            height: 12.5,
+            heading: 4.0,
+            tilt: 0.9,
+            distance: 800.0,
+        },
+        exaggeration: 2.5,
+        is_lit: false,
+    };
+    project.scene = Some(scene);
+    project.save(&file, true).unwrap();
+    let document = saved(&file);
+    // Versions before it read 4 at most.
+    assert_eq!(document["geotiffy_project"], 5);
+    let heading = document["scene"]["heading"].as_f64().unwrap();
+    assert!(
+        (heading - 229.183_118).abs() < 1e-5,
+        "in degrees: {heading}"
+    );
+    let opened = Project::load(&file).unwrap();
+    let kept = opened.scene.unwrap();
+    let camera = |scene: &ProjectScene| {
+        let Camera {
+            target,
+            height,
+            heading,
+            tilt,
+            distance,
+        } = scene.camera;
+        [target.0, target.1, height, heading, tilt, distance]
+    };
+    let is_near =
+        (camera(&kept).iter().zip(camera(&scene))).all(|(one, other)| (one - other).abs() < 1e-9);
+    assert!(is_near, "{kept:?}");
+    assert_eq!(
+        (kept.heights, kept.exaggeration, kept.is_lit),
+        (1, 2.5, false)
+    );
+    assert_eq!(
+        Project {
+            scene: None,
+            ..opened
+        },
+        Project {
+            scene: None,
+            ..project
+        }
+    );
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    let not_a_raster =
+        "its 3D view takes its heights from a layer that is not a raster of the project";
+    assert_eq!(document["scene"]["layer"], 2, "counted from 1");
+    for layer in [0, 3] {
+        assert!(refused(&|it| it["scene"]["layer"] = layer.into()).ends_with(not_a_raster));
+    }
+    let basemap = serde_json::json!({"name": "Streets", "shown": true, "opacity": 1.0, "basemap": {"service": "openstreetmap"}});
+    assert!(refused(&|it| it["layers"][1] = basemap.clone()).ends_with(not_a_raster));
+    let nonsense = "it is damaged: some numbers of its 3D view make no sense";
+    for (field, value) in [
+        ("tilt", 90.0),
+        ("tilt", -1.0),
+        ("distance", 0.0),
+        ("exaggeration", 50.0),
+        ("exaggeration", 0.0),
+    ] {
+        let error = refused(&|it| it["scene"][field] = value.into());
+        assert!(error.ends_with(nonsense), "{field} {value}: {error}");
+    }
+    let error = refused(&|it| it["scene"]["fly"] = true.into());
+    assert!(error.contains("it is damaged: unknown field"), "{error}");
+    // A heading of any size is a direction.
+    let mut turned = document.clone();
+    turned["scene"]["heading"] = (-90.0).into();
+    fs::write(&hostile, turned.to_string()).unwrap();
+    let heading = Project::load(&hostile)
+        .unwrap()
+        .scene
+        .unwrap()
+        .camera
+        .heading;
+    assert!(
+        (heading - 1.5 * std::f64::consts::PI).abs() < 1e-12,
+        "{heading}"
+    );
 }
 
 #[test]
@@ -786,6 +892,7 @@ fn a_project_draws_its_vector_layers_among_the_others_in_the_system_of_the_map()
 
     // Alone and without a view, it sets the system of the map, and all of it is drawn.
     let alone = Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![project.layers[0].clone()],
@@ -830,6 +937,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
     let file = folder.path().join("point.geojson");
     fs::write(&file, r#"{"type": "Point", "coordinates": [3.5, 45.25]}"#).unwrap();
     let project = Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
@@ -855,6 +963,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
 
 fn one_vector_layer(file: PathBuf) -> Project {
     Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
@@ -956,6 +1065,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
         opacity: 1.0,
     };
     let mut project = Project {
+        scene: None,
         crs: None,
         view: None,
         layers: vec![layer(1, 2), layer(2, 1)],
@@ -1257,6 +1367,7 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         let mut layers: Vec<ProjectLayer> = lives.collect();
         layers.push(project.layers[2].clone());
         Project {
+            scene: None,
             crs: project.crs.clone(),
             view: project.view,
             layers,
@@ -1289,6 +1400,7 @@ fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_o
     let mut hidden = hills.clone();
     hidden.is_visible = false;
     let project = Project {
+        scene: None,
         crs: survey.crs.clone(),
         view: survey.view,
         layers: vec![shade, twice, hidden],
@@ -1487,6 +1599,7 @@ fn a_project_keeps_the_shading_of_its_layers_and_draws_it_also_from_hidden_heigh
     let mut hills = project.layers[0].clone();
     hills.is_visible = false;
     let with_live = Project {
+        scene: None,
         layers: vec![steeper, project.layers[1].clone(), hills],
         ..project.clone()
     };

@@ -184,13 +184,15 @@ on a Retina screen), click it with `click-macos.swift`, then `press Style` for a
 
 ### The 3D view
 
-On Windows: the trial of the 3D view, offered only with `GEOTIFFY_3D` set, which the script sets:
+On Windows:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif"
 ```
 
-Expect the hills tilted under a grey sky (`3d.png`), turned (`3d-turned.png`), tilted until the blue of the sky shows
+Expect the hills tilted under a grey sky, lit from the north-west, with the compass at the bottom right (`3d.png`), turned with the
+compass's red needle turned too (`3d-turned.png`), north up again after a click on the compass (`3d-north.png`), without the light
+(`3d-unlit.png`), tilted until the blue of the sky shows
 (`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and
 a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
 was (`3d-dragged.png`): Windows says at once that the mouse has left the window, so the drag, the wheel and hovering are checked

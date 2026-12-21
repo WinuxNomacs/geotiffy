@@ -119,9 +119,7 @@ pub fn run(file: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
                 macos::menu::set();
             }
             let mut app = App::new(&context.egui_ctx);
-            if app.offers_3d
-                && let Some(state) = &context.wgpu_render_state
-            {
+            if let Some(state) = &context.wgpu_render_state {
                 app.scene_card = Some(scene3d::install(state));
             }
             let settings =
@@ -228,6 +226,8 @@ struct App {
     project_places: HashMap<usize, LayerId>,
     /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
     waiting_shades: Vec<(LayerId, usize, Shade)>,
+    /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
+    waiting_scene: Option<geotiffy_core::ProjectScene>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -297,6 +297,7 @@ struct App {
     /// Two layers that are beside each other on the map.
     comparing: Option<Comparing>,
     saving: Option<Saving>,
+    picturing: Option<Picturing>,
     /// Styles and tables.
     saving_files: Vec<Saving>,
     /// Styles that are being loaded or looked for, with the layers they are for.
@@ -304,12 +305,22 @@ struct App {
     /// The same for layers of points, lines and polygons.
     fetching_looks: Vec<(LayerId, Job<vectors::FetchedLook>)>,
 
-    /// Whether the trial of the 3D view is offered.
-    offers_3d: bool,
     /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
     scene_card: Option<scene3d::OnCard>,
     /// The 3D view, in place of the map.
     scene: Option<scene3d::Scene>,
+}
+
+/// Finds out where to write, in the thread that does the work: the user chooses, or a test.
+type AskWhere = Box<dyn FnOnce() -> Result<Option<PathBuf>, String> + Send>;
+
+/// A picture of the 3D view, read from the graphics card as the next frame is drawn, and what it is saved with.
+struct Picturing {
+    slot: scene3d::PictureSlot,
+    ask: AskWhere,
+    /// The files that the map shows.
+    sources: Vec<PathBuf>,
+    credits: Vec<String>,
 }
 
 struct Saving {
@@ -430,6 +441,7 @@ impl App {
             waiting_live: Vec::new(),
             project_places: HashMap::new(),
             waiting_shades: Vec::new(),
+            waiting_scene: None,
             loading_project: None,
             next_project: None,
             project: None,
@@ -483,10 +495,10 @@ impl App {
             identified: None,
             comparing: None,
             saving: None,
+            picturing: None,
             saving_files: Vec::new(),
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
-            offers_3d: std::env::var_os(scene3d::OFFERED).is_some(),
             scene_card: None,
             scene: None,
         }
@@ -738,11 +750,11 @@ impl App {
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
         let (reader, scene) = (&self.reader, &mut self.scene);
-        // Those of the layer in 3D go to its scene.
+        // Those of the layers in 3D go to its scene.
         let next = || loop {
             let drawn = reader.next_drawn()?;
             match scene {
-                Some(scene) if scene.layer == drawn.key.layer => scene.take(drawn),
+                Some(scene) if scene.uses(drawn.key.layer) => scene.take(drawn),
                 _ => return Some(drawn),
             }
         };
@@ -774,6 +786,7 @@ impl App {
         self.receive_made(context);
         self.receive_projects(context);
         self.give_up_unwanted_project();
+        self.start_waiting_scene();
         self.receive_found_file();
         // After all that can change a file.
         self.follow_sources(context);
@@ -786,6 +799,7 @@ impl App {
         if let Some(identified) = &mut self.identified {
             identified.receive();
         }
+        self.receive_picture(context);
         if let Some(saving) = self.saving.take() {
             match saving.job.result() {
                 None => self.saving = Some(saving),
@@ -2055,26 +2069,114 @@ impl App {
     }
 
     fn save_picture(&mut self, context: &egui::Context, frame: Option<&eframe::Frame>) {
-        let Some(order) = self.order(context.pixels_per_point()) else {
-            return;
-        };
         let mut dialog = rfd::FileDialog::new()
             .set_file_name("map.png")
             .add_filter("PNG pictures", &["png"]);
         if let Some(frame) = frame {
             dialog = dialog.set_parent(frame);
         }
+        let folders = self.folders.clone();
+        self.save_picture_as(context, move || {
+            let title = "Save the map as a picture";
+            open_dialog::ask_where_to_save(dialog, title, &folders)
+        });
+    }
+
+    /// Saves what the map shows as it is now, in 2D or in 3D. `ask` finds out where to write, in the thread that does the
+    /// work.
+    fn save_picture_as(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        if self.scene.is_some() {
+            let sources = (self.shown.values())
+                .map(|shown| shown.file.path().to_owned())
+                .chain(self.vector_files().map(|(_, path)| path))
+                .collect();
+            let mut credits: Vec<String> = Vec::new();
+            for layer in self.map.layers() {
+                let LayerData::Basemap(basemap) = &layer.data else {
+                    continue;
+                };
+                let credit = &basemap.service.credit;
+                let is_seen = layer.is_visible
+                    && layer.opacity > 0.0
+                    && (self.basemaps)
+                        .hidden(layer.id(), &basemap.service, self.shown_crs())
+                        .is_none();
+                if is_seen && !credit.is_empty() && !credits.contains(credit) {
+                    credits.push(credit.clone());
+                }
+            }
+            let Some(scene) = &mut self.scene else {
+                return;
+            };
+            self.picturing = Some(Picturing {
+                slot: scene.read_picture(),
+                ask: Box::new(ask),
+                sources,
+                credits,
+            });
+            context.request_repaint();
+            return;
+        }
+        let Some(order) = self.order(context.pixels_per_point()) else {
+            return;
+        };
+        self.start_saving(context, Box::new(ask), move |file, overwrite| {
+            saving::save(&order, &file, overwrite)
+        });
+    }
+
+    /// Saves the picture of the 3D view once the graphics card has given it.
+    fn receive_picture(&mut self, context: &egui::Context) {
+        let Some(picturing) = self.picturing.take() else {
+            return;
+        };
+        let read = (picturing.slot.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        match read {
+            // Unless the map is flat again.
+            None if self.scene.is_some() => {
+                self.picturing = Some(picturing);
+                context.request_repaint();
+            }
+            None => {}
+            Some(Err(problem)) => self.messages.push(format!(
+                "The 3D view cannot be read from the graphics card: {problem}"
+            )),
+            Some(Ok(picture)) => {
+                let Picturing {
+                    ask,
+                    sources,
+                    credits,
+                    ..
+                } = picturing;
+                self.start_saving(context, ask, move |file, overwrite| {
+                    saving::save_view(&picture, &file, &sources, &credits, overwrite)
+                });
+            }
+        }
+    }
+
+    /// Asks where to save a picture, in a thread, and saves it there with `save`.
+    fn start_saving(
+        &mut self,
+        context: &egui::Context,
+        ask: AskWhere,
+        save: impl FnOnce(PathBuf, bool) -> Result<String, String> + Send + 'static,
+    ) {
         let is_writing = Arc::new(AtomicBool::new(false));
         let writing = is_writing.clone();
-        let folders = self.folders.clone();
         let job = Job::start(context, move || {
-            let title = "Save the map as a picture";
-            let Some(chosen) = open_dialog::ask_where_to_save(dialog, title, &folders)? else {
+            let Some(chosen) = ask()? else {
                 return Ok(None);
             };
             writing.store(true, Ordering::Relaxed);
             let (file, overwrite) = saving::png_name(chosen);
-            saving::save(&order, &file, overwrite).map(Some)
+            save(file, overwrite).map(Some)
         });
         self.saving = Some(Saving { job, is_writing });
     }

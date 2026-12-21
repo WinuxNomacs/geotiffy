@@ -6,7 +6,7 @@ folder=$(mktemp -d)
 trap 'rm -r "${folder:?}"' EXIT
 cp "$1" "$folder/geotiffy" && cp "$2" "$folder/sample.tif" && chmod +x "$folder/geotiffy" || exit 1
 cd "$folder" || exit 1
-export GEOTIFFY_SETTINGS="$folder/settings.ron" GEOTIFFY_3D=1 WAYLAND_DISPLAY=
+export GEOTIFFY_SETTINGS="$folder/settings.ron" WAYLAND_DISPLAY=
 press() { python3 -I "$here/press-x11.py" "$@" >/dev/null; }
 shot() { python3 -I "$here/capture-x11.py" "$out/$1.png"; }
 timeout 45 ./geotiffy view sample.tif &

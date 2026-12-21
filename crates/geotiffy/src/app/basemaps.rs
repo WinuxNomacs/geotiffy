@@ -1,23 +1,26 @@
-//! Basemaps in the window: which services may be shown, their tiles on the map, the credit they ask for, and the window to
-//! add another service in.
+//! Basemaps in the window: which services may be shown, their tiles on the map and over the ground of the 3D view, the
+//! credit they ask for, and the window to add another service in.
 //!
 //! Nothing is asked of a service before the user has chosen it, here or in an answer to what a project asks for.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Id, Mesh, Rect, Shape, TextureHandle, Ui, pos2, vec2};
 use geotiffy_core::{
-    Area, Basemap, BasemapLayer, Crs, FINEST_LEVEL, LayerContent, LayerData, LayerId, Map, Piece,
-    Project, Service, TileNumber,
+    Area, Basemap, BasemapLayer, Crs, FINEST_LEVEL, LayerContent, LayerData, LayerId, Map, Picture,
+    Piece, Project, Service, TileNumber, Tiles,
 };
 use serde::{Deserialize, Serialize};
 
 use super::App;
 use super::downloads::{Arrived, Asked, Downloads, SharedWeb};
+use super::jobs::Job;
 use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
+use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
 use super::view::View;
 
 /// Tiles of one layer kept in the memory of the graphics card, of a quarter of a MB each. Those in view always are.
@@ -36,6 +39,9 @@ const LONGEST_WAIT: Duration = Duration::from_secs(480);
 
 /// The most services of the user that are kept.
 const MOST_SERVICES: usize = 50;
+
+/// Tiles of the 3D view drawn from those of the services at once at most.
+const MOST_DRAPING: usize = 4;
 
 /// A service that the user added, as the settings keep it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +76,18 @@ struct Placed {
     tiles: HashMap<TileNumber, Tile>,
     seen: Option<Seen>,
     frame: u64,
+    /// The tiles of the 3D view that are drawn from those of the service.
+    draping: HashMap<TileKey, Draping>,
+}
+
+/// A tile of the 3D view, drawn from those of the service that lie in it.
+struct Draping {
+    level: u8,
+    needed: Vec<TileNumber>,
+    /// How complete the tiles of the service were that it was last drawn with. `None` before it is.
+    drawn_with: Option<usize>,
+    /// While it is drawn, with how complete they were then.
+    job: Option<(usize, Job<Result<Picture, String>>)>,
 }
 
 /// What a view shows, kept while the view stays.
@@ -86,7 +104,8 @@ struct Tile {
 }
 
 enum Content {
-    Picture(TextureHandle),
+    /// On the graphics card for the 2D map, and its pixels for the 3D view.
+    Picture(TextureHandle, Arc<Picture>),
     /// The service has no such tile.
     Empty,
     Failed {
@@ -226,7 +245,8 @@ impl Basemaps {
                 let size = [picture.width, picture.height];
                 let image = egui::ColorImage::from_rgba_unmultiplied(size, &picture.rgba);
                 let options = egui::TextureOptions::LINEAR;
-                Content::Picture(context.load_texture("basemap", image, options))
+                let texture = context.load_texture("basemap", image, options);
+                Content::Picture(texture, picture)
             }
             Ok(None) => Content::Empty,
             Err(reason) => {
@@ -254,6 +274,17 @@ impl Basemaps {
         map: Option<&Crs>,
         (window, view): (Rect, View),
     ) -> Option<Shape> {
+        let tint = Color32::from_white_alpha((opacity * 255.0).round() as u8);
+        self.place(layer, service, map)?.draw(window, view, tint)
+    }
+
+    /// The basemap of a layer on a map, once its service is chosen.
+    fn place(
+        &mut self,
+        layer: LayerId,
+        service: &Service,
+        map: Option<&Crs>,
+    ) -> Option<&mut Placed> {
         let service = self.usable(service).ok()?.clone();
         let map = map?;
         let is_same = |placed: &Placed| *placed.service == service && placed.map == *map;
@@ -268,11 +299,63 @@ impl Basemaps {
                 tiles: old.map(|old| old.tiles).unwrap_or_default(),
                 seen: None,
                 frame: 0,
+                draping: HashMap::new(),
             };
             self.placed.insert(layer, placed);
         }
-        let tint = Color32::from_white_alpha((opacity * 255.0).round() as u8);
-        self.placed.get_mut(&layer)?.draw(window, view, tint)
+        self.placed.get_mut(&layer)
+    }
+
+    /// What the tiles of the 3D view drawn from a basemap are known by: they change with its service and the map.
+    pub fn drape_version(service: &Service, map: &Crs) -> Version {
+        let mut hasher = DefaultHasher::new();
+        (service.url.as_str(), service.finest_level).hash(&mut hasher);
+        map.definition().ok().hash(&mut hasher);
+        Version {
+            file: hasher.finish(),
+            style: 0,
+        }
+    }
+
+    /// Draws the tiles of the 3D view that basemaps lay over its ground, from the tiles of their services, and asks for
+    /// those. A tile is drawn again as more of them arrive: [`Version::style`] says how complete they were. What was
+    /// asked for before is no longer waited for. Gives what has been drawn.
+    pub fn drape(
+        &mut self,
+        layers: &[(LayerId, Service, Vec<Wanted>)],
+        map: Option<&Crs>,
+        context: &egui::Context,
+    ) -> Vec<Drawn> {
+        let mut asked = Vec::new();
+        let mut drawn = Vec::new();
+        let now = Instant::now();
+        for (layer, service, wanted) in layers {
+            let Some(placed) = self.place(*layer, service, map) else {
+                continue;
+            };
+            let version = Basemaps::drape_version(service, &placed.map);
+            drawn.extend(placed.drape(wanted, version, context));
+            let needed: HashSet<TileNumber> = (placed.draping.values())
+                .flat_map(|draping| draping.needed.iter().copied())
+                .collect();
+            let mut needed: Vec<TileNumber> = needed.into_iter().collect();
+            needed.sort();
+            for tile in needed {
+                match placed.tiles.get(&tile).map(|tile| &tile.content) {
+                    Some(Content::Picture(..) | Content::Empty) => {}
+                    Some(Content::Failed { again_at, .. }) if *again_at > now => {
+                        context.request_repaint_after(*again_at - now);
+                    }
+                    _ => asked.push(Asked {
+                        layer: *layer,
+                        service: placed.service.clone(),
+                        tile,
+                    }),
+                }
+            }
+        }
+        self.downloads.want(asked, &self.web, context);
+        drawn
     }
 
     /// Asks for the tiles in view that are missing, of the layers that are shown. What was asked for before is no longer
@@ -286,7 +369,7 @@ impl Basemaps {
             };
             for tile in placed.in_view() {
                 match placed.tiles.get(&tile).map(|tile| &tile.content) {
-                    Some(Content::Picture(_) | Content::Empty) => {}
+                    Some(Content::Picture(..) | Content::Empty) => {}
                     Some(Content::Failed { again_at, .. }) if *again_at > now => {
                         context.request_repaint_after(*again_at - now);
                     }
@@ -362,10 +445,12 @@ impl Basemaps {
         Some((service, layer))
     }
 
-    /// Nothing is being downloaded.
+    /// Nothing is being downloaded, nor drawn for the 3D view.
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.downloads.is_idle()
+        let is_drawing = (self.placed.values())
+            .any(|placed| placed.draping.values().any(|draping| draping.job.is_some()));
+        self.downloads.is_idle() && !is_drawing
     }
 
     /// How many of the tiles in view have arrived as pictures, and how many there are.
@@ -377,7 +462,7 @@ impl Basemaps {
         let in_view = placed.in_view();
         let is_picture = |tile: &&TileNumber| {
             let tile = placed.tiles.get(tile);
-            tile.is_some_and(|tile| matches!(tile.content, Content::Picture(_)))
+            tile.is_some_and(|tile| matches!(tile.content, Content::Picture(..)))
         };
         (in_view.iter().filter(is_picture).count(), in_view.len())
     }
@@ -436,7 +521,7 @@ impl Placed {
                 let above = piece.tile.above(down);
                 if missing.contains(&above)
                     && let Some(tile) = self.tiles.get_mut(&piece.tile)
-                    && matches!(tile.content, Content::Picture(_))
+                    && matches!(tile.content, Content::Picture(..))
                 {
                     tile.last_seen = self.frame;
                     tile.draw(&piece, 0, window, tint, &mut meshes);
@@ -481,6 +566,104 @@ impl Placed {
         tiles.into_iter().map(|(tile, _)| tile).collect()
     }
 
+    /// Draws the tiles of the 3D view that are wanted, the most urgent first, when more of the tiles of the service in them
+    /// have arrived than they were drawn with. Those no longer wanted are forgotten.
+    fn drape(
+        &mut self,
+        wanted: &[Wanted],
+        version: Version,
+        context: &egui::Context,
+    ) -> Vec<Drawn> {
+        let Ok(basemap) = &self.basemap else {
+            return Vec::new();
+        };
+        self.frame += 1;
+        let keys: HashSet<TileKey> = wanted.iter().map(|wanted| wanted.key).collect();
+        self.draping.retain(|key, _| keys.contains(key));
+        let mut drawn = Vec::new();
+        // Those that are done.
+        for (key, draping) in &mut self.draping {
+            let Some((with, job)) = &draping.job else {
+                continue;
+            };
+            let Some(result) = job.result() else {
+                continue;
+            };
+            let result = result.unwrap_or_else(|| Err("drawing it stopped unexpectedly".into()));
+            drawn.push(Drawn {
+                key: *key,
+                version: Version {
+                    style: *with as u64,
+                    ..version
+                },
+                result,
+                heights: None,
+                is_smooth: true,
+            });
+            draping.drawn_with = Some(*with);
+            draping.job = None;
+        }
+        let mut working = self
+            .draping
+            .values()
+            .filter(|draping| draping.job.is_some())
+            .count();
+        for wanted in wanted {
+            let draping = self.draping.entry(wanted.key).or_insert_with(|| {
+                let level = basemap.level(wanted.area, TILE, TILE);
+                let needed = level.map(|level| basemap.needed(wanted.area, TILE, TILE, level));
+                Draping {
+                    level: level.unwrap_or(0),
+                    needed: needed.unwrap_or_default(),
+                    drawn_with: None,
+                    job: None,
+                }
+            });
+            // Each tile of the service counts twice when it is there, once when a coarser one stands in for it.
+            let mut complete = 0;
+            let mut tiles = Tiles::default();
+            for &number in &draping.needed {
+                for up in 0..=COARSER.min(number.level) {
+                    let above = number.above(up);
+                    let Some(tile) = self.tiles.get_mut(&above) else {
+                        continue;
+                    };
+                    tile.last_seen = self.frame;
+                    match &tile.content {
+                        Content::Picture(_, picture) => tiles.insert(above, Some(picture.clone())),
+                        Content::Empty => tiles.insert(above, None),
+                        Content::Failed { .. } => continue,
+                    }
+                    complete += if up == 0 { 2 } else { 1 };
+                    break;
+                }
+            }
+            let is_better = draping.drawn_with.is_none_or(|with| complete > with);
+            if draping.job.is_some()
+                || !is_better
+                || draping.needed.is_empty()
+                || working >= MOST_DRAPING
+            {
+                continue;
+            }
+            let (service, map, area, level) = (
+                (*self.service).clone(),
+                self.map.clone(),
+                wanted.area,
+                draping.level,
+            );
+            let job = Job::start(context, move || {
+                let drawn = Basemap::new(service, &map)
+                    .and_then(|basemap| basemap.draw(area, TILE, TILE, level, &tiles));
+                drawn.map_err(|error| error.to_string())
+            });
+            draping.job = Some((complete, job));
+            working += 1;
+        }
+        self.forget_oldest();
+        drawn
+    }
+
     fn forget_oldest(&mut self) {
         if self.tiles.len() <= MOST_KEPT {
             return;
@@ -503,7 +686,7 @@ impl Tile {
         tint: Color32,
         meshes: &mut HashMap<egui::TextureId, Mesh>,
     ) {
-        let Content::Picture(texture) = &self.content else {
+        let Content::Picture(texture, _) = &self.content else {
             return;
         };
         let mesh = (meshes.entry(texture.id())).or_insert_with(|| Mesh::with_texture(texture.id()));
@@ -832,13 +1015,19 @@ mod tests {
             tiles: HashMap::new(),
             seen: None,
             frame: 0,
+            draping: HashMap::new(),
         };
         let mut pictures = HashMap::new();
         for &number in tiles {
             let image = egui::ColorImage::filled([1, 1], Color32::RED);
             let texture = context.load_texture("tile", image, Default::default());
             pictures.insert(texture.id(), number);
-            let content = Content::Picture(texture);
+            let picture = Picture {
+                width: 1,
+                height: 1,
+                rgba: vec![255, 0, 0, 255],
+            };
+            let content = Content::Picture(texture, Arc::new(picture));
             let tile = Tile {
                 content,
                 last_seen: 0,

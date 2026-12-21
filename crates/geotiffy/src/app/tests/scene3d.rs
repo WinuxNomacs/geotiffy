@@ -1,23 +1,25 @@
 use eframe::egui::{Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
 use egui_kittest::wgpu::WgpuTestRenderer;
 
+use test_files::tile_server::TileServer;
+
 use super::*;
 
 fn hills() -> (TempDir, PathBuf) {
     file(|path| test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0)))
 }
 
-/// The hills, offered in 3D, in a window drawn on a graphics card, and shown in 3D once their tiles are in.
+/// The hills in 3D, in a window drawn on a graphics card, once their tiles are in.
 fn hills_in_3d() -> (TempDir, Window) {
     let (folder, path) = hills();
     (
         folder,
-        in_3d(&path, crate::app::scene3d::card(), [1000.0, 700.0]),
+        in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]),
     )
 }
 
-/// A file in 3D, in a window of a size, drawn with a renderer.
-fn in_3d(path: &Path, state: eframe::egui_wgpu::RenderState, size: [f32; 2]) -> Window {
+/// Files in 3D, in a window of a size, drawn with a renderer.
+fn in_3d(paths: &[&Path], state: eframe::egui_wgpu::RenderState, size: [f32; 2]) -> Window {
     let on_card = crate::app::scene3d::install(&state);
     let mut window = Harness::builder()
         .with_size(size)
@@ -31,10 +33,10 @@ fn in_3d(path: &Path, state: eframe::egui_wgpu::RenderState, size: [f32; 2]) -> 
             None,
         );
     window.step();
-    app(&mut window).offers_3d = true;
     app(&mut window).scene_card = Some(on_card);
-    app(&mut window).waiting.push_back(path.to_path_buf());
-    wait(&mut window, "the file", is_quiet);
+    let paths = paths.iter().map(|path| path.to_path_buf());
+    app(&mut window).waiting.extend(paths);
+    wait(&mut window, "the files", is_quiet);
     click(&mut window, "3D");
     wait(&mut window, "tiles with heights", |app| {
         app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
@@ -67,13 +69,19 @@ fn drag(window: &mut Window, button: PointerButton, by: egui::Vec2) {
 }
 
 #[test]
-fn the_3d_button_is_there_only_when_offered() {
+fn the_3d_button_needs_a_graphics_card_and_a_raster_of_heights() {
+    let is_possible = |window: &Window| !window.get_by_label("3D").accesskit_node().is_disabled();
+    let mut empty = window();
+    empty.run_steps(2);
+    app(&mut empty).scene_card = Some(Default::default());
+    empty.run_steps(2);
+    assert!(!is_possible(&empty));
     let (_folder, path) = hills();
     let mut window = open(&[&path]);
-    assert!(window.query_by_label("3D").is_none());
-    app(&mut window).offers_3d = true;
+    assert!(!is_possible(&window), "drawn without a graphics card");
+    app(&mut window).scene_card = Some(Default::default());
     window.run_steps(2);
-    assert!(!window.get_by_label("3D").accesskit_node().is_disabled());
+    assert!(is_possible(&window));
 }
 
 #[test]
@@ -165,16 +173,296 @@ fn the_scene_follows_drags_the_wheel_and_the_keys_and_ends_with_its_layer() {
         (before.target, before.heading, before.tilt)
     );
 
-    // Hidden, the layer leaves 3D, and the map shows it again.
+    // Hidden, the layer still gives the heights; the button ends 3D, and the map shows it again.
     let layer = app(&mut window).map.layers()[0].id();
     app(&mut window).map.layer_mut(layer).unwrap().is_visible = false;
     window.run_steps(2);
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).scene.is_some());
     app(&mut window).map.layer_mut(layer).unwrap().is_visible = true;
     click(&mut window, "3D");
-    assert!(app(&mut window).scene.is_some());
-    click(&mut window, "3D");
     assert!(app(&mut window).scene.is_none());
+    click(&mut window, "3D");
+    assert!(app(&mut window).scene.is_some());
+}
+
+/// The colour in the middle of the map, as it is drawn now.
+fn middle(window: &mut Window) -> [u8; 4] {
+    wait(window, "the tiles", is_quiet);
+    window.run_steps(2);
+    let canvas = app(window).canvas;
+    let picture = window.render().unwrap();
+    if let Some(folder) = std::env::var_os("GEOTIFFY_TEST_PICTURES") {
+        let count = std::fs::read_dir(&folder).unwrap().count();
+        picture
+            .save(std::path::Path::new(&folder).join(format!("middle-{count}.png")))
+            .unwrap();
+    }
+    let scale = picture.width() as f32 / 1000.0;
+    let at = canvas.center() + vec2(0.0, 40.0);
+    picture
+        .get_pixel((at.x * scale) as u32, (at.y * scale) as u32)
+        .0
+}
+
+#[test]
+fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    // A square over the middle of the hills.
+    write_fields(&fields, &[("middle", 60.0, 30.0, 140.0)]);
+    let lower = folder.path().join("lower.tif");
+    test_files::write_hills(&lower, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    let mut window = in_3d(
+        &[&lower, &path, &fields],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    // The top raster gives the heights, of one band; the square lies over them.
+    let names = |window: &mut Window, layer| app(window).map.layer(layer).unwrap().name.clone();
+    let scene = |window: &mut Window| app(window).scene.as_ref().unwrap().layer;
+    let heights = scene(&mut window);
+    assert_eq!(names(&mut window, heights), "map");
+    let fields_layer = app(&mut window).map.layers()[0].id();
+    let covered = middle(&mut window);
+    app(&mut window)
+        .map
+        .layer_mut(fields_layer)
+        .unwrap()
+        .is_visible = false;
+    let bare = middle(&mut window);
+    assert!(covered != bare, "{covered:?}");
+    // Unlit, the ground shows the colours of the layers as they are.
+    app(&mut window).scene.as_mut().unwrap().is_lit = false;
+    let unlit = middle(&mut window);
+    assert!(unlit != bare, "{unlit:?}");
+    // Another layer gives them, from the same place.
+    let before = camera(&mut window);
+    choose(&mut window, "Heights from:", "lower");
+    let other = scene(&mut window);
+    assert_eq!(names(&mut window, other), "lower");
+    let after = camera(&mut window);
+    assert_eq!(
+        (after.target, after.heading, after.tilt),
+        (before.target, before.heading, before.tilt)
+    );
+    assert!(!app(&mut window).scene.as_ref().unwrap().is_lit);
+    // Without it, the one left gives them; without any, the map is flat again.
+    let context = window.ctx.clone();
+    app(&mut window).act(crate::app::layers::Action::Remove(other), &context, None);
+    wait(&mut window, "the layer gone", is_quiet);
+    window.run_steps(2);
+    assert_eq!(scene(&mut window), heights);
+    app(&mut window).act(crate::app::layers::Action::Remove(heights), &context, None);
+    wait(&mut window, "the layer gone", is_quiet);
+    window.run_steps(2);
+    assert!(app(&mut window).scene.is_none());
+}
+
+/// Saves the 3D view as the menu does, without the dialog. Gives its pixels, size and credits, and what the window says.
+fn save_3d(window: &mut Window, file: &Path) -> (Vec<u8>, (u32, u32), Vec<String>, String) {
+    let context = window.ctx.clone();
+    let chosen = file.to_path_buf();
+    app(window).save_picture_as(&context, move || Ok(Some(chosen)));
+    // The window draws a frame on the graphics card only when it is rendered.
+    window.step();
+    window.render().unwrap();
+    wait(window, "the picture", is_quiet);
+    let message = app(window).messages.pop().unwrap_or_default();
+    let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(file).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let credits = (reader.info().utf8_text.iter())
+        .map(|chunk| chunk.get_text().unwrap())
+        .collect();
+    (pixels, (info.width, info.height), credits, message)
+}
+
+#[test]
+fn a_picture_of_the_3d_view_is_what_the_window_shows() {
+    let (folder, mut window) = hills_in_3d();
+    let canvas = app(&mut window).canvas;
+    let shown = window.render().unwrap();
+    let scale = shown.width() as f32 / 1000.0;
+    let file = folder.path().join("view.png");
+    let (pixels, (width, height), credits, message) = save_3d(&mut window, &file);
+    assert!(
+        message.starts_with("Saved") && message.contains(&format!("{width} x {height}")),
+        "{message}"
+    );
+    assert_eq!(
+        (width, height),
+        (
+            (canvas.width() * scale).round() as u32,
+            (canvas.height() * scale).round() as u32
+        )
+    );
+    assert!(credits.is_empty());
+    // Pixel for pixel, the ground under the middle and the sky above the hills.
+    for at in [canvas.center(), canvas.left_top() + vec2(20.0, 80.0)] {
+        let inside = (at - canvas.left_top()) * scale;
+        let start = ((inside.y as u32 * width + inside.x as u32) * 4) as usize;
+        let saved = &pixels[start..start + 4];
+        let seen = shown
+            .get_pixel((at.x * scale) as u32, (at.y * scale) as u32)
+            .0;
+        let is_near = (0..3).all(|channel| saved[channel].abs_diff(seen[channel]) <= 2);
+        assert!(is_near && saved[3] == 255, "{saved:?} {seen:?}");
+    }
+}
+
+#[test]
+fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
+    let (folder, path) = hills();
+    let lower = folder.path().join("lower.tif");
+    test_files::write_hills(&lower, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    let mut window = in_3d(
+        &[&lower, &path],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    choose(&mut window, "Heights from:", "lower");
+    window.get_by_label("Map").click();
+    for key in [Key::Q, Key::Q, Key::PageUp, Key::Plus] {
+        window.key_press(key);
+    }
+    wait(&mut window, "the tiles", is_quiet);
+    let scene = app(&mut window).scene.as_mut().unwrap();
+    scene.ground.exaggeration = 3.0;
+    scene.is_lit = false;
+    let camera = scene.camera;
+    let context = window.ctx.clone();
+    let file = folder.path().join("3d.geotiffy");
+    let chosen = file.clone();
+    app(&mut window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(&mut window, "the project", is_quiet);
+    // The heights of the lower layer, which lies below the other.
+    let saved = Project::load(&file).unwrap().scene.unwrap();
+    assert_eq!(
+        (saved.heights, saved.exaggeration, saved.is_lit),
+        (1, 3.0, false)
+    );
+    // Seeing it in 2D or in 3D is no change to the project.
+    assert!(!app(&mut window).project_has_changes());
+    app(&mut window).scene = None;
+    assert!(!app(&mut window).project_has_changes());
+
+    app(&mut window).new_map(&context);
+    app(&mut window).waiting.push_back(file.clone());
+    wait(&mut window, "the project", |app| {
+        is_quiet(app) && app.scene.is_some()
+    });
+    wait(&mut window, "tiles with heights", |app| {
+        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+    });
+    window.run_steps(2);
+    let scene = app(&mut window).scene.as_ref().unwrap();
+    let opened = scene.camera;
+    assert_eq!((scene.ground.exaggeration, scene.is_lit), (3.0, false));
+    let heights = scene.layer;
+    assert_eq!(app(&mut window).map.layer(heights).unwrap().name, "lower");
+    // As it was, at the height it was: the first heights do not move it.
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-9;
+    assert!(
+        near(opened.target.0, camera.target.0)
+            && near(opened.target.1, camera.target.1)
+            && near(opened.height, camera.height)
+            && near(opened.heading, camera.heading)
+            && near(opened.tilt, camera.tilt)
+            && near(opened.distance, camera.distance),
+        "{opened:?} {camera:?}"
+    );
+
+    // Without a graphics card, it opens flat, and says why.
+    let mut flat = open(&[&file]);
+    flat.run_steps(4);
+    assert!(app(&mut flat).scene.is_none());
+    assert_eq!(app(&mut flat).map.layers().len(), 2);
+    assert!(app(&mut flat).waiting_scene.is_none());
+    let says = |window: &mut Window, why: &str| {
+        let wanted = format!("The project opens in 2D: its 3D view {why}.");
+        assert!(
+            app(window).messages.contains(&wanted),
+            "{:?}",
+            app(window).messages
+        );
+    };
+    says(&mut flat, "needs a graphics card that Geotiffy draws with");
+
+    // Nor without the layer of its heights: a copy beside the other file only.
+    let moved = folder.path().join("moved");
+    std::fs::create_dir(&moved).unwrap();
+    std::fs::copy(&path, moved.join(path.file_name().unwrap())).unwrap();
+    std::fs::copy(&file, moved.join("3d.geotiffy")).unwrap();
+    app(&mut window).new_map(&context);
+    app(&mut window)
+        .waiting
+        .push_back(moved.join("3d.geotiffy"));
+    wait(&mut window, "the project", |app| {
+        is_quiet(app) && app.waiting_scene.is_none() && !app.map.layers().is_empty()
+    });
+    assert!(app(&mut window).scene.is_none());
+    says(
+        &mut window,
+        "takes its heights from a layer that cannot be shown",
+    );
+}
+
+#[test]
+fn a_click_on_the_compass_turns_north_up() {
+    let (_folder, mut window) = hills_in_3d();
+    window.get_by_label("Map").click();
+    window.run_steps(2);
+    for _ in 0..3 {
+        window.key_press(Key::Q);
+    }
+    window.run_steps(2);
+    let turned = camera(&mut window);
+    assert!(turned.heading > 0.5, "{turned:?}");
+    middle(&mut window);
+    click(&mut window, "Turn north up");
+    let after = camera(&mut window);
+    assert_eq!(after.heading, 0.0);
+    assert_eq!((after.target, after.tilt), (turned.target, turned.tilt));
+}
+
+#[test]
+fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
+    let (_folder, path) = hills();
+    let server = TileServer::of_tiles();
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    for service in &mut app(&mut window).basemaps.listed {
+        service.url = server.url();
+    }
+    // The hills give the heights but are not shown, so that the ground is bare.
+    let hills = app(&mut window).scene.as_ref().unwrap().layer;
+    app(&mut window).map.layer_mut(hills).unwrap().is_visible = false;
+    let bare = middle(&mut window);
+    assert!(server.requests().is_empty());
+
+    click(&mut window, "More for the panel Layers");
+    click(&mut window, "Add a basemap");
+    click(&mut window, "OpenStreetMap");
+    let covered = middle(&mut window);
+    assert!(covered != bare, "{covered:?}");
+    let asked = server.requests().len();
+    assert!(asked > 0);
+    // Each tile of the service once, and none again when all are in.
+    let mut paths: Vec<_> = server.requests().iter().map(|it| it.path.clone()).collect();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths.len(), asked);
+    window.run_steps(10);
+    assert_eq!(server.requests().len(), asked);
+    assert_eq!(middle(&mut window), covered);
+    // A picture of the view credits the service.
+    let (_, _, credits, message) = save_3d(&mut window, &_folder.path().join("view.png"));
+    assert!(message.contains("credit"), "{message}");
+    assert_eq!(credits, ["© OpenStreetMap contributors"]);
+
+    // Hidden, it is no longer drawn.
+    click(&mut window, "Show OpenStreetMap");
+    assert_eq!(middle(&mut window), bare);
 }
 
 /// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):
@@ -187,7 +475,7 @@ fn frame_times() {
     for file in files.split(';') {
         let state = crate::app::scene3d::card_of(false);
         let adapter = state.adapter.get_info().name;
-        let mut window = in_3d(Path::new(file), state, [1200.0, 800.0]);
+        let mut window = in_3d(&[Path::new(file)], state, [1200.0, 800.0]);
         window.get_by_label("Map").click();
         window.run_steps(2);
         let (mut frames, mut drawings) = (Vec::new(), Vec::new());
