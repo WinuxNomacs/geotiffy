@@ -103,6 +103,11 @@ pub enum Action {
     TryBasemapAgain(LayerId),
     /// Asks where to write the depth of the water of a hollow, which becomes a layer.
     WriteDepths(std::sync::Arc<super::water::Filled>),
+    /// Asks where to write what an eye sees, which becomes a layer.
+    WriteSeen(
+        std::sync::Arc<super::viewshed::Looked>,
+        geotiffy_core::Sighting,
+    ),
 }
 
 /// The layer whose name is being changed, and the new name.

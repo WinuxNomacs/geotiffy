@@ -390,12 +390,12 @@ impl Subject<'_, '_> {
         }
     }
 
-    fn unit(&self) -> Option<&str> {
+    pub(super) fn unit(&self) -> Option<&str> {
         let band = self.raster.info.bands.get(self.band - 1);
         band.and_then(|band| band.unit.as_deref())
     }
 
-    fn opener(&self) -> impl FnOnce() -> Result<(InUse, Raster), String> + Send + use<> {
+    pub(super) fn opener(&self) -> impl FnOnce() -> Result<(InUse, Raster), String> + Send + use<> {
         let source = self.raster.source.clone();
         move || source.file.open()
     }

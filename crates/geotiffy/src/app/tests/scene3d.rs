@@ -1011,3 +1011,45 @@ fn water_fills_the_hollow_clicked_on_the_ground_and_lies_over_it() {
     assert_eq!(middle(&mut window), bare);
     assert!(shapes_on_card(&mut window, layer).is_empty());
 }
+
+#[test]
+fn what_an_eye_sees_lies_over_the_ground_where_it_is_clicked() {
+    let (_folder, path) = file(|path| {
+        // A wall away from the middle, where the picture is read.
+        test_files::write_surface(path, (40, 40), 1.0, |column, _| match column {
+            30 => 110.0,
+            _ => 100.0,
+        })
+    });
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let layer = app(&mut window).map.layers()[0].id();
+    let bare = middle(&mut window);
+    click(&mut window, "More for map");
+    click(&mut window, "Analyse");
+    choose(&mut window, "Tool:", "Viewshed");
+    let at = app(&mut window).canvas.center() + vec2(0.0, 40.0);
+    let place = ground_at(&mut window, at);
+    click_at(&mut window, at);
+    wait(&mut window, "the viewshed", is_quiet);
+    let looked = app(&mut window).analysing.viewing.looked().unwrap().clone();
+    assert!(looked.is_fixed());
+    assert!(
+        (looked.asked.place.0 - place.0).abs() < 1e-6
+            && (looked.asked.place.1 - place.1).abs() < 1e-6
+    );
+    // The card has the surface once it is drawn.
+    assert_ne!(middle(&mut window), bare);
+    let first = shapes_on_card(&mut window, layer);
+    assert_eq!(first.len(), 1);
+
+    // Another way of showing it takes the place of the old surface.
+    choose(&mut window, "Show:", "How high a thing must be to be seen");
+    middle(&mut window);
+    let second = shapes_on_card(&mut window, layer);
+    assert!(second.len() == 1 && second != first, "{first:?} {second:?}");
+
+    // Another tool takes it away.
+    choose(&mut window, "Tool:", "Histogram");
+    assert_eq!(middle(&mut window), bare);
+    assert!(shapes_on_card(&mut window, layer).is_empty());
+}

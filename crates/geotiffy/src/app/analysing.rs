@@ -16,6 +16,7 @@ use super::measuring::{Kind, Measuring, length_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::{band_name, choice};
 use super::summing::{self, Subject, Summing};
+use super::viewshed::Viewing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Tool {
@@ -26,6 +27,7 @@ enum Tool {
     Zones,
     Volume,
     Water,
+    Viewshed,
     Compare,
     Calculate,
     Reclassify,
@@ -39,13 +41,14 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 16] = [
+    const ALL: [Tool; 17] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
         Tool::Zones,
         Tool::Volume,
         Tool::Water,
+        Tool::Viewshed,
         Tool::Compare,
         Tool::Calculate,
         Tool::Reclassify,
@@ -66,6 +69,7 @@ impl Tool {
             | Tool::Zones
             | Tool::Volume
             | Tool::Water
+            | Tool::Viewshed
             | Tool::Compare
             | Tool::CutAndFill => false,
             Tool::Calculate
@@ -100,6 +104,7 @@ impl Tool {
             Tool::Zones => "Zones",
             Tool::Volume => "Volume",
             Tool::Water => "Fill with water",
+            Tool::Viewshed => "Viewshed",
             Tool::Compare => "Compare",
             Tool::Calculate => "Calculate",
             Tool::Reclassify => "Reclassify",
@@ -200,6 +205,7 @@ pub struct Analysing {
     answer: Option<(Question, Result<Answer, String>)>,
     asking: Option<(Question, Job<Result<Answer, String>>)>,
     pub summing: Summing,
+    pub viewing: Viewing,
     pub computing: Computing,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
@@ -217,6 +223,7 @@ impl Analysing {
             answer: None,
             asking: None,
             summing: Summing::new(),
+            viewing: Viewing::new(),
             computing: Computing::new(),
             marked: None,
         }
@@ -233,6 +240,11 @@ impl Analysing {
     /// Whether a click on the map gives the tool in use its place: that of the water.
     pub fn takes_place(&self) -> bool {
         self.tool == Tool::Water
+    }
+
+    /// Whether the tool in use follows the pointer over the map: that of the viewshed.
+    pub fn follows_pointer(&self) -> bool {
+        self.tool == Tool::Viewshed
     }
 
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
@@ -294,16 +306,19 @@ impl Analysing {
     pub fn rest(&mut self) {
         self.question = None;
         self.marked = None;
+        self.viewing.rest();
         self.stop_drawing();
     }
 
     /// The file of a layer has changed, or the layer is gone.
     pub fn forget(&mut self, layer: LayerId) {
         self.summing.forget(layer);
+        self.viewing.forget(layer);
     }
 
     pub fn stop(&self) {
         self.summing.stop();
+        self.viewing.stop();
         self.computing.making.stop();
     }
 
@@ -311,6 +326,7 @@ impl Analysing {
     pub fn is_idle(&self) -> bool {
         self.asking.is_none()
             && self.summing.is_idle()
+            && self.viewing.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
     }
@@ -404,6 +420,7 @@ impl Analysing {
         });
         if self.tool != before {
             self.computing.making.rest();
+            self.viewing.rest();
             actions.push(Action::ShowChart(self.has_chart()));
         }
         if self.tool != before && self.takes_line() && self.drawing().is_none() {
@@ -445,6 +462,17 @@ impl Analysing {
                     band: self.pick.band(raster),
                 };
                 (self.summing).show_water(ui, subject, around.map, actions);
+            }
+            Tool::Viewshed => {
+                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let subject = Subject {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                (self.viewing).show(ui, subject, around.map, actions);
             }
             Tool::Compare => {
                 self.pick.choose_layer(ui, "Layer:", rasters, None);
@@ -647,6 +675,7 @@ impl Analysing {
                 Tool::Count | Tool::Zones | Tool::Volume | Tool::Compare | Tool::CutAndFill => {
                     "The numbers of this tool are in the panel Results."
                 }
+                Tool::Viewshed => "What the eye sees is drawn on the map, and its numbers are in the panel Analyse.",
                 _ => "The tool in use makes a new file, which becomes a layer.",
             });
             return;

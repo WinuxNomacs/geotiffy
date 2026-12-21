@@ -161,7 +161,7 @@ pub struct Scene {
     pub labels_shown: Vec<(String, Pos2)>,
     /// The most that the scene draws of a vector layer above the ground, as [`Shapes3d::size`] counts it.
     pub most_lifted: usize,
-    /// The surface of the water of a hollow, over all the rest.
+    /// The surface of the water of a hollow, or of what an eye sees, over all the rest.
     pub water: Option<Arc<Shapes3d>>,
     /// The surface that the card has, and the number it knows it by.
     water_on_card: Option<(Arc<Shapes3d>, u64)>,
@@ -1470,8 +1470,10 @@ impl App {
         // What is drawn above the ground is left out of the pictures over it, with a new version of them.
         self.follow_lifted();
         let draped = self.draped();
-        let water =
-            (self.water_shown()).and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()));
+        let show = self.analysing.viewing.show;
+        let water = (self.water_shown())
+            .and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()))
+            .or_else(|| Some(self.viewshed_shown()?.drawn(show).surface.clone()));
         let Some(scene) = &mut self.scene else {
             return;
         };
