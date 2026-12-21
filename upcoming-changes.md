@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is being built on the branch `surveys-1-grid-and-statistics`. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -283,12 +283,12 @@ layers and vector layers on the map.
 1. **Onto one grid, and statistics across layers.** `--like <file>` for the commands that write rasters (`calculate`, `convert`): the grid, place
    and coordinate system of that file. The calculator gets `mean`, `median`, `sum`, `stdev` (standard deviation), `range` and `count` (the values
    with data) of any number of values, so that "statistics across several rasters" is one formula, in the window, the command line and Python. Small.
-   **Built** on the branch `surveys-1-grid-and-statistics`: the functions in `formula.rs` (at most 1000 values; those without data are left out);
+   **Done** (merged from `surveys-1-grid-and-statistics`): the functions in `formula.rs` (at most 1000 values; those without data are left out);
    `Like` in `convert.rs`, through `sheets::arrange` (a fixed grid, `Grid::overlap_of`) and `task.rs` (`common_grid`, `plan_on`: a result with
    `like` covers all of that grid). Every command with `--pixel-size` takes `--like`, but `contours`, which refuses it. Window: "Grid:" in
    "Export" and "Analyse" (`app/making/form.rs`), the layer's file read in the job threads (`making.rs`, `like_of`). Python: `like=` a raster or a
    path (`_options.py`, `options.rs`). Tests in `formula.rs`, `crates/core/tests/{computing,exporting,joining}.rs`, `app/tests/exporting.rs`,
-   `test_tools.py`. Left: the full suite, `check-window`, the merge.
+   `test_tools.py`, `command_line.rs`. Checked in the real window on Windows and in WSL; the suite passes on Windows and in the el9 container.
 2. **Raster to polygons.** The tool "Polygons" in "Analyse", and `geotiffy polygons`: the pixels of one value that touch become a polygon with
    that value, written as GeoJSON, Shapefile or GeoPackage (as contours are), and shown as a layer. Read by rows, never the whole raster; a limit
    on the number of polygons, said before writing, since a noisy raster makes millions. With GDAL's polygonize if it reads by rows (to check in its
