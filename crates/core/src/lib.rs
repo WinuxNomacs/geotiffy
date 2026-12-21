@@ -22,6 +22,7 @@ mod engine;
 mod error;
 mod feature_colours;
 mod features;
+mod features_3d;
 mod finish;
 mod formula;
 mod gaps;
@@ -77,6 +78,7 @@ mod terrain;
 mod text;
 mod tile_cache;
 mod translate;
+mod triangles;
 mod volumes;
 mod web;
 mod within;
@@ -109,6 +111,10 @@ pub use features::{
     Column, DecimalMark, Entry, FeatureShape, Features, FileLayer, FileLook, Holds, PointTable,
     Separator, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample,
     VectorInfo,
+};
+pub use features_3d::{
+    Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,
+    Shapes3d,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use formula::{Formula, Mistake, Named};

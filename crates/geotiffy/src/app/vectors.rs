@@ -27,6 +27,8 @@ pub struct VectorShown {
     pub style_problem: Option<String>,
     /// The look in which it would have opened with nothing kept and nothing chosen.
     pub first: VectorStyle,
+    /// The features that its tiles leave out, by their number: those that the 3D view shows at their heights.
+    pub left_out: Option<Arc<Vec<bool>>>,
 }
 
 /// A style that was asked for, or `None` when no file was chosen.
@@ -259,6 +261,7 @@ impl App {
             problem: None,
             style_problem,
             first,
+            left_out: None,
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
@@ -523,9 +526,31 @@ impl App {
             what: What::Vector {
                 features: features.clone(),
                 style,
+                left_out: shown.left_out.clone(),
             },
         });
         self.reader.set_source(layer, source);
+    }
+
+    /// Leaves out of the tiles of each vector layer the features that the 3D view shows at their heights, and puts back
+    /// those it no longer shows so.
+    pub(super) fn follow_lifted(&mut self) {
+        let layers: Vec<LayerId> = self.vectors.keys().copied().collect();
+        for layer in layers {
+            let wanted = (self.scene.as_ref()).and_then(|scene| scene.left_out(layer));
+            let Some(shown) = self.vectors.get_mut(&layer) else {
+                continue;
+            };
+            let is_same = match (&shown.left_out, &wanted) {
+                (None, None) => true,
+                (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+                _ => false,
+            };
+            if !is_same {
+                shown.left_out = wanted;
+                self.draw_vector_anew(layer);
+            }
+        }
     }
 
     fn assumed(&self, layer: LayerId) -> Option<Crs> {

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use eframe::egui::{self, DragValue, RichText, Ui, vec2};
 use geotiffy_core::{
-    ColourBy, Features, Finish, Holds, Key, Label, LayerId, MOST_FEATURE_CLASSES, PointShape,
-    Quantity, Ramp, Split, VectorLayer, VectorStyle,
+    ColourBy, Features, Finish, HIGHEST_RAISE, Holds, In3d, Key, Label, LayerId,
+    MOST_FEATURE_CLASSES, PointShape, Quantity, Raise, Ramp, Split, VectorLayer, VectorStyle,
 };
 
 use super::labels::Told;
@@ -19,6 +19,8 @@ use super::styling::{Styling, choice, choose_ramp, file_buttons, labelled, stead
 const FIRST_RAMP: Ramp = Ramp::Viridis;
 /// As many classes as numbers get until another count is asked for.
 const FIRST_CLASSES: usize = 5;
+/// How high polygons are raised until another height is asked for, in the units of the heights.
+const FIRST_RAISE: f64 = 10.0;
 
 /// What the colours of the features follow.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +115,8 @@ impl Styling {
             ui.separator();
             show_labels(ui, vector, features, &mut style, labels);
         }
+        ui.separator();
+        show_in_3d(ui, vector, &mut style);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             file_buttons(ui, id, true, actions);
@@ -518,6 +522,100 @@ fn show_labels(
         Some(Err(message)) => warning(ui, message),
         None => {}
     }
+}
+
+/// Where the 3D view draws the features: at their heights, on the ground, or polygons raised from it.
+fn show_in_3d(ui: &mut Ui, vector: &VectorLayer, style: &mut VectorStyle) {
+    const AT_HEIGHTS: &str = "At their heights";
+    const ON_GROUND: &str = "On the ground";
+    const RAISED: &str = "Polygons raised";
+    let info = &vector.info;
+    let chosen = match &style.in_3d {
+        In3d::AtHeights => AT_HEIGHTS,
+        In3d::OnGround => ON_GROUND,
+        In3d::Raised(_) => RAISED,
+    };
+    let mut in_3d = style.in_3d.clone();
+    choice(ui, "In 3D:", chosen, |ui| {
+        let hint = "Features with a height at every corner are drawn at them; the others lie on the ground";
+        let at = ui.selectable_label(matches!(in_3d, In3d::AtHeights), AT_HEIGHTS);
+        if at.on_hover_text(hint).clicked() {
+            in_3d = In3d::AtHeights;
+        }
+        let hint = "All features lie on the ground, as on the flat map";
+        let on = ui.selectable_label(matches!(in_3d, In3d::OnGround), ON_GROUND);
+        if on.on_hover_text(hint).clicked() {
+            in_3d = In3d::OnGround;
+        }
+        let hint = "Polygons stand on the lowest ground under their corners, with walls and a roof";
+        let is_raised = matches!(in_3d, In3d::Raised(_));
+        let raised = egui::Button::selectable(is_raised, RAISED);
+        let raised = ui.add_enabled(info.polygons > 0, raised);
+        let raised = raised
+            .on_hover_text(hint)
+            .on_disabled_hover_text("The layer has no polygons");
+        if raised.clicked() && !is_raised {
+            in_3d = In3d::Raised(Raise::By(FIRST_RAISE));
+        }
+    });
+    if let In3d::Raised(raise) = &mut in_3d {
+        const A_HEIGHT: &str = "A height";
+        let chosen = match raise {
+            Raise::By(_) => A_HEIGHT.to_owned(),
+            Raise::Column(name) => name.clone(),
+        };
+        let mut picked = None;
+        choice(ui, "Raised by:", &chosen, |ui| {
+            let by = ui.selectable_label(matches!(raise, Raise::By(_)), A_HEIGHT);
+            if by.on_hover_text("The same for all").clicked() {
+                picked = Some(Raise::By(FIRST_RAISE));
+            }
+            for column in &info.columns {
+                let is_it = matches!(raise, Raise::Column(name) if *name == column.name);
+                // A style keeps names up to a length.
+                if is_kept(&column.name) {
+                    let label = ui.selectable_label(is_it, &column.name);
+                    if label.clicked() && !is_it {
+                        picked = Some(Raise::Column(column.name.clone()));
+                    }
+                } else {
+                    let entry = egui::Button::selectable(false, &column.name);
+                    ui.add_enabled(false, entry)
+                        .on_disabled_hover_text("The name is too long to raise by");
+                }
+            }
+        });
+        if let Some(picked) = picked
+            && !matches!((&picked, &*raise), (Raise::By(_), Raise::By(_)))
+        {
+            *raise = picked;
+        }
+        match raise {
+            Raise::By(height) => {
+                labelled(ui, "Height:", |ui, label| {
+                    let field = DragValue::new(height)
+                        .range(0.1..=HIGHEST_RAISE)
+                        .speed(0.5)
+                        .max_decimals(1);
+                    ui.add(field)
+                        .on_hover_text("In the units of the heights of the ground")
+                        .labelled_by(label);
+                });
+            }
+            Raise::Column(_) => note(
+                ui,
+                "Each polygon is raised by its number there, in the units of the heights of the ground. Those without one \
+                 are drawn at their heights.",
+            ),
+        }
+    }
+    if matches!(in_3d, In3d::AtHeights) && info.heights.is_none() {
+        note(
+            ui,
+            "The file has no heights, so that it lies on the ground.",
+        );
+    }
+    style.in_3d = in_3d;
 }
 
 /// The colour of the layer, and what lines, points and fills look like.

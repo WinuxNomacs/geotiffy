@@ -1002,6 +1002,46 @@ fn the_panel_gives_a_vector_layer_its_width_size_shape_and_fill_and_draws_it_ane
 }
 
 #[test]
+fn the_panel_says_where_the_3d_view_draws_a_layer_and_raises_polygons_by_a_height_or_a_column() {
+    use geotiffy_core::{HIGHEST_RAISE, In3d, Raise};
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = open_fields(folder.path());
+    let no_heights = "The file has no heights, so that it lies on the ground.";
+    assert_eq!(look(&mut window).in_3d, In3d::AtHeights);
+    window.get_by_label(no_heights);
+
+    choose(&mut window, "In 3D:", "On the ground");
+    assert_eq!(look(&mut window).in_3d, In3d::OnGround);
+    assert!(window.query_by_label(no_heights).is_none());
+
+    choose(&mut window, "In 3D:", "Polygons raised");
+    assert_eq!(look(&mut window).in_3d, In3d::Raised(Raise::By(10.0)));
+    type_number(&mut window, "Height:", "25");
+    assert_eq!(look(&mut window).in_3d, In3d::Raised(Raise::By(25.0)));
+    // No higher than the 3D view raises them.
+    type_number(&mut window, "Height:", "999999");
+    assert_eq!(
+        look(&mut window).in_3d,
+        In3d::Raised(Raise::By(HIGHEST_RAISE))
+    );
+
+    choose(&mut window, "Raised by:", "trees");
+    assert_eq!(
+        look(&mut window).in_3d,
+        In3d::Raised(Raise::Column("trees".into()))
+    );
+    window.get_by_label_contains("Each polygon is raised by its number there");
+    assert!(window.query_by_label("Height:").is_none());
+    // Choosing it again keeps the column.
+    choose(&mut window, "In 3D:", "Polygons raised");
+    assert_eq!(
+        look(&mut window).in_3d,
+        In3d::Raised(Raise::Column("trees".into()))
+    );
+}
+
+#[test]
 fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
     let folder = tempfile::tempdir().unwrap();
     let mut window = open_fields(folder.path());

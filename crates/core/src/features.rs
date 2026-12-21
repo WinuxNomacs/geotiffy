@@ -163,6 +163,9 @@ pub struct Features {
     pub(crate) corners: Vec<(f64, f64)>,
     /// One for each corner, or none at all. NaN for a corner without a height.
     heights: Vec<f64>,
+    /// Heights above the ground, as a KML says with `relativeToGround`, which only the 3D view counts: elsewhere they are
+    /// none. One for each corner, or none at all, NaN for a corner without one.
+    above_ground: Vec<f64>,
     /// Where each run of corners ends.
     pub(crate) rings: Vec<u32>,
     /// What each shape is, and where its rings end.
@@ -342,6 +345,29 @@ impl Features {
         };
         let all = (self.feature_heights).get_or_init(|| (0..self.len()).map(of).collect());
         all.get(feature).copied().filter(|(low, _)| !low.is_nan())
+    }
+
+    /// The height of each corner, NaN where one has none. Empty when the file gives none.
+    pub(crate) fn corner_heights(&self) -> &[f64] {
+        &self.heights
+    }
+
+    /// The height of each corner above the ground, NaN where one has none. Empty when the file gives none.
+    pub(crate) fn corner_heights_above_ground(&self) -> &[f64] {
+        &self.above_ground
+    }
+
+    /// The shapes of a feature, each with where the corners of each of its rings begin and end.
+    pub(crate) fn shapes_of(
+        &self,
+        feature: usize,
+    ) -> impl Iterator<Item = (ShapeKind, Vec<(usize, usize)>)> + '_ {
+        let (first, end) = between(&self.ends, feature, |&end| end);
+        (first..end).map(|shape| {
+            let (first, end) = between(&self.shapes, shape, |shape| shape.1);
+            let rings = (first..end).map(|ring| between(&self.rings, ring, |&end| end));
+            (self.shapes[shape].0, rings.collect())
+        })
     }
 
     /// What a feature has in a column, both counted from 0. `None` when the file does not say.
@@ -652,6 +678,7 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
             },
             corners: Vec::new(),
             heights: Vec::new(),
+            above_ground: Vec::new(),
             rings: Vec::new(),
             shapes: Vec::new(),
             ends: Vec::new(),
@@ -820,6 +847,7 @@ impl Reading {
                 },
                 corners: Vec::new(),
                 heights: Vec::new(),
+                above_ground: Vec::new(),
                 rings: Vec::new(),
                 shapes: Vec::new(),
                 ends: Vec::new(),
@@ -963,31 +991,48 @@ impl Reading {
         }
         let mut points = Vec::with_capacity(count);
         geometry.get_points(&mut points);
-        self.add_points(points, has_heights, closes)
+        self.add_points(points, has_heights, false, closes)
     }
 
-    /// Adds a run of corners with their heights, NaN where one has none, as [`Reading::add_ring`] does.
-    fn add_corners(&mut self, corners: &[(f64, f64, f64)], closes: bool) -> Result<bool> {
+    /// Adds a run of corners with their heights, NaN where one has none, as [`Reading::add_ring`] does. Heights
+    /// `above_ground` are kept apart, and the corners have none.
+    fn add_corners(
+        &mut self,
+        corners: &[(f64, f64, f64)],
+        above_ground: bool,
+        closes: bool,
+    ) -> Result<bool> {
         let has_heights = corners.iter().any(|corner| !corner.2.is_nan());
-        self.add_points(corners.to_vec(), has_heights, closes)
+        let (heights, above) = match above_ground {
+            true => (false, has_heights),
+            false => (has_heights, false),
+        };
+        self.add_points(corners.to_vec(), heights, above, closes)
     }
 
     fn add_points(
         &mut self,
         mut points: Vec<(f64, f64, f64)>,
         has_heights: bool,
+        has_above: bool,
         closes: bool,
     ) -> Result<bool> {
         // With the corner that may be added.
         let count = points.len() + usize::from(closes);
         let found = &mut self.found;
         let widens = has_heights && found.heights.is_empty();
+        let widens_above = has_above && found.above_ground.is_empty();
         let mut bytes = size_of::<u32>() + count * size_of::<(f64, f64)>();
-        if widens {
-            bytes += found.corners.len() * size_of::<f64>();
-        }
-        if has_heights || !found.heights.is_empty() {
-            bytes += count * size_of::<f64>();
+        for (widens, has, kept) in [
+            (widens, has_heights, &found.heights),
+            (widens_above, has_above, &found.above_ground),
+        ] {
+            if widens {
+                bytes += found.corners.len() * size_of::<f64>();
+            }
+            if has || !kept.is_empty() {
+                bytes += count * size_of::<f64>();
+            }
         }
         // Before any of it is copied.
         self.use_memory(bytes)?;
@@ -1005,12 +1050,19 @@ impl Reading {
         if widens {
             found.heights.resize(found.corners.len(), f64::NAN);
         }
+        if widens_above {
+            found.above_ground.resize(found.corners.len(), f64::NAN);
+        }
         found.corners.extend(points.iter().map(|it| (it.0, it.1)));
-        if has_heights {
-            let heights = points.iter().map(|it| it.2);
-            found.heights.extend(heights);
-        } else if !found.heights.is_empty() {
-            found.heights.resize(found.corners.len(), f64::NAN);
+        for (has, kept) in [
+            (has_heights, &mut found.heights),
+            (has_above, &mut found.above_ground),
+        ] {
+            if has {
+                kept.extend(points.iter().map(|it| it.2));
+            } else if !kept.is_empty() {
+                kept.resize(found.corners.len(), f64::NAN);
+            }
         }
         found.rings.push(found.corners.len() as u32);
         Ok(true)

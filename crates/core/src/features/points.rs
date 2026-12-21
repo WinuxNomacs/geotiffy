@@ -637,6 +637,7 @@ impl PointTable {
                 },
                 corners: Vec::new(),
                 heights: Vec::new(),
+                above_ground: Vec::new(),
                 rings: Vec::new(),
                 shapes: Vec::new(),
                 ends: Vec::new(),

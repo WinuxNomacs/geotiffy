@@ -3,10 +3,11 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, Key, LayerContent,
-    Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape, Project,
-    ProjectLayer, ProjectScene, Quantity, Ramp, Raster, Recipe, Separator, Service, Shade, Split,
-    Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
+    Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d, Key,
+    LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape,
+    Project, ProjectLayer, ProjectScene, Quantity, Raise, Ramp, Raster, Recipe, Separator, Service,
+    Shade, Split, Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web,
+    convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -792,6 +793,30 @@ fn a_project_keeps_its_vector_layers_and_only_then_older_programs_refuse_it() {
             "{kept}"
         );
     }
+    // Where the 3D view draws them is kept as well, in the version that has the 3D view, and only written when it is not
+    // at their heights.
+    assert!(!text.contains("in_3d"), "{text}");
+    for in_3d in [
+        In3d::OnGround,
+        In3d::Raised(Raise::Column("storeys".into())),
+        In3d::Raised(Raise::By(3.5)),
+    ] {
+        let mut raised = project.clone();
+        let LayerContent::Vector { style, .. } = &mut raised.layers[0].content else {
+            panic!()
+        };
+        style.in_3d = in_3d;
+        raised.save(&file, true).unwrap();
+        assert_eq!(version(&file), 5);
+        assert_eq!(Project::load(&file).unwrap(), raised);
+    }
+    let both = refused(&|layer| {
+        layer["vector"]["in_3d"] = serde_json::json!({"on_ground": true, "raised_by": 2})
+    });
+    assert!(
+        both.contains("layer 1 says in more than one way where the 3D view draws it"),
+        "{both}"
+    );
     let shape = refused(&|layer| layer["vector"]["shape"] = "star".into());
     assert!(
         shape.contains("layer 1 has points of a shape that this version of Geotiffy does not know"),
@@ -833,6 +858,7 @@ fn a_project_keeps_its_vector_layers_and_only_then_older_programs_refuse_it() {
             as fn(&mut VectorStyle, &mut f32),
         |style, _| style.size = f32::NAN,
         |style, _| style.fill = -0.5,
+        |style, _| style.in_3d = In3d::Raised(Raise::By(-1.0)),
         |_, opacity| *opacity = f32::INFINITY,
     ] {
         let mut project = project.clone();

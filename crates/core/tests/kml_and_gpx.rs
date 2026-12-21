@@ -264,6 +264,77 @@ fn a_kml_gives_each_folder_with_places_as_a_layer() {
     let walk = vec![(3.0, 45.0, NONE), (3.01, 45.01, NONE)];
     assert!(same(&shapes(&others, 1), &[(ShapeKind::Line, vec![walk])]));
     assert_eq!((others.info().polygons, others.info().lines), (1, 1));
+    assert_eq!(others.info().heights, None);
+}
+
+#[test]
+fn heights_above_the_ground_stand_on_it_in_3d_and_count_as_none_elsewhere() {
+    use geotiffy_core::{In3d, PlacedFeatures, VectorStyle};
+    use std::sync::Arc;
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("lines.kml");
+    let line = |mode: &str, height: f64, y: f64| {
+        format!(
+            "<Placemark><LineString><altitudeMode>{mode}</altitudeMode>\
+             <coordinates>3,{y},{height} 3.1,{y},{height}</coordinates></LineString></Placemark>"
+        )
+    };
+    let lines = [
+        line("relativeToGround", 10.0, 45.0),
+        line("absolute", 50.0, 45.1),
+        line("clampToGround", 20.0, 45.2),
+        // Over a place without ground, it has no height.
+        line("relativeToGround", 10.0, 45.3),
+    ];
+    let text = format!(
+        r#"<kml xmlns="http://www.opengis.net/kml/2.2"><Document>{}</Document></kml>"#,
+        lines.concat()
+    );
+    fs::write(&path, text).unwrap();
+    let features = read(&path, None).unwrap();
+    assert_eq!(features.info().heights, Some((50.0, 50.0)));
+    assert!(same(
+        &shapes(&features, 0),
+        &[(
+            ShapeKind::Line,
+            vec![vec![(3.0, 45.0, NONE), (3.1, 45.0, NONE)]]
+        )]
+    ));
+
+    let placed = PlacedFeatures::new(Arc::new(features), None, None).unwrap();
+    let style = VectorStyle::nth(0);
+    let mut asked = Vec::new();
+    let mut ground = |places: &[(f64, f64)]| {
+        asked.extend_from_slice(places);
+        let under = |&(_, y): &(f64, f64)| (y < 45.25).then_some(100.0 + y);
+        Ok(places.iter().map(under).collect())
+    };
+    let shapes = placed
+        .shapes_3d(&style, (78_000.0, 111_000.0), &mut ground)
+        .unwrap();
+    assert_eq!(shapes.lifted, [true, true, false, false]);
+    let height = |piece: usize| (shapes.pieces[piece].from[2], shapes.pieces[piece].to[2]);
+    assert_eq!(shapes.pieces.len(), 2);
+    assert_eq!(height(0), (155.0, 155.0));
+    assert_eq!(height(1), (50.0, 50.0));
+    // Only where the heights are above it, at once.
+    assert_eq!(asked, [(3.0, 45.0), (3.1, 45.0), (3.0, 45.3), (3.1, 45.3)]);
+
+    // On the ground, nothing stands on it, and it is not asked for.
+    asked.clear();
+    let flat = VectorStyle {
+        in_3d: In3d::OnGround,
+        ..style
+    };
+    let mut ground = |places: &[(f64, f64)]| {
+        asked.extend_from_slice(places);
+        Ok(vec![Some(0.0); places.len()])
+    };
+    let shapes = placed
+        .shapes_3d(&flat, (78_000.0, 111_000.0), &mut ground)
+        .unwrap();
+    assert!(shapes.pieces.is_empty() && asked.is_empty());
 }
 
 #[test]

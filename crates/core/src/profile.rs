@@ -117,9 +117,16 @@ impl Profile {
 impl PlacedRaster {
     /// The values of a band, counted from 1, along a line on the map.
     pub fn values_along(&self, profile: &Profile, band: usize) -> Result<ProfileValues> {
+        let places: Vec<_> = profile.points.iter().map(|point| point.place).collect();
+        self.values_at_places(&places, band)
+    }
+
+    /// The values of a band, counted from 1, at places on the map, as the heights of the ground under the corners of
+    /// features. They are read a few blocks at a time, so places that follow each other should lie near each other.
+    pub fn values_at_places(&self, places: &[(f64, f64)], band: usize) -> Result<ProfileValues> {
         let info = self.raster().info();
         let about = self.raster().number_band(band)?;
-        let mut places: Vec<_> = profile.points.iter().map(|point| point.place).collect();
+        let mut places = places.to_vec();
         self.find_pixels(&mut places);
         let pixels: Vec<Option<(usize, usize)>> = (places.into_iter())
             .map(|(x, y)| {

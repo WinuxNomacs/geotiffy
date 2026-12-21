@@ -79,6 +79,9 @@ pub(super) type Ring = Vec<(f64, f64, f64)>;
 #[derive(Debug, Default)]
 pub(super) struct Place {
     pub(super) shapes: Vec<(ShapeKind, Vec<Ring>)>,
+    /// For each of `shapes`, whether its heights are above the ground, as a KML says with `relativeToGround`. Those that
+    /// it leaves out are not.
+    pub(super) above_ground: Vec<bool>,
     pub(super) values: Vec<(String, String)>,
     /// How the file says that it looks.
     pub(super) look: Option<FileLook>,
@@ -761,6 +764,7 @@ impl Building {
         let first = reading.found.shapes.len();
         let Place {
             shapes,
+            above_ground,
             values,
             look,
         } = place;
@@ -779,9 +783,11 @@ impl Building {
         };
         reading.use_memory(size_of::<u32>())?;
         self.look_of.push(look);
-        for (kind, rings) in shapes {
+        for (shape, (kind, rings)) in shapes.into_iter().enumerate() {
+            let above_ground = above_ground.get(shape).copied().unwrap_or(false);
             for (index, ring) in rings.iter().enumerate() {
-                let is_added = reading.add_corners(ring, kind == ShapeKind::Polygon)?;
+                let closes = kind == ShapeKind::Polygon;
+                let is_added = reading.add_corners(ring, above_ground, closes)?;
                 // The holes of nothing are not a shape.
                 if kind == ShapeKind::Polygon && index == 0 && !is_added {
                     break;

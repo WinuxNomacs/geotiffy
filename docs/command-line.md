@@ -118,7 +118,8 @@ KML, KMZ and GPX files are listed and read in the same way, and `format` names t
 named after the document, or else the file. A GPX has the layers `waypoints`, `routes`, `tracks` and `track_points`, those that it
 has. Two layers of the same name are told apart by a number, as in `Wells (2)`. A KMZ is read from its `doc.kml`, or else the first
 `.kml` at its top, without unpacking it. The columns are the `name`, `description`, `time`, `begin` and `end` of a place, and the
-values of its `ExtendedData`. Heights count only where the file says `absolute`, and `altitudeMode` keeps what it says. Nothing is
+values of its `ExtendedData`. Heights count only where the file says `absolute`, and `altitudeMode` keeps what it says; those it says
+are `relativeToGround` stand on the ground in the 3D view of the window. Nothing is
 ever fetched: links are only counted. Coordinates are in WGS 84. A place takes the colours, the width of lines and whether it is
 filled and outlined from its style in the same file (its own, or one that it names with `styleUrl`), which `picture` draws unless
 another style is given. More than 1 GB of KML, also inside a KMZ, is an error.
@@ -836,6 +837,11 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   "size": 13, "colour": "#000000" }`, with the height of the text in pixels (6 to 100) and its colour. Without `label`, nothing is
   written. The text is beside a point, inside a polygon and along a line, and has a thin edge that it is read against. A label that
   would lie over another is left out. The font is built in, with Latin, Greek and Cyrillic letters; another letter is a small box.
+- `in_3d` in `vector` says where the 3D view of the window draws the features: `{ "on_ground": true }` all on the ground,
+  `{ "raised_by": 25 }` polygons raised by a height (in the units of the heights of the ground, at most 100,000), or
+  `{ "raised_by_column": "floors" }` by what a column holds, from the lowest ground under their corners, with walls and a roof.
+  Without it, features with a height at every corner are drawn at them, and the others lie on the ground. Pictures are flat, and draw
+  all features.
 - A basemap names a service Geotiffy lists by its word in `service`
   (`openstreetmap` or `sentinel-2-cloudless`), or another by `name`, `address`, `finest_level` (at most 22, 19 when left out)
   and `credit`. The address is kept without what follows its `?`, so a key there never goes into the project. A key before the `?`, as in a path, does.

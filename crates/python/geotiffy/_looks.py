@@ -109,6 +109,14 @@ class VectorStyle:
     to 100 and 13 without it, and `"colour"` its colour as "#rrggbb", black without it. A label that would lie over another is
     left out, and a letter that the built-in font lacks is drawn as a small box.
     """
+    in_3d: Mapping[str, Any] | None = field(default=None, hash=False)
+    """Where the 3D view of the window draws the features, as a style file says it. Without it, those with a height at every
+    corner are drawn at them, and the others lie on the ground.
+
+    `{"on_ground": True}` lays them all on the ground. `{"raised_by": 25}` raises polygons by a height in the units of the heights
+    of the ground, from the lowest ground under their corners, with walls and a roof, and `{"raised_by_column": "floors"}` by
+    what a column holds.
+    """
 
     def __post_init__(self) -> None:
         colour = self.colour
@@ -128,10 +136,13 @@ class VectorStyle:
             raise TypeError(f"colour_by is a dictionary, and not {type(self.colour_by).__name__}")
         if self.label is not None and not isinstance(self.label, Mapping):
             raise TypeError(f"label is a dictionary, and not {type(self.label).__name__}")
+        if self.in_3d is not None and not isinstance(self.in_3d, Mapping):
+            raise TypeError(f"in_3d is a dictionary, and not {type(self.in_3d).__name__}")
         # The engine checks the rest, and says the rule as a file would hold it, so that a look that is read equals the one saved.
         checked = json.loads(_engine.vector_style(self._given()))["vector"]
         object.__setattr__(self, "colour_by", checked.get("colour_by"))
         object.__setattr__(self, "label", checked.get("label"))
+        object.__setattr__(self, "in_3d", checked.get("in_3d"))
         for name in ["line_width", "point_size", "fill"]:
             object.__setattr__(self, name, float(checked[name]))
 
@@ -157,6 +168,7 @@ class VectorStyle:
             look.get("shape", "circle"),
             look.get("colour_by"),
             look.get("label"),
+            look.get("in_3d"),
         )
 
     def _given(self) -> str:
@@ -172,6 +184,8 @@ class VectorStyle:
             look["colour_by"] = dict(self.colour_by)
         if self.label is not None:
             look["label"] = {"size": 13, "colour": "#000000", **self.label}
+        if self.in_3d is not None:
+            look["in_3d"] = dict(self.in_3d)
         return json.dumps({"geotiffy_vector_style": 1, "vector": look}, default=to_plain, allow_nan=False)
 
 

@@ -646,6 +646,284 @@ fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     assert_eq!(middle(&mut window), bare);
 }
 
+/// How many pixels of the map are of a colour, give or take a little, as it is drawn now.
+fn pixels_of(window: &mut Window, colour: [u8; 3]) -> usize {
+    wait(window, "the tiles", is_quiet);
+    window.run_steps(2);
+    let canvas = app(window).canvas;
+    let picture = window.render().unwrap();
+    let scale = picture.width() as f32 / 1000.0;
+    let (west, north) = (
+        (canvas.left() * scale) as u32,
+        (canvas.top() * scale) as u32,
+    );
+    let (east, south) = (
+        (canvas.right() * scale) as u32,
+        (canvas.bottom() * scale) as u32,
+    );
+    let is_it = |pixel: [u8; 4]| (0..3).all(|at| pixel[at].abs_diff(colour[at]) <= 8);
+    (north..south.min(picture.height()))
+        .flat_map(|y| (west..east.min(picture.width())).map(move |x| (x, y)))
+        .filter(|&(x, y)| is_it(picture.get_pixel(x, y).0))
+        .count()
+}
+
+/// The versions of the shapes of a layer that are on the graphics card.
+fn shapes_on_card(window: &mut Window, layer: LayerId) -> Vec<u64> {
+    let on_card = app(window).scene_card.clone().unwrap();
+    let on_card = on_card.lock().unwrap();
+    let mut versions: Vec<u64> = (on_card.iter())
+        .filter_map(|held| match held {
+            crate::app::scene3d::Held::Shapes((key, version)) if key.layer == layer => {
+                Some(version.style)
+            }
+            _ => None,
+        })
+        .collect();
+    versions.sort();
+    versions
+}
+
+#[test]
+fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_map_has_it_all_again()
+ {
+    let (folder, path) = hills();
+    // A square far above the middle of the hills, out of sight, and a well on the ground, away from them.
+    let above = folder.path().join("above.geojson");
+    let corner = |(x, y): (f64, f64)| format!("[{x}, {y}, 20000]");
+    let square = [
+        (501_200.0, 4_982_300.0),
+        (501_800.0, 4_982_300.0),
+        (501_800.0, 4_981_700.0),
+    ];
+    let square = [
+        square[0],
+        square[1],
+        square[2],
+        (501_200.0, 4_981_700.0),
+        square[0],
+    ];
+    let ring: Vec<String> = square.into_iter().map(corner).collect();
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [
+            {{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}},
+            {{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Point", "coordinates": [499000, 4984000]}}}}
+        ]}}"#,
+        ring.join(", ")
+    );
+    fs::write(&above, text).unwrap();
+    let mut window = in_3d(
+        &[&path, &above],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    app(&mut window).scene.as_mut().unwrap().is_lit = false;
+    let layer = app(&mut window).map.layers()[0].id();
+    let context = window.ctx.clone();
+    let restyle = |window: &mut Window, change: &dyn Fn(&mut VectorStyle)| {
+        let LayerData::Vector(vector) = &app(window).map.layer(layer).unwrap().data else {
+            panic!("not a vector");
+        };
+        let mut style = vector.style.clone();
+        change(&mut style);
+        app(window).change_vector_style(layer, style, &context);
+    };
+    const MAGENTA: [u8; 3] = [255, 0, 255];
+    const CYAN: [u8; 3] = [0, 255, 255];
+    restyle(&mut window, &|style| {
+        style.colour = MAGENTA;
+        style.fill = 1.0;
+    });
+    // Out of sight, and left out of the ground; the well has no height and stays on it.
+    assert_eq!(pixels_of(&mut window, MAGENTA), 0);
+    let left_out = |window: &mut Window| {
+        let shown = &app(window).vectors[&layer];
+        shown.left_out.as_deref().cloned()
+    };
+    assert_eq!(left_out(&mut window), Some(vec![true, false]));
+    let first = shapes_on_card(&mut window, layer);
+    assert_eq!(first.len(), 1);
+
+    // Restyled while its shapes are on the card: new ones take their place, and the old ones leave it.
+    restyle(&mut window, &|style| style.colour = CYAN);
+    assert_eq!(pixels_of(&mut window, CYAN), 0);
+    window.run_steps(4);
+    let second = shapes_on_card(&mut window, layer);
+    assert!(second.len() == 1 && second != first, "{first:?} {second:?}");
+    assert_eq!(left_out(&mut window), Some(vec![true, false]));
+
+    // Raised from the ground, which the heights give, its roof stands over the hills.
+    let raised = geotiffy_core::In3d::Raised(geotiffy_core::Raise::By(50.0));
+    restyle(&mut window, &|style| style.in_3d = raised.clone());
+    assert!(pixels_of(&mut window, CYAN) > 1000);
+    assert_eq!(left_out(&mut window), Some(vec![true, false]));
+
+    // On the ground, it lies over the hills, and nothing of it is above them.
+    restyle(&mut window, &|style| {
+        style.in_3d = geotiffy_core::In3d::OnGround
+    });
+    assert!(pixels_of(&mut window, CYAN) > 1000);
+    assert_eq!(left_out(&mut window), None);
+    window.run_steps(4);
+    assert!(shapes_on_card(&mut window, layer).is_empty());
+
+    // The flat map draws all of it, also after the 3D view has left it out.
+    restyle(&mut window, &|style| {
+        style.in_3d = geotiffy_core::In3d::AtHeights
+    });
+    pixels_of(&mut window, CYAN);
+    assert_eq!(left_out(&mut window), Some(vec![true, false]));
+    click(&mut window, "3D");
+    wait(&mut window, "the flat map", is_quiet);
+    assert_eq!(left_out(&mut window), None);
+    assert!(pixels_of(&mut window, CYAN) > 1000);
+}
+
+#[test]
+fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_and_a_click_on_a_roof_names_it()
+ {
+    let (folder, path) = hills();
+    // A roof raised over the hills, a point high above them and one deep under them.
+    let file = folder.path().join("named.geojson");
+    let ring = [
+        (501_200.0, 4_982_300.0),
+        (501_800.0, 4_982_300.0),
+        (501_800.0, 4_981_700.0),
+        (501_200.0, 4_981_700.0),
+        (501_200.0, 4_982_300.0),
+    ];
+    let ring: Vec<String> = (ring.iter())
+        .map(|(x, y)| format!("[{x}, {y}, 0]"))
+        .collect();
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let point = |name: &str, (x, y, z): (f64, f64, f64)| {
+        format!(
+            r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {{"type": "Point", "coordinates": [{x}, {y}, {z}]}}}}"#
+        )
+    };
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [
+            {{"type": "Feature", "properties": {{"name": "roof"}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}},
+            {}, {}
+        ]}}"#,
+        ring.join(", "),
+        point("high", (502_400.0, 4_981_400.0, 400.0)),
+        point("deep", (501_000.0, 4_982_000.0, -100.0)),
+    );
+    fs::write(&file, text).unwrap();
+    let mut window = in_3d(
+        &[&path, &file],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    let layer = app(&mut window).map.layers()[0].id();
+    let context = window.ctx.clone();
+    let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
+        panic!("not a vector");
+    };
+    let mut style = vector.style.clone();
+    style.label = Some(geotiffy_core::Label::new(geotiffy_core::Quantity::Column(
+        "name".to_string(),
+    )));
+    style.in_3d = geotiffy_core::In3d::Raised(geotiffy_core::Raise::By(50.0));
+    app(&mut window).change_vector_style(layer, style, &context);
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+
+    let canvas = app(&mut window).canvas;
+    let shown = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .labels_shown
+        .clone();
+    let names: Vec<&str> = shown.iter().map(|(text, _)| text.as_str()).collect();
+    assert!(
+        names.contains(&"roof") && names.contains(&"high"),
+        "{names:?}"
+    );
+    // The deep point lies in the window, but the hills are in front of it.
+    let ground = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .in_sight
+        .clone()
+        .unwrap();
+    let deep = ground.to_window(canvas, (501_000.0, 4_982_000.0), -100.0);
+    assert!(deep.is_some_and(|deep| canvas.contains(deep)), "{deep:?}");
+    assert!(!names.contains(&"deep"), "{names:?}");
+    // Each stands where its feature is drawn.
+    let high = ground
+        .to_window(canvas, (502_400.0, 4_981_400.0), 400.0)
+        .unwrap();
+    let (_, at) = shown.iter().find(|(text, _)| text == "high").unwrap();
+    assert!(at.distance(high) < 1.0, "{at:?} {high:?}");
+
+    // A click on the roof names the place on the roof, not the ground behind it.
+    let (_, roof) = *shown.iter().find(|(text, _)| text == "roof").unwrap();
+    let behind = ground_at(&mut window, roof);
+    click_at(&mut window, roof);
+    wait(&mut window, "the values", is_quiet);
+    let place = app(&mut window).identified.as_ref().unwrap().place();
+    let from_middle = |(x, y): (f64, f64)| (x - 501_500.0).hypot(y - 4_982_000.0);
+    assert!(from_middle(place) < 5.0, "{place:?}");
+    assert!(from_middle(behind) > 15.0, "{behind:?}");
+    let identified = app(&mut window).identified.as_ref().unwrap();
+    let found: Vec<usize> = (identified.features().iter())
+        .map(|found| found.features.len())
+        .collect();
+    assert_eq!(found, [1]);
+}
+
+#[test]
+fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
+    let (folder, path) = hills();
+    // A line 300 up across the hills, in 20 pieces.
+    let file = folder.path().join("long.geojson");
+    let corners: Vec<String> = (0..=20)
+        .map(|step| format!("[{}, 4982000, 300]", 500_500 + step * 100))
+        .collect();
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [
+            {{"type": "Feature", "properties": {{}}, "geometry": {{"type": "LineString", "coordinates": [{}]}}}}
+        ]}}"#,
+        corners.join(", ")
+    );
+    fs::write(&file, text).unwrap();
+    let mut window = in_3d(
+        &[&path, &file],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    let layer = app(&mut window).map.layers()[0].id();
+    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out.clone();
+    assert!(left_out(&mut window).is_some());
+    assert!(
+        window
+            .query_by_label_contains("lies on the ground")
+            .is_none()
+    );
+
+    // Drawn anew with room for fewer pieces than it has.
+    app(&mut window).scene.as_mut().unwrap().most_lifted = 10;
+    let context = window.ctx.clone();
+    let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
+        panic!("not a vector");
+    };
+    let mut style = vector.style.clone();
+    style.colour = [0, 0, 255];
+    app(&mut window).change_vector_style(layer, style, &context);
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+    window.get_by_label_contains("long lies on the ground, since");
+    window.get_by_label_contains("more corners than the 3D view takes of a layer, 10");
+    assert!(left_out(&mut window).is_none());
+    assert!(shapes_on_card(&mut window, layer).is_empty());
+}
+
 /// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):
 /// the frame of the window, which works out the tiles in sight and picks, and the drawing, which here includes reading the
 /// picture back from the card.

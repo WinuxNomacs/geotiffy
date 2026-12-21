@@ -75,6 +75,8 @@ pub enum What {
     Vector {
         features: Arc<PlacedFeatures>,
         style: VectorStyle,
+        /// The features that are not drawn, by their number: those that the 3D view shows at their heights.
+        left_out: Option<Arc<Vec<bool>>>,
     },
 }
 
@@ -434,8 +436,14 @@ fn draw(
             ..
         } => (file, style, map, shading),
         // Never several at once, and nothing to open.
-        What::Vector { features, style } => {
-            let draw = |tile: &Wanted| features.draw(style, tile.area, TILE, TILE);
+        What::Vector {
+            features,
+            style,
+            left_out,
+        } => {
+            let left_out = left_out.as_deref().map_or(&[][..], Vec::as_slice);
+            let draw =
+                |tile: &Wanted| features.draw_leaving_out(style, tile.area, TILE, TILE, left_out);
             let pictures: Result<Vec<Picture>, _> = tiles.iter().map(draw).collect();
             return pictures.map_err(|error| error.to_string());
         }

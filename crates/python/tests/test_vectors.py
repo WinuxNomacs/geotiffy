@@ -281,6 +281,30 @@ def test_features_have_labels_by_a_column_or_their_height_which_files_and_projec
         geotiffy.VectorStyle(label="name")
 
 
+def test_where_the_3d_view_draws_features_is_kept_by_style_files_and_projects(field, tmp_path):
+    assert geotiffy.VectorStyle().in_3d is None
+    for in_3d in [{"on_ground": True}, {"raised_by": 25}, {"raised_by_column": "floors"}]:
+        style = geotiffy.VectorStyle(in_3d=in_3d)
+        assert style.in_3d == in_3d
+        style.save(tmp_path / "kept.style.json", overwrite=True)
+        assert geotiffy.VectorStyle.load(tmp_path / "kept.style.json") == style != geotiffy.VectorStyle()
+        geotiffy.Project([geotiffy.Layer(field, style=style)]).save(tmp_path / "kept.geotiffy", overwrite=True)
+        assert geotiffy.open_project(tmp_path / "kept.geotiffy").layers[0].style == style
+
+    wrong_ones = [
+        {},
+        {"on_ground": True, "raised_by": 2},
+        {"raised_by": -1},
+        {"raised_by_column": ""},
+        {"lifted": True},
+    ]
+    for wrong in wrong_ones:
+        with pytest.raises(ValueError):
+            geotiffy.VectorStyle(in_3d=wrong)
+    with pytest.raises(TypeError, match="dictionary"):
+        geotiffy.VectorStyle(in_3d="on_ground")
+
+
 def test_a_look_is_saved_as_a_file_and_a_layer_without_one_takes_the_look_kept_beside_its_file(field, hills, tmp_path):
     fields = geotiffy.open_vector(field)
     assert fields.kept_style() is None

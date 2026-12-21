@@ -60,11 +60,23 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Next: part 3, vectors at their heights. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts, after which the phase is done; then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- 3D, part 3: vectors at their heights (2026-12-21, [plan](#planning-3d)). Features with a height at every corner stand at them in 3D, the
+  others lie on the ground; "In 3D:" in the panel "Style" of a vector layer lays them all on the ground or raises its polygons by a height or a
+  column from the lowest ground under their corners, with walls and a roof (`In3d` in `VectorStyle`, kept by style files, projects of version 5
+  and Python's `in_3d`). The engine makes the shapes (`crates/core/src/features_3d.rs`; polygons cut by our own ear clipping in `triangles.rs`;
+  at most `MOST_IN_3D` corners, over which the layer lies on the ground and says why); the window draws them on the card (`scene3d/lifted.wgsl`,
+  `gpu.rs`: lit triangles, lines widened on the card, points as their symbol), leaves them out of the pictures over the ground
+  (`PlacedFeatures::draw_leaving_out`), writes their labels where the ground does not hide them (`Scene::show_labels`), and a click names what is
+  drawn above the ground when it is nearer than the ground (`Placing::clicked`). KML `relativeToGround` heights stand on the ground in 3D and count
+  as none elsewhere (`Features::above_ground`). Tests in `features_3d.rs`, `triangles.rs`, `placed_features.rs`, `scene3d/mod.rs`, `gpu.rs`,
+  `app/tests/scene3d.rs`, `app/tests/vectors.rs`, `tests/kml_and_gpx.rs` and Python's `test_vectors.py`; every new test was seen to fail with the
+  code broken. Checked on Windows (1107 passed, Python 193), on Linux (el9: 1104, Python 199), and in the real window on Windows
+  (`view3d.ps1 -Lifted`, `3d-lifted.png`) and in WSL (`lifted-wsl.sh`). Not released yet.
 - 3D, part 2: tools on the surface (2026-12-21, [plan](#planning-3d)). A point of the window answers with a place that can be none
   (`Placing` in `app/view.rs`): on the flat map always one, in 3D where a ray meets the drawn heights (`InSight` in `scene3d/mod.rs`), none over
   the sky. Values at a click, "Measure length" and "Measure area" take their places from it, with the results of the flat map for the same
