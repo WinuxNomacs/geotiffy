@@ -405,6 +405,48 @@ pub fn contours(
     })?
 }
 
+/// What [`polygons`] has written.
+#[derive(IntoPyObject)]
+pub struct Polygonized {
+    polygons: usize,
+    left_out: usize,
+    note: Option<String>,
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn polygons(
+    py: Python,
+    raster: &Raster,
+    result: PathBuf,
+    band: usize,
+    corners: bool,
+    smallest: usize,
+    most: usize,
+    options: Options,
+    progress: Progress,
+) -> PyResult<Polygonized> {
+    let how = geotiffy_core::Polygonize {
+        with_corners: corners,
+        smallest,
+        most,
+    };
+    raster.open.with(py, |open| {
+        let options = options.read()?;
+        let made = job::run(progress, |on_progress| {
+            let source = &open.raster;
+            geotiffy_core::write_polygons(source, band, &how, &result, &options, on_progress)
+        })?;
+        let outlook = (options.crs.as_ref())
+            .map(|_| geotiffy_core::preview_polygons(&open.raster, band, &options));
+        Ok(Polygonized {
+            polygons: made.polygons,
+            left_out: made.left_out,
+            note: outlook.and_then(note),
+        })
+    })?
+}
+
 /// The raster then uses its new overviews.
 #[pyfunction]
 pub fn build_overviews(

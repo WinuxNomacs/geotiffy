@@ -93,6 +93,8 @@ enum Command {
     Colours(terrain::Colouring),
     /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
     Contours(terrain::Contouring),
+    /// Draw a polygon around each group of pixels of one value that touch, into a GeoJSON file, a Shapefile or a GeoPackage
+    Polygons(compute::Polygonizing),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
         file: PathBuf,
@@ -138,6 +140,7 @@ fn main() -> ExitCode {
         Some(Command::Terrain(arguments)) => terrain::survey(&arguments),
         Some(Command::Colours(arguments)) => terrain::colour(&arguments),
         Some(Command::Contours(arguments)) => terrain::contour(&arguments),
+        Some(Command::Polygons(arguments)) => compute::polygonize(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::View { file }) => view(file),

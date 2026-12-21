@@ -91,7 +91,7 @@ def wanted(
 ) -> tuple[dict[str, Any], Progress | None]:
     """What the engine is to make, and the function that is told about the progress."""
     given: dict[str, Any] = dict(options)
-    known = (Place if tool == "contours" else Changes).__annotations__
+    known = (Place if tool in ("contours", "polygons") else Changes).__annotations__
     for name in given:
         if name not in known:
             raise TypeError(f"{tool}() got an unexpected keyword argument '{name}'")

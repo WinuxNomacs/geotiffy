@@ -1325,6 +1325,47 @@ pub fn read_lines(path: &Path) -> (Vec<Line>, Option<i32>) {
     (lines.collect(), epsg)
 }
 
+/// A polygon in a file, with its value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Polygon {
+    /// In the field `DN`.
+    pub value: i64,
+    /// Without its holes.
+    pub area: f64,
+    pub holes: usize,
+    /// West, south, east and north.
+    pub bounds: (f64, f64, f64, f64),
+}
+
+/// The polygons of a file, and the EPSG code of its coordinate system.
+pub fn read_polygons(path: &Path) -> (Vec<Polygon>, Option<i32>) {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_VECTOR,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut layer = dataset.layer(0).unwrap();
+    let epsg = layer.spatial_ref().and_then(|mut crs| {
+        let _ = crs.auto_identify_epsg();
+        crs.auth_code().ok()
+    });
+    let polygons = layer.features().map(|feature| {
+        let field = feature.field_index("DN").unwrap();
+        let geometry = feature.geometry().unwrap();
+        let envelope = geometry.envelope();
+        Polygon {
+            value: feature.field_as_integer64(field).unwrap().unwrap(),
+            area: geometry.area(),
+            holes: geometry.geometry_count() - 1,
+            bounds: (envelope.MinX, envelope.MinY, envelope.MaxX, envelope.MaxY),
+        }
+    });
+    (polygons.collect(), epsg)
+}
+
 /// The lines that GDAL draws where the first band has one of these heights. They go half a pixel beyond the middle of the
 /// outermost pixels.
 pub fn gdal_contours(path: &Path, options: &[&str]) -> Vec<Line> {

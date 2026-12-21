@@ -679,6 +679,45 @@ fn contours_are_written_to_a_file_of_lines_and_counted() {
 }
 
 #[test]
+fn polygons_are_written_around_values_and_become_a_layer() {
+    let folder = tempfile::tempdir().unwrap();
+    // Two halves, and a speck of one pixel.
+    let path = folder.path().join("codes.tif");
+    test_files::write_codes(&path, 60, 10);
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "codes", "Polygons");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label("Polygons over 60 x 10 pixels of 10.");
+    window.get_by_label_contains("with the polygons as its layer \"polygons\"");
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "codes-polygons.gpkg");
+    make(&mut window, Maker::Analysis, &folder.path().join("all"));
+    let all = folder.path().join("all.gpkg");
+    let (found, _) = test_files::read_polygons(&all);
+    let mut values: Vec<i64> = found.iter().map(|polygon| polygon.value).collect();
+    values.sort();
+    values.dedup();
+    assert_eq!(values, [10, 30, 77]);
+    window.get_by_label(&format!(
+        "Wrote {} polygons to {}.",
+        found.len(),
+        all.display()
+    ));
+    wait(&mut window, "the layer", is_quiet);
+    assert_eq!(layers(&mut window), ["polygons", "codes"]);
+
+    write_in(&mut window, "Leave out smaller than:", "x");
+    window.get_by_label_contains("has to be a whole number of pixels");
+    assert!(!can_write(&window));
+    write_in(&mut window, "Leave out smaller than:", "2");
+    choose(&mut window, "File:", "Shapefile");
+    let large = folder.path().join("large.shp");
+    make(&mut window, Maker::Analysis, &large);
+    assert_eq!(test_files::read_polygons(&large).0.len(), found.len() - 1);
+    window.get_by_label_contains("1 polygon of fewer than 2 pixels was left out.");
+}
+
+#[test]
 fn contours_in_a_drawing_lie_on_their_raster_also_on_a_map_in_another_system() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);

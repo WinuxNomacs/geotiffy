@@ -181,6 +181,15 @@ class Contours:
 
 
 @dataclass(frozen=True)
+class Polygonized:
+    """The polygons that were drawn."""
+
+    count: int
+    left_out: int
+    """Those smaller than the smallest to keep."""
+
+
+@dataclass(frozen=True)
 class Damage:
     """A block that cannot be read, or whose checksum is wrong."""
 

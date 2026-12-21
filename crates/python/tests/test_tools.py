@@ -121,6 +121,25 @@ def test_a_result_can_have_the_pixels_of_another_file(hills, tmp_path):
         geotiffy.open(hills).convert(tmp_path / "no.tif", like=grid, pixel_size=5)
 
 
+def test_polygons_are_drawn_around_values(classes, tmp_path):
+    raster = geotiffy.open(classes)
+    made = raster.polygons(tmp_path / "areas.gpkg")
+    # The two halves, and the speck of three pixels, which is two pieces unless corners count.
+    assert made == geotiffy.Polygonized(count=4, left_out=0)
+    layer = geotiffy.open_vector(tmp_path / "areas.gpkg")
+    assert layer.feature_count == 4
+    # Without a position, x and y count pixels, y downwards from 0.
+    assert [layer.at(x, y)[0].values["DN"] for x, y in [(5, -5), (45, -5), (10.5, -10.5)]] == [1, 2, 7]
+    assert raster.polygons(tmp_path / "corners.shp", corners=True) == geotiffy.Polygonized(count=3, left_out=0)
+    assert raster.polygons(tmp_path / "large.shp", smallest=3) == geotiffy.Polygonized(count=2, left_out=2)
+    with pytest.raises(geotiffy.Error, match="it would make 4 polygons, and at most 3"):
+        raster.polygons(tmp_path / "no.gpkg", most=3)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'like'"):
+        raster.polygons(tmp_path / "no.gpkg", like=classes)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="from 1 on"):
+        raster.polygons(tmp_path / "no.gpkg", smallest=0)
+
+
 def test_another_coordinate_system_comes_with_a_warning_when_places_can_be_off(hills, tmp_path):
     raster = geotiffy.open(hills)
     with pytest.warns(geotiffy.InexactConversion, match="off by") as told:

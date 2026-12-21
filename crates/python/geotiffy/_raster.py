@@ -48,6 +48,7 @@ from ._results import (
     Damage,
     Histogram,
     LargestDifference,
+    Polygonized,
     Profile,
     Stats,
     ValueCounts,
@@ -498,6 +499,39 @@ class Raster:
             warnings.warn(message, UserWarning, stacklevel=2)
         tell(drawn["note"])
         return Contours(drawn["lines"], drawn["lowest"], drawn["highest"])
+
+    def polygons(
+        self,
+        path: Path,
+        *,
+        corners: bool = False,
+        smallest: int = 1,
+        most: int = 1_000_000,
+        band: int = 1,
+        **options: Unpack[Place],
+    ) -> Polygonized:
+        """Draws a polygon around each group of pixels of one value that touch, with that value in the column `DN`, into a new
+        file: GeoJSON (.geojson), a Shapefile (.shp) or a GeoPackage (.gpkg). Only whole numbers form polygons, and pixels
+        without data form none.
+
+        corners: pixels that share only a corner belong to one polygon too.
+        smallest: polygons of fewer pixels are left out.
+        most: more polygons than this are refused before any is drawn, since a noisy raster makes millions.
+        options: see `Place`. New pixels take the value of the nearest old one unless `resampling` says otherwise.
+        """
+        request, progress = wanted("polygons", options)
+        made = _engine.polygons(
+            self._engine,
+            to_path(path),
+            self._one(band),
+            bool(corners),
+            to_count(smallest),
+            to_count(most),
+            request,
+            progress,
+        )
+        tell(made["note"])
+        return Polygonized(made["polygons"], made["left_out"])
 
     def edit(self) -> Editing:
         """Starts to change its pixels, or what it says about itself. Nothing is written into the file until the edits are saved.

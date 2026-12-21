@@ -112,6 +112,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.fill` | Values where there is no data, from those around |
 | `raster.terrain` | Slope, aspect, hillshade (lit from one side, or with `several_sides=True` from several), ruggedness, roughness or position |
 | `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF |
+| `raster.polygons` | A polygon around each group of pixels of one value, as GeoJSON, a Shapefile or a GeoPackage |
 | `raster.reclassify` | New values in place of old ones |
 | `raster.sieve` | Classes without small patches |
 | `raster.colours` | The raster as it looks on the map, in red, green and blue |

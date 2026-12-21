@@ -52,6 +52,10 @@ try {
   Remove-Item "$Out\lines.dxf" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'lines'))){ throw 'no dialog to write lines with' }
   Start-Sleep -Seconds 3; "lines.dxf exists: $(Test-Path "$Out\lines.dxf")"; [Shot]::Save($h,"$Out\drawn.png"); Press 'Close'
+  # The heights are fractions, which form no polygons: the job says so, and writes nothing.
+  Choose 'Tool:' 'Polygons'; Start-Sleep 1; [Shot]::Save($h,"$Out\polygons.png"); Press 'Write to a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'areas'))){ throw 'no dialog to write polygons with' }
+  Start-Sleep -Seconds 2; "areas.gpkg exists: $(Test-Path "$Out\areas.gpkg")"; [Shot]::Save($h,"$Out\refused.png")
   Choose 'Tool:' 'Terrain'; Choose 'Find:' 'Hillshade'; Start-Sleep 1; [Shot]::Save($h,"$Out\terrain.png")
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }

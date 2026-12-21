@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -293,6 +293,18 @@ layers and vector layers on the map.
    that value, written as GeoJSON, Shapefile or GeoPackage (as contours are), and shown as a layer. Read by rows, never the whole raster; a limit
    on the number of polygons, said before writing, since a noisy raster makes millions. With GDAL's polygonize if it reads by rows (to check in its
    source at 3.13.4), else our own. Small patches can be left out ("Leave out areas smaller than").
+   **How (2026-12-20):** GDAL 3.13.4's `GDALPolygonize` reads one row at a time in both of its passes (`alg/polygonize.cpp`), so it is used.
+   One pass over the planned values (`values_of`, as contours: area, outline, coordinate system and pixel size, new pixels by `nearest`
+   unless chosen) refuses fractions ("only whole numbers form areas"), counts the polygons exactly (row by row, memory of one row), and writes
+   them as 32-bit whole numbers to a scratch GeoTIFF in the unfinished folder. More than `most` polygons (1 million unless raised) is refused
+   then, before anything is drawn. GDAL draws them into a scratch GeoPackage, from which they are copied into the result, with the value in
+   `DN` (as `gdal_polygonize` names it), leaving out those smaller than a number of pixels, and converted to degrees for GeoJSON. Written:
+   GeoJSON, Shapefile, GeoPackage (no DXF). **Done** (merged from `surveys-2-polygons`): `crates/core/src/polygonize.rs` (`write_polygons`,
+   `preview_polygons`, `Polygonize`, `Polygonized`; the counter has its own tests), the writer in `lines.rs` (`write_areas`), `geotiffy polygons`
+   (`compute.rs` of the program), the tool "Polygons" in "Analyse" (`app/computing.rs` `show_polygons`, `Recipe::Polygons`), `raster.polygons`
+   in Python. Tests: `crates/core/tests/polygons.rs` (the count made before equals what GDAL draws, with and without corners),
+   `command_line.rs`, `app/tests/analysing.rs`, `test_tools.py`. Checked in the real window on Windows and in WSL; the suite passes on Windows
+   and in the el9 container.
 3. **Line up.** For repeated flights. Our own matcher (GDAL's point matching is ruled out, see `docs/arcgis-features.md`): it finds the shift
    between two surfaces that makes their slopes agree best, in samples spread over the overlap, to a tenth of a pixel. "Line up" writes a copy
    whose origin is moved, so no pixel is resampled and the source is not touched. With "Unchanged ground:" (outlines), the median height
