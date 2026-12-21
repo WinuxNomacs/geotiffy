@@ -40,6 +40,7 @@ try {
   Choose 'Tool:' 'Volume'; Click 900 250; Click 1300 250; Click 1300 500; [Shot]::Click($h,900,500); [Shot]::Click($h,900,500); Start-Sleep 1
   Press 'Measure'; Start-Sleep 1; [Shot]::Save($h,"$Out\volume.png")
   Choose 'Tool:' 'Zones'; Choose 'Zones:' 'A drawn outline'; Press 'Sum up'; Start-Sleep 1; [Shot]::Save($h,"$Out\zones.png")
+  Choose 'Tool:' 'Fill with water'; Click 1100 600; Start-Sleep 2; [Shot]::Save($h,"$Out\water.png")
   Choose 'Tool:' 'Calculate'; Press 'Functions'; [Shot]::Save($h,"$Out\functions.png"); Press 'sqrt(a)'; Press 'Use the values of hills'
   ClickOn (Find 'Area, pixels and storage'); Start-Sleep 1; [Shot]::Save($h,"$Out\calculate.png"); ClickOn (Find 'Area, pixels and storage')
   Remove-Item "$Out\roots.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
