@@ -193,8 +193,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/
 Expect the hills tilted under a grey sky, lit from the north-west, with the compass at the bottom right (`3d.png`), turned with the
 compass's red needle turned too (`3d-turned.png`), north up again after a click on the compass (`3d-north.png`), without the light
 (`3d-unlit.png`), tilted until the blue of the sky shows
-(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and
-a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
+(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), with the values of a
+click below the middle in "Results" and its mark on the ground (`3d-values.png`), with a line of three corners measured over the hills, white
+on dark and following their heights, and its length (`3d-measured.png`), in a smaller and a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
 was (`3d-dragged.png`): Windows says at once that the mouse has left the window, so the drag, the wheel and hovering are checked
 by the tests, and by hand with the real mouse. Run it again with `-Warp`, which draws on Windows' software adapter (WARP, through
 `WGPU_ADAPTER_NAME`), into another `-Out` folder: the pictures should be the same.
@@ -237,7 +238,7 @@ once kept showing the first frame while the program had long gone on.
 
 The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through XTest (`press-x11.py`), which, unlike Windows,
 reaches the window as a real mouse would. Expect "still open when its time was up" and: the 2D map (`wsl-2d.png`), the hills in 3D
-(`wsl-3d.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
+(`wsl-3d.png`), the values of a click in "Results" with its mark on the ground (`wsl-3d-values.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
 (`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
 
 Delete `$out` afterwards.

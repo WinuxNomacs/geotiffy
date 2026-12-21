@@ -154,8 +154,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
   turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
   Home work too. "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
-  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, and projects keep it. Values at a click,
-  measuring and drawing on the map work on the flat map.
+  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, and projects keep it. A click on the ground
+  tells the values there, and "Measure length" and "Measure area" take their corners from the ground, with the results of the flat map for
+  the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar

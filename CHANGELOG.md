@@ -138,7 +138,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The map in 3D:** "3D" on the bar above the map shows it over the heights of a raster or a live layer, chosen in "Heights from:", also a
   hidden one. Every layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn
   and tilt, and turn the wheel to go nearer. "× heights" raises the heights, "Light" lights the ground as a relief, and a click on the compass
-  turns north up. "Save picture" writes the 3D view as the window shows it. Projects keep the 3D view, which makes such a project one that
+  turns north up. "Save picture" writes the 3D view as the window shows it. A click on the ground tells the values there, and "Measure
+  length" and "Measure area" measure between places clicked on it. Projects keep the 3D view, which makes such a project one that
   earlier versions of Geotiffy cannot open, and Python keeps it in a project that it opens and saves again.
 
 ## 0.1.0 - 2026-12-16

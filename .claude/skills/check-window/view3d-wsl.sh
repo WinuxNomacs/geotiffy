@@ -16,8 +16,9 @@ press size 1200 800; sleep 2
 shot wsl-2d
 press click 926 25; sleep 5
 shot wsl-3d
-# A click on the map takes the keys back from the button.
-press click 900 500; sleep 1
+# A click on the map takes the keys back from the button, and tells the values there.
+press click 900 500; sleep 2
+shot wsl-3d-values
 for key in q q Prior Prior; do press key $key; sleep 0.5; done; sleep 2
 shot wsl-3d-turned
 press drag 740 450 -250 0; sleep 2
