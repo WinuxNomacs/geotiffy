@@ -119,9 +119,7 @@ pub fn run(file: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
                 macos::menu::set();
             }
             let mut app = App::new(&context.egui_ctx);
-            if app.offers_3d
-                && let Some(state) = &context.wgpu_render_state
-            {
+            if let Some(state) = &context.wgpu_render_state {
                 app.scene_card = Some(scene3d::install(state));
             }
             let settings =
@@ -304,8 +302,6 @@ struct App {
     /// The same for layers of points, lines and polygons.
     fetching_looks: Vec<(LayerId, Job<vectors::FetchedLook>)>,
 
-    /// Whether the trial of the 3D view is offered.
-    offers_3d: bool,
     /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
     scene_card: Option<scene3d::OnCard>,
     /// The 3D view, in place of the map.
@@ -486,7 +482,6 @@ impl App {
             saving_files: Vec::new(),
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
-            offers_3d: std::env::var_os(scene3d::OFFERED).is_some(),
             scene_card: None,
             scene: None,
         }
@@ -738,11 +733,11 @@ impl App {
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
         let (reader, scene) = (&self.reader, &mut self.scene);
-        // Those of the layer in 3D go to its scene.
+        // Those of the layers in 3D go to its scene.
         let next = || loop {
             let drawn = reader.next_drawn()?;
             match scene {
-                Some(scene) if scene.layer == drawn.key.layer => scene.take(drawn),
+                Some(scene) if scene.uses(drawn.key.layer) => scene.take(drawn),
                 _ => return Some(drawn),
             }
         };

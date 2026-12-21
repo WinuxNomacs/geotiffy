@@ -1,5 +1,6 @@
 //! Draws the 3D view on the graphics card, into textures of its own: a sky, and tiles of heights with the pictures of
-//! the 2D map over them. It knows nothing of the window, so that the tests draw with it too.
+//! the layers of the 2D map over them, from the bottom up. It knows nothing of the window, so that the tests draw with it
+//! too.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -17,23 +18,56 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Tiles drawn at most in one frame.
 pub const MOST_DRAWN: usize = 400;
 
-/// Tiles kept on the graphics card, of about 1 MB each. Those in view always are.
-const MOST_KEPT: usize = 600;
+/// Pictures kept on the graphics card, of about 1 MB each, and heights, of about 18 kB. Those in view always are.
+const MOST_PICTURES: usize = 600;
+const MOST_HEIGHTS: usize = 2_000;
 
 /// Stands for a missing height, which a shader cannot be trusted to tell by itself.
 const MISSING: f32 = -3.0e38;
 
-/// The bytes of the uniforms of a tile, as the shader has them.
-const TILE_BYTES: u64 = 32;
+/// The bytes of the uniforms of a drawing of a tile, as the shader has them.
+const DRAW_BYTES: u64 = 80;
 const FRAME_BYTES: u64 = 128;
 
+/// What is kept on the card: the heights of a tile, or the picture of a layer over a tile. Each has a key of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Held<K> {
+    Heights(K),
+    Picture(K),
+}
+
 /// A tile to draw, placed in metres around the place the camera looks at.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Placed<K> {
-    pub key: K,
+    pub heights: K,
     /// The north-west corner, and the width and height.
     pub corner: [f64; 2],
     pub size: [f64; 2],
+    /// Whether a skirt hangs from its north, east, south and west edges, over the crack beside a coarser tile.
+    pub skirts: [bool; 4],
+    /// The pictures over it, from the bottom up.
+    pub drapes: Vec<Drape<K>>,
+}
+
+/// A picture laid over a tile.
+#[derive(Debug, Clone, Copy)]
+pub struct Drape<K> {
+    pub picture: K,
+    /// From 0 to 1.
+    pub opacity: f32,
+    /// The part of the picture over the tile: the west and north of it, and its width and height, from 0 to 1.
+    pub within: [f32; 4],
+}
+
+impl<K> Drape<K> {
+    /// The whole picture, as it is.
+    pub fn whole(picture: K) -> Self {
+        Drape {
+            picture,
+            opacity: 1.0,
+            within: [0.0, 0.0, 1.0, 1.0],
+        }
+    }
 }
 
 /// What a frame shows.
@@ -42,6 +76,8 @@ pub struct View<'a, K> {
     /// The height of the place the camera looks at, and how much heights are raised.
     pub base: f64,
     pub exaggeration: f64,
+    /// Towards the light that lights the surface, or `None` to show the colours as they are.
+    pub light: Option<[f64; 3]>,
     /// In pixels.
     pub size: (u32, u32),
     pub tiles: &'a [Placed<K>],
@@ -62,19 +98,29 @@ struct Target {
 pub struct Renderer<K> {
     sky: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
+    picture: wgpu::RenderPipeline,
     frame_buffer: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
-    textures_layout: wgpu::BindGroupLayout,
-    tile_buffer: wgpu::Buffer,
-    tile_group: wgpu::BindGroup,
-    tile_stride: u64,
+    heights_layout: wgpu::BindGroupLayout,
+    picture_layout: wgpu::BindGroupLayout,
+    draw_layout: wgpu::BindGroupLayout,
+    draws: Draws,
     indices: wgpu::Buffer,
     index_count: u32,
-    tiles: HashMap<K, OnCard>,
-    /// Which tiles are on the card, for whoever holds their pictures until they are.
-    on_card: Arc<Mutex<HashSet<K>>>,
+    held: HashMap<Held<K>, OnCard>,
+    /// What is on the card, for whoever holds the heights and pictures until they are.
+    on_card: Arc<Mutex<HashSet<Held<K>>>>,
     target: Option<Target>,
     frame: u64,
+}
+
+/// The uniforms of the drawings of a frame, one after the other.
+struct Draws {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    stride: u64,
+    /// How many there is room for.
+    room: usize,
 }
 
 impl<K: Copy + Eq + Hash> Renderer<K> {
@@ -116,16 +162,17 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             },
             count: None,
         };
-        let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("3D view: textures of a tile"),
-            entries: &[
-                texture(0, false, wgpu::ShaderStages::VERTEX),
-                texture(1, true, wgpu::ShaderStages::FRAGMENT),
-            ],
+        let heights_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("3D view: heights of a tile"),
+            entries: &[texture(0, false, wgpu::ShaderStages::VERTEX)],
         });
-        let tile_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("3D view: tile"),
-            entries: &[uniform(0, TILE_BYTES, true)],
+        let picture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("3D view: picture over a tile"),
+            entries: &[texture(0, true, wgpu::ShaderStages::FRAGMENT)],
+        });
+        let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("3D view: drawing of a tile"),
+            entries: &[uniform(0, DRAW_BYTES, true)],
         });
         let frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("3D view: frame"),
@@ -153,26 +200,7 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 },
             ],
         });
-        let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
-        let tile_stride = TILE_BYTES.next_multiple_of(alignment);
-        let tile_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("3D view: tiles"),
-            size: tile_stride * MOST_DRAWN as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let tile_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("3D view: tiles"),
-            layout: &tile_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &tile_buffer,
-                    offset: 0,
-                    size: NonZeroU64::new(TILE_BYTES),
-                }),
-            }],
-        });
+        let draws = Draws::new(device, &draw_layout, MOST_DRAWN * 4);
         let layout = |layouts: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3D view"),
@@ -180,8 +208,9 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 immediate_size: 0,
             })
         };
+        // Pictures are drawn where the ground was, over it and over each other, without writing the depth.
         let pipeline =
-            |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str, writes_depth: bool| {
+            |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str, depth: Depth| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("3D view"),
                     layout: Some(layout),
@@ -195,10 +224,11 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                     // Nearer is larger: depth falls from 1 at the near plane towards 0 far off.
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH,
-                        depth_write_enabled: Some(writes_depth),
-                        depth_compare: Some(match writes_depth {
-                            true => wgpu::CompareFunction::Greater,
-                            false => wgpu::CompareFunction::Always,
+                        depth_write_enabled: Some(depth == Depth::Nearest),
+                        depth_compare: Some(match depth {
+                            Depth::Nearest => wgpu::CompareFunction::Greater,
+                            Depth::Over => wgpu::CompareFunction::GreaterEqual,
+                            Depth::Behind => wgpu::CompareFunction::Always,
                         }),
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
@@ -209,7 +239,8 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                         entry_point: Some(fragment),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: COLOUR,
-                            blend: None,
+                            blend: (depth == Depth::Over)
+                                .then_some(wgpu::BlendState::ALPHA_BLENDING),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                         compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -218,13 +249,30 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                     cache: None,
                 })
             };
-        let sky = pipeline(&layout(&[Some(&frame_layout)]), "vs_whole", "fs_sky", false);
+        let sky = pipeline(
+            &layout(&[Some(&frame_layout)]),
+            "vs_whole",
+            "fs_sky",
+            Depth::Behind,
+        );
         let ground_layout = layout(&[
             Some(&frame_layout),
-            Some(&textures_layout),
-            Some(&tile_layout),
+            Some(&heights_layout),
+            Some(&draw_layout),
         ]);
-        let ground = pipeline(&ground_layout, "vs_ground", "fs_ground", true);
+        let ground = pipeline(&ground_layout, "vs_ground", "fs_ground", Depth::Nearest);
+        let picture_layout_of_pipeline = layout(&[
+            Some(&frame_layout),
+            Some(&heights_layout),
+            Some(&draw_layout),
+            Some(&picture_layout),
+        ]);
+        let picture = pipeline(
+            &picture_layout_of_pipeline,
+            "vs_ground",
+            "fs_picture",
+            Depth::Over,
+        );
         let index_list = indices();
         let indices = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("3D view: triangles of a tile"),
@@ -243,37 +291,37 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         Renderer {
             sky,
             ground,
+            picture,
             frame_buffer,
             frame_group,
-            textures_layout,
-            tile_buffer,
-            tile_group,
-            tile_stride,
+            heights_layout,
+            picture_layout,
+            draw_layout,
+            draws,
             indices,
             index_count: index_list.len() as u32,
-            tiles: HashMap::new(),
+            held: HashMap::new(),
             on_card: Arc::default(),
             target: None,
             frame: 0,
         }
     }
 
-    /// Which tiles are on the card. Shared, so that whoever holds their pictures can let them go.
-    pub fn on_card(&self) -> Arc<Mutex<HashSet<K>>> {
+    /// What is on the card. Shared, so that whoever holds the heights and pictures can let them go.
+    pub fn on_card(&self) -> Arc<Mutex<HashSet<Held<K>>>> {
         self.on_card.clone()
     }
 
-    pub fn has(&self, key: &K) -> bool {
-        self.tiles.contains_key(key)
+    pub fn has(&self, held: &Held<K>) -> bool {
+        self.held.contains_key(held)
     }
 
-    /// Puts a tile on the card. Its heights are those of [`CELLS`] cells.
-    pub fn upload(
+    /// Puts the heights of a tile on the card, those of [`CELLS`] cells.
+    pub fn upload_heights(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         key: K,
-        picture: &Picture,
         heights: &HeightGrid,
     ) {
         let side = (CELLS + 3) as u32;
@@ -282,68 +330,51 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             (side * side) as usize,
             "heights of {CELLS} cells"
         );
-        let texture =
-            |label: &str, format, (width, height): (u32, u32), bytes: &[u8], per_pixel: u32| {
-                let size = wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                };
-                let texture = device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                });
-                queue.write_texture(
-                    texture.as_image_copy(),
-                    bytes,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(per_pixel * width),
-                        rows_per_image: Some(height),
-                    },
-                    size,
-                );
-                texture.create_view(&wgpu::TextureViewDescriptor::default())
-            };
         let levels: Vec<u8> = (heights.heights.iter())
             .map(|&height| if height.is_finite() { height } else { MISSING })
             .flat_map(f32::to_le_bytes)
             .collect();
-        let heights = texture(
+        let format = wgpu::TextureFormat::R32Float;
+        let view = texture(
+            device,
+            queue,
             "3D view: heights",
-            wgpu::TextureFormat::R32Float,
+            format,
             (side, side),
             &levels,
-            4,
         );
-        let size = (picture.width as u32, picture.height as u32);
-        let picture = texture("3D view: picture", COLOUR, size, &picture.rgba, 4);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("3D view: textures of a tile"),
-            layout: &self.textures_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&heights),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&picture),
-                },
-            ],
-        });
-        let last_seen = self.frame;
-        self.tiles.insert(key, OnCard { group, last_seen });
-        self.lock().insert(key);
+        let group = group(device, &self.heights_layout, &view);
+        self.keep(Held::Heights(key), group);
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashSet<K>> {
+    /// Puts a picture to lie over tiles on the card.
+    pub fn upload_picture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: K,
+        picture: &Picture,
+    ) {
+        let size = (picture.width as u32, picture.height as u32);
+        let view = texture(
+            device,
+            queue,
+            "3D view: picture",
+            COLOUR,
+            size,
+            &picture.rgba,
+        );
+        let group = group(device, &self.picture_layout, &view);
+        self.keep(Held::Picture(key), group);
+    }
+
+    fn keep(&mut self, held: Held<K>, group: wgpu::BindGroup) {
+        let last_seen = self.frame;
+        self.held.insert(held, OnCard { group, last_seen });
+        self.lock().insert(held);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashSet<Held<K>>> {
         self.on_card.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -364,20 +395,38 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         {
             self.target = Some(target(device, size));
         }
-        queue.write_buffer(&self.frame_buffer, 0, &frame_bytes(view.sight));
+        queue.write_buffer(&self.frame_buffer, 0, &frame_bytes(view.sight, view.light));
+        // The ground of each tile whose heights are on the card, then the pictures over it that are.
         let mut drawn = Vec::new();
-        let mut uniforms = vec![0; (self.tile_stride * MOST_DRAWN as u64) as usize];
+        let mut uniforms = Vec::new();
+        let frame = self.frame;
         for placed in view.tiles.iter().take(MOST_DRAWN) {
-            let Some(on_card) = self.tiles.get_mut(&placed.key) else {
+            let Some(heights) = self.held.get_mut(&Held::Heights(placed.heights)) else {
                 continue;
             };
-            on_card.last_seen = self.frame;
-            let at = drawn.len() * self.tile_stride as usize;
-            let bytes = tile_bytes(placed, view);
-            uniforms[at..at + bytes.len()].copy_from_slice(&bytes);
-            drawn.push((placed.key, at as u32));
+            heights.last_seen = frame;
+            let ground = Drape::whole(placed.heights);
+            let mut drapes = vec![None];
+            uniforms.push(draw_bytes(placed, &ground, view));
+            for drape in &placed.drapes {
+                if let Some(picture) = self.held.get_mut(&Held::Picture(drape.picture)) {
+                    picture.last_seen = frame;
+                    drapes.push(Some(drape.picture));
+                    uniforms.push(draw_bytes(placed, drape, view));
+                }
+            }
+            drawn.push((placed.heights, drapes));
         }
-        queue.write_buffer(&self.tile_buffer, 0, &uniforms);
+        if uniforms.len() > self.draws.room {
+            let room = uniforms.len().next_power_of_two();
+            self.draws = Draws::new(device, &self.draw_layout, room);
+        }
+        let stride = self.draws.stride as usize;
+        let mut bytes = vec![0; uniforms.len() * stride];
+        for (index, uniform) in uniforms.iter().enumerate() {
+            bytes[index * stride..index * stride + uniform.len()].copy_from_slice(uniform);
+        }
+        queue.write_buffer(&self.draws.buffer, 0, &bytes);
         let target = self.target.as_ref().expect("made above");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -404,12 +453,22 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             pass.set_pipeline(&self.sky);
             pass.set_bind_group(0, &self.frame_group, &[]);
             pass.draw(0..3, 0..1);
-            pass.set_pipeline(&self.ground);
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-            for (key, offset) in &drawn {
-                pass.set_bind_group(1, &self.tiles[key].group, &[]);
-                pass.set_bind_group(2, &self.tile_group, &[*offset]);
-                pass.draw_indexed(0..self.index_count, 0, 0..1);
+            let mut offset = 0;
+            for (heights, drapes) in &drawn {
+                pass.set_bind_group(1, &self.held[&Held::Heights(*heights)].group, &[]);
+                for drape in drapes {
+                    match drape {
+                        None => pass.set_pipeline(&self.ground),
+                        Some(picture) => {
+                            pass.set_pipeline(&self.picture);
+                            pass.set_bind_group(3, &self.held[&Held::Picture(*picture)].group, &[]);
+                        }
+                    }
+                    pass.set_bind_group(2, &self.draws.group, &[offset]);
+                    pass.draw_indexed(0..self.index_count, 0, 0..1);
+                    offset += self.draws.stride as u32;
+                }
             }
         }
         self.forget_oldest();
@@ -420,26 +479,129 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         (self.target.as_ref()).map(|target| (&target.colour, &target.colour_view))
     }
 
+    /// What has been out of view longest goes, when there is more than the card should keep.
     fn forget_oldest(&mut self) {
-        if self.tiles.len() <= MOST_KEPT {
-            return;
+        let is_heights = |held: &Held<K>| matches!(held, Held::Heights(_));
+        let mut forgotten = Vec::new();
+        for (heights, most) in [(true, MOST_HEIGHTS), (false, MOST_PICTURES)] {
+            let mut seen: Vec<u64> = (self.held.iter())
+                .filter(|(held, _)| is_heights(held) == heights)
+                .map(|(_, kept)| kept.last_seen)
+                .collect();
+            if seen.len() <= most {
+                continue;
+            }
+            let count = seen.len();
+            let oldest_kept = *seen.select_nth_unstable(count - most).1;
+            let frame = self.frame;
+            forgotten.extend((self.held.iter()).filter_map(|(held, kept)| {
+                let is_old = kept.last_seen < oldest_kept.min(frame);
+                (is_heights(held) == heights && is_old).then_some(*held)
+            }));
         }
-        let mut seen: Vec<u64> = self.tiles.values().map(|tile| tile.last_seen).collect();
-        let oldest_kept = *seen.select_nth_unstable(self.tiles.len() - MOST_KEPT).1;
-        let frame = self.frame;
-        let forgotten: Vec<K> = (self.tiles.iter())
-            .filter(|(_, tile)| tile.last_seen < oldest_kept.min(frame))
-            .map(|(key, _)| *key)
-            .collect();
         let mut on_card = self.lock();
-        for key in &forgotten {
-            on_card.remove(key);
+        for held in &forgotten {
+            on_card.remove(held);
         }
         drop(on_card);
-        for key in forgotten {
-            self.tiles.remove(&key);
+        for held in forgotten {
+            self.held.remove(&held);
         }
     }
+}
+
+impl Draws {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, room: usize) -> Self {
+        let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
+        let stride = DRAW_BYTES.next_multiple_of(alignment);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("3D view: drawings"),
+            size: stride * room as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("3D view: drawings"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: NonZeroU64::new(DRAW_BYTES),
+                }),
+            }],
+        });
+        Draws {
+            buffer,
+            group,
+            stride,
+            room,
+        }
+    }
+}
+
+/// What the shader reads a texture by.
+fn group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("3D view: what lies on a tile"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(view),
+        }],
+    })
+}
+
+/// How the depth of what is drawn is compared with what is there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    /// The nearest is kept.
+    Nearest,
+    /// Over what was drawn at the same depth.
+    Over,
+    /// Behind everything.
+    Behind,
+}
+
+fn texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    format: wgpu::TextureFormat,
+    (width, height): (u32, u32),
+    bytes: &[u8],
+) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4 * width),
+            rows_per_image: Some(height),
+        },
+        size,
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 fn target(device: &wgpu::Device, (width, height): (u32, u32)) -> Target {
@@ -497,22 +659,26 @@ fn floats(values: &[f32]) -> impl Iterator<Item = u8> + '_ {
     values.iter().flat_map(|value| value.to_le_bytes())
 }
 
-fn frame_bytes(sight: &Sight) -> Vec<u8> {
+fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>) -> Vec<u8> {
     let half = (geotiffy_core::FIELD_OF_VIEW / 2.0).tan();
     let axis = |axis: [f64; 3], w: f64| [axis[0], axis[1], axis[2], w].map(|value| value as f32);
-    // From the north-west, high above.
-    let light: [f64; 3] = [-0.5, 0.5, 0.707];
-    let length = (light[0] * light[0] + light[1] * light[1] + light[2] * light[2]).sqrt();
+    let towards = light.map_or([0.0, 0.0, 1.0], |light| {
+        let length = (light[0] * light[0] + light[1] * light[1] + light[2] * light[2]).sqrt();
+        light.map(|value| value / length)
+    });
     let mut bytes: Vec<u8> = floats(&sight.view_projection.to_f32()).collect();
     bytes.extend(floats(&axis(sight.forward, half)));
     bytes.extend(floats(&axis(sight.right, sight.aspect)));
     bytes.extend(floats(&axis(sight.up, 0.0)));
-    bytes.extend(floats(&axis(light.map(|value| value / length), 0.0)));
+    bytes.extend(floats(&axis(
+        towards,
+        if light.is_some() { 1.0 } else { 0.0 },
+    )));
     debug_assert_eq!(bytes.len() as u64, FRAME_BYTES);
     bytes
 }
 
-fn tile_bytes<K>(placed: &Placed<K>, view: &View<'_, K>) -> Vec<u8> {
+fn draw_bytes<K>(placed: &Placed<K>, drape: &Drape<K>, view: &View<'_, K>) -> Vec<u8> {
     // Deep enough to hide what a coarser neighbour leaves open on a steep slope.
     let skirt = placed.size[0].max(placed.size[1]) * 0.05 * view.exaggeration.max(1.0) + 1.0;
     let mut bytes: Vec<u8> = floats(&[
@@ -526,7 +692,12 @@ fn tile_bytes<K>(placed: &Placed<K>, view: &View<'_, K>) -> Vec<u8> {
     ])
     .collect();
     bytes.extend((CELLS as u32).to_le_bytes());
-    debug_assert_eq!(bytes.len() as u64, TILE_BYTES);
+    bytes.extend(floats(&drape.within));
+    bytes.extend(floats(&[drape.opacity, 0.0, 0.0, 0.0]));
+    bytes.extend(floats(
+        &placed.skirts.map(|hangs| if hangs { 1.0 } else { 0.0 }),
+    ));
+    debug_assert_eq!(bytes.len() as u64, DRAW_BYTES);
     bytes
 }
 
@@ -675,16 +846,32 @@ mod tests {
         }
     }
 
+    /// A tile with its own picture over it.
     fn placed(camera: &Camera, key: u32, area: Area) -> Placed<u32> {
         let corner = camera.local(&GROUND, (area.west, area.north), camera.height);
         Placed {
-            key,
+            heights: key,
             corner: [corner[0], corner[1]],
             size: [area.width(), area.height()],
+            skirts: [true; 4],
+            drapes: vec![Drape::whole(key)],
         }
     }
 
-    /// Draws the tiles and reads the picture back, row after row from the top.
+    /// Heights and a picture of the same key.
+    fn upload(
+        state: &egui_wgpu::RenderState,
+        renderer: &mut Renderer<u32>,
+        key: u32,
+        picture: &Picture,
+        heights: &HeightGrid,
+    ) {
+        let (device, queue) = (&state.device, &state.queue);
+        renderer.upload_heights(device, queue, key, heights);
+        renderer.upload_picture(device, queue, key, picture);
+    }
+
+    /// Draws the tiles and reads the picture back, row after row from the top. The colours are as the pictures have them.
     fn draw(
         state: &egui_wgpu::RenderState,
         renderer: &mut Renderer<u32>,
@@ -692,12 +879,24 @@ mod tests {
         tiles: &[Placed<u32>],
         size: (u32, u32),
     ) -> Vec<[u8; 4]> {
+        draw_lit(state, renderer, camera, tiles, size, None)
+    }
+
+    fn draw_lit(
+        state: &egui_wgpu::RenderState,
+        renderer: &mut Renderer<u32>,
+        camera: &Camera,
+        tiles: &[Placed<u32>],
+        size: (u32, u32),
+        light: Option<[f64; 3]>,
+    ) -> Vec<[u8; 4]> {
         let (device, queue) = (&state.device, &state.queue);
         let sight = camera.sight(f64::from(size.0) / f64::from(size.1));
         let view = View {
             sight: &sight,
             base: camera.height,
             exaggeration: GROUND.exaggeration,
+            light,
             size,
             tiles,
         };
@@ -812,11 +1011,10 @@ mod tests {
         // A ridge 150 high along the north of the near tile.
         let ridge = heights(near, |_, y| if y >= 300.0 { 150.0 } else { 0.0 });
         let level = heights(far, |_, _| 50.0);
-        let (device, queue) = (&state.device, &state.queue);
-        renderer.upload(device, queue, 1, &plain(RED), &ridge);
-        renderer.upload(device, queue, 2, &plain(GREEN), &level);
-        assert!(renderer.has(&1) && renderer.has(&2));
-        assert_eq!(renderer.on_card().lock().unwrap().len(), 2);
+        upload(&state, &mut renderer, 1, &plain(RED), &ridge);
+        upload(&state, &mut renderer, 2, &plain(GREEN), &level);
+        assert!(renderer.has(&Held::Heights(1)) && renderer.has(&Held::Picture(2)));
+        assert_eq!(renderer.on_card().lock().unwrap().len(), 4);
         let tiles = [placed(&camera, 1, near), placed(&camera, 2, far)];
         let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
         keep("ridge", &picture, SIZE);
@@ -833,7 +1031,13 @@ mod tests {
             at(&picture, hidden)
         );
         // Without the ridge, the far tile shows there.
-        renderer.upload(device, queue, 1, &plain(RED), &heights(near, |_, _| 0.0));
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(RED),
+            &heights(near, |_, _| 0.0),
+        );
         let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
         keep("no-ridge", &picture, SIZE);
         let seen = at(&picture, hidden);
@@ -863,11 +1067,16 @@ mod tests {
             east: 1_000.0,
             ..west
         };
-        let (device, queue) = (&state.device, &state.queue);
-        renderer.upload(device, queue, 1, &plain(ORANGE), &heights(west, |_, _| 0.0));
-        renderer.upload(
-            device,
-            queue,
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(ORANGE),
+            &heights(west, |_, _| 0.0),
+        );
+        upload(
+            &state,
+            &mut renderer,
             2,
             &plain(ORANGE),
             &heights(east, |_, _| 30.0),
@@ -875,22 +1084,34 @@ mod tests {
         let tiles = [placed(&camera, 1, west), placed(&camera, 2, east)];
         let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
         keep("step", &picture, SIZE);
-        for y in [-150.0, -50.0, 0.0, 50.0, 150.0] {
-            let (low, high) = (
-                pixel(&camera, [0.0, y, 0.0], SIZE),
-                pixel(&camera, [0.0, y, 30.0], SIZE),
-            );
-            for row in high.1..=low.1 {
-                let seen = at(&picture, (low.0, row));
-                assert!(!is_sky(seen), "sky at {y}, row {row}: {seen:?}");
+        let crack = |picture: &[[u8; 4]]| {
+            let mut sky = Vec::new();
+            for y in [-150.0, -50.0, 0.0, 50.0, 150.0] {
+                let (low, high) = (
+                    pixel(&camera, [0.0, y, 0.0], SIZE),
+                    pixel(&camera, [0.0, y, 30.0], SIZE),
+                );
+                let rows = high.1..=low.1;
+                sky.extend(
+                    rows.filter(|row| is_sky(at(picture, (low.0, *row))))
+                        .map(|row| (y, row)),
+                );
             }
-        }
+            sky
+        };
+        assert_eq!(crack(&picture), []);
+        // Without skirts the step is open.
+        let open = tiles.map(|tile| Placed {
+            skirts: [false; 4],
+            ..tile
+        });
+        assert!(!crack(&draw(&state, &mut renderer, &camera, &open, SIZE)).is_empty());
     }
 
     #[test]
     fn a_surface_far_from_the_origin_of_its_map_is_drawn_as_one_near_it() {
         let state = card();
-        let (device, queue) = (&state.device, &state.queue);
+        let device = &state.device;
         // A UTM place in the north of France, in metres with millimetres.
         let mut pictures = Vec::new();
         for (east, north) in [(0.0, 0.0), (500_123.456, 4_982_234.567)] {
@@ -912,7 +1133,7 @@ mod tests {
             let ripples = heights(area, |x, y| {
                 ((x - east) * 3.0).sin() + ((y - north) * 3.0).cos()
             });
-            renderer.upload(device, queue, 1, &plain(ORANGE), &ripples);
+            upload(&state, &mut renderer, 1, &plain(ORANGE), &ripples);
             pictures.push(draw(
                 &state,
                 &mut renderer,
@@ -948,5 +1169,177 @@ mod tests {
         assert!(picture.iter().all(|&pixel| is_sky(pixel)));
         let picture = draw(&state, &mut renderer, &camera, &tiles, (64, 48));
         assert_eq!(picture.len(), 64 * 48);
+    }
+
+    /// Looking east, across the line between two tiles at x 0, each of 1 000 m.
+    fn across() -> (Camera, Area, Area) {
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: std::f64::consts::FRAC_PI_2,
+            tilt: 1.0,
+            distance: 600.0,
+        };
+        let west = Area {
+            west: -1_000.0,
+            south: -1_000.0,
+            east: 0.0,
+            north: 1_000.0,
+        };
+        let east = Area {
+            west: 0.0,
+            east: 1_000.0,
+            ..west
+        };
+        (camera, west, east)
+    }
+
+    #[test]
+    fn no_skirt_hangs_alone_where_the_ground_beside_an_edge_between_tiles_is_missing() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let (camera, west, east) = across();
+        // The edge between them has heights, but the cells on both sides of it have none: a hole across the line.
+        let cell = west.width() / CELLS as f64;
+        let holed = |area: Area| {
+            heights(area, move |x, y| {
+                let is_hole = y.abs() < 300.0 && x.abs() > 1.0 && x.abs() < 1.5 * cell;
+                if is_hole { f64::NAN } else { 0.0 }
+            })
+        };
+        upload(&state, &mut renderer, 1, &plain(ORANGE), &holed(west));
+        upload(&state, &mut renderer, 2, &plain(ORANGE), &holed(east));
+        let tiles = [placed(&camera, 1, west), placed(&camera, 2, east)];
+        let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
+        keep("hole-at-a-seam", &picture, SIZE);
+        // Down into the hole, onto the line between the tiles, where the skirts of both would hang.
+        for y in [-100.0, 0.0, 100.0] {
+            let below = pixel(&camera, [0.0, y, -cell / 3.0], SIZE);
+            let seen = at(&picture, below);
+            assert!(is_sky(seen), "a skirt at {y}: {seen:?}");
+        }
+        // Beside the hole the ground is there.
+        let ground = at(&picture, pixel(&camera, [200.0, 500.0, 0.0], SIZE));
+        assert!(!is_sky(ground), "{ground:?}");
+    }
+
+    #[test]
+    fn pictures_lie_over_the_ground_from_the_bottom_up_with_their_opacity_and_a_part_stands_in() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let (device, queue) = (&state.device, &state.queue);
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 0.0,
+            distance: 1_500.0,
+        };
+        let area = Area {
+            west: -500.0,
+            south: -500.0,
+            east: 500.0,
+            north: 500.0,
+        };
+        renderer.upload_heights(device, queue, 1, &heights(area, |_, _| 0.0));
+        renderer.upload_picture(device, queue, 10, &plain(RED));
+        // Blue in its western half, nothing in its eastern half.
+        let half = Picture {
+            width: 8,
+            height: 8,
+            rgba: [[0, 0, 255, 255].repeat(4), [0, 0, 0, 0].repeat(4)]
+                .concat()
+                .repeat(8),
+        };
+        renderer.upload_picture(device, queue, 11, &half);
+        let corner = camera.local(&GROUND, (area.west, area.north), 0.0);
+        let tile = |drapes: Vec<Drape<u32>>| Placed {
+            heights: 1,
+            corner: [corner[0], corner[1]],
+            size: [area.width(), area.height()],
+            skirts: [true; 4],
+            drapes,
+        };
+        let west = pixel(&camera, [-250.0, 0.0, 0.0], SIZE);
+        let east = pixel(&camera, [250.0, 0.0, 0.0], SIZE);
+        let over = Drape {
+            opacity: 0.5,
+            ..Drape::whole(11)
+        };
+        let tiles = [tile(vec![Drape::whole(10), over])];
+        let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
+        keep("drapes", &picture, SIZE);
+        // Half blue over red in the west, red alone where the blue picture has nothing.
+        let mixed = at(&picture, west);
+        assert!(
+            mixed[0].abs_diff(100) <= 3
+                && mixed[1].abs_diff(15) <= 3
+                && mixed[2].abs_diff(142) <= 3,
+            "{mixed:?}"
+        );
+        assert_eq!(at(&picture, east), RED);
+        // Without pictures over it, the ground shows in its own colour; one not on the card is left out.
+        let tiles = [tile(vec![Drape::whole(12)])];
+        let bare = at(&draw(&state, &mut renderer, &camera, &tiles, SIZE), west);
+        assert!(
+            bare[0] > 150 && bare[0].abs_diff(bare[1]) < 10 && !is_sky(bare),
+            "{bare:?}"
+        );
+        // The western half of the blue picture stretched over the whole tile: blue in the east too.
+        let part = Drape {
+            within: [0.0, 0.0, 0.5, 1.0],
+            ..Drape::whole(11)
+        };
+        let tiles = [tile(vec![Drape::whole(10), part])];
+        let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
+        assert_eq!(at(&picture, east), [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn the_light_brightens_slopes_that_face_it_darkens_the_others_and_leaves_level_ground_as_it_is()
+    {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 0.0,
+            distance: 2_000.0,
+        };
+        let area = Area {
+            west: -500.0,
+            south: -500.0,
+            east: 500.0,
+            north: 500.0,
+        };
+        // Rising to the west in the west, level in the middle, rising to the east in the east.
+        let ground = heights(area, |x, _| match x {
+            x if x < -150.0 => -(x + 150.0),
+            x if x > 150.0 => x - 150.0,
+            _ => 0.0,
+        });
+        let brown = [160, 128, 96, 255];
+        upload(&state, &mut renderer, 1, &plain(brown), &ground);
+        let tiles = [placed(&camera, 1, area)];
+        // From the west, high up.
+        let light = Some([-1.0, 0.0, 1.0]);
+        let picture = draw_lit(&state, &mut renderer, &camera, &tiles, SIZE, light);
+        keep("lit", &picture, SIZE);
+        let seen = |x: f64| {
+            let height = ground.height_at((x, 0.0)).unwrap();
+            at(&picture, pixel(&camera, [x, 0.0, height], SIZE))[0]
+        };
+        // The western slope faces east, away from the light; the eastern one faces it.
+        let (away, level, facing) = (seen(-350.0), seen(0.0), seen(350.0));
+        assert!(level.abs_diff(160) <= 2, "{level}");
+        assert!(away < 100 && facing > 150, "{away} {level} {facing}");
+        let unlit = draw(&state, &mut renderer, &camera, &tiles, SIZE);
+        assert!(
+            unlit
+                .iter()
+                .filter(|pixel| !is_sky(**pixel))
+                .all(|pixel| *pixel == brown)
+        );
     }
 }

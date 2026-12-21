@@ -522,7 +522,10 @@ impl App {
         if button(ui, "Zoom to all", all.is_some(), hint)
             && let Some(all) = all
         {
-            self.view = Some(View::of(&all, self.canvas.size()));
+            match &mut self.scene {
+                Some(scene) => scene.see_all(),
+                None => self.view = Some(View::of(&all, self.canvas.size())),
+            }
         }
         let top = (self.map.layers().iter())
             .find(|layer| layer.is_visible && self.position(layer.id()).is_some())
@@ -562,38 +565,15 @@ impl App {
             let is_chosen = (self.measuring.as_ref()).is_some_and(|it| it.kind == kind);
             let button = egui::Button::new(text).selected(is_chosen);
             let button = ui
-                .add_enabled(self.view.is_some(), button)
+                .add_enabled(self.view.is_some() && self.scene.is_none(), button)
                 .on_hover_text(hint);
             if button.clicked() {
                 self.measuring = (!is_chosen).then(|| Measuring::new(kind));
                 self.stop_drawing_but(None);
             }
         }
-        if self.offers_3d {
-            ui.separator();
-            let is_on = self.scene.is_some();
-            let button = egui::Button::new("3D").selected(is_on);
-            let hint = "See the top layer as heights, in 3D. Drag to move, drag with the right button to turn and tilt. Keys: arrows to \
-                move, + and - to zoom, Q and E to turn, Page Up and Page Down to tilt, Home to see it all.";
-            let button = ui
-                .add_enabled(is_on || top.is_some(), button)
-                .on_hover_text(hint);
-            if button.clicked() {
-                match (is_on, top) {
-                    (true, _) => self.scene = None,
-                    (false, Some(top)) => self.start_scene(top),
-                    (false, None) => {}
-                }
-            }
-            if let Some(scene) = &mut self.scene {
-                let heights = &mut scene.ground.exaggeration;
-                let slider = egui::Slider::new(heights, super::scene3d::EXAGGERATION)
-                    .logarithmic(true)
-                    .text("× heights");
-                ui.add(slider)
-                    .on_hover_text("How much the heights are raised");
-            }
-        }
+        ui.separator();
+        self.show_3d_tools(ui);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);
         if self.moving.is_some()
             || self.saving.as_ref().is_some_and(is_writing)

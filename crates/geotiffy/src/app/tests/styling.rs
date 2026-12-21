@@ -620,6 +620,8 @@ fn a_style_is_copied_to_a_layer_that_it_suits() {
 
     click(&mut window, "More for heights");
     click(&mut window, "Style");
+    // Its histograms are counted first, which moves what lies below them.
+    wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Copy to");
     window
         .get_by_role_and_label(egui::Role::Button, "image")

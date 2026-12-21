@@ -60,7 +60,9 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Next: part 1, the 3D view in its place, on the branch `3d-1-view`. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is under way on the branch `3d-1-view`: built and tested so far, the button "3D" without
+`GEOTIFFY_3D`, "Heights from:", every visible raster, live and vector layer draped in its order and opacity, "Light", and skirts only beside
+coarser tiles (no more teeth). Next in part 1: basemaps in 3D, the compass, "Save picture" of the 3D view, projects (version 5), docs, check-window. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**

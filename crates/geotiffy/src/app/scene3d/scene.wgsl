@@ -1,5 +1,5 @@
-// The 3D view: a sky behind, and tiles of heights with the pictures of the 2D map laid over them. Colours stay as the
-// pictures have them, as egui's do, so that the 3D view shows the colours of the 2D map.
+// The 3D view: a sky behind, and tiles of heights with the pictures of the layers of the 2D map laid over them, from the
+// bottom up. Colours stay as the pictures have them, as egui's do, so that the 3D view shows the colours of the 2D map.
 
 struct Frame {
     view_projection: mat4x4<f32>,
@@ -8,11 +8,12 @@ struct Frame {
     forward: vec4<f32>,
     right: vec4<f32>,
     up: vec4<f32>,
-    // Towards the light.
+    // xyz: towards the light. w: 1 when the surface is lit by it, 0 when colours are shown as they are.
     light: vec4<f32>,
 }
 
-struct Tile {
+// One drawing of a tile: the ground under the layers, or the picture of one of them.
+struct Draw {
     // The north-west corner, and the width and height, in metres around the place the camera looks at.
     corner: vec2<f32>,
     size: vec2<f32>,
@@ -22,16 +23,26 @@ struct Tile {
     // How far the edges hang down, in metres, over the cracks between tiles.
     skirt: f32,
     cells: u32,
+    // The part of the picture that lies over the tile: its corner and size, from 0 to 1. A coarser picture stands in
+    // for a missing one with a part of it.
+    within: vec4<f32>,
+    opacity: f32,
+    // Whether a skirt hangs from the north, east, south and west edges: only where the tile beside is coarser, and the
+    // heights at the edge differ. Tiles of the same level have the same heights there.
+    skirts: vec4<f32>,
 }
 
 // Below this, a height is missing.
 const MISSING: f32 = -1.0e37;
 
+// Under the layers, where none of them has colours.
+const GROUND: vec3<f32> = vec3(0.80, 0.79, 0.75);
+
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var smooth_sampler: sampler;
 @group(1) @binding(0) var heights: texture_2d<f32>;
-@group(1) @binding(1) var picture: texture_2d<f32>;
-@group(2) @binding(0) var<uniform> tile: Tile;
+@group(2) @binding(0) var<uniform> drawing: Draw;
+@group(3) @binding(0) var picture: texture_2d<f32>;
 
 struct Whole {
     @builtin(position) position: vec4<f32>,
@@ -62,7 +73,8 @@ fn fs_sky(whole: Whole) -> @location(0) vec4<f32> {
 }
 
 struct Ground {
-    @builtin(position) position: vec4<f32>,
+    // The same for the ground and each picture over it, which are drawn where the ground is.
+    @builtin(position) @invariant position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) normal: vec3<f32>,
     // Above 0 near a missing height.
@@ -80,26 +92,32 @@ fn or_here(other: f32, here: f32) -> f32 {
 
 @vertex
 fn vs_ground(@builtin(vertex_index) index: u32) -> Ground {
-    let cells = i32(tile.cells);
-    let side = tile.cells + 3u;
+    let cells = i32(drawing.cells);
+    let side = drawing.cells + 3u;
     let a = i32(index % side);
     let b = i32(index / side);
     // The outer ring repeats the edge, lowered by the skirt.
     let column = clamp(a - 1, 0, cells);
     let row = clamp(b - 1, 0, cells);
-    let is_skirt = a == 0 || b == 0 || a == cells + 2 || b == cells + 2;
+    let sides = vec4(b == 0, a == cells + 2, b == cells + 2, a == 0);
+    let hangs = any(sides & (drawing.skirts > vec4(0.5)));
     let uv = vec2(f32(column), f32(row)) / f32(cells);
     let here = height(column + 1, row + 1);
-    let is_missing = here < MISSING;
-    let level = select(here, tile.base, is_missing);
+    // A skirt covers the crack between two pieces of ground. Where the cell on either side of the edge has no ground,
+    // there is no crack, and the skirt would hang there alone. The cell outside reaches the border, and the one inside
+    // as far in from the edge.
+    let inside = vec2(2 * (column + 1) - a, 2 * (row + 1) - b);
+    let is_open = height(a, b) < MISSING || height(inside.x, inside.y) < MISSING;
+    let is_missing = here < MISSING || (hangs && is_open);
+    let level = select(here, drawing.base, here < MISSING);
     let west = or_here(height(column, row + 1), level);
     let east = or_here(height(column + 2, row + 1), level);
     let north = or_here(height(column + 1, row), level);
     let south = or_here(height(column + 1, row + 2), level);
-    let cell = tile.size / f32(cells);
-    let slope = vec2((east - west) / (2.0 * cell.x), (north - south) / (2.0 * cell.y)) * tile.exaggeration;
-    let up = (level - tile.base) * tile.exaggeration - select(0.0, tile.skirt, is_skirt);
-    let place = vec3(tile.corner.x + uv.x * tile.size.x, tile.corner.y - uv.y * tile.size.y, up);
+    let cell = drawing.size / f32(cells);
+    let slope = vec2((east - west) / (2.0 * cell.x), (north - south) / (2.0 * cell.y)) * drawing.exaggeration;
+    let up = (level - drawing.base) * drawing.exaggeration - select(0.0, drawing.skirt, hangs);
+    let place = vec3(drawing.corner.x + uv.x * drawing.size.x, drawing.corner.y - uv.y * drawing.size.y, up);
     var ground: Ground;
     ground.position = frame.view_projection * vec4(place, 1.0);
     ground.uv = uv;
@@ -108,12 +126,30 @@ fn vs_ground(@builtin(vertex_index) index: u32) -> Ground {
     return ground;
 }
 
+// How much brighter or darker the light makes a colour: 1 on level ground, and on any ground without the light.
+fn lit(normal: vec3<f32>) -> f32 {
+    if frame.light.w < 0.5 {
+        return 1.0;
+    }
+    let towards = frame.light.xyz;
+    let shade = max(dot(normalize(normal), towards), 0.0) / max(towards.z, 0.1);
+    return clamp(mix(1.0, shade, 0.7), 0.3, 1.3);
+}
+
 @fragment
 fn fs_ground(ground: Ground) -> @location(0) vec4<f32> {
-    let colour = textureSample(picture, smooth_sampler, ground.uv);
-    if ground.missing > 0.001 || colour.a < 0.5 {
+    if ground.missing > 0.001 {
         discard;
     }
-    let lit = 0.6 + 0.4 * max(dot(normalize(ground.normal), frame.light.xyz), 0.0);
-    return vec4(colour.rgb * lit, 1.0);
+    return vec4(GROUND * lit(ground.normal), 1.0);
+}
+
+@fragment
+fn fs_picture(ground: Ground) -> @location(0) vec4<f32> {
+    // Before the discard, where every fragment still samples.
+    let colour = textureSample(picture, smooth_sampler, drawing.within.xy + ground.uv * drawing.within.zw);
+    if ground.missing > 0.001 {
+        discard;
+    }
+    return vec4(colour.rgb * lit(ground.normal), colour.a * drawing.opacity);
 }
