@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{Crs, Finish, Histogram, LayerId, PlacedRaster, Profile, ProfileValues, Ruler};
+use geotiffy_core::{
+    Crs, EYE_HEIGHT, Finish, Histogram, LayerId, LineOfSight, PlacedRaster, Profile, ProfileValues,
+    Ruler,
+};
 
 use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
@@ -16,7 +19,7 @@ use super::measuring::{Kind, Measuring, length_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::{band_name, choice};
 use super::summing::{self, Subject, Summing};
-use super::viewshed::Viewing;
+use super::viewshed::{self, Viewing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Tool {
@@ -190,6 +193,34 @@ impl Question {
     }
 }
 
+/// What the panel says of the line of sight.
+fn sight_text(sight: &LineOfSight, in_metres: bool) -> String {
+    if sight.is_seen() {
+        return "The eye sees the top of what it looks at.".into();
+    }
+    let length = |value: f64| length_text(Some(geotiffy_core::Measure { value, in_metres }));
+    let mut stretches: Vec<String> = (sight.hidden.iter().take(4))
+        .map(|&(from, to)| format!("from {} to {}", length(from), length(to)))
+        .collect();
+    if sight.hidden.len() > 4 {
+        stretches.push(format!("and {} more places", sight.hidden.len() - 4));
+    }
+    format!(
+        "The eye does not see the top of what it looks at. The ground hides it along the line {}.",
+        stretches.join(", ")
+    )
+}
+
+/// The line of sight along the profile, from an eye above its first corner to the top of what stands above its last, over the
+/// uppermost layer in it.
+struct Sight {
+    is_shown: bool,
+    eye_height: f64,
+    target_height: f64,
+    /// For these heights, over the profile that is answered.
+    found: Option<((f64, f64), Result<LineOfSight, String>)>,
+}
+
 pub struct Analysing {
     tool: Tool,
     /// For the tools that look at one layer.
@@ -204,6 +235,7 @@ pub struct Analysing {
     question: Option<Question>,
     answer: Option<(Question, Result<Answer, String>)>,
     asking: Option<(Question, Job<Result<Answer, String>>)>,
+    sight: Sight,
     pub summing: Summing,
     pub viewing: Viewing,
     pub computing: Computing,
@@ -222,6 +254,12 @@ impl Analysing {
             question: None,
             answer: None,
             asking: None,
+            sight: Sight {
+                is_shown: false,
+                eye_height: EYE_HEIGHT,
+                target_height: 0.0,
+                found: None,
+            },
             summing: Summing::new(),
             viewing: Viewing::new(),
             computing: Computing::new(),
@@ -361,6 +399,7 @@ impl Analysing {
                 Some(answer) => {
                     let stopped = || Err("This stopped unexpectedly".into());
                     self.answer = Some((question, answer.unwrap_or_else(stopped)));
+                    self.sight.found = None;
                 }
             }
         }
@@ -391,7 +430,10 @@ impl Analysing {
             return;
         }
         match self.question.clone() {
-            None => self.answer = None,
+            None => {
+                self.answer = None;
+                self.sight.found = None;
+            }
             Some(question) => {
                 let asked = question.clone();
                 let job = Job::start(context, move || asked.answer());
@@ -606,6 +648,29 @@ impl Analysing {
             }
             _ => {}
         }
+        let hint = "From an eye above the first corner of the line to the top of what stands above the last, over the uppermost layer of the profile";
+        ui.checkbox(&mut self.sight.is_shown, "Line of sight")
+            .on_hover_text(hint);
+        if self.sight.is_shown {
+            let unit = match &self.answer {
+                Some((_, Ok(Answer::Profile(_, values)))) => {
+                    (values.iter()).find_map(|(_, values)| values.as_ref().ok()?.unit.clone())
+                }
+                _ => None,
+            };
+            let unit = unit.unwrap_or_else(|| "m".into());
+            let sight = &mut self.sight;
+            viewshed::heights(ui, &mut sight.eye_height, &mut sight.target_height, &unit);
+            let in_metres = match &self.answer {
+                Some((_, Ok(Answer::Profile(profile, _)))) => profile.in_metres,
+                _ => true,
+            };
+            match self.line_of_sight() {
+                Some(Ok(sight)) => note(ui, &sight_text(sight, in_metres)),
+                Some(Err(problem)) => warning(ui, &format!("Line of sight: {problem}")),
+                None => {}
+            }
+        }
         if let Some((_, Ok(Answer::Profile(profile, values)))) = &self.answer {
             let length = profile.points.last().map(|last| geotiffy_core::Measure {
                 value: last.distance,
@@ -626,6 +691,39 @@ impl Analysing {
         }
     }
 
+    /// The line of sight over the uppermost layer of the profile, while it is shown: worked out again when its heights or the
+    /// profile change.
+    fn line_of_sight(&mut self) -> Option<&Result<LineOfSight, String>> {
+        let Some((_, Ok(Answer::Profile(profile, values)))) = &self.answer else {
+            return None;
+        };
+        let sight = &mut self.sight;
+        if !sight.is_shown {
+            return None;
+        }
+        let heights = (sight.eye_height, sight.target_height);
+        if sight
+            .found
+            .as_ref()
+            .is_none_or(|(asked, _)| *asked != heights)
+        {
+            let ground = values.iter().find_map(|(_, values)| values.as_ref().ok());
+            let found = match ground {
+                Some(ground) => (profile.line_of_sight(ground, heights.0, heights.1))
+                    .map_err(|error| error.to_string()),
+                None => Err("no layer of the profile can be read".into()),
+            };
+            sight.found = Some((heights, found));
+        }
+        sight.found.as_ref().map(|(_, found)| found)
+    }
+
+    /// The same, as it was last worked out.
+    fn sight_found(&self) -> Option<&LineOfSight> {
+        let (_, found) = self.sight.found.as_ref().filter(|_| self.sight.is_shown)?;
+        found.as_ref().ok()
+    }
+
     /// What the chart shows, to be saved.
     pub fn table(&self, rasters: &[Candidate]) -> Option<Action> {
         let (question, answer) = self.answer.as_ref()?;
@@ -636,10 +734,15 @@ impl Analysing {
             }
             Answer::Profile(profile, values) => {
                 let of = |layer: LayerId| rasters.iter().find(|it| it.layer() == layer);
-                let values: Vec<_> = (values.iter())
+                let mut values: Vec<_> = (values.iter())
                     .filter_map(|(layer, values)| Some((of(*layer)?.name, values.as_ref().ok()?)))
                     .map(|(name, values)| (name, &values.values[..]))
                     .collect();
+                let sight: Option<Vec<Option<f64>>> = (self.sight_found())
+                    .map(|sight| sight.line.iter().copied().map(Some).collect());
+                if let Some(line) = &sight {
+                    values.push(("Line of sight", line));
+                }
                 (profile.table(&values), "profile.csv".into())
             }
         };
@@ -659,6 +762,9 @@ impl Analysing {
 
     pub fn show_chart(&mut self, ui: &mut Ui, rasters: &[Candidate]) {
         self.marked = None;
+        if self.tool == Tool::Profile {
+            self.line_of_sight();
+        }
         if self.tool == Tool::Water {
             match self.summing.water() {
                 Some(filled) => chart::show_water(ui, &filled.water),
@@ -748,8 +854,13 @@ impl Analysing {
                     })
                     .collect();
                 let names: Vec<&str> = lines.iter().map(|line| line.name).collect();
-                let describe = format!("Profile of {}", names.join(", "));
-                self.marked = chart::show_profile(ui, profile, &lines, &describe);
+                let sight = self.sight_found();
+                let describe = match sight {
+                    Some(_) => format!("Profile of {}, with the line of sight", names.join(", ")),
+                    None => format!("Profile of {}", names.join(", ")),
+                };
+                let marked = chart::show_profile(ui, profile, &lines, sight, &describe);
+                self.marked = marked;
             }
             _ => {}
         }

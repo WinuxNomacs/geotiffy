@@ -373,27 +373,7 @@ impl Viewing {
             ui,
             "What an eye above the ground sees: move the pointer over the map, and click to keep the eye there. It follows the curvature of the earth.",
         );
-        let height = |ui: &mut Ui, label: &str, value: &mut f64, hint: &str| {
-            labelled(ui, label, |ui, label| {
-                let drag = egui::DragValue::new(value)
-                    .range(0.0..=1e5)
-                    .speed(0.1)
-                    .suffix(format!(" {unit}"));
-                ui.add(drag).labelled_by(label).on_hover_text(hint);
-            });
-        };
-        height(
-            ui,
-            "Eye height:",
-            &mut self.eye_height,
-            "How high the eye is above the ground",
-        );
-        height(
-            ui,
-            "Target height:",
-            &mut self.target_height,
-            "How high what is looked at stands above the ground: the ground counts as seen where a thing that high is seen",
-        );
+        heights(ui, &mut self.eye_height, &mut self.target_height, &unit);
         let far = match self.is_near {
             true => "A distance",
             false => "The whole layer",
@@ -515,6 +495,31 @@ impl Viewing {
             job: Job::start(context, move || look(asked, open, &reported)),
         });
     }
+}
+
+/// The fields "Eye height:" and "Target height:", of this tool and of the line of sight along a profile.
+pub fn heights(ui: &mut Ui, eye_height: &mut f64, target_height: &mut f64, unit: &str) {
+    let height = |ui: &mut Ui, label: &str, value: &mut f64, hint: &str| {
+        labelled(ui, label, |ui, label| {
+            let drag = egui::DragValue::new(value)
+                .range(0.0..=1e5)
+                .speed(0.1)
+                .suffix(format!(" {unit}"));
+            ui.add(drag).labelled_by(label).on_hover_text(hint);
+        });
+    };
+    height(
+        ui,
+        "Eye height:",
+        eye_height,
+        "How high the eye is above the ground",
+    );
+    height(
+        ui,
+        "Target height:",
+        target_height,
+        "How high what is looked at stands above the ground: the ground counts as seen where a thing that high is seen",
+    );
 }
 
 fn show_numbers(ui: &mut Ui, looked: &Looked, unit: &str) {

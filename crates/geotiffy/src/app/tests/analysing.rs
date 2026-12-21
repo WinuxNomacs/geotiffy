@@ -1544,6 +1544,109 @@ fn a_viewshed_follows_the_pointer_and_stays_where_it_is_clicked() {
     assert!(app(&mut window).viewshed_shown().is_none());
 }
 
+#[test]
+fn a_line_of_sight_along_a_profile_says_where_the_ground_hides_what_is_looked_at() {
+    let (folder, path) = wall();
+    let mut window = open(&[&path]);
+    analyse(&mut window, "map");
+    choose(&mut window, "Tool:", "Profile along a line");
+    // 25 m west of the wall to 25 m east of it, once the chart below the map is open.
+    window.run_steps(30);
+    let middle = app(&mut window).canvas.center();
+    for column in [25.0, 75.0] {
+        let at = on_window(&mut window, (column, 40.0)) - middle;
+        click_map(&mut window, at.x, at.y);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the profile", is_quiet);
+    let checkbox = |window: &mut Window| {
+        let checkbox = window.get_by_role_and_label(egui::Role::CheckBox, "Line of sight");
+        checkbox.click();
+        window.run_steps(2);
+    };
+    checkbox(&mut window);
+    window.get_by_label("Profile of map, with the line of sight");
+    window.get_by_label_contains(
+        "The eye does not see the top of what it looks at. The ground hides it along the line from",
+    );
+
+    // The table has it, from the eye 1.6 m above the ground to the ground at the end.
+    let csv = save_chart(&mut window, &folder.path().join("sight.csv"));
+    let rows: Vec<Vec<&str>> = csv.lines().map(|row| row.split(',').collect()).collect();
+    assert_eq!(rows[0].last(), Some(&"Line of sight"));
+    let number = |text: &str| text.parse::<f64>().unwrap();
+    let (first, last) = (&rows[1], &rows[rows.len() - 1]);
+    assert!((number(first[4]) - 101.6).abs() < 1e-9, "{first:?}");
+    assert!((number(last[4]) - 100.0).abs() < 1e-9, "{last:?}");
+    // The ground is above it only at the wall, 25 m along.
+    let hidden: Vec<f64> = (rows[1..].iter())
+        .filter(|row| number(row[3]) > number(row[4]))
+        .map(|row| number(row[0]))
+        .collect();
+    assert!(
+        !hidden.is_empty() && hidden.iter().all(|it| (24.0..=26.0).contains(it)),
+        "{hidden:?}"
+    );
+
+    // The pointer over the wall says so.
+    let chart = window
+        .get_by_label("Profile of map, with the line of sight")
+        .rect();
+    // The wall is 1 m of the 50: somewhere near the middle, the axis on the left being in the way.
+    let over_wall = (-40..=40).step_by(2).any(|offset| {
+        window.hover_at(chart.center() + vec2(offset as f32, 0.0));
+        window.run_steps(2);
+        window.query_by_label_contains(", hidden").is_some()
+    });
+    assert!(over_wall);
+
+    // What stands 50 m high is seen over the wall, and so is everything from an eye 30 m high.
+    let height = |window: &mut Window, label: &str, height: f64| {
+        let field = window.get_by_role_and_label(egui::Role::SpinButton, label);
+        field.set_value_accesskit(height);
+        window.run_steps(3);
+    };
+    height(&mut window, "Target height:", 50.0);
+    window.get_by_label("The eye sees the top of what it looks at.");
+    height(&mut window, "Target height:", 0.0);
+    window.get_by_label_contains("The ground hides it");
+    height(&mut window, "Eye height:", 30.0);
+    window.get_by_label("The eye sees the top of what it looks at.");
+
+    // A new line has its own, from 5 m west of the wall, also while it is drawn.
+    height(&mut window, "Eye height:", geotiffy_core::EYE_HEIGHT);
+    click(&mut window, "Draw another line");
+    window.run_steps(30);
+    let middle = app(&mut window).canvas.center();
+    for column in [45.0, 60.0, 75.0] {
+        let at = on_window(&mut window, (column, 40.0)) - middle;
+        click_map(&mut window, at.x, at.y);
+        wait(&mut window, "the profile", is_quiet);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the profile", is_quiet);
+    let csv = save_chart(&mut window, &folder.path().join("again.csv"));
+    let rows: Vec<Vec<&str>> = csv.lines().map(|row| row.split(',').collect()).collect();
+    let last = &rows[rows.len() - 1];
+    assert!((number(last[4]) - 100.0).abs() < 1e-9, "{last:?}");
+    let hidden: Vec<f64> = (rows[1..].iter())
+        .filter(|row| number(row[3]) > number(row[4]))
+        .map(|row| number(row[0]))
+        .collect();
+    assert!(
+        !hidden.is_empty() && hidden.iter().all(|it| (4.0..=6.0).contains(it)),
+        "{hidden:?}"
+    );
+
+    // Without it, the chart and the table are as before.
+    checkbox(&mut window);
+    assert!((window.query_by_label("Profile of map, with the line of sight")).is_none());
+    let csv = save_chart(&mut window, &folder.path().join("plain.csv"));
+    assert!(!csv.lines().next().unwrap().contains("Line of sight"));
+}
+
 /// A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high.
 fn pool() -> (TempDir, PathBuf) {
     file(|path| {

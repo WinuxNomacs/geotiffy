@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke,
     Tooltip, Ui, epaint::PathStroke, pos2, vec2,
 };
-use geotiffy_core::{Histogram, Profile, Stage, Water};
+use geotiffy_core::{Histogram, LineOfSight, Profile, Stage, Water};
 
 use super::status::number_text;
 
@@ -317,16 +317,20 @@ fn step_text(histogram: &Histogram, step: usize) -> String {
     )
 }
 
-/// Draws the lines, and returns the place on the map that the pointer is at.
+/// Draws the lines, and the line of sight over the first when there is one, and returns the place on the map that the pointer
+/// is at.
 pub fn show_profile(
     ui: &mut Ui,
     profile: &Profile,
     lines: &[Line],
+    sight: Option<&LineOfSight>,
     describe: &str,
 ) -> Option<(f64, f64)> {
-    show_names(ui, lines);
+    let sight = sight.filter(|sight| sight.line.len() == profile.points.len());
+    show_names(ui, lines, sight.is_some());
     let length = profile.points.last().map_or(0.0, |point| point.distance);
     let values = lines.iter().flat_map(|line| line.values.iter().flatten());
+    let values = values.chain(sight.iter().flat_map(|sight| &sight.line));
     let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), &value| {
         (low.min(value), high.max(value))
     });
@@ -372,6 +376,32 @@ pub fn show_profile(
             }
         }
     }
+    let is_hidden = |index: usize| {
+        let distance = profile.points[index].distance;
+        (sight.iter().flat_map(|sight| &sight.hidden))
+            .any(|&(from, to)| (from..=to).contains(&distance))
+    };
+    if let Some(sight) = sight {
+        // Dashed where the eye sees along it, and solid where the ground hides it.
+        let ink = ui.visuals().strong_text_color();
+        let every = (sight.line.len() / plot.area.width().max(1.0) as usize).max(1);
+        let mut places: Vec<usize> = (0..sight.line.len()).step_by(every).collect();
+        if places.last() != Some(&(sight.line.len() - 1)) {
+            places.push(sight.line.len() - 1);
+        }
+        let points: Vec<Pos2> = places.iter().map(|&it| at(it, sight.line[it])).collect();
+        painter.extend(Shape::dashed_line(&points, Stroke::new(1.5, ink), 6.0, 4.0));
+        let hidden = Stroke::new(3.0, ui.visuals().error_fg_color);
+        for part in places.chunk_by(|&one, &other| is_hidden(one) == is_hidden(other)) {
+            if is_hidden(part[0]) {
+                let points = part.iter().map(|&it| at(it, sight.line[it]));
+                painter.add(Shape::line(points.collect(), hidden));
+            }
+        }
+        let ring = Stroke::new(2.0, ui.visuals().panel_fill);
+        painter.circle(at(0, sight.eye), 4.0, ink, ring);
+        painter.circle(at(sight.line.len() - 1, sight.target), 4.0, ink, ring);
+    }
 
     let distance = plot.pointed()? * unit;
     let after = (profile.points).partition_point(|point| point.distance < distance);
@@ -406,6 +436,14 @@ pub fn show_profile(
                     };
                     show_key(ui, line);
                     ui.label(value);
+                    ui.end_row();
+                }
+                if let Some(sight) = sight {
+                    show_sight_key(ui);
+                    let height = number_text(sight.line[index]);
+                    let unit = lines.first().and_then(|line| line.unit);
+                    let hidden = if is_hidden(index) { ", hidden" } else { "" };
+                    ui.label(format!("{height} {}{hidden}", unit.unwrap_or_default()));
                     ui.end_row();
                 }
             });
@@ -491,12 +529,26 @@ pub fn show_water(ui: &mut Ui, water: &Water) {
 }
 
 /// Which colour belongs to which layer.
-fn show_names(ui: &mut Ui, lines: &[Line]) {
+fn show_names(ui: &mut Ui, lines: &[Line], has_sight: bool) {
     ui.horizontal_wrapped(|ui| {
         for line in lines {
             show_key(ui, line);
             ui.add_space(8.0);
         }
+        if has_sight {
+            show_sight_key(ui);
+        }
+    });
+}
+
+fn show_sight_key(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        let (place, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+        let (y, ink) = (place.center().y, ui.visuals().strong_text_color());
+        let ends = [pos2(place.left(), y), pos2(place.right(), y)];
+        let dashes = Shape::dashed_line(&ends, Stroke::new(1.5, ink), 4.0, 2.0);
+        ui.painter().extend(dashes);
+        ui.label("Line of sight");
     });
 }
 
