@@ -2228,8 +2228,8 @@ impl App {
                     }
                     self.waiting.push_back(file);
                 }
-                Some(Some(Made::Drawn(file, contours, crs))) => {
-                    self.messages.push(making::drawn_text(&file, &contours));
+                Some(Some(Made::Drawn(file, told, crs))) => {
+                    self.messages.push(told);
                     self.written_in.retain(|(written, _)| *written != file);
                     self.written_in.extend(crs.map(|crs| (file.clone(), crs)));
                     self.waiting.push_back(file);

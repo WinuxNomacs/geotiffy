@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like, LineFile, Named, Outlook,
-    Raster, RasterInfo, Shape, Style, Task, Terrain, compute, convert, join, preview,
-    preview_computed, preview_contours, preview_joined, write_contours,
+    Polygonize, Polygonized, Raster, RasterInfo, Shape, Style, Task, Terrain, compute, convert,
+    join, preview, preview_computed, preview_contours, preview_joined, preview_polygons,
+    write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -51,6 +52,12 @@ pub enum Recipe {
         levels: Levels,
         kind: LineFile,
     },
+    /// Polygons and not a raster.
+    Polygons {
+        band: usize,
+        how: Polygonize,
+        kind: LineFile,
+    },
 }
 
 impl Recipe {
@@ -62,6 +69,7 @@ impl Recipe {
                 preview_computed(task, &named(names, sources), options)
             }
             Recipe::Contours { band, .. } => preview_contours(&sources[0], *band, options),
+            Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
         }
         .map_err(|error| error.to_string())
     }
@@ -103,8 +111,9 @@ pub enum Made {
     /// No file was chosen, or the user stopped it.
     Nothing,
     Done(PathBuf),
-    /// Lines, which become a vector layer.
-    Drawn(PathBuf, Contours, Option<Crs>),
+    /// Lines or polygons, which become a vector layer, with what the user is told about them, and the coordinate system they
+    /// are in.
+    Drawn(PathBuf, String, Option<Crs>),
     Failed(String),
 }
 
@@ -140,6 +149,7 @@ impl Order {
                 Task::Colour(_) => format!("Colouring {from}"),
             },
             Recipe::Contours { .. } => format!("Drawing contours of {from}"),
+            Recipe::Polygons { .. } => format!("Drawing polygons of {from}"),
         }
     }
 
@@ -167,13 +177,18 @@ impl Order {
             Recipe::Contours { kind, .. } => {
                 format!("{stem}-contours.{}", kind.endings()[0])
             }
+            Recipe::Polygons { kind, .. } => {
+                format!("{stem}-polygons.{}", kind.endings()[0])
+            }
         }
     }
 
     /// What kind of file it is, and the endings it can have.
     pub fn kind(&self) -> (&'static str, &'static [&'static str]) {
         match &self.recipe {
-            Recipe::Contours { kind, .. } => (lines_text(*kind), kind.endings()),
+            Recipe::Contours { kind, .. } | Recipe::Polygons { kind, .. } => {
+                (lines_text(*kind), kind.endings())
+            }
             _ => ("GeoTIFF", &["tif", "tiff"]),
         }
     }
@@ -182,7 +197,7 @@ impl Order {
     /// lack its ending.
     pub fn name(&self, chosen: PathBuf) -> (PathBuf, bool) {
         match &self.recipe {
-            Recipe::Contours { kind, .. } => {
+            Recipe::Contours { kind, .. } | Recipe::Polygons { kind, .. } => {
                 let (file, was_asked) = saving::lines_name(chosen, *kind);
                 // A Shapefile is several files, and the user was asked about one of them.
                 let is_there = file.exists();
@@ -223,7 +238,20 @@ impl Order {
                     // As the engine draws them: in the system asked for, or else in that of the raster.
                     let crs = (options.crs.clone()).or_else(|| source.info().crs.clone());
                     return write_contours(source, *band, levels, result, options, on_progress)
-                        .map(|contours| Made::Drawn(result.to_owned(), contours, crs));
+                        .map(|contours| {
+                            let told = drawn_text(result, &contours);
+                            Made::Drawn(result.to_owned(), told, crs)
+                        });
+                }
+                Recipe::Polygons { band, how, .. } => {
+                    let source = &sources[0];
+                    let crs = (options.crs.clone()).or_else(|| source.info().crs.clone());
+                    return write_polygons(source, *band, how, result, options, on_progress).map(
+                        |made| {
+                            let told = polygons_text(result, &made, how.smallest);
+                            Made::Drawn(result.to_owned(), told, crs)
+                        },
+                    );
                 }
             }
             .map(|()| Made::Done(result.to_owned()))
@@ -522,8 +550,26 @@ pub fn lines_text(kind: LineFile) -> &'static str {
     }
 }
 
+/// What the user is told about polygons that have been written.
+fn polygons_text(file: &Path, made: &Polygonized, smallest: usize) -> String {
+    let count = |count: usize| match count {
+        1 => "1 polygon".to_owned(),
+        count => format!("{count} polygons"),
+    };
+    let left_out = match made.left_out {
+        0 => String::new(),
+        1 => format!(" 1 polygon of fewer than {smallest} pixels was left out."),
+        left_out => format!(" {left_out} polygons of fewer than {smallest} pixels were left out."),
+    };
+    format!(
+        "Wrote {} to {}.{left_out}",
+        count(made.polygons),
+        file.display()
+    )
+}
+
 /// What the user is told about lines that have been written.
-pub fn drawn_text(file: &Path, contours: &Contours) -> String {
+fn drawn_text(file: &Path, contours: &Contours) -> String {
     let lines = match contours.lines {
         1 => "1 line".into(),
         count => format!("{count} lines"),
@@ -554,8 +600,14 @@ fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {
         false => format!("{across} x {down}"),
     };
     let (width, height) = (outlook.width, outlook.height);
-    if matches!(recipe, Recipe::Contours { .. }) {
-        return format!("Lines over {width} x {height} pixels of {size}.");
+    match recipe {
+        Recipe::Contours { .. } => {
+            return format!("Lines over {width} x {height} pixels of {size}.");
+        }
+        Recipe::Polygons { .. } => {
+            return format!("Polygons over {width} x {height} pixels of {size}.");
+        }
+        _ => {}
     }
     let bands = match outlook.bands {
         1 => "1 band".into(),

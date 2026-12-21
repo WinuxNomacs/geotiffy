@@ -23,6 +23,7 @@ geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the opt
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif new.tif [the options of convert]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
+geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture map.geotiffy map.png [--size ...] [--basemap ...] [--other-computers] [--overwrite]
@@ -46,7 +47,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours` and the picture of `picture`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and the picture of `picture`.
 
 ## info
 
@@ -608,6 +609,25 @@ Draws lines along which a band has the same height. The ending of the result say
 Each line has its height in the field `ELEV` (not in DXF, where the lines are in the layer `CONTOURS`), and as the third coordinate
 of its points. Heights are those at the middle of each pixel, so lines end half a pixel before the edge of the data. More than
 10,000 heights are an error, and so is a result without a line. The program notes it when a drawing is in degrees.
+
+## polygons
+
+Draws a polygon around each group of pixels that have the same value and touch each other, such as the classes of a land cover map
+or areas of cut and fill. A polygon has holes where pixels of other values lie inside it, and its value is in the field `DN`, as
+`gdal_polygonize` names it. Only whole numbers form polygons, from -2147483647 to 2147483647: a fraction is an error, so round or
+reclassify such a file first. Pixels without data form none. The result is GeoJSON, a Shapefile or a GeoPackage, by its ending, as
+in [contours](#contours); the layer of a GeoPackage is `polygons`.
+
+- `--corners`: pixels that share only a corner belong to one polygon too.
+- `--smallest PIXELS`: polygons of fewer pixels are left out, and a note on stderr says how many.
+- `--most COUNT`: more polygons than this, 1,000,000 by default, are an error, which says how many there would be. They are counted
+  before any is drawn, so a noisy file is refused at once.
+- `--band`: counted from 1, which is the default.
+- `--area`, `--area-crs`, `--polygons`, `--crs`, `--pixel-size` and `--resampling` work as in `convert`, but new pixels take the
+  value of the nearest old one unless `--resampling` says otherwise. Larger pixels give fewer and coarser polygons.
+- `--overwrite` replaces a result that exists, with all files of a Shapefile.
+
+GDAL draws the polygons, which takes memory for each of the pieces they are put together from: more than 80 million is an error.
 
 ## overviews
 

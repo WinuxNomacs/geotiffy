@@ -5,7 +5,7 @@ use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Candidate as Signs, Channel, Choice, Colours, Formula, Index, Levels, Light, LineFile, LiveOf,
-    Numbers, Part, Patches, Reclassification, Row, Rule, Style, Task, Terrain, choose,
+    Numbers, Part, Patches, Polygonize, Reclassification, Row, Rule, Style, Task, Terrain, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -129,6 +129,9 @@ pub struct Computing {
     base: String,
     heights: String,
     lines: LineFile,
+    /// The size in pixels below which polygons are left out. Empty keeps all.
+    leave_out: String,
+    areas: LineFile,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -159,6 +162,8 @@ impl Computing {
             base: String::new(),
             heights: String::new(),
             lines: LineFile::GeoJson,
+            leave_out: String::new(),
+            areas: LineFile::GeoPackage,
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -820,6 +825,86 @@ impl Computing {
             }
         }
         let hint = "Writes the lines to a file, which becomes a layer";
+        (self.making).show_end(ui, "Write to a file", hint, actions);
+    }
+
+    pub fn show_polygons(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        let hint = "Polygons of fewer pixels are left out. Empty keeps all";
+        field(
+            ui,
+            "Leave out smaller than:",
+            &mut self.leave_out,
+            "pixels",
+            hint,
+        );
+        ui.checkbox(&mut self.with_corners, "Corners connect pixels too");
+        choice(ui, "File:", lines_text(self.areas), |ui| {
+            for kind in [LineFile::GeoPackage, LineFile::Shapefile, LineFile::GeoJson] {
+                ui.selectable_value(&mut self.areas, kind, lines_text(kind));
+            }
+        });
+        note(
+            ui,
+            match self.areas {
+                LineFile::GeoJson => {
+                    "In longitudes and latitudes, as every GeoJSON file. The value is in the column DN."
+                }
+                LineFile::Shapefile => {
+                    "Several files that belong together. The value is in the column DN."
+                }
+                _ => {
+                    "One file, with the polygons as its layer \"polygons\". The value is in the column DN."
+                }
+            },
+        );
+        note(
+            ui,
+            "Each group of pixels of one value that touch becomes a polygon, with holes where others lie inside. For classes and other whole numbers, and a million polygons at most.",
+        );
+        let Chosen { raster, band } = chosen;
+        self.making.begin(("polygons", Some(raster.layer())), 0);
+        ui.separator();
+        egui::CollapsingHeader::new("Area and pixels")
+            .id_salt("the new file")
+            .show(ui, |ui| {
+                // Polygons are drawn on the pixels of their raster.
+                self.show_place(ui, raster, around, actions, false);
+                note(ui, "Larger pixels give fewer and coarser polygons.");
+                self.show_start_over(ui);
+            });
+        ui.separator();
+        let smallest = match self.leave_out.trim() {
+            "" => Ok(1),
+            text => text.parse().ok().filter(|&it: &usize| it >= 1).ok_or(
+                "The size below which polygons are left out has to be a whole number of pixels.",
+            ),
+        };
+        match smallest {
+            Ok(smallest) => {
+                let how = Polygonize {
+                    with_corners: self.with_corners,
+                    smallest,
+                    ..Default::default()
+                };
+                let recipe = Recipe::Polygons {
+                    band,
+                    how,
+                    kind: self.areas,
+                };
+                (self.making).ask(recipe, vec![raster.source.clone()], around);
+            }
+            Err(problem) => {
+                self.making.rest();
+                warning(ui, problem);
+            }
+        }
+        let hint = "Writes the polygons to a file, which becomes a layer";
         (self.making).show_end(ui, "Write to a file", hint, actions);
     }
 

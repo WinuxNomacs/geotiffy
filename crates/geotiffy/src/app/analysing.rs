@@ -32,10 +32,11 @@ enum Tool {
     Terrain,
     Colours,
     Contours,
+    Polygons,
 }
 
 impl Tool {
-    const ALL: [Tool; 12] = [
+    const ALL: [Tool; 13] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
@@ -48,6 +49,7 @@ impl Tool {
         Tool::Terrain,
         Tool::Colours,
         Tool::Contours,
+        Tool::Polygons,
     ];
 
     fn makes_file(self) -> bool {
@@ -63,7 +65,8 @@ impl Tool {
             | Tool::RemovePatches
             | Tool::Terrain
             | Tool::Colours
-            | Tool::Contours => true,
+            | Tool::Contours
+            | Tool::Polygons => true,
         }
     }
 
@@ -92,6 +95,7 @@ impl Tool {
             Tool::Terrain => "Terrain",
             Tool::Colours => "Colours of the style",
             Tool::Contours => "Contours",
+            Tool::Polygons => "Polygons",
         }
     }
 }
@@ -420,7 +424,11 @@ impl Analysing {
                     self.computing.show_colours(ui, raster, around, actions);
                 }
             }
-            Tool::Reclassify | Tool::RemovePatches | Tool::Terrain | Tool::Contours => {
+            Tool::Reclassify
+            | Tool::RemovePatches
+            | Tool::Terrain
+            | Tool::Contours
+            | Tool::Polygons => {
                 self.choose_source(ui, rasters);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
@@ -436,6 +444,9 @@ impl Analysing {
                     Tool::Terrain => self.computing.show_terrain(ui, chosen, around, actions),
                     Tool::Contours => {
                         (self.computing).show_contours(ui, chosen, around, actions);
+                    }
+                    Tool::Polygons => {
+                        (self.computing).show_polygons(ui, chosen, around, actions);
                     }
                     _ => self.computing.show_patches(ui, chosen, around, actions),
                 }

@@ -299,7 +299,11 @@ layers and vector layers on the map.
    them as 32-bit whole numbers to a scratch GeoTIFF in the unfinished folder. More than `most` polygons (1 million unless raised) is refused
    then, before anything is drawn. GDAL draws them into a scratch GeoPackage, from which they are copied into the result, with the value in
    `DN` (as `gdal_polygonize` names it), leaving out those smaller than a number of pixels, and converted to degrees for GeoJSON. Written:
-   GeoJSON, Shapefile, GeoPackage (no DXF). Being built on the branch `surveys-2-polygons`.
+   GeoJSON, Shapefile, GeoPackage (no DXF). **Built** on the branch `surveys-2-polygons`: `crates/core/src/polygonize.rs` (`write_polygons`,
+   `preview_polygons`, `Polygonize`, `Polygonized`; the counter has its own tests), the writer in `lines.rs` (`write_areas`), `geotiffy polygons`
+   (`compute.rs` of the program), the tool "Polygons" in "Analyse" (`app/computing.rs` `show_polygons`, `Recipe::Polygons`), `raster.polygons`
+   in Python. Tests: `crates/core/tests/polygons.rs` (the count made before equals what GDAL draws, with and without corners),
+   `command_line.rs`, `app/tests/analysing.rs`, `test_tools.py`. Left: the full suite, `check-window`, the merge.
 3. **Line up.** For repeated flights. Our own matcher (GDAL's point matching is ruled out, see `docs/arcgis-features.md`): it finds the shift
    between two surfaces that makes their slopes agree best, in samples spread over the overlap, to a tenth of a pixel. "Line up" writes a copy
    whose origin is moved, so no pixel is resampled and the source is not touched. With "Unchanged ground:" (outlines), the median height
