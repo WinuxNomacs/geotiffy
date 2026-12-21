@@ -389,6 +389,17 @@ The text is beside a point, inside a polygon and along a line, 13 pixels high an
 otherwise, with a thin edge that it is read against. A label that would lie over another is left out, so a larger picture shows
 more of them. The font is built in and has Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
 
+`in_3d` says where the 3D view of the window draws the features. Without it, those with a height at every corner are drawn at them, and
+the others lie on the ground:
+
+```python
+flat = geotiffy.VectorStyle(in_3d={"on_ground": True})
+houses = geotiffy.VectorStyle(in_3d={"raised_by_column": "height"})   # or {"raised_by": 25}, the same for all
+```
+
+Raised polygons stand on the lowest ground under their corners, with walls and a roof, as high as the number says in the units of the
+heights. Pictures drawn here are flat, and draw all features.
+
 The window keeps the style of such a
 file beside it, as `fields.geojson.style.json`. A picture or a layer without a style takes that one, and `fields.kept_style()` gives it,
 or `None`. `VectorStyle.load("blue.style.json")` reads such a file, and `style.save("fields.geojson.style.json")` writes one.
