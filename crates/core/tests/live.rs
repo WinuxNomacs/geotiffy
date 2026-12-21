@@ -147,11 +147,12 @@ fn a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does(
         folder.path().join("shifted.tif"),
     );
     test_files::write_hills(&surface, 32631, CORNER, (10.0, -10.0));
-    // Half a pixel to the east and to the south.
+    // 1.3 pixels to the east and to the south: the first column and row are left uncovered, and no pixel's middle lies
+    // on an edge of the other's pixels, where rounding decides (it did differently on the Mac than on Windows and Linux).
     test_files::write_hills(
         &shifted,
         32631,
-        (CORNER.0 + 5.0, CORNER.1 - 5.0),
+        (CORNER.0 + 13.0, CORNER.1 - 13.0),
         (10.0, -10.0),
     );
     let live = live("surface - shifted", &[&surface, &shifted]);
@@ -174,6 +175,7 @@ fn a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does(
     let mut covered = 0;
     for (index, &value) in values.iter().enumerate() {
         let (x, y) = (index % WIDTH, index / WIDTH);
+        assert_eq!(seen[index] == 0.0, x == 0 || y == 0, "{x}, {y}");
         if seen[index] == 0.0 {
             assert!(value.is_nan(), "{x}, {y}: {value}");
             continue;
