@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Next: part 3, water flow, tiled.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow`: the engine is built and tested (`crates/core/src/flow.rs` and `flow/`), the command `geotiffy flow` and `Raster.flow` in Python are written; next their tests, then the window, the docs and the checks.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -58,7 +58,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Next: part 3, water flow, tiled. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow` (the engine is built and tested). macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -388,6 +388,16 @@ from the papers before building: flat ground across tiles (routed towards the lo
 and Mulla's companion paper of 2014; filling with a tiny rise in Float64 is the fallback). No data counts as an outlet, as the edge does.
 `geotiffy flow`, Python. Checked against a version that works on the whole layer at once, on layers small enough for it, and on tiles of
 odd sizes.
+
+Settled from the papers (2026-12-21, their HTML on arXiv; the PDFs could not be read): none of the three leads level ground across tiles.
+Barnes (2016) fills only, and says that a rise of ε "requires more complex methods"; Barnes (2017) takes the directions as given and
+chooses the way towards lower ground alone "for computational efficiency". So, our own: after filling, each tile's pieces of level ground
+that reach its edge form a graph with those of the tiles beside; a piece that drains within its tile, or straight into a lower cell of
+the next, counts 0, and each other piece counts one more than the neighbour piece nearest to lower ground. Within each tile, water then
+runs towards lower ground (or out of the tile into that nearer piece) and away from higher, the first counting twice, as Barnes, Lehman
+and Mulla (2014) do; neither ever runs in a circle. Over level ground that crosses tiles the ways are valid but can be longer than the
+shortest, at most about twice (tested). Directions are written as ESRI's D8 codes (1 east, 2 south-east, ... 128 north-east), 0 where
+water leaves the layer, 255 without data.
 
 **4. Streams and basins.** From part 3: streams, where the drained area is at least "Streams drain at least:" (hectares), as lines with their
 order (Strahler, 1957), followed across tiles; basins, each the land that drains to one outlet, as a raster and as polygons (`polygonize.rs`).
