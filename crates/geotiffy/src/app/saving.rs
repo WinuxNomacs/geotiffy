@@ -261,19 +261,45 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
         true => " It is rough, since a layer has no overviews yet.",
         false => "",
     };
-    let credit = match credits.is_empty() {
-        true => String::new(),
-        false => format!(
-            " It shows map tiles: credit \"{}\" wherever it is shown.",
-            credits.join("; ")
-        ),
-    };
+    let credit = credit_note(&credits);
     Ok(format!(
         "Saved {}, {} x {} pixels.{rough}{missing}{credit}",
         file.display(),
         order.width,
         order.height
     ))
+}
+
+/// Saves a picture of the 3D view, with the credits of the basemaps in it. `sources` are the files the map shows, which
+/// it never replaces. Returns what to tell the user.
+pub fn save_view(
+    picture: &Picture,
+    file: &Path,
+    sources: &[PathBuf],
+    credits: &[String],
+    overwrite: bool,
+) -> Result<String, String> {
+    let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+    picture
+        .save_png_credited(file, &sources, overwrite, credits)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Saved {}, {} x {} pixels.{}",
+        file.display(),
+        picture.width,
+        picture.height,
+        credit_note(credits)
+    ))
+}
+
+fn credit_note(credits: &[String]) -> String {
+    match credits.is_empty() {
+        true => String::new(),
+        false => format!(
+            " It shows map tiles: credit \"{}\" wherever it is shown.",
+            credits.join("; ")
+        ),
+    }
 }
 
 #[cfg(test)]

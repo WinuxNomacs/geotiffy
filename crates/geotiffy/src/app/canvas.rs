@@ -492,7 +492,7 @@ impl App {
             self.leave(Leaving::New, &context);
         }
         ui.separator();
-        let can_save = self.view.is_some() && self.saving.is_none();
+        let can_save = self.view.is_some() && self.saving.is_none() && self.picturing.is_none();
         if item(
             ui,
             "Save picture",

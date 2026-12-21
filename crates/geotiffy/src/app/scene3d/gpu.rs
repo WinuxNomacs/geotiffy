@@ -475,6 +475,68 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
     }
 
     /// What the last frame drew: [`COLOUR`], of the size it was asked for.
+    /// Runs the commands of `encoder`, which draw a frame, and reads the frame back. Waits for the graphics card.
+    pub fn read(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> Result<Picture, String> {
+        let (texture, _) = self.drawn().ok_or("nothing is drawn")?;
+        let (width, height) = (texture.width(), texture.height());
+        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame read back"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        let submitted = queue.submit([encoder.finish()]);
+        let mapped: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>> = Arc::default();
+        let into = mapped.clone();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                *into.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+            });
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submitted),
+                timeout: Some(std::time::Duration::from_secs(20)),
+            })
+            .map_err(|error| error.to_string())?;
+        // The wait has called back.
+        let mapped = mapped.lock().unwrap_or_else(PoisonError::into_inner).take();
+        mapped
+            .ok_or("the graphics card did not answer")?
+            .map_err(|error| error.to_string())?;
+        let bytes = buffer
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|error| error.to_string())?;
+        let rgba = (bytes.chunks_exact(row as usize))
+            .flat_map(|line| &line[..(width * 4) as usize])
+            .copied()
+            .collect();
+        Ok(Picture {
+            width: width as usize,
+            height: height as usize,
+            rgba,
+        })
+    }
+
     pub fn drawn(&self) -> Option<(&wgpu::Texture, &wgpu::TextureView)> {
         (self.target.as_ref()).map(|target| (&target.colour, &target.colour_view))
     }
@@ -902,49 +964,9 @@ mod tests {
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         renderer.draw(device, queue, &mut encoder, &view);
-        let (texture, _) = renderer.drawn().unwrap();
-        assert_eq!((texture.width(), texture.height()), size);
-        let row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * size.1),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            texture.size(),
-        );
-        let submitted = queue.submit([encoder.finish()]);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| drop(sender.send(result)));
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submitted),
-                timeout: Some(std::time::Duration::from_secs(30)),
-            })
-            .unwrap();
-        receiver.recv().unwrap().unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
-        (bytes.chunks_exact(row as usize))
-            .flat_map(|line| {
-                line[..(size.0 * 4) as usize]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .copied()
-            })
-            .collect()
+        let picture = renderer.read(device, queue, encoder).unwrap();
+        assert_eq!((picture.width as u32, picture.height as u32), size);
+        picture.rgba.as_chunks::<4>().0.to_vec()
     }
 
     /// Keeps a picture where GEOTIFFY_TEST_PICTURES says, to be looked at.

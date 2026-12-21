@@ -258,6 +258,59 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     assert!(app(&mut window).scene.is_none());
 }
 
+/// Saves the 3D view as the menu does, without the dialog. Gives its pixels, size and credits, and what the window says.
+fn save_3d(window: &mut Window, file: &Path) -> (Vec<u8>, (u32, u32), Vec<String>, String) {
+    let context = window.ctx.clone();
+    let chosen = file.to_path_buf();
+    app(window).save_picture_as(&context, move || Ok(Some(chosen)));
+    // The window draws a frame on the graphics card only when it is rendered.
+    window.step();
+    window.render().unwrap();
+    wait(window, "the picture", is_quiet);
+    let message = app(window).messages.pop().unwrap_or_default();
+    let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(file).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let credits = (reader.info().utf8_text.iter())
+        .map(|chunk| chunk.get_text().unwrap())
+        .collect();
+    (pixels, (info.width, info.height), credits, message)
+}
+
+#[test]
+fn a_picture_of_the_3d_view_is_what_the_window_shows() {
+    let (folder, mut window) = hills_in_3d();
+    let canvas = app(&mut window).canvas;
+    let shown = window.render().unwrap();
+    let scale = shown.width() as f32 / 1000.0;
+    let file = folder.path().join("view.png");
+    let (pixels, (width, height), credits, message) = save_3d(&mut window, &file);
+    assert!(
+        message.starts_with("Saved") && message.contains(&format!("{width} x {height}")),
+        "{message}"
+    );
+    assert_eq!(
+        (width, height),
+        (
+            (canvas.width() * scale).round() as u32,
+            (canvas.height() * scale).round() as u32
+        )
+    );
+    assert!(credits.is_empty());
+    // Pixel for pixel, the ground under the middle and the sky above the hills.
+    for at in [canvas.center(), canvas.left_top() + vec2(20.0, 80.0)] {
+        let inside = (at - canvas.left_top()) * scale;
+        let start = ((inside.y as u32 * width + inside.x as u32) * 4) as usize;
+        let saved = &pixels[start..start + 4];
+        let seen = shown
+            .get_pixel((at.x * scale) as u32, (at.y * scale) as u32)
+            .0;
+        let is_near = (0..3).all(|channel| saved[channel].abs_diff(seen[channel]) <= 2);
+        assert!(is_near && saved[3] == 255, "{saved:?} {seen:?}");
+    }
+}
+
 #[test]
 fn a_click_on_the_compass_turns_north_up() {
     let (_folder, mut window) = hills_in_3d();
@@ -305,6 +358,10 @@ fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     window.run_steps(10);
     assert_eq!(server.requests().len(), asked);
     assert_eq!(middle(&mut window), covered);
+    // A picture of the view credits the service.
+    let (_, _, credits, message) = save_3d(&mut window, &_folder.path().join("view.png"));
+    assert!(message.contains("credit"), "{message}");
+    assert_eq!(credits, ["© OpenStreetMap contributors"]);
 
     // Hidden, it is no longer drawn.
     click(&mut window, "Show OpenStreetMap");

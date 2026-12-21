@@ -90,6 +90,7 @@ fn is_quiet(app: &App) -> bool {
         && app.reader.is_idle()
         && app.labels.is_idle()
         && app.saving.is_none()
+        && app.picturing.is_none()
         && app.finding.is_none()
         && app.to_find.is_empty()
         && !app.styling.histograms.is_counting()

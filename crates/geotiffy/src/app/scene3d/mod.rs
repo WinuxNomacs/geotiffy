@@ -59,6 +59,9 @@ pub struct Draped {
     pub redraws_itself: bool,
 }
 
+/// Where the picture of a frame of the 3D view comes, once it is read from the graphics card.
+pub type PictureSlot = Arc<Mutex<Option<Result<Picture, String>>>>;
+
 /// The 3D view of the map, over the heights of one raster layer.
 pub struct Scene {
     /// The layer of the heights.
@@ -86,6 +89,8 @@ pub struct Scene {
     is_on_ground: bool,
     /// The place under the pointer, with its height.
     pub pointed: Option<((f64, f64), f64)>,
+    /// Where to put the picture of the next frame, when one is wanted.
+    to_read: Option<PictureSlot>,
 }
 
 struct KeptHeights {
@@ -133,7 +138,15 @@ impl Scene {
             on_card,
             is_on_ground: false,
             pointed: None,
+            to_read: None,
         }
+    }
+
+    /// Has the next frame read from the graphics card, as it is drawn, into the slot that this gives.
+    pub fn read_picture(&mut self) -> PictureSlot {
+        let slot = PictureSlot::default();
+        self.to_read = Some(slot.clone());
+        slot
     }
 
     /// Whether what is drawn of a layer belongs to the scene.
@@ -511,6 +524,7 @@ impl Scene {
             exaggeration: self.ground.exaggeration,
             light: self.is_lit.then(|| towards(Light::USUAL)),
             size: (size.0 as u32, size.1 as u32),
+            read: self.to_read.take(),
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
@@ -1022,6 +1036,8 @@ struct Paint {
     exaggeration: f64,
     light: Option<[f64; 3]>,
     size: (u32, u32),
+    /// Where to put the picture of the frame, when it is wanted.
+    read: Option<PictureSlot>,
 }
 
 impl egui_wgpu::CallbackTrait for Paint {
@@ -1054,7 +1070,17 @@ impl egui_wgpu::CallbackTrait for Paint {
             size: self.size,
             tiles: &self.tiles,
         };
-        renderer.draw(device, queue, encoder, &view);
+        match &self.read {
+            None => renderer.draw(device, queue, encoder, &view),
+            // Drawn at once, so that it can be read back before the window is.
+            Some(slot) => {
+                let mut own =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                renderer.draw(device, queue, &mut own, &view);
+                let picture = renderer.read(device, queue, own);
+                *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+            }
+        }
         if let Some((_, drawn)) = renderer.drawn() {
             shower.show(device, drawn);
         }
