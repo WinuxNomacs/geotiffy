@@ -190,6 +190,37 @@ class Polygonized:
 
 
 @dataclass(frozen=True)
+class Shift:
+    """What a surface is moved by to lie on another of the same ground."""
+
+    east: float
+    north: float
+    """Towards the east and the north, in `unit`."""
+    unit: str | None
+    """That of the coordinate system, such as "metre"."""
+    across: float
+    down: float
+    """The same in pixels of the surface: across, and down its rows."""
+    samples: int
+    """The parts compared that have relief enough to tell."""
+    agreeing: int
+    """Those of them that agree on the shift."""
+    spread: float
+    """How far those lie from the shift, on average, in pixels."""
+
+
+@dataclass(frozen=True)
+class LinedUp:
+    """The lined up copy that was written."""
+
+    shift: Shift
+    higher_by: float | None
+    """How much higher the surface lay than the other on the unchanged ground, which was taken off the heights of the copy."""
+    unchanged_pixels: int | None
+    """The pixels of unchanged ground that the heights were compared on."""
+
+
+@dataclass(frozen=True)
 class Damage:
     """A block that cannot be read, or whose checksum is wrong."""
 

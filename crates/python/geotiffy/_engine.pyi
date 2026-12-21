@@ -25,11 +25,13 @@ __all__ = [
     "describe_vector",
     "draw_project",
     "engine_version",
+    "find_shift",
     "histogram",
     "index_formula",
     "join",
     "kept_vector_style",
     "licences",
+    "line_up",
     "live",
     "load_project",
     "load_vector_style",
@@ -234,6 +236,17 @@ def polygons(
     options: _Options,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
+def line_up(
+    raster: Raster,
+    other: _Source,
+    result: str,
+    band: int,
+    other_band: int,
+    farthest: float | None,
+    unchanged: tuple[str, str | None] | None,
+    stored: _Options,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
 def build_overviews(raster: Raster, overwrite: bool, progress: _Progress | None) -> None: ...
 def stats(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def histogram(
@@ -265,4 +278,7 @@ def volumes(
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def compare(raster: Raster, other: _Source, tolerance: float, progress: _Progress | None) -> dict[str, Any]: ...
+def find_shift(
+    raster: Raster, other: _Source, band: int, other_band: int, farthest: float | None, progress: _Progress | None
+) -> dict[str, Any]: ...
 def validate(raster: Raster, progress: _Progress | None) -> tuple[int, int, list[dict[str, Any]]]: ...

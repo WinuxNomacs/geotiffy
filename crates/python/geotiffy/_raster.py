@@ -38,7 +38,7 @@ from ._basics import (
 from ._crs import AnyCrs, Crs, definition
 from ._editing import Editing
 from ._looks import Basemap, Style, to_look, to_service, warn_of
-from ._options import Changes, Place, wanted
+from ._options import Changes, Compression, Layout, Place, storing, wanted
 from ._results import (
     BandComparison,
     Between,
@@ -48,8 +48,10 @@ from ._results import (
     Damage,
     Histogram,
     LargestDifference,
+    LinedUp,
     Polygonized,
     Profile,
+    Shift,
     Stats,
     ValueCounts,
     Volume,
@@ -532,6 +534,65 @@ class Raster:
         )
         tell(made["note"])
         return Polygonized(made["polygons"], made["left_out"])
+
+    def find_shift(
+        self,
+        other: Raster | Path,
+        *,
+        farthest: float | None = None,
+        band: int = 1,
+        other_band: int = 1,
+        progress: Progress | None = None,
+    ) -> Shift:
+        """What this surface is to be moved by to lie on another of the same ground, such as an earlier survey, found from
+        their slopes. The other is brought onto the pixels of this one.
+
+            shift = geotiffy.open("june.tif").find_shift("may.tif")
+            print(shift.east, shift.north, shift.unit)
+
+        farthest: the largest shift to look for, in the unit of the coordinate system. Without it, a 32nd of the shorter side
+            of the overlap, and at most 64 pixels.
+        """
+        reach = None if farthest is None else float(farthest)
+        number, its_band = self._one(band), to_count(other_band)
+        found = _engine.find_shift(self._engine, to_source(other), number, its_band, reach, progress)
+        return Shift(**found)
+
+    def line_up(
+        self,
+        other: Raster | Path,
+        path: Path,
+        *,
+        unchanged: Polygons | None = None,
+        farthest: float | None = None,
+        band: int = 1,
+        other_band: int = 1,
+        compression: Compression = "deflate",
+        quality: int | None = None,
+        tolerance: float | None = None,
+        layout: Layout = "tiles",
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> LinedUp:
+        """Writes a copy of a band of this surface that lies on another of the same ground, such as an earlier survey: its
+        pixels as they are, moved by what `find_shift` finds.
+
+            june = geotiffy.open("june.tif")
+            lined_up = june.line_up("may.tif", "june-lined-up.tif", unchanged="roads.geojson")
+
+        unchanged: polygons of ground that did not change, such as roads and roofs: a file, or a vector that
+            `geotiffy.open_vector` read from one. The heights of the copy are moved by how much higher or lower they lie there,
+            the median.
+        compression, quality, tolerance, layout, overwrite: see `Changes`.
+        """
+        reach = None if farthest is None else float(farthest)
+        polygons = None if unchanged is None else to_polygons(unchanged)
+        stored = storing(compression, quality, tolerance, layout, overwrite)
+        number, its_band = self._one(band), to_count(other_band)
+        made = _engine.line_up(
+            self._engine, to_source(other), to_path(path), number, its_band, reach, polygons, stored, progress
+        )
+        return LinedUp(Shift(**made["shift"]), made["higher_by"], made["unchanged_pixels"])
 
     def edit(self) -> Editing:
         """Starts to change its pixels, or what it says about itself. Nothing is written into the file until the edits are saved.

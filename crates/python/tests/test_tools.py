@@ -140,6 +140,40 @@ def test_polygons_are_drawn_around_values(classes, tmp_path):
         raster.polygons(tmp_path / "no.gpkg", smallest=0)
 
 
+def test_a_survey_placed_wrongly_is_lined_up_with_another(survey, tmp_path):
+    dsm = geotiffy.open(survey / "dsm.tif")
+    west, across, _, north, _, down = dsm.geotransform
+    # The same heights, said to lie 3 pixels east and 2 north of where they were taken, and half a metre too high.
+    wrong = (west + 3 * across, across, 0.0, north - 2 * down, 0.0, down)
+    moved = tmp_path / "moved.tif"
+    geotiffy.write(moved, dsm.read(1) + 0.5, crs=dsm.crs, geotransform=wrong)
+    surface = geotiffy.open(moved)
+
+    shift = surface.find_shift(dsm)
+    assert shift.unit == "metre"
+    assert shift.across == pytest.approx(-3, abs=0.1) and shift.down == pytest.approx(2, abs=0.1)
+    assert shift.east == pytest.approx(shift.across * across) and shift.north == pytest.approx(shift.down * down)
+    assert 3 <= shift.agreeing <= shift.samples
+
+    middle = (west + 256 * across, north + 256 * down)
+    corners = [(middle[0] + x * across, middle[1] + y * down) for x, y in [(-60, -60), (60, -60), (60, 60), (-60, 60)]]
+    road = tmp_path / "road.geojson"
+    write_polygons(road, {"name": "road", "corners": corners}, epsg=dsm.crs.epsg)
+    lined_up = surface.line_up(survey / "dsm.tif", tmp_path / "lined up.tif", unchanged=road, compression="zstd")
+    assert lined_up.higher_by == pytest.approx(0.5, abs=1e-3)
+    assert 10000 < lined_up.unchanged_pixels < 20000
+    copy = geotiffy.open(tmp_path / "lined up.tif")
+    assert copy.compression == "ZSTD"
+    assert copy.geotransform == pytest.approx(dsm.geotransform, abs=0.1 * across)
+    assert np.allclose(copy.read(1), dsm.read(1), atol=1e-3, equal_nan=True)
+    plain = surface.line_up(dsm, tmp_path / "plain.tif", farthest=5 * across)
+    assert plain.higher_by is None and plain.unchanged_pixels is None
+    with pytest.raises(geotiffy.Error, match="at most 256 pixels far"):
+        surface.find_shift(dsm, farthest=1000 * across)
+    with pytest.raises(ValueError, match="belongs to the compression"):
+        surface.line_up(dsm, tmp_path / "no.tif", quality=50)
+
+
 def test_another_coordinate_system_comes_with_a_warning_when_places_can_be_off(hills, tmp_path):
     raster = geotiffy.open(hills)
     with pytest.warns(geotiffy.InexactConversion, match="off by") as told:
@@ -540,8 +574,9 @@ def test_options_that_make_no_sense_are_refused(hills, tmp_path):
     assert names(tmp_path) == ["hills.tif"]
 
 
-def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, tmp_path):
+def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, survey, tmp_path):
     raster = geotiffy.open(hills)
+    dsm = survey / "dsm.tif"
     result = tmp_path / "result.tif"
 
     def overviews(**options):
@@ -561,6 +596,8 @@ def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, tmp_pa
         "merge": lambda **it: geotiffy.merge([hills, hills], result, **it),
         "stack": lambda **it: geotiffy.stack([hills, hills], result, **it),
         "calculate": lambda **it: geotiffy.calculate("A", [hills], result, **it),
+        "find_shift": lambda **it: geotiffy.open(dsm).find_shift(dsm, **it),
+        "line_up": lambda **it: geotiffy.open(dsm).line_up(dsm, result, **it),
         "stats": raster.stats,
         "histogram": raster.histogram,
         "count_values": raster.count_values,
