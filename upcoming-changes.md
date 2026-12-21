@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow`: the engine (`crates/core/src/flow.rs` and `flow/`), `geotiffy flow`, `Raster.flow` in Python, the tool "Water flow" in the panel "Analyse" and the docs are built and tested; a layer of 24000 x 24000 pixels took 177 s with 1.5 GB at most. Next the full suites on Windows and Linux, the window check, then the merge.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Next: part 4, streams and basins.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -58,11 +58,23 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow` (the engine is built and tested). macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Water and sight, part 3: water flow over a layer of any size (2026-12-21, branch `water-3-flow`). The engine (`crates/core/src/flow.rs`,
+  `flow/`: `layout.rs`, `fill.rs`, `directions.rs`, `drained.rs`, `store.rs`, tests in `flow/tests.rs` and `crates/core/tests/flow.rs`) works
+  in tiles of 1024 pixels, at most 8 at once: Barnes's tiled Priority-Flood fills the hollows, D8 directions follow the steepest fall, level
+  ground drains by the shortest way to lower ground and away from higher ground also across tiles (our own graph of level pieces, settled
+  above), and Barnes's tiled accumulation gives the drained area in square metres. Tiles wait in memory up to 512 MB, then in files of a
+  folder beside the first output. Checked against whole-layer versions in tests for tile sizes from 1 x 1 up. The command `geotiffy flow`
+  (`crates/geotiffy/src/flow.rs`, `docs/command-line.md`), `raster.flow` in Python, and the tool "Water flow" in the panel "Analyse"
+  (`computing.rs`, `making.rs`), which writes one of the three files as a layer, the drained area as a ramp up to the 99th percentile. Timed
+  with the optimised build, all three files: 6000 x 6000 pixels in 13 s with 0.9 GB at most, 12000 x 12000 in 55 s with 1.5 GB, 24000 x 24000
+  in 177 s with 1.5 GB (GDAL's cache and the store each stop at 512 MB). Windows 1161 Rust tests and 197 Python tests pass, Linux (el9) 1158
+  and 204; clippy, fmt, deny, ruff and mypy are clean; the real window checked on Windows (`flow.png`, `drained.png` in `check-window`) and
+  in WSL. The list "Tool:" has 18 tools now: grouping it may be worth a decision.
 - Water and sight, part 2: what can be seen (2026-12-21, branch `water-2-viewshed`). The engine (`crates/core/src/viewshed.rs`, tests in
   `crates/core/tests/viewshed.rs`) works out from an eye at a place what it sees, with the eye's and the target's heights, a distance or the
   whole layer, and the curvature of the earth with refraction; how high a thing must be to be seen at each cell; on coarser cells for a large

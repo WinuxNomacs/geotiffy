@@ -74,6 +74,11 @@ try {
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }
   Start-Sleep -Seconds 3; "shade.tif exists: $(Test-Path "$Out\shade.tif")"; [Shot]::Save($h,"$Out\shade.png")
+  # Where water runs over the hills: the drained area, which becomes a layer on top, light on the slopes and dark blue in the valleys.
+  Choose 'Tool:' 'Water flow'; Choose 'Heights:' 'hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\flow.png")
+  Remove-Item "$Out\drained.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'drained'))){ throw 'no dialog to write the flow with' }
+  Start-Sleep -Seconds 3; "drained.tif exists: $(Test-Path "$Out\drained.tif")"; [Shot]::Save($h,"$Out\drained.png")
   Press 'Close the panel Analyse'
   Press 'Measure area'; Click 900 500; Click 1300 500; Click 1300 800; [Shot]::Move($h,900,800); Start-Sleep -Milliseconds 400
   [Shot]::Save($h,"$Out\area.png"); Press 'Measure area'
