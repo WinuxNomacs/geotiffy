@@ -101,6 +101,8 @@ pub enum Action {
     AddService(LayerId),
     /// Asks for the tiles of a basemap that failed again.
     TryBasemapAgain(LayerId),
+    /// Asks where to write the depth of the water of a hollow, which becomes a layer.
+    WriteDepths(std::sync::Arc<super::water::Filled>),
 }
 
 /// The layer whose name is being changed, and the new name.

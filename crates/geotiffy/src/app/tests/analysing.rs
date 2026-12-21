@@ -1359,3 +1359,113 @@ fn a_new_outline_takes_the_numbers_of_the_old_one_away() {
     window.run_steps(2);
     assert!(window.query_by_label("Volume of map").is_none());
 }
+
+/// A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high.
+fn pool() -> (TempDir, PathBuf) {
+    file(|path| {
+        test_files::write_surface(path, (40, 40), 1.0, |column, row| {
+            let inside =
+                |from: usize, to: usize| (from..to).contains(&column) && (from..to).contains(&row);
+            match (column, row) {
+                _ if inside(10, 30) => 0.0,
+                (30, 20) => 3.0,
+                _ if inside(9, 31) => 5.0,
+                _ => 1.0,
+            }
+        })
+    })
+}
+
+fn water(window: &mut Window) -> Option<geotiffy_core::Water> {
+    let filled = app(window).analysing.summing.water()?;
+    Some(filled.water.clone())
+}
+
+#[test]
+fn water_fills_the_hollow_clicked_on_the_map_up_to_where_it_spills_over_or_to_a_chosen_height() {
+    let (folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Fill with water");
+    window.get_by_label("Click a hollow on the map to see how much water it holds at each level.");
+    let place = click_map(&mut window, 0.0, 0.0);
+    wait(&mut window, "the water", is_quiet);
+    let found = water(&mut window).unwrap();
+    assert_eq!(
+        app(&mut window)
+            .analysing
+            .summing
+            .water()
+            .unwrap()
+            .asked
+            .place,
+        place
+    );
+    // The ground that a pixel covers is a little more than a square metre this far from the middle of the zone.
+    let (level, area) = (found.level, found.area);
+    assert!(
+        found.holds_water && level == 3.0 && (area - 400.0).abs() < 1.0,
+        "{level} {area}"
+    );
+    window.get_by_label("Water in map");
+    window.get_by_label_contains("over a pass");
+    window.get_by_label("Area under the water");
+    window.get_by_label("Volume under the water");
+    assert!(app(&mut window).water_shown().unwrap().drawn.is_some());
+    // As the engine finds it at the same place.
+    let raster = geotiffy_core::Raster::open(&path).unwrap();
+    let map = app(&mut window)
+        .analysing
+        .summing
+        .water()
+        .unwrap()
+        .asked
+        .map
+        .clone();
+    let placed = geotiffy_core::PlacedRaster::new(raster, map.as_ref()).unwrap();
+    let fill = |level: Option<f64>, least_depth: f64| {
+        let filling = geotiffy_core::Filling { level, least_depth };
+        let mut go_on = |_| std::ops::ControlFlow::Continue(());
+        placed.water(1, place, &filling, &mut go_on).unwrap()
+    };
+    let saved = save_sums(&mut window, &folder.path().join("water.csv"));
+    let expected = fill(None, geotiffy_core::LEAST_DEPTH);
+    assert_eq!(saved.trim_start_matches('\u{feff}'), expected.table().csv());
+
+    // Higher, it spreads over the notch to the ground around, as in a bathtub.
+    let slider = window.get_by_role_and_label(egui::Role::Slider, "Water at:");
+    slider.set_value_accesskit(4.0);
+    window.run_steps(2);
+    wait(&mut window, "the water", is_quiet);
+    let higher = water(&mut window).unwrap();
+    assert_eq!(higher.level, 4.0);
+    assert_eq!(
+        higher.area,
+        fill(Some(4.0), geotiffy_core::LEAST_DEPTH).area
+    );
+    window.get_by_label_contains("real water would run out there");
+
+    // Its depths become a layer.
+    assert!(is_enabled(&window, "Make a file"));
+    let depths = folder.path().join("depths.tif");
+    let filled = app(&mut window).analysing.summing.water().unwrap().clone();
+    let context = window.ctx.clone();
+    let chosen = depths.clone();
+    app(&mut window).write_depths(filled, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the depths", is_quiet);
+    assert_eq!(layers(&mut window)[0], "depths");
+    let written = stored(&depths);
+    let deepest = written.iter().copied().fold(f64::MIN, f64::max);
+    assert!((deepest - 4.0).abs() < 1e-6, "{deepest}");
+    choose(&mut window, "Heights:", "map");
+
+    // A hollow less deep than asked is passed over, and the water runs on.
+    write_in(&mut window, "Pass over hollows less deep than:", "3.5");
+    click_map(&mut window, 0.0, 0.0);
+    wait(&mut window, "the water", is_quiet);
+    assert!(!water(&mut window).unwrap().holds_water);
+    window.get_by_label_contains("Water from the place runs on");
+
+    // Another tool leaves the map as it was.
+    choose(&mut window, "Tool:", "Histogram");
+    assert!(app(&mut window).water_shown().is_none());
+}

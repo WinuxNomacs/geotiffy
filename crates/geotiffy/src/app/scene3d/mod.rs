@@ -161,6 +161,10 @@ pub struct Scene {
     pub labels_shown: Vec<(String, Pos2)>,
     /// The most that the scene draws of a vector layer above the ground, as [`Shapes3d::size`] counts it.
     pub most_lifted: usize,
+    /// The surface of the water of a hollow, over all the rest.
+    pub water: Option<Arc<Shapes3d>>,
+    /// The surface that the card has, and the number it knows it by.
+    water_on_card: Option<(Arc<Shapes3d>, u64)>,
 }
 
 struct KeptHeights {
@@ -214,6 +218,8 @@ impl Scene {
             last_shapes: 0,
             labels_shown: Vec::new(),
             most_lifted: geotiffy_core::MOST_IN_3D,
+            water: None,
+            water_on_card: None,
         }
     }
 
@@ -768,6 +774,30 @@ impl Scene {
                 shift: [made.origin.0 - target.0, made.origin.1 - target.1],
                 metres_per_unit: [across, down],
                 opacity: kept.opacity,
+            });
+        }
+        if let Some(water) = self.water.clone().filter(|water| water.size() > 0) {
+            let known = (self.water_on_card.as_ref())
+                .filter(|(on_card, _)| Arc::ptr_eq(on_card, &water))
+                .map(|(_, number)| *number);
+            let number = known.unwrap_or_else(|| {
+                self.last_shapes += 1;
+                self.last_shapes
+            });
+            self.water_on_card = Some((water.clone(), number));
+            let version = Version {
+                file: 0,
+                style: number,
+            };
+            let key = (water_key(self.layer), version);
+            shapes.push((key, water.clone()));
+            let target = self.camera.target;
+            let (across, down) = self.ground.metres_per_unit;
+            lifted.push(gpu::Lifted {
+                shapes: key,
+                shift: [water.origin.0 - target.0, water.origin.1 - target.1],
+                metres_per_unit: [across, down],
+                opacity: 1.0,
             });
         }
         let paint = Paint {
@@ -1440,6 +1470,8 @@ impl App {
         // What is drawn above the ground is left out of the pictures over it, with a new version of them.
         self.follow_lifted();
         let draped = self.draped();
+        let water =
+            (self.water_shown()).and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()));
         let Some(scene) = &mut self.scene else {
             return;
         };
@@ -1454,6 +1486,7 @@ impl App {
             })
             .collect();
         scene.follow(shown.version, draped);
+        scene.water = water;
         let wanted = scene.show(ui, map, window);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
@@ -1491,6 +1524,16 @@ fn shapes_key(layer: LayerId) -> TileKey {
         layer,
         level: i32::MAX,
         x: 0,
+        y: 0,
+    }
+}
+
+/// What the card knows the surface of water by: neither a tile nor a vector layer has this place.
+fn water_key(layer: LayerId) -> TileKey {
+    TileKey {
+        layer,
+        level: i32::MAX,
+        x: 1,
         y: 0,
     }
 }

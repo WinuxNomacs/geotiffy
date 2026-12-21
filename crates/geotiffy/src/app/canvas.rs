@@ -87,6 +87,9 @@ impl App {
             }
             let painter = ui.painter().with_clip_rect(window);
             self.draw_layers(&painter, window, view);
+            if let Some(drawn) = self.water_shown().and_then(|filled| filled.drawn.as_ref()) {
+                drawn.draw(&painter, window, view);
+            }
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
         } else {
@@ -118,7 +121,7 @@ impl App {
     }
 
     /// Clicks on the map measure when a tool for that is chosen, and ask for the values there when none is. On the ground
-    /// of the 3D view, only measuring and the values are used.
+    /// of the 3D view, only measuring, the place of "Fill with water" and the values are used.
     fn use_tools(&mut self, ui: &Ui, map: &egui::Response, window: Rect, placing: &Placing) {
         let context = ui.ctx();
         let has_keys = self.map_has_keys(context);
@@ -165,6 +168,20 @@ impl App {
             if !measuring.follow_input(ui, map, window, placing, has_keys) {
                 self.measuring = None;
             }
+        } else if self.panels_open[ANALYSE] && self.analysing.takes_place() {
+            // The place that the water comes from.
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some((place, _)) = placing.clicked(window, pointer)
+            {
+                self.analysing.summing.water_place = Some(place);
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            self.use_escape(context, has_keys);
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
@@ -196,6 +213,16 @@ impl App {
                 let measured = drawing.measured(ruler, self.pointer);
                 let text = measuring::text(drawing.kind, &measured);
                 drawing.draw(&painter, window, placing, self.pointer, &text);
+            }
+        }
+        if let Some(filled) = self.water_shown() {
+            // Where the water comes from, and where it would run out.
+            let ring = egui::Stroke::new(2.0, egui::Color32::WHITE);
+            if let Some(at) = placing.to_window(window, filled.asked.place) {
+                painter.circle(at, 5.0, ui.visuals().selection.stroke.color, ring);
+            }
+            if let Some(at) = placing.to_window(window, filled.water.spill.place) {
+                painter.circle(at, 5.0, egui::Color32::from_rgb(15, 50, 110), ring);
             }
         }
         if let Some(place) = self.analysing.marked
@@ -325,6 +352,12 @@ impl App {
         painter.extend(under);
         self.reader.want(wanted);
         self.basemaps.want(&basemaps, painter.ctx());
+    }
+
+    /// The water of a hollow, while the tool that fills it is in use.
+    pub(super) fn water_shown(&self) -> Option<&super::water::Filled> {
+        let filled = self.analysing.summing.water()?;
+        (self.is_analysing() && self.analysing.takes_place()).then_some(&**filled)
     }
 
     /// Whether clicks or drags on the map draw on it now.

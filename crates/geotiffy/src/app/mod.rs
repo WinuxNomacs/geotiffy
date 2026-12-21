@@ -45,6 +45,7 @@ mod tiles;
 mod vector_styling;
 mod vectors;
 mod view;
+mod water;
 
 use std::collections::{HashMap, VecDeque};
 use std::error::Error;
@@ -300,6 +301,8 @@ struct App {
     picturing: Option<Picturing>,
     /// Styles and tables.
     saving_files: Vec<Saving>,
+    /// Depths of water, which become layers.
+    writing_depths: Vec<WritingDepths>,
     /// Styles that are being loaded or looked for, with the layers they are for.
     fetching_styles: Vec<(LayerId, Job<Fetched>)>,
     /// The same for layers of points, lines and polygons.
@@ -327,6 +330,13 @@ struct Saving {
     /// What to tell the user, or `None` when no file was chosen.
     job: Job<Result<Option<String>, String>>,
     /// The user has chosen a file, and it is being written.
+    is_writing: Arc<AtomicBool>,
+}
+
+/// The depth of the water of a hollow being written to a file, which then becomes a layer.
+struct WritingDepths {
+    /// The file, or `None` when none was chosen.
+    job: Job<Result<Option<PathBuf>, String>>,
     is_writing: Arc<AtomicBool>,
 }
 
@@ -497,6 +507,7 @@ impl App {
             saving: None,
             picturing: None,
             saving_files: Vec::new(),
+            writing_depths: Vec::new(),
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
             scene_card: None,
@@ -1489,6 +1500,20 @@ impl App {
                 self.reading_polygons.push((purpose, key, job));
             }
             Action::LoadTable => self.load_table(context, frame),
+            Action::WriteDepths(filled) => {
+                let source = filled.asked.source.file.path();
+                let name = source.file_stem().unwrap_or_default().to_string_lossy();
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&format!("{name}-water.tif")))
+                    .add_filter("GeoTIFF files", &["tif", "tiff"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_depths(filled, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
+                });
+            }
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
             Action::ChangeVectorStyle(layer, style) => {
                 self.change_vector_style(layer, *style, context);
@@ -1682,6 +1707,22 @@ impl App {
     }
 
     fn receive_styles(&mut self, context: &egui::Context) {
+        let mut written = Vec::new();
+        self.writing_depths
+            .retain(|writing| match writing.job.result() {
+                None => true,
+                Some(result) => {
+                    let stopped = || Err("Writing the file stopped unexpectedly".into());
+                    written.push(result.unwrap_or_else(stopped));
+                    false
+                }
+            });
+        for result in written {
+            match result {
+                Ok(file) => self.waiting.extend(file),
+                Err(problem) => self.messages.push(problem),
+            }
+        }
         let mut finished = Vec::new();
         self.saving_files
             .retain(|saving| match saving.job.result() {
@@ -1795,6 +1836,31 @@ impl App {
         self.write_table(table, sources, context, move || {
             open_dialog::ask_where_to_save(dialog, "Save as CSV", &folders)
         });
+    }
+
+    /// Writes the depth of the water of a hollow, which then becomes a layer. `ask` finds out where, in the thread that does the
+    /// work.
+    fn write_depths(
+        &mut self,
+        filled: Arc<water::Filled>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::tif_name(chosen);
+            let source = filled.asked.source.file.path();
+            let written = filled.water.write_depths(&file, &[source], overwrite);
+            written
+                .map_err(|error| format!("The depth of the water cannot be written: {error}"))?;
+            Ok(Some(file))
+        });
+        self.writing_depths.push(WritingDepths { job, is_writing });
     }
 
     /// `ask` finds out where to write, in the thread that does the work.
@@ -2444,6 +2510,11 @@ impl App {
             && saving.is_writing.load(Ordering::Relaxed)
         {
             saving.job.wait(Duration::from_secs(5));
+        }
+        for writing in self.writing_depths.drain(..) {
+            if writing.is_writing.load(Ordering::Relaxed) {
+                writing.job.wait(Duration::from_secs(5));
+            }
         }
         if let Some(build) = self.building.take() {
             build.job.wait(Duration::from_secs(5));

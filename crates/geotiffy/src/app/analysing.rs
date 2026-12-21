@@ -25,6 +25,7 @@ enum Tool {
     Count,
     Zones,
     Volume,
+    Water,
     Compare,
     Calculate,
     Reclassify,
@@ -38,12 +39,13 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 15] = [
+    const ALL: [Tool; 16] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
         Tool::Zones,
         Tool::Volume,
+        Tool::Water,
         Tool::Compare,
         Tool::Calculate,
         Tool::Reclassify,
@@ -63,6 +65,7 @@ impl Tool {
             | Tool::Count
             | Tool::Zones
             | Tool::Volume
+            | Tool::Water
             | Tool::Compare
             | Tool::CutAndFill => false,
             Tool::Calculate
@@ -84,6 +87,7 @@ impl Tool {
             Tool::Volume => Some(summing::Kind::Volume),
             Tool::Compare => Some(summing::Kind::Comparison),
             Tool::CutAndFill => Some(summing::Kind::CutAndFill),
+            Tool::Water => Some(summing::Kind::Water),
             _ => None,
         }
     }
@@ -95,6 +99,7 @@ impl Tool {
             Tool::Count => "Count values",
             Tool::Zones => "Zones",
             Tool::Volume => "Volume",
+            Tool::Water => "Fill with water",
             Tool::Compare => "Compare",
             Tool::Calculate => "Calculate",
             Tool::Reclassify => "Reclassify",
@@ -222,7 +227,12 @@ impl Analysing {
     }
 
     pub fn has_chart(&self) -> bool {
-        matches!(self.tool, Tool::Histogram | Tool::Profile)
+        matches!(self.tool, Tool::Histogram | Tool::Profile | Tool::Water)
+    }
+
+    /// Whether a click on the map gives the tool in use its place: that of the water.
+    pub fn takes_place(&self) -> bool {
+        self.tool == Tool::Water
     }
 
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
@@ -425,6 +435,17 @@ impl Analysing {
                     _ => (self.summing).show_volume(ui, subject, rasters, around, actions),
                 }
             }
+            Tool::Water => {
+                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let subject = Subject {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                (self.summing).show_water(ui, subject, around.map, actions);
+            }
             Tool::Compare => {
                 self.pick.choose_layer(ui, "Layer:", rasters, None);
                 if let Some(raster) = self.chosen(rasters) {
@@ -610,6 +631,17 @@ impl Analysing {
 
     pub fn show_chart(&mut self, ui: &mut Ui, rasters: &[Candidate]) {
         self.marked = None;
+        if self.tool == Tool::Water {
+            match self.summing.water() {
+                Some(filled) => chart::show_water(ui, &filled.water),
+                None => {
+                    _ = ui.weak(
+                        "Click a hollow on the map to see how much water it holds at each level.",
+                    )
+                }
+            }
+            return;
+        }
         if !self.has_chart() {
             ui.weak(match self.tool {
                 Tool::Count | Tool::Zones | Tool::Volume | Tool::Compare | Tool::CutAndFill => {
