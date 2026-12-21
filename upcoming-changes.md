@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is being built on `surveys-4-change`: engine, `geotiffy change` and Python done, the window next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -349,6 +349,10 @@ layers and vector layers on the map.
    largest first; those of fewer than `smallest` pixels are not numbered, and their volume is said apart. Columns of the file: `number`,
    `change` (`cut` or `fill`), `area`, `volume`, `largest`. Totals count all changes beyond the threshold, also in areas too small to number.
    Steps: engine, `geotiffy change`, Python, the window (live layer, table in "Results", areas layer, the warning when shifted).
+   **Built so far (branch `surveys-4-change`):** the engine (`Raster::cut_and_fill`, `write_change_areas`; tests in
+   `crates/core/tests/change.rs`), `geotiffy change` (`crates/geotiffy/src/change.rs`, which warns on stderr when `find_shift` finds more
+   than 0.2 pixels; test in `command_line.rs`), and Python (`Raster.cut_and_fill`, `Raster.change_areas`; test in `test_tools.py`). Writing
+   polygons now reports progress up to 1, which it never did. Next: the window, then the docs.
 
 Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
 
