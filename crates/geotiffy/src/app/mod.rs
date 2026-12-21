@@ -421,6 +421,8 @@ const WIDE: usize = 2048;
 
 impl App {
     fn new(context: &egui::Context) -> Self {
+        // A list opens as tall as `choice` lets it, where the window has room: egui first measures it within this size.
+        context.all_styles_mut(|style| style.spacing.default_area_size.y = 720.0);
         App {
             map: Map::default(),
             shown: HashMap::new(),

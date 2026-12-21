@@ -1,6 +1,6 @@
 # The 3D view in the real window: opens the file, presses "3D", and captures the view as it loads, after keys that move, turn,
 # tilt and zoom, after the compass and "Light", after a drag, after a click for the values and a measured line on the ground, smaller
-# and larger, and back in 2D, and with the water of "Fill with water" there. With -Lifted (a file of make_lifted.py) it opens that too after the measured line, captures it above the
+# and larger, and back in 2D, and with the water of "Fill with water" and what an eye sees there. With -Lifted (a file of make_lifted.py) it opens that too after the measured line, captures it above the
 # ground, and saves the project lifted.geotiffy beside it, for lifted-wsl.sh. With -Warp it draws with WARP,
 # the software renderer of Windows, in place of the graphics card. Run from the repository root.
 # The drag goes through even while the real mouse is elsewhere, but hover and the wheel do not: Windows says at once that the
@@ -38,7 +38,11 @@ try {
   $r = (Find 'Map').Current.BoundingRectangle
   $below = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Click $below.X ($below.Y + 60); Start-Sleep 4; [Shot]::Save($h, "$Out\3d-water.png")
-  Press 'Close the panel Chart'; Press 'Close the panel Analyse'; Start-Sleep 1
+  # "Viewshed" has no chart, and closes its panel: the map is larger again.
+  Choose 'Tool:' 'Viewshed'; Start-Sleep 1; $r = (Find 'Map').Current.BoundingRectangle
+  $below = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+  Click $below.X ($below.Y + 60); Start-Sleep 4; [Shot]::Save($h, "$Out\3d-viewshed.png")
+  Press 'Close the panel Analyse'; Start-Sleep 1
   if ($Lifted) {
     $Lifted = (Resolve-Path $Lifted).Path
     Press 'File'; Press 'Open'; Start-Sleep -Seconds 2

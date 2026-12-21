@@ -440,10 +440,12 @@ pub fn show_profile(
                 }
                 if let Some(sight) = sight {
                     show_sight_key(ui);
-                    let height = number_text(sight.line[index]);
-                    let unit = lines.first().and_then(|line| line.unit);
+                    let height = match lines.first().and_then(|line| line.unit) {
+                        Some(unit) => format!("{} {unit}", number_text(sight.line[index])),
+                        None => number_text(sight.line[index]),
+                    };
                     let hidden = if is_hidden(index) { ", hidden" } else { "" };
-                    ui.label(format!("{height} {}{hidden}", unit.unwrap_or_default()));
+                    ui.label(format!("{height}{hidden}"));
                     ui.end_row();
                 }
             });

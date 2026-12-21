@@ -1256,7 +1256,8 @@ pub fn choice(ui: &mut Ui, label: &str, chosen: &str, show: impl FnOnce(&mut Ui)
             .selected_text(chosen)
             .width(ui.available_width())
             .truncate()
-            .height(480.0)
+            // Room for every tool of the panel "Analyse", where the window has it (see `App::new`).
+            .height(720.0)
             .show_ui(ui, show)
             .response
             .labelled_by(label);
