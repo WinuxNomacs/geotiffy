@@ -34,6 +34,7 @@ __all__ = [
     "load_project",
     "load_vector_style",
     "place_vector",
+    "polygons",
     "profile",
     "raster_layers",
     "reclassify",
@@ -220,6 +221,16 @@ def contours(
     interval: float | None,
     base: float,
     at: list[float],
+    options: _Options,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def polygons(
+    raster: Raster,
+    result: str,
+    band: int,
+    corners: bool,
+    smallest: int,
+    most: int,
     options: _Options,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
