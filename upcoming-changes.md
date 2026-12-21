@@ -310,6 +310,16 @@ layers and vector layers on the map.
    whose origin is moved, so no pixel is resampled and the source is not touched. With "Unchanged ground:" (outlines), the median height
    difference there is taken off the copy's heights too. In the window (in "Analyse", "Line up with:"), `geotiffy
    lineup` and Python. The change map uses the same matcher to warn when the surveys look shifted. No new dependency.
+   **How (2026-12-20):** `crates/core/src/lineup.rs`. The other surface is read onto the pixels of the one to move (`values_together`), in
+   samples spread over their overlap (at most 8 by 8, a budget of pixels read). In each sample, the slopes of both (central differences) are
+   compared at whole-pixel shifts, coarse to fine (blocks averaged, so that the search at each level is a few pixels: far shifts cost no more),
+   then refined below a pixel by least squares on the slopes (Gauss-Newton, the other's slopes interpolated by cubic convolution). A sample
+   without relief in two directions, or whose slopes still differ much (changed ground), is dropped; the shift is the mean of those within half
+   a pixel of the median, and at least 3 must agree. "Farthest" is the largest shift looked for (unless given, a 32nd of the overlap's shorter
+   side, at most 64 pixels; at most 256). The copy holds the band, with its pixels as they are and the origin moved (`Plan` moved by a part of
+   a pixel). With unchanged ground, the moved copy is written aside first, the median of its heights minus the other's inside the outlines
+   (`Within`) is taken off (formula `a - offset`), and the result is written from that. Tests: synthetic ground of mounds sampled on grids
+   offset by parts of a pixel (`test-files`).
 4. **The change map.** The tool "Cut and fill" in "Analyse": "Before:" and "After:" (two layers), "Ignore changes smaller than:" (0 at first).
    - On the map: a live layer "after minus before", in a diverging ramp: cut (lowered) red, fill (raised) blue, the ignored changes see-through.
      It follows edits of either surface, and "Make a file" keeps it.

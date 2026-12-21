@@ -614,6 +614,82 @@ pub fn write_hills(path: &Path, epsg: u32, corner: (f64, f64), pixel: (f64, f64)
     dataset.close().unwrap();
 }
 
+/// The mounds of [`ground`]: where each lies, its width and its height, in metres.
+fn mounds() -> &'static [(f64, f64, f64, f64)] {
+    static MOUNDS: std::sync::OnceLock<Vec<(f64, f64, f64, f64)>> = std::sync::OnceLock::new();
+    MOUNDS.get_or_init(|| {
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = || {
+            seed = (seed.wrapping_mul(6_364_136_223_846_793_005))
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        (0..600)
+            .map(|_| {
+                (
+                    next() * 400.0 - 50.0,
+                    next() * 400.0 - 50.0,
+                    3.0 + next() * 12.0,
+                    next() * 8.0 - 3.0,
+                )
+            })
+            .collect()
+    })
+}
+
+/// Rolling ground with mounds of many sizes, in metres from a corner, so that a surface can be sampled at any place and no stretch
+/// of it looks like another. It covers 300 by 300 metres.
+pub fn ground(x: f64, y: f64) -> f64 {
+    let mut height = 100.0 + x * 0.05 - y * 0.03;
+    for &(east, north, width, high) in mounds() {
+        let distance = ((x - east).powi(2) + (y - north).powi(2)) / (width * width);
+        if distance < 25.0 {
+            height += high * (-distance).exp();
+        }
+    }
+    height
+}
+
+/// Where [`write_ground`] puts the corner of [`ground`], in UTM zone 31 north.
+pub const GROUND_CORNER: (f64, f64) = (500_000.0, 4_000_000.0);
+
+/// Writes [`ground`], plus `change`, in the middle of each pixel, as 32-bit floats in UTM zone 31 north. `corner` is where the file
+/// says its top left corner lies, and `wrong` how far that is from where the pixels were taken: a survey placed wrongly.
+pub fn write_ground(
+    path: &Path,
+    corner: (f64, f64),
+    pixel: f64,
+    (width, height): (usize, usize),
+    wrong: (f64, f64),
+    change: impl Fn(f64, f64) -> f64,
+) {
+    let options = RasterCreationOptions::from_iter(["TILED=YES", "COMPRESS=DEFLATE"]);
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut dataset = driver
+        .create_with_band_type_with_options::<f32, _>(path, width, height, 1, &options)
+        .unwrap();
+    dataset
+        .set_spatial_ref(&SpatialRef::from_epsg(32631).unwrap())
+        .unwrap();
+    dataset
+        .set_geo_transform(&[corner.0, pixel, 0.0, corner.1, 0.0, -pixel])
+        .unwrap();
+    let values = (0..height)
+        .flat_map(|row| (0..width).map(move |column| (column, row)))
+        .map(|(column, row)| {
+            let x = corner.0 - wrong.0 + (column as f64 + 0.5) * pixel - GROUND_CORNER.0;
+            let y = corner.1 - wrong.1 - (row as f64 + 0.5) * pixel - GROUND_CORNER.1;
+            (ground(x, y) + change(x, y)) as f32
+        })
+        .collect();
+    let mut band = dataset.rasterband(1).unwrap();
+    band.set_no_data_value(Some(NODATA)).unwrap();
+    let size = (width, height);
+    let mut values = Buffer::new(size, values);
+    band.write((0, 0), size, &mut values).unwrap();
+    dataset.close().unwrap();
+}
+
 /// Has the first band say that its values are feet.
 pub fn measure_in_feet(path: &Path) {
     measure_in(path, "ft");

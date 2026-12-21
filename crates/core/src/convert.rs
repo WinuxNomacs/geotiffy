@@ -291,6 +291,14 @@ impl Plan<'_> {
         }
     }
 
+    /// Puts its pixels elsewhere, by this many of them across and down, without changing them.
+    pub(crate) fn move_by(&mut self, pixels: (f64, f64)) {
+        self.transform = self.transform.map(|grid| Affine(grid).from(pixels));
+        if let Some(computed) = &mut self.computed {
+            computed.transform = self.transform;
+        }
+    }
+
     /// `crs` is that of the result, if a file could have another.
     pub(crate) fn foretell(&self, sources: &[&Raster], crs: Option<&Crs>) -> Outlook {
         let mut outlook = self.outlook();
