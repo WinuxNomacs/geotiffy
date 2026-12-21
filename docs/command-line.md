@@ -25,6 +25,7 @@ geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
+geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture map.geotiffy map.png [--size ...] [--basemap ...] [--other-computers] [--overwrite]
@@ -48,7 +49,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and the picture of `picture`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change` and the picture of `picture`.
 
 ## info
 
@@ -614,7 +615,7 @@ of its points. Heights are those at the middle of each pixel, so lines end half 
 ## polygons
 
 Draws a polygon around each group of pixels that have the same value and touch each other, such as the classes of a land cover map
-or areas of cut and fill. A polygon has holes where pixels of other values lie inside it, and its value is in the field `DN`, as
+or a map of classes of change. For cut and fill between two surveys, [change](#change) draws and numbers them itself. A polygon has holes where pixels of other values lie inside it, and its value is in the field `DN`, as
 `gdal_polygonize` names it. Only whole numbers form polygons, from -2147483647 to 2147483647: a fraction is an error, so round or
 reclassify such a file first. Pixels without data form none. The result is GeoJSON, a Shapefile or a GeoPackage, by its ending, as
 in [contours](#contours); the layer of a GeoPackage is `polygons`.
@@ -670,6 +671,53 @@ In JSON:
 | `spread` | How far those that agree lie from the shift, on average, in pixels |
 | `higher_by` | How much higher the surface lay than the other on the unchanged ground, which the copy is lowered by. `null` without `--unchanged` |
 | `unchanged_pixels` | The pixels of unchanged ground where both have data, which were compared. `null` without `--unchanged` |
+
+## change
+
+Says how two surveys of the same ground differ, such as two drone flights over a quarry or a building site: how much was taken away
+(cut) and how much was added (fill), on how much ground, and with `--areas`, where. The earlier survey comes first, and it is read onto
+the pixels of the later one, as in [zones](#zones).
+
+```
+geotiffy change may.tif june.tif --ignore-below 0.05
+geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg --smallest 25
+```
+
+The change of each pixel is the later height less the earlier one. Where it is lower by at least `--ignore-below`, it is cut, and where
+it is higher by at least that much, fill; smaller changes are left out, and the text and JSON always say how much they hold, since a
+threshold that is too high hides real change. Volumes and areas are measured on the ground, as in [volume](#volume), in cubic and square
+metres when the coordinate system and the unit of the heights say enough, and they are never negative: what is cut or fill is said apart.
+Heights in another unit than those of the later survey, such as feet, are brought into its unit. Pixels where one of the surveys has no
+data count for neither.
+
+Before it sums, it looks for a shift between the surveys, as [lineup](#lineup) does. When they look shifted by more than a fifth of a
+pixel, a note on stderr says by how much: every slope would then show as cut on one side and fill on the other, which is not there.
+Line them up first.
+
+- `--ignore-below HEIGHT`: in the unit of the heights of the later survey, 0 or more. By default 0, which ignores nothing.
+- `--areas FILE`: each patch of cut and each patch of fill whose pixels touch at a side becomes a polygon, numbered by its volume,
+  the largest first, with the fields `number`, `change` (`cut` or `fill`), `area`, `volume` and `largest` (the most it was lowered or
+  raised). GeoJSON, a Shapefile or a GeoPackage, by its ending, as in [contours](#contours); the layer of a GeoPackage is `areas`.
+- `--smallest PIXELS`: areas of fewer pixels are not numbered, and the text says how many there are and how much they hold. The totals
+  count them.
+- `--most COUNT`: more areas than this, 1,000,000 by default, are an error before any is drawn.
+- `--band`, `--before-band`: counted from 1, which is the default.
+- `--overwrite` replaces a file of areas that exists, with all files of a Shapefile.
+
+In JSON:
+
+| Field | Meaning |
+|---|---|
+| `before`, `after` | The files as they were given |
+| `ignore_below`, `unit` | The threshold, and the unit of the heights of the later survey (`null` when it names none) |
+| `in_metres` | Whether volumes are in cubic metres and areas in square metres. If not, in cubic and square units of the raster |
+| `cut`, `fill`, `net` | The volumes taken away and added, and fill less cut |
+| `cut_area`, `fill_area` | The ground they lie on |
+| `largest_cut`, `largest_fill` | The most that the ground was lowered and raised, in `unit`. `null` without any cut or fill |
+| `ignored_cut`, `ignored_fill`, `ignored_area` | What changed by less than `ignore_below`, and the ground it lies on, with the ground that did not change at all |
+| `area_without_data` | Where one of the surveys has no data |
+| `shift` | When they look shifted: `east`, `north` and `unit` as in [lineup](#lineup), and `across`, `down` in pixels. Otherwise `null` |
+| `areas` | With `--areas`: `file`, `list` (each area with `number`, `change`, `pixels`, `area`, `volume`, `largest`, and `west`, `south`, `east`, `north` in the coordinates of the later survey), `left_out` (the areas not numbered) and `left_out_cut`, `left_out_fill` (what they hold). Otherwise `null` |
 
 ## overviews
 

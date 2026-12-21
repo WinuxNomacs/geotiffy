@@ -2405,7 +2405,7 @@ fn areas_look() -> VectorStyle {
             (FeatureKey::Text("cut".into()), [202, 0, 32]),
             (FeatureKey::Text("fill".into()), [5, 113, 176]),
         ],
-        others: look.colour,
+        others: [128, 128, 128],
     };
     look.label = Some(Label::new(Quantity::Column("number".into())));
     look

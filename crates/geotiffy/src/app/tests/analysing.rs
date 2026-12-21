@@ -785,7 +785,7 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
     // From 30 to 270 metres east and north of the corner of the mounds, in pixels of 2 metres.
     let (east, north) = test_files::GROUND_CORNER;
     let corner = (east + 30.0, north + 270.0);
-    let before = folder.path().join("before.tif");
+    let before = folder.path().join("may.tif");
     test_files::write_ground(&before, corner, 2.0, (120, 120), (0.0, 0.0), |_, _| 0.0);
     // A heap of 2 metres, 40 metres square, and a pit of 1, 20 metres square.
     let change = |x: f64, y: f64| match (x, y) {
@@ -793,18 +793,18 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
         _ if (60.0..80.0).contains(&x) && (60.0..80.0).contains(&y) => -1.0,
         _ => 0.0,
     };
-    let after = folder.path().join("after.tif");
+    let after = folder.path().join("june.tif");
     test_files::write_ground(&after, corner, 2.0, (120, 120), (0.0, 0.0), change);
     // Placed 3 metres east and 2 south of where its pixels were taken.
     let shifted = folder.path().join("shifted.tif");
     test_files::write_ground(&shifted, corner, 2.0, (120, 120), (3.0, -2.0), |_, _| 0.0);
     let mut window = open(&[&shifted, &before, &after]);
-    use_tool(&mut window, "after", "Cut and fill");
-    choose(&mut window, "Before:", "before");
+    use_tool(&mut window, "june", "Cut and fill");
+    choose(&mut window, "Before:", "may");
     write_in(&mut window, "Ignore changes smaller than:", "0.01");
     click(&mut window, "Measure");
     wait(&mut window, "the change", is_quiet);
-    window.get_by_label("Cut and fill of after since before");
+    window.get_by_label("Cut and fill of june since may");
     assert!(window.query_by_label_contains("look shifted").is_none());
     let open_raster = |path: &Path| geotiffy_core::Raster::open(path).unwrap();
     let mut go_on = |_| std::ops::ControlFlow::Continue(());
@@ -819,7 +819,8 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
 
     click(&mut window, "Show the change on the map");
     wait(&mut window, "the live layer", is_quiet);
-    assert_eq!(layers(&mut window)[0], "Change since before");
+    assert_eq!(layers(&mut window)[0], "Change since may");
+    window.get_by_label("Worked out from june, may");
     let app_now = app(&mut window);
     let LayerData::Raster(raster) = &app_now.map.layers()[0].data else {
         panic!("not a raster")
@@ -849,7 +850,7 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
     assert!(is_enabled(&window, "Write the areas"));
     let context = window.ctx.clone();
     let order = app(&mut window).order_for(Maker::Analysis).unwrap();
-    assert_eq!(order.suggested_name(), "after-changes.gpkg");
+    assert_eq!(order.suggested_name(), "june-changes.gpkg");
     let result = folder.path().join("changes.gpkg");
     let chosen = result.clone();
     app(&mut window).write(Maker::Analysis, order, &context, move || Ok(Some(chosen)));
@@ -858,7 +859,7 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
         "Wrote 2 areas of cut and fill to {}",
         result.display()
     ));
-    window.get_by_label("Areas of cut and fill of after since before");
+    window.get_by_label("Areas of cut and fill of june since may");
     assert_eq!(layers(&mut window)[0], "areas");
     let app_now = app(&mut window);
     let LayerData::Vector(areas) = &app_now.map.layers()[0].data else {

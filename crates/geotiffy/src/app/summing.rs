@@ -199,8 +199,10 @@ pub struct Surveys {
     pub ignore_below: f64,
     /// That unit.
     pub unit: Option<String>,
-    /// The names of their layers.
+    /// What they are called in the results: their layers, and their bands where they have several.
     pub names: (String, String),
+    /// What a formula calls their layers: their names, told apart.
+    pub called: (String, String),
 }
 
 impl std::fmt::Debug for Surveys {
@@ -229,11 +231,12 @@ impl Surveys {
     /// A layer of the later heights less the earlier ones, which are multiplied by `ratio` to be in the same unit. The changes
     /// that are ignored are see-through.
     fn live(&self, ratio: f64) -> Result<LiveOf, String> {
+        let (after, before) = (&self.called.0, &self.called.1);
         let before = match ratio == 1.0 {
-            true => format!("\"before@{}\"", self.before_band),
-            false => format!("\"before@{}\" * {ratio}", self.before_band),
+            true => format!("\"{before}@{}\"", self.before_band),
+            false => format!("\"{before}@{}\" * {ratio}", self.before_band),
         };
-        let change = format!("\"after@{}\" - {before}", self.band);
+        let change = format!("\"{after}@{}\" - {before}", self.band);
         let text = match self.ignore_below > 0.0 {
             true => format!(
                 "if(abs({change}) < {}, nodata, {change})",
@@ -241,7 +244,7 @@ impl Surveys {
             ),
             false => change,
         };
-        let names = ["after", "before"];
+        let names = [after.as_str(), &self.called.1];
         let formula = Formula::parse(&text)
             .and_then(|formula| formula.uses(&names).map(|used| (formula, used)))
             .map_err(|mistake| format!("the formula is wrong {mistake}"))?;
@@ -253,6 +256,15 @@ impl Surveys {
                 (names[1].into(), self.before.layer),
             ],
         })
+    }
+}
+
+/// What a formula calls two layers: their names, changed where it could not read them or tell them apart.
+fn called(after: &str, before: &str) -> (String, String) {
+    let (after, before) = (after.replace('"', "'"), before.replace('"', "'"));
+    match after == before {
+        true => (after, format!("{before} (2)")),
+        false => (after, before),
     }
 }
 
@@ -978,6 +990,7 @@ impl Summing {
                 after.about(Kind::CutAndFill).name,
                 before.about(Kind::CutAndFill).name,
             ),
+            called: called(after.raster.name, before.raster.name),
         };
         if self.start_button(ui, Kind::CutAndFill, None) {
             let (open_after, open_before) = (after.opener(), before.opener());
