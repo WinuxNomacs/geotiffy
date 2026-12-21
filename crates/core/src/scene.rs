@@ -411,11 +411,20 @@ impl HeightGrid {
         f64::from(self.heights[(row + 1) * (self.cells + 3) + column + 1])
     }
 
-    /// Between the four heights around a place of the tile. `None` outside it, or where one of them is missing.
+    /// Between the four heights around a place of the tile. `None` outside it, or where one of those it lies between is
+    /// missing: on the line between two heights, only those two count.
     pub fn height_at(&self, (x, y): (f64, f64)) -> Option<f64> {
-        let column = (x - self.area.west) / self.area.width() * self.cells as f64;
-        let row = (self.area.north - y) / self.area.height() * self.cells as f64;
         let cells = self.cells as f64;
+        // A place on a side or a line between heights, a little off by rounding, is on it.
+        let onto = |at: f64| {
+            if (at - at.round()).abs() < 1e-9 * cells {
+                at.round()
+            } else {
+                at
+            }
+        };
+        let column = onto((x - self.area.west) / self.area.width() * cells);
+        let row = onto((self.area.north - y) / self.area.height() * cells);
         if !(0.0..=cells).contains(&column) || !(0.0..=cells).contains(&row) {
             return None;
         }
@@ -424,10 +433,16 @@ impl HeightGrid {
             (row.floor() as usize).min(self.cells - 1),
         );
         let (a, b) = (column - left as f64, row - top as f64);
-        let height = self.sample(left, top) * (1.0 - a) * (1.0 - b)
-            + self.sample(left + 1, top) * a * (1.0 - b)
-            + self.sample(left, top + 1) * (1.0 - a) * b
-            + self.sample(left + 1, top + 1) * a * b;
+        let around = [
+            (left, top, (1.0 - a) * (1.0 - b)),
+            (left + 1, top, a * (1.0 - b)),
+            (left, top + 1, (1.0 - a) * b),
+            (left + 1, top + 1, a * b),
+        ];
+        let height: f64 = (around.into_iter())
+            .filter(|(_, _, weight)| *weight > 0.0)
+            .map(|(column, row, weight)| self.sample(column, row) * weight)
+            .sum();
         height.is_finite().then_some(height)
     }
 
@@ -741,6 +756,9 @@ mod tests {
         holed.heights[(5 + 1) * 67 + 5 + 1] = f32::NAN;
         assert_eq!(holed.height_at((1_050.5, 640.0 - 50.5)), None);
         assert!(holed.height_at((1_600.0, 100.0)).is_some());
+        // On the line between two heights beside the hole, and on the side of the tile.
+        assert!((holed.height_at((1_045.0, 600.0)).unwrap() - 54.5).abs() < 1e-3);
+        assert!((grid.height_at((1_640.0 + 1e-10, 300.0)).unwrap() - 114.0).abs() < 1e-3);
     }
 
     #[test]

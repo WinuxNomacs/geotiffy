@@ -25,8 +25,10 @@ const MOST_HEIGHTS: usize = 2_000;
 /// Stands for a missing height, which a shader cannot be trusted to tell by itself.
 const MISSING: f32 = -3.0e38;
 
-/// The bytes of the uniforms of a drawing of a tile, as the shader has them.
-const DRAW_BYTES: u64 = 80;
+/// The bytes of the uniforms of a drawing of a tile, as the shader has them: 80, then the heights of its edges, four for
+/// each corner of cells along them. The shader has room for 65 corners.
+const DRAW_BYTES: u64 = 80 + 16 * (CELLS as u64 + 1);
+const _: () = assert!(CELLS == 64);
 const FRAME_BYTES: u64 = 128;
 
 /// What is kept on the card: the heights of a tile, or the picture of a layer over a tile. Each has a key of its own.
@@ -44,8 +46,13 @@ pub struct Placed<K> {
     /// between them are the same numbers.
     pub corner: [f64; 2],
     pub far: [f64; 2],
-    /// Whether a skirt hangs from its north, east, south and west edges, over the crack beside a tile of another level.
+    /// Whether a skirt hangs from its north, east, south and west edges, beside a tile of another level. The edges meet
+    /// there, and the skirt covers only what rounding leaves open.
     pub skirts: [bool; 4],
+    /// The heights that its north, east, south and west edges take from coarser tiles beside, from the west or the north,
+    /// at each corner of cells: those of the coarser tile there, so that the two meet without a crack. Empty, or not a
+    /// number at a corner, where the edge keeps its own.
+    pub edges: [Vec<f32>; 4],
     /// The pictures over it, from the bottom up.
     pub drapes: Vec<Drape<K>>,
 }
@@ -742,9 +749,10 @@ fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>) -> Vec<u8> {
 }
 
 fn draw_bytes<K>(placed: &Placed<K>, drape: &Drape<K>, view: &View<'_, K>) -> Vec<u8> {
-    // Deep enough to hide what a coarser neighbour leaves open on a steep slope.
+    // A tenth of a cell: a pixel or so wherever the tile is drawn, which covers the slivers that rounding leaves between
+    // edges that meet, and is too short to be seen where it hangs at the edge of the ground.
     let size = (placed.far[0] - placed.corner[0]).max(placed.corner[1] - placed.far[1]);
-    let skirt = size * 0.05 * view.exaggeration.max(1.0) + 1.0;
+    let skirt = size / CELLS as f64 * 0.1;
     let mut bytes: Vec<u8> = floats(&[
         placed.corner[0] as f32,
         placed.corner[1] as f32,
@@ -761,6 +769,14 @@ fn draw_bytes<K>(placed: &Placed<K>, drape: &Drape<K>, view: &View<'_, K>) -> Ve
     bytes.extend(floats(
         &placed.skirts.map(|hangs| if hangs { 1.0 } else { 0.0 }),
     ));
+    for index in 0..=CELLS {
+        bytes.extend(floats(&placed.edges.each_ref().map(|edge| {
+            edge.get(index)
+                .copied()
+                .filter(|height| height.is_finite())
+                .unwrap_or(MISSING)
+        })));
+    }
     debug_assert_eq!(bytes.len() as u64, DRAW_BYTES);
     bytes
 }
@@ -919,6 +935,7 @@ mod tests {
             corner: [corner[0], corner[1]],
             far: [far[0], far[1]],
             skirts: [true; 4],
+            edges: Default::default(),
             drapes: vec![Drape::whole(key)],
         }
     }
@@ -1119,23 +1136,37 @@ mod tests {
         assert_eq!(sky, 0);
     }
 
+    /// The heights along the west edge of `area` that a coarser tile beside it has.
+    fn west_of(area: Area, coarser: &HeightGrid) -> Vec<f32> {
+        (0..=CELLS)
+            .map(|index| {
+                let y = area.north - index as f64 / CELLS as f64 * area.height();
+                coarser.height_at((area.west, y)).unwrap() as f32
+            })
+            .collect()
+    }
+
     #[test]
     fn no_sky_shows_where_a_coarser_tile_meets_finer_ones_with_other_heights_along_the_edge() {
         let state = card();
         let mut renderer = Renderer::new(&state.device);
         // Coarser tiles of 2 000 m west of x 0, and finer ones of 1 000 m east of it, far enough around for the ground to
-        // fill the lower half of the picture. Only the tiles along x 0 hang a skirt there, as the scene hangs them. Hills
-        // narrower than a cell of the coarser tiles give each side other heights along the edge.
-        let hills = |x: f64, y: f64| 40.0 * (x / 110.0).cos() * (y / 90.0).cos() + 0.05 * y;
+        // fill the lower half of the picture. The coarser have other heights along the edge, up to 8 m above and below, as
+        // overviews do, and the finer ones take those of the coarser there, as the scene gives them.
+        let hills = |x: f64, y: f64, other: f64| {
+            40.0 * (x / 110.0).cos() * (y / 90.0).cos() + 0.05 * y + other * 8.0 * (y / 60.0).sin()
+        };
         let mut tiles = Vec::new();
         let mut add = |west: f64, north: f64, side: f64, skirts: [bool; 4]| {
+            let other = if side > 1_000.0 { 1.0 } else { 0.0 };
             let area = Area {
                 west,
                 east: west + side,
                 north,
                 south: north - side,
             };
-            tiles.push((tiles.len() as u32, area, skirts));
+            let grid = heights(area, |x, y| hills(x, y, other));
+            tiles.push((tiles.len() as u32, area, skirts, grid));
         };
         for row in -3..3 {
             let north = f64::from(row + 1) * 2_000.0;
@@ -1155,45 +1186,55 @@ mod tests {
                 }
             }
         }
-        for &(key, area, _) in &tiles {
-            upload(
-                &state,
-                &mut renderer,
-                key,
-                &plain(ORANGE),
-                &heights(area, hills),
-            );
+        for (key, _, _, grid) in &tiles {
+            upload(&state, &mut renderer, *key, &plain(ORANGE), grid);
         }
+        let coarser = |area: &Area| {
+            let beside = tiles.iter().find(|(_, other, _, _)| {
+                other.east == area.west && other.north >= area.north && other.south <= area.south
+            });
+            beside.map(|(_, _, _, grid)| west_of(*area, grid))
+        };
+        let edges: Vec<Vec<f32>> = (tiles.iter())
+            .map(|(_, area, _, _)| coarser(area).unwrap_or_default())
+            .collect();
         let size = (900, 600);
-        let mut found = Vec::new();
-        for heading in [0.0, 0.4, 1.2, 3.0, 4.7, 5.5] {
-            for tilt in [1.0, 1.3] {
-                let camera = Camera {
-                    target: (-50.0, -300.0),
-                    height: 0.0,
-                    heading,
-                    tilt,
-                    distance: 2_500.0,
-                };
-                let placed = tiles
-                    .iter()
-                    .map(|&(key, area, skirts)| Placed {
-                        skirts,
-                        ..placed(&camera, key, area)
-                    })
-                    .collect::<Vec<_>>();
-                let picture = draw(&state, &mut renderer, &camera, &placed, size);
-                keep(&format!("levels-{heading}-{tilt}"), &picture, size);
-                let half = picture.len() / 2;
-                let sky = picture[half..].iter().filter(|pixel| is_sky(**pixel));
-                found.push((heading, tilt, sky.count()));
+        let sky_in_sight = |renderer: &mut Renderer<u32>, is_stitched: bool| {
+            let mut found = Vec::new();
+            for heading in [0.0, 0.4, 1.2, 3.0, 4.7, 5.5] {
+                for tilt in [1.0, 1.3] {
+                    let camera = Camera {
+                        target: (-50.0, -300.0),
+                        height: 0.0,
+                        heading,
+                        tilt,
+                        distance: 2_500.0,
+                    };
+                    let placed = (tiles.iter().zip(&edges))
+                        .map(|(&(key, area, skirts, _), west)| Placed {
+                            skirts,
+                            edges: [Vec::new(), Vec::new(), Vec::new(), west.clone()]
+                                .map(|edge| if is_stitched { edge } else { Vec::new() }),
+                            ..placed(&camera, key, area)
+                        })
+                        .collect::<Vec<_>>();
+                    let picture = draw(&state, renderer, &camera, &placed, size);
+                    keep(&format!("levels-{heading}-{tilt}"), &picture, size);
+                    let half = picture.len() / 2;
+                    let sky = picture[half..].iter().filter(|pixel| is_sky(**pixel));
+                    found.push((heading, tilt, sky.count()));
+                }
             }
-        }
-        assert!(found.iter().all(|(_, _, sky)| *sky == 0), "{found:?}");
+            found.retain(|(_, _, sky)| *sky > 0);
+            found
+        };
+        assert_eq!(sky_in_sight(&mut renderer, true), []);
+        // With only their skirts, which are short, the cracks are open.
+        assert_ne!(sky_in_sight(&mut renderer, false), []);
     }
 
     #[test]
-    fn no_sky_shows_between_two_tiles_whose_heights_differ_at_their_edges() {
+    fn a_finer_tile_takes_the_heights_of_a_coarser_one_along_their_edge() {
         let state = card();
         let mut renderer = Renderer::new(&state.device);
         // Looking east across the line between them.
@@ -1204,32 +1245,34 @@ mod tests {
             tilt: 1.2,
             distance: 600.0,
         };
-        let west = Area {
+        let finer = Area {
             west: -1_000.0,
             south: -1_000.0,
             east: 0.0,
             north: 1_000.0,
         };
-        let east = Area {
+        let coarser = Area {
             west: 0.0,
-            east: 1_000.0,
-            ..west
+            east: 2_000.0,
+            ..finer
         };
-        upload(
-            &state,
-            &mut renderer,
-            1,
-            &plain(ORANGE),
-            &heights(west, |_, _| 0.0),
-        );
-        upload(
-            &state,
-            &mut renderer,
-            2,
-            &plain(ORANGE),
-            &heights(east, |_, _| 30.0),
-        );
-        let tiles = [placed(&camera, 1, west), placed(&camera, 2, east)];
+        let low = heights(finer, |_, _| 0.0);
+        let high = heights(coarser, |_, _| 30.0);
+        upload(&state, &mut renderer, 1, &plain(ORANGE), &low);
+        upload(&state, &mut renderer, 2, &plain(ORANGE), &high);
+        let east = (0..=CELLS)
+            .map(|index| {
+                let y = finer.north - index as f64 / CELLS as f64 * finer.height();
+                high.height_at((0.0, y)).unwrap() as f32
+            })
+            .collect();
+        let tiles = [
+            Placed {
+                edges: [Vec::new(), east, Vec::new(), Vec::new()],
+                ..placed(&camera, 1, finer)
+            },
+            placed(&camera, 2, coarser),
+        ];
         let picture = draw(&state, &mut renderer, &camera, &tiles, SIZE);
         keep("step", &picture, SIZE);
         let crack = |picture: &[[u8; 4]]| {
@@ -1248,21 +1291,12 @@ mod tests {
             sky
         };
         assert_eq!(crack(&picture), []);
-        // Without skirts the step is open.
-        let open = tiles.map(|tile| Placed {
-            skirts: [false; 4],
+        // With its own heights the step is open: the skirts are too short to cover it.
+        let own = tiles.map(|tile| Placed {
+            edges: Default::default(),
             ..tile
         });
-        assert!(!crack(&draw(&state, &mut renderer, &camera, &open, SIZE)).is_empty());
-        // Hung only from the lower edge, it is open too: the higher one needs its own.
-        let lower = [
-            placed(&camera, 1, west),
-            Placed {
-                skirts: [false; 4],
-                ..placed(&camera, 2, east)
-            },
-        ];
-        assert!(!crack(&draw(&state, &mut renderer, &camera, &lower, SIZE)).is_empty());
+        assert!(!crack(&draw(&state, &mut renderer, &camera, &own, SIZE)).is_empty());
     }
 
     #[test]
@@ -1416,6 +1450,7 @@ mod tests {
             corner: [corner[0], corner[1]],
             far: [far[0], far[1]],
             skirts: [true; 4],
+            edges: Default::default(),
             drapes,
         };
         let west = pixel(&camera, [-250.0, 0.0, 0.0], SIZE);

@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Rect, Ui};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, Camera, EXAGGERATION, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT, Picture,
-    Ruler, Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+    Area, CELLS, Camera, EXAGGERATION, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT,
+    Picture, Ruler, Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
 
 use super::App;
@@ -443,6 +443,66 @@ impl Scene {
         [(0, -1), (1, 0), (0, 1), (-1, 0)].map(differs)
     }
 
+    /// The heights that the north, east, south and west edges of a tile take, as [`gpu::Placed`] has them: at each corner of
+    /// cells, those of the coarsest drawn tile that touches it, if that one is coarser. Every tile that touches a place
+    /// gives it the same height then, and the corners of four tiles too.
+    fn edges(&self, place: TilePlace, drawn: &HashSet<TilePlace>) -> [Vec<f32>; 4] {
+        let coarsest = self.grid.coarsest(&self.extent);
+        // The drawn tile at a place of this level, or around it.
+        let covering = |x: i64, y: i64| {
+            let mut at = TilePlace { x, y, ..place };
+            loop {
+                if drawn.contains(&at) {
+                    return Some(at);
+                }
+                if at.level >= coarsest {
+                    return None;
+                }
+                at = parent(at);
+            }
+        };
+        // The coarsest of the drawn tiles at the places beside, if it is coarser than this one.
+        let coarser = |beside: &[(i64, i64)]| {
+            (beside.iter())
+                .filter_map(|(x, y)| covering(place.x + x, place.y + y))
+                .filter(|tile| tile.level > place.level)
+                .max_by_key(|tile| tile.level)
+                .and_then(|tile| self.heights.get(&self.key(self.layer, tile)))
+        };
+        let area = self.grid.area(place);
+        let last = CELLS;
+        // The height of a coarser tile at a corner of cells, by its column and row in this one.
+        let height = |kept: Option<&KeptHeights>, (column, row): (usize, usize)| {
+            let x = area.west + column as f64 / last as f64 * area.width();
+            let y = area.north - row as f64 / last as f64 * area.height();
+            kept.and_then(|kept| kept.heights.height_at((x, y)))
+                .map_or(f32::NAN, |height| height as f32)
+        };
+        let edge =
+            |corner: fn(usize) -> (usize, usize), beside: (i64, i64), ends: [&[(i64, i64)]; 2]| {
+                let (first, across, end) = (coarser(ends[0]), coarser(&[beside]), coarser(ends[1]));
+                if first.is_none() && across.is_none() && end.is_none() {
+                    return Vec::new();
+                }
+                (0..=last)
+                    .map(|index| match index {
+                        0 => height(first, corner(index)),
+                        _ if index == last => height(end, corner(index)),
+                        _ => height(across, corner(index)),
+                    })
+                    .collect()
+            };
+        // Around the north-west, north-east, south-east and south-west corners.
+        let (nw, ne) = ([(-1, 0), (-1, -1), (0, -1)], [(0, -1), (1, -1), (1, 0)]);
+        let (se, sw) = ([(1, 0), (1, 1), (0, 1)], [(0, 1), (-1, 1), (-1, 0)]);
+        [
+            edge(|index| (index, 0), (0, -1), [&nw, &ne]),
+            edge(|index| (CELLS, index), (1, 0), [&ne, &se]),
+            edge(|index| (index, CELLS), (0, 1), [&sw, &se]),
+            edge(|index| (0, index), (-1, 0), [&nw, &sw]),
+        ]
+    }
+
     /// Shows the scene in `window`, follows the pointer and the keys, and says which tiles to read.
     pub fn show(&mut self, ui: &mut Ui, response: &egui::Response, window: Rect) -> Vec<Wanted> {
         let context = ui.ctx().clone();
@@ -525,6 +585,7 @@ impl Scene {
                 corner: [corner[0], corner[1]],
                 far: [far[0], far[1]],
                 skirts: self.skirts(place, &all, &holding),
+                edges: self.edges(place, &all),
                 drapes,
             });
         }
@@ -1405,6 +1466,34 @@ mod tests {
         assert_eq!(skirts(place(0, 1, 1)), [false, false, true, false]);
         // The coarser one hangs one on its north, below the finer ones.
         assert_eq!(skirts(place(1, 0, 1)), [true, false, false, false]);
+    }
+
+    #[test]
+    fn an_edge_beside_a_coarser_tile_takes_its_heights_and_so_do_the_corners_that_touch_it() {
+        let (mut scene, _) = scene();
+        // Two tiles of level 0 side by side in the second row, with heights 0, and one of level 1 under both, with 1.
+        let tiles = [place(0, 0, 1), place(0, 1, 1), place(1, 0, 1)];
+        scene.choose(&tiles);
+        for tile in tiles {
+            scene.take(drawn(&scene, scene.layer, tile, VERSION, true));
+        }
+        let drawn = HashSet::from(tiles);
+        let edges = |at| {
+            (scene.edges(at, &drawn)).map(|edge| {
+                (edge.iter())
+                    .map(|height| height.is_finite().then_some(*height))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let south = vec![Some(1.0); CELLS + 1];
+        let corner = [vec![None; CELLS], vec![Some(1.0)]].concat();
+        for finer in [place(0, 0, 1), place(0, 1, 1)] {
+            assert_eq!(
+                edges(finer),
+                [Vec::new(), corner.clone(), south.clone(), corner.clone()]
+            );
+        }
+        assert_eq!(edges(place(1, 0, 1)), [const { Vec::new() }; 4]);
     }
 
     #[test]

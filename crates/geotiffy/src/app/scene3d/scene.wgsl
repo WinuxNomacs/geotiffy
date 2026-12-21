@@ -21,16 +21,20 @@ struct Draw {
     // The height of that place, and how much heights are raised.
     base: f32,
     exaggeration: f32,
-    // How far the edges hang down, in metres, over the cracks between tiles.
+    // How far the edges hang down, in metres, over what rounding leaves open between tiles.
     skirt: f32,
     cells: u32,
     // The part of the picture that lies over the tile: its corner and size, from 0 to 1. A coarser picture stands in
     // for a missing one with a part of it.
     within: vec4<f32>,
     opacity: f32,
-    // Whether a skirt hangs from the north, east, south and west edges: only where the tile beside is of another level,
-    // and the heights at the edge differ. Tiles of the same level have the same heights there.
+    // Whether a skirt hangs from the north, east, south and west edges: only where the tile beside is of another level.
+    // Tiles of the same level have the same heights there.
     skirts: vec4<f32>,
+    // For each corner of cells along the edges, from the west or the north, the heights of the north, east, south and
+    // west edge there that a coarser tile beside has, which the edge takes, so that the two meet without a crack. Below
+    // MISSING where it keeps its own.
+    edges: array<vec4<f32>, 65>,
 }
 
 // Below this, a height is missing.
@@ -103,7 +107,15 @@ fn vs_ground(@builtin(vertex_index) index: u32) -> Ground {
     let sides = vec4(b == 0, a == cells + 2, b == cells + 2, a == 0);
     let hangs = any(sides & (drawing.skirts > vec4(0.5)));
     let uv = vec2(f32(column), f32(row)) / f32(cells);
-    let here = height(column + 1, row + 1);
+    let own = height(column + 1, row + 1);
+    let along = drawing.edges[select(row, column, row == 0 || row == cells)];
+    var coarser = MISSING * 2.0;
+    coarser = select(coarser, along.x, row == 0 && along.x > MISSING);
+    coarser = select(coarser, along.z, row == cells && along.z > MISSING);
+    let across = drawing.edges[row];
+    coarser = select(coarser, across.w, column == 0 && across.w > MISSING);
+    coarser = select(coarser, across.y, column == cells && across.y > MISSING);
+    let here = select(own, coarser, own > MISSING && coarser > MISSING);
     // A skirt covers the crack between two pieces of ground. Where the cell on either side of the edge has no ground,
     // there is no crack, and the skirt would hang there alone. The cell outside reaches the border, and the one inside
     // as far in from the edge.
