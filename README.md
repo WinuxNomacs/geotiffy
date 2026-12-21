@@ -157,6 +157,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, and projects keep it. A click on the ground
   tells the values there, and "Measure length" and "Measure area" take their corners from the ground, with the results of the flat map for
   the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
+- In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them
+  on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
+  labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
+  relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar

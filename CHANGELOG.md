@@ -141,6 +141,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   turns north up. "Save picture" writes the 3D view as the window shows it. A click on the ground tells the values there, and "Measure
   length" and "Measure area" measure between places clicked on it. Projects keep the 3D view, which makes such a project one that
   earlier versions of Geotiffy cannot open, and Python keeps it in a project that it opens and saves again.
+- **Vectors in 3D:** features with a height at every corner stand at their heights in the 3D view, and the others lie on the ground.
+  "In 3D:" in the panel "Style" of a vector layer lays them all on the ground, or raises its polygons by a height or by what a column holds,
+  from the lowest ground under them, with walls and a roof. Points show their symbol, lines their width, labels stand at their features
+  where the ground does not hide them, and a click names what is under the pointer. Style files and projects keep the choice (`in_3d`),
+  and so does Python's `VectorStyle`. KML heights relative to the ground stand on it in 3D, and count as no height elsewhere. A layer
+  with more than the 3D view takes lies on the ground and says why.
 
 ## 0.1.0 - 2026-12-16
 

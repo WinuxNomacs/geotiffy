@@ -187,7 +187,8 @@ on a Retina screen), click it with `click-macos.swift`, then `press Style` for a
 On Windows:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif"
+uv run --no-project python -I .claude/skills/check-window/make_lifted.py $out
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif" -Lifted "$out\lifted.geojson"
 ```
 
 Expect the hills tilted under a grey sky, lit from the north-west, with the compass at the bottom right (`3d.png`), turned with the
@@ -195,7 +196,9 @@ compass's red needle turned too (`3d-turned.png`), north up again after a click 
 (`3d-unlit.png`), tilted until the blue of the sky shows
 (`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), with the values of a
 click below the middle in "Results" and its mark on the ground (`3d-values.png`), with a line of three corners measured over the hills, white
-on dark and following their heights, and its length (`3d-measured.png`), in a smaller and a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again (`3d-off.png`). A drag sent this way leaves the view as it
+on dark and following their heights, and its length (`3d-measured.png`), the features of `make_lifted.py` above the ground in orange
+(`3d-lifted.png`): the hall between the hills raised with walls and a roof, the ridge line high over the first hill, a point over each
+hill, and their labels in white, then "lifted.geotiffy exists: True", in a smaller and a larger window (`3d-small.png`, `3d-large.png`), and the 2D map again, with all of the features flat on it (`3d-off.png`). A drag sent this way leaves the view as it
 was (`3d-dragged.png`): Windows says at once that the mouse has left the window, so the drag, the wheel and hovering are checked
 by the tests, and by hand with the real mouse. Run it again with `-Warp`, which draws on Windows' software adapter (WARP, through
 `WGPU_ADAPTER_NAME`), into another `-Out` folder: the pictures should be the same.
@@ -240,5 +243,8 @@ The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through X
 reaches the window as a real mouse would. Expect "still open when its time was up" and: the 2D map (`wsl-2d.png`), the hills in 3D
 (`wsl-3d.png`), the values of a click in "Results" with its mark on the ground (`wsl-3d-values.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
 (`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
+Then `lifted-wsl.sh <program> <lifted.geotiffy> <out folder>`, with the project that `view3d.ps1 -Lifted` saved: expect "still open when its
+time was up", the project opened in 3D with the features above the ground as in `3d-lifted.png` (`wsl-lifted.png`), and flat on the 2D map
+(`wsl-lifted-flat.png`).
 
 Delete `$out` afterwards.

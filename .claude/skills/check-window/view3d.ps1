@@ -1,10 +1,11 @@
 # The 3D view in the real window: opens the file, presses "3D", and captures the view as it loads, after keys that move, turn,
 # tilt and zoom, after the compass and "Light", after a drag, after a click for the values and a measured line on the ground, smaller
-# and larger, and back in 2D. With -Warp it draws with WARP,
+# and larger, and back in 2D. With -Lifted (a file of make_lifted.py) it opens that too after the measured line, captures it above the
+# ground, and saves the project lifted.geotiffy beside it, for lifted-wsl.sh. With -Warp it draws with WARP,
 # the software renderer of Windows, in place of the graphics card. Run from the repository root.
 # The drag goes through even while the real mouse is elsewhere, but hover and the wheel do not: Windows says at once that the
 # mouse has left the window. Keys are sent to the window, which leaves the real mouse and keyboard alone.
-param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [switch]$Warp)
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [string]$Lifted, [switch]$Warp)
 if ($Warp) { $env:WGPU_ADAPTER_NAME = 'Microsoft Basic Render Driver' }
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 function Keys($key, $times) { for ($i = 0; $i -lt $times; $i++) { [Shot]::Key($h, $key); Start-Sleep -Milliseconds 150 } }
@@ -32,6 +33,17 @@ try {
   foreach ($by in @(-150, 0, 150)) { Click ($c.X + $by) ($c.Y + 80 + [math]::Abs($by) / 3) }
   Keys 0x0D 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-measured.png")
   Press 'Measure length'
+  if ($Lifted) {
+    $Lifted = (Resolve-Path $Lifted).Path
+    Press 'File'; Press 'Open'; Start-Sleep -Seconds 2
+    if (-not [Shot]::SaveAs('Open files', $Lifted)) { throw 'no dialog to open a file with' }
+    Start-Sleep 4; [Shot]::Save($h, "$Out\3d-lifted.png")
+    $project = Join-Path (Split-Path $Lifted) 'lifted'
+    Remove-Item "$project.geotiffy" -ErrorAction SilentlyContinue
+    Press 'File'; Press 'Save project'; Start-Sleep -Seconds 2
+    if (-not [Shot]::SaveAs('Save the project', $project)) { throw 'no dialog to save a project with' }
+    Start-Sleep -Seconds 2; "lifted.geotiffy exists: $(Test-Path "$project.geotiffy")"
+  }
   [Shot]::Size($h, 900, 600); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-small.png")
   [Shot]::Size($h, 1900, 1150); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-large.png")
   Press '3D'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-off.png")
