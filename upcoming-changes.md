@@ -60,7 +60,8 @@ before "Copy to", as other tests of the panel do, and checks that it shows the l
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
 ([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is under way on branch `water-1-fill`: the engine is built and tested (`crates/core/src/water.rs`,
 `crates/core/tests/water.rs`), and so are the command `geotiffy water` (`crates/geotiffy/src/water.rs`, documented) and `raster.water` in
-Python (`crates/python/src/measuring.rs`, in the guide); next the window and 3D. macOS is merged, and nothing since 0.1.0 is released. Still to try
+Python (`crates/python/src/measuring.rs`, in the guide), and the tool in the window, on the map and in 3D (`crates/geotiffy/src/app/water.rs`,
+tested in `app/tests/analysing.rs` and `app/tests/scene3d.rs`); next the README, the check of the real window and the full runs, then the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**

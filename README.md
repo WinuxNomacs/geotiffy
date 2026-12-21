@@ -199,6 +199,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
   survey, warns when the two look shifted, shows the change on the map in red and blue, and numbers each patch of it as an area, which
   becomes a layer and a table that goes to each area.
+- "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
+  says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
+  higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
