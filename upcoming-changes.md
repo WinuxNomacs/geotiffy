@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, the viewshed, is being built on branch `water-2-viewshed`: the engine is done and tested (`crates/core/src/viewshed.rs`, `crates/core/tests/viewshed.rs`), and so are the command line (`geotiffy viewshed`, `geotiffy profile --line-of-sight`) and Python (`Raster.viewshed`, `Raster.line_of_sight`). The tool "Viewshed" in the window is done and tested, on the map and in 3D (`crates/geotiffy/src/app/viewshed.rs`, drawn through `overlay.rs`, which "Fill with water" now uses too; tests in `app/tests/analysing.rs` and `app/tests/scene3d.rs`). "Line of sight" in the profile is done and tested too (`app/analysing.rs`, `app/chart.rs`). The real window on Windows is checked, and the docs are written. Running: the full suites on Windows and in the el9 container; then WSL and the merge.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Next: part 3, water flow, tiled.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -58,11 +58,24 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Next: part 2, what can be seen (the viewshed), being built on branch `water-2-viewshed` (see "Up next"). macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Next: part 3, water flow, tiled. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Water and sight, part 2: what can be seen (2026-12-21, branch `water-2-viewshed`). The engine (`crates/core/src/viewshed.rs`, tests in
+  `crates/core/tests/viewshed.rs`) works out from an eye at a place what it sees, with the eye's and the target's heights, a distance or the
+  whole layer, and the curvature of the earth with refraction; how high a thing must be to be seen at each cell; on coarser cells for a large
+  layer, and says so. `Profile::line_of_sight` gives the line from an eye over the first corner of a profile to the top of the target over
+  the last, and where the ground hides it. The command `geotiffy viewshed` and `geotiffy profile --line-of-sight`
+  (`crates/geotiffy/src/viewshed.rs`, `profile.rs`, `docs/command-line.md`), `raster.viewshed` and `raster.line_of_sight` in Python
+  (`crates/python/src/measuring.rs`, `docs/python.md`), and in the window (`crates/geotiffy/src/app/viewshed.rs`, `overlay.rs`, `analysing.rs`,
+  `chart.rs`): the tool "Viewshed" follows the pointer on cells as large as the map's pixels, a click keeps the eye there at full detail, it
+  is drawn over the map and over the ground in 3D, "Show:" switches to how high a thing must be, and "Make a file" writes either; the profile
+  has "Line of sight", drawn on its chart, in the pointer's tooltip and in its CSV. The list "Tool:" now opens tall enough for all 17 tools
+  (`default_area_size` in `App::new`). Window tests in `app/tests/analysing.rs` and `app/tests/scene3d.rs`; each was seen to fail with the code
+  broken on purpose. `check-window` has steps for both on the map and in 3D. Full suites passed on Windows (1144) and in the el9 container
+  (1141), Rust and Python (the forked test included), and the real window was seen on Windows and in WSL.
 - Water and sight, part 1: "Fill with water" (2026-12-21, branch `water-1-fill`). The engine (`crates/core/src/water.rs`, tests in
   `crates/core/tests/water.rs`) runs water from a place down to its bottom and raises it until the hollow spills over, over a pass, off the
   edge or into no data, with the area, volume, depths and a curve of 200 levels; a level above the spill spreads as a bathtub, hollows less
