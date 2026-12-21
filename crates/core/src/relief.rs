@@ -242,6 +242,14 @@ impl Steps {
             (to_below * a - to_right * c) / size,
         )
     }
+
+    /// How long the steps to the right and down are, in metres.
+    pub(crate) fn lengths(&self) -> (f64, f64) {
+        (
+            self.right.0.hypot(self.right.1),
+            self.below.0.hypot(self.below.1),
+        )
+    }
 }
 
 /// In metres on the earth, since a map in degrees or in Mercator's projection stretches it differently in every row.
