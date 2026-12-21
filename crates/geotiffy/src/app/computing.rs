@@ -13,7 +13,7 @@ use super::making::{Around, Maker, Making, Model, Recipe, field, lines_text, num
 use super::panels;
 use super::sources::Candidate;
 use super::styling::{band_name, choice, show_light};
-use super::summing::Shapes;
+use super::summing::{Shapes, Surveys};
 
 /// What a formula can use: as it is listed, what it puts into the formula, and what it does.
 const FUNCTIONS: [(&str, &str, &str); 30] = [
@@ -135,6 +135,8 @@ pub struct Computing {
     areas: LineFile,
     /// The farthest shift to look for when lining up. Empty leaves it to the engine.
     farthest: String,
+    /// The size in pixels below which areas of cut and fill are not numbered. Empty numbers all.
+    smallest_area: String,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -168,6 +170,7 @@ impl Computing {
             leave_out: String::new(),
             areas: LineFile::GeoPackage,
             farthest: String::new(),
+            smallest_area: String::new(),
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -910,6 +913,62 @@ impl Computing {
         }
         let hint = "Writes the polygons to a file, which becomes a layer";
         (self.making).show_end(ui, "Write to a file", hint, actions);
+    }
+
+    /// "Number the areas": the patches of cut and fill written to a file.
+    pub fn show_change_areas(
+        &mut self,
+        ui: &mut Ui,
+        surveys: Surveys,
+        after: &Candidate,
+        before: &Candidate,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        ui.separator();
+        ui.strong("Number the areas");
+        note(
+            ui,
+            "Each patch of cut and each of fill whose pixels touch becomes an area, numbered by its volume, the largest first. They are written to a file, which becomes a layer, and listed in the panel Results.",
+        );
+        let hint =
+            "Smaller ones are not numbered, and their volume is said apart. Empty numbers all";
+        field(
+            ui,
+            "Smallest area:",
+            &mut self.smallest_area,
+            "pixels",
+            hint,
+        );
+        choice(ui, "File:", lines_text(self.areas), |ui| {
+            for kind in [LineFile::GeoPackage, LineFile::Shapefile, LineFile::GeoJson] {
+                ui.selectable_value(&mut self.areas, kind, lines_text(kind));
+            }
+        });
+        self.making.begin(("change areas", Some(after.layer())), 0);
+        let smallest = match self.smallest_area.trim() {
+            "" => Ok(1),
+            text => text.parse().ok().filter(|&it: &usize| it >= 1).ok_or(
+                "The size below which areas are not numbered has to be a whole number of pixels.",
+            ),
+        };
+        match smallest {
+            Ok(smallest) => {
+                let recipe = Recipe::ChangeAreas {
+                    surveys: Box::new(surveys),
+                    smallest,
+                    kind: self.areas,
+                };
+                let sources = vec![after.source.clone(), before.source.clone()];
+                self.making.ask(recipe, sources, around);
+            }
+            Err(problem) => {
+                self.making.rest();
+                warning(ui, problem);
+            }
+        }
+        let hint = "Writes the areas to a file, which becomes a layer with their numbers";
+        (self.making).show_end(ui, "Write the areas", hint, actions);
     }
 
     /// `onto` is the band to line it up with and the ground that did not change, or what is still missing.

@@ -18,7 +18,7 @@ use crate::engine;
 use crate::error::{Error, Result};
 use crate::features::refuse_unwritten_changes;
 use crate::job::{OnProgress, Watcher, watch};
-use crate::lines::{LineFile, VALUE, in_transaction};
+use crate::lines::{Field, LineFile, VALUE, VALUE_COLUMNS, in_transaction};
 use crate::new_file::NewFile;
 use crate::patches::MOST_PIECES;
 use crate::placed::Affine;
@@ -29,7 +29,7 @@ use crate::task::values_of;
 pub const MOST_POLYGONS: usize = 1_000_000;
 
 /// What marks a pixel without data among the values that GDAL reads. No value that is drawn may have it.
-const NO_VALUE: i32 = i32::MIN;
+pub(crate) const NO_VALUE: i32 = i32::MIN;
 
 /// How to draw the polygons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,15 +145,16 @@ pub fn write_polygons(
 
         let pixel = (transform[1] * transform[5] - transform[2] * transform[4]).abs();
         let mut left_out = 0;
-        let polygons = file.write_areas(new.path(), crs, &look, |fill| {
-            copy_polygons(&drawn, counter.polygons, &note, &mut |value, polygon| {
-                if how.smallest > 1 && (polygon.area() / pixel).round() < how.smallest as f64 {
-                    left_out += 1;
-                    return Ok(());
-                }
-                fill(value, polygon)
-            })
-        })?;
+        let polygons =
+            file.write_areas(new.path(), "polygons", crs, &VALUE_COLUMNS, &look, |fill| {
+                copy_polygons(&drawn, counter.polygons, &note, &mut |value, polygon| {
+                    if how.smallest > 1 && (polygon.area() / pixel).round() < how.smallest as f64 {
+                        left_out += 1;
+                        return Ok(());
+                    }
+                    fill(&[Field::Whole(value)], polygon)
+                })
+            })?;
         if polygons == 0 {
             let all = match left_out {
                 1 => "its one polygon is".to_owned(),
@@ -163,6 +164,9 @@ pub fn write_polygons(
                 "{all} smaller than {} pixels",
                 how.smallest
             )));
+        }
+        if note(1.0).is_break() {
+            return Err(Error::cancelled());
         }
         new.finish()?;
         Ok(Polygonized { polygons, left_out })
@@ -247,7 +251,7 @@ fn whole_number(value: f64) -> Result<i32> {
 }
 
 /// Has GDAL draw the polygons of the values into a GeoPackage.
-fn draw(
+pub(crate) fn draw(
     values: &Path,
     drawn: &Path,
     crs: Option<&Crs>,
@@ -295,7 +299,7 @@ fn draw(
 }
 
 /// Hands over the polygons that GDAL has drawn, of which there are `count`.
-fn copy_polygons(
+pub(crate) fn copy_polygons(
     drawn: &Path,
     count: u64,
     note: &dyn Fn(f64) -> ControlFlow<()>,

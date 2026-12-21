@@ -58,6 +58,12 @@ try {
   Start-Sleep -Seconds 2; "areas.gpkg exists: $(Test-Path "$Out\areas.gpkg")"; [Shot]::Save($h,"$Out\refused.png")
   # Another layer of the same hills: the shift it finds is none, or says why there is none.
   Choose 'Tool:' 'Line up'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\lineup.png")
+  # The hills since another layer: the totals, the change on the map, and its areas written to a file that becomes a layer.
+  Choose 'Tool:' 'Cut and fill'; Press 'Measure'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\cut-and-fill.png")
+  Press 'Show the change on the map'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\change.png")
+  Remove-Item "$Out\changes.gpkg" -ErrorAction SilentlyContinue; Press 'Write the areas'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'changes'))){ throw 'no dialog to write areas with' }
+  Start-Sleep -Seconds 3; "changes.gpkg exists: $(Test-Path "$Out\changes.gpkg")"; [Shot]::Save($h,"$Out\numbered.png")
   Choose 'Tool:' 'Terrain'; Choose 'Find:' 'Hillshade'; Start-Sleep 1; [Shot]::Save($h,"$Out\terrain.png")
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }

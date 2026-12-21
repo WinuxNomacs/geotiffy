@@ -1936,6 +1936,142 @@ fn lineup_finds_how_a_survey_is_shifted_and_writes_a_copy_moved_back() {
     assert!(!Path::new(&at("no.tif")).exists());
 }
 
+#[test]
+fn change_sums_cut_and_fill_numbers_its_areas_and_warns_when_the_surveys_are_shifted() {
+    use test_files::{GROUND_CORNER as CORNER, write_ground};
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (before, after, shifted) = (at("before.tif"), at("after.tif"), at("shifted.tif"));
+    let corner = (CORNER.0 + 30.0, CORNER.1 + 270.0);
+    write_ground(
+        Path::new(&before),
+        corner,
+        1.0,
+        (200, 200),
+        (0.0, 0.0),
+        |_, _| 0.0,
+    );
+    // A heap of 2 m on 20 by 20 m, and a pit of 1 m on 10 by 10.
+    let change = |x: f64, y: f64| match (x, y) {
+        (100.0..120.0, 150.0..170.0) => 2.0,
+        (60.0..70.0, 200.0..210.0) => -1.0,
+        _ => 0.0,
+    };
+    write_ground(
+        Path::new(&after),
+        corner,
+        1.0,
+        (200, 200),
+        (0.0, 0.0),
+        change,
+    );
+    write_ground(
+        Path::new(&shifted),
+        corner,
+        1.0,
+        (200, 200),
+        (1.5, 0.0),
+        change,
+    );
+    let near = |value: &Value, wanted: f64, within: f64| {
+        (value.as_f64().unwrap() - wanted).abs() <= within
+    };
+
+    let output = geotiffy()
+        .args(["change", &before, &after, "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    // Areas on the ground differ from those on the map by a little.
+    assert!(
+        near(&found["fill"], 800.0, 2.0) && near(&found["cut"], 100.0, 0.5),
+        "{found}"
+    );
+    assert!(near(&found["fill_area"], 400.0, 1.0) && near(&found["largest_cut"], 1.0, 1e-4));
+    assert!(near(&found["net"], 700.0, 2.0), "{found}");
+    assert_eq!(found["unit"], Value::Null);
+    assert!(found["in_metres"].as_bool().unwrap());
+    assert!(
+        found["shift"].is_null() && found["areas"].is_null(),
+        "{found}"
+    );
+
+    let areas = at("areas.gpkg");
+    let found = run_json(&[
+        "change",
+        &before,
+        &after,
+        "--areas",
+        &areas,
+        "--ignore-below",
+        "0.1",
+        "--json",
+    ]);
+    let list = found["areas"]["list"].as_array().unwrap();
+    assert_eq!(list.len(), 2, "{found}");
+    assert_eq!(
+        (&list[0]["number"], &list[0]["change"]),
+        (&json!(1), &json!("fill"))
+    );
+    assert_eq!(
+        (&list[1]["change"], &list[1]["pixels"]),
+        (&json!("cut"), &json!(100))
+    );
+    assert!(near(&list[0]["west"], CORNER.0 + 100.0, 1e-6), "{found}");
+    let written = test_files::read_changed_areas(Path::new(&areas));
+    assert_eq!(written.len(), 2);
+    assert!(near(&list[1]["volume"], written[1].volume, 1e-9));
+    let output = geotiffy()
+        .args([
+            "change",
+            &before,
+            &after,
+            "--areas",
+            &areas,
+            "--smallest",
+            "200",
+            "--overwrite",
+        ])
+        .output()
+        .unwrap();
+    let text = stdout(&output);
+    assert!(text.starts_with("Cut                   100.0"), "{text}");
+    assert!(text.contains("\nFill                  80"), "{text}");
+    assert!(
+        text.contains(&format!("1 area of cut and fill in {areas}, without 1 area of fewer than 200 pixels, which hold 100.0")),
+        "{text}"
+    );
+
+    let output = geotiffy()
+        .args(["change", &before, &shifted, "--json"])
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.starts_with("note: the surveys look shifted. To be moved 1."),
+        "{errors}"
+    );
+    assert!(
+        errors.contains("line them up first, with geotiffy lineup"),
+        "{errors}"
+    );
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(near(&found["shift"]["east"], -1.5, 0.1), "{found}");
+    assert!(near(&found["shift"]["across"], -1.5, 0.1), "{found}");
+
+    let code = |arguments: &[&str]| geotiffy().args(arguments).output().unwrap().status.code();
+    assert_eq!(
+        code(&["change", &before, &after, "--smallest", "2"]),
+        Some(2)
+    );
+    assert_eq!(
+        code(&["change", &before, &after, "--ignore-below=-1"]),
+        Some(1)
+    );
+}
+
 fn run_json(arguments: &[&str]) -> Value {
     let output = geotiffy().args(arguments).output().unwrap();
     serde_json::from_slice(&output.stdout).unwrap()

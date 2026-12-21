@@ -15,6 +15,7 @@ __all__ = [
     "between",
     "build_overviews",
     "calculate",
+    "change_areas",
     "colours",
     "compare",
     "contours",
@@ -22,6 +23,7 @@ __all__ = [
     "count_values",
     "crs_from_epsg",
     "crs_from_json",
+    "cut_and_fill",
     "describe_vector",
     "draw_project",
     "engine_version",
@@ -247,6 +249,18 @@ def line_up(
     stored: _Options,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
+def change_areas(
+    raster: Raster,
+    before: _Source,
+    result: str,
+    band: int,
+    before_band: int,
+    ignore_below: float,
+    smallest: int,
+    most: int,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
 def build_overviews(raster: Raster, overwrite: bool, progress: _Progress | None) -> None: ...
 def stats(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def histogram(
@@ -280,5 +294,8 @@ def volumes(
 def compare(raster: Raster, other: _Source, tolerance: float, progress: _Progress | None) -> dict[str, Any]: ...
 def find_shift(
     raster: Raster, other: _Source, band: int, other_band: int, farthest: float | None, progress: _Progress | None
+) -> dict[str, Any]: ...
+def cut_and_fill(
+    raster: Raster, before: _Source, band: int, before_band: int, ignore_below: float, progress: _Progress | None
 ) -> dict[str, Any]: ...
 def validate(raster: Raster, progress: _Progress | None) -> tuple[int, int, list[dict[str, Any]]]: ...

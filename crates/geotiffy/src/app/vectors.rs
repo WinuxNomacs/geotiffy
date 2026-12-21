@@ -129,6 +129,9 @@ impl App {
         let written_in = (self.written_in.iter())
             .find(|(written, _)| look.is_none() && *written == file)
             .map(|(_, crs)| crs.clone());
+        // A file that was just written may have a look of its own, as areas of cut and fill do.
+        let waiting = (self.vector_looks_waiting.remove(&file)).filter(|_| look.is_none());
+        let look = look.or_else(|| waiting.map(|style| (style, written_in.clone())));
         let assumed = match &look {
             Some(look) => look.1.clone(),
             None => written_in.clone(),

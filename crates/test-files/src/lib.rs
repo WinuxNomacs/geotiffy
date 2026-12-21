@@ -1227,6 +1227,39 @@ pub fn write_bytes(
     dataset.close().unwrap();
 }
 
+/// Writes heights in metres as 32-bit numbers, placed as [`write_bytes`] places its pixels. Not a number is no data.
+pub fn write_heights(
+    path: &Path,
+    (width, height): (usize, usize),
+    corner: (f64, f64),
+    side: f64,
+    value: impl Fn(usize, usize) -> f32,
+) {
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut dataset = driver
+        .create_with_band_type::<f32, _>(path, width, height, 1)
+        .unwrap();
+    dataset
+        .set_spatial_ref(&SpatialRef::from_epsg(32631).unwrap())
+        .unwrap();
+    dataset
+        .set_geo_transform(&[corner.0, side, 0.0, corner.1, 0.0, -side])
+        .unwrap();
+    let values = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| match value(x, y) {
+            height if height.is_nan() => NODATA as f32,
+            height => height,
+        })
+        .collect();
+    let mut band = dataset.rasterband(1).unwrap();
+    band.set_no_data_value(Some(NODATA)).unwrap();
+    let size = (width, height);
+    band.write((0, 0), size, &mut Buffer::new(size, values))
+        .unwrap();
+    dataset.close().unwrap();
+}
+
 /// Writes one band of these numbers, row after row. No position.
 pub fn write_numbers<T: GdalType + Copy>(path: &Path, size: (usize, usize), values: &[T]) {
     let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
@@ -1440,6 +1473,56 @@ pub fn read_polygons(path: &Path) -> (Vec<Polygon>, Option<i32>) {
         }
     });
     (polygons.collect(), epsg)
+}
+
+/// An area of cut or fill, as a file of them holds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChangedArea {
+    pub number: i64,
+    pub change: String,
+    pub area: f64,
+    pub volume: f64,
+    pub largest: f64,
+    /// That of its polygon, without its holes.
+    pub drawn_area: f64,
+    /// West, south, east and north.
+    pub bounds: (f64, f64, f64, f64),
+}
+
+/// The areas of cut and fill in a file, by their numbers.
+pub fn read_changed_areas(path: &Path) -> Vec<ChangedArea> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_VECTOR,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut layer = dataset.layer(0).unwrap();
+    let mut areas: Vec<ChangedArea> = layer
+        .features()
+        .map(|feature| {
+            let number = |name: &str| {
+                let field = feature.field_index(name).unwrap();
+                feature.field_as_double(field).unwrap().unwrap()
+            };
+            let change = feature.field_index("change").unwrap();
+            let geometry = feature.geometry().unwrap();
+            let envelope = geometry.envelope();
+            ChangedArea {
+                number: number("number") as i64,
+                change: feature.field_as_string(change).unwrap().unwrap(),
+                area: number("area"),
+                volume: number("volume"),
+                largest: number("largest"),
+                drawn_area: geometry.area(),
+                bounds: (envelope.MinX, envelope.MinY, envelope.MaxX, envelope.MaxY),
+            }
+        })
+        .collect();
+    areas.sort_by_key(|area| area.number);
+    areas
 }
 
 /// The lines that GDAL draws where the first band has one of these heights. They go half a pixel beyond the middle of the

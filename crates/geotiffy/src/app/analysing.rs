@@ -34,10 +34,11 @@ enum Tool {
     Contours,
     Polygons,
     LineUp,
+    CutAndFill,
 }
 
 impl Tool {
-    const ALL: [Tool; 14] = [
+    const ALL: [Tool; 15] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
@@ -52,6 +53,7 @@ impl Tool {
         Tool::Contours,
         Tool::Polygons,
         Tool::LineUp,
+        Tool::CutAndFill,
     ];
 
     fn makes_file(self) -> bool {
@@ -61,7 +63,8 @@ impl Tool {
             | Tool::Count
             | Tool::Zones
             | Tool::Volume
-            | Tool::Compare => false,
+            | Tool::Compare
+            | Tool::CutAndFill => false,
             Tool::Calculate
             | Tool::Reclassify
             | Tool::RemovePatches
@@ -80,6 +83,7 @@ impl Tool {
             Tool::Zones => Some(summing::Kind::Zones),
             Tool::Volume => Some(summing::Kind::Volume),
             Tool::Compare => Some(summing::Kind::Comparison),
+            Tool::CutAndFill => Some(summing::Kind::CutAndFill),
             _ => None,
         }
     }
@@ -100,6 +104,7 @@ impl Tool {
             Tool::Contours => "Contours",
             Tool::Polygons => "Polygons",
             Tool::LineUp => "Line up",
+            Tool::CutAndFill => "Cut and fill",
         }
     }
 }
@@ -478,6 +483,24 @@ impl Analysing {
                 let chosen = Chosen { raster, band };
                 (self.computing).show_lineup(ui, chosen, onto, around, actions);
             }
+            Tool::CutAndFill => {
+                self.pick.choose(ui, "After:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let after = Subject {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                match self.summing.show_cut_and_fill(ui, after, rasters) {
+                    Some((surveys, before)) => {
+                        let (after, before) = (after.raster, before.raster);
+                        (self.computing)
+                            .show_change_areas(ui, surveys, after, before, around, actions);
+                    }
+                    None => self.computing.making.rest(),
+                }
+            }
         }
     }
 
@@ -589,7 +612,7 @@ impl Analysing {
         self.marked = None;
         if !self.has_chart() {
             ui.weak(match self.tool {
-                Tool::Count | Tool::Zones | Tool::Volume | Tool::Compare => {
+                Tool::Count | Tool::Zones | Tool::Volume | Tool::Compare | Tool::CutAndFill => {
                     "The numbers of this tool are in the panel Results."
                 }
                 _ => "The tool in use makes a new file, which becomes a layer.",

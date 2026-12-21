@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is being built on `surveys-4-change`: engine, `geotiffy change`, Python, the window and the docs built and tested; the full suites, the el9 container, `check-window` in WSL and the merge are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -340,6 +340,28 @@ layers and vector layers on the map.
    - `geotiffy change before.tif after.tif --ignore-below 0.05 [--areas areas.gpkg] [--json]` and Python (`after.change(before, ...)`).
    - **3D:** the change map is a raster layer like any, so the 3D view drapes it over the "after" surface with no work of its own; the numbered
      areas are a vector layer, which the 3D phase draws on the surface.
+   **How (2026-12-20):** `crates/core/src/change.rs`. `Raster::change` reads both on the pixels of "after" (`Within`, no outlines) and sums
+   cut and fill beyond the threshold, the volume and area of the changes ignored, and the area without data. The amounts are positive, and
+   whether it is cut or fill is said apart. `write_change_areas` does the same in one pass, and labels the pixels of cut and of fill that
+   touch (4 neighbours, as GDAL draws them) with a union of groups row by row, which sums each area's pixels, ground, volume, largest change
+   and bounds as it goes; it also writes the classes (-1, 1) to a file aside, which GDAL draws (`polygonize.rs`). Each drawn polygon is
+   matched to its group by its first pixel (the top left corner of its outer ring), so no area is read twice. Areas are numbered by volume,
+   largest first; those of fewer than `smallest` pixels are not numbered, and their volume is said apart. Columns of the file: `number`,
+   `change` (`cut` or `fill`), `area`, `volume`, `largest`. Totals count all changes beyond the threshold, also in areas too small to number.
+   Steps: engine, `geotiffy change`, Python, the window (live layer, table in "Results", areas layer, the warning when shifted).
+   **Built so far (branch `surveys-4-change`):** the engine (`Raster::cut_and_fill`, `write_change_areas`; tests in
+   `crates/core/tests/change.rs`), `geotiffy change` (`crates/geotiffy/src/change.rs`, which warns on stderr when `find_shift` finds more
+   than 0.2 pixels; test in `command_line.rs`), and Python (`Raster.cut_and_fill`, `Raster.change_areas`; test in `test_tools.py`). Writing
+   polygons now reports progress up to 1, which it never did. The window (2026-12-20): the tool "Cut and fill" in "Analyse"
+   (`summing.rs::show_cut_and_fill`, `Surveys`; "Number the areas" in `computing.rs::show_change_areas`, `Recipe::ChangeAreas` and
+   `Made::Areas` in `making.rs`). "Measure" looks for a shift first, then sums; "Results" shows the totals, the warning when shifted, and
+   "Show the change on the map", a live layer of the later heights less the earlier ones in vik reversed (cut red, fill blue), its range
+   plus or minus the largest change, the ignored changes see-through: the range is known only once measured, so the button is in "Results".
+   "Write the areas" makes a file whose layer is coloured by `change` and labelled by `number` (`areas_look` in `mod.rs`, applied through
+   `vector_looks_waiting`); "Results" lists the areas, and a click on a number shows it (`Action::ShowPlace`, which converts the bounds
+   into the map's system). Files of areas name their layer `areas`. Test in `app/tests/analysing.rs`; a `check-window` step
+   (`cut-and-fill.png`, `change.png`, `numbered.png`), checked on Windows. Docs: `## change` in `docs/command-line.md`, `docs/python.md`,
+   the README and the CHANGELOG. "Make a file" in the "..." menu of the change layer keeps it, as for any live layer.
 
 Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
 

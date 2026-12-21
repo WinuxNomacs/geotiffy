@@ -55,9 +55,10 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
-    Area, Channel, Crs, Features, Layer, LayerData, LayerId, LiveOf, Map, PROJECT_ENDING, Part,
-    PointTable, Project, RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Style,
-    Table, Within,
+    Area, Channel, ColourBy, Crs, Features, Key as FeatureKey, Label, Layer, LayerData, LayerId,
+    LiveOf, Map, PROJECT_ENDING, Part, PointTable, Project, Quantity, RasterLayer,
+    Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Style, Table, VectorStyle, Within,
+    convert_points,
 };
 
 use about::About;
@@ -201,6 +202,8 @@ struct App {
     waiting: VecDeque<PathBuf>,
     /// The styles that files written by a tool open with, in place of their first one.
     looks_waiting: HashMap<PathBuf, Style>,
+    /// The same for vector files.
+    vector_looks_waiting: HashMap<PathBuf, VectorStyle>,
     opening: Option<(PathBuf, Job<Result<Opened, String>>)>,
     /// A vector file that is being opened, in the place of `opening`.
     opening_vector: Option<vectors::Opening>,
@@ -421,6 +424,7 @@ impl App {
             last_number: 0,
             waiting: VecDeque::new(),
             looks_waiting: HashMap::new(),
+            vector_looks_waiting: HashMap::new(),
             project_layers: VecDeque::new(),
             opening_layer: None,
             waiting_live: Vec::new(),
@@ -1385,6 +1389,7 @@ impl App {
                     self.view = Some(View::of(&extent, self.canvas.size()));
                 }
             }
+            Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::Move(layer, place) => self.map.move_to(layer, place),
             Action::Remove(layer) => {
@@ -1880,6 +1885,48 @@ impl App {
     }
 
     /// The part of the map that a layer of a file covers, whatever kind of file it is.
+    /// Shows an area of `crs`, and some of what lies around it.
+    fn show_place(&mut self, area: Area, crs: Option<&Crs>) {
+        let corners = [
+            (area.west, area.south),
+            (area.east, area.south),
+            (area.east, area.north),
+            (area.west, area.north),
+        ];
+        let on_map = match (crs, self.shown_crs()) {
+            (Some(from), Some(to)) if from != to => match convert_points(from, to, &corners) {
+                Ok(points) => points.into_iter().flatten().collect(),
+                Err(error) => {
+                    return self
+                        .messages
+                        .push(format!("The area cannot be shown: {error}"));
+                }
+            },
+            _ => corners.to_vec(),
+        };
+        let Some(area) = (on_map.iter())
+            .map(|&(x, y)| Area {
+                west: x,
+                south: y,
+                east: x,
+                north: y,
+            })
+            .reduce(|all, corner| all.with(&corner))
+        else {
+            return self
+                .messages
+                .push("The area cannot be shown on this map.".into());
+        };
+        let margin = area.width().max(area.height());
+        let around = Area {
+            west: area.west - margin,
+            south: area.south - margin,
+            east: area.east + margin,
+            north: area.north + margin,
+        };
+        self.view = Some(View::of(&around.with_a_size(), self.canvas.size()));
+    }
+
     fn extent(&self, layer: LayerId) -> Option<Area> {
         let raster = self.position(layer).map(|position| position.extent);
         raster.or_else(|| self.vector_extent(layer))
@@ -2235,6 +2282,16 @@ impl App {
                     self.written_in.extend(crs.map(|crs| (file.clone(), crs)));
                     self.waiting.push_back(file);
                 }
+                Some(Some(Made::Areas(written, told))) => {
+                    self.messages.push(told);
+                    let file = written.file.clone();
+                    self.written_in.retain(|(written, _)| *written != file);
+                    self.written_in
+                        .extend(written.crs.clone().map(|crs| (file.clone(), crs)));
+                    self.vector_looks_waiting.insert(file.clone(), areas_look());
+                    self.waiting.push_back(file);
+                    self.analysing.summing.areas_written(*written);
+                }
                 Some(Some(Made::Nothing)) => {}
                 Some(Some(Made::Failed(message))) => self.messages.push(message),
                 Some(None) => (self.messages).push(format!("{the_work} stopped unexpectedly")),
@@ -2336,4 +2393,20 @@ fn style_dialog(frame: Option<&eframe::Frame>) -> rfd::FileDialog {
         Some(frame) => dialog.set_parent(frame),
         None => dialog,
     }
+}
+
+/// How a layer of areas of cut and fill looks: cut red and fill blue, with their numbers.
+fn areas_look() -> VectorStyle {
+    let mut look = VectorStyle::nth(0);
+    look.fill = 0.35;
+    look.colours = ColourBy::Values {
+        column: "change".into(),
+        values: vec![
+            (FeatureKey::Text("cut".into()), [202, 0, 32]),
+            (FeatureKey::Text("fill".into()), [5, 113, 176]),
+        ],
+        others: [128, 128, 128],
+    };
+    look.label = Some(Label::new(Quantity::Column("number".into())));
+    look
 }

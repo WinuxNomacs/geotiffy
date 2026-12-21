@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
 
-from ._basics import Window
+from ._basics import Bounds, Window
 
 
 @dataclass(frozen=True)
@@ -207,6 +207,62 @@ class Shift:
     """Those of them that agree on the shift."""
     spread: float
     """How far those lie from the shift, on average, in pixels."""
+
+
+@dataclass(frozen=True)
+class CutAndFill:
+    """How much was taken away and added between two surveys of the same ground. Volumes and areas are not negative: in cubic
+    and square metres when `in_metres`, otherwise a height counts as it is, and areas are in square units of the raster."""
+
+    cut: float
+    fill: float
+    """Where the ground was lowered and raised by as much as is not ignored, or more."""
+    cut_area: float
+    fill_area: float
+    largest_cut: float | None
+    largest_fill: float | None
+    """The most that it was lowered and raised anywhere, in the unit of the heights of the later survey."""
+    ignored_cut: float
+    ignored_fill: float
+    ignored_area: float
+    """What changed by less, and is left out. Ground that did not change at all is in that area too."""
+    area_without_data: float
+    """Where one of them has no data."""
+    in_metres: bool
+
+    @property
+    def net(self) -> float:
+        """What was added less what was taken away."""
+        return self.fill - self.cut
+
+
+@dataclass(frozen=True)
+class ChangedArea:
+    """A patch of cut or of fill whose pixels touch each other."""
+
+    number: int
+    """From 1 on, the largest volume first."""
+    change: Literal["cut", "fill"]
+    pixels: int
+    area: float
+    volume: float
+    largest: float
+    """The most that it was lowered or raised, in the unit of the heights of the later survey."""
+    bounds: Bounds
+    """Where it lies, in the coordinates of the later survey."""
+
+
+@dataclass(frozen=True)
+class ChangedAreas:
+    """The areas of cut and fill that were written, with the totals."""
+
+    totals: CutAndFill
+    areas: list[ChangedArea]
+    left_out: int
+    """The areas of fewer pixels than the smallest, which were not numbered. The totals count them."""
+    left_out_cut: float
+    left_out_fill: float
+    """Their volumes."""
 
 
 @dataclass(frozen=True)

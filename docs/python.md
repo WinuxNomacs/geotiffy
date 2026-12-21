@@ -114,6 +114,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF |
 | `raster.polygons` | A polygon around each group of pixels of one value, as GeoJSON, a Shapefile or a GeoPackage |
 | `raster.line_up` | A copy moved onto another survey of the same ground, with its heights brought onto those of ground that did not change |
+| `raster.change_areas` | A polygon around each patch of cut and each of fill since an earlier survey, numbered by volume, with the totals of `cut_and_fill` and the list of areas |
 | `raster.reclassify` | New values in place of old ones |
 | `raster.sieve` | Classes without small patches |
 | `raster.colours` | The raster as it looks on the map, in red, green and blue |
@@ -186,6 +187,7 @@ along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.dist
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.find_shift` | How far it lies from another survey of the same ground: `east`, `north` and `unit`, and `across` and `down` in pixels |
+| `raster.cut_and_fill` | How much was taken away and added since an earlier survey, on how much ground, and how much changed by less than `ignore_below`. Check `find_shift` first: shifted surveys show slopes as cut and fill |
 | `raster.validate` | The damaged blocks of a file |
 
 Areas and volumes are in square and cubic metres on the ground, also when the file is in degrees. `in_metres` is `False` in a

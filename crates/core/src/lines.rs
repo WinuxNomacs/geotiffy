@@ -40,8 +40,19 @@ pub enum LineFile {
 /// Takes the height of a line and its points. A line that ends where it begins has that point twice.
 pub(crate) type Draw<'a> = &'a mut dyn FnMut(f64, &[(f64, f64)]) -> Result<()>;
 
-/// Takes the value of a polygon and the polygon.
-pub(crate) type Fill<'a> = &'a mut dyn FnMut(i32, Geometry) -> Result<()>;
+/// Takes what a polygon holds in each column, and the polygon.
+pub(crate) type Fill<'a> = &'a mut dyn FnMut(&[Field], Geometry) -> Result<()>;
+
+/// What a polygon holds in a column.
+pub(crate) enum Field {
+    Whole(i32),
+    Number(f64),
+    Text(&'static str),
+}
+
+/// The columns of polygons that hold their value alone.
+pub(crate) const VALUE_COLUMNS: [(&str, OGRFieldType::Type); 1] =
+    [(VALUE, OGRFieldType::OFTInteger)];
 
 impl LineFile {
     pub const ALL: [LineFile; 4] = [
@@ -104,18 +115,23 @@ impl LineFile {
         self.read_back(file, &written, count, look)
     }
 
-    /// Writes the polygons that `fill_all` gives, as [`LineFile::write`] writes lines. Not to a drawing.
+    /// Writes the polygons that `fill_all` gives, with these columns, as [`LineFile::write`] writes lines, as a layer of this
+    /// name where the file has one. Not to a drawing.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_areas(
         self,
         file: &Path,
+        name: &str,
         crs: Option<&Crs>,
+        columns: &[(&str, OGRFieldType::Type)],
         look: &dyn Fn() -> Result<()>,
         fill_all: impl FnOnce(Fill) -> Result<()>,
     ) -> Result<usize> {
         assert!(self != LineFile::Dxf, "polygons are not drawn");
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
-        let count = self.fill(&written, reference.as_ref(), conversion.as_ref(), fill_all)?;
+        let systems = (reference.as_ref(), conversion.as_ref());
+        let count = self.fill(&written, name, systems, columns, fill_all)?;
         self.read_back(file, &written, count, look)
     }
 
@@ -171,8 +187,9 @@ impl LineFile {
     fn fill(
         self,
         file: &Path,
-        crs: Option<&SpatialRef>,
-        conversion: Option<&Conversion>,
+        name: &str,
+        (crs, conversion): (Option<&SpatialRef>, Option<&Conversion>),
+        columns: &[(&str, OGRFieldType::Type)],
         fill_all: impl FnOnce(Fill) -> Result<()>,
     ) -> Result<usize> {
         engine::forget_error();
@@ -181,20 +198,21 @@ impl LineFile {
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
         let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
         let layer = dataset.create_layer(LayerOptions {
-            name: "polygons",
+            name,
             srs: crs,
             ty: OGRwkbGeometryType::wkbPolygon,
             options: (self == LineFile::GeoJson).then_some(&precise),
         })?;
-        FieldDefn::new(VALUE, OGRFieldType::OFTInteger)?.add_to_layer(&layer)?;
-        let field = layer.defn().field_index(VALUE)?;
+        for (name, kind) in columns {
+            FieldDefn::new(name, *kind)?.add_to_layer(&layer)?;
+        }
         let is_package = self == LineFile::GeoPackage;
         // Otherwise each polygon is a transaction of its own.
         if is_package {
             in_transaction(&layer, gdal_sys::OGR_L_StartTransaction)?;
         }
         let mut count = 0;
-        fill_all(&mut |value, mut polygon| {
+        fill_all(&mut |fields, mut polygon| {
             if let Some(conversion) = conversion {
                 conversion.geometry(&mut polygon).map_err(|_| {
                     Error::new(
@@ -203,7 +221,13 @@ impl LineFile {
                 })?;
             }
             let mut feature = Feature::new(layer.defn())?;
-            feature.set_field_integer(field, value)?;
+            for (index, field) in fields.iter().enumerate() {
+                match *field {
+                    Field::Whole(value) => feature.set_field_integer(index, value)?,
+                    Field::Number(value) => feature.set_field_double(index, value)?,
+                    Field::Text(value) => feature.set_field_string(index, value)?,
+                }
+            }
             feature.set_geometry(polygon)?;
             let written = feature.create(&layer);
             written.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;

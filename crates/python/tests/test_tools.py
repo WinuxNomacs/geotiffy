@@ -174,6 +174,48 @@ def test_a_survey_placed_wrongly_is_lined_up_with_another(survey, tmp_path):
         surface.line_up(dsm, tmp_path / "no.tif", quality=50)
 
 
+def test_cut_and_fill_between_two_surveys_is_summed_and_each_patch_numbered(survey, tmp_path):
+    dsm = geotiffy.open(survey / "dsm.tif")
+    heights = dsm.read(1)
+    # A heap of 2 metres and a pit of 1, where the first survey has data.
+    later = heights.copy()
+    later[100:140, 100:140] += 2.0
+    later[300:320, 200:210] -= 1.0
+    after = tmp_path / "after.tif"
+    geotiffy.write(after, later, crs=dsm.crs, geotransform=dsm.geotransform, nodata=np.nan)
+    surface = geotiffy.open(after)
+
+    found = surface.cut_and_fill(dsm, ignore_below=0.01)
+    assert found.in_metres
+    _, across, _, _, _, down = dsm.geotransform
+    pixel = abs(across * down)
+    heap = np.isfinite(heights[100:140, 100:140]).sum()
+    pit = np.isfinite(heights[300:320, 200:210]).sum()
+    assert heap > 1000 and pit > 100
+    # On the ground, which a map in UTM stretches a little.
+    assert found.fill == pytest.approx(2.0 * heap * pixel, rel=0.002)
+    assert found.cut == pytest.approx(1.0 * pit * pixel, rel=0.002)
+    assert found.net == pytest.approx(found.fill - found.cut)
+    assert found.largest_cut == pytest.approx(1.0, abs=1e-3) and found.largest_fill == pytest.approx(2.0, abs=1e-3)
+    assert found.ignored_cut == 0 and found.ignored_fill == 0
+
+    made = surface.change_areas(survey / "dsm.tif", tmp_path / "changes.gpkg", ignore_below=0.01, smallest=10)
+    assert made.totals == found
+    assert [(area.number, area.change) for area in made.areas[:2]] == [(1, "fill"), (2, "cut")]
+    assert made.areas[0].volume == pytest.approx(found.fill, rel=1e-6)
+    west, south, east, north = made.areas[0].bounds
+    assert west == pytest.approx(dsm.geotransform[0] + 100 * across, abs=1.5 * across)
+    assert east - west <= 40 * across + 1e-6
+    assert north == pytest.approx(dsm.geotransform[3] + 100 * down, abs=1.5 * abs(down))
+    assert north - south <= 40 * abs(down) + 1e-6
+    changes = geotiffy.open_vector(tmp_path / "changes.gpkg")
+    assert [column.name for column in changes.columns] == ["number", "change", "area", "volume", "largest"]
+    with pytest.raises(geotiffy.Error, match="at most 1 are allowed"):
+        surface.change_areas(dsm, tmp_path / "no.gpkg", ignore_below=0.01, most=1)
+    with pytest.raises(ValueError, match="from 1 on"):
+        surface.change_areas(dsm, tmp_path / "no.gpkg", smallest=0)
+
+
 def test_another_coordinate_system_comes_with_a_warning_when_places_can_be_off(hills, tmp_path):
     raster = geotiffy.open(hills)
     with pytest.warns(geotiffy.InexactConversion, match="off by") as told:
@@ -578,6 +620,8 @@ def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, survey
     raster = geotiffy.open(hills)
     dsm = survey / "dsm.tif"
     result = tmp_path / "result.tif"
+    raised = tmp_path / "raised.tif"
+    geotiffy.write(raised, raster.read(1) + 1.0, crs=raster.crs, geotransform=raster.geotransform)
 
     def overviews(**options):
         # A raster holds its overviews open, and they are deleted below.
@@ -592,12 +636,15 @@ def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, survey
         "terrain": lambda **it: raster.terrain("slope", result, **it),
         "colours": lambda **it: raster.colours(result, **it),
         "contours": lambda **it: raster.contours(result.with_suffix(".shp"), 100, **it),
+        "polygons": lambda **it: geotiffy.open(classes).polygons(result.with_suffix(".gpkg"), **it),
         "overviews": overviews,
         "merge": lambda **it: geotiffy.merge([hills, hills], result, **it),
         "stack": lambda **it: geotiffy.stack([hills, hills], result, **it),
         "calculate": lambda **it: geotiffy.calculate("A", [hills], result, **it),
         "find_shift": lambda **it: geotiffy.open(dsm).find_shift(dsm, **it),
         "line_up": lambda **it: geotiffy.open(dsm).line_up(dsm, result, **it),
+        "cut_and_fill": lambda **it: geotiffy.open(dsm).cut_and_fill(dsm, **it),
+        "change_areas": lambda **it: geotiffy.open(raised).change_areas(hills, tmp_path / "areas.gpkg", **it),
         "stats": raster.stats,
         "histogram": raster.histogram,
         "count_values": raster.count_values,

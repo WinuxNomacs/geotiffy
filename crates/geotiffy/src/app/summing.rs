@@ -2,13 +2,16 @@
 //! their own until they are done or stopped. Their numbers are in the panel with the results.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Base, Colours, Comparison, Counted, Crs, LayerId, Measure, Outlines, Raster, Rim, Shape,
-    Values, Volume, Volumes, ZoneName, Zoned, Zones,
+    Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula, LayerId,
+    LiveOf, Measure, Outlines, Ramp, Range, Raster, Rim, Rule, Shape, Shift, Style, Values, Volume,
+    Volumes, ZoneName, Zoned, Zones, height_ratio,
 };
+
+use crate::lineup::describe;
 
 use super::files::InUse;
 use super::jobs::{Job, Progress};
@@ -26,6 +29,7 @@ pub enum Kind {
     Zones,
     Volume,
     Comparison,
+    CutAndFill,
 }
 
 impl Kind {
@@ -35,6 +39,7 @@ impl Kind {
             Kind::Zones => "Sum up",
             Kind::Volume => "Measure",
             Kind::Comparison => "Compare them",
+            Kind::CutAndFill => "Measure",
         }
     }
 
@@ -44,6 +49,7 @@ impl Kind {
             Kind::Zones => "Summing up the zones of",
             Kind::Volume => "Measuring the volume of",
             Kind::Comparison => "Comparing",
+            Kind::CutAndFill => "Measuring the cut and fill of",
         }
     }
 
@@ -54,6 +60,7 @@ impl Kind {
             Kind::Zones => "zones",
             Kind::Volume => "volume",
             Kind::Comparison => "comparison",
+            Kind::CutAndFill => "cut-and-fill",
         }
     }
 
@@ -63,6 +70,7 @@ impl Kind {
             Kind::Zones => "The zones cannot be summed up",
             Kind::Volume => "The volume cannot be measured",
             Kind::Comparison => "They cannot be compared",
+            Kind::CutAndFill => "The change cannot be measured",
         }
     }
 }
@@ -177,12 +185,126 @@ impl Shapes {
     }
 }
 
+/// A shift of more than this many pixels shows slopes as cut and fill that is not there.
+const SHIFTED: f64 = 0.2;
+
+/// Two surveys of the same ground, and the changes of height that are ignored.
+#[derive(Clone, PartialEq)]
+pub struct Surveys {
+    pub after: Source,
+    pub band: usize,
+    pub before: Source,
+    pub before_band: usize,
+    /// In the unit of the heights of the later one.
+    pub ignore_below: f64,
+    /// That unit.
+    pub unit: Option<String>,
+    /// What they are called in the results: their layers, and their bands where they have several.
+    pub names: (String, String),
+    /// What a formula calls their layers: their names, told apart.
+    pub called: (String, String),
+}
+
+impl std::fmt::Debug for Surveys {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Surveys({} since {})",
+            self.names.0, self.names.1
+        )
+    }
+}
+
+impl Surveys {
+    fn about(&self) -> About {
+        About {
+            kind: Kind::CutAndFill,
+            name: self.names.0.clone(),
+            sources: vec![self.after.clone(), self.before.clone()],
+            names: None,
+            unit: self.unit.clone(),
+            is_drawn: false,
+            polygons: None,
+        }
+    }
+
+    /// A layer of the later heights less the earlier ones, which are multiplied by `ratio` to be in the same unit. The changes
+    /// that are ignored are see-through.
+    fn live(&self, ratio: f64) -> Result<LiveOf, String> {
+        let (after, before) = (&self.called.0, &self.called.1);
+        let before = match ratio == 1.0 {
+            true => format!("\"{before}@{}\"", self.before_band),
+            false => format!("\"{before}@{}\" * {ratio}", self.before_band),
+        };
+        let change = format!("\"{after}@{}\" - {before}", self.band);
+        let text = match self.ignore_below > 0.0 {
+            true => format!(
+                "if(abs({change}) < {}, nodata, {change})",
+                self.ignore_below
+            ),
+            false => change,
+        };
+        let names = [after.as_str(), &self.called.1];
+        let formula = Formula::parse(&text)
+            .and_then(|formula| formula.uses(&names).map(|used| (formula, used)))
+            .map_err(|mistake| format!("the formula is wrong {mistake}"))?;
+        let formula = (formula.0.for_used(&formula.1)).ok_or("the formula is too long")?;
+        Ok(LiveOf {
+            recipe: geotiffy_core::Recipe::Formula(formula),
+            sources: vec![
+                (names[0].into(), self.after.layer),
+                (names[1].into(), self.before.layer),
+            ],
+        })
+    }
+}
+
+/// What a formula calls two layers: their names, changed where it could not read them or tell them apart.
+fn called(after: &str, before: &str) -> (String, String) {
+    let (after, before) = (after.replace('"', "'"), before.replace('"', "'"));
+    match after == before {
+        true => (after, format!("{before} (2)")),
+        false => (after, before),
+    }
+}
+
+/// The colours of a change: cut red, fill blue, and no change white between them, as far as `largest` on each side.
+fn change_look(largest: f64) -> Style {
+    let mut channel = Channel::new(1, Rule::Typed);
+    channel.range = Range::new(-largest, largest);
+    Style::from(Colours::Ramp {
+        channel,
+        ramp: Ramp::Vik,
+        is_reversed: true,
+        light: None,
+    })
+}
+
+/// Areas of cut and fill that have been written to a file.
+pub struct AreasWritten {
+    pub areas: ChangedAreas,
+    pub file: PathBuf,
+    /// What the earlier heights are multiplied by to be in the unit of the later ones.
+    pub ratio: f64,
+    pub surveys: Surveys,
+    /// That of the later survey, which the bounds of the areas are in.
+    pub crs: Option<Crs>,
+}
+
 enum Found {
     Values(Counted),
     Zones(Zoned),
     Volumes(Volumes),
     /// With what its differences are.
     Comparison(Comparison, String),
+    CutAndFill {
+        totals: CutAndFill,
+        /// When it is large enough to matter.
+        shift: Option<Shift>,
+        ratio: f64,
+        surveys: Box<Surveys>,
+    },
+    Areas(Box<AreasWritten>),
 }
 
 /// What the numbers are about.
@@ -215,6 +337,8 @@ pub struct Summing {
     level: String,
     /// How far values may lie apart and still be the same.
     tolerance: String,
+    /// The changes of height that are ignored.
+    ignore_below: String,
     /// The layer with the zones, or the one to compare with.
     other: Pick,
     polygons: PolygonChoice,
@@ -281,6 +405,7 @@ impl Summing {
             against: Against::Rim(Rim::Plane),
             level: String::new(),
             tolerance: String::new(),
+            ignore_below: String::new(),
             other: Pick::default(),
             polygons: PolygonChoice::default(),
             names: None,
@@ -294,7 +419,7 @@ impl Summing {
     /// Whether what is summed up lies inside a drawn outline.
     pub fn takes_outline(&self, kind: Kind) -> bool {
         match kind {
-            Kind::Values | Kind::Comparison => false,
+            Kind::Values | Kind::Comparison | Kind::CutAndFill => false,
             Kind::Zones => self.zones == Inside::Outline,
             Kind::Volume => self.volume == Inside::Outline,
         }
@@ -809,6 +934,117 @@ impl Summing {
         self.show_progress(ui, Kind::Comparison);
     }
 
+    /// "Before:" and the changes to ignore, with `after` chosen already. Returns the surveys and the earlier one, once they
+    /// are known.
+    pub fn show_cut_and_fill<'a, 'b>(
+        &mut self,
+        ui: &mut Ui,
+        after: Subject,
+        rasters: &'a [Candidate<'b>],
+    ) -> Option<(Surveys, Subject<'a, 'b>)> {
+        note(
+            ui,
+            "How much two surveys of the same ground differ: what was lowered is cut, and what was raised is fill.",
+        );
+        let before = self.choose_other(ui, "Before:", after, rasters);
+        let unit = after.unit().map(|unit| format!(", in {unit}"));
+        let hint = format!(
+            "Changes of the height by less than this, up or down, count as none{}. Empty ignores nothing",
+            unit.unwrap_or_default()
+        );
+        field(
+            ui,
+            "Ignore changes smaller than:",
+            &mut self.ignore_below,
+            "0",
+            &hint,
+        );
+        let ignore_below = match self.ignore_below.trim() {
+            "" => Some(0.0),
+            text => (text.parse().ok()).filter(|it: &f64| it.is_finite() && *it >= 0.0),
+        };
+        if after.unit().is_none() && after.raster.info.crs.is_some() {
+            note(
+                ui,
+                "The file does not say what its heights are measured in. They count as metres.",
+            );
+        }
+        let missing = match (before, ignore_below) {
+            (None, _) => Some("There is no other layer"),
+            (_, None) => Some("The changes to ignore are those smaller than a number, 0 or more"),
+            _ => None,
+        };
+        let (Some(before), Some(ignore_below)) = (before, ignore_below) else {
+            self.start_button(ui, Kind::CutAndFill, missing);
+            self.show_progress(ui, Kind::CutAndFill);
+            return None;
+        };
+        let surveys = Surveys {
+            after: after.raster.source.clone(),
+            band: after.band,
+            before: before.raster.source.clone(),
+            before_band: before.band,
+            ignore_below,
+            unit: after.unit().map(str::to_owned),
+            names: (
+                after.about(Kind::CutAndFill).name,
+                before.about(Kind::CutAndFill).name,
+            ),
+            called: called(after.raster.name, before.raster.name),
+        };
+        if self.start_button(ui, Kind::CutAndFill, None) {
+            let (open_after, open_before) = (after.opener(), before.opener());
+            let measured = surveys.clone();
+            self.start(ui.ctx(), surveys.about(), move |progress| {
+                let Surveys {
+                    band, before_band, ..
+                } = measured;
+                let (_in_use, after) = open_after()?;
+                let (_also_in_use, before) = open_before()?;
+                let shifted = |shift: &Shift| shift.pixels.0.hypot(shift.pixels.1) > SHIFTED;
+                // Surveys that do not line up cannot say how they are shifted.
+                let shift = after
+                    .find_shift(band, &before, before_band, None, &mut |done| {
+                        progress.report(done * 0.2)
+                    })
+                    .ok()
+                    .filter(shifted);
+                let ratio = height_ratio(&after, band, &before, before_band);
+                let ratio = ratio.map_err(|error| error.to_string())?;
+                let found =
+                    after.cut_and_fill(band, &before, before_band, ignore_below, &mut |done| {
+                        progress.report(0.2 + done * 0.8)
+                    });
+                Ok(unless_stopped(found)?.map(|totals| Found::CutAndFill {
+                    totals,
+                    shift,
+                    ratio,
+                    surveys: Box::new(measured),
+                }))
+            });
+        }
+        self.show_progress(ui, Kind::CutAndFill);
+        if let Some((
+            _,
+            Found::CutAndFill {
+                shift: Some(_),
+                surveys: measured,
+                ..
+            },
+        )) = &self.found
+            && **measured == surveys
+        {
+            warning(ui, "The surveys look shifted: see the panel Results.");
+        }
+        Some((surveys, before))
+    }
+
+    /// Areas of cut and fill have been written, and their numbers are shown.
+    pub fn areas_written(&mut self, written: AreasWritten) {
+        self.problem = None;
+        self.found = Some((written.surveys.about(), Found::Areas(Box::new(written))));
+    }
+
     pub fn has_results(&self) -> bool {
         self.found.is_some()
     }
@@ -823,6 +1059,19 @@ impl Summing {
             Kind::Zones => format!("Zones of {}", about.name),
             Kind::Volume => format!("Volume of {}", about.name),
             Kind::Comparison => format!("Comparison of {}", about.name),
+            Kind::CutAndFill => match found {
+                Found::CutAndFill { surveys, .. } => {
+                    format!(
+                        "Cut and fill of {} since {}",
+                        surveys.names.0, surveys.names.1
+                    )
+                }
+                Found::Areas(written) => format!(
+                    "Areas of cut and fill of {} since {}",
+                    written.surveys.names.0, written.surveys.names.1
+                ),
+                _ => about.name.clone(),
+            },
         };
         ui.add(egui::Label::new(egui::RichText::new(title).strong()).truncate());
         match found {
@@ -840,10 +1089,40 @@ impl Summing {
                     note(ui, direction);
                 }
             }
+            Found::CutAndFill {
+                totals,
+                shift,
+                ratio,
+                surveys,
+            } => {
+                show_cut_and_fill(ui, totals, surveys);
+                if let Some(shift) = shift {
+                    let text = format!(
+                        "The surveys look shifted. {} Slopes then show as cut and fill that is not there: line them up first, with the tool Line up.",
+                        describe(shift, false)
+                    );
+                    warning(ui, &text);
+                }
+                show_change_button(ui, totals, *ratio, surveys, actions);
+            }
+            Found::Areas(written) => {
+                show_cut_and_fill(ui, &written.areas.totals, &written.surveys);
+                show_areas(ui, written, actions);
+                show_change_button(
+                    ui,
+                    &written.areas.totals,
+                    written.ratio,
+                    &written.surveys,
+                    actions,
+                );
+            }
         }
         ui.horizontal_wrapped(|ui| {
-            let text = format!("Save the {} as CSV", about.kind.numbers());
-            if ui.button(text).clicked() {
+            let numbers = match found {
+                Found::Areas(_) => "areas",
+                _ => about.kind.numbers(),
+            };
+            if ui.button(format!("Save the {numbers} as CSV")).clicked() {
                 actions.extend(self.table());
             }
             if ui.button("Close the numbers").clicked() {
@@ -860,10 +1139,16 @@ impl Summing {
             Found::Zones(zoned) => zoned.table(),
             Found::Volumes(volumes) => volumes.table(),
             Found::Comparison(found, _) => found.table(),
+            Found::CutAndFill { totals, .. } => totals.table(),
+            Found::Areas(written) => written.areas.table(),
+        };
+        let numbers = match found {
+            Found::Areas(_) => "areas",
+            _ => about.kind.numbers(),
         };
         Some(Action::SaveTable {
             table: Box::new(table),
-            name: format!("{}-{}.csv", about.name, about.kind.numbers()),
+            name: format!("{}-{numbers}.csv", about.name),
             sources: about
                 .sources
                 .iter()
@@ -1164,4 +1449,147 @@ fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>) {
             warning(ui, &text);
         }
     }
+}
+
+/// The totals of a change.
+fn show_cut_and_fill(ui: &mut Ui, found: &CutAndFill, surveys: &Surveys) {
+    let cubic = |volume: f64| volume_text(volume, found.in_metres);
+    let unit = (surveys.unit.as_ref())
+        .map(|unit| format!(" {unit}"))
+        .unwrap_or_default();
+    let height = |value: f64| {
+        format!(
+            "{}{unit}",
+            number_text(format!("{value:.3}").parse().unwrap_or(value))
+        )
+    };
+    let mut rows = vec![
+        ("Cut", cubic(found.cut)),
+        ("Fill", cubic(found.fill)),
+        ("Net", cubic(found.net())),
+        ("Area of cut", area(found.cut_area, found.in_metres)),
+        ("Area of fill", area(found.fill_area, found.in_metres)),
+    ];
+    if let Some(largest) = found.largest_cut {
+        rows.push(("Deepest cut", height(largest)));
+    }
+    if let Some(largest) = found.largest_fill {
+        rows.push(("Highest fill", height(largest)));
+    }
+    let ignored = area(found.ignored_area, found.in_metres);
+    let smaller = format!("Smaller than {}", height(surveys.ignore_below));
+    match surveys.ignore_below > 0.0 {
+        true => {
+            let left_out = format!(
+                "{ignored}, with {} of cut and {} of fill",
+                cubic(found.ignored_cut),
+                cubic(found.ignored_fill)
+            );
+            rows.push((&smaller, left_out));
+        }
+        false => rows.push(("Not changed", ignored)),
+    }
+    if found.area_without_data > 0.0 {
+        rows.push((
+            "Without data",
+            area(found.area_without_data, found.in_metres),
+        ));
+    }
+    show_list(ui, &rows);
+    if found.largest_cut.is_none() && found.largest_fill.is_none() {
+        note(ui, "Nothing changed by as much as is not ignored.");
+    }
+}
+
+/// The button that adds the change to the map, as a layer that is worked out while it is drawn.
+fn show_change_button(
+    ui: &mut Ui,
+    found: &CutAndFill,
+    ratio: f64,
+    surveys: &Surveys,
+    actions: &mut Vec<Action>,
+) {
+    let largest = found
+        .largest_cut
+        .unwrap_or(0.0)
+        .max(found.largest_fill.unwrap_or(0.0));
+    let button = egui::Button::new("Show the change on the map");
+    let hint = "Adds a layer of the later heights less the earlier ones: cut in red, fill in blue, and the changes that are ignored see-through. No file is written";
+    let clicked = ui
+        .add_enabled(largest > 0.0, button)
+        .on_hover_text(hint)
+        .clicked();
+    if clicked {
+        match surveys.live(ratio) {
+            Ok(live) => {
+                let name = format!("Change since {}", surveys.names.1);
+                let look = Box::new(change_look(largest));
+                actions.push(Action::AddLive(Box::new(live), name, Some(look)));
+            }
+            Err(problem) => warning(ui, &format!("The change cannot be shown: {problem}")),
+        }
+    }
+}
+
+/// The numbered areas, each of which the map goes to when its number is clicked.
+fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
+    let found = &written.areas;
+    let in_metres = found.totals.in_metres;
+    let count = match found.areas.len() {
+        1 => "1 area".to_owned(),
+        count => format!("{count} areas"),
+    };
+    note(
+        ui,
+        &format!(
+            "{count} in {}. Click a number to go there.",
+            written.file.display()
+        ),
+    );
+    if found.left_out > 0 {
+        let text = format!(
+            "{} smaller ones are not numbered: {} of cut and {} of fill.",
+            found.left_out,
+            volume_text(found.left_out_cut, in_metres),
+            volume_text(found.left_out_fill, in_metres)
+        );
+        note(ui, &text);
+    }
+    let titles = ["Number", "Change", "Area", "Volume", "Largest"];
+    let height = ui.spacing().interact_size.y;
+    egui::ScrollArea::both()
+        .id_salt("changed areas")
+        .max_height(height * 16.0)
+        .auto_shrink([false, true])
+        .show_rows(ui, height, found.areas.len() + 1, |ui, rows| {
+            let grid = egui::Grid::new("areas").num_columns(titles.len());
+            grid.striped(true)
+                .min_row_height(height)
+                .start_row(rows.start)
+                .show(ui, |ui| {
+                    for row in rows {
+                        let Some(changed) = row.checked_sub(1).and_then(|row| found.areas.get(row))
+                        else {
+                            for title in titles {
+                                ui.strong(title);
+                            }
+                            ui.end_row();
+                            continue;
+                        };
+                        let number = ui.link(changed.number.to_string());
+                        if number.on_hover_text("Shows this area on the map").clicked() {
+                            actions.push(Action::ShowPlace(changed.bounds, written.crs.clone()));
+                        }
+                        ui.label(if changed.is_cut { "cut" } else { "fill" });
+                        ui.label(area(changed.area, in_metres));
+                        ui.label(volume_text(changed.volume, in_metres));
+                        ui.label(number_text(
+                            format!("{:.3}", changed.largest)
+                                .parse()
+                                .unwrap_or(changed.largest),
+                        ));
+                        ui.end_row();
+                    }
+                });
+        });
 }

@@ -128,6 +128,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   also brings its heights onto the other's, by the median difference on ground that did not change. In the window it is the tool
   "Line up" in the panel "Analyse", which shows the shift before the copy is written, and takes the unchanged ground from polygons or a
   drawn outline; in Python, `raster.find_shift` and `raster.line_up`.
+- **Cut and fill:** `geotiffy change may.tif june.tif` says how much was taken away and added between two surveys of the same ground, on how
+  much ground, and always how much changed by less than `--ignore-below`. With `--areas changes.gpkg` it numbers each patch of cut and of fill
+  by volume, into GeoJSON, a Shapefile or a GeoPackage, and it warns when the surveys look shifted, which shows slopes as false change. In the
+  window it is the tool "Cut and fill" in the panel "Analyse": the numbers are in "Results", "Show the change on the map" adds a live layer of
+  the change, cut red and fill blue, and "Write the areas" adds them as a layer labelled by number, listed in "Results", where a click on a
+  number goes to the area. In Python, `raster.cut_and_fill` and `raster.change_areas`.
+- Writing polygons now reports its progress to the end.
 
 ## 0.1.0 - 2026-12-16
 

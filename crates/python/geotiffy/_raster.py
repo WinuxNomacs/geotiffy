@@ -42,9 +42,12 @@ from ._options import Changes, Compression, Layout, Place, storing, wanted
 from ._results import (
     BandComparison,
     Between,
+    ChangedArea,
+    ChangedAreas,
     Check,
     Comparison,
     Contours,
+    CutAndFill,
     Damage,
     Histogram,
     LargestDifference,
@@ -593,6 +596,71 @@ class Raster:
             self._engine, to_source(other), to_path(path), number, its_band, reach, polygons, stored, progress
         )
         return LinedUp(Shift(**made["shift"]), made["higher_by"], made["unchanged_pixels"])
+
+    def cut_and_fill(
+        self,
+        before: Raster | Path,
+        *,
+        ignore_below: float = 0.0,
+        band: int = 1,
+        before_band: int = 1,
+        progress: Progress | None = None,
+    ) -> CutAndFill:
+        """How much this surface, a later survey, lost and gained against an earlier one of the same ground, which is brought
+        onto its pixels.
+
+            june = geotiffy.open("june.tif")
+            found = june.cut_and_fill("may.tif", ignore_below=0.05)
+            print(found.cut, found.fill, found.net)
+
+        ignore_below: changes of the height by less than this are left out, in the unit of the heights of this surface.
+        Surveys that are shifted show slopes as cut and fill that is not there: `find_shift` says whether they are.
+        """
+        number, its_band = self._one(band), to_count(before_band)
+        found = _engine.cut_and_fill(self._engine, to_source(before), number, its_band, float(ignore_below), progress)
+        return CutAndFill(**found)
+
+    def change_areas(
+        self,
+        before: Raster | Path,
+        path: Path,
+        *,
+        ignore_below: float = 0.0,
+        smallest: int = 1,
+        most: int = 1_000_000,
+        band: int = 1,
+        before_band: int = 1,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> ChangedAreas:
+        """Writes a polygon around each patch of cut and each patch of fill, numbered by volume, into GeoJSON, a Shapefile or a
+        GeoPackage, with the columns `number`, `change` ("cut" or "fill"), `area`, `volume` and `largest`. Also sums up the change
+        as `cut_and_fill` does.
+
+            areas = june.change_areas("may.tif", "changes.gpkg", ignore_below=0.05, smallest=10)
+            for area in areas.areas[:3]:
+                print(area.number, area.change, area.volume)
+
+        smallest: areas of fewer pixels are not numbered, and `left_out` says how many there are.
+        most: more areas than this are an error, before any is drawn.
+        """
+        number, its_band = self._one(band), to_count(before_band)
+        made = _engine.change_areas(
+            self._engine,
+            to_source(before),
+            to_path(path),
+            number,
+            its_band,
+            float(ignore_below),
+            to_count(smallest),
+            to_count(most),
+            overwrite,
+            progress,
+        )
+        areas = [ChangedArea(**{**area, "bounds": Bounds(*area["bounds"])}) for area in made["areas"]]
+        return ChangedAreas(
+            CutAndFill(**made["totals"]), areas, made["left_out"], made["left_out_cut"], made["left_out_fill"]
+        )
 
     def edit(self) -> Editing:
         """Starts to change its pixels, or what it says about itself. Nothing is written into the file until the edits are saved.
