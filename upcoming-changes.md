@@ -62,7 +62,9 @@ before "Copy to", as other tests of the panel do, and checks that it shows the l
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
 ([planning](#planning-3d)). Part 1, the 3D view in its place, is under way on the branch `3d-1-view`: built and tested so far, the button "3D" without
 `GEOTIFFY_3D`, "Heights from:", every visible raster, live and vector layer draped in its order and opacity, "Light", and skirts only beside
-coarser tiles (no more teeth). Next in part 1: basemaps in 3D, the compass, "Save picture" of the 3D view, projects (version 5), docs, check-window. macOS is merged, and nothing since 0.1.0 is released. Still to try
+coarser tiles (no more teeth), basemaps draped too (drawn again as their tiles arrive), a compass whose click turns north up, and
+"Save picture" of the 3D view (read back from the graphics card, with the basemaps' credits). Next in part 1: projects (version 5), docs,
+check-window, then the full checks and the merge. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
