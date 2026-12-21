@@ -58,7 +58,7 @@ pub fn preview_computed(task: &Task, files: &[Named], options: &ConvertOptions) 
     let plan = planned(task, files, options)?;
     let used = plan.sources();
     let first = used[0].info().crs.as_ref();
-    Ok(plan.foretell(&used, options.crs.as_ref().or(first)))
+    Ok(plan.foretell(&used, options.wanted_crs().or(first)))
 }
 
 /// Writes a new file, and checks it before it takes its name. Values are those that the bands stand for, with
@@ -237,6 +237,11 @@ pub(crate) fn values_of<'a>(
     options: &ConvertOptions,
 ) -> Result<Plan<'a>> {
     source.number_band(band)?;
+    if options.like.is_some() {
+        return Err(Error::new(
+            "lines are drawn on the pixels of their raster, or on new ones of a size, and not on those of another file",
+        ));
+    }
     let working = Working {
         numbers: Numbers::Float64,
         has_classes: false,
@@ -365,6 +370,7 @@ impl Working {
                 })?;
         }
         check_pixel_size(options.pixel_size)?;
+        options.check_like()?;
         let numbers = options.numbers.unwrap_or(self.numbers);
         let gives_colours = matches!(self.rule, WorkRule::Colours(_));
         let layers = if gives_colours { 3 } else { 1 };
@@ -389,10 +395,14 @@ impl Working {
         let reach = reach.ok_or_else(|| {
             Error::new("no pixel can have a value: the files do not overlap where the formula needs them all")
         })?;
-        let crs = options.crs.as_ref().or(first.info().crs.as_ref());
+        let crs = options.wanted_crs().or(first.info().crs.as_ref());
         let (window, fill) = kept(options.cut.as_ref(), grid, crs)?;
-        let window = (window.overlap(reach))
-            .ok_or_else(|| Error::new("the area to keep lies outside the files"))?;
+        // On the pixels of another file, the result has all of them, also where it has no data.
+        let window = match options.like {
+            Some(_) => window,
+            None => (window.overlap(reach))
+                .ok_or_else(|| Error::new("the area to keep lies outside the files"))?,
+        };
 
         let inputs_have_gaps = sheets.iter().any(|sheet| {
             sheet.opacity.is_some()
@@ -520,7 +530,7 @@ fn common_grid<'a>(
         transform: sources[0].transform().unwrap_or(Affine::UNPLACED.0),
         size: (first.width, first.height),
     };
-    if options.crs.is_some() {
+    if options.wanted_crs().is_some() {
         if first.crs.is_none() {
             return Err(Error::new(
                 "the file has no coordinate system, so it cannot be converted to another",
@@ -532,9 +542,31 @@ fn common_grid<'a>(
             ));
         }
     }
-    let crs = options.crs.as_ref().or(first.crs.as_ref());
+    if let Some(like) = &options.like {
+        if sources[0].transform().is_none() {
+            return Err(Error::new(
+                "the file does not say where it lies, so it cannot have the pixels of another",
+            ));
+        }
+        if first.crs.is_some() && like.crs.is_none() {
+            return Err(Error::new(
+                "the file has a coordinate system, and the one whose pixels it is to have has none",
+            ));
+        }
+    }
+    let crs = options.wanted_crs().or(first.crs.as_ref());
     // Most files: their pixels lie on each other already, also where their sides do not point north.
-    let mut is_same = options.pixel_size.is_none();
+    let mut is_same = options.pixel_size.is_none() && options.like.is_none();
+    if let Some(like) = &options.like {
+        let mut all = sources.iter().map(|source| like.is_of(source));
+        if all.try_fold(true, |every, is| Ok::<_, Error>(every && is?))? {
+            return Ok(Common {
+                sheets,
+                grid: like.grid,
+                resampling: None,
+            });
+        }
+    }
     for source in sources {
         let info = source.info();
         is_same &= same_pixels(sources[0].transform(), source.transform(), own.size)
@@ -559,7 +591,10 @@ fn common_grid<'a>(
         &mut sheets,
         Some(Joining::AsBands),
         crs,
-        options.pixel_size,
+        (
+            options.pixel_size,
+            options.like.as_ref().map(|like| like.grid),
+        ),
         options.resampling,
         keeps_first,
     )?;

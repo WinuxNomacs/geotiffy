@@ -104,6 +104,23 @@ def test_each_rule_for_new_pixels_is_the_one_that_was_named(tmp_path):
     assert (result("most.tif", 2, "average") == 2).all()
 
 
+def test_a_result_can_have_the_pixels_of_another_file(hills, tmp_path):
+    # Larger pixels, half a pixel off, and lying partly beyond the hills on the east.
+    bounds = (WEST + 2505, NORTH - 905, WEST + 3255, NORTH - 305)
+    geotiffy.write(tmp_path / "grid.tif", np.zeros((40, 50), "uint8"), crs=32631, bounds=bounds)
+    grid = geotiffy.open(tmp_path / "grid.tif")
+    for name, like in [("by_path.tif", tmp_path / "grid.tif"), ("by_raster.tif", grid)]:
+        geotiffy.open(hills).convert(tmp_path / name, like=like)
+        result = geotiffy.open(tmp_path / name)
+        assert (result.crs, result.geotransform) == (grid.crs, grid.geotransform)
+        assert (result.width, result.height) == (50, 40)
+        missing = np.isnan(result.read())
+        # The hills end at 3000 m: 33 columns of 15 m lie on them, and the last of them in part.
+        assert not missing[:, :32].any() and missing[:, 34:].all()
+    with pytest.raises(ValueError, match="pixels of another raster has its coordinate system"):
+        geotiffy.open(hills).convert(tmp_path / "no.tif", like=grid, pixel_size=5)
+
+
 def test_another_coordinate_system_comes_with_a_warning_when_places_can_be_off(hills, tmp_path):
     raster = geotiffy.open(hills)
     with pytest.warns(geotiffy.InexactConversion, match="off by") as told:

@@ -24,7 +24,7 @@ pub enum Joining {
 }
 
 /// The pixels of a result, whose sides point north and east.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Grid {
     pub(crate) transform: [f64; 6],
     pub(crate) size: (usize, usize),
@@ -139,12 +139,13 @@ impl<'a> Sheet<'a> {
 }
 
 /// Puts the files on one grid. It has the pixels of the file with the finest ones, or those with sides of the length
-/// `side`, or with `keeps_first` those of the first file. Returns that grid, and how the pixels are found that do not lie on those of their file.
+/// `side`, or with `keeps_first` those of the first file, or it is `fixed`, which they may only partly cover. Returns that
+/// grid, and how the pixels are found that do not lie on those of their file.
 pub(crate) fn arrange(
     sheets: &mut [Sheet],
     joining: Option<Joining>,
     crs: Option<&Crs>,
-    side: Option<f64>,
+    (side, fixed): (Option<f64>, Option<Grid>),
     resampling: Option<Resampling>,
     keeps_first: bool,
 ) -> Result<(Grid, Option<Resampling>)> {
@@ -182,10 +183,19 @@ pub(crate) fn arrange(
             finest
         }
     });
-    let all = Grid::around(&grids, reference, side)?;
+    let all = match fixed {
+        Some(fixed) => fixed,
+        None => Grid::around(&grids, reference, side)?,
+    };
     let mut chosen = None;
     for (sheet, own) in sheets.iter_mut().zip(owns) {
-        let (place, is_same) = all.place_of(&own.grid);
+        let (place, is_same) = match fixed {
+            Some(_) => all.overlap_of(&own.grid).ok_or_else(|| {
+                Error::new("it lies outside the file whose pixels the result is to have")
+                    .context(sheet.source.info().path.display())
+            })?,
+            None => all.place_of(&own.grid),
+        };
         if !(is_same && own.is_exact) {
             let growth = (area(&all) / area(&own.grid)).sqrt();
             let band = sheet.bands().next().expect("a sheet has a band");
@@ -457,6 +467,34 @@ impl Grid {
             },
         };
         (place, is_same)
+    }
+
+    /// The pixels of this grid that another one touches, which may lie partly or wholly outside it: `None` then. Whether they
+    /// are the same pixels, all of them inside, comes second.
+    pub(crate) fn overlap_of(&self, other: &Grid) -> Option<(Window, bool)> {
+        let to_pixels = Affine(self.transform).inverse().expect("a grid has pixels");
+        let area = other.area();
+        let first = to_pixels.apply((area.west, area.north));
+        let last = to_pixels.apply((area.east, area.south));
+        let (left, right) = whole_pixels(first.0, last.0);
+        let (top, bottom) = whole_pixels(first.1, last.1);
+        let (width, height) = (self.size.0 as f64, self.size.1 as f64);
+        let (left, top) = (left.max(0.0), top.max(0.0));
+        let (right, bottom) = (right.min(width), bottom.min(height));
+        if left >= right || top >= bottom {
+            return None;
+        }
+        let window = Window {
+            x: left as usize,
+            y: top as usize,
+            width: (right - left) as usize,
+            height: (bottom - top) as usize,
+        };
+        let (place, is_same) = self.place_of(other);
+        match is_same && place == window {
+            true => Some((place, true)),
+            false => Some((window, false)),
+        }
     }
 
     /// The part of this grid in a window of it.

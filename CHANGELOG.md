@@ -113,6 +113,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - Removing small patches from a raster with rows that are too long for it is refused at once, and no longer after the work has begun.
 - With `--compression lerc`, every value of the result is now compared with the one it comes from also when the values are worked out, such as
   when a file gets another nodata value. Before, only its blocks were read back, so a wrong value could have gone unnoticed.
+- **The pixels of another file:** `--like FILE` gives a result the coordinate system, the pixel size and the place of the pixels of another
+  file, so that two surveys can be compared pixel by pixel. Where the sources do not reach, the result has no data. It works for every
+  command that takes `--pixel-size` but `contours`. In the window it is "Grid:" in the panels "Export" and "Analyse", and in Python `like=`
+  with a raster or a path.
+- Formulas have `mean`, `median`, `sum`, `stdev`, `range` and `count` of up to 1000 values. They leave out the values without data, so
+  `mean(A, B, C)` of three surveys has a value wherever one of them has.
 
 ## 0.1.0 - 2026-12-16
 

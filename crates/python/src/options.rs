@@ -1,12 +1,14 @@
 use geotiffy_core::{
-    Compression, ConvertOptions, Cut, Fit, Layout, Numbers, Range, Resampling, Shape,
+    Compression, ConvertOptions, Cut, Fit, Layout, Like, Numbers, Range, Resampling, Shape,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
 use crate::raster::{Corners, area_of};
-use crate::{PolygonFile, read_polygons};
+use crate::{PolygonFile, failed, read_polygons};
+
+type GridOf = (Option<String>, Option<[f64; 6]>, (usize, usize));
 
 /// What a tool is to make, by the names that the Python code gives it. They are those of the commands.
 #[derive(FromPyObject)]
@@ -17,6 +19,8 @@ pub struct Options {
     polygons: Option<PolygonFile>,
     crs: Option<String>,
     pixel_size: Option<f64>,
+    /// The coordinate system, geotransform, and columns and rows of a raster whose pixels the result is to have.
+    like: Option<GridOf>,
     resampling: Option<String>,
     /// Empty for all.
     bands: Vec<usize>,
@@ -46,6 +50,12 @@ impl Options {
             cut,
             crs: read(self.crs)?,
             pixel_size: self.pixel_size,
+            like: match self.like {
+                Some((crs, transform, size)) => {
+                    Some(Like::new(read(crs)?, transform, size).map_err(failed)?)
+                }
+                None => None,
+            },
             resampling: self.resampling.as_deref().map(resampling).transpose()?,
             bands: self.bands,
             fill_gaps: None,

@@ -21,7 +21,7 @@ use crate::numbers::Numbers;
 use crate::parts::Parts;
 use crate::placed::{Affine, Area};
 use crate::raster::{BandInfo, Raster, Window, check_block_size, read_raw, value_bytes};
-use crate::sheets::{Grid, Joining, Sheet, Target, arrange, cover};
+use crate::sheets::{Grid, Joining, Sheet, Target, arrange, cover, same_pixels};
 use crate::smooth::check_smoothing;
 use crate::style::Range;
 use crate::translate::translate;
@@ -114,6 +114,9 @@ pub struct ConvertOptions {
     pub crs: Option<Crs>,
     /// The side of a pixel, in the units of the coordinate system of the result.
     pub pixel_size: Option<f64>,
+    /// The pixels of another file, which the result then has: its coordinate system, its pixels and where they lie. Not
+    /// with `crs` or `pixel_size`.
+    pub like: Option<Like>,
     /// Without one: the nearest pixel for classes and palettes, the average when pixels become much larger, and bilinear
     /// otherwise.
     pub resampling: Option<Resampling>,
@@ -129,6 +132,86 @@ pub struct ConvertOptions {
     pub overwrite: bool,
     /// Files that the options come from, such as the one with the polygons of `cut`. The result never replaces them.
     pub made_from: Vec<PathBuf>,
+}
+
+/// The pixels of another file, for a result that is to lie on them: its coordinate system, and where its pixels lie.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Like {
+    pub(crate) crs: Option<Crs>,
+    pub(crate) grid: Grid,
+}
+
+impl Like {
+    /// Those of a file that says where it lies, with sides that point north and east.
+    pub fn of(raster: &Raster) -> Result<Like> {
+        let info = raster.info();
+        Like::new(
+            info.crs.clone(),
+            raster.transform(),
+            (info.width, info.height),
+        )
+    }
+
+    /// Those of a raster with this coordinate system, `transform` in GDAL's order, and so many columns and rows.
+    pub fn new(
+        crs: Option<Crs>,
+        transform: Option<[f64; 6]>,
+        size: (usize, usize),
+    ) -> Result<Like> {
+        let not = |why: &str| {
+            Error::new(format!(
+                "a result cannot have the pixels of a file that {why}"
+            ))
+        };
+        let transform = transform.ok_or_else(|| not("does not say where it lies"))?;
+        let is_upright =
+            transform[1] > 0.0 && transform[2] == 0.0 && transform[4] == 0.0 && transform[5] < 0.0;
+        if !is_upright || !transform.iter().all(|number| number.is_finite()) {
+            return Err(not("is turned or flipped"));
+        }
+        if size.0 == 0 || size.1 == 0 {
+            return Err(not("has no pixels"));
+        }
+        Ok(Like {
+            crs,
+            grid: Grid { transform, size },
+        })
+    }
+
+    /// Whether a file has these pixels already.
+    pub(crate) fn is_of(&self, raster: &Raster) -> Result<bool> {
+        let info = raster.info();
+        let is_same_crs = match (&info.crs, &self.crs) {
+            (Some(own), Some(wanted)) => Conversion::between(own, wanted)?.is_none(),
+            (own, wanted) => own.is_none() && wanted.is_none(),
+        };
+        Ok(is_same_crs
+            && (info.width, info.height) == self.grid.size
+            && same_pixels(
+                raster.transform(),
+                Some(self.grid.transform),
+                self.grid.size,
+            ))
+    }
+}
+
+impl ConvertOptions {
+    /// The coordinate system that the result is to have, if another than that of the files.
+    pub(crate) fn wanted_crs(&self) -> Option<&Crs> {
+        match &self.like {
+            Some(like) => like.crs.as_ref(),
+            None => self.crs.as_ref(),
+        }
+    }
+
+    pub(crate) fn check_like(&self) -> Result<()> {
+        if self.like.is_some() && (self.crs.is_some() || self.pixel_size.is_some()) {
+            return Err(Error::new(
+                "a result with the pixels of another file has its coordinate system and the size of its pixels, and no others",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// What a conversion will make, known before it starts.
@@ -179,7 +262,7 @@ fn foretell(
     options: &ConvertOptions,
 ) -> Result<Outlook> {
     let plan = Plan::new(sources, joining, options)?;
-    let new = (options.crs.as_ref()).or(match joining {
+    let new = options.wanted_crs().or(match joining {
         Some(_) => sources[0].info().crs.as_ref(),
         None => None,
     });
@@ -439,11 +522,17 @@ impl<'a> Plan<'a> {
             first.palette.is_some() || sources.iter().all(|source| source.seems_classified());
 
         // Where the pixels lie.
-        let new_crs = match (&info.crs, &options.crs) {
+        options.check_like()?;
+        let new_crs = match (&info.crs, options.wanted_crs()) {
             (Some(own), Some(new)) => Conversion::between(own, new)?.map(|_| new),
             (None, Some(_)) => {
                 return Err(Error::new(
                     "the file has no coordinate system, so it cannot be converted to another",
+                ));
+            }
+            (Some(_), None) if options.like.is_some() => {
+                return Err(Error::new(
+                    "the file has a coordinate system, and the one whose pixels it is to have has none",
                 ));
             }
             _ => None,
@@ -454,6 +543,22 @@ impl<'a> Plan<'a> {
                 "the file does not say where it lies, so it cannot be converted to another coordinate system",
             ));
         }
+        if options.like.is_some() && own_transform.is_none() {
+            return Err(Error::new(
+                "the file does not say where it lies, so it cannot have the pixels of another",
+            ));
+        }
+        // Already on them, the file is only stored anew.
+        let like = match &options.like {
+            Some(like)
+                if sources
+                    .iter()
+                    .all(|source| like.is_of(source).unwrap_or(false)) =>
+            {
+                None
+            }
+            like => like.as_ref(),
+        };
         let transform = own_transform.unwrap_or(Affine::UNPLACED.0);
         let own_size = pixel_size(transform);
         check_pixel_size(options.pixel_size)?;
@@ -461,7 +566,7 @@ impl<'a> Plan<'a> {
             let differs = |own: f64| (size - own).abs() > own * 1e-9;
             new_crs.is_some() || differs(own_size.0) || differs(own_size.1)
         });
-        let is_resampled = new_crs.is_some() || new_size.is_some();
+        let is_resampled = new_crs.is_some() || new_size.is_some() || like.is_some();
         let has_polygons =
             (options.cut.as_ref()).is_some_and(|cut| matches!(cut.shape, Shape::Polygons(_)));
         if let Some(FillGaps {
@@ -601,17 +706,24 @@ impl<'a> Plan<'a> {
                 &mut sheets,
                 joining,
                 crs,
-                options.pixel_size,
+                (options.pixel_size, like.map(|like| like.grid)),
                 options.resampling,
                 false,
             )?;
         } else if is_resampled {
             let sheet = &mut sheets[0];
             let warping = sheet.warping(new_crs);
+            let side = like.map(|like| {
+                let (width, height) = pixel_size(like.grid.transform);
+                width.min(height)
+            });
             let method = choose_resampling(options.resampling, has_classes, first, || {
-                warping.growth(new_size)
+                warping.growth(new_size.or(side))
             })?;
-            let target = new_size.map_or(Target::Natural, Target::Sized);
+            let target = match like {
+                Some(like) => Target::Grid(like.grid),
+                None => new_size.map_or(Target::Natural, Target::Sized),
+            };
             let warped = warping.run(method, target)?;
             grid = warped.new_grid()?;
             sheet.place = grid.whole();

@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Compression, ConvertOptions, Crs, Cut, Fit, Layout, Numbers, Range, Raster, Resampling,
-    Shape, Window, convert, convert_points, preview, transform_point,
+    Area, Compression, ConvertOptions, Crs, Cut, Fit, Layout, Like, Numbers, Range, Raster,
+    Resampling, Shape, Window, convert, convert_points, preview, transform_point,
 };
 use tempfile::TempDir;
 use test_files::{HEIGHT, Hiding, NODATA, WIDTH, gdalwarp, value};
@@ -361,6 +361,53 @@ fn part_of_a_new_grid_has_the_pixels_of_the_whole() {
     }
     // Half of 80 x 90 - 40 x 10 pixels.
     assert_close(f64::from(kept), 3400.0, 60.0);
+}
+
+#[test]
+fn a_file_gets_the_pixels_of_another_as_gdal_puts_it_on_them() {
+    let (_folder, path) = folder_with(|path| {
+        test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    });
+    let (_other_folder, other) = folder_with(|path| {
+        // In the next zone, and partly beyond the file.
+        test_files::write_hills(path, 32632, (27_000.0, 5_000_000.0), (12.0, -12.0));
+    });
+    let like = Raster::open(&other).unwrap();
+    let options = ConvertOptions {
+        like: Some(Like::of(&like).unwrap()),
+        resampling: Some(Resampling::Bilinear),
+        ..Default::default()
+    };
+    let (_result, result) = export(&path, &options);
+    assert_eq!(result.info().placement, like.info().placement);
+    assert_eq!(result.info().crs.as_ref().unwrap().epsg, Some(32632));
+    let place = like.info().placement.unwrap();
+    let area = [place.west, place.south, place.east, place.north].map(|it| it.to_string());
+    let size = [WIDTH, HEIGHT].map(|it| it.to_string());
+    let mut arguments = vec![
+        "-t_srs",
+        "EPSG:32632",
+        "-r",
+        "bilinear",
+        "-ovr",
+        "NONE",
+        "-te",
+    ];
+    arguments.extend(area.iter().map(String::as_str));
+    arguments.push("-ts");
+    arguments.extend(size.iter().map(String::as_str));
+    let reference = gdalwarp(&path, &arguments);
+    let (mut compared, mut missing) = (0, 0);
+    for (value, &expected) in read(&result, 1).into_iter().zip(&reference.bands[0]) {
+        if expected == NODATA {
+            assert!(value.is_nan() || value == NODATA, "{value}");
+            missing += 1;
+        } else {
+            assert_close(value, expected, 1e-3);
+            compared += 1;
+        }
+    }
+    assert!(compared > 5_000 && missing > 5_000, "{compared}, {missing}");
 }
 
 #[test]

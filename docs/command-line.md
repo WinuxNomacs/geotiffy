@@ -309,6 +309,9 @@ What to change:
 - `--crs EPSG`: the coordinate system. When places can be off by the conversion, a note on stderr says by how much in the
   middle of the result, and whether a correction grid that is not part of the program would do better.
 - `--pixel-size`: the side of a pixel, in units of the result's system.
+- `--like FILE`: the pixels of another file: its coordinate system, the size of its pixels and where they lie, so that the result
+  can be compared pixel by pixel with that file. Where the source does not reach, the result has no data. Not together with
+  `--crs` or `--pixel-size`. The other file must say where it lies, and its pixels must not be turned.
 - `--resampling`: how new pixels are found: `nearest`, `bilinear`, `cubic`, `average` or `most-common`. By default `nearest`
   for classes and palettes, `average` when pixels become much larger, and `bilinear` otherwise.
 - `--numbers`: the kind of number: `uint8`, `uint16`, `int16`, `uint32`, `int32`, `float32` or `float64`. Fractions are
@@ -403,7 +406,7 @@ Makes one file from several. The last name is that of the result. A file lies ov
 they show through. Whole pixels are taken: when any of its bands holds data, all of them count.
 
 - The result has the coordinate system of the first file, and the pixels of the file with the smallest ones. `--crs` and
-  `--pixel-size` choose others. Files with other pixels or another coordinate system are converted.
+  `--pixel-size` choose others, and `--like` the pixels of another file. Files with other pixels or another coordinate system are converted.
 - The files must have the same number of bands, the same kind of number (unless `--numbers` names one for the result), and the
   same palette, scale and unit. Otherwise it is an error that names the file.
 - Places that no file covers get the nodata value of the first file that has one. Without one, a fraction becomes NaN there and
@@ -456,7 +459,7 @@ geotiffy calculate "\"first survey@1\" + 0.5" "first survey.tif" raised.tif
 is not only letters, digits and `_`. Windows PowerShell 5.1 takes such inner quotes away: use the letters there. `A@2` is the second band of the first file; without `@` it is the first one.
 
 **Values** are those that a click on the map shows, with the scale and the offset that the file names. Where one of the values
-is missing, the result is missing too. Only the part of `if()` that is taken has to be there, and `ifmissing(B, 0)` gives
+is missing, the result is missing too, except in the functions of many values below. Only the part of `if()` that is taken has to be there, and `ifmissing(B, 0)` gives
 missing values another one. Division by zero, and roots and logarithms of negative numbers, give no data.
 
 | In a formula | Meaning |
@@ -467,6 +470,8 @@ missing values another one. Division by zero, and roots and logarithms of negati
 | `if(test, then, else)` | One of two values |
 | `ifmissing(a, other)` | The other value where there is no data |
 | `min(a, b, ...)` `max(a, b, ...)` | The lowest, the highest |
+| `mean(a, b, ...)` `median(a, b, ...)` `sum(a, b, ...)` | Of the values that are there: those without data are left out, and only where none has data is there none. The median of an even number of values is the mean of the middle two |
+| `stdev(a, b, ...)` `range(a, b, ...)` `count(a, b, ...)` | How far the values that are there lie from their mean (divided by their number, not one less), the highest minus the lowest, and how many have data (0 where none has) |
 | `abs(a)` `sqrt(a)` `exp(a)` `ln(a)` `log10(a)` | Without its sign, the root, e to the power of it, the logarithms |
 | `sin(a)` `cos(a)` `tan(a)` `asin(a)` `acos(a)` `atan(a)` `atan2(y, x)` | Angles in radians |
 | `round(a)` `round(a, step)` | To whole numbers, or to multiples of the step |
@@ -475,6 +480,8 @@ missing values another one. Division by zero, and roots and logarithms of negati
 
 **The result** lies where the formula can have values: for `A - B` that is where the files overlap. It has the coordinate system
 of the first file that the formula uses, and the pixels of the one with the smallest. `--crs` and `--pixel-size` choose others.
+With `--like`, it has the pixels of another file, all of them, whether or not the formula has values there: so the change between
+two surveys can be put on the pixels of the first.
 It holds 32-bit fractions, 64-bit ones when a file has whole numbers of 32 bits or 64-bit numbers, and 8-bit whole numbers when
 the formula ends in a comparison. `--numbers` chooses another kind. A result without a single value is an error.
 

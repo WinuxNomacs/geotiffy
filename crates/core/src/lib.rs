@@ -85,7 +85,7 @@ pub use classes::{Class, Classes, MOST_CLASSES, MOST_VALUES, Split, UniqueValue,
 pub use comparing::{BandComparison, Comparison, Differences, LargestDifference};
 pub use contours::{Contours, Levels, MOST_LEVELS, preview_contours, write_contours};
 pub use convert::{
-    Compression, ConvertOptions, Fit, Layout, Outlook, Resampling, convert, join, preview,
+    Compression, ConvertOptions, Fit, Layout, Like, Outlook, Resampling, convert, join, preview,
     preview_joined,
 };
 pub use counting::{Counted, Histogram, MOST_COUNTED, MOST_STEPS, ValueCount};

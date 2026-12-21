@@ -10,6 +10,7 @@ use super::{Around, Making, Model, Recipe, Request};
 use crate::app::layers::{Action, PolygonsFor, note, warning};
 use crate::app::measuring::{Kind, Measuring};
 use crate::app::polygon_choice::PolygonChoice;
+use crate::app::sources::{Candidate, Source};
 use crate::app::styling::{choice, labelled, steady};
 
 /// What to keep of the file.
@@ -115,6 +116,8 @@ pub(super) struct Form {
     pub(super) polygons: PolygonChoice,
     crs: Option<Crs>,
     pixel_size: String,
+    /// The layer whose pixels the result is to have, instead of a system and a size.
+    pub(super) like: Option<Source>,
     resampling: Option<Resampling>,
     /// How many pixels away the data may lie that gaps are filled from. Empty to leave them.
     fill_gaps: String,
@@ -139,6 +142,7 @@ impl Form {
             polygons: PolygonChoice::default(),
             crs: None,
             pixel_size: String::new(),
+            like: None,
             resampling: None,
             fill_gaps: String::new(),
             smoothing: (false, USUAL_SMOOTHING),
@@ -198,6 +202,7 @@ impl Request {
             _ => None,
         };
         let pixel_size = match form.pixel_size.trim() {
+            _ if form.like.is_some() => None,
             "" => None,
             text => Some(number(text).ok_or("The size of a pixel has to be a number")?),
         };
@@ -250,8 +255,10 @@ impl Request {
         };
         Ok(ConvertOptions {
             cut,
-            crs: form.crs.clone(),
+            crs: (form.crs.clone()).filter(|_| form.like.is_none()),
             pixel_size,
+            // The job that foretells or writes reads it from the file of the layer.
+            like: None,
             resampling: form.resampling,
             bands,
             fill_gaps,
@@ -349,7 +356,45 @@ impl Making {
         }
     }
 
-    pub fn show_grid(&mut self, ui: &mut Ui, model: Model, around: Around) {
+    /// `offers_like` says whether the pixels of another layer can be chosen.
+    pub fn show_grid(&mut self, ui: &mut Ui, model: Model, around: Around, offers_like: bool) {
+        let form = &mut self.form;
+        let placed = around.rasters.iter().filter(|raster| raster.is_placed);
+        let others: Vec<&Candidate> = placed.collect();
+        let chosen = (form.like.as_ref())
+            .and_then(|like| others.iter().find(|raster| raster.layer() == like.layer));
+        // Gone from the map, or read again.
+        form.like = chosen
+            .map(|raster| raster.source.clone())
+            .filter(|_| offers_like);
+        if offers_like && !others.is_empty() {
+            let name = |raster: &Candidate| format!("That of {}", raster.name);
+            let text = chosen.map_or_else(|| "Its own".to_owned(), |raster| name(raster));
+            choice(ui, "Grid:", &text, |ui| {
+                ui.selectable_value(&mut form.like, None, "Its own");
+                for raster in &others {
+                    let source = Some(raster.source.clone());
+                    ui.selectable_value(&mut form.like, source, name(raster));
+                }
+            });
+        }
+        if let Some(raster) = chosen.filter(|_| form.like.is_some()) {
+            note(
+                ui,
+                &format!(
+                    "The coordinate system, pixels and place of {}. Where the layers do not reach, there is no data.",
+                    raster.name
+                ),
+            );
+        }
+        if form.like.is_none() {
+            self.show_own_grid(ui, model, around);
+        }
+        self.show_resampling(ui);
+    }
+
+    /// The coordinate system and the size of the pixels.
+    fn show_own_grid(&mut self, ui: &mut Ui, model: Model, around: Around) {
         let form = &mut self.form;
         let same = format!("Same as {}", model.name);
         if let Some(own) = &model.info.crs {
@@ -401,6 +446,10 @@ impl Making {
             "as now",
             "The side of a pixel, in the units of the coordinate system of the result",
         );
+    }
+
+    fn show_resampling(&mut self, ui: &mut Ui) {
+        let form = &mut self.form;
         let found = (self.foretold.as_ref()).and_then(|(_, it)| it.as_ref().ok()?.resampling);
         if found.is_some() || form.resampling.is_some() {
             let automatic = match (form.resampling, found) {
