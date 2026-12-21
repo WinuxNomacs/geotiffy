@@ -5,11 +5,12 @@ mod gpu;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use eframe::egui::{self, Rect, Ui};
+use eframe::egui::{self, Pos2, Rect, Ui, pos2};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, CELLS, Camera, EXAGGERATION, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT,
-    Picture, Ruler, Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+    Area, CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
+    LayerData, LayerId, Light, MOST_TILT, Picture, Ruler, Service, Sight, Surface, TileGrid,
+    TilePlace, hit, tiles_in_sight,
 };
 
 use super::App;
@@ -86,6 +87,8 @@ pub struct Scene {
     is_on_ground: bool,
     /// The place under the pointer, with its height.
     pub pointed: Option<((f64, f64), f64)>,
+    /// The ground as the last frame showed it.
+    pub in_sight: Option<Arc<InSight>>,
     /// Where to put the picture of the next frame, when one is wanted.
     to_read: Option<PictureSlot>,
 }
@@ -135,6 +138,7 @@ impl Scene {
             on_card,
             is_on_ground: false,
             pointed: None,
+            in_sight: None,
             to_read: None,
         }
     }
@@ -546,18 +550,21 @@ impl Scene {
         let needed = tiles_in_sight(&self.camera, &self.ground, &surface, size, gpu::MOST_DRAWN);
         let (drawn, wanted) = self.choose(&needed);
         let sight = self.camera.sight(size.0 / size.1);
-        self.pointed = (response.hover_pos()).and_then(|pointer| {
-            let ray = Camera::ray(&sight, ndc(window, pointer));
-            let tiles = drawn
-                .iter()
-                .filter_map(|place| self.heights.get(&self.key(self.layer, *place)));
-            hit(
-                &self.camera,
-                &self.ground,
-                &ray,
-                tiles.map(|kept| &*kept.heights),
-            )
-        });
+        let in_sight = InSight {
+            camera: self.camera,
+            ground: self.ground,
+            sight,
+            grid: self.grid,
+            coarsest: self.grid.coarsest(&self.extent),
+            tiles: (drawn.iter())
+                .map(|place| {
+                    let kept = &self.heights[&self.key(self.layer, *place)];
+                    (*place, kept.heights.clone())
+                })
+                .collect(),
+        };
+        self.pointed = (response.hover_pos()).and_then(|pointer| in_sight.place(window, pointer));
+        self.in_sight = Some(Arc::new(in_sight));
         let mut heights = Vec::new();
         let mut pictures = Vec::new();
         let mut tiles = Vec::new();
@@ -796,6 +803,72 @@ impl Scene {
     }
 }
 
+/// The ground of the 3D view as the last frame showed it: where a point of the window lies on it, and where a place on it
+/// shows in the window.
+pub struct InSight {
+    camera: Camera,
+    ground: Ground,
+    sight: Sight,
+    grid: TileGrid,
+    coarsest: i32,
+    /// The heights of the tiles that were drawn.
+    tiles: HashMap<TilePlace, Arc<HeightGrid>>,
+}
+
+impl InSight {
+    /// The place on the ground under a point of the window, with its height. `None` over the sky.
+    pub fn place(&self, window: Rect, point: Pos2) -> Option<((f64, f64), f64)> {
+        let ray = Camera::ray(&self.sight, ndc(window, point));
+        let tiles = self.tiles.values().map(|heights| &**heights);
+        hit(&self.camera, &self.ground, &ray, tiles)
+    }
+
+    /// The height of the ground at a place, from the tile drawn there. `None` where none is, or it has no height.
+    pub fn height_at(&self, (x, y): (f64, f64)) -> Option<f64> {
+        (FINEST_3D_LEVEL..=self.coarsest).find_map(|level| {
+            let side = self.grid.side(level);
+            let (column, row) = (
+                (x - self.grid.corner.0) / side,
+                (self.grid.corner.1 - y) / side,
+            );
+            // On the line between two tiles, either can be the one drawn.
+            let both = |at: f64| {
+                let first = at.floor() as i64;
+                [first, if at == at.floor() { first - 1 } else { first }]
+            };
+            (both(row).into_iter())
+                .flat_map(|y| both(column).map(|x| TilePlace { level, x, y }))
+                .find_map(|tile| self.tiles.get(&tile)?.height_at((x, y)))
+        })
+    }
+
+    /// Where a place at a height shows in the window. `None` behind the camera, or too near it to be drawn.
+    pub fn to_window(&self, window: Rect, place: (f64, f64), height: f64) -> Option<Pos2> {
+        let local = self.camera.local(&self.ground, place, height);
+        let [x, y, _, w] = self.sight.view_projection.apply(local);
+        // Not a number too.
+        if w.is_nan() || w < self.sight.near {
+            return None;
+        }
+        let centre = window.center();
+        Some(pos2(
+            centre.x + (x / w) as f32 * window.width() / 2.0,
+            centre.y - (y / w) as f32 * window.height() / 2.0,
+        ))
+    }
+
+    /// How long a point of the window is, in units of the map, at a place on the ground at a height.
+    pub fn scale_at(&self, window: Rect, place: (f64, f64), height: f64) -> f64 {
+        let local = self.camera.local(&self.ground, place, height);
+        let squares = (0..3).map(|axis| (local[axis] - self.sight.eye[axis]).powi(2));
+        let distance = squares.sum::<f64>().sqrt();
+        let metres =
+            distance * 2.0 * (FIELD_OF_VIEW / 2.0).tan() / f64::from(window.height().max(1.0));
+        let (across, down) = self.ground.metres_per_unit;
+        metres / ((across + down) / 2.0)
+    }
+}
+
 impl App {
     /// The layers that can give the heights of the 3D view, from the top: rasters and live layers with a place on the map.
     pub(super) fn height_layers(&self) -> Vec<LayerId> {
@@ -849,8 +922,9 @@ impl App {
             scene.is_lit = before.is_lit;
         }
         self.scene = Some(scene);
+        // Measuring goes on over the ground; the other tools work on the flat map only.
         self.stop_drawing_but(None);
-        self.measuring = None;
+        self.end_comparing();
     }
 
     /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
@@ -1009,7 +1083,6 @@ impl App {
             .collect();
         scene.follow(shown.version, draped);
         let wanted = scene.show(ui, map, window);
-        self.pointer = scene.pointed.map(|(place, _)| place);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
             .partition(|wanted| basemaps.iter().any(|(layer, _)| *layer == wanted.key.layer));
@@ -1553,5 +1626,141 @@ mod tests {
         // New heights of the same layer go at once too.
         scene.follow(reopened, vec![over(other, reopened, extent)]);
         assert!(!scene.has_tiles());
+    }
+
+    /// Heights of tiles of 512 units on a side, from a function of the place; a missing height where it gives none.
+    fn heights_of(area: Area, at: impl Fn(f64, f64) -> Option<f64>) -> HeightGrid {
+        let side = CELLS + 3;
+        let cell = area.width() / CELLS as f64;
+        HeightGrid {
+            area,
+            cells: CELLS,
+            heights: (0..side * side)
+                .map(|index| {
+                    let (column, row) = ((index % side) as f64 - 1.0, (index / side) as f64 - 1.0);
+                    let (x, y) = (area.west + column * cell, area.north - row * cell);
+                    at(x, y).map_or(f32::NAN, |height| height as f32)
+                })
+                .collect(),
+        }
+    }
+
+    /// The ground of tiles of level 0, as a frame of a window of 900 x 600 showed it, looking north at the middle of
+    /// four tiles.
+    fn ground_of(tiles: &[(i64, i64)], at: impl Fn(f64, f64) -> Option<f64>) -> (InSight, Rect) {
+        let grid = grid((0.0, 1024.0), 1.0);
+        let camera = Camera {
+            target: (512.0, 512.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 1.0,
+            distance: 1500.0,
+        };
+        let window = Rect::from_min_size(egui::pos2(10.0, 30.0), egui::vec2(900.0, 600.0));
+        let tiles = tiles.iter().map(|&(x, y)| {
+            let place = TilePlace { level: 0, x, y };
+            (place, Arc::new(heights_of(grid.area(place), &at)))
+        });
+        let ground = InSight {
+            camera,
+            ground: Ground {
+                metres_per_unit: (1.0, 1.0),
+                exaggeration: 1.0,
+            },
+            sight: camera.sight(1.5),
+            grid,
+            coarsest: 1,
+            tiles: tiles.collect(),
+        };
+        (ground, window)
+    }
+
+    #[test]
+    fn a_place_on_the_ground_shows_where_the_window_points_at_it_and_the_sky_has_none() {
+        let hill = |x: f64, y: f64| {
+            Some(80.0 * (-((x - 512.0).powi(2) + (y - 600.0).powi(2)) / 40_000.0).exp())
+        };
+        // From north of the place looked at to south of the camera.
+        let tiles: Vec<(i64, i64)> = (0..4).flat_map(|y| (-1..3).map(move |x| (x, y))).collect();
+        let (ground, window) = ground_of(&tiles, hill);
+        for by in [(0.0, 0.0), (-150.0, 120.0), (140.0, -60.0), (60.0, 200.0)] {
+            let point = window.center() + egui::vec2(by.0, by.1);
+            let (place, height) = ground.place(window, point).unwrap();
+            assert!(
+                (height - hill(place.0, place.1).unwrap()).abs() < 0.5,
+                "{height}"
+            );
+            assert!((ground.height_at(place).unwrap() - height).abs() < 0.5);
+            let shown = ground.to_window(window, place, height).unwrap();
+            assert!(shown.distance(point) < 0.05, "{shown:?} {point:?}");
+            // Nearer the camera, a point of the window is less of the map.
+            assert!(ground.scale_at(window, place, height) > 0.0);
+        }
+        let near = ground
+            .place(window, window.center_bottom() - egui::vec2(0.0, 5.0))
+            .unwrap();
+        let far = ground
+            .place(window, window.center_top() + egui::vec2(0.0, 250.0))
+            .unwrap();
+        assert!(ground.scale_at(window, near.0, near.1) < ground.scale_at(window, far.0, far.1));
+        // Above the tiles there is nothing, and nothing shows behind the camera.
+        assert_eq!(
+            ground.place(window, window.center_top() + egui::vec2(0.0, 5.0)),
+            None
+        );
+        assert_eq!(ground.to_window(window, (512.0, -3000.0), 0.0), None);
+        assert_eq!(ground.height_at((512.0, 1500.0)), None);
+    }
+
+    #[test]
+    fn a_place_on_the_side_of_a_drawn_tile_has_its_height_whichever_tile_it_counts_in() {
+        let (ground, _) = ground_of(&[(0, 0)], |x, _| Some(x / 10.0));
+        // The east and south sides of the only tile, which are the west and north sides of tiles not drawn.
+        assert!((ground.height_at((512.0, 700.0)).unwrap() - 51.2).abs() < 1e-3);
+        assert!((ground.height_at((300.0, 512.0)).unwrap() - 30.0).abs() < 1e-3);
+        assert_eq!(ground.height_at((512.5, 700.0)), None);
+        // A coarser tile holds a place that no finer one does.
+        let (mut coarser, _) = ground_of(&[], |_, _| None);
+        let place = TilePlace {
+            level: 1,
+            x: 0,
+            y: 0,
+        };
+        let tile = heights_of(coarser.grid.area(place), |_, _| Some(7.0));
+        coarser.tiles.insert(place, Arc::new(tile));
+        assert_eq!(coarser.height_at((900.0, 100.0)), Some(7.0));
+    }
+
+    #[test]
+    fn a_line_on_the_ground_follows_its_heights_and_leaves_out_where_it_has_none() {
+        use super::super::view::{Placing, View};
+
+        // A ridge from south to north, and no heights in a strip west of it.
+        let ridge = |x: f64, _: f64| {
+            let height = 150.0 * (-((x - 380.0) / 40.0).powi(2)).exp();
+            (!(200.0..=300.0).contains(&x)).then_some(height)
+        };
+        let (ground, window) = ground_of(&[(0, 0), (1, 0), (0, 1), (1, 1)], ridge);
+        let line = [(100.0, 600.0), (450.0, 600.0), (450.0, 400.0)];
+        let pieces = Placing::Ground(Arc::new(ground)).path(window, &line);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        // Over the ridge, the line goes up the window, away from the straight one between the ends of the side.
+        let second = &pieces[1];
+        let (from, to) = (second[0], second[second.len() - 1]);
+        let off = |at: &Pos2| {
+            let along = (to - from).normalized();
+            let across = *at - from;
+            (across.x * along.y - across.y * along.x).abs()
+        };
+        assert!(second.iter().map(off).fold(0.0, f32::max) > 20.0);
+        assert!(second.len() > 10);
+        // On the flat map, the corners as they are.
+        let view = View {
+            centre: (512.0, 512.0),
+            scale: 2.0,
+        };
+        let flat = Placing::Flat(view).path(window, &line);
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat[0], line.map(|place| view.to_window(window, place)));
     }
 }

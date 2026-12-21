@@ -10,7 +10,7 @@ use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId};
 use super::about::About;
 use super::measuring::{Kind, Measuring};
 use super::tiles::{Division, Seen};
-use super::view::View;
+use super::view::{Placing, View};
 use super::{ANALYSE, App, EDIT, EXPORT, Leaving, background, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
@@ -64,8 +64,15 @@ impl App {
         }
         // Also when the last layer has gone, and the view with it.
         self.check_comparing();
+        if self.scene.is_some() && self.needs_flat_map() {
+            self.scene = None;
+        }
         if self.scene.is_some() {
             self.show_scene(ui, &map, window);
+            let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());
+            if let Some(ground) = ground {
+                self.use_tools(ui, &map, window, &Placing::Ground(ground));
+            }
         } else if let Some(mut view) = self.view {
             let is_held = self.hold_line(ui, &map, window);
             self.follow_input(ui, &map, window, &mut view, is_held);
@@ -76,7 +83,7 @@ impl App {
             }
             let painter = ui.painter().with_clip_rect(window);
             self.draw_layers(&painter, window, view);
-            self.use_tools(ui, &map, window, view);
+            self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
         } else {
             self.reader.want(Vec::new());
@@ -106,12 +113,13 @@ impl App {
         }
     }
 
-    /// Clicks on the map measure when a tool for that is chosen, and ask for the values there when none is.
-    fn use_tools(&mut self, ui: &Ui, map: &egui::Response, window: Rect, view: View) {
+    /// Clicks on the map measure when a tool for that is chosen, and ask for the values there when none is. On the ground
+    /// of the 3D view, only measuring and the values are used.
+    fn use_tools(&mut self, ui: &Ui, map: &egui::Response, window: Rect, placing: &Placing) {
         let context = ui.ctx();
         let has_keys = self.map_has_keys(context);
         let painter = ui.painter().with_clip_rect(window);
-        self.pointer = map.hover_pos().map(|pointer| view.to_map(window, pointer));
+        self.pointer = (map.hover_pos()).and_then(|pointer| placing.to_map(window, pointer));
         let drawn = match self.analysing.is_drawing() {
             true => Some(self.analysing.drawing()),
             false => {
@@ -134,15 +142,15 @@ impl App {
             if map.hovered() {
                 context.set_cursor_icon(egui::CursorIcon::Crosshair);
             }
-            if !drawing.follow_input(ui, map, window, view, has_keys) {
+            if !drawing.follow_input(ui, map, window, placing, has_keys) {
                 *drawn = None;
             }
             if context.input(|input| !input.events.is_empty()) {
                 // The panel was drawn before this.
                 context.request_repaint();
             }
-        } else if let Some(brush) = self.brush() {
-            self.paint(ui, map, window, view, &brush);
+        } else if let (Some(brush), Placing::Flat(view)) = (self.brush(), placing) {
+            self.paint(ui, map, window, *view, &brush);
             if !map.dragged() {
                 self.use_escape(context, has_keys);
             }
@@ -150,13 +158,15 @@ impl App {
             if map.hovered() {
                 context.set_cursor_icon(egui::CursorIcon::Crosshair);
             }
-            if !measuring.follow_input(ui, map, window, view, has_keys) {
+            if !measuring.follow_input(ui, map, window, placing, has_keys) {
                 self.measuring = None;
             }
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
+            && let Some(place) = placing.to_map(window, pointer)
+            && let Some(scale) = placing.scale_at(window, place)
         {
-            self.identify(view.to_map(window, pointer), view.scale, context);
+            self.identify(place, scale, context);
         } else {
             self.use_escape(context, has_keys);
         }
@@ -165,7 +175,7 @@ impl App {
                 let layer = self.map.layer(layer);
                 layer.is_some_and(|layer| layer.is_visible && layer.opacity > 0.0)
             };
-            identified.draw(&painter, window, view, is_shown);
+            identified.draw(&painter, window, placing, is_shown);
         }
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
         self.measured = (self.measuring.as_ref().zip(ruler))
@@ -182,11 +192,12 @@ impl App {
             if let (Some(drawing), Some(ruler), true) = (drawing, ruler, is_open) {
                 let measured = drawing.measured(ruler, self.pointer);
                 let text = measuring::text(drawing.kind, &measured);
-                drawing.draw(&painter, window, view, self.pointer, &text);
+                drawing.draw(&painter, window, placing, self.pointer, &text);
             }
         }
-        if let Some(place) = self.analysing.marked {
-            let at = view.to_window(window, place);
+        if let Some(place) = self.analysing.marked
+            && let Some(at) = placing.to_window(window, place)
+        {
             let colour = ui.visuals().selection.stroke.color;
             painter.circle(
                 at,
@@ -198,7 +209,7 @@ impl App {
         }
         if let (Some(measuring), Some(measured)) = (&self.measuring, &self.measured) {
             let text = super::measuring::text(measuring.kind, measured);
-            measuring.draw(&painter, window, view, self.pointer, &text);
+            measuring.draw(&painter, window, placing, self.pointer, &text);
             if context.input(|input| input.pointer.is_moving() || input.pointer.any_released()) {
                 // The panel with the results was drawn before this.
                 context.request_repaint();
@@ -315,18 +326,28 @@ impl App {
 
     /// Whether clicks or drags on the map draw on it now.
     pub(super) fn is_drawing_on_map(&self) -> bool {
+        self.measuring.is_some() || self.is_drawing_for_panel()
+    }
+
+    /// Whether clicks or drags on the map draw a shape for a panel, or paint with the brush.
+    fn is_drawing_for_panel(&self) -> bool {
         let drawings = [
             (EXPORT, &self.exporting.making.drawing),
             (ANALYSE, &self.analysing.computing.making.drawing),
             (EDIT, &self.editing.drawing),
         ];
-        self.measuring.is_some()
-            || self.brush().is_some()
+        self.brush().is_some()
             || self.analysing.is_drawing()
             || drawings.iter().any(|(panel, drawing)| {
                 let is_going_on = drawing.as_ref().is_some_and(|it| !it.is_finished());
                 self.panels_open[*panel] && is_going_on
             })
+    }
+
+    /// Whether a tool is in use that works on the flat map only: a shape drawn for a panel, the brush, or the line between
+    /// two layers compared. Choosing one ends the 3D view.
+    fn needs_flat_map(&self) -> bool {
+        self.is_drawing_for_panel() || self.comparing.is_some()
     }
 
     /// With `is_held`, dragging moves something on the map, and not the map.
@@ -565,7 +586,7 @@ impl App {
             let is_chosen = (self.measuring.as_ref()).is_some_and(|it| it.kind == kind);
             let button = egui::Button::new(text).selected(is_chosen);
             let button = ui
-                .add_enabled(self.view.is_some() && self.scene.is_none(), button)
+                .add_enabled(self.view.is_some(), button)
                 .on_hover_text(hint);
             if button.clicked() {
                 self.measuring = (!is_chosen).then(|| Measuring::new(kind));

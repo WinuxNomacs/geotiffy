@@ -185,6 +185,187 @@ fn the_scene_follows_drags_the_wheel_and_the_keys_and_ends_with_its_layer() {
     assert!(app(&mut window).scene.is_some());
 }
 
+/// Clicks on the map at a point of the window, as a person does: the pointer comes there first. Long enough after the last
+/// click that the two are not a double click.
+fn click_at(window: &mut Window, at: egui::Pos2) {
+    window.run_steps(30);
+    window.hover_at(at);
+    window.step();
+    window.drag_at(at);
+    window.step();
+    window.drop_at(at);
+    window.run_steps(2);
+}
+
+/// The place on the ground under a point of the window, as the last frame showed it.
+fn ground_at(window: &mut Window, at: egui::Pos2) -> (f64, f64) {
+    let app = app(window);
+    let ground = app.scene.as_ref().unwrap().in_sight.clone().unwrap();
+    ground.place(app.canvas, at).unwrap().0
+}
+
+/// Whether the window is white at a point, as the marks of the tools are in their middle.
+fn is_white(window: &mut Window, at: egui::Pos2) -> bool {
+    let picture = window.render().unwrap();
+    let scale = picture.width() as f32 / 1000.0;
+    let pixel = picture
+        .get_pixel((at.x * scale) as u32, (at.y * scale) as u32)
+        .0;
+    pixel[..3].iter().all(|&channel| channel > 235)
+}
+
+#[test]
+fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none() {
+    let (_folder, mut window) = hills_in_3d();
+    let canvas = app(&mut window).canvas;
+    // Below the middle, on the hills.
+    let at = canvas.center() + vec2(-60.0, 90.0);
+    window.hover_at(at);
+    window.run_steps(2);
+    assert!(!is_white(&mut window, at));
+    click_at(&mut window, at);
+    wait(&mut window, "the values", is_quiet);
+    let place = ground_at(&mut window, at);
+    let layer = app(&mut window).map.layers()[0].id();
+    let identified = app(&mut window).identified.as_ref().unwrap();
+    assert!(
+        (identified.place().0 - place.0).abs() < 1e-6
+            && (identified.place().1 - place.1).abs() < 1e-6
+    );
+    let (pixel, scale) = (
+        identified.answer(layer).unwrap().clone(),
+        identified.scale(),
+    );
+    // The height that the file holds there, put at the place, shows where the click was.
+    let height = match pixel.bands[0].value {
+        geotiffy_core::Number::Real(value) => value,
+        other => panic!("{other:?}"),
+    };
+    let ground = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .in_sight
+        .clone()
+        .unwrap();
+    let shown = ground.to_window(canvas, place, height).unwrap();
+    assert!(shown.distance(at) < 6.0, "{shown:?} {at:?}");
+    // What a point of the window is there: a few metres, as the hills are kilometres across in a window of 1000 points.
+    assert!((0.5..50.0).contains(&scale), "{scale}");
+    // The mark lies over the ground where it was clicked.
+    assert!(is_white(&mut window, at));
+
+    // The sky has no place, so the values stay those of the last one.
+    click_at(&mut window, canvas.left_top() + vec2(20.0, 80.0));
+    wait(&mut window, "the values", is_quiet);
+    assert_eq!(app(&mut window).identified.as_ref().unwrap().place(), place);
+    // On the flat map, the mark is at the same place.
+    click(&mut window, "3D");
+    let view = app(&mut window).view.unwrap();
+    let flat = view.to_window(canvas, place);
+    assert!(is_white(&mut window, flat));
+}
+
+#[test]
+fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
+    let (_folder, mut window) = hills_in_3d();
+    let canvas = app(&mut window).canvas;
+    let measure = |window: &mut Window, tool: &str| {
+        click(window, tool);
+        let corners = [vec2(-120.0, 60.0), vec2(30.0, 130.0), vec2(150.0, 40.0)];
+        let corners = corners.map(|by| canvas.center() + by);
+        for at in corners {
+            click_at(window, at);
+        }
+        window.key_press(Key::Enter);
+        window.run_steps(2);
+        let places = app(window)
+            .measuring
+            .as_ref()
+            .unwrap()
+            .line()
+            .unwrap()
+            .to_vec();
+        assert_eq!(places.len(), 3);
+        for (place, at) in places.iter().zip(corners) {
+            let ground = ground_at(window, at);
+            assert!((place.0 - ground.0).abs() < 1e-6 && (place.1 - ground.1).abs() < 1e-6);
+        }
+        (corners, places)
+    };
+    let whole = |window: &mut Window| app(window).measured.as_ref().unwrap().whole.unwrap();
+    let (corners, places) = measure(&mut window, "Measure length");
+    let length = whole(&mut window);
+    assert_eq!(
+        Some(length),
+        app(&mut window).ruler.as_ref().unwrap().1.length(&places)
+    );
+    assert!(length.in_metres && length.value > 100.0, "{length:?}");
+    // It is drawn over the ground, through the places that were clicked.
+    assert!(is_white(&mut window, corners[0]));
+    // On the flat map, it goes on as it was.
+    click(&mut window, "3D");
+    assert!(app(&mut window).scene.is_none());
+    assert_eq!(whole(&mut window), length);
+    let view = app(&mut window).view.unwrap();
+    assert!(is_white(&mut window, view.to_window(canvas, places[0])));
+
+    // And back in 3D, so does an area.
+    click(&mut window, "3D");
+    wait(&mut window, "tiles with heights", |app| {
+        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+    });
+    assert_eq!(whole(&mut window), length);
+    let (_, places) = measure(&mut window, "Measure area");
+    let area = whole(&mut window);
+    assert_eq!(
+        Some(area),
+        app(&mut window).ruler.as_ref().unwrap().1.area(&places)
+    );
+    assert!(area.in_metres && area.value > 1000.0, "{area:?}");
+}
+
+#[test]
+fn a_tool_that_works_on_the_flat_map_ends_the_3d_view_and_the_3d_view_ends_it() {
+    let (folder, path) = hills();
+    let lower = folder.path().join("lower.tif");
+    test_files::write_hills(&lower, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    let mut window = in_3d(
+        &[&lower, &path],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    let is_3d = |window: &mut Window| app(window).scene.is_some();
+    // The rectangle of Export, drawn first and drawn again.
+    click(&mut window, "More for map");
+    click(&mut window, "Export");
+    wait(&mut window, "what will be made", is_quiet);
+    assert!(is_3d(&mut window));
+    choose(&mut window, "Keep:", "A drawn rectangle");
+    assert!(!is_3d(&mut window));
+    click(&mut window, "3D");
+    window.run_steps(4);
+    assert!(is_3d(&mut window), "the rectangle is no longer drawn");
+    click(&mut window, "Draw again");
+    assert!(!is_3d(&mut window));
+    // The brush of Edit.
+    click(&mut window, "3D");
+    super::editing::edit(&mut window, "map");
+    write_in(&mut window, "Value:", "7");
+    assert!(is_3d(&mut window));
+    choose(&mut window, "Change:", "A brush");
+    assert!(!is_3d(&mut window));
+    click(&mut window, "3D");
+    window.run_steps(4);
+    assert!(is_3d(&mut window) && app(&mut window).brush().is_none());
+    // The line between two layers compared.
+    super::comparing::start(&mut window, "map", "lower");
+    assert!(!is_3d(&mut window));
+    click(&mut window, "3D");
+    window.run_steps(4);
+    assert!(is_3d(&mut window) && app(&mut window).comparing.is_none());
+}
+
 /// The colour in the middle of the map, as it is drawn now.
 fn middle(window: &mut Window) -> [u8; 4] {
     wait(window, "the tiles", is_quiet);

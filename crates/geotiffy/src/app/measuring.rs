@@ -1,11 +1,11 @@
 //! Measuring lengths and areas with clicks on the map.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Key, Painter, Pos2, Rect, Response, Stroke, Ui, pos2, vec2,
+    self, Align2, Color32, FontId, Key, Painter, Rect, Response, Stroke, Ui, pos2, vec2,
 };
 use geotiffy_core::{Area, Crs, Measure, Ruler, Shape, convert_points, crosses_itself};
 
-use super::view::View;
+use super::view::Placing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -76,13 +76,14 @@ impl Measuring {
         is_line.then_some(&self.places)
     }
 
-    /// Takes a click on the map, and the keys if they are for it. Says whether measuring goes on.
+    /// Takes a click on the map, and the keys if they are for it. A click on the sky of the 3D view is no place. Says
+    /// whether measuring goes on.
     pub fn follow_input(
         &mut self,
         ui: &Ui,
         map: &Response,
         window: Rect,
-        view: View,
+        placing: &Placing,
         has_keys: bool,
     ) -> bool {
         if map.double_clicked() {
@@ -91,12 +92,13 @@ impl Measuring {
         } else if map.clicked()
             && !map.triple_clicked()
             && let Some(pointer) = map.interact_pointer_pos()
+            && let Some(place) = placing.to_map(window, pointer)
         {
             if self.is_finished {
                 self.places.clear();
                 self.is_finished = false;
             }
-            self.places.push(view.to_map(window, pointer));
+            self.places.push(place);
             self.is_finished = self.kind == Kind::Rectangle && self.places.len() == 2;
         }
         if !has_keys {
@@ -151,38 +153,34 @@ impl Measuring {
         }
     }
 
+    /// Over the ground of the 3D view, the line follows its heights and lies over everything.
     pub fn draw(
         &self,
         painter: &Painter,
         window: Rect,
-        view: View,
+        placing: &Placing,
         pointer: Option<(f64, f64)>,
         text: &str,
     ) {
-        let places = self.with_pointer(pointer);
-        let mut line: Vec<Pos2> = places
-            .iter()
-            .map(|&place| view.to_window(window, place))
-            .collect();
-        let corners = line.len();
+        let mut places = self.with_pointer(pointer);
+        let corners = places.len();
         if self.kind != Kind::Length && corners > 2 {
-            line.push(line[0]);
+            places.push(places[0]);
         }
+        let pieces = placing.path(window, &places);
         // Dark around light, so that it can be seen on any map.
         for (width, colour) in [(4.5, Color32::from_black_alpha(170)), (2.0, Color32::WHITE)] {
-            for side in line.windows(2) {
+            for side in pieces.iter().flat_map(|piece| piece.windows(2)) {
                 painter.line_segment([side[0], side[1]], Stroke::new(width, colour));
             }
         }
         for &place in &self.places {
-            painter.circle(
-                view.to_window(window, place),
-                3.5,
-                Color32::WHITE,
-                Stroke::new(1.5, Color32::BLACK),
-            );
+            if let Some(at) = placing.to_window(window, place) {
+                painter.circle(at, 3.5, Color32::WHITE, Stroke::new(1.5, Color32::BLACK));
+            }
         }
-        if let Some(&last) = line[..corners].last().filter(|_| corners > 1) {
+        let last = (corners > 1).then(|| placing.to_window(window, places[corners - 1]));
+        if let Some(last) = last.flatten() {
             let font = FontId::proportional(14.0);
             let text = painter.layout_no_wrap(text.to_owned(), font, Color32::WHITE);
             let beside = last + vec2(14.0, 10.0);

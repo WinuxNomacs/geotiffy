@@ -1,5 +1,9 @@
+use std::sync::Arc;
+
 use eframe::egui::{Pos2, Rect, Vec2, pos2};
 use geotiffy_core::{Area, Crs, convert_points};
+
+use super::scene3d::InSight;
 
 /// The part of the map in the window: what lies in the middle, and how large it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,6 +91,92 @@ impl View {
             centre: points[0],
             scale,
         })
+    }
+}
+
+/// How points of the window and places of the map answer each other: on the flat map, or on the ground of the 3D view.
+#[derive(Clone)]
+pub enum Placing {
+    Flat(View),
+    Ground(Arc<InSight>),
+}
+
+/// Along a side of a line on the ground of the 3D view, at most this many pieces, each that many points long on the window.
+const MOST_PIECES: f32 = 64.0;
+const PIECE: f32 = 4.0;
+
+impl Placing {
+    /// The place under a point of the window. `None` over the sky of the 3D view.
+    pub fn to_map(&self, window: Rect, point: Pos2) -> Option<(f64, f64)> {
+        match self {
+            Placing::Flat(view) => Some(view.to_map(window, point)),
+            Placing::Ground(ground) => ground.place(window, point).map(|(place, _)| place),
+        }
+    }
+
+    /// Where a place shows in the window: on the ground of the 3D view, at its height there. `None` where the ground has
+    /// none, or behind the camera.
+    pub fn to_window(&self, window: Rect, place: (f64, f64)) -> Option<Pos2> {
+        match self {
+            Placing::Flat(view) => Some(view.to_window(window, place)),
+            Placing::Ground(ground) => ground.to_window(window, place, ground.height_at(place)?),
+        }
+    }
+
+    /// A line through places, as the window shows it, in pieces. On the ground of the 3D view it goes up and down with the
+    /// heights, and where the ground has none it is left out.
+    pub fn path(&self, window: Rect, places: &[(f64, f64)]) -> Vec<Vec<Pos2>> {
+        let ground = match self {
+            Placing::Flat(view) => {
+                return vec![
+                    (places.iter())
+                        .map(|&place| view.to_window(window, place))
+                        .collect(),
+                ];
+            }
+            Placing::Ground(ground) => ground,
+        };
+        let mut pieces = Vec::new();
+        let mut piece = Vec::new();
+        for (index, side) in places.windows(2).enumerate() {
+            let (from, to) = (side[0], side[1]);
+            let ends = (self.to_window(window, from), self.to_window(window, to));
+            let steps = match ends {
+                (Some(one), Some(other)) => {
+                    (one.distance(other) / PIECE).ceil().clamp(1.0, MOST_PIECES)
+                }
+                _ => MOST_PIECES,
+            } as usize;
+            // Each side begins where the last one ended.
+            for step in usize::from(index > 0)..=steps {
+                let along = step as f64 / steps as f64;
+                let place = (
+                    from.0 + (to.0 - from.0) * along,
+                    from.1 + (to.1 - from.1) * along,
+                );
+                let at = (ground.height_at(place))
+                    .and_then(|height| ground.to_window(window, place, height));
+                match at {
+                    Some(at) => piece.push(at),
+                    None if piece.len() > 1 => pieces.push(std::mem::take(&mut piece)),
+                    None => piece.clear(),
+                }
+            }
+        }
+        if piece.len() > 1 {
+            pieces.push(piece);
+        }
+        pieces
+    }
+
+    /// What a point of the window is on the map at a place.
+    pub fn scale_at(&self, window: Rect, place: (f64, f64)) -> Option<f64> {
+        match self {
+            Placing::Flat(view) => Some(view.scale),
+            Placing::Ground(ground) => {
+                Some(ground.scale_at(window, place, ground.height_at(place)?))
+            }
+        }
     }
 }
 
