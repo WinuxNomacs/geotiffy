@@ -11,7 +11,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::looks::Look;
-use crate::measuring::Shifted;
+use crate::measuring::{CutAndFilled, Shifted};
 use crate::options::{Options, Stored, unknown};
 use crate::raster::{self, Named as Given, Opened, Raster, Source};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
@@ -444,6 +444,89 @@ pub fn polygons(
             polygons: made.polygons,
             left_out: made.left_out,
             note: outlook.and_then(note),
+        })
+    })?
+}
+
+/// A patch of cut or of fill.
+#[derive(IntoPyObject)]
+pub struct ChangedArea {
+    number: usize,
+    change: &'static str,
+    pixels: u64,
+    area: f64,
+    volume: f64,
+    largest: f64,
+    bounds: (f64, f64, f64, f64),
+}
+
+/// What [`change_areas`] has found and written.
+#[derive(IntoPyObject)]
+pub struct ChangedAreas {
+    totals: CutAndFilled,
+    areas: Vec<ChangedArea>,
+    left_out: usize,
+    left_out_cut: f64,
+    left_out_fill: f64,
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn change_areas(
+    py: Python,
+    raster: &Raster,
+    before: Given,
+    result: PathBuf,
+    band: usize,
+    before_band: usize,
+    ignore_below: f64,
+    smallest: usize,
+    most: usize,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<ChangedAreas> {
+    let before = before.source(py)?;
+    raster.open.with(py, |open| {
+        let before = before.open().map_err(failed)?;
+        let how = geotiffy_core::Changing {
+            ignore_below,
+            smallest,
+            most,
+        };
+        let made = job::run(progress, |on_progress| {
+            geotiffy_core::write_change_areas(
+                &open.raster,
+                band,
+                &before,
+                before_band,
+                &how,
+                &result,
+                overwrite,
+                on_progress,
+            )
+        })?;
+        let areas = (made.areas.into_iter())
+            .map(|area| ChangedArea {
+                number: area.number,
+                change: if area.is_cut { "cut" } else { "fill" },
+                pixels: area.pixels,
+                area: area.area,
+                volume: area.volume,
+                largest: area.largest,
+                bounds: (
+                    area.bounds.west,
+                    area.bounds.south,
+                    area.bounds.east,
+                    area.bounds.north,
+                ),
+            })
+            .collect();
+        Ok(ChangedAreas {
+            totals: CutAndFilled::from(made.totals),
+            areas,
+            left_out: made.left_out,
+            left_out_cut: made.left_out_cut,
+            left_out_fill: made.left_out_fill,
         })
     })?
 }

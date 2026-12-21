@@ -270,6 +270,9 @@ pub fn write_change_areas(
                 kept.len()
             )));
         }
+        if note(1.0).is_break() {
+            return Err(Error::cancelled());
+        }
         new.finish()?;
         let areas = (kept.iter().enumerate())
             .map(|(index, group)| ChangedArea {

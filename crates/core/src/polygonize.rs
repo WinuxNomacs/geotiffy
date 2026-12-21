@@ -164,6 +164,9 @@ pub fn write_polygons(
                 how.smallest
             )));
         }
+        if note(1.0).is_break() {
+            return Err(Error::cancelled());
+        }
         new.finish()?;
         Ok(Polygonized { polygons, left_out })
     };

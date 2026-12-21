@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Base, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones};
+use geotiffy_core::{
+    Base, CutAndFill, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -58,6 +60,60 @@ pub fn find_shift(
             (open.raster).find_shift(band, &other, other_band, farthest, on_progress)
         })?;
         Ok(Shifted::from(shift))
+    })?
+}
+
+/// How much was taken away and added between two surveys.
+#[derive(IntoPyObject)]
+pub struct CutAndFilled {
+    cut: f64,
+    fill: f64,
+    cut_area: f64,
+    fill_area: f64,
+    largest_cut: Option<f64>,
+    largest_fill: Option<f64>,
+    ignored_cut: f64,
+    ignored_fill: f64,
+    ignored_area: f64,
+    area_without_data: f64,
+    in_metres: bool,
+}
+
+impl From<CutAndFill> for CutAndFilled {
+    fn from(found: CutAndFill) -> Self {
+        CutAndFilled {
+            cut: found.cut,
+            fill: found.fill,
+            cut_area: found.cut_area,
+            fill_area: found.fill_area,
+            largest_cut: found.largest_cut,
+            largest_fill: found.largest_fill,
+            ignored_cut: found.ignored_cut,
+            ignored_fill: found.ignored_fill,
+            ignored_area: found.ignored_area,
+            area_without_data: found.area_without_data,
+            in_metres: found.in_metres,
+        }
+    }
+}
+
+#[pyfunction]
+pub fn cut_and_fill(
+    py: Python,
+    raster: &Raster,
+    before: Named,
+    band: usize,
+    before_band: usize,
+    ignore_below: f64,
+    progress: Progress,
+) -> PyResult<CutAndFilled> {
+    let before = before.source(py)?;
+    raster.open.with(py, |open| {
+        let before = before.open().map_err(failed)?;
+        let found = job::run(progress, |on_progress| {
+            (open.raster).cut_and_fill(band, &before, before_band, ignore_below, on_progress)
+        })?;
+        Ok(CutAndFilled::from(found))
     })?
 }
 
