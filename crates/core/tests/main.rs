@@ -29,6 +29,7 @@ mod overviews;
 mod pixels;
 mod point_tables;
 mod polygon_layers;
+mod polygons;
 mod projects;
 mod reading;
 mod relief;

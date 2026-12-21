@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Formula, Index, Named, Part, Patches, Raster, Reclassification, Row, Task, compute,
-    index_formula, preview_computed,
+    Formula, Index, MOST_POLYGONS, Named, Part, Patches, Polygonize, Raster, Reclassification, Row,
+    Task, compute, index_formula, preview_computed, preview_polygons, write_polygons,
 };
 
-use crate::convert::{Changes, warn_about};
+use crate::convert::{Changes, Place, warn_about};
+use crate::output::note;
 use crate::progress::Progress;
 
 #[derive(Args)]
@@ -103,6 +104,31 @@ pub struct Sieving {
     band: usize,
     #[command(flatten)]
     changes: Changes,
+}
+
+#[derive(Args)]
+pub struct Polygonizing {
+    /// The file with classes or other whole numbers. It is only read
+    source: PathBuf,
+    /// The file to write, ending in .geojson, .shp or .gpkg
+    result: PathBuf,
+    /// Pixels that only touch at a corner belong to one polygon too
+    #[arg(long)]
+    corners: bool,
+    /// Leave out polygons of fewer pixels than this
+    #[arg(long, value_name = "PIXELS", default_value_t = 1)]
+    smallest: usize,
+    /// Refuse to draw more polygons than this, before drawing any
+    #[arg(long, value_name = "COUNT", default_value_t = MOST_POLYGONS)]
+    most: usize,
+    /// The band to take, counted from 1
+    #[arg(long, default_value_t = 1)]
+    band: usize,
+    #[command(flatten)]
+    place: Place,
+    /// Replace the result if it exists
+    #[arg(long)]
+    overwrite: bool,
 }
 
 fn row(text: &str) -> Result<Row, String> {
@@ -251,5 +277,38 @@ fn run_on(
     })?;
     drop(progress);
     warn_about(preview_computed(task, named, &options));
+    Ok(())
+}
+
+pub fn polygonize(arguments: &Polygonizing) -> Result<(), Box<dyn Error>> {
+    let how = Polygonize {
+        with_corners: arguments.corners,
+        smallest: arguments.smallest,
+        most: arguments.most,
+    };
+    let options = geotiffy_core::ConvertOptions {
+        overwrite: arguments.overwrite,
+        ..arguments.place.options()?
+    };
+    let source = Raster::open(&arguments.source)?;
+    let (band, result) = (arguments.band, &arguments.result);
+    let mut progress = Progress::new("Drawing polygons");
+    let made = write_polygons(&source, band, &how, result, &options, &mut |done| {
+        progress.update(done)
+    })?;
+    drop(progress);
+    if made.left_out > 0 {
+        let polygons = match made.left_out {
+            1 => "1 polygon".to_owned(),
+            many => format!("{many} polygons"),
+        };
+        note(format!(
+            "{polygons} of fewer than {} pixels left out",
+            how.smallest
+        ));
+    }
+    if options.crs.is_some() {
+        warn_about(preview_polygons(&source, band, &options));
+    }
     Ok(())
 }

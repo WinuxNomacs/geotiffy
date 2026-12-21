@@ -239,7 +239,7 @@ pub(crate) fn values_of<'a>(
     source.number_band(band)?;
     if options.like.is_some() {
         return Err(Error::new(
-            "lines are drawn on the pixels of their raster, or on new ones of a size, and not on those of another file",
+            "lines and polygons are drawn on the pixels of their raster, or on new ones of a size, and not on those of another file",
         ));
     }
     let working = Working {

@@ -181,6 +181,11 @@ impl Conversion {
     }
 
     /// Converts the points in place. One that the other system cannot hold becomes infinite or not a number.
+    /// Fails when any point cannot be converted.
+    pub(crate) fn geometry(&self, geometry: &mut gdal::vector::Geometry) -> Result<()> {
+        Ok(geometry.transform_inplace(&self.0)?)
+    }
+
     pub(crate) fn convert(&self, points: &mut [(f64, f64)]) {
         let (mut xs, mut ys): (Vec<f64>, Vec<f64>) = points.iter().copied().unzip();
         // It fails as a whole when any point fails, and converts the others all the same.

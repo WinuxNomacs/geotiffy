@@ -13,7 +13,7 @@ use crate::job::{OnProgress, Watcher, report, watch};
 use crate::raster::{Raster, Window};
 
 /// Every patch takes memory, and so do the pieces that one is put together from: with this many, 3 GB.
-const MOST_PIECES: u64 = 80_000_000;
+pub(crate) const MOST_PIECES: u64 = 80_000_000;
 
 /// Which patches to remove. Each gets the value of the largest one beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

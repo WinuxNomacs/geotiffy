@@ -1,4 +1,4 @@
-//! Files that hold lines, each at one height.
+//! Files that hold lines, each at one height, or polygons, each with a value.
 
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
@@ -19,6 +19,9 @@ use crate::new_file::SHAPEFILE;
 /// What the height of a line is called, as GDAL's own contours have it.
 const HEIGHT: &str = "ELEV";
 
+/// What the value of a polygon is called, as GDAL's own polygons have it.
+pub(crate) const VALUE: &str = "DN";
+
 /// The layer of the lines in a drawing.
 const DXF_LAYER: &str = "CONTOURS";
 
@@ -36,6 +39,9 @@ pub enum LineFile {
 
 /// Takes the height of a line and its points. A line that ends where it begins has that point twice.
 pub(crate) type Draw<'a> = &'a mut dyn FnMut(f64, &[(f64, f64)]) -> Result<()>;
+
+/// Takes the value of a polygon and the polygon.
+pub(crate) type Fill<'a> = &'a mut dyn FnMut(i32, Geometry) -> Result<()>;
 
 impl LineFile {
     pub const ALL: [LineFile; 4] = [
@@ -89,7 +95,33 @@ impl LineFile {
         look: &dyn Fn() -> Result<()>,
         draw_all: impl FnOnce(Draw) -> Result<()>,
     ) -> Result<usize> {
-        let (reference, conversion) = match (self, crs) {
+        let (reference, conversion) = self.systems(crs)?;
+        let written = self.written(file);
+        let count = match self {
+            LineFile::Dxf => draw_dxf(file, reference.as_ref(), draw_all)?,
+            _ => self.draw(&written, reference.as_ref(), conversion.as_ref(), draw_all)?,
+        };
+        self.read_back(file, &written, count, look)
+    }
+
+    /// Writes the polygons that `fill_all` gives, as [`LineFile::write`] writes lines. Not to a drawing.
+    pub(crate) fn write_areas(
+        self,
+        file: &Path,
+        crs: Option<&Crs>,
+        look: &dyn Fn() -> Result<()>,
+        fill_all: impl FnOnce(Fill) -> Result<()>,
+    ) -> Result<usize> {
+        assert!(self != LineFile::Dxf, "polygons are not drawn");
+        let (reference, conversion) = self.systems(crs)?;
+        let written = self.written(file);
+        let count = self.fill(&written, reference.as_ref(), conversion.as_ref(), fill_all)?;
+        self.read_back(file, &written, count, look)
+    }
+
+    /// The system of the file, and how to get there from `crs`.
+    fn systems(self, crs: Option<&Crs>) -> Result<(Option<SpatialRef>, Option<Conversion>)> {
+        Ok(match (self, crs) {
             // The standard allows no other system (RFC 7946).
             (LineFile::GeoJson, Some(crs)) => {
                 let degrees = Crs::from_epsg(4326)?;
@@ -102,27 +134,88 @@ impl LineFile {
                 ));
             }
             (_, crs) => (crs.map(Crs::reference).transpose()?, None),
-        };
-        // GDAL gives a Shapefile this ending in small letters, whatever was asked for.
-        let written = match self {
+        })
+    }
+
+    /// GDAL gives a Shapefile this ending in small letters, whatever was asked for.
+    fn written(self, file: &Path) -> std::path::PathBuf {
+        match self {
             LineFile::Shapefile => file.with_extension("shp"),
             _ => file.to_owned(),
-        };
-        let count = match self {
-            LineFile::Dxf => draw_dxf(file, reference.as_ref(), draw_all)?,
-            _ => self.draw(&written, reference.as_ref(), conversion.as_ref(), draw_all)?,
-        };
+        }
+    }
+
+    /// Checks that the file holds all `count`, and gives it its name.
+    fn read_back(
+        self,
+        file: &Path,
+        written: &Path,
+        count: usize,
+        look: &dyn Fn() -> Result<()>,
+    ) -> Result<usize> {
         if count == 0 {
             // GDAL does not open a drawing without any.
             return Ok(0);
         }
-        if self.count(&written, look)? != count {
-            return Err(Error::new("the new file does not hold all its lines"));
+        if self.count(written, look)? != count {
+            return Err(Error::new(
+                "the new file does not hold all of what was drawn",
+            ));
         }
         if written != file {
-            fs::rename(&written, file).map_err(|error| Error::new(error.to_string()))?;
+            fs::rename(written, file).map_err(|error| Error::new(error.to_string()))?;
         }
         Ok(count)
+    }
+
+    fn fill(
+        self,
+        file: &Path,
+        crs: Option<&SpatialRef>,
+        conversion: Option<&Conversion>,
+        fill_all: impl FnOnce(Fill) -> Result<()>,
+    ) -> Result<usize> {
+        engine::forget_error();
+        let mut dataset = DriverManager::get_driver_by_name(self.driver())?
+            .create_with_band_type::<u8, _>(file, 0, 0, 0)
+            .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+        let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
+        let layer = dataset.create_layer(LayerOptions {
+            name: "polygons",
+            srs: crs,
+            ty: OGRwkbGeometryType::wkbPolygon,
+            options: (self == LineFile::GeoJson).then_some(&precise),
+        })?;
+        FieldDefn::new(VALUE, OGRFieldType::OFTInteger)?.add_to_layer(&layer)?;
+        let field = layer.defn().field_index(VALUE)?;
+        let is_package = self == LineFile::GeoPackage;
+        // Otherwise each polygon is a transaction of its own.
+        if is_package {
+            in_transaction(&layer, gdal_sys::OGR_L_StartTransaction)?;
+        }
+        let mut count = 0;
+        fill_all(&mut |value, mut polygon| {
+            if let Some(conversion) = conversion {
+                conversion.geometry(&mut polygon).map_err(|_| {
+                    Error::new(
+                        "some polygons have no longitude and latitude: choose a Shapefile or a GeoPackage",
+                    )
+                })?;
+            }
+            let mut feature = Feature::new(layer.defn())?;
+            feature.set_field_integer(field, value)?;
+            feature.set_geometry(polygon)?;
+            let written = feature.create(&layer);
+            written.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+            count += 1;
+            Ok(())
+        })?;
+        if is_package {
+            in_transaction(&layer, gdal_sys::OGR_L_CommitTransaction)?;
+        }
+        dataset.close()?;
+        // Not every driver reports that the disk is full.
+        engine::failure().map_or(Ok(count), Err)
     }
 
     fn draw(
@@ -353,4 +446,17 @@ fn drawing_units(crs: Option<&SpatialRef>) -> (&'static str, &'static str) {
     .into_iter()
     .find(|(known, _)| (known - metres).abs() < 1e-9)
     .map_or(("UNITLESS", "METRIC"), |(_, names)| names)
+}
+
+/// Starts or ends a transaction of a layer.
+pub(crate) fn in_transaction(
+    layer: &gdal::vector::Layer,
+    step: unsafe extern "C" fn(gdal_sys::OGRLayerH) -> gdal_sys::OGRErr::Type,
+) -> Result<()> {
+    // SAFETY: the handle belongs to the layer, which outlives the call.
+    let done = unsafe { step(layer.c_layer()) };
+    match done == gdal_sys::OGRErr::OGRERR_NONE {
+        true => Ok(()),
+        false => Err(engine::failure().unwrap_or_else(|| Error::new("the file cannot be written"))),
+    }
 }

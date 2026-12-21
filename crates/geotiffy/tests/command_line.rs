@@ -1768,6 +1768,52 @@ fn calculate_puts_statistics_on_the_pixels_of_another_file() {
     assert!(errors.contains("missing.tif"), "{errors}");
 }
 
+#[test]
+fn polygons_are_drawn_around_values_and_small_ones_left_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    // Two halves, and a speck of one pixel.
+    let codes = at("codes.tif");
+    test_files::write_codes(Path::new(&codes), 60, 10);
+    let count = |name: &str| run_json(&["info", "--json", &at(name)])["polygons"].clone();
+
+    assert_eq!(
+        run(&["polygons", &codes, &at("all.shp")]),
+        (Some(0), String::new())
+    );
+    let all = count("all.shp").as_u64().unwrap();
+    assert!(all >= 3, "{all}");
+    let (code, errors) = run(&["polygons", &codes, &at("large.shp"), "--smallest", "2"]);
+    assert_eq!(
+        (code, errors.as_str()),
+        (Some(0), "note: 1 polygon of fewer than 2 pixels left out\n")
+    );
+    assert_eq!(count("large.shp"), all - 1);
+
+    let (code, errors) = run(&["polygons", &codes, &at("no.gpkg"), "--most", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains(&format!("it would make {all} polygons, and at most 2")),
+        "{errors}"
+    );
+    let (code, errors) = run(&["polygons", &codes, &at("no.dxf")]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("GeoJSON, a Shapefile or a GeoPackage"),
+        "{errors}"
+    );
+    assert_eq!(
+        run(&["polygons", &codes, &at("no.gpkg"), "--like", &codes]).0,
+        Some(2)
+    );
+    assert!(!Path::new(&at("no.gpkg")).exists());
+}
+
 fn run_json(arguments: &[&str]) -> Value {
     let output = geotiffy().args(arguments).output().unwrap();
     serde_json::from_slice(&output.stdout).unwrap()
