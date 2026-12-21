@@ -316,7 +316,10 @@ fn a_project_keeps_its_3d_view_and_only_then_older_programs_refuse_it() {
     };
     let not_a_raster =
         "its 3D view takes its heights from a layer that is not a raster of the project";
-    assert!(refused(&|it| it["scene"]["heights"] = 2.into()).ends_with(not_a_raster));
+    assert_eq!(document["scene"]["layer"], 2, "counted from 1");
+    for layer in [0, 3] {
+        assert!(refused(&|it| it["scene"]["layer"] = layer.into()).ends_with(not_a_raster));
+    }
     let basemap = serde_json::json!({"name": "Streets", "shown": true, "opacity": 1.0, "basemap": {"service": "openstreetmap"}});
     assert!(refused(&|it| it["layers"][1] = basemap.clone()).ends_with(not_a_raster));
     let nonsense = "it is damaged: some numbers of its 3D view make no sense";

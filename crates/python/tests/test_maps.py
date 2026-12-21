@@ -345,7 +345,7 @@ def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights
     document = json.loads(file.read_text("utf-8"))
     document["geotiffy_project"] = 5
     scene = {
-        "heights": 1,
+        "layer": 2,
         "target": [500.0, 600.0],
         "height": 12.5,
         "heading": 45.0,
@@ -367,7 +367,7 @@ def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights
     assert [layer.get("file") for layer in kept["layers"]] == ["hills.tif", "island.tif", None]
     # Its angles become radians and degrees again on the way.
     assert kept["scene"].pop("target") == scene.pop("target")
-    assert kept["scene"] == pytest.approx({**scene, "heights": 0})
+    assert kept["scene"] == pytest.approx({**scene, "layer": 1})
     # Without the layer of its heights, it is left out.
     opened.layers.pop(0)
     opened.save(again, overwrite=True)

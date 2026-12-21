@@ -658,7 +658,7 @@ impl Project {
             self.layers.iter().any(|layer| is_one(&layer.content))
         };
         let scene = self.scene.map(|scene| SceneEntry {
-            heights: scene.heights,
+            layer: scene.heights + 1,
             target: [scene.camera.target.0, scene.camera.target.1],
             height: scene.camera.height,
             heading: scene.camera.heading.to_degrees(),
@@ -1310,7 +1310,8 @@ struct ProjectFile {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SceneEntry {
-    heights: usize,
+    /// The layer of the heights, counted from the top, from 1.
+    layer: usize,
     target: [f64; 2],
     height: f64,
     heading: f64,
@@ -1328,7 +1329,8 @@ impl SceneEntry {
                 LayerContent::File { .. } | LayerContent::Live { .. }
             )
         };
-        if !layers.get(self.heights).is_some_and(gives_heights) {
+        let heights = self.layer.checked_sub(1).unwrap_or(usize::MAX);
+        if !layers.get(heights).is_some_and(gives_heights) {
             return Err(Error::new(
                 "its 3D view takes its heights from a layer that is not a raster of the project",
             ));
@@ -1353,7 +1355,7 @@ impl SceneEntry {
             ));
         }
         Ok(ProjectScene {
-            heights: self.heights,
+            heights,
             camera: Camera {
                 target: (self.target[0], self.target[1]),
                 height: self.height,
