@@ -320,6 +320,10 @@ layers and vector layers on the map.
    a pixel). With unchanged ground, the moved copy is written aside first, the median of its heights minus the other's inside the outlines
    (`Within`) is taken off (formula `a - offset`), and the result is written from that. Tests: synthetic ground of mounds sampled on grids
    offset by parts of a pixel (`test-files`).
+   **Built so far** on the branch `surveys-3-lineup`: the engine (`lineup.rs`, `Raster::find_shift`, `line_up`; tests in `lineup.rs` and
+   `crates/core/tests/lineup.rs`), `geotiffy lineup` (`crates/geotiffy/src/lineup.rs`; the storage options became `Storing` in `convert.rs`),
+   and Python (`raster.find_shift`, `raster.line_up`). On the Aukerman DSM moved by parts of a pixel it finds the shift to 0.05 pixels.
+   Left: the tool in the window, the docs, `check-window`, the merge.
 4. **The change map.** The tool "Cut and fill" in "Analyse": "Before:" and "After:" (two layers), "Ignore changes smaller than:" (0 at first).
    - On the map: a live layer "after minus before", in a diverging ramp: cut (lowered) red, fill (raised) blue, the ignored changes see-through.
      It follows edits of either surface, and "Make a file" keeps it.
