@@ -82,6 +82,7 @@ geotiffy stack red.tif green.tif blue.tif colour.tif
 geotiffy fill elevation.tif whole.tif --distance 20   # --smooth 10 evens out the seams in large gaps
 geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum and more for each field
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
+geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
 geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
