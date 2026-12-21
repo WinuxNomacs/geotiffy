@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use geotiffy_core::{
-    Base, CutAndFill, Filling, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones,
+    Base, CutAndFill, Filling, Outlines, Profile, ProfileValues, Range, Rim, Ruler, Seeing, Shift,
+    Sighting, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -261,6 +262,49 @@ pub fn profile(
     crs: Option<String>,
     band: usize,
 ) -> PyResult<Along> {
+    let (profile, found) = values_along(py, raster, line, crs, band)?;
+    Ok(along(profile, found))
+}
+
+/// The line of sight along a line: the profile, and the line from an eye above its first corner to the top of what stands
+/// above its last.
+#[derive(IntoPyObject)]
+pub struct Sight {
+    profile: Along,
+    line: Vec<f64>,
+    eye: f64,
+    target: f64,
+    hidden: Vec<(f64, f64)>,
+}
+
+#[pyfunction]
+pub fn line_of_sight(
+    py: Python,
+    raster: &Raster,
+    line: Corners,
+    crs: Option<String>,
+    band: usize,
+    eye_height: f64,
+    target_height: f64,
+) -> PyResult<Sight> {
+    let (profile, found) = values_along(py, raster, line, crs, band)?;
+    let sight = (profile.line_of_sight(&found, eye_height, target_height)).map_err(failed)?;
+    Ok(Sight {
+        profile: along(profile, found),
+        line: sight.line,
+        eye: sight.eye,
+        target: sight.target,
+        hidden: sight.hidden,
+    })
+}
+
+fn values_along(
+    py: Python,
+    raster: &Raster,
+    line: Corners,
+    crs: Option<String>,
+    band: usize,
+) -> PyResult<(Profile, ProfileValues)> {
     let crs = read(crs)?;
     (raster.open.with(py, |open| {
         let own = open.raster.info().crs.clone();
@@ -268,18 +312,22 @@ pub fn profile(
         let placed = open.on_map(crs)?;
         let profile = Profile::along(&line, &ruler, placed.shorter_side())?;
         let found = placed.values_along(&profile, band)?;
-        Ok(Along {
-            distances: profile.points.iter().map(|it| it.distance).collect(),
-            xs: profile.points.iter().map(|it| it.place.0).collect(),
-            ys: profile.points.iter().map(|it| it.place.1).collect(),
-            values: (found.values.into_iter())
-                .map(|value| value.unwrap_or(f64::NAN))
-                .collect(),
-            unit: found.unit,
-            in_metres: profile.in_metres,
-        })
+        Ok((profile, found))
     })?)
     .map_err(failed)
+}
+
+fn along(profile: Profile, found: ProfileValues) -> Along {
+    Along {
+        distances: profile.points.iter().map(|it| it.distance).collect(),
+        xs: profile.points.iter().map(|it| it.place.0).collect(),
+        ys: profile.points.iter().map(|it| it.place.1).collect(),
+        values: (found.values.into_iter())
+            .map(|value| value.unwrap_or(f64::NAN))
+            .collect(),
+        unit: found.unit,
+        in_metres: profile.in_metres,
+    }
 }
 
 #[derive(IntoPyObject)]
@@ -561,6 +609,80 @@ pub fn water(
             areas: water.curve.iter().map(|it| it.area).collect(),
             volumes: water.curve.iter().map(|it| it.volume).collect(),
             unit: water.unit,
+        })
+    })?
+}
+
+/// What can be seen from an eye, with its place on the map that was asked for.
+#[derive(IntoPyObject)]
+pub struct Seen {
+    eye: (f64, f64),
+    ground: f64,
+    eye_height: f64,
+    target_height: f64,
+    as_far_as: Option<f64>,
+    seen_area: f64,
+    unseen_area: f64,
+    unit: Option<String>,
+    in_metres: bool,
+    reduction: usize,
+}
+
+/// Works out what can be seen from a place, and writes what is seen into `seen` and how high a thing must be to be seen
+/// into `heights_needed` if they are given.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn viewshed(
+    py: Python,
+    raster: &Raster,
+    at: (f64, f64),
+    crs: Option<String>,
+    band: usize,
+    eye_height: f64,
+    target_height: f64,
+    as_far_as: Option<f64>,
+    seen: Option<PathBuf>,
+    heights_needed: Option<PathBuf>,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<Seen> {
+    let crs = read(crs)?;
+    raster.open.with(py, |open| {
+        if crs.is_some() && open.raster.info().crs.is_none() {
+            return Err(Error::new_err(
+                "the file names no coordinate system, so the place cannot be converted to it",
+            ));
+        }
+        let path = open.raster.info().path.clone();
+        let placed = open.on_map(crs).map_err(failed)?;
+        let seeing = Seeing {
+            eye_height,
+            target_height,
+            as_far_as,
+            pixels_per_cell: 1,
+        };
+        let viewshed = job::run(progress, |on_progress| {
+            placed.viewshed(band, at, &seeing, on_progress)
+        })?;
+        for (file, sighting) in [
+            (seen, Sighting::Seen),
+            (heights_needed, Sighting::HeightNeeded),
+        ] {
+            if let Some(file) = file {
+                (viewshed.write(&file, &[&path], overwrite, sighting)).map_err(failed)?;
+            }
+        }
+        Ok(Seen {
+            eye: viewshed.eye,
+            ground: viewshed.ground,
+            eye_height,
+            target_height,
+            as_far_as,
+            seen_area: viewshed.seen_area,
+            unseen_area: viewshed.unseen_area,
+            unit: viewshed.unit,
+            in_metres: viewshed.in_metres,
+            reduction: viewshed.reduction,
         })
     })?
 }

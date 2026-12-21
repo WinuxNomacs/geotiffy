@@ -176,6 +176,10 @@ if not found.same and found.bands:
 along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.distances and along.values
 pond = surface.water((392500, 5818000))                              # the hollow that water from there runs down to, filled
 print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to where it spills over
+visible = surface.viewshed((392500, 5818000), eye_height=10, as_far_as=500, seen="seen.tif")
+print(visible.seen_area, visible.unseen_area)                       # what an eye 10 m up sees within 500 m
+sight = surface.line_of_sight([(391000, 5818000), (392500, 5818000)], target_height=5)
+print(sight.seen, sight.hidden)                                     # where the ground hides the top of a thing 5 m high
 ```
 
 | Tool | What it returns |
@@ -188,6 +192,8 @@ print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to wher
 | `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
 | `raster.water` | The water that a hollow holds: where and at what height it spills over (`outlet` says over a pass, off the edge or into no data), the area, the volume and the depth under the water, as high as `level` asks, and the area and the volume under each level in `curve`. `depths=` writes the depth as a file. It is not a flood: no rain, no flow, no time |
+| `raster.viewshed` | What an eye `eye_height` above a place sees, as far as `as_far_as` asks: the area seen and that not seen, of the ground itself or of what stands `target_height` high. `seen=` writes 1 where it is seen and 0 where not, and `heights_needed=` how high a thing must be to be seen. It follows the curvature of the earth |
+| `raster.line_of_sight` | The line from an eye above the first corner of a line to the top of what stands above the last: the `profile`, the height of the `line` along it, whether it is `seen`, and where the ground hides it |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.find_shift` | How far it lies from another survey of the same ground: `east`, `north` and `unit`, and `across` and `down` in pixels |
 | `raster.cut_and_fill` | How much was taken away and added since an earlier survey, on how much ground, and how much changed by less than `ignore_below`. Check `find_shift` first: shifted surveys show slopes as cut and fill |

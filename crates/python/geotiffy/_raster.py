@@ -52,11 +52,13 @@ from ._results import (
     Histogram,
     LargestDifference,
     LinedUp,
+    LineOfSight,
     Polygonized,
     Profile,
     Shift,
     Stats,
     ValueCounts,
+    Viewshed,
     Volume,
     Water,
     WaterCurve,
@@ -734,6 +736,34 @@ class Raster:
         corners = to_corners(line, 2)
         return Profile(**arrays(_engine.profile(self._engine, corners, definition(crs), self._one(band))))
 
+    def line_of_sight(
+        self,
+        line: Iterable[tuple[float, float]],
+        crs: AnyCrs | None = None,
+        *,
+        eye_height: float = 1.6,
+        target_height: float = 0.0,
+        band: int = 1,
+    ) -> LineOfSight:
+        """The line from an eye above the first corner of a line to the top of what stands above its last, and where the
+        ground hides one from the other, as `viewshed` sees it.
+
+            sight = ground.line_of_sight([(500000, 4980000), (501000, 4981000)], eye_height=2)
+            print(sight.seen, sight.hidden)
+            plt.plot(sight.profile.distances, sight.profile.values, sight.profile.distances, sight.line)
+
+        line: its corners, each with its x and y, in the coordinates of the file or in those of `crs`.
+        eye_height: how high the eye is above the ground at the first corner, and `target_height` how high what it looks at
+            stands above the ground at the last, both in the unit of the heights.
+        """
+        corners = to_corners(line, 2)
+        found = _engine.line_of_sight(
+            self._engine, corners, definition(crs), self._one(band), float(eye_height), float(target_height)
+        )
+        profile = Profile(**arrays(found.pop("profile")))
+        line_heights = np.array(found.pop("line"), np.float64)
+        return LineOfSight(**found, profile=profile, line=line_heights)
+
     def zones(
         self,
         polygons: Polygons | None = None,
@@ -855,6 +885,58 @@ class Raster:
         )
         curve = WaterCurve(**arrays({name: found.pop(name) for name in ("levels", "areas", "volumes")}))
         return Water(**found, curve=curve)
+
+    def viewshed(
+        self,
+        at: tuple[float, float],
+        crs: AnyCrs | None = None,
+        *,
+        eye_height: float = 1.6,
+        target_height: float = 0.0,
+        as_far_as: float | None = None,
+        band: int = 1,
+        seen: Path | None = None,
+        heights_needed: Path | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> Viewshed:
+        """What can be seen from an eye above a place: for the ground around it, how high a thing standing there must be for
+        the eye to see its top. It follows the curvature of the earth, and the air that bends light a little around it, when
+        the file has a coordinate system. Ground without heights hides nothing.
+
+            view = ground.viewshed((500200, 4980300), eye_height=10, as_far_as=2000, seen="seen.tif")
+            print(view.seen_area, view.unseen_area)
+
+        at: the place of the eye, with its x and y, in the coordinates of the file or in those of `crs`.
+        eye_height: how high the eye is above the ground there, and `target_height` how high what it looks at stands above
+            the ground, both in the unit of the heights. Ground counts as seen where a thing that high is seen.
+        as_far_as: how far the eye looks, in metres on the ground, or in units of the file without a coordinate system. Without
+            it, over the whole file.
+        seen: a GeoTIFF file to write what is seen into: 1 where it is, 0 where it is not, and no data (255) beyond the
+            distance and without heights.
+        heights_needed: a GeoTIFF file to write how high a thing must be to be seen into, in the unit of the heights. Both
+            cover the ground that the eye looks over. `overwrite` replaces them if they exist.
+        """
+        x, y = at
+        if seen is None and heights_needed is None and overwrite:
+            raise ValueError("overwrite is for the files of what is seen, and there are none")
+        files = [None if file is None else to_path(file) for file in (seen, heights_needed)]
+        if files[0] is not None and files[0] == files[1]:
+            raise ValueError("seen and heights_needed name the same file")
+        found = _engine.viewshed(
+            self._engine,
+            (float(x), float(y)),
+            definition(crs),
+            self._one(band),
+            float(eye_height),
+            float(target_height),
+            None if as_far_as is None else float(as_far_as),
+            files[0],
+            files[1],
+            overwrite,
+            progress,
+        )
+        return Viewshed(**found)
 
     def volumes(
         self,

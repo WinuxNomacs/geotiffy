@@ -81,6 +81,18 @@ def test_a_fork_calculates_after_its_parent_did(tmp_path, source):
     assert in_forks(work) == [0, 0, 0, 0]
 
 
+def test_a_fork_works_out_a_viewshed_after_its_parent_did(source):
+    # GDAL works it out on threads of a pool of its own, and the engine waits for them.
+    eye = (500750.5, 4982250.5)
+    expected = geotiffy.open(source).viewshed(eye, as_far_as=300).seen_area
+
+    def work(_):
+        assert geotiffy.open(source).viewshed(eye, as_far_as=300).seen_area == expected
+
+    assert in_forks(work) == [0, 0, 0, 0]
+    assert geotiffy.open(source).viewshed(eye, as_far_as=300).seen_area == expected
+
+
 def test_a_file_opened_before_a_fork_is_refused_in_it(source):
     raster = geotiffy.open(source)
 

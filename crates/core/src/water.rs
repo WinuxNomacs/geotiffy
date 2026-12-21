@@ -336,7 +336,11 @@ impl Raster {
                 (at.1 as usize / reduction).min(grid.size.1 - 1),
             );
             match grid.fill(start, filling, most.0, &mut *on_progress) {
-                Ok(water) => return Ok(water),
+                Ok(water) => {
+                    // What it reports on the way is a share of the most it could reach.
+                    report(&mut *on_progress, 1, 1)?;
+                    return Ok(water);
+                }
                 Err(Stop::TooLarge) if grid.size.0.max(grid.size.1) > 2 => reduction *= 2,
                 Err(Stop::TooLarge) => {
                     return Err(Error::new(

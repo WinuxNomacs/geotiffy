@@ -137,7 +137,7 @@ impl SeenGrid {
 }
 
 impl Viewshed {
-    /// How high a thing must be at each cell to be seen, row by row: as [`SeenGrid::needed`], at full detail.
+    /// How many cells it was worked out on, across and down.
     pub fn size(&self) -> (usize, usize) {
         (self.cells.width, self.cells.height)
     }

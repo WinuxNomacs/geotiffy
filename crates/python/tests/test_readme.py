@@ -124,6 +124,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "part.tif",
         "photo.tif",
         "points.png",
+        "seen.tif",
     ]
     results += [
         "lit.png",
@@ -147,6 +148,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert [layer.name for layer in script["shaded"].layers] == ["surface - 100", "Hillshade of surface", "surface"]
     assert script["lit"].layers[0].shade is script["heights"]
     assert script["picture"].shape == (1000, 1000, 4)
+    # Flat ground, all seen.
+    assert script["visible"].seen_area > 0 and script["visible"].unseen_area == 0 and script["sight"].seen
     check_edits(surface)
     edited = script["surface"]
     assert np.isnan(edited.at(391050, 5817050).values[0] or np.nan)

@@ -317,6 +317,78 @@ def test_water_fills_a_pool_up_to_its_notch_and_spreads_over_it_as_a_bathtub(tmp
         geotiffy.open(tmp_path / "nowhere.tif").water((20, 20), 4326)
 
 
+@pytest.fixture
+def wall(tmp_path):
+    """Flat ground at 100 m with a wall 10 m high across it, on pixels of 1 m, and an eye 30 m west of it."""
+    ground = np.full((80, 120), 100, "float32")
+    ground[:, 50] = 110
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 80, WEST + 120, NORTH)}
+    geotiffy.write(tmp_path / "wall.tif", ground, units="m", **place)
+    return geotiffy.open(tmp_path / "wall.tif"), (WEST + 20.5, NORTH - 40.5)
+
+
+def test_a_viewshed_sees_up_to_a_wall_and_over_it_only_what_stands_high(wall, tmp_path):
+    raster, eye = wall
+    view = raster.viewshed(eye)
+    assert (view.eye, view.ground, view.eye_height, view.target_height) == (eye, 100, 1.6, 0)
+    assert (view.as_far_as, view.unit, view.in_metres, view.reduction) == (None, "m", True, 1)
+    assert view.seen_area == pytest.approx(51 * 80 * GROUND, rel=1e-3)
+    assert view.unseen_area == pytest.approx(69 * 80 * GROUND, rel=1e-3)
+    assert raster.viewshed(eye, target_height=30).unseen_area == 0
+    close = raster.viewshed(eye, as_far_as=10)
+    assert (close.as_far_as, close.unseen_area) == (10, 0)
+    assert close.seen_area == pytest.approx(math.pi * 100, rel=0.1)
+    # In degrees, with the place of the eye in them.
+    degrees = (3 + 20.5 / 78_715, 45.000257)
+    assert raster.viewshed(degrees, 4326).eye == pytest.approx(degrees, abs=1e-9)
+
+    seen, needed = tmp_path / "seen.tif", tmp_path / "needed.tif"
+    raster.viewshed(eye, seen=seen, heights_needed=needed)
+    seen_values = geotiffy.open(seen).read()
+    assert seen_values.shape == (80, 120)
+    assert np.array_equal(seen_values[40], (np.arange(120) <= 50).astype("float32"))
+    needed_values = geotiffy.open(needed).read()
+    assert (needed_values[40, :51] == 0).all()
+    # Behind the wall, more the further: the line over its top.
+    assert needed_values[40, 80] == pytest.approx(18.4, abs=0.05)
+    assert np.all(np.diff(needed_values[40, 51:]) > 0)
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.viewshed(eye, seen=seen)
+    raster.viewshed(eye, seen=seen, overwrite=True)
+    with pytest.raises(ValueError, match="overwrite"):
+        raster.viewshed(eye, overwrite=True)
+    with pytest.raises(ValueError, match="the same file"):
+        raster.viewshed(eye, seen=seen, heights_needed=seen, overwrite=True)
+    for wrong, message in [
+        ({"at": (WEST - 5, NORTH)}, "outside the layer"),
+        ({"as_far_as": 0}, "more than 0"),
+        ({"eye_height": -1}, "height of the eye"),
+        ({"target_height": math.nan}, "height of what is looked at"),
+    ]:
+        with pytest.raises(geotiffy.Error, match=message):
+            raster.viewshed(**{"at": eye, **wrong})
+
+
+def test_a_line_of_sight_is_hidden_where_the_wall_rises_above_it(wall):
+    raster, eye = wall
+    end = (WEST + 80.5, NORTH - 40.5)
+    sight = raster.line_of_sight([eye, end])
+    assert not sight.seen
+    assert (sight.eye, sight.target) == (pytest.approx(101.6), 100)
+    [(start, stop)] = sight.hidden
+    assert 29 < start < 30 < stop < 31
+    assert isinstance(sight.line, np.ndarray) and len(sight.line) == len(sight.profile.distances)
+    assert sight.line[0] == pytest.approx(101.6)
+    assert sight.profile.values[0] == 100
+    assert raster.line_of_sight([eye, end], target_height=30).seen
+    # 130 m high, the eye sees over the wall: the line passes it at 115 m.
+    assert raster.line_of_sight([eye, end], eye_height=30).seen
+    with pytest.raises(geotiffy.Error, match="height of the eye"):
+        raster.line_of_sight([eye, end], eye_height=-1)
+    with pytest.raises(geotiffy.Error, match="heights under the first and the last"):
+        raster.line_of_sight([(WEST - 5, NORTH - 40.5), end])
+
+
 def test_between_two_heights_lie_the_top_of_the_box_and_the_volumes_against_each(tmp_path):
     surface = np.full((60, 80), 50, "float32")
     surface[20:40, 30:40] = 53

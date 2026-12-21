@@ -52,7 +52,7 @@ pub struct Arguments {
 }
 
 /// Two numbers with a comma between them.
-fn place(text: &str) -> Result<(f64, f64), String> {
+pub(crate) fn place(text: &str) -> Result<(f64, f64), String> {
     let numbers: Option<Vec<f64>> = (text.split(','))
         .map(|part| part.trim().parse().ok().filter(|it: &f64| it.is_finite()))
         .collect();

@@ -650,6 +650,8 @@ def test_every_tool_tells_its_progress_and_can_be_stopped(hills, classes, survey
         "count_values": raster.count_values,
         "zones": lambda **it: raster.zones(zones=hills, **it),
         "volume": lambda **it: raster.volume(5, **it),
+        "water": lambda **it: raster.water((501505, 4982502), **it),
+        "viewshed": lambda **it: raster.viewshed((501505, 4982502), seen=tmp_path / "seen.tif", **it),
         "validate": raster.validate,
     }
     before = names(tmp_path)
