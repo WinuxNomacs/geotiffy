@@ -445,6 +445,48 @@ fn the_depths_written_are_those_of_the_water_and_none_where_it_is_dry() {
         dry.write_depths(&folder.path().join("dry.tif"), &[&file], false)
             .is_err()
     );
+    assert_eq!(dry.depth_grid(100), None);
+}
+
+#[test]
+fn the_depths_to_draw_keep_the_deepest_of_the_cells_each_covers() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("basins.tif");
+    write(&file, basins);
+    let raster = Raster::open(&file).unwrap();
+    let heights = heights(&file);
+    let water = fill(&raster, A, Filling::default());
+    let wet = under(&heights, A, water.level);
+    let depth = |column: usize, row: usize| {
+        let index = row * SIZE.0 + column;
+        wet[index].then(|| (water.level - heights[index]) as f32)
+    };
+    let transform = Dataset::open(&file).unwrap().geo_transform().unwrap();
+    for most in [1000, 7] {
+        let grid = water.depth_grid(most).unwrap();
+        assert!(grid.width <= most && grid.height <= most, "{most}");
+        assert_eq!(grid.crs.unwrap().epsg, Some(32631));
+        // Its cells are squares of `step` pixels from the corner of the squares of 256 that the water reaches: here, of
+        // the raster.
+        let step = (grid.transform[1] / transform[1]).round() as usize;
+        assert_eq!(grid.width, SIZE.0.div_ceil(step), "{most}");
+        assert_eq!(
+            [grid.transform[0], grid.transform[3], grid.transform[5]],
+            [transform[0], transform[3], transform[5] * step as f64]
+        );
+        for (index, &found) in grid.depths.iter().enumerate() {
+            let (x, y) = (index % grid.width * step, index / grid.width * step);
+            let covered = (y..(y + step).min(SIZE.1))
+                .flat_map(|row| (x..(x + step).min(SIZE.0)).map(move |column| (column, row)));
+            let deepest = covered
+                .filter_map(|(column, row)| depth(column, row))
+                .reduce(f32::max);
+            match deepest {
+                Some(deepest) => assert_eq!(found, deepest, "{most}: {index}"),
+                None => assert!(found.is_nan(), "{most}: {index}: {found}"),
+            }
+        }
+    }
 }
 
 #[test]

@@ -137,6 +137,19 @@ pub struct Water {
     depths: Depths,
 }
 
+/// The depth of the water on a grid, to draw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DepthGrid {
+    pub width: usize,
+    pub height: usize,
+    /// Of its cells, as GDAL gives one.
+    pub transform: [f64; 6],
+    /// That of the raster.
+    pub crs: Option<Crs>,
+    /// Row by row, in the unit of the heights. Not a number where it is dry.
+    pub depths: Vec<f32>,
+}
+
 /// The depth of the water in the squares of cells that it reaches.
 #[derive(Debug, Clone, PartialEq)]
 struct Depths {
@@ -222,6 +235,42 @@ impl Water {
             return Err(error);
         }
         new.finish()
+    }
+
+    /// The depth of the water on the rectangle around it, with at most `most` cells along each side: each cell of the grid has
+    /// the greatest depth of those of the water that it covers, so that narrow water is not lost. `None` without water.
+    pub fn depth_grid(&self, most: usize) -> Option<DepthGrid> {
+        let tiles = &self.depths.tiles;
+        let around = tiles
+            .iter()
+            .map(|(window, _)| *window)
+            .reduce(Window::around)?;
+        let step = around.width.max(around.height).div_ceil(most.max(1)).max(1);
+        let (width, height) = (around.width.div_ceil(step), around.height.div_ceil(step));
+        let mut depths = vec![f32::NAN; width * height];
+        for (window, values) in tiles {
+            for (index, &depth) in values.iter().enumerate() {
+                if depth.is_nan() {
+                    continue;
+                }
+                let x = (window.x - around.x + index % window.width) / step;
+                let y = (window.y - around.y + index / window.width) / step;
+                let deepest = &mut depths[y * width + x];
+                if deepest.is_nan() || depth > *deepest {
+                    *deepest = depth;
+                }
+            }
+        }
+        let corner = Affine(self.depths.transform).apply((around.x as f64, around.y as f64));
+        let [_, across, x_down, _, y_across, down] =
+            self.depths.transform.map(|it| it * step as f64);
+        Some(DepthGrid {
+            width,
+            height,
+            transform: [corner.0, across, x_down, corner.1, y_across, down],
+            crs: self.depths.crs.clone(),
+            depths,
+        })
     }
 
     /// The curve, a row for each level.
