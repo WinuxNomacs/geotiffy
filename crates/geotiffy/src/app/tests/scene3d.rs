@@ -259,6 +259,24 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
 }
 
 #[test]
+fn a_click_on_the_compass_turns_north_up() {
+    let (_folder, mut window) = hills_in_3d();
+    window.get_by_label("Map").click();
+    window.run_steps(2);
+    for _ in 0..3 {
+        window.key_press(Key::Q);
+    }
+    window.run_steps(2);
+    let turned = camera(&mut window);
+    assert!(turned.heading > 0.5, "{turned:?}");
+    middle(&mut window);
+    click(&mut window, "Turn north up");
+    let after = camera(&mut window);
+    assert_eq!(after.heading, 0.0);
+    assert_eq!((after.target, after.tilt), (turned.target, turned.tilt));
+}
+
+#[test]
 fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     let (_folder, path) = hills();
     let server = TileServer::of_tiles();

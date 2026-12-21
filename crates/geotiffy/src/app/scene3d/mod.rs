@@ -514,6 +514,7 @@ impl Scene {
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
+        self.show_compass(ui, window);
         if let Some(problem) = &self.problem {
             egui::Area::new(egui::Id::unique("problem in 3D"))
                 .fixed_pos(window.left_bottom() + egui::vec2(8.0, -40.0))
@@ -616,6 +617,55 @@ impl Scene {
         if pressed(egui::Key::Home) {
             self.see_all();
         }
+    }
+
+    /// A compass at the bottom right of the view, above the credits of basemaps, whose needle points north. A click turns
+    /// north up.
+    fn show_compass(&mut self, ui: &mut Ui, window: Rect) {
+        const RADIUS: f32 = 18.0;
+        let middle = window.right_bottom() + egui::vec2(-RADIUS - 12.0, -RADIUS - 40.0);
+        let rect = Rect::from_center_size(middle, egui::Vec2::splat(RADIUS * 2.0));
+        let response = ui
+            .interact(
+                rect,
+                egui::Id::unique("compass in 3D"),
+                egui::Sense::click(),
+            )
+            .on_hover_text("North. Click to turn north up");
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Turn north up"));
+        if response.clicked() {
+            self.camera.heading = 0.0;
+        }
+        let visuals = ui.style().interact(&response);
+        let painter = ui.painter().with_clip_rect(window);
+        painter.circle(
+            middle,
+            RADIUS,
+            ui.visuals().window_fill.gamma_multiply(0.85),
+            visuals.bg_stroke,
+        );
+        // Up the screen is the way the camera looks.
+        let (sin, cos) = self.camera.heading.sin_cos();
+        let north = egui::vec2(-sin as f32, -cos as f32);
+        let side = egui::vec2(-north.y, north.x) * RADIUS * 0.22;
+        let tip = |length: f32| middle + north * RADIUS * length;
+        let half = |end: egui::Pos2, colour: egui::Color32| {
+            egui::Shape::convex_polygon(
+                vec![end, middle + side, middle - side],
+                colour,
+                egui::Stroke::NONE,
+            )
+        };
+        painter.add(half(tip(-0.5), ui.visuals().weak_text_color()));
+        painter.add(half(tip(0.5), egui::Color32::from_rgb(214, 64, 52)));
+        painter.text(
+            tip(0.72),
+            egui::Align2::CENTER_CENTER,
+            "N",
+            egui::FontId::proportional(10.0),
+            visuals.text_color(),
+        );
     }
 
     /// Looks at the whole surface from the south, as at first.
