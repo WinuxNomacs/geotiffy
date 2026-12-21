@@ -14,8 +14,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
-   polyhedral surfaces, which are read today and drawn flat) ([what is known](#later-3d)). It builds on the trial
-   ([what it showed](#done-the-3d-trial)), and the trial's check on the Mac must pass before it is merged.
+   polyhedral surfaces, which are read today and drawn flat), in three parts ([plan and decisions](#planning-3d)). It builds on the trial
+   ([what it showed](#done-the-3d-trial)). The Mac check runs once, before the phase is called done.
 2. Water and sight: fill with water, viewshed, watershed; with hydrology.
 3. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 4. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
@@ -23,7 +23,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 6. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
 7. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-8. Maps for print: scale bar, north arrow, grid, title, print layouts.
+8. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+   2026-12-20).
 9. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 10. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 11. Coming from QGIS: its styles and projects, raster attribute tables.
@@ -58,7 +59,8 @@ The surveys phase (done), 2, 4 and 5 come from research into ArcGIS: [docs/arcgi
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). Next: plan 3D with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
+([planning](#planning-3d)). Next: part 1, the 3D view in its place, on the branch `3d-1-view`. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -264,6 +266,84 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: 3D
+
+Drafted 2026-12-20 from reading the code; the open decisions are the user's. Phase 1 of "Up next". It builds on the trial
+([results](#done-the-3d-trial)) and on what [Later: 3D](#later-3d) found.
+
+### What the code has today
+
+- **The trial:** the engine's camera, tiles in sight, heights of a tile and picking (`crates/core/src/scene.rs`); the renderer and the view
+  (`app/scene3d/`), offered only while `GEOTIFFY_3D` is set. The button "3D" on the map's toolbar shows the top layer as heights, with only that
+  layer's own picture draped over them, skirts at every tile's sides (the dark teeth at the edges come from them), a grey sky, and "× heights".
+- **What is draped can come free:** the reader's threads draw each layer's tiles, vector layers included (`features.draw` for each tile in
+  `app/reader.rs`), so every layer but basemaps already has a picture for each tile of the 3D view. Basemaps are web tiles that the 2D map bends into
+  place as meshes (`app/basemaps.rs`); for the 3D view they are drawn into the map's tiles, as `geotiffy picture --basemap` does
+  (`Basemap::draw` in `map_picture.rs`).
+- **Heights of features:** `Features` keeps a height for each corner, NaN without one. TINs and polyhedral surfaces are read as polygons, one for
+  each triangle or face (`add_shape` in `features.rs`), and drawn flat. KML keeps heights only with `altitudeMode` "absolute"; "relativeToGround"
+  loses them (`finish_shape` in `markup/kml.rs`).
+- **Tools at a place** go through `View::to_map`: values at a click, "Measure length", "Measure area", the rectangle of "Export", the brush of
+  "Edit" and the line of "Compare".
+
+### Decided by the user, 2026-12-20
+
+- Tools on the surface: values at a click, "Measure length" and "Measure area". The rectangle of "Export", the brush of "Edit" and the line of
+  "Compare" switch the map back to 2D.
+- Polygons can be raised from the ground by a column or a fixed height (walls and a roof), as a third choice of "In 3D:".
+- Pictures of the 3D view outside the window come with print, in phase 8 ("Maps for print"); in this phase, "Save picture" in the window.
+- The Mac check (Metal) runs once, before the phase is called done: each part merges into `main` after Windows and Linux, and the user runs
+  `view3d-macos.sh` and the hand checks once all three parts are in.
+
+### Design, in three parts
+
+**1. The 3D view in its place.**
+- The button "3D" is always on the map's toolbar; `GEOTIFFY_3D` goes. Beside it, while the view is in 3D: "Heights from:" (any raster or live layer,
+  hidden ones too, as "Shade with:" allows; at first the top layer of one band, else the top raster's first band), "× heights", and "Light".
+- Every visible layer is draped in its order and with its opacity, as on the 2D map: rasters, live layers, vector layers on the ground and
+  basemaps. On the card, each tile's surface is drawn once for each layer over the same depth, so a change of one layer's style draws only that
+  layer again.
+- "Light" (on at first) lights the surface with the light of a relief (`Light` in the engine), from the slope of the heights, so an orthophoto
+  draped over it shows its shape.
+- The edges: cells without a height are left out, and skirts stand only at seams between tiles where both sides have heights. That ends the teeth.
+- A compass at a corner of the view shows north; a click on it turns north up.
+- "Save picture" in the menu "File" saves the 3D view when it is shown. Projects (version 5) keep whether the view is in 3D, the camera, the
+  heights layer, "× heights" and "Light".
+
+**2. Tools on the surface.** A ray from the pointer onto the heights gives the place, in place of `View::to_map`, which becomes an answer that can
+be "nothing there" (the sky). Values at a click, "Measure length" and "Measure area" take their places from it, and their lines and outlines are
+drawn over the surface; the results are those of the 2D map for the same places. The rectangle of "Export", the brush of "Edit" and the line of
+"Compare" switch the map back to 2D when chosen.
+
+**3. Vectors at their heights.**
+- In the panel "Style" of a vector layer, "In 3D:": "At their heights" (at first, when the layer has heights), "On the ground" (draped with the
+  picture, as now), or, for polygons, "Raised by:" a column or a fixed height, with walls from the ground and a roof. Features without heights
+  lie on the ground under the first choice. Style files and projects keep the choice.
+- Points as their 2D symbol, facing the camera; lines widened on the card (wgpu draws lines one pixel wide); polygons filled, triangulated by
+  ear clipping of our own (georust's earcut has `unsafe` code with open issues, and files are untrusted); TIN triangles and the faces of
+  polyhedral surfaces as surfaces, lit as the ground is. All raised by "× heights" from the same base as the ground.
+- KML: "relativeToGround" keeps its heights, above the ground in 3D; elsewhere they count as no height, as now.
+- Labels of features at their heights are written at their place on the screen, hidden when the ground is in front. A click names the
+  feature under the pointer, as in 2D.
+- Bounds: the corners sent to the card are counted against a limit, and a layer over it says so instead of failing.
+
+Each part is merged into `main` once tested on Windows and Linux and seen in the real window (`check-window`'s `view3d.ps1` and
+`view3d-wsl.sh`, extended).
+
+### For a 3D view later
+
+This is the 3D view. What it leaves for later phases: a 2D and a 3D view side by side (7, "The map, arranged"); 3D in print layouts, and
+pictures of the 3D view from the command line and Python, which need the renderer moved out of the app into a crate they share (8); point
+clouds and meshes (after the release).
+
+### What can go wrong (each gets a test)
+
+- A heights layer with holes, in degrees, far from its origin, or removed or hidden while in 3D.
+- A vector layer in another coordinate system; features with heights at some corners only; a polygon that crosses itself, has no area or
+  repeats corners (ear clipping must end, and leave it out rather than fail).
+- More corners than the card takes; a layer restyled while its tiles are on the card; the window resized; the graphics device lost.
+- A project of version 4 opens as before; one of version 5 whose heights layer is missing opens in 2D and says why.
 
 ## Planning: what changed between two surveys
 
