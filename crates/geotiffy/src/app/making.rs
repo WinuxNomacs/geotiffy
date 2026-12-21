@@ -9,10 +9,11 @@ use crate::lineup::{describe, heights_text};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp,
-    Named, Outlook, Polygonize, Polygonized, Raster, RasterInfo, Shape, Style, Task, Terrain,
-    compute, convert, join, line_up, preview, preview_computed, preview_contours, preview_joined,
-    preview_polygons, write_contours, write_polygons,
+    Area, ChangedAreas, Changing, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like,
+    LineFile, LineUp, LinedUp, Named, Outlook, Polygonize, Polygonized, Raster, RasterInfo, Shape,
+    Style, Task, Terrain, compute, convert, height_ratio, join, line_up, preview, preview_computed,
+    preview_contours, preview_joined, preview_polygons, write_change_areas, write_contours,
+    write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -23,7 +24,7 @@ use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
 use super::sources::{Candidate, Source};
 use super::status::number_text;
-use super::summing::Shapes;
+use super::summing::{AreasWritten, Shapes, Surveys};
 use form::{Form, Keep};
 pub use form::{USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled};
 
@@ -69,6 +70,12 @@ pub enum Recipe {
         /// The ground that did not change, whose heights the copy is brought onto.
         unchanged: Option<Shapes>,
     },
+    /// The areas of cut and fill between two surveys, the later one first, and not a raster.
+    ChangeAreas {
+        surveys: Box<Surveys>,
+        smallest: usize,
+        kind: LineFile,
+    },
 }
 
 impl Recipe {
@@ -82,6 +89,9 @@ impl Recipe {
             }
             Recipe::Contours { band, .. } => preview_contours(&sources[0], *band, options),
             Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
+            Recipe::ChangeAreas { surveys, .. } => {
+                preview_polygons(&sources[0], surveys.band, options)
+            }
             Recipe::LineUp {
                 band,
                 other_band,
@@ -150,6 +160,8 @@ pub enum Made {
     /// Lines or polygons, which become a vector layer, with what the user is told about them, and the coordinate system they
     /// are in.
     Drawn(PathBuf, String, Option<Crs>),
+    /// Areas of cut and fill, which become a vector layer and are listed, with what the user is told about them.
+    Areas(Box<AreasWritten>, String),
     Failed(String),
 }
 
@@ -187,6 +199,12 @@ impl Order {
             Recipe::Contours { .. } => format!("Drawing contours of {from}"),
             Recipe::Polygons { .. } => format!("Drawing polygons of {from}"),
             Recipe::LineUp { .. } => format!("Lining up {}", self.sources[0].file_name()),
+            Recipe::ChangeAreas { .. } => {
+                format!(
+                    "Numbering the cut and fill of {}",
+                    self.sources[0].file_name()
+                )
+            }
         }
     }
 
@@ -218,15 +236,18 @@ impl Order {
                 format!("{stem}-polygons.{}", kind.endings()[0])
             }
             Recipe::LineUp { .. } => after("lined-up"),
+            Recipe::ChangeAreas { kind, .. } => {
+                format!("{stem}-changes.{}", kind.endings()[0])
+            }
         }
     }
 
     /// What kind of file it is, and the endings it can have.
     pub fn kind(&self) -> (&'static str, &'static [&'static str]) {
         match &self.recipe {
-            Recipe::Contours { kind, .. } | Recipe::Polygons { kind, .. } => {
-                (lines_text(*kind), kind.endings())
-            }
+            Recipe::Contours { kind, .. }
+            | Recipe::Polygons { kind, .. }
+            | Recipe::ChangeAreas { kind, .. } => (lines_text(*kind), kind.endings()),
             _ => ("GeoTIFF", &["tif", "tiff"]),
         }
     }
@@ -235,7 +256,9 @@ impl Order {
     /// lack its ending.
     pub fn name(&self, chosen: PathBuf) -> (PathBuf, bool) {
         match &self.recipe {
-            Recipe::Contours { kind, .. } | Recipe::Polygons { kind, .. } => {
+            Recipe::Contours { kind, .. }
+            | Recipe::Polygons { kind, .. }
+            | Recipe::ChangeAreas { kind, .. } => {
                 let (file, was_asked) = saving::lines_name(chosen, *kind);
                 // A Shapefile is several files, and the user was asked about one of them.
                 let is_there = file.exists();
@@ -327,6 +350,37 @@ impl Order {
                     let unit = source.info().bands[band - 1].unit.as_deref();
                     let told = lined_up_text(result, &made, unit);
                     return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
+                Recipe::ChangeAreas {
+                    surveys, smallest, ..
+                } => {
+                    let (after, before) = (&sources[0], &sources[1]);
+                    let (band, before_band) = (surveys.band, surveys.before_band);
+                    let ratio = height_ratio(after, band, before, before_band)?;
+                    let how = Changing {
+                        ignore_below: surveys.ignore_below,
+                        smallest: *smallest,
+                        ..Changing::default()
+                    };
+                    let areas = write_change_areas(
+                        after,
+                        band,
+                        before,
+                        before_band,
+                        &how,
+                        result,
+                        options.overwrite,
+                        on_progress,
+                    )?;
+                    let told = areas_text(result, &areas, *smallest);
+                    let written = AreasWritten {
+                        areas,
+                        file: result.to_owned(),
+                        ratio,
+                        surveys: (**surveys).clone(),
+                        crs: after.info().crs.clone(),
+                    };
+                    return Ok(Made::Areas(Box::new(written), told));
                 }
             }
             .map(|()| Made::Done(result.to_owned(), None))
@@ -646,6 +700,23 @@ fn polygons_text(file: &Path, made: &Polygonized, smallest: usize) -> String {
     )
 }
 
+/// What the user is told about areas of cut and fill that have been written.
+fn areas_text(file: &Path, made: &ChangedAreas, smallest: usize) -> String {
+    let count = match made.areas.len() {
+        1 => "1 area".to_owned(),
+        count => format!("{count} areas"),
+    };
+    let left_out = match made.left_out {
+        0 => String::new(),
+        1 => format!(" 1 area of fewer than {smallest} pixels is not numbered."),
+        left_out => format!(" {left_out} areas of fewer than {smallest} pixels are not numbered."),
+    };
+    format!(
+        "Wrote {count} of cut and fill to {}.{left_out}",
+        file.display()
+    )
+}
+
 /// What the user is told about a lined up copy that has been written.
 fn lined_up_text(file: &Path, made: &LinedUp, unit: Option<&str>) -> String {
     let mut told = format!("Wrote {}. {}", file.display(), describe(&made.shift, true));
@@ -693,6 +764,9 @@ fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {
         }
         Recipe::Polygons { .. } => {
             return format!("Polygons over {width} x {height} pixels of {size}.");
+        }
+        Recipe::ChangeAreas { .. } => {
+            return format!("Areas over {width} x {height} pixels of {size}.");
         }
         _ => {}
     }

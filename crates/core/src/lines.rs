@@ -115,10 +115,13 @@ impl LineFile {
         self.read_back(file, &written, count, look)
     }
 
-    /// Writes the polygons that `fill_all` gives, with these columns, as [`LineFile::write`] writes lines. Not to a drawing.
+    /// Writes the polygons that `fill_all` gives, with these columns, as [`LineFile::write`] writes lines, as a layer of this
+    /// name where the file has one. Not to a drawing.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_areas(
         self,
         file: &Path,
+        name: &str,
         crs: Option<&Crs>,
         columns: &[(&str, OGRFieldType::Type)],
         look: &dyn Fn() -> Result<()>,
@@ -128,7 +131,7 @@ impl LineFile {
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
         let systems = (reference.as_ref(), conversion.as_ref());
-        let count = self.fill(&written, systems, columns, fill_all)?;
+        let count = self.fill(&written, name, systems, columns, fill_all)?;
         self.read_back(file, &written, count, look)
     }
 
@@ -184,6 +187,7 @@ impl LineFile {
     fn fill(
         self,
         file: &Path,
+        name: &str,
         (crs, conversion): (Option<&SpatialRef>, Option<&Conversion>),
         columns: &[(&str, OGRFieldType::Type)],
         fill_all: impl FnOnce(Fill) -> Result<()>,
@@ -194,7 +198,7 @@ impl LineFile {
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
         let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
         let layer = dataset.create_layer(LayerOptions {
-            name: "polygons",
+            name,
             srs: crs,
             ty: OGRwkbGeometryType::wkbPolygon,
             options: (self == LineFile::GeoJson).then_some(&precise),

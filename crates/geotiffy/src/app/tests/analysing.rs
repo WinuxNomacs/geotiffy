@@ -780,6 +780,119 @@ fn a_survey_is_lined_up_with_another_and_its_heights_brought_onto_unchanged_grou
 }
 
 #[test]
+fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() {
+    let folder = tempfile::tempdir().unwrap();
+    // From 30 to 270 metres east and north of the corner of the mounds, in pixels of 2 metres.
+    let (east, north) = test_files::GROUND_CORNER;
+    let corner = (east + 30.0, north + 270.0);
+    let before = folder.path().join("before.tif");
+    test_files::write_ground(&before, corner, 2.0, (120, 120), (0.0, 0.0), |_, _| 0.0);
+    // A heap of 2 metres, 40 metres square, and a pit of 1, 20 metres square.
+    let change = |x: f64, y: f64| match (x, y) {
+        _ if (100.0..140.0).contains(&x) && (200.0..240.0).contains(&y) => 2.0,
+        _ if (60.0..80.0).contains(&x) && (60.0..80.0).contains(&y) => -1.0,
+        _ => 0.0,
+    };
+    let after = folder.path().join("after.tif");
+    test_files::write_ground(&after, corner, 2.0, (120, 120), (0.0, 0.0), change);
+    // Placed 3 metres east and 2 south of where its pixels were taken.
+    let shifted = folder.path().join("shifted.tif");
+    test_files::write_ground(&shifted, corner, 2.0, (120, 120), (3.0, -2.0), |_, _| 0.0);
+    let mut window = open(&[&shifted, &before, &after]);
+    use_tool(&mut window, "after", "Cut and fill");
+    choose(&mut window, "Before:", "before");
+    write_in(&mut window, "Ignore changes smaller than:", "0.01");
+    click(&mut window, "Measure");
+    wait(&mut window, "the change", is_quiet);
+    window.get_by_label("Cut and fill of after since before");
+    assert!(window.query_by_label_contains("look shifted").is_none());
+    let open_raster = |path: &Path| geotiffy_core::Raster::open(path).unwrap();
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let found = (open_raster(&after))
+        .cut_and_fill(1, &open_raster(&before), 1, 0.01, &mut go_on)
+        .unwrap();
+    // 400 pixels raised by 2, and 100 lowered by 1, on a little more than 4 square metres each.
+    assert!((found.fill / 3200.0 - 1.0).abs() < 0.01, "{found:?}");
+    assert!((found.cut / 400.0 - 1.0).abs() < 0.01, "{found:?}");
+    let csv = save_sums(&mut window, &folder.path().join("change.csv"));
+    assert_eq!(csv.trim_start_matches('\u{feff}'), found.table().csv());
+
+    click(&mut window, "Show the change on the map");
+    wait(&mut window, "the live layer", is_quiet);
+    assert_eq!(layers(&mut window)[0], "Change since before");
+    let app_now = app(&mut window);
+    let LayerData::Raster(raster) = &app_now.map.layers()[0].data else {
+        panic!("not a raster")
+    };
+    let geotiffy_core::Colours::Ramp { channel, .. } = &raster.style.colours else {
+        panic!("not in a ramp")
+    };
+    let range = channel.range.unwrap();
+    assert!((range.low() + 2.0).abs() < 1e-3 && (range.high() - 2.0).abs() < 1e-3);
+    let layer = app_now.map.layers()[0].id();
+    let (_in_use, live) = app_now.shown[&layer].file.open().unwrap();
+    let whole = geotiffy_core::Window {
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 120,
+    };
+    let values = live.read(1, whole, 120, 120).unwrap();
+    // The ignored changes have no data: on the map, they are see-through.
+    let at = |column: usize, row: usize| values[row * 120 + column];
+    assert!((at(45, 20) - 2.0).abs() < 1e-3, "{}", at(45, 20));
+    assert!((at(20, 100) + 1.0).abs() < 1e-3, "{}", at(20, 100));
+    assert!(at(5, 5).is_nan(), "{}", at(5, 5));
+
+    write_in(&mut window, "Smallest area:", "5");
+    wait(&mut window, "what will be made", is_quiet);
+    assert!(is_enabled(&window, "Write the areas"));
+    let context = window.ctx.clone();
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "after-changes.gpkg");
+    let result = folder.path().join("changes.gpkg");
+    let chosen = result.clone();
+    app(&mut window).write(Maker::Analysis, order, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the areas", is_quiet);
+    window.get_by_label_contains(&format!(
+        "Wrote 2 areas of cut and fill to {}",
+        result.display()
+    ));
+    window.get_by_label("Areas of cut and fill of after since before");
+    assert_eq!(layers(&mut window)[0], "areas");
+    let app_now = app(&mut window);
+    let LayerData::Vector(areas) = &app_now.map.layers()[0].data else {
+        panic!("not a vector")
+    };
+    assert!(
+        matches!(&areas.style.colours, geotiffy_core::ColourBy::Values { column, .. } if column == "change")
+    );
+    assert!(areas.style.label.is_some());
+    let written = test_files::read_changed_areas(&result);
+    assert_eq!(written.len(), 2);
+    // The heap is the first, and the map goes there.
+    // The table scrolls on its own, so the panel is scrolled to what lies below it.
+    window.get_by_label("Close the numbers").scroll_to_me();
+    window.run_steps(4);
+    (window.get_by_role_and_label(egui::Role::Link, "1")).click();
+    window.run_steps(4);
+    let view = app(&mut window).view.unwrap();
+    let heap = (east + 120.0, north + 220.0);
+    assert!(
+        (view.centre.0 - heap.0).abs() < 1.0 && (view.centre.1 - heap.1).abs() < 1.0,
+        "{:?}",
+        view.centre
+    );
+
+    // The same ground, placed wrongly.
+    choose(&mut window, "Before:", "shifted");
+    click(&mut window, "Measure");
+    wait(&mut window, "the change", is_quiet);
+    window.get_by_label_contains("The surveys look shifted. ");
+    window.get_by_label("The surveys look shifted: see the panel Results.");
+}
+
+#[test]
 fn contours_in_a_drawing_lie_on_their_raster_also_on_a_map_in_another_system() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);

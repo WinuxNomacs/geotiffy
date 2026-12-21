@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Shade, Style, Table,
+    Area, Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Shade, Style, Table,
     VectorInfo, VectorStyle,
 };
 
@@ -77,6 +77,8 @@ pub enum Action {
     Draw,
     /// Closes the numbers that were summed up.
     CloseNumbers,
+    /// Shows a part of the map, given in a coordinate system that may not be its own.
+    ShowPlace(Area, Option<Crs>),
     /// Asks where to write a table. The name is only suggested, and the sources are never replaced.
     SaveTable {
         table: Box<Table>,

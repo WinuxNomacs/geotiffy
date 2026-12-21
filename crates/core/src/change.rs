@@ -1,6 +1,6 @@
 //! What changed between two surveys of the same ground: the cut and the fill, and the areas of each.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{self, RefCell};
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -21,6 +21,7 @@ use crate::placed::{Affine, Area};
 use crate::polygonize::{MOST_POLYGONS, NO_VALUE, copy_polygons, draw};
 use crate::raster::Raster;
 use crate::relief::metres_of;
+use crate::table::{Cell, Table};
 use crate::within::Within;
 
 /// Each group that areas are put together from takes memory: with this many, about 1.3 GB.
@@ -55,6 +56,90 @@ impl CutAndFill {
     pub fn net(&self) -> f64 {
         self.fill - self.cut
     }
+
+    /// In one row.
+    pub fn table(&self) -> Table {
+        let titles = [
+            "cut",
+            "fill",
+            "net",
+            "cut_area",
+            "fill_area",
+            "ignored_cut",
+            "ignored_fill",
+            "ignored_area",
+            "area_without_data",
+            "largest_cut",
+            "largest_fill",
+        ];
+        let row = vec![
+            Cell::Number(self.cut),
+            Cell::Number(self.fill),
+            Cell::Number(self.net()),
+            Cell::Number(self.cut_area),
+            Cell::Number(self.fill_area),
+            Cell::Number(self.ignored_cut),
+            Cell::Number(self.ignored_fill),
+            Cell::Number(self.ignored_area),
+            Cell::Number(self.area_without_data),
+            self.largest_cut.into(),
+            self.largest_fill.into(),
+        ];
+        Table::new(titles.map(str::to_owned).to_vec(), vec![row])
+    }
+}
+
+impl ChangedAreas {
+    /// One row for each numbered area.
+    pub fn table(&self) -> Table {
+        let titles = [
+            "number", "change", "pixels", "area", "volume", "largest", "west", "south", "east",
+            "north",
+        ];
+        let rows = self.areas.iter().map(|area| {
+            let Area {
+                west,
+                south,
+                east,
+                north,
+            } = area.bounds;
+            vec![
+                Cell::Count(area.number as u64),
+                Cell::Text(change_name(area.is_cut).to_owned()),
+                Cell::Count(area.pixels),
+                Cell::Number(area.area),
+                Cell::Number(area.volume),
+                Cell::Number(area.largest),
+                Cell::Number(west),
+                Cell::Number(south),
+                Cell::Number(east),
+                Cell::Number(north),
+            ]
+        });
+        Table::new(titles.map(str::to_owned).to_vec(), rows.collect())
+    }
+}
+
+/// What a file of areas says that an area is.
+fn change_name(is_cut: bool) -> &'static str {
+    if is_cut { "cut" } else { "fill" }
+}
+
+/// What the heights in a band of an earlier survey are multiplied by to be in the unit of those of a later one.
+pub fn height_ratio(
+    after: &Raster,
+    band: usize,
+    before: &Raster,
+    before_band: usize,
+) -> Result<f64> {
+    let own = &after.number_band(band)?.unit;
+    let others = &before.number_band(before_band)?.unit;
+    if others == own {
+        return Ok(1.0);
+    }
+    let length = metres_of(others.as_deref())
+        .map_err(|error| error.context(before.info().path.display()))?;
+    Ok(length / metres_of(own.as_deref())?)
 }
 
 /// How the areas of cut and fill are found.
@@ -167,7 +252,7 @@ pub fn write_change_areas(
         let folder = new.path().parent().expect("it lies in a folder");
         let (values, drawn) = (folder.join("~classes.tif"), folder.join("~areas.gpkg"));
 
-        let (on_progress, done) = (RefCell::new(on_progress), Cell::new(0.0));
+        let (on_progress, done) = (RefCell::new(on_progress), cell::Cell::new(0.0));
         let note = |part: f64| {
             done.set(part);
             (*on_progress.borrow_mut())(part)
@@ -246,7 +331,7 @@ pub fn write_change_areas(
             ("largest", OGRFieldType::OFTReal),
         ];
         let count = groups.len() as u64;
-        let written = file.write_areas(new.path(), crs, &columns, &look, |fill| {
+        let written = file.write_areas(new.path(), "areas", crs, &columns, &look, |fill| {
             copy_polygons(&drawn, count, &note, &mut |_, polygon| {
                 let Some(&index) = first_pixel(&polygon, to_pixels).and_then(|it| numbers.get(&it))
                 else {
@@ -256,7 +341,7 @@ pub fn write_change_areas(
                 let number = i32::try_from(index + 1).expect("at most a million");
                 let fields = [
                     Field::Whole(number),
-                    Field::Text(if group.is_cut { "cut" } else { "fill" }),
+                    Field::Text(change_name(group.is_cut)),
                     Field::Number(group.area),
                     Field::Number(group.volume * own),
                     Field::Number(group.largest),
@@ -349,15 +434,7 @@ impl<'a> Summing<'a> {
             ));
         }
         let about = after.number_band(band)?;
-        let others = &before.number_band(before_band)?.unit;
-        let ratio = match *others == about.unit {
-            true => 1.0,
-            false => {
-                let length = metres_of(others.as_deref())
-                    .map_err(|error| error.context(before.info().path.display()))?;
-                length / metres_of(about.unit.as_deref())?
-            }
-        };
+        let ratio = height_ratio(after, band, before, before_band)?;
         let within = Within::new(&[(after, band), (before, before_band)], false, None)?;
         let own = match within.in_metres() {
             true => metres_of(about.unit.as_deref())?,
