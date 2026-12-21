@@ -13,7 +13,8 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Water and sight: fill with water, viewshed, watershed; with hydrology.
+1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
+   ([plan and decisions](#planning-water-and-sight)).
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -57,7 +58,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Next: part 1, "Fill with water". macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -303,6 +304,86 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: water and sight
+
+Drafted 2026-12-21 from reading the code and GDAL 3.13.4's source; the open decisions are the user's. Phase 1 of "Up next". The features
+are those the [feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go) gives it (viewshed, hydrology) and the three of
+[docs/arcgis-features.md](docs/arcgis-features.md) ("5. Water and sight").
+
+### What the code has today
+
+- **Volumes:** above and below a level, a rim or another raster, within outlines (`crates/core/src/volumes.rs`, the tool "Volume"), with
+  areas in square metres also in degrees (`relief.rs`, `within.rs`). "Values between two limits" gives area and volume too.
+- **Places from the map:** a tool draws a line, an outline or a rectangle (`Measuring` in `app/measuring.rs`); none takes a single point yet.
+  In 3D a point is where a ray meets the drawn heights (`Placing::clicked`), so a tool that takes a point works there too.
+- **Layers to show results:** files, and live layers of a formula or of terrain (`live.rs`); vector layers for lines and polygons.
+- **GDAL 3.13.4** has a viewshed (`GDALViewshedGenerate` in `alg/gdal_alg.h`): an observer height, a target height, a largest distance,
+  the curvature of the earth with refraction, and as output either seen and unseen or how high a thing must be to be seen there
+  (`GVOT_MIN_TARGET_HEIGHT_FROM_GROUND`). It reads the heights line by line and works on GDAL's pool of threads (`repair_threads` in
+  `build.rs` already mends that pool for forked processes). Also `GDALIsLineOfSightVisible`. It has no hydrology.
+- **Timed here** (2026-12-21, synthetic hills in memory, VS Code, Docker and Logi Options running, so rough): the viewshed of a whole
+  raster of 1024 x 1024 in 40 ms, 2048 x 2048 in 130 ms, 4096 x 4096 in 490 ms; within 300 pixels of the observer 14 ms at any size.
+  So it can follow the pointer on the level the map shows, a few times a second, and a click can work it out at full detail.
+- **Bounds:** the tools that cannot work tile by tile hold at most about 1 to 1.3 GB (`MOST_PIECES` in `change.rs`, `MOST_PIXELS_READ` in
+  `lineup.rs`).
+
+### Decided by the user, 2026-12-21
+
+- "Fill with water" may set the water above the spill height: it then spreads over the pass to all connected ground below the level, as in
+  a bathtub, and says that real water would run out at the spill height.
+- The curve of height, area and volume is only inside "Fill with water" (it stays "Out" as a tool of its own).
+- "Water flow" takes a layer of any size at full detail in this phase: tiled methods, not a bound.
+
+### Design, in five parts
+
+Each part: the engine, the command line, Python, the window, and 3D (each tool that takes a point takes it on the surface too). Cancelling
+and progress go through `job.rs`. Heights in feet or degrees are handled as `terrain` does.
+
+**1. Fill with water.** The tool "Fill with water" in "Analyse": a click in a hollow. The engine raises the water from the click, the lowest
+ground at its shore first (a priority queue), until it would run out: that is the height at which the hollow spills over, and where. It gives
+the deepest point, and at a level ("Water at:", from the bottom up, at first the spill height, and higher as a bathtub) the area, the volume,
+the greatest and the mean depth, with a chart below the map of the area and the volume under each level. The water is drawn on the map as a depth in blues, and in 3D as a flat, half see-through surface at its level. "Make a file" writes
+the depth. It says that it is the water a hollow holds, not a flood: no rain, no flow, no time. `geotiffy water <file> --at <x,y> [--level]`
+(JSON as the other commands), `Raster.water(at=..., level=...)` in Python. Bound: the water covers at most a set number of cells, over which
+it is worked out on a coarser level and says so.
+
+**2. What can be seen.** The tool "Viewshed" in "Analyse": "Eye height:" (1.6 m at first), "Target height:" (0 m), "As far as:" (a distance, or
+the whole layer), "Show:" seen and unseen, or how high a thing must be to be seen. While the tool is open, what can be seen follows the pointer,
+worked out on the level the map shows (the newest place once the one before is done); a click fixes the eye and works it out at full detail.
+Seen and unseen are drawn over the map and draped in 3D, with the eye marked. "Make a file". The profile along a line gains "Line of sight":
+the line from an eye over the first corner to the last, and where the ground hides it. `geotiffy viewshed`, `Raster.viewshed(...)`.
+
+**3. Water flow: filled, directions, drained area.** The tool "Water flow" in "Analyse", from a heights layer of any size, at full detail:
+the heights with their hollows filled, the direction of flow (D8: to the steepest of the eight neighbours), and the area that drains through
+each cell (in square metres), each as a file. Our own code, tiled, from the published methods (not from RichDEM's code): Priority-Flood
+(Barnes, Lehman and Mulla, 2014, [arXiv 1511.04463](https://arxiv.org/abs/1511.04463)) over tiles, which pass only their edges to each other
+(Barnes, 2016, Computers & Geosciences 96, [arXiv 1606.06204](https://arxiv.org/abs/1606.06204)), and the drained area over tiles in the same
+way (Barnes, 2017, Environmental Modelling & Software 92, [arXiv 1608.04431](https://arxiv.org/abs/1608.04431); it is for flow to one
+neighbour, as D8 is, and leaves out D-infinity). Tiles not in use wait in files of the job's scratch folder, so memory stays bounded. To settle
+from the papers before building: flat ground across tiles (routed towards the lower edge and away from the higher one, as in Barnes, Lehman
+and Mulla's companion paper of 2014; filling with a tiny rise in Float64 is the fallback). No data counts as an outlet, as the edge does.
+`geotiffy flow`, Python. Checked against a version that works on the whole layer at once, on layers small enough for it, and on tiles of
+odd sizes.
+
+**4. Streams and basins.** From part 3: streams, where the drained area is at least "Streams drain at least:" (hectares), as lines with their
+order (Strahler, 1957), followed across tiles; basins, each the land that drains to one outlet, as a raster and as polygons (`polygonize.rs`).
+`geotiffy flow --streams --basins`, Python.
+
+**5. Two plain questions at a click.** In "Water flow" too, without filling anything first: "Where does water from here go?" (the path
+downhill to an outlet or a hollow, drawn as a line, with its length and drop) and "What drains to here?" (the watershed of the place, moved
+onto the strongest stream within a few pixels, drawn as an outline with its area; "Make a file" writes the polygon). From part 3's
+directions, worked out once for the layer and kept while it is unchanged; reading only the tiles the path or the watershed reaches.
+
+### What can go wrong (each gets a test)
+
+- A click on no data or outside the layer; a hollow open to the edge or to no data (it spills there at once); flat ground; a hollow larger than
+  the bound; a level above the spill height, and one above the whole layer.
+- Heights in feet, in degrees, with a mask, with holes; a heights layer that is a live layer; one changed by an edit while a result is shown.
+- An eye outside the layer, or over no data; a distance of 0; a target height that no place reaches.
+- Ground with no slope anywhere; a hollow or a flat that spans many tiles; a stream that runs along a tile's edge; tiles of one row or
+  column; a stream threshold larger than the layer; basins that touch only at a corner; a full disk while tiles wait in files.
+- Cancelling each tool; Python in a forked process while GDAL's pool works (the viewshed).
 
 ## Planning: 3D
 

@@ -96,5 +96,5 @@ Needs one rule for large files: first on the overview, then in a limited area at
 
 - **Theme 1:** the exit code of `compare` for "the files differ". 0, 1, 2 and 130 are taken. Proposed: 3.
 - **Theme 2:** whether the record of how a file was made is on by default. Proposed: yes, with a switch.
-- **Theme 5:** "Hypsometric curves" are "Out". A curve of height, area and volume inside "Fill with water" comes close. Proposed: only there.
+- **Theme 5:** "Hypsometric curves" are "Out". A curve of height, area and volume inside "Fill with water" comes close. Decided (the user, 2026-12-21): only there.
 - **Reading point clouds** (LAS, LAZ) into a raster would fit drone work, but opens a new kind of data. Not chosen, only noted.
