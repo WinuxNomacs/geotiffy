@@ -211,16 +211,22 @@ and "drawn with" naming the Apple GPU in their output:
 
 ```bash
 cargo nextest run --release --locked -p geotiffy -p geotiffy-core --no-capture -E 'test(scene)'
-bash .claude/skills/check-window/view3d-macos.sh "$out" "$out/hills.tif"
+python3 -I .claude/skills/check-window/make_lifted.py "$out"
+bash .claude/skills/check-window/view3d-macos.sh "$out" "$out/hills.tif" "$out/lifted.geojson"
 ```
 
 The script presses "3D" through Accessibility, clicks the map with `click-macos.swift` (a pressed button keeps the keys), and presses keys
 through System Events' `key code`. Expect "still open: good", "log: 0 lines" and: the 2D map (`3d-2d.png`), the hills tilted under a grey
-sky (`3d.png`), turned with "height" in the status bar (`3d-turned.png`), tilted with the sky lighter at the top (`3d-tilted.png`), nearer
-(`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), in a smaller and a larger window (`3d-small.png`,
-`3d-large.png`; the screen may cap the larger one), and the 2D map again (`3d-off.png`). `click-macos.swift` cannot drag: a drag on the map
+sky with the compass at the bottom right (`3d.png`), turned with "height" in the status bar and the compass turned too (`3d-turned.png`),
+north up again (`3d-north.png`), without the light (`3d-unlit.png`), tilted with the sky lighter at the top (`3d-tilted.png`), nearer
+(`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), the values of a click below the middle in "Results"
+with its mark on the ground (`3d-values.png`), a line of three corners measured over the hills with its length (`3d-measured.png`), the
+features of `make_lifted.py` above the ground in orange with their labels, opened through the system's dialog (`3d-lifted.png`), in a
+smaller and a larger window (`3d-small.png`, `3d-large.png`; the screen may cap the larger one), and the 2D map again with the features
+flat on it (`3d-off.png`). `click-macos.swift` cannot drag: a drag on the map
 (the surface follows the pointer), a right-drag (turns and tilts), the wheel and the trackpad (two fingers to scroll nearer, a pinch to
-zoom) are tried by hand by the user, who says what each did. Then the frame times on the Apple GPU, as on Windows above, with the hills and
+zoom) are tried by hand by the user, who says what each did, with the list "Heights from:", "Save picture" in 3D, and a project
+saved in 3D opening in 3D. Then the frame times on the Apple GPU, as on Windows above, with the hills and
 a large file (16384 x 16384 float32, tiled, DEFLATE, overviews 2 to 64).
 
 Expect no crash, an empty log, and pictures like those of Windows, with sharp text on a Retina screen.

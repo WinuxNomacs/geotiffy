@@ -1,9 +1,12 @@
 #!/bin/bash
-# Turns the 3D view in the real window on macOS (Metal) by keys and resizes, and captures it. Run from the repository root, with the built
-# program. Needs the permissions to record the screen and to control the computer (Accessibility) for the program that runs this.
-# Usage: view3d-macos.sh <out folder> <file.tif>
+# Turns the 3D view in the real window on macOS (Metal) by keys, the compass and "Light", clicks for the values and a measured line on the
+# ground, opens features above the ground (a file of make_lifted.py, if given) through the system's dialog, resizes, and captures each.
+# Run from the repository root, with the built program. Needs the permissions to record the screen and to control the computer
+# (Accessibility) for the program that runs this.
+# Usage: view3d-macos.sh <out folder> <file.tif> [lifted.geojson]
 set -u
 out=$(cd "$1" && pwd)
+lifted=${3:+$(cd "$(dirname "$3")" && pwd)/$(basename "$3")}
 here=$(cd "$(dirname "$0")" && pwd)
 export GEOTIFFY_SETTINGS="$out/settings.ron"
 rm -f "$GEOTIFFY_SETTINGS"
@@ -13,6 +16,7 @@ pid=$!
 ax() { osascript "$here/ax-macos.applescript" "$pid" "$@"; }
 # A key by its key code (System Events), which reaches the program as a real key does.
 key() { osascript -e "tell application \"System Events\" to key code $1"; sleep 0.5; }
+click() { swift "$here/click-macos.swift" "$1" "$2"; sleep 0.5; }
 size() { osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to set size of window 1 to {$1, $2}"; }
 shot() { screencapture -x -o -l "$window" "$out/$1.png" && echo "$1: $(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/ { printf "%s ", $2 }')"; }
 window=
@@ -31,9 +35,15 @@ else
     shot 3d
     # A pressed button keeps the keys: a click on the map takes them back.
     read -r x y w h <<<"$(ax frame Map)"
-    swift "$here/click-macos.swift" $((x + w / 2)) $((y + h / 2)); sleep 1
+    cx=$((x + w / 2)) cy=$((y + h / 2))
+    click $cx $cy
     key 12; key 12; sleep 2 # Q twice
     shot 3d-turned
+    ax press "Turn north up"; sleep 2
+    shot 3d-north
+    ax press Light; sleep 2
+    shot 3d-unlit
+    ax press Light; click $cx $cy
     key 116; key 116; sleep 2 # Page Up twice
     shot 3d-tilted
     key 24; key 24; sleep 3 # + (the key of = and +) twice
@@ -42,6 +52,22 @@ else
     shot 3d-ahead
     key 115; sleep 3 # Home
     shot 3d-home
+    # Below the middle, on the hills: the values there, and a line measured over them, finished with Enter.
+    click $cx $((cy + 120)); sleep 2
+    shot 3d-values
+    ax press "Measure length"
+    for by in -150 0 150; do click $((cx + by)) $((cy + 80 + ${by#-} / 3)); done
+    key 36; sleep 2
+    shot 3d-measured
+    ax press "Measure length"
+    if [ -n "$lifted" ]; then
+        ax press File; sleep 0.5; ax press Open; sleep 2
+        # The system's dialog: Cmd+Shift+G takes a whole path, and Return opens it.
+        osascript -e 'tell application "System Events" to keystroke "g" using {command down, shift down}'; sleep 1
+        osascript -e "tell application \"System Events\" to keystroke \"$lifted\""; sleep 1
+        key 36; sleep 1; key 36; sleep 5
+        shot 3d-lifted
+    fi
     size 900 600; sleep 3
     shot 3d-small
     size 1900 1150; sleep 3

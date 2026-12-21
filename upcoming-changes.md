@@ -60,7 +60,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts, after which the phase is done; then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts ([results](#the-check-on-the-mac-of-all-three-parts)): the script passed on 2026-12-21, the hand checks are the user's, after which the phase is done; then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -327,7 +327,25 @@ Drafted 2026-12-20 from reading the code; the open decisions are the user's. Pha
 - The Mac check (Metal) runs once, before the phase is called done: each part merges into `main` after Windows and Linux, and the user runs
   `view3d-macos.sh` and the hand checks once all three parts are in.
 
-### Design, in three parts
+### The check on the Mac of all three parts
+
+2026-12-21, Apple M4 Pro, macOS 26.7.3, `main` at 2e6a0f4:
+- **The tests:** the 3D ones (`-E 'test(scene)'`) all pass, drawn on the Apple M4 Pro (Metal). The whole suite: 1104 of 1105 pass. The one that
+  fails, `live::a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does` (`crates/core/tests/live.rs:178`), is not
+  3D and fails each time on the Mac (3 of 3, also alone): at pixel 0, 0, which `gdalwarp` leaves uncovered, the live layer gives 0 in place of
+  none. It passes on Windows and Linux. For the Windows session: find why, on its own branch.
+- **The real window** (`view3d-macos.sh`, now with the steps of parts 1 to 3, the lifted file opened through the system's dialog): no crash, an
+  empty log, sharp text. Seen: "Heights from:", "× heights" and "Light" beside "3D", on a second row, and on a third in the small window; the
+  compass at the bottom right, turned with the view, and north up after a click on it; the light off and on; the values of a click and its
+  mark on the ground; a line of three corners measured over the hills, 8624.79 m; the features of `make_lifted.py` above the ground in orange
+  with their labels (the hall, the ridge, the two tops), and flat on the 2D map. No teeth below the edges any more, and no stray pixel of sky
+  seen.
+- **Frame times** (`frame_times`, Task Manager TMOG at about 30% of a core and WindowServer at 25% running): the hills, a frame 2.0 and 2.4 ms,
+  drawing 2.6 and 4.2 ms, 135 tiles kept; the large file made on the Mac as for the trial, 2.9 and 9.1 ms, 4.5 and 7.9 ms, 553 tiles kept.
+  A little slower than the trial's (1.7 and 2.5 ms medians), with every layer draped and lit, and within a frame at 60 per second.
+- **By hand, still to do by the user:** a drag, a right-drag, the wheel, two fingers and a pinch on the trackpad; the list "Heights from:";
+  "Save picture" in 3D; a project saved in 3D opening in 3D.
+
 
 **1. The 3D view in its place.**
 - The button "3D" is always on the map's toolbar; `GEOTIFFY_3D` goes. Beside it, while the view is in 3D: "Heights from:" (any raster or live layer,
