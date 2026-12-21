@@ -9,11 +9,11 @@ use crate::lineup::{describe, heights_text};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, ChangedAreas, Changing, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like,
-    LineFile, LineUp, LinedUp, Named, Outlook, Polygonize, Polygonized, Raster, RasterInfo, Shape,
-    Style, Task, Terrain, compute, convert, height_ratio, join, line_up, preview, preview_computed,
-    preview_contours, preview_joined, preview_polygons, write_change_areas, write_contours,
-    write_polygons,
+    Area, ChangedAreas, Changing, Contours, ConvertOptions, Crs, Flow, FlowFiles, Joining, LayerId,
+    Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook, Polygonize, Polygonized, Raster,
+    RasterInfo, Shape, Style, Task, Terrain, compute, convert, height_ratio, join, line_up,
+    preview, preview_computed, preview_contours, preview_joined, preview_polygons,
+    write_change_areas, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -76,6 +76,24 @@ pub enum Recipe {
         smallest: usize,
         kind: LineFile,
     },
+    /// Where water runs over the whole layer, at its own pixels.
+    Flow {
+        band: usize,
+        made: FlowMade,
+    },
+}
+
+/// The file of "Water flow".
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum FlowMade {
+    #[default]
+    Drained,
+    Directions,
+    Filled,
+}
+
+impl FlowMade {
+    pub const ALL: [FlowMade; 3] = [FlowMade::Drained, FlowMade::Directions, FlowMade::Filled];
 }
 
 impl Recipe {
@@ -91,6 +109,14 @@ impl Recipe {
             Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
             Recipe::ChangeAreas { surveys, .. } => {
                 preview_polygons(&sources[0], surveys.band, options)
+            }
+            // The form does not apply: the whole layer, as it is.
+            Recipe::Flow { band, .. } => {
+                let one = ConvertOptions {
+                    bands: vec![*band],
+                    ..ConvertOptions::default()
+                };
+                preview(&sources[0], &one)
             }
             Recipe::LineUp {
                 band,
@@ -205,6 +231,7 @@ impl Order {
                     self.sources[0].file_name()
                 )
             }
+            Recipe::Flow { .. } => format!("Following the water over {from}"),
         }
     }
 
@@ -239,6 +266,11 @@ impl Order {
             Recipe::ChangeAreas { kind, .. } => {
                 format!("{stem}-changes.{}", kind.endings()[0])
             }
+            Recipe::Flow { made, .. } => after(match made {
+                FlowMade::Drained => "drained",
+                FlowMade::Directions => "directions",
+                FlowMade::Filled => "filled",
+            }),
         }
     }
 
@@ -381,6 +413,28 @@ impl Order {
                         crs: after.info().crs.clone(),
                     };
                     return Ok(Made::Areas(Box::new(written), told));
+                }
+                Recipe::Flow { band, made } => {
+                    let file = Some(result.to_owned());
+                    let files = match made {
+                        FlowMade::Drained => FlowFiles {
+                            drained: file,
+                            ..FlowFiles::default()
+                        },
+                        FlowMade::Directions => FlowFiles {
+                            directions: file,
+                            ..FlowFiles::default()
+                        },
+                        FlowMade::Filled => FlowFiles {
+                            filled: file,
+                            ..FlowFiles::default()
+                        },
+                    };
+                    let source = &sources[0];
+                    let flow = source.flow(*band, &files, options.overwrite, on_progress)?;
+                    let unit = source.info().bands[band - 1].unit.as_deref();
+                    let told = flow_text(result, &flow, *made, unit);
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
             }
             .map(|()| Made::Done(result.to_owned(), None))
@@ -726,6 +780,40 @@ fn lined_up_text(file: &Path, made: &LinedUp, unit: Option<&str>) -> String {
     told
 }
 
+/// What the user is told about a file of "Water flow" that has been written.
+fn flow_text(file: &Path, flow: &Flow, made: FlowMade, unit: Option<&str>) -> String {
+    let wrote = format!("Wrote {}.", file.display());
+    match made {
+        FlowMade::Filled => {
+            let deepest = match unit.filter(|unit| !unit.is_empty()) {
+                Some(unit) => format!("{} {unit}", number_text(flow.deepest)),
+                None => number_text(flow.deepest),
+            };
+            match flow.raised {
+                0 => format!("{wrote} There were no hollows to fill."),
+                1 => format!("{wrote} 1 pixel was raised, by {deepest}."),
+                raised => format!("{wrote} {raised} pixels were raised, by at most {deepest}."),
+            }
+        }
+        FlowMade::Directions => format!(
+            "{wrote} Each pixel says where its water goes: 1 to the east, 2 to the south-east, and so on clockwise to 128 to the north-east, and 0 where it leaves the layer."
+        ),
+        FlowMade::Drained => {
+            let square = match flow.in_metres {
+                true => "m²",
+                false => "square units",
+            };
+            match flow.largest_drained {
+                Some(largest) => format!(
+                    "{wrote} Each pixel holds the area whose water runs through it, its own included, in {square}. The most is {} {square}.",
+                    number_text(largest)
+                ),
+                None => wrote,
+            }
+        }
+    }
+}
+
 /// What the user is told about lines that have been written.
 fn drawn_text(file: &Path, contours: &Contours) -> String {
     let lines = match contours.lines {
@@ -767,6 +855,9 @@ fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {
         }
         Recipe::ChangeAreas { .. } => {
             return format!("Areas over {width} x {height} pixels of {size}.");
+        }
+        Recipe::Flow { .. } => {
+            return format!("The whole layer, {width} x {height} pixels of {size}.");
         }
         _ => {}
     }

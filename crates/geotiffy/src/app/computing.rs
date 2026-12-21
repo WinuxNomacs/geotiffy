@@ -1,15 +1,18 @@
 //! The tools of the panel "Analyse" that compute a new file: formulas, tables of new values, the removal of small patches, the
-//! shape of the ground, colours, contours, polygons, and lining up.
+//! shape of the ground, colours, contours, polygons, lining up, and where water runs.
 
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Candidate as Signs, Channel, Choice, Colours, Formula, Index, Levels, Light, LineFile, LiveOf,
-    Numbers, Part, Patches, Polygonize, Reclassification, Row, Rule, Style, Task, Terrain, choose,
+    Numbers, Part, Patches, Polygonize, Ramp, Reclassification, Row, Rule, Style, Task, Terrain,
+    UniqueValues, choose,
 };
 
 use super::layers::{Action, note, warning};
-use super::making::{Around, Maker, Making, Model, Recipe, field, lines_text, numbers_of};
+use super::making::{
+    Around, FlowMade, Maker, Making, Model, Recipe, field, lines_text, numbers_of,
+};
 use super::panels;
 use super::sources::Candidate;
 use super::styling::{band_name, choice, show_light};
@@ -137,6 +140,8 @@ pub struct Computing {
     farthest: String,
     /// The size in pixels below which areas of cut and fill are not numbered. Empty numbers all.
     smallest_area: String,
+    /// What "Water flow" writes.
+    flow_made: FlowMade,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -171,6 +176,7 @@ impl Computing {
             areas: LineFile::GeoPackage,
             farthest: String::new(),
             smallest_area: String::new(),
+            flow_made: FlowMade::default(),
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -1028,6 +1034,36 @@ impl Computing {
         (self.making).show_end(ui, "Write to a file", hint, actions);
     }
 
+    /// "Water flow": where water runs over the whole layer, one of its files at a time.
+    pub fn show_flow(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        choice(ui, "Make:", flow_made_text(self.flow_made).0, |ui| {
+            for made in FlowMade::ALL {
+                ui.selectable_value(&mut self.flow_made, made, flow_made_text(made).0);
+            }
+        });
+        note(ui, flow_made_text(self.flow_made).1);
+        note(
+            ui,
+            "Hollows are filled first, so that all water runs off somewhere. Over level ground it goes the shortest way to lower ground, away from higher ground. Pixels without data and the edge of the layer let it out.",
+        );
+        let Chosen { raster, band } = chosen;
+        self.making.begin(("flow", Some(raster.layer())), 0);
+        self.making.look = look_of_flow(self.flow_made);
+        ui.separator();
+        let recipe = Recipe::Flow {
+            band,
+            made: self.flow_made,
+        };
+        (self.making).ask(recipe, vec![raster.source.clone()], around);
+        self.show_end(ui, actions);
+    }
+
     /// The heights of the lines, or why what is typed names none.
     fn levels(&self, usual: Option<f64>) -> Result<Levels, String> {
         let number = |text: &str| {
@@ -1224,6 +1260,45 @@ fn look_of(index: Index) -> Style {
         is_reversed,
         light: None,
     })
+}
+
+/// What a file of "Water flow" is called, and what it holds.
+fn flow_made_text(made: FlowMade) -> (&'static str, &'static str) {
+    match made {
+        FlowMade::Drained => (
+            "Drained area",
+            "The area whose water runs through each pixel, its own included: large along streams, small on ridges. In square metres where the layer has a coordinate system.",
+        ),
+        FlowMade::Directions => (
+            "Direction of flow",
+            "Where the water of each pixel goes, to the next pixel downhill: 1 to the east, 2 to the south-east, and so on clockwise to 128 to the north-east, and 0 where it leaves the layer.",
+        ),
+        FlowMade::Filled => (
+            "Filled heights",
+            "The heights with every hollow filled up to where it would spill over.",
+        ),
+    }
+}
+
+/// How the new layer is drawn: streams stand out on the drained area, and each direction has its own colour.
+fn look_of_flow(made: FlowMade) -> Option<Style> {
+    match made {
+        // Most pixels drain little, so the brightest few in a hundred are left out of the ramp.
+        FlowMade::Drained => Some(Style::from(Colours::Ramp {
+            channel: Channel::new(
+                1,
+                Rule::Percentiles {
+                    low: 0.0,
+                    high: 99.0,
+                },
+            ),
+            ramp: Ramp::Davos,
+            is_reversed: true,
+            light: None,
+        })),
+        FlowMade::Directions => Some(Style::from(Colours::Values(UniqueValues::new(1)))),
+        FlowMade::Filled => None,
+    }
 }
 
 /// What a band says about the part of the light that it plays.

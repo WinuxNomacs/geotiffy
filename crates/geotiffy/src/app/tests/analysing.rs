@@ -1756,3 +1756,53 @@ fn water_fills_the_hollow_clicked_on_the_map_up_to_where_it_spills_over_or_to_a_
     choose(&mut window, "Tool:", "Histogram");
     assert!(app(&mut window).water_shown().is_none());
 }
+
+#[test]
+fn water_flow_writes_what_drains_through_each_pixel_where_it_goes_and_the_filled_heights() {
+    let (folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Water flow");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label("The whole layer, 40 x 40 pixels of 1.");
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-drained.tif");
+    let drained = folder.path().join("drained.tif");
+    make(&mut window, Maker::Analysis, &drained);
+    assert_eq!(layers(&mut window)[0], "drained");
+    window.get_by_label_contains("The most is");
+    // All the water of the hollow leaves over its pass, which drains it and itself.
+    let areas = stored(&drained);
+    let pixel = areas.iter().copied().fold(f64::INFINITY, f64::min);
+    let pass = areas[20 * 40 + 30];
+    assert!(pass / pixel > 400.5, "{pass} {pixel}");
+    let Colours::Ramp { channel, .. } = style(&mut window, 0).colours else {
+        panic!("not a ramp")
+    };
+    let rule = geotiffy_core::Rule::Percentiles {
+        low: 0.0,
+        high: 99.0,
+    };
+    assert_eq!(channel.rule, rule);
+
+    choose(&mut window, "Make:", "Direction of flow");
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-directions.tif");
+    let directions = folder.path().join("directions.tif");
+    make(&mut window, Maker::Analysis, &directions);
+    let ways = stored(&directions);
+    let codes = [0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0];
+    assert!(ways.iter().all(|way| codes.contains(way)));
+    // The pass sends the water of the hollow east, down to the lower ground outside.
+    assert_eq!(ways[20 * 40 + 30], 1.0);
+    values(&mut window);
+
+    choose(&mut window, "Make:", "Filled heights");
+    wait(&mut window, "what will be made", is_quiet);
+    let filled = folder.path().join("filled.tif");
+    make(&mut window, Maker::Analysis, &filled);
+    window.get_by_label_contains("400 pixels were raised, by at most 3");
+    let heights = stored(&filled);
+    assert_eq!(heights[20 * 40 + 20], 3.0);
+    assert_eq!(heights[0], 1.0);
+}

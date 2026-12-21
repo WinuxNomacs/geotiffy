@@ -31,6 +31,7 @@ enum Tool {
     Volume,
     Water,
     Viewshed,
+    Flow,
     Compare,
     Calculate,
     Reclassify,
@@ -44,7 +45,7 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 17] = [
+    const ALL: [Tool; 18] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
@@ -52,6 +53,7 @@ impl Tool {
         Tool::Volume,
         Tool::Water,
         Tool::Viewshed,
+        Tool::Flow,
         Tool::Compare,
         Tool::Calculate,
         Tool::Reclassify,
@@ -82,7 +84,8 @@ impl Tool {
             | Tool::Colours
             | Tool::Contours
             | Tool::Polygons
-            | Tool::LineUp => true,
+            | Tool::LineUp
+            | Tool::Flow => true,
         }
     }
 
@@ -108,6 +111,7 @@ impl Tool {
             Tool::Volume => "Volume",
             Tool::Water => "Fill with water",
             Tool::Viewshed => "Viewshed",
+            Tool::Flow => "Water flow",
             Tool::Compare => "Compare",
             Tool::Calculate => "Calculate",
             Tool::Reclassify => "Reclassify",
@@ -515,6 +519,17 @@ impl Analysing {
                     band: self.pick.band(raster),
                 };
                 (self.viewing).show(ui, subject, around.map, actions);
+            }
+            Tool::Flow => {
+                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let chosen = Chosen {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                self.computing.show_flow(ui, chosen, around, actions);
             }
             Tool::Compare => {
                 self.pick.choose_layer(ui, "Layer:", rasters, None);
