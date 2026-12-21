@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use eframe::egui::{self, Id, Ui, ViewportCommand};
 use geotiffy_core::{
     BasemapLayer, Layer, LayerContent, LayerData, LayerId, LiveOf, MissingLayer, MissingLook,
-    PROJECT_ENDING, Project, ProjectLayer, Shade, Style,
+    PROJECT_ENDING, Project, ProjectLayer, ProjectScene, Shade, Style,
 };
 
 use super::jobs::{self, Job};
@@ -347,6 +347,28 @@ impl App {
         }
     }
 
+    /// The map of a project is seen in 3D, as it was saved, once the layer of the heights is on it. Without a graphics card,
+    /// or when that layer cannot be opened, it stays flat.
+    pub(super) fn start_waiting_scene(&mut self) {
+        let Some(waiting) = self.waiting_scene else {
+            return;
+        };
+        let layer = self.project_places.get(&waiting.heights).copied();
+        let is_ready = layer.is_some_and(|layer| self.height_layers().contains(&layer));
+        if !is_ready && self.is_opening_project() {
+            return;
+        }
+        self.waiting_scene = None;
+        if let (Some(layer), true, true) = (layer, is_ready, self.scene_card.is_some()) {
+            self.start_scene(layer);
+            if let Some(scene) = &mut self.scene {
+                scene.place_camera(waiting.camera);
+                scene.ground.exaggeration = waiting.exaggeration;
+                scene.is_lit = waiting.is_lit;
+            }
+        }
+    }
+
     /// Layers of the project are shaded once their heights are on the map.
     fn shade_waiting(&mut self) {
         let places = &self.project_places;
@@ -645,6 +667,24 @@ impl App {
                 Some((find(&entries, heights)?, *shade))
             })
             .collect();
+        // The 3D view, or that of the project while it opens, with the place its heights have now.
+        let scene = match (&self.scene, &self.waiting_scene) {
+            (Some(scene), _) => {
+                (find(&entries, &Read::Layer(scene.layer))).map(|heights| ProjectScene {
+                    heights,
+                    camera: scene.camera,
+                    exaggeration: scene.ground.exaggeration,
+                    is_lit: scene.is_lit,
+                })
+            }
+            (None, Some(waiting)) => {
+                (find(&entries, &Read::Place(waiting.heights))).map(|heights| ProjectScene {
+                    heights,
+                    ..*waiting
+                })
+            }
+            (None, None) => None,
+        };
         let layers = entries.into_iter().zip(places).zip(shades);
         let layers = layers.map(|((entry, places), shade)| {
             let mut layer = entry.layer;
@@ -656,7 +696,7 @@ impl App {
             layer
         });
         Project {
-            scene: None,
+            scene,
             crs: self.map.crs().cloned(),
             view: self.view.map(|view| view.area(self.canvas)),
             layers: layers.collect(),
@@ -809,6 +849,8 @@ impl App {
         self.waiting_live.clear();
         self.project_places.clear();
         self.waiting_shades.clear();
+        self.waiting_scene = None;
+        self.scene = None;
         self.layers_waiting.clear();
         self.is_whole_view_waiting = false;
         self.basemaps.forget_question();
@@ -847,6 +889,7 @@ impl App {
                 .collect(),
         };
         let saved = next.project.clone();
+        self.waiting_scene = next.project.scene;
         for (place, layer) in next.project.layers.into_iter().enumerate().rev() {
             let is_far =
                 (layer.computer()).is_some_and(|name| computers.contains(&name.to_lowercase()));

@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Rect, Ui};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, Camera, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT, Picture, Ruler,
-    Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+    Area, Camera, EXAGGERATION, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT, Picture,
+    Ruler, Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
 
 use super::App;
@@ -23,9 +23,6 @@ type Key = (TileKey, Version);
 
 /// What is on the graphics card, as the renderer says.
 pub type OnCard = Arc<Mutex<HashSet<Held<Key>>>>;
-
-/// How much heights can be raised, or lowered.
-pub const EXAGGERATION: std::ops::RangeInclusive<f64> = 0.1..=20.0;
 
 /// What the 3D view keeps for the graphics card, in the renderer of the window.
 pub struct Resources {
@@ -140,6 +137,12 @@ impl Scene {
             pointed: None,
             to_read: None,
         }
+    }
+
+    /// Looks from where a project says, at the height it says, which the first heights do not change.
+    pub fn place_camera(&mut self, camera: Camera) {
+        self.camera = camera;
+        self.is_on_ground = true;
     }
 
     /// Has the next frame read from the graphics card, as it is drawn, into the slot that this gives.

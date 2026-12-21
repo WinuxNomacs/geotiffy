@@ -369,6 +369,8 @@ class Project:
         self.layers = list(layers)
         self._crs = None if crs is None else to_crs(crs)
         self._view = None if view is None else to_bounds(view)
+        # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
+        self._scene: tuple[Layer, tuple[float, float, float, float, float, float], float, bool] | None = None
 
     @property
     def crs(self) -> Crs | None:
@@ -411,7 +413,18 @@ class Project:
         for layer in layers:
             if not isinstance(layer, Layer):
                 raise TypeError(f"a project has layers, and not {type(layer).__name__}: make one with geotiffy.Layer")
-        return {"crs": definition(self.crs), "view": self.view, "layers": [layer._given(layers) for layer in layers]}
+        scene = None
+        if self._scene is not None:
+            heights, camera, exaggeration, light = self._scene
+            place = next((place for place, layer in enumerate(layers) if layer is heights), None)
+            # Without the layer of its heights, it is left out.
+            scene = None if place is None else (place, camera, exaggeration, light)
+        return {
+            "crs": definition(self.crs),
+            "view": self.view,
+            "layers": [layer._given(layers) for layer in layers],
+            "scene": scene,
+        }
 
 
 def open_project(path: Path, *, other_computers: bool = False) -> Project:
@@ -445,6 +458,9 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
             direction, height, exaggeration, several_sides = about["shade"]["light"]
             layer._shade_light = (direction, height, exaggeration, several_sides)
             layer._shade_band = about["shade"]["band"]
+    if loaded["scene"] is not None:
+        heights, camera, exaggeration, light = loaded["scene"]
+        project._scene = (project.layers[heights], camera, exaggeration, light)
     return project
 
 

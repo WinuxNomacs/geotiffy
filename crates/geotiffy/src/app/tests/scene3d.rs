@@ -312,6 +312,76 @@ fn a_picture_of_the_3d_view_is_what_the_window_shows() {
 }
 
 #[test]
+fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
+    let (folder, path) = hills();
+    let lower = folder.path().join("lower.tif");
+    test_files::write_hills(&lower, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    let mut window = in_3d(
+        &[&lower, &path],
+        crate::app::scene3d::card(),
+        [1000.0, 700.0],
+    );
+    choose(&mut window, "Heights from:", "lower");
+    window.get_by_label("Map").click();
+    for key in [Key::Q, Key::Q, Key::PageUp, Key::Plus] {
+        window.key_press(key);
+    }
+    wait(&mut window, "the tiles", is_quiet);
+    let scene = app(&mut window).scene.as_mut().unwrap();
+    scene.ground.exaggeration = 3.0;
+    scene.is_lit = false;
+    let camera = scene.camera;
+    let context = window.ctx.clone();
+    let file = folder.path().join("3d.geotiffy");
+    let chosen = file.clone();
+    app(&mut window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(&mut window, "the project", is_quiet);
+    // The heights of the lower layer, which lies below the other.
+    let saved = Project::load(&file).unwrap().scene.unwrap();
+    assert_eq!(
+        (saved.heights, saved.exaggeration, saved.is_lit),
+        (1, 3.0, false)
+    );
+    // Seeing it in 2D or in 3D is no change to the project.
+    assert!(!app(&mut window).project_has_changes());
+    app(&mut window).scene = None;
+    assert!(!app(&mut window).project_has_changes());
+
+    app(&mut window).new_map(&context);
+    app(&mut window).waiting.push_back(file.clone());
+    wait(&mut window, "the project", |app| {
+        is_quiet(app) && app.scene.is_some()
+    });
+    wait(&mut window, "tiles with heights", |app| {
+        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+    });
+    window.run_steps(2);
+    let scene = app(&mut window).scene.as_ref().unwrap();
+    let opened = scene.camera;
+    assert_eq!((scene.ground.exaggeration, scene.is_lit), (3.0, false));
+    let heights = scene.layer;
+    assert_eq!(app(&mut window).map.layer(heights).unwrap().name, "lower");
+    // As it was, at the height it was: the first heights do not move it.
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-9;
+    assert!(
+        near(opened.target.0, camera.target.0)
+            && near(opened.target.1, camera.target.1)
+            && near(opened.height, camera.height)
+            && near(opened.heading, camera.heading)
+            && near(opened.tilt, camera.tilt)
+            && near(opened.distance, camera.distance),
+        "{opened:?} {camera:?}"
+    );
+
+    // Without a graphics card, it opens flat.
+    let mut flat = open(&[&file]);
+    flat.run_steps(4);
+    assert!(app(&mut flat).scene.is_none());
+    assert_eq!(app(&mut flat).map.layers().len(), 2);
+    assert!(app(&mut flat).waiting_scene.is_none());
+}
+
+#[test]
 fn a_click_on_the_compass_turns_north_up() {
     let (_folder, mut window) = hills_in_3d();
     window.get_by_label("Map").click();

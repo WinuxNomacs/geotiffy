@@ -338,6 +338,43 @@ def test_a_project_is_saved_and_opened_again(tiles, hills, island, tmp_path, mon
         geotiffy.open_project(again).picture()
 
 
+def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights(hills, island, tmp_path):
+    file = tmp_path / "site.geotiffy"
+    geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)]).save(file)
+    # As the window saves it: the heights of hills.tif, below.
+    document = json.loads(file.read_text("utf-8"))
+    document["geotiffy_project"] = 5
+    scene = {
+        "heights": 1,
+        "target": [500.0, 600.0],
+        "height": 12.5,
+        "heading": 45.0,
+        "tilt": 30.0,
+        "distance": 800.0,
+        "exaggeration": 2.5,
+        "light": False,
+    }
+    document["scene"] = scene
+    file.write_text(json.dumps(document), "utf-8")
+
+    opened = geotiffy.open_project(file)
+    opened.layers.insert(0, geotiffy.Layer(basemap="openstreetmap"))
+    opened.layers.reverse()
+    again = tmp_path / "again.geotiffy"
+    opened.save(again)
+    kept = json.loads(again.read_text("utf-8"))
+    assert kept["geotiffy_project"] == 5
+    assert [layer.get("file") for layer in kept["layers"]] == ["hills.tif", "island.tif", None]
+    # Its angles become radians and degrees again on the way.
+    assert kept["scene"].pop("target") == scene.pop("target")
+    assert kept["scene"] == pytest.approx({**scene, "heights": 0})
+    # Without the layer of its heights, it is left out.
+    opened.layers.pop(0)
+    opened.save(again, overwrite=True)
+    kept = json.loads(again.read_text("utf-8"))
+    assert "scene" not in kept and kept["geotiffy_project"] == 2
+
+
 def test_a_project_alone_never_connects_to_the_addresses_it_names(tiles, island, tmp_path):
     path = tmp_path / "site.geotiffy"
     mine = geotiffy.Basemap("Mine", tiles.url + "?key=secret")

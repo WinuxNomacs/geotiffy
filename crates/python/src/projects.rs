@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture, PointTable,
-    Project, ProjectLayer, Recipe, Rule, Separator, Shade, Style, TableColumn, TableReading,
-    VectorStyle,
+    Camera, Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture,
+    PointTable, Project, ProjectLayer, ProjectScene, Recipe, Rule, Separator, Shade, Style,
+    TableColumn, TableReading, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -23,6 +23,43 @@ pub struct Given {
     crs: Option<String>,
     view: Option<Corners>,
     layers: Vec<GivenLayer>,
+    scene: Option<SceneOf>,
+}
+
+/// The 3D view of a project that the window saved, which Python keeps as it is: the place of the layer of its heights, the
+/// camera (its target's easting and northing, its height, heading, tilt and distance), the exaggeration and the light.
+type SceneOf = (usize, (f64, f64, f64, f64, f64, f64), f64, bool);
+
+fn scene_of(scene: &ProjectScene) -> SceneOf {
+    let Camera {
+        target,
+        height,
+        heading,
+        tilt,
+        distance,
+    } = scene.camera;
+    (
+        scene.heights,
+        (target.0, target.1, height, heading, tilt, distance),
+        scene.exaggeration,
+        scene.is_lit,
+    )
+}
+
+fn project_scene((heights, camera, exaggeration, is_lit): SceneOf) -> ProjectScene {
+    let (east, north, height, heading, tilt, distance) = camera;
+    ProjectScene {
+        heights,
+        camera: Camera {
+            target: (east, north),
+            height,
+            heading,
+            tilt,
+            distance,
+        },
+        exaggeration,
+        is_lit,
+    }
 }
 
 #[derive(FromPyObject)]
@@ -224,6 +261,7 @@ pub struct Loaded {
     crs: Option<Described>,
     view: Option<Corners>,
     layers: Vec<LoadedLayer>,
+    scene: Option<SceneOf>,
 }
 
 #[derive(IntoPyObject)]
@@ -350,8 +388,20 @@ impl Given {
                 content,
             });
         }
+        // Kept only while its heights are those of a raster, as they were, so that the window can open it.
+        let gives_heights = |heights: usize| {
+            layers.get(heights).is_some_and(|layer: &ProjectLayer| {
+                matches!(
+                    layer.content,
+                    LayerContent::File { .. } | LayerContent::Live { .. }
+                )
+            })
+        };
+        let scene = (self.scene)
+            .filter(|scene| gives_heights(scene.0))
+            .map(project_scene);
         let project = Project {
-            scene: None,
+            scene,
             crs: read(self.crs)?,
             view: self.view.map(area_of),
             layers,
@@ -423,6 +473,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         crs: project.crs.as_ref().map(describe),
         view: (project.view).map(|it| (it.west, it.south, it.east, it.north)),
         layers: layers.collect::<PyResult<_>>()?,
+        scene: project.scene.as_ref().map(scene_of),
     };
     Ok((loaded, computers))
 }

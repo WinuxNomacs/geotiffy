@@ -226,6 +226,8 @@ struct App {
     project_places: HashMap<usize, LayerId>,
     /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
     waiting_shades: Vec<(LayerId, usize, Shade)>,
+    /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
+    waiting_scene: Option<geotiffy_core::ProjectScene>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -439,6 +441,7 @@ impl App {
             waiting_live: Vec::new(),
             project_places: HashMap::new(),
             waiting_shades: Vec::new(),
+            waiting_scene: None,
             loading_project: None,
             next_project: None,
             project: None,
@@ -783,6 +786,7 @@ impl App {
         self.receive_made(context);
         self.receive_projects(context);
         self.give_up_unwanted_project();
+        self.start_waiting_scene();
         self.receive_found_file();
         // After all that can change a file.
         self.follow_sources(context);
