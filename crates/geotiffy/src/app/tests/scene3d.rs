@@ -1,6 +1,8 @@
 use eframe::egui::{Event, Key, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
 use egui_kittest::wgpu::WgpuTestRenderer;
 
+use test_files::tile_server::TileServer;
+
 use super::*;
 
 fn hills() -> (TempDir, PathBuf) {
@@ -254,6 +256,41 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     wait(&mut window, "the layer gone", is_quiet);
     window.run_steps(2);
     assert!(app(&mut window).scene.is_none());
+}
+
+#[test]
+fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
+    let (_folder, path) = hills();
+    let server = TileServer::of_tiles();
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    for service in &mut app(&mut window).basemaps.listed {
+        service.url = server.url();
+    }
+    // The hills give the heights but are not shown, so that the ground is bare.
+    let hills = app(&mut window).scene.as_ref().unwrap().layer;
+    app(&mut window).map.layer_mut(hills).unwrap().is_visible = false;
+    let bare = middle(&mut window);
+    assert!(server.requests().is_empty());
+
+    click(&mut window, "More for the panel Layers");
+    click(&mut window, "Add a basemap");
+    click(&mut window, "OpenStreetMap");
+    let covered = middle(&mut window);
+    assert!(covered != bare, "{covered:?}");
+    let asked = server.requests().len();
+    assert!(asked > 0);
+    // Each tile of the service once, and none again when all are in.
+    let mut paths: Vec<_> = server.requests().iter().map(|it| it.path.clone()).collect();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths.len(), asked);
+    window.run_steps(10);
+    assert_eq!(server.requests().len(), asked);
+    assert_eq!(middle(&mut window), covered);
+
+    // Hidden, it is no longer drawn.
+    click(&mut window, "Show OpenStreetMap");
+    assert_eq!(middle(&mut window), bare);
 }
 
 /// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):

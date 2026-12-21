@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Rect, Ui};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, Camera, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT, Picture, Ruler, Sight,
-    Surface, TileGrid, TilePlace, hit, tiles_in_sight,
+    Area, Camera, Ground, HeightGrid, LayerData, LayerId, Light, MOST_TILT, Picture, Ruler,
+    Service, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
 
 use super::App;
+use super::basemaps::Basemaps;
 use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
 
 pub use gpu::Held;
@@ -53,6 +54,9 @@ pub struct Draped {
     pub extent: Area,
     /// How far, in pixels of a tile, what is drawn of it can reach beyond its extent, as the symbols of points do.
     pub beyond: f64,
+    /// Whether its pictures are drawn again by what makes them, as more of what they show arrives: those of a basemap.
+    /// Every tile in sight is wanted of it, all the time, and a picture of the same file is never old.
+    pub redraws_itself: bool,
 }
 
 /// The 3D view of the map, over the heights of one raster layer.
@@ -209,8 +213,11 @@ impl Scene {
                 }
             }
             Err(problem) => {
-                if drawn.version == current {
-                    self.failed.insert((key, drawn.version));
+                // A basemap draws its tiles again as more arrive, each time with another style.
+                let redraws_itself = (self.draped.iter())
+                    .any(|draped| draped.layer == key.layer && draped.redraws_itself);
+                if drawn.version == current || redraws_itself {
+                    self.failed.insert((key, current));
                     self.problem.get_or_insert(problem);
                 }
             }
@@ -269,8 +276,8 @@ impl Scene {
                 .filter(|draped| self.reaches(draped, place))
             {
                 let key = self.key(draped.layer, place);
-                let is_current =
-                    (self.pictures.get(&key)).is_some_and(|kept| kept.version == draped.version);
+                let is_current = !draped.redraws_itself
+                    && (self.pictures.get(&key)).is_some_and(|kept| kept.version == draped.version);
                 if !is_current && !is_failed(key, draped.version) {
                     wanted.insert(key, self.wanted(key, None));
                 }
@@ -789,6 +796,7 @@ impl App {
                         opacity,
                         extent,
                         beyond: 0.0,
+                        redraws_itself: false,
                     })
                 }
                 LayerData::Vector(vector) => {
@@ -801,6 +809,27 @@ impl App {
                         opacity,
                         extent,
                         beyond,
+                        redraws_itself: false,
+                    })
+                }
+                LayerData::Basemap(basemap) => {
+                    let (service, map) = (&basemap.service, self.shown_crs());
+                    if self.basemaps.hidden(id, service, map).is_some() {
+                        return None;
+                    }
+                    Some(Draped {
+                        layer: id,
+                        version: Basemaps::drape_version(service, map?),
+                        opacity,
+                        // A basemap reaches everywhere.
+                        extent: Area {
+                            west: f64::NEG_INFINITY,
+                            south: f64::NEG_INFINITY,
+                            east: f64::INFINITY,
+                            north: f64::INFINITY,
+                        },
+                        beyond: 0.0,
+                        redraws_itself: true,
                     })
                 }
                 _ => None,
@@ -831,11 +860,35 @@ impl App {
         let Some(shown) = self.shown.get(&scene.layer) else {
             return;
         };
+        let basemaps: Vec<(LayerId, Service)> = (draped.iter())
+            .filter(|draped| draped.redraws_itself)
+            .filter_map(|draped| match &self.map.layer(draped.layer)?.data {
+                LayerData::Basemap(basemap) => Some((draped.layer, basemap.service.clone())),
+                _ => None,
+            })
+            .collect();
         scene.follow(shown.version, draped);
         let wanted = scene.show(ui, map, window);
         self.pointer = scene.pointed.map(|(place, _)| place);
+        // Basemaps draw their own tiles of the view, from those of their services.
+        let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
+            .partition(|wanted| basemaps.iter().any(|(layer, _)| *layer == wanted.key.layer));
+        let layers: Vec<(LayerId, Service, Vec<Wanted>)> = (basemaps.into_iter())
+            .map(|(layer, service)| {
+                let wanted = from_basemaps
+                    .iter()
+                    .filter(|wanted| wanted.key.layer == layer);
+                (layer, service, wanted.copied().collect())
+            })
+            .collect();
         self.reader.want(wanted);
-        self.basemaps.want(&[], ui.ctx());
+        let map = self.shown_crs().cloned();
+        let drawn = self.basemaps.drape(&layers, map.as_ref(), ui.ctx());
+        if let Some(scene) = &mut self.scene {
+            for drawn in drawn {
+                scene.take(drawn);
+            }
+        }
     }
 }
 
@@ -1088,6 +1141,7 @@ mod tests {
             opacity: 0.5,
             extent,
             beyond: 0.0,
+            redraws_itself: false,
         }
     }
 
@@ -1231,8 +1285,14 @@ mod tests {
         let (scene, _) = scene();
         // Two tiles of level 0 side by side in the second row, and one of level 1 under both.
         let drawn = HashSet::from([place(0, 0, 1), place(0, 1, 1), place(1, 0, 1)]);
-        assert_eq!(scene.skirts(place(0, 0, 1), &drawn), [false, false, true, false]);
-        assert_eq!(scene.skirts(place(0, 1, 1), &drawn), [false, false, true, false]);
+        assert_eq!(
+            scene.skirts(place(0, 0, 1), &drawn),
+            [false, false, true, false]
+        );
+        assert_eq!(
+            scene.skirts(place(0, 1, 1), &drawn),
+            [false, false, true, false]
+        );
         // The coarser one hangs none: the finer ones beside it do.
         assert_eq!(scene.skirts(place(1, 0, 1), &drawn), [false; 4]);
     }
