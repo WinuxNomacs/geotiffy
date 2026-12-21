@@ -49,6 +49,7 @@ from ._results import (
     Contours,
     CutAndFill,
     Damage,
+    Flow,
     Histogram,
     LargestDifference,
     LinedUp,
@@ -937,6 +938,40 @@ class Raster:
             progress,
         )
         return Viewshed(**found)
+
+    def flow(
+        self,
+        *,
+        filled: Path | None = None,
+        directions: Path | None = None,
+        drained: Path | None = None,
+        band: int = 1,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> Flow:
+        """Where water runs over the whole layer, worked out at full detail tile by tile, so for a file of any size. The
+        hollows are filled first, up to where each would spill over, and water then runs from each pixel to the neighbour the
+        ground falls to most steeply, and over level ground towards lower ground and away from higher. It leaves the layer at
+        its edge and where there are no heights.
+
+            ground.flow(drained="drained.tif", directions="directions.tif")
+
+        filled: a GeoTIFF file to write the heights with their hollows filled into.
+        directions: a GeoTIFF file of bytes to write the direction of flow from each pixel into: 1 to the east, 2 to the
+            south-east, 4 to the south, and so on clockwise to 128 to the north-east; 0 where water leaves the layer, and 255
+            without data.
+        drained: a GeoTIFF file to write the area that drains through each pixel into, its own included, in square metres on
+            the ground, or in square units of the file without a coordinate system. At least one of the three is needed, and
+            `overwrite` replaces them if they exist.
+        """
+        files = [None if file is None else to_path(file) for file in (filled, directions, drained)]
+        named = [file for file in files if file is not None]
+        if not named:
+            raise ValueError("give at least one of filled, directions and drained")
+        if len(set(named)) < len(named):
+            raise ValueError("the same file is given for two of filled, directions and drained")
+        found = _engine.flow(self._engine, self._one(band), files[0], files[1], files[2], overwrite, progress)
+        return Flow(**found)
 
     def volumes(
         self,

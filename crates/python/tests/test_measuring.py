@@ -369,6 +369,43 @@ def test_a_viewshed_sees_up_to_a_wall_and_over_it_only_what_stands_high(wall, tm
             raster.viewshed(**{"at": eye, **wrong})
 
 
+def test_water_runs_down_a_valley_to_where_it_leaves_and_fills_a_hollow_on_the_way(tmp_path):
+    # A valley along the eleventh row that falls to the east, with a hollow 3 m deep in its side, on pixels of 1 m.
+    rows, columns = np.mgrid[0:20, 0:30]
+    ground = (100 - 0.1 * columns + 0.5 * abs(rows - 10)).astype("float32")
+    ground[5, 5] -= 3
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 20, WEST + 30, NORTH)}
+    geotiffy.write(tmp_path / "valley.tif", ground, units="m", **place)
+    raster = geotiffy.open(tmp_path / "valley.tif")
+    filled, directions, drained = (tmp_path / name for name in ("filled.tif", "directions.tif", "drained.tif"))
+    found = raster.flow(filled=filled, directions=directions, drained=drained)
+    # The hollow fills up to its lowest neighbour, 0.6 m to the east and 1 m down the side.
+    assert (found.raised, found.unit, found.in_metres, found.tiles) == (1, "m", True, 1)
+    assert found.deepest == pytest.approx(2.4, abs=1e-4)
+    # All the water leaves at the end of the valley.
+    assert found.largest_drained == pytest.approx(600 * GROUND, rel=1e-6)
+    heights = geotiffy.open(filled).read()
+    assert heights[5, 5] == pytest.approx(101.4, abs=1e-4)
+    assert heights[0, 0] == ground[0, 0]
+    ways = geotiffy.open(directions).read()
+    assert (ways[10, 29], ways[10, 0], ways[0, 15], ways[19, 15]) == (0, 1, 4, 64)
+    areas = geotiffy.open(drained).read()
+    assert areas[10, 29] == pytest.approx(600 * GROUND, rel=1e-6)
+    assert areas[0, 0] == pytest.approx(GROUND, rel=1e-6)
+
+    only = raster.flow(filled=tmp_path / "only.tif")
+    assert only.largest_drained is None
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.flow(drained=drained)
+    raster.flow(drained=drained, overwrite=True)
+    with pytest.raises(ValueError, match="at least one"):
+        raster.flow()
+    with pytest.raises(ValueError, match="the same file"):
+        raster.flow(filled=filled, drained=filled)
+    with pytest.raises(ValueError, match="no band 2"):
+        raster.flow(drained=tmp_path / "other.tif", band=2)
+
+
 def test_a_line_of_sight_is_hidden_where_the_wall_rises_above_it(wall):
     raster, eye = wall
     end = (WEST + 80.5, NORTH - 40.5)

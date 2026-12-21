@@ -2755,6 +2755,110 @@ fn viewshed_says_what_an_eye_sees_and_writes_it() {
 }
 
 #[test]
+fn flow_fills_hollows_and_writes_where_water_runs_and_what_drains_through_each_pixel() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // A valley along the eleventh row that falls to the east, with a hollow 3 m deep in its side, on pixels of 1 m.
+    let valley = at("valley.tif");
+    test_files::write_surface(Path::new(&valley), (30, 20), 1.0, |x, y| {
+        let height = 100.0 - 0.1 * x as f32 + 0.5 * (y as f32 - 10.0).abs();
+        if (x, y) == (5, 5) {
+            height - 3.0
+        } else {
+            height
+        }
+    });
+    test_files::measure_in(Path::new(&valley), "m");
+    let (filled, directions, drained) = (at("filled.tif"), at("directions.tif"), at("drained.tif"));
+    let writing = [
+        "flow",
+        &valley,
+        "--filled",
+        &filled,
+        "--directions",
+        &directions,
+        "--drained",
+        &drained,
+    ];
+    let (code, text, errors) = run(&[&writing[..], &["--json"]].concat());
+    assert_eq!(code, Some(0), "{errors}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (
+            &found["raised"],
+            &found["unit"],
+            &found["in_metres"],
+            &found["tiles"]
+        ),
+        (&json!(1), &json!("m"), &json!(true), &json!(1))
+    );
+    assert_eq!(
+        (&found["filled"], &found["drained"]),
+        (&json!(filled), &json!(drained))
+    );
+    assert!(
+        (found["deepest"].as_f64().unwrap() - 2.4).abs() < 1e-4,
+        "{found}"
+    );
+    // All the water leaves at the end of the valley; a pixel of UTM is a little larger on the ground.
+    let all = 600.0 / 0.9996f64.powi(2);
+    let largest = found["largest_drained"].as_f64().unwrap();
+    assert!((largest / all - 1.0).abs() < 1e-6, "{found}");
+    let band = |file: &str| {
+        let (code, text, errors) = run(&["stats", file, "--json"]);
+        assert_eq!(code, Some(0), "{errors}");
+        let stats: Value = serde_json::from_str(&text).unwrap();
+        stats["bands"][0].clone()
+    };
+    // From 0 where water leaves to 64, north, where the side below the valley falls to it more steeply than to the north-east.
+    let ways = band(&directions);
+    assert_eq!(
+        (&ways["lowest"], &ways["highest"]),
+        (&json!(0.0), &json!(64.0))
+    );
+    assert!((band(&drained)["highest"].as_f64().unwrap() / all - 1.0).abs() < 1e-6);
+
+    let (code, _, errors) = run(&writing);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    let (code, text, _) = run(&[&writing[..], &["--overwrite"]].concat());
+    assert_eq!(code, Some(0));
+    for expected in [
+        "Filled                1 pixel raised, by 2.400 m\n",
+        "Most drained          ",
+        " m² through one pixel\n",
+        &format!("Drained area          {drained}\n"),
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    let (code, _, errors) = run(&[
+        "flow",
+        &valley,
+        "--filled",
+        &filled,
+        "--drained",
+        &filled,
+        "--overwrite",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("two of the files"), "{errors}");
+    let (code, _, errors) = run(&["flow", &valley, "--drained", &valley, "--overwrite"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("being read"), "{errors}");
+    for wrong in [
+        &["flow", &valley][..],
+        &["flow", &valley, "--band", "x", "--filled", &filled],
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
     use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 

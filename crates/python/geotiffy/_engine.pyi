@@ -28,6 +28,7 @@ __all__ = [
     "draw_project",
     "engine_version",
     "find_shift",
+    "flow",
     "histogram",
     "index_formula",
     "join",
@@ -322,6 +323,15 @@ def viewshed(
     as_far_as: float | None,
     seen: str | None,
     heights_needed: str | None,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def flow(
+    raster: Raster,
+    band: int,
+    filled: str | None,
+    directions: str | None,
+    drained: str | None,
     overwrite: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...

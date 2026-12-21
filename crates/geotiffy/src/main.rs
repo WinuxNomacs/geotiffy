@@ -5,6 +5,7 @@ mod compute;
 mod console;
 mod convert;
 mod edit;
+mod flow;
 mod info;
 mod interrupt;
 mod lineup;
@@ -68,6 +69,9 @@ enum Command {
     Water(water::Arguments),
     /// Work out what can be seen from a place, and how high a thing must be elsewhere to be seen from there
     Viewshed(viewshed::Arguments),
+    /// Fill the hollows of the heights and work out where water runs over the whole file: the direction of flow from each pixel
+    /// and the area that drains through it, each as a GeoTIFF file
+    Flow(flow::Arguments),
     /// Find how far a surface lies from another of the same ground, such as two flights over a site, and write a copy moved
     /// onto it
     Lineup(lineup::LiningUp),
@@ -141,6 +145,7 @@ fn main() -> ExitCode {
         Some(Command::Volume(arguments)) => zones::volume(&arguments),
         Some(Command::Water(arguments)) => water::run(&arguments),
         Some(Command::Viewshed(arguments)) => viewshed::run(&arguments),
+        Some(Command::Flow(arguments)) => flow::run(&arguments),
         Some(Command::Lineup(arguments)) => lineup::run(&arguments),
         Some(Command::Change(arguments)) => change::run(&arguments),
         Some(Command::Compare(arguments)) => compare::run(&arguments),
