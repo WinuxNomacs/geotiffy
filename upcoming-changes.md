@@ -13,24 +13,21 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. 3D: a view of a surface that can be tilted and turned, then the 3D shapes of GeoPackage files (heights of points, lines and polygons, TINs and
-   polyhedral surfaces, which are read today and drawn flat), in three parts ([plan and decisions](#planning-3d)). It builds on the trial
-   ([what it showed](#done-the-3d-trial)). The Mac check runs once, before the phase is called done.
-2. Water and sight: fill with water, viewshed, watershed; with hydrology.
-3. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
-4. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-5. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-6. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+1. Water and sight: fill with water, viewshed, watershed; with hydrology.
+2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+5. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-7. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-8. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+6. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+7. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-9. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-10. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-11. Coming from QGIS: its styles and projects, raster attribute tables.
-12. The georeferencer.
-13. Other languages, once the text of the interface has settled.
-14. The review before the release, and 0.2.0.
+8. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+9. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+10. Coming from QGIS: its styles and projects, raster attribute tables.
+11. The georeferencer.
+12. Other languages, once the text of the interface has settled.
+13. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -50,7 +47,7 @@ placed when it is planned.
 **For every phase planned before 3D is built** (the user, 2026-12-19): keep the later 3D view in mind in the design, so that nothing has to be built twice.
 Say in each plan what that means for it. What it means in general is [below](#later-3d).
 
-The surveys phase (done), 2, 4 and 5 come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
+The surveys phase (done), "Water and sight", "Can I trust this surface" and "From raw surface to clean ground" come from research into ArcGIS: [docs/arcgis-features.md](docs/arcgis-features.md).
 
 **Where to go on** (2026-12-20): the 3D trial is merged and its check on the Mac (Metal) passed, by script and by hand
 ([results](#results-merged-2026-12-20)); the Mac session did only that check, as the user asked. The flaky test
@@ -60,11 +57,20 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). Next: the user's check on the Mac (Metal) of all three parts ([results](#the-check-on-the-mac-of-all-three-parts)): passed on 2026-12-21, by script and by hand, so the phase is done (moving it to "Done" is the Windows session's); then plan phase 2, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Live layers left no data where a file on other pixels does not reach (2026-12-21, branch `fix-live-warp-edge`). They read 0 there, so
+  "surface - shifted" over two surveys of different extents, and the change map of "Cut and fill", gave values outside the second survey.
+  The warped copy of such a file had an alpha band of the file's type, which GDAL takes as the mask only when it is Byte or UInt16: for
+  heights in Float32 every pixel counted as covered. It is now warped into floating-point numbers with NaN as no data (`warp_level` in
+  `crates/core/src/live.rs`). The test (`live::a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does`) shifted the
+  second file by half a pixel, so only the first pixel was in doubt and rounding decided it: the Mac's left it uncovered and showed the bug.
+  It now shifts by 1.3 pixels, leaving the first row and column uncovered; it failed on Windows with the old code.
+- 3D, the phase (2026-12-21, [plan and decisions](#planning-3d)): its three parts below, and the check on the Mac of all three
+  ([results](#the-check-on-the-mac-of-all-three-parts)), by script (`view3d-macos.sh`, now with the steps of parts 1 to 3) and by hand.
 - 3D, part 3: vectors at their heights (2026-12-21, [plan](#planning-3d)). Features with a height at every corner stand at them in 3D, the
   others lie on the ground; "In 3D:" in the panel "Style" of a vector layer lays them all on the ground or raises its polygons by a height or a
   column from the lowest ground under their corners, with walls and a roof (`In3d` in `VectorStyle`, kept by style files, projects of version 5
@@ -323,7 +329,7 @@ Drafted 2026-12-20 from reading the code; the open decisions are the user's. Pha
 - Tools on the surface: values at a click, "Measure length" and "Measure area". The rectangle of "Export", the brush of "Edit" and the line of
   "Compare" switch the map back to 2D.
 - Polygons can be raised from the ground by a column or a fixed height (walls and a roof), as a third choice of "In 3D:".
-- Pictures of the 3D view outside the window come with print, in phase 8 ("Maps for print"); in this phase, "Save picture" in the window.
+- Pictures of the 3D view outside the window come with print, in the phase "Maps for print"; in this phase, "Save picture" in the window.
 - The Mac check (Metal) runs once, before the phase is called done: each part merges into `main` after Windows and Linux, and the user runs
   `view3d-macos.sh` and the hand checks once all three parts are in.
 
@@ -346,6 +352,7 @@ Drafted 2026-12-20 from reading the code; the open decisions are the user's. Pha
 - **By hand, by the user (2026-12-21):** a drag, a right-drag, the wheel, two fingers and a pinch on the trackpad; the list "Heights from:";
   "Save picture" in 3D; a project saved in 3D opening in 3D: all as expected. The Mac check passes.
 
+### Design, in three parts
 
 **1. The 3D view in its place.**
 - The button "3D" is always on the map's toolbar; `GEOTIFFY_3D` goes. Beside it, while the view is in 3D: "Heights from:" (any raster or live layer,
@@ -382,8 +389,8 @@ Each part is merged into `main` once tested on Windows and Linux and seen in the
 
 ### For a 3D view later
 
-This is the 3D view. What it leaves for later phases: a 2D and a 3D view side by side (7, "The map, arranged"); 3D in print layouts, and
-pictures of the 3D view from the command line and Python, which need the renderer moved out of the app into a crate they share (8); point
+This is the 3D view. What it leaves for later phases: a 2D and a 3D view side by side ("The map, arranged"); 3D in print layouts, and
+pictures of the 3D view from the command line and Python, which need the renderer moved out of the app into a crate they share ("Maps for print"); point
 clouds and meshes (after the release).
 
 ### What can go wrong (each gets a test)
