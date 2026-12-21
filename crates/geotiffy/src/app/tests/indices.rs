@@ -221,6 +221,9 @@ fn a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_
         click(&mut window, &format!("More for {from}"));
         (window.get_by_role_and_label(egui::Role::Button, "Style")).click();
         window.run_steps(4);
+        // Its histograms are counted first, which moves what lies below them. And a missed click leaves the panel on the other layer.
+        wait(&mut window, "the panel", is_quiet);
+        assert_eq!(chosen(&window, "Layer:").as_deref(), Some(from));
         click(&mut window, "Copy to");
         (window.get_by_role_and_label(egui::Role::Button, to)).click();
         window.run_steps(4);
