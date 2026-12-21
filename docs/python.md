@@ -355,7 +355,8 @@ GeoPackage: `geotiffy.open_vector("site.kmz", layer="Survey - Wells")`, `geotiff
 
 - Each folder of a KML or KMZ that holds places is a layer, named after its folders from the top (`Survey - Wells`); a GPX has the
   layers `waypoints`, `routes`, `tracks` and `track_points`. The columns are the name, description and times of a place and its
-  `ExtendedData`, and its heights count where the file says `absolute`.
+  `ExtendedData`, and its heights count where the file says `absolute` (those `relativeToGround` stand on the ground in the 3D view
+  of the window).
 - A layer of a KML draws each place in the colours and widths that the file's styles give it, unless another style is given:
   `colour_by={"from_file": True}` asks for that look, and `styled_count` says how many places have one.
 - Nothing is ever fetched: `link_count` counts the links to other files and addresses, which are not followed.

@@ -118,7 +118,8 @@ KML, KMZ and GPX files are listed and read in the same way, and `format` names t
 named after the document, or else the file. A GPX has the layers `waypoints`, `routes`, `tracks` and `track_points`, those that it
 has. Two layers of the same name are told apart by a number, as in `Wells (2)`. A KMZ is read from its `doc.kml`, or else the first
 `.kml` at its top, without unpacking it. The columns are the `name`, `description`, `time`, `begin` and `end` of a place, and the
-values of its `ExtendedData`. Heights count only where the file says `absolute`, and `altitudeMode` keeps what it says. Nothing is
+values of its `ExtendedData`. Heights count only where the file says `absolute`, and `altitudeMode` keeps what it says; those it says
+are `relativeToGround` stand on the ground in the 3D view of the window. Nothing is
 ever fetched: links are only counted. Coordinates are in WGS 84. A place takes the colours, the width of lines and whether it is
 filled and outlined from its style in the same file (its own, or one that it names with `styleUrl`), which `picture` draws unless
 another style is given. More than 1 GB of KML, also inside a KMZ, is an error.

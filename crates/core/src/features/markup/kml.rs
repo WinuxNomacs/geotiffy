@@ -151,7 +151,8 @@ struct Container {
 /// A shape that is being read.
 struct Shaping {
     kind: ShapeKind,
-    /// Where its heights are measured from. Only `absolute` makes them heights.
+    /// Where its heights are measured from. Only `absolute` makes them heights; those `relativeToGround` are kept for the 3D
+    /// view.
     mode: Option<String>,
     /// The outline of a polygon.
     outline: Option<Ring>,
@@ -312,12 +313,11 @@ impl Kml<'_> {
         if shaping.is_broken || !reading.is_wanted {
             return;
         }
-        let is_absolute = shaping
-            .mode
-            .as_deref()
-            .is_some_and(|mode| mode.trim() == "absolute");
+        let mode = shaping.mode.as_deref().map(str::trim);
+        let (is_absolute, is_above_ground) =
+            (mode == Some("absolute"), mode == Some("relativeToGround"));
         let level = |mut ring: Ring| {
-            if !is_absolute {
+            if !is_absolute && !is_above_ground {
                 for corner in &mut ring {
                     corner.2 = f64::NAN;
                 }
@@ -325,6 +325,7 @@ impl Kml<'_> {
             ring
         };
         let shapes = &mut reading.place.shapes;
+        let before = shapes.len();
         match shaping.kind {
             ShapeKind::Points => {
                 let corners: Ring = shaping.rings.into_iter().flatten().collect();
@@ -344,6 +345,11 @@ impl Kml<'_> {
                     shapes.push((ShapeKind::Polygon, rings));
                 }
             }
+        }
+        if is_above_ground {
+            let (count, above) = (shapes.len(), &mut reading.place.above_ground);
+            above.resize(before, false);
+            above.resize(count, true);
         }
     }
 }

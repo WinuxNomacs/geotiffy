@@ -1205,15 +1205,12 @@ impl App {
             };
             let shown = self.vectors.get(&layer.id())?;
             let features = shown.placed.as_ref().ok()?.clone();
-            let ground = match &vector.style.in_3d {
-                In3d::OnGround => return None,
-                In3d::AtHeights => None,
-                In3d::Raised(_) => {
-                    let heights = heights?;
-                    let map = self.map.crs().cloned();
-                    Some((heights.file.clone(), map, scene.band))
-                }
-            };
+            if vector.style.in_3d == In3d::OnGround {
+                return None;
+            }
+            // For polygons raised from the ground, and for heights above it.
+            let map = self.map.crs().cloned();
+            let ground = heights.map(|heights| (heights.file.clone(), map, scene.band));
             let made_of = MadeOf {
                 file: shown.version.file,
                 style: super::vectors::in_pixels(vector.style.clone(), self.pixels_per_point),
@@ -1395,26 +1392,37 @@ pub fn grid(corner: (f64, f64), unit: f64) -> TileGrid {
     }
 }
 
-/// What the 3D view draws of a vector layer above the ground. Opens the file of the heights for polygons raised from it.
-/// Not for the thread of the window.
+/// What the 3D view draws of a vector layer above the ground. Opens the file of the heights when it needs them: for
+/// polygons raised from the ground, and for heights above it. Not for the thread of the window.
 fn make_shapes(lifting: &Lifting) -> Result<Shapes3d, String> {
-    let ground = match &lifting.ground {
-        Some((file, map, band)) => {
-            let (in_use, raster) = file.open()?;
-            let raster =
-                PlacedRaster::new(raster, map.as_ref()).map_err(|error| error.to_string())?;
-            Some((in_use, raster, *band))
+    let mut opened = None;
+    let mut failed = None;
+    let mut ground_at = |places: &[(f64, f64)]| {
+        let Some((file, map, band)) = &lifting.ground else {
+            return Ok(vec![None; places.len()]);
+        };
+        if opened.is_none() {
+            match file.open() {
+                Ok((in_use, raster)) => {
+                    opened = Some((in_use, PlacedRaster::new(raster, map.as_ref())?));
+                }
+                Err(problem) => {
+                    failed = Some(problem);
+                    return Ok(vec![None; places.len()]);
+                }
+            }
         }
-        None => None,
-    };
-    let mut ground_at = |places: &[(f64, f64)]| match &ground {
-        Some((_, raster, band)) => Ok(raster.values_at_places(places, *band)?.values),
-        None => Ok(vec![None; places.len()]),
+        let (_, raster) = opened.as_ref().expect("it was opened");
+        Ok(raster.values_at_places(places, *band)?.values)
     };
     let made = &lifting.made_of;
-    (lifting.features)
-        .shapes_3d(&made.style, made.metres_per_unit, &mut ground_at)
-        .map_err(|error| error.to_string())
+    let shapes = (lifting.features).shapes_3d(&made.style, made.metres_per_unit, &mut ground_at);
+    if let Some(problem) = failed {
+        return Err(format!(
+            "the heights of the ground cannot be read: {problem}"
+        ));
+    }
+    shapes.map_err(|error| error.to_string())
 }
 
 /// A frame of the scene, for the graphics card.

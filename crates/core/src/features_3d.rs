@@ -1,6 +1,8 @@
 //! What the 3D view draws of points, lines and polygons: at the heights of their corners, or polygons raised from the
 //! ground into walls and a roof. What it does not draw of them lies on the ground, in the pictures of the 2D map.
 
+use std::borrow::Cow;
+
 use crate::error::{Error, Result};
 use crate::features::{Entry, Features, ShapeKind, between, is_a_place};
 use crate::placed_features::{Paint, Pass, PlacedFeatures, PointShape, VectorStyle};
@@ -99,7 +101,7 @@ pub type GroundAt<'a> = dyn FnMut(&[(f64, f64)]) -> Result<Vec<Option<f64>>> + '
 impl PlacedFeatures {
     /// What the 3D view draws of the features in a style whose sizes are pixels of the screen. A feature is drawn at its
     /// heights only when each of its corners has one. `ground` gives the heights under raised polygons, which stand on the
-    /// lowest of them. `metres_per_unit` is that of the map, which tells the planes of polygons apart. When there is more
+    /// lowest of them, and under corners whose heights are above the ground, as a KML says with `relativeToGround`. `metres_per_unit` is that of the map, which tells the planes of polygons apart. When there is more
     /// to draw than [`MOST_IN_3D`], it says so.
     pub fn shapes_3d(
         &self,
@@ -119,12 +121,21 @@ impl PlacedFeatures {
     ) -> Result<Shapes3d> {
         let features = &**self.features();
         let origin = self.extent().map_or((0.0, 0.0), |area| area.centre());
+        let raise = match &style.in_3d {
+            In3d::Raised(raise) => Some(raise),
+            In3d::OnGround | In3d::AtHeights => None,
+        };
+        let corner_heights = match style.in_3d {
+            In3d::OnGround => Cow::Borrowed(&[][..]),
+            _ => self.heights_in_3d(ground)?,
+        };
         let mut building = Building {
             placed: self,
             style,
             painter: style.colours.painter(features),
             origin,
             metres_per_unit,
+            corner_heights: &corner_heights,
             opaque: Vec::new(),
             see_through: Vec::new(),
             pieces: Vec::new(),
@@ -133,11 +144,9 @@ impl PlacedFeatures {
             heights: None,
             most,
         };
-        let raise = match &style.in_3d {
-            In3d::OnGround => return Ok(building.finish()),
-            In3d::AtHeights => None,
-            In3d::Raised(raise) => Some(raise),
-        };
+        if style.in_3d == In3d::OnGround {
+            return Ok(building.finish());
+        }
         // The ground under all raised polygons, asked for at once.
         let raised: Vec<(usize, f64)> = match raise {
             Some(raise) => (0..features.len())
@@ -183,7 +192,7 @@ impl PlacedFeatures {
                     continue;
                 }
             }
-            if self.has_heights(feature) {
+            if self.has_heights(feature, &corner_heights) {
                 building.at_heights(feature);
                 building.check()?;
             }
@@ -212,9 +221,44 @@ impl PlacedFeatures {
             .all(|(_, first, end)| corners[first..end].iter().all(|&corner| is_a_place(corner)))
     }
 
-    /// Whether a feature has a place and a height at every corner.
-    fn has_heights(&self, feature: usize) -> bool {
-        let heights = self.features().corner_heights();
+    /// The height of each corner in 3D, NaN where one has none: those above the ground stand on it, and have none where it
+    /// has none.
+    fn heights_in_3d(&self, ground: &mut GroundAt<'_>) -> Result<Cow<'_, [f64]>> {
+        let features = &**self.features();
+        let (heights, above) = (
+            features.corner_heights(),
+            features.corner_heights_above_ground(),
+        );
+        if above.is_empty() {
+            return Ok(Cow::Borrowed(heights));
+        }
+        let corners = self.corners();
+        let mut all = match heights.is_empty() {
+            true => vec![f64::NAN; corners.len()],
+            false => heights.to_vec(),
+        };
+        let standing: Vec<usize> = (0..above.len())
+            .filter(|&corner| above[corner].is_finite() && is_a_place(corners[corner]))
+            .collect();
+        if standing.is_empty() {
+            return Ok(Cow::Owned(all));
+        }
+        let places: Vec<(f64, f64)> = standing.iter().map(|&corner| corners[corner]).collect();
+        let under = ground(&places)?;
+        if under.len() != places.len() {
+            return Err(Error::new(
+                "the heights of the ground were not given for every corner",
+            ));
+        }
+        for (corner, under) in standing.into_iter().zip(under) {
+            let under = under.filter(|height| height.is_finite());
+            all[corner] = under.map_or(f64::NAN, |under| under + above[corner]);
+        }
+        Ok(Cow::Owned(all))
+    }
+
+    /// Whether a feature has a place and a height at every corner, of `heights`.
+    fn has_heights(&self, feature: usize, heights: &[f64]) -> bool {
         let mut corners = self.corners_of(feature).peekable();
         !heights.is_empty()
             && corners.peek().is_some()
@@ -255,6 +299,8 @@ struct Building<'a> {
     painter: crate::feature_colours::Painter<'a>,
     origin: (f64, f64),
     metres_per_unit: (f64, f64),
+    /// Of each corner, as the 3D view has them.
+    corner_heights: &'a [f64],
     opaque: Vec<Corner3d>,
     see_through: Vec<Corner3d>,
     pieces: Vec<Piece3d>,
@@ -311,7 +357,7 @@ impl Building<'_> {
     fn at_heights(&mut self, feature: usize) {
         self.lifted[feature] = true;
         let placed = self.placed;
-        let (corners, heights) = (placed.corners(), placed.features().corner_heights());
+        let (corners, heights) = (placed.corners(), self.corner_heights);
         for (kind, rings) in placed.features().shapes_of(feature) {
             match kind {
                 ShapeKind::Points => {
@@ -348,7 +394,7 @@ impl Building<'_> {
     /// A polygon with its corners at their heights, cut into triangles in its own plane, so that a wall has them too.
     fn surface(&mut self, rings: &[(usize, usize)], colour: [u8; 4]) {
         let placed = self.placed;
-        let (corners, heights) = (placed.corners(), placed.features().corner_heights());
+        let (corners, heights) = (placed.corners(), self.corner_heights);
         let Some(&(first, end)) = rings.first() else {
             return;
         };

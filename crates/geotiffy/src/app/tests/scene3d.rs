@@ -753,6 +753,12 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
     assert!(second.len() == 1 && second != first, "{first:?} {second:?}");
     assert_eq!(left_out(&mut window), Some(vec![true, false]));
 
+    // Raised from the ground, which the heights give, its roof stands over the hills.
+    let raised = geotiffy_core::In3d::Raised(geotiffy_core::Raise::By(50.0));
+    restyle(&mut window, &|style| style.in_3d = raised.clone());
+    assert!(pixels_of(&mut window, CYAN) > 1000);
+    assert_eq!(left_out(&mut window), Some(vec![true, false]));
+
     // On the ground, it lies over the hills, and nothing of it is above them.
     restyle(&mut window, &|style| {
         style.in_3d = geotiffy_core::In3d::OnGround
