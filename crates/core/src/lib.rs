@@ -147,7 +147,7 @@ pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
 pub use placed_features::{Found, PlacedFeatures, PointShape, Reach, VectorStyle};
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
-pub use profile::{Profile, ProfilePoint, ProfileValues};
+pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{
     LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project, ProjectLayer,
     ProjectScene,

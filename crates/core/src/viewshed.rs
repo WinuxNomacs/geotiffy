@@ -32,6 +32,8 @@ const MOST_CELLS: usize = 25_000_000;
 const ROWS_READ: usize = 1 << 20;
 /// How much less the earth curves for light than for the ground, as the air bends it: GDAL's own.
 pub const REFRACTION: f64 = 0.85714;
+/// That of the ellipsoid of GPS at the equator, in metres, which GDAL takes without a coordinate system.
+pub(crate) const EARTH_RADIUS: f64 = 6_378_137.0;
 /// How high the eye is at first: that of a person standing, in metres.
 pub const EYE_HEIGHT: f64 = 1.6;
 /// What files of seen ground hold.

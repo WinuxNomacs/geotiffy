@@ -1,10 +1,13 @@
-//! What can be seen from an eye, against GDAL's viewshed run on the file itself, and against the geometry of a wall.
+//! What can be seen from an eye, against GDAL's viewshed run on the file itself, and against the geometry of a wall; and the line of sight along a profile.
 
 use std::ops::ControlFlow;
 use std::path::Path;
 
 use gdal::Dataset;
-use geotiffy_core::{Crs, PlacedRaster, Raster, Seeing, Sighting, Viewshed, transform_point};
+use geotiffy_core::{
+    Crs, LineOfSight, PlacedRaster, Profile, Raster, Ruler, Seeing, Sighting, Viewshed,
+    transform_point,
+};
 use test_files::GROUND_CORNER;
 
 const SIZE: (usize, usize) = (120, 80);
@@ -392,4 +395,140 @@ fn looking_can_be_stopped() {
         })
         .unwrap_err();
     assert!(error.is_cancelled());
+}
+
+/// A file in UTM on a map in UTM, and its ruler.
+fn on_map(file: &Path) -> (PlacedRaster, Ruler) {
+    let utm = Crs::from_epsg(32631).unwrap();
+    let placed = PlacedRaster::new(Raster::open(file).unwrap(), Some(&utm)).unwrap();
+    (placed, Ruler::new(Some(&utm)).unwrap())
+}
+
+/// The line of sight along a straight line from the middle of one pixel to that of another.
+fn sight_line(
+    (placed, ruler): &(PlacedRaster, Ruler),
+    from: (usize, usize),
+    to: (usize, usize),
+    target: f64,
+) -> geotiffy_core::Result<LineOfSight> {
+    let profile = Profile::along(&[place(from), place(to)], ruler, placed.shorter_side()).unwrap();
+    let heights = placed.values_along(&profile, 1).unwrap();
+    profile.line_of_sight(&heights, 1.6, target)
+}
+
+#[test]
+fn the_line_of_sight_over_a_wall_is_hidden_where_the_wall_rises_above_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("wall.tif");
+    test_files::write_surface(&file, SIZE, 1.0, wall);
+    let file = on_map(&file);
+    let low = sight_line(&file, EYE, (80, 40), 0.0).unwrap();
+    assert_eq!((low.eye, low.target), (101.6, 100.0));
+    assert!(!low.is_seen());
+    // The pixel of the wall lies from 29.5 m to 30.5 m from the middle of that of the eye.
+    let [(from, to)] = low.hidden[..] else {
+        panic!("{:?}", low.hidden);
+    };
+    assert!(
+        (29.0..=29.6).contains(&from) && (30.4..=31.0).contains(&to),
+        "{from} {to}"
+    );
+    // The line falls from the eye to the ground at the end, but for the curve of the earth, a fraction of a millimetre.
+    let middle = low.line[low.line.len() / 2];
+    assert!((middle - 100.8).abs() < 0.01, "{middle}");
+    // What stands 30 m up at the end is seen over it, as the viewshed says of anything over 18.4 m there.
+    assert!(sight_line(&file, EYE, (80, 40), 30.0).unwrap().is_seen());
+    assert!(sight_line(&file, EYE, (40, 40), 0.0).unwrap().is_seen());
+}
+
+#[test]
+fn the_line_of_sight_agrees_with_the_viewshed_about_what_is_clearly_seen_or_hidden() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("hills.tif");
+    test_files::write_surface(&file, SIZE, 1.0, hills);
+    let viewshed = look(&file, EYE, &Seeing::default()).unwrap();
+    let (_, (width, _), needed) = needed(&viewshed);
+    let (placed, ruler) = on_map(&file);
+    let (mut agreed, mut compared) = (0, 0);
+    for y in (0..SIZE.1).step_by(9) {
+        for x in (30..SIZE.0).step_by(11) {
+            let needed = f64::from(needed[y * width + x]);
+            let ends = [place(EYE), place((x, y))];
+            let profile = Profile::along(&ends, &ruler, placed.shorter_side()).unwrap();
+            let heights = placed.values_along(&profile, 1).unwrap();
+            // The two read the heights between their ends differently: near the edge of what is seen, they can differ.
+            for target in [needed - 0.5, needed + 0.5]
+                .into_iter()
+                .filter(|&target| target >= 0.0)
+            {
+                let line = profile.line_of_sight(&heights, 1.6, target).unwrap();
+                compared += 1;
+                if line.is_seen() == (target > needed) {
+                    agreed += 1;
+                }
+            }
+        }
+    }
+    assert!(compared > 80, "{compared}");
+    assert!(
+        agreed as f64 / compared as f64 > 0.95,
+        "{agreed} of {compared}"
+    );
+}
+
+#[test]
+fn the_curve_of_the_earth_hides_the_end_of_a_long_line_of_sight_over_flat_ground() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("plain.tif");
+    test_files::write_surface(&file, (121, 3), 100.0, |_, _| 50.0);
+    let (placed, ruler) = on_map(&file);
+    let ends = [
+        (GROUND_CORNER.0 + 50.0, GROUND_CORNER.1 - 150.0),
+        (GROUND_CORNER.0 + 12_050.0, GROUND_CORNER.1 - 150.0),
+    ];
+    let profile = Profile::along(&ends, &ruler, 100.0).unwrap();
+    let heights = placed.values_along(&profile, 1).unwrap();
+    // From 1.6 m up, the horizon lies 4880 m away, and 12 km away a thing must be 3.4 m high to be seen.
+    let line = |target: f64| profile.line_of_sight(&heights, 1.6, target).unwrap();
+    assert!(!line(0.0).is_seen());
+    assert!(!line(3.2).is_seen());
+    assert!(line(3.6).is_seen());
+    let hidden = &line(0.0).hidden;
+    assert_eq!(hidden.len(), 1);
+    assert!(hidden[0].1 > 11_900.0, "{hidden:?}");
+    // The same in feet.
+    let feet = folder.path().join("feet.tif");
+    test_files::write_surface(&feet, (121, 3), 100.0, |_, _| (50.0 / 0.3048) as f32);
+    test_files::measure_in_feet(&feet);
+    let (placed, _) = on_map(&feet);
+    let heights = placed.values_along(&profile, 1).unwrap();
+    let line = |metres: f64| {
+        let line = profile.line_of_sight(&heights, 1.6 / 0.3048, metres / 0.3048);
+        line.unwrap()
+    };
+    assert!(!line(3.2).is_seen());
+    assert!(line(3.6).is_seen());
+}
+
+#[test]
+fn a_line_of_sight_needs_heights_at_its_ends_and_heights_that_are_numbers() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("hole.tif");
+    test_files::write_surface(&file, SIZE, 1.0, |x, y| match (x, y) == (5, 5) {
+        true => f32::NAN,
+        false => wall(x, y),
+    });
+    let file = on_map(&file);
+    let error = sight_line(&file, (5, 5), (60, 5), 0.0).unwrap_err();
+    assert!(
+        error.to_string().contains("first and the last place"),
+        "{error}"
+    );
+    let error = sight_line(&file, (60, 5), (5, 5), 0.0).unwrap_err();
+    assert!(
+        error.to_string().contains("first and the last place"),
+        "{error}"
+    );
+    let error = sight_line(&file, (6, 5), (60, 5), -1.0).unwrap_err();
+    assert!(error.to_string().contains("what is looked at"), "{error}");
 }
