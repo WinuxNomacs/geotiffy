@@ -77,6 +77,11 @@ mod terrain;
 mod text;
 mod tile_cache;
 mod translate;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the 3D view's polygons use it next")
+)]
+mod triangles;
 mod volumes;
 mod web;
 mod within;
