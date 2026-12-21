@@ -2,6 +2,7 @@
 //! their own until they are done or stopped. Their numbers are in the panel with the results.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
@@ -74,11 +75,13 @@ enum Inside {
     Outline,
     Layer,
     Everything,
+    Nowhere,
 }
 
 impl Inside {
     fn name(self) -> &'static str {
         match self {
+            Inside::Nowhere => "None",
             Inside::LayerPolygons => "The polygons of a layer",
             Inside::Polygons => "The polygons of a file",
             Inside::Outline => "A drawn outline",
@@ -127,8 +130,18 @@ impl Against {
     }
 }
 
+/// What outlines are chosen for.
+#[derive(Clone, Copy)]
+enum Outlined {
+    Zones,
+    Volume,
+    /// The ground that did not change, for lining up.
+    Unchanged,
+}
+
 /// Outlines that are still to be read.
-enum Shapes {
+#[derive(Clone, PartialEq)]
+pub enum Shapes {
     Drawn(Outlines),
     Chosen {
         polygons: Polygons,
@@ -137,11 +150,29 @@ enum Shapes {
     },
 }
 
+impl std::fmt::Debug for Shapes {
+    /// Not their corners, of which there can be millions.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Shapes::Drawn(_) => formatter.write_str("Drawn"),
+            Shapes::Chosen { polygons, .. } => write!(formatter, "Chosen({})", polygons.name()),
+        }
+    }
+}
+
 impl Shapes {
-    fn outlines(self) -> Result<Outlines, String> {
+    pub fn outlines(self) -> Result<Outlines, String> {
         match self {
             Shapes::Drawn(outlines) => Ok(outlines),
             Shapes::Chosen { polygons, names } => polygons.outlines(names.as_deref()),
+        }
+    }
+
+    /// The file they are read from, when they are not drawn.
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Shapes::Drawn(_) => None,
+            Shapes::Chosen { polygons, .. } => Some(polygons.file()),
         }
     }
 }
@@ -179,6 +210,7 @@ struct Running {
 pub struct Summing {
     zones: Inside,
     volume: Inside,
+    unchanged: Inside,
     against: Against,
     level: String,
     /// How far values may lie apart and still be the same.
@@ -245,6 +277,7 @@ impl Summing {
         Summing {
             zones: Inside::Polygons,
             volume: Inside::Outline,
+            unchanged: Inside::Nowhere,
             against: Against::Rim(Rim::Plane),
             level: String::new(),
             tolerance: String::new(),
@@ -265,6 +298,11 @@ impl Summing {
             Kind::Zones => self.zones == Inside::Outline,
             Kind::Volume => self.volume == Inside::Outline,
         }
+    }
+
+    /// Whether the ground that did not change lies inside a drawn outline.
+    pub fn takes_unchanged_outline(&self) -> bool {
+        self.unchanged == Inside::Outline
     }
 
     pub fn draw(&mut self) {
@@ -408,14 +446,15 @@ impl Summing {
     fn show_inside(
         &mut self,
         ui: &mut Ui,
-        kind: Kind,
+        outlined: Outlined,
         all: &[Inside],
         layers: &[PolygonLayer],
         actions: &mut Vec<Action>,
     ) -> Option<&'static str> {
-        let (label, inside) = match kind {
-            Kind::Zones => ("Zones:", &mut self.zones),
-            _ => ("Within:", &mut self.volume),
+        let (label, inside) = match outlined {
+            Outlined::Zones => ("Zones:", &mut self.zones),
+            Outlined::Volume => ("Within:", &mut self.volume),
+            Outlined::Unchanged => ("Unchanged ground:", &mut self.unchanged),
         };
         let before = *inside;
         choice(ui, label, inside.name(), |ui| {
@@ -438,7 +477,8 @@ impl Summing {
                 };
                 // Another file or layer may not have that column.
                 self.names.take_if(|name| !polygons.columns.contains(name));
-                if !polygons.columns.is_empty() {
+                let is_named = !matches!(outlined, Outlined::Unchanged);
+                if is_named && !polygons.columns.is_empty() {
                     let numbers = "Their numbers";
                     let chosen = self.names.clone();
                     choice(ui, "Names:", chosen.as_deref().unwrap_or(numbers), |ui| {
@@ -473,7 +513,7 @@ impl Summing {
                     Some("Draw an outline on the map first")
                 }
             },
-            Inside::Layer | Inside::Everything => None,
+            Inside::Layer | Inside::Everything | Inside::Nowhere => None,
         }
     }
 
@@ -495,8 +535,55 @@ impl Summing {
                 }
                 Shape::Area(_) => None,
             },
-            Inside::Layer | Inside::Everything => None,
+            Inside::Layer | Inside::Everything | Inside::Nowhere => None,
         }
+    }
+
+    /// "Line up with:" and "Unchanged ground:": the other layer and the outlines, or what is missing.
+    pub fn show_lining_up<'a, 'b>(
+        &mut self,
+        ui: &mut Ui,
+        subject: Subject,
+        rasters: &'a [Candidate<'b>],
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) -> Result<(Subject<'a, 'b>, Option<Shapes>), &'static str> {
+        let other = self.choose_other(ui, "Line up with:", subject, rasters);
+        const ALL: [Inside; 4] = [
+            Inside::Nowhere,
+            Inside::LayerPolygons,
+            Inside::Polygons,
+            Inside::Outline,
+        ];
+        let missing = self.show_inside(ui, Outlined::Unchanged, &ALL, around.polygons, actions);
+        note(
+            ui,
+            match self.unchanged {
+                Inside::Nowhere => "The heights stay as they are.",
+                _ => {
+                    "Mark only ground that did not change, such as roads and roofs: the heights move by how much higher or lower they lie there, the median."
+                }
+            },
+        );
+        let other = other.ok_or("There is no other layer")?;
+        if let Some(missing) = missing {
+            return Err(missing);
+        }
+        let shapes = match self.unchanged {
+            Inside::Nowhere => None,
+            inside => {
+                let shapes = self.shapes(inside, around.map);
+                let shapes = shapes.ok_or("Draw or choose the unchanged ground first")?;
+                Some(match shapes {
+                    Shapes::Chosen { polygons, .. } => Shapes::Chosen {
+                        polygons,
+                        names: None,
+                    },
+                    drawn => drawn,
+                })
+            }
+        };
+        Ok((other, shapes))
     }
 
     /// The layer of the map whose polygons are chosen.
@@ -540,7 +627,7 @@ impl Summing {
             ui,
             "The mean, the sum and other numbers about the values in each zone.",
         );
-        let mut missing = self.show_inside(ui, Kind::Zones, &ALL, around.polygons, actions);
+        let mut missing = self.show_inside(ui, Outlined::Zones, &ALL, around.polygons, actions);
         let mut other = None;
         if self.zones == Inside::Layer {
             other = self.choose_other(ui, "Their layer:", subject, rasters);
@@ -633,7 +720,7 @@ impl Summing {
                 }
             }
         }
-        let without = self.show_inside(ui, Kind::Volume, all, around.polygons, actions);
+        let without = self.show_inside(ui, Outlined::Volume, all, around.polygons, actions);
         if subject.unit().is_none() && subject.raster.info.crs.is_some() {
             note(
                 ui,

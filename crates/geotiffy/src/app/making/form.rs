@@ -450,7 +450,7 @@ impl Making {
 
     fn show_resampling(&mut self, ui: &mut Ui) {
         let form = &mut self.form;
-        let found = (self.foretold.as_ref()).and_then(|(_, it)| it.as_ref().ok()?.resampling);
+        let found = (self.foretold.as_ref()).and_then(|(_, it)| it.as_ref().ok()?.0.resampling);
         if found.is_some() || form.resampling.is_some() {
             let automatic = match (form.resampling, found) {
                 (None, Some(found)) => format!("What suits: {}", resampling_name(found)),

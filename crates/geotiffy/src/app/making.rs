@@ -5,12 +5,14 @@ mod form;
 
 use std::path::{Path, PathBuf};
 
+use crate::lineup::{describe, heights_text};
+
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like, LineFile, Named, Outlook,
-    Polygonize, Polygonized, Raster, RasterInfo, Shape, Style, Task, Terrain, compute, convert,
-    join, preview, preview_computed, preview_contours, preview_joined, preview_polygons,
-    write_contours, write_polygons,
+    Area, Contours, ConvertOptions, Crs, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp,
+    Named, Outlook, Polygonize, Polygonized, Raster, RasterInfo, Shape, Style, Task, Terrain,
+    compute, convert, join, line_up, preview, preview_computed, preview_contours, preview_joined,
+    preview_polygons, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -21,6 +23,7 @@ use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
 use super::sources::{Candidate, Source};
 use super::status::number_text;
+use super::summing::Shapes;
 use form::{Form, Keep};
 pub use form::{USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled};
 
@@ -58,11 +61,20 @@ pub enum Recipe {
         how: Polygonize,
         kind: LineFile,
     },
+    /// The first source moved onto the second.
+    LineUp {
+        band: usize,
+        other_band: usize,
+        farthest: Option<f64>,
+        /// The ground that did not change, whose heights the copy is brought onto.
+        unchanged: Option<Shapes>,
+    },
 }
 
 impl Recipe {
-    fn preview(&self, sources: &[Raster], options: &ConvertOptions) -> Result<Outlook, String> {
-        match self {
+    /// What the file will be like, and what the user is told besides.
+    fn preview(&self, sources: &[Raster], options: &ConvertOptions) -> Foretold {
+        let outlook = match self {
             Recipe::Convert => preview(&sources[0], options),
             Recipe::Join(joining) => preview_joined(sources, *joining, options),
             Recipe::Compute { task, names } => {
@@ -70,8 +82,31 @@ impl Recipe {
             }
             Recipe::Contours { band, .. } => preview_contours(&sources[0], *band, options),
             Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
-        }
-        .map_err(|error| error.to_string())
+            Recipe::LineUp {
+                band,
+                other_band,
+                farthest,
+                ..
+            } => {
+                let one = ConvertOptions {
+                    bands: vec![*band],
+                    ..options.clone()
+                };
+                let outlook = preview(&sources[0], &one).map_err(|error| error.to_string())?;
+                let found = (sources[0]).find_shift(
+                    *band,
+                    &sources[1],
+                    *other_band,
+                    *farthest,
+                    &mut |_| std::ops::ControlFlow::Continue(()),
+                );
+                let shift = found.map_err(|error| error.to_string())?;
+                return Ok((outlook, Some(describe(&shift, false))));
+            }
+        };
+        outlook
+            .map(|outlook| (outlook, None))
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -110,7 +145,8 @@ pub struct Writing {
 pub enum Made {
     /// No file was chosen, or the user stopped it.
     Nothing,
-    Done(PathBuf),
+    /// A raster, with what the user is told about it when there is more to say than its name.
+    Done(PathBuf, Option<String>),
     /// Lines or polygons, which become a vector layer, with what the user is told about them, and the coordinate system they
     /// are in.
     Drawn(PathBuf, String, Option<Crs>),
@@ -150,6 +186,7 @@ impl Order {
             },
             Recipe::Contours { .. } => format!("Drawing contours of {from}"),
             Recipe::Polygons { .. } => format!("Drawing polygons of {from}"),
+            Recipe::LineUp { .. } => format!("Lining up {}", self.sources[0].file_name()),
         }
     }
 
@@ -180,6 +217,7 @@ impl Order {
             Recipe::Polygons { kind, .. } => {
                 format!("{stem}-polygons.{}", kind.endings()[0])
             }
+            Recipe::LineUp { .. } => after("lined-up"),
         }
     }
 
@@ -253,8 +291,45 @@ impl Order {
                         },
                     );
                 }
+                Recipe::LineUp {
+                    band,
+                    other_band,
+                    farthest,
+                    unchanged,
+                } => {
+                    let options = ConvertOptions {
+                        made_from: unchanged
+                            .iter()
+                            .filter_map(Shapes::file)
+                            .map(Path::to_owned)
+                            .collect(),
+                        ..options.clone()
+                    };
+                    let unchanged = match unchanged.clone().map(Shapes::outlines).transpose() {
+                        Ok(unchanged) => unchanged,
+                        Err(message) => return Ok(Made::Failed(message)),
+                    };
+                    let how = LineUp {
+                        farthest: *farthest,
+                        unchanged,
+                    };
+                    let (source, other) = (&sources[0], &sources[1]);
+                    let made = line_up(
+                        source,
+                        *band,
+                        other,
+                        *other_band,
+                        &how,
+                        result,
+                        &options,
+                        on_progress,
+                    )?;
+                    let unit = source.info().bands[band - 1].unit.as_deref();
+                    let told = lined_up_text(result, &made, unit);
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
             }
-            .map(|()| Made::Done(result.to_owned()))
+            .map(|()| Made::Done(result.to_owned(), None))
         })();
         match outcome {
             Ok(made) => made,
@@ -287,7 +362,7 @@ fn open_all(files: &[LayerFile]) -> Result<(Vec<InUse>, Vec<Raster>), String> {
     files.iter().map(LayerFile::open).collect()
 }
 
-type Foretold = Result<Outlook, String>;
+type Foretold = Result<(Outlook, Option<String>), String>;
 
 /// What a form is about: what is done, and to which layer where there is only one.
 pub type Subject = (&'static str, Option<LayerId>);
@@ -507,8 +582,11 @@ impl Making {
 
     fn show_outlook(&self, ui: &mut Ui) {
         match &self.foretold {
-            Some((request, Ok(outlook))) => {
+            Some((request, Ok((outlook, told)))) => {
                 note(ui, &outlook_text(outlook, &request.recipe));
+                if let Some(told) = told {
+                    note(ui, told);
+                }
                 if let Some(accuracy) = &outlook.accuracy {
                     match accuracy.metres {
                         Some(_) => note(ui, &accuracy.to_string()),
@@ -566,6 +644,15 @@ fn polygons_text(file: &Path, made: &Polygonized, smallest: usize) -> String {
         count(made.polygons),
         file.display()
     )
+}
+
+/// What the user is told about a lined up copy that has been written.
+fn lined_up_text(file: &Path, made: &LinedUp, unit: Option<&str>) -> String {
+    let mut told = format!("Wrote {}. {}", file.display(), describe(&made.shift, true));
+    if let Some(higher) = made.height {
+        told += &format!(" {}", heights_text(higher, made.unchanged_pixels, unit));
+    }
+    told
 }
 
 /// What the user is told about lines that have been written.

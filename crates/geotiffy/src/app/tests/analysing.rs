@@ -718,6 +718,68 @@ fn polygons_are_written_around_values_and_become_a_layer() {
 }
 
 #[test]
+fn a_survey_is_lined_up_with_another_and_its_heights_brought_onto_unchanged_ground() {
+    let folder = tempfile::tempdir().unwrap();
+    // From 30 to 270 metres east and north of the corner of the mounds.
+    let (east, north) = test_files::GROUND_CORNER;
+    let before = folder.path().join("before.tif");
+    let corner = (east + 30.0, north + 270.0);
+    test_files::write_ground(&before, corner, 1.0, (240, 240), (0.0, 0.0), |_, _| 0.0);
+    // It says it lies 3 metres east and 2 south of where its pixels were taken, and it is 0.8 higher.
+    let after = folder.path().join("after.tif");
+    let corner = (east + 40.0, north + 260.0);
+    test_files::write_ground(&after, corner, 1.0, (220, 220), (3.0, -2.0), |_, _| 0.8);
+    let mut window = open(&[&before, &after]);
+    use_tool(&mut window, "after", "Line up");
+    wait(&mut window, "the shift", is_quiet);
+    window.get_by_label_contains("To be moved 3.0");
+    window.get_by_label_contains("m west and 2.0");
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "after-lined-up.tif");
+
+    choose(&mut window, "Unchanged ground:", "A drawn outline");
+    assert!(app(&mut window).analysing.is_drawing());
+    assert!(!can_write(&window));
+    for (x, y) in [(-40.0, -40.0), (40.0, -40.0), (40.0, 40.0), (-40.0, 40.0)] {
+        click_map(&mut window, x, y);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the shift", is_quiet);
+    let result = folder.path().join("moved.tif");
+    make(&mut window, Maker::Analysis, &result);
+    window.get_by_label_contains(&format!("Wrote {}. Moved 3.0", result.display()));
+    window.get_by_label_contains("Lowered by 0.800: it lay that much higher on");
+    let raster = geotiffy_core::Raster::open(&result).unwrap();
+    let placement = raster.info().placement.unwrap();
+    // Where the pixels were taken.
+    assert!(
+        (placement.west - (corner.0 - 3.0)).abs() < 0.1,
+        "{placement:?}"
+    );
+    assert!(
+        (placement.north - (corner.1 + 2.0)).abs() < 0.1,
+        "{placement:?}"
+    );
+    // The same pixels, 0.8 lower.
+    let middle = geotiffy_core::Window {
+        x: 110,
+        y: 110,
+        width: 1,
+        height: 1,
+    };
+    let of = |path: &Path| {
+        geotiffy_core::Raster::open(path)
+            .unwrap()
+            .read(1, middle, 1, 1)
+            .unwrap()[0]
+    };
+    assert!((of(&after) - of(&result) - 0.8).abs() < 1e-4);
+    wait(&mut window, "the layer", is_quiet);
+    assert_eq!(layers(&mut window)[0], "moved");
+}
+
+#[test]
 fn contours_in_a_drawing_lie_on_their_raster_also_on_a_map_in_another_system() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);

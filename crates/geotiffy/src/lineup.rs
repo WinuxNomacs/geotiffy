@@ -101,25 +101,29 @@ pub fn run(arguments: &LiningUp) -> Result<(), Box<dyn Error>> {
             "unchanged_pixels": pixels,
         }));
     }
-    let mut text = describe(&shift, arguments.result.is_some());
+    let mut text = describe(&shift, arguments.result.is_some()) + "\n";
     if let (Some(higher), Some(pixels)) = (higher, pixels) {
-        let (how, by) = match higher > 0.0 {
-            true => ("Lowered", "higher"),
-            false => ("Raised", "lower"),
-        };
-        let amount = match &source.info().bands[band - 1].unit {
-            Some(unit) => format!("{:.3} {unit}", higher.abs()),
-            None => format!("{:.3}", higher.abs()),
-        };
-        text += &format!(
-            "{how} by {amount}: it lay that much {by} on {pixels} pixels of unchanged ground.\n"
-        );
+        let unit = source.info().bands[band - 1].unit.as_deref();
+        text += &(heights_text(higher, pixels, unit) + "\n");
     }
     output::print(&text)
 }
 
+/// How much the heights were moved, from how much higher the surface lay on `pixels` of unchanged ground.
+pub fn heights_text(higher: f64, pixels: usize, unit: Option<&str>) -> String {
+    let (how, by) = match higher > 0.0 {
+        true => ("Lowered", "higher"),
+        false => ("Raised", "lower"),
+    };
+    let amount = match unit {
+        Some(unit) => format!("{:.3} {unit}", higher.abs()),
+        None => format!("{:.3}", higher.abs()),
+    };
+    format!("{how} by {amount}: it lay that much {by} on {pixels} pixels of unchanged ground.")
+}
+
 /// The shift, in the unit of the coordinate system and in pixels.
-fn describe(shift: &Shift, is_written: bool) -> String {
+pub fn describe(shift: &Shift, is_written: bool) -> String {
     let unit = shift.unit.as_deref();
     let (east, north) = shift.distance;
     let across = match east < 0.0 {
@@ -135,7 +139,7 @@ fn describe(shift: &Shift, is_written: bool) -> String {
         false => "To be moved",
     };
     format!(
-        "{doing} {} {across} and {} {up}: {:.2} pixels across and {:.2} down, on which {} of {} samples agree within {:.2} pixels.\n",
+        "{doing} {} {across} and {} {up}: {:.2} pixels across and {:.2} down, on which {} of {} samples agree within {:.2} pixels.",
         amount(east.abs(), unit),
         amount(north.abs(), unit),
         shift.pixels.0,
