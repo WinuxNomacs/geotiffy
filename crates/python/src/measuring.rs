@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use geotiffy_core::{
-    Base, CutAndFill, Filling, Outlines, Profile, ProfileValues, Range, Rim, Ruler, Seeing, Shift,
-    Sighting, Values, ZoneName, Zones,
+    Base, CutAndFill, Filling, FlowFiles, Outlines, Profile, ProfileValues, Range, Rim, Ruler,
+    Seeing, Shift, Sighting, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -683,6 +683,55 @@ pub fn viewshed(
             unit: viewshed.unit,
             in_metres: viewshed.in_metres,
             reduction: viewshed.reduction,
+        })
+    })?
+}
+
+/// What filling the hollows of a layer and following its water found.
+#[derive(IntoPyObject)]
+pub struct Flowed {
+    raised: u64,
+    deepest: f64,
+    largest_drained: Option<f64>,
+    unit: Option<String>,
+    in_metres: bool,
+    tiles: usize,
+}
+
+/// Fills the hollows of the heights, works out the direction of flow and the area that drains through each pixel, and writes
+/// the files that are given.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn flow(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    filled: Option<PathBuf>,
+    directions: Option<PathBuf>,
+    drained: Option<PathBuf>,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<Flowed> {
+    raster.open.with(py, |open| {
+        let files = FlowFiles {
+            filled,
+            directions,
+            drained,
+        };
+        let flow = job::run(progress, |on_progress| {
+            open.raster.flow(band, &files, overwrite, on_progress)
+        })?;
+        let bands = &open.raster.info().bands;
+        let unit = (band.checked_sub(1).and_then(|index| bands.get(index)))
+            .and_then(|band| band.unit.clone())
+            .filter(|unit| !unit.is_empty());
+        Ok(Flowed {
+            raised: flow.raised,
+            deepest: flow.deepest,
+            largest_drained: flow.largest_drained,
+            unit,
+            in_metres: flow.in_metres,
+            tiles: flow.tiles,
         })
     })?
 }

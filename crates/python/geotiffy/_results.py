@@ -109,6 +109,24 @@ class Viewshed:
 
 
 @dataclass(frozen=True)
+class Flow:
+    """What filling the hollows of a layer and following its water found."""
+
+    raised: int
+    """How many pixels filling raised."""
+    deepest: float
+    """The most that a pixel was raised, in the unit of the heights."""
+    largest_drained: float | None
+    """The largest area that drains through one pixel, when the drained area was asked for."""
+    unit: str | None
+    """That of the heights."""
+    in_metres: bool
+    """Whether areas are in square metres on the ground. If not, they are in square units of the file."""
+    tiles: int
+    """How many tiles the layer was worked out in."""
+
+
+@dataclass(frozen=True)
 class Zone:
     """What the values inside a zone amount to. Those from `mean` on are `None` without any data."""
 

@@ -26,6 +26,7 @@ geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--ba
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
+geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--overwrite] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
@@ -314,6 +315,36 @@ In JSON, `eye` holds the `x` and `y` of the eye, in the coordinates of `--at`, t
 eye above it. `target_height` and `as_far_as` (`null` for the whole file) are as given, `seen_area` and `unseen_area` are the areas of
 the ground looked over that is seen and that is not, and `reduction` is as in [water](#water). `in_metres` is as in [volume](#volume):
 areas are then in square metres on the ground. Otherwise they are in square units of the file.
+
+## flow
+
+Where water runs over the whole file, at its own pixels: the heights with every hollow filled, the direction in which water leaves each
+pixel, and how much ground drains through it. Give at least one of the files.
+
+```
+geotiffy flow ground.tif --drained drained.tif --directions directions.tif
+```
+
+Hollows are filled first, up to where each would spill over, so that all water runs off somewhere. Water then goes from each pixel to
+the one of its eight neighbours down which it falls most steeply, which counts the distance to a corner as longer. Over level ground,
+filled hollows included, it takes the shortest way to lower ground and turns away from higher ground, so that it does not run in a
+circle. It leaves the file at its edge and where there are no heights. Files of any size are worked on in tiles; the parts that wait are
+kept in a folder beside the first file to be written while they do not fit in memory, and removed at the end.
+
+- `--filled FILE`: writes the heights with their hollows filled, as a GeoTIFF file in the unit of the heights: of 64-bit floats when the
+  heights have more digits than 32-bit floats hold, otherwise of 32-bit floats.
+- `--directions FILE`: writes the direction of flow from each pixel as a GeoTIFF file of bytes, with the codes of ESRI's D8: 1 to the
+  east, 2 to the south-east, 4 to the south, 8 to the south-west, 16 to the west, 32 to the north-west, 64 to the north and 128 to the
+  north-east. 0 is where water leaves the file, and no data (255) where there are no heights.
+- `--drained FILE`: writes the area that drains through each pixel, its own included, as a GeoTIFF file of 32-bit floats: in square
+  metres on the ground when `in_metres` is `true`, below, otherwise in square units of the file. No data where there are no heights.
+- `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
+- `--band`: the band of the heights, counted from 1, which is the default.
+
+In JSON, `file`, `band` and `unit` are as in [water](#water), and `filled`, `directions` and `drained` are the files written, or `null`.
+`raised` is how many pixels the filling raised, and `deepest` by how much at most, in the unit of the heights. `largest_drained` is the
+most ground that drains through one pixel, `null` without `--drained`. `in_metres` is as in [volume](#volume). `tiles` is how many tiles
+the file was worked on in.
 
 ## compare
 

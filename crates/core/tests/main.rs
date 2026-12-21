@@ -17,6 +17,7 @@ mod editing;
 mod exporting;
 mod features;
 mod finishing;
+mod flow;
 mod formats;
 mod geopackages;
 mod indices;

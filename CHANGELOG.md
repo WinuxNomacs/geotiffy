@@ -162,6 +162,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   pointer over the map, worked out as finely as the map shows it, and a click keeps the eye there at full detail; it is drawn over the map
   and over the ground in 3D, and "Make a file" writes it as a layer. The profile has the box "Line of sight", drawn on its chart and kept
   in its CSV. Python has `raster.viewshed` and `raster.line_of_sight`.
+- **Where water runs:** `geotiffy flow ground.tif` works out, for a file of any size, the heights with every hollow filled (`--filled`),
+  the direction in which water leaves each pixel, with the codes of ESRI's D8 (`--directions`), and the area that drains through each
+  pixel (`--drained`), in square metres on the ground. Over level ground water takes the shortest way to lower ground. In the window,
+  the tool "Water flow" in the panel "Analyse" writes one of them as a layer, with streams standing out on the drained area. Python
+  has `raster.flow`.
 
 ## 0.1.0 - 2026-12-16
 

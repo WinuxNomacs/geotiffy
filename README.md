@@ -84,6 +84,7 @@ geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum 
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
 geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
 geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
+geotiffy flow ground.tif --drained drained.tif --directions directions.tif   # where water runs, and how much ground drains through each pixel
 geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
@@ -203,6 +204,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
   says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
   higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
+- "Water flow" works out where water runs over the whole layer, of any size, and writes one of three layers: the area that drains
+  through each pixel, in which streams stand out, the direction in which water leaves each pixel, or the heights with every hollow
+  filled up to where it would spill over.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a

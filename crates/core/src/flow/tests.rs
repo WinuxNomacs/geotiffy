@@ -1,0 +1,574 @@
+//! Checked against plain versions that work on the whole layer at once, on layers small enough for them.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
+use std::ops::ControlFlow;
+
+use super::*;
+
+/// Heights in memory, with what came out.
+struct Memory {
+    width: usize,
+    heights: Vec<f64>,
+    filled: Vec<f64>,
+    directions: Vec<u8>,
+    drained: Vec<f64>,
+}
+
+impl Memory {
+    fn new(heights: &[f64], width: usize) -> Self {
+        let count = heights.len();
+        Memory {
+            width,
+            heights: heights.to_vec(),
+            filled: vec![-1.0; count],
+            directions: vec![254; count],
+            drained: vec![-1.0; count],
+        }
+    }
+
+    fn put<T: Copy>(width: usize, into: &mut [T], window: Window, values: &[T]) {
+        for y in 0..window.height {
+            for x in 0..window.width {
+                into[(window.y + y) * width + window.x + x] = values[y * window.width + x];
+            }
+        }
+    }
+}
+
+impl Source for Memory {
+    fn read(&mut self, window: Window) -> Result<Vec<f64>> {
+        let mut values = Vec::with_capacity(window.width * window.height);
+        for y in window.y..window.y + window.height {
+            let from = y * self.width + window.x;
+            values.extend_from_slice(&self.heights[from..from + window.width]);
+        }
+        Ok(values)
+    }
+}
+
+impl Sink for Memory {
+    fn filled(&mut self, window: Window, values: &[f64]) -> Result<()> {
+        Memory::put(self.width, &mut self.filled, window, values);
+        Ok(())
+    }
+
+    fn directions(&mut self, window: Window, values: &[u8]) -> Result<()> {
+        Memory::put(self.width, &mut self.directions, window, values);
+        Ok(())
+    }
+
+    fn drained(&mut self, window: Window, values: &[f64]) -> Result<()> {
+        Memory::put(self.width, &mut self.drained, window, values);
+        Ok(())
+    }
+}
+
+/// Steps of 1 across and 2 down, so that cells are 2 large.
+const ACROSS: f64 = 1.0;
+const DOWN: f64 = 2.0;
+
+fn measures(width: usize, height: usize) -> Measures {
+    Measures {
+        lengths: vec![(ACROSS, DOWN); height],
+        areas: PixelAreas::under(None, [0.0, ACROSS, 0.0, 0.0, 0.0, -DOWN], (width, height)),
+    }
+}
+
+const ALL: Wanted = Wanted {
+    filled: true,
+    directions: true,
+    drained: true,
+};
+
+fn flow_in(
+    heights: &[f64],
+    width: usize,
+    tile: (usize, usize),
+    kept: usize,
+) -> (Memory, Flow, bool) {
+    let height = heights.len() / width;
+    let layout = Layout::new(width, height, tile);
+    let mut memory = Memory::new(heights, width);
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::new(folder.path(), kept);
+    let mut source = Memory::new(heights, width);
+    let flow = run(
+        &layout,
+        &mut source,
+        &measures(width, height),
+        ALL,
+        &mut memory,
+        &mut store,
+        &mut |_| ControlFlow::Continue(()),
+    )
+    .unwrap();
+    (memory, flow, store.used_files())
+}
+
+fn neighbours(cell: usize, width: usize, height: usize) -> impl Iterator<Item = (usize, usize)> {
+    let (x, y) = (cell % width, cell / width);
+    AROUND_WAYS
+        .iter()
+        .enumerate()
+        .filter_map(move |(way, &(right, down))| {
+            let x = x.checked_add_signed(right).filter(|&x| x < width)?;
+            let y = y.checked_add_signed(down).filter(|&y| y < height)?;
+            Some((way, y * width + x))
+        })
+}
+
+use layout::AROUND as AROUND_WAYS;
+
+/// Priority-Flood over the whole layer, from its edge and from the cells next to ground without heights.
+fn filled_whole(heights: &[f64], width: usize) -> Vec<f64> {
+    let height = heights.len() / width;
+    let mut filled = heights.to_vec();
+    let mut closed = vec![false; heights.len()];
+    let mut open = BinaryHeap::new();
+    for cell in 0..heights.len() {
+        if heights[cell].is_nan() {
+            continue;
+        }
+        let (x, y) = (cell % width, cell / width);
+        let on_edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+        if on_edge || neighbours(cell, width, height).any(|(_, next)| heights[next].is_nan()) {
+            closed[cell] = true;
+            open.push(Reverse((Ordered(heights[cell]), cell)));
+        }
+    }
+    while let Some(Reverse((Ordered(level), cell))) = open.pop() {
+        for (_, next) in neighbours(cell, width, height) {
+            if closed[next] || heights[next].is_nan() {
+                continue;
+            }
+            closed[next] = true;
+            filled[next] = filled[next].max(level);
+            open.push(Reverse((Ordered(filled[next]), next)));
+        }
+        let _ = cell;
+    }
+    filled
+}
+
+#[derive(PartialEq, Clone, Copy)]
+struct Ordered(f64);
+
+impl Eq for Ordered {}
+
+impl PartialOrd for Ordered {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Ordered {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// The direction to the steepest lower neighbour, where there is one.
+fn steepest(filled: &[f64], width: usize, cell: usize) -> Option<u8> {
+    let height = filled.len() / width;
+    let mut best = (0.0, None);
+    for (way, next) in neighbours(cell, width, height) {
+        if filled[next].is_nan() || filled[next] >= filled[cell] {
+            continue;
+        }
+        let length = match way {
+            0 | 4 => ACROSS,
+            2 | 6 => DOWN,
+            _ => ACROSS.hypot(DOWN),
+        };
+        let fall = (filled[cell] - filled[next]) / length;
+        if fall > best.0 {
+            best = (fall, Some(1u8 << way));
+        }
+    }
+    best.1
+}
+
+fn is_outlet(filled: &[f64], width: usize, cell: usize) -> bool {
+    let height = filled.len() / width;
+    let (x, y) = (cell % width, cell / width);
+    let on_edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+    on_edge || neighbours(cell, width, height).any(|(_, next)| filled[next].is_nan())
+}
+
+/// Where a direction leads.
+fn next_of(cell: usize, direction: u8, width: usize, height: usize) -> Option<usize> {
+    if direction == FLOWS_OUT || direction == NO_DIRECTION {
+        return None;
+    }
+    let way = direction.trailing_zeros() as usize;
+    let (right, down) = AROUND_WAYS[way];
+    let x = (cell % width)
+        .checked_add_signed(right)
+        .filter(|&x| x < width)?;
+    let y = (cell / width)
+        .checked_add_signed(down)
+        .filter(|&y| y < height)?;
+    Some(y * width + x)
+}
+
+/// Checks that water from every cell runs downhill, or along level ground, to where it leaves the layer, and returns how
+/// many steps it takes from each.
+fn check_directions(filled: &[f64], directions: &[u8], width: usize) -> Vec<usize> {
+    let height = filled.len() / width;
+    let mut steps = vec![0; filled.len()];
+    for start in 0..filled.len() {
+        if filled[start].is_nan() {
+            assert_eq!(directions[start], NO_DIRECTION, "{start}");
+            continue;
+        }
+        let lower = steepest(filled, width, start);
+        match lower {
+            Some(direction) => assert_eq!(
+                directions[start], direction,
+                "the steepest way from {start}"
+            ),
+            None if is_outlet(filled, width, start) => {
+                assert_eq!(directions[start], FLOWS_OUT, "{start}")
+            }
+            None => {}
+        }
+        let mut cell = start;
+        let mut count = 0;
+        while let Some(next) = next_of(cell, directions[cell], width, height) {
+            assert!(
+                filled[next] <= filled[cell],
+                "water from {start} runs up from {cell} to {next}"
+            );
+            assert!(!filled[next].is_nan());
+            cell = next;
+            count += 1;
+            assert!(count <= filled.len(), "water from {start} runs in a circle");
+        }
+        assert_eq!(
+            directions[cell], FLOWS_OUT,
+            "water from {start} stops at {cell}"
+        );
+        assert!(
+            is_outlet(filled, width, cell),
+            "water from {start} leaves the layer at {cell}"
+        );
+        steps[start] = count;
+    }
+    steps
+}
+
+/// The area through each cell, from the directions, over the whole layer.
+fn drained_whole(directions: &[u8], width: usize) -> Vec<f64> {
+    let height = directions.len() / width;
+    let area = ACROSS * DOWN;
+    let mut drained = vec![f64::NAN; directions.len()];
+    let mut into = vec![0; directions.len()];
+    for cell in 0..directions.len() {
+        if let Some(next) = next_of(cell, directions[cell], width, height) {
+            into[next] += 1;
+        }
+        if directions[cell] != NO_DIRECTION {
+            drained[cell] = area;
+        }
+    }
+    let mut waiting: VecDeque<usize> = (0..directions.len())
+        .filter(|&cell| directions[cell] != NO_DIRECTION && into[cell] == 0)
+        .collect();
+    while let Some(cell) = waiting.pop_front() {
+        if let Some(next) = next_of(cell, directions[cell], width, height) {
+            drained[next] += drained[cell];
+            into[next] -= 1;
+            if into[next] == 0 {
+                waiting.push_back(next);
+            }
+        }
+    }
+    drained
+}
+
+/// Numbers that look random, the same each time.
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self, below: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 33) % below
+    }
+}
+
+/// Ground of whole heights from 0 to `highest`, with many hollows and level stretches, and holes without data.
+fn rough(width: usize, height: usize, highest: u64, holes: bool, seed: u64) -> Vec<f64> {
+    let mut numbers = Numbers(seed);
+    (0..width * height)
+        .map(|_| match holes && numbers.next(17) == 0 {
+            true => f64::NAN,
+            false => numbers.next(highest + 1) as f64,
+        })
+        .collect()
+}
+
+fn check(heights: &[f64], width: usize, tile: (usize, usize)) -> Memory {
+    let (memory, flow, _) = flow_in(heights, width, tile, usize::MAX);
+    let expected = filled_whole(heights, width);
+    for cell in 0..heights.len() {
+        let (found, expected) = (memory.filled[cell], expected[cell]);
+        assert!(
+            found == expected || found.is_nan() && expected.is_nan(),
+            "{width} wide in tiles of {tile:?}: cell {cell} filled to {found}, not {expected}"
+        );
+    }
+    let raised = (0..heights.len())
+        .filter(|&cell| expected[cell] > heights[cell])
+        .count();
+    assert_eq!(flow.raised, raised as u64);
+    check_directions(&memory.filled, &memory.directions, width);
+    let drained = drained_whole(&memory.directions, width);
+    for cell in 0..heights.len() {
+        let (found, expected) = (memory.drained[cell], drained[cell]);
+        assert!(
+            (found - expected).abs() <= 1e-9 * expected || found.is_nan() && expected.is_nan(),
+            "{width} wide in tiles of {tile:?}: {found} drains through cell {cell}, not {expected}"
+        );
+    }
+    let largest = drained
+        .iter()
+        .copied()
+        .filter(|it| !it.is_nan())
+        .fold(0.0, f64::max);
+    let found = flow.largest_drained.unwrap();
+    assert!(
+        (found - largest).abs() <= 1e-9 * largest,
+        "{found} {largest}"
+    );
+    memory
+}
+
+const TILES: [(usize, usize); 8] = [
+    (1, 1),
+    (2, 3),
+    (3, 2),
+    (4, 4),
+    (5, 7),
+    (1, 6),
+    (6, 1),
+    (1000, 1000),
+];
+
+#[test]
+fn rough_ground_comes_out_the_same_in_tiles_of_any_size() {
+    for (seed, (width, height)) in [(13, 9), (17, 23), (31, 30)].into_iter().enumerate() {
+        for holes in [false, true] {
+            let heights = rough(width, height, 6, holes, seed as u64 + 1);
+            for tile in TILES {
+                check(&heights, width, tile);
+            }
+        }
+    }
+}
+
+#[test]
+fn ground_with_a_height_of_its_own_for_each_cell_comes_out_the_same_in_tiles() {
+    let heights = rough(25, 19, 1_000_000, true, 7);
+    for tile in TILES {
+        check(&heights, 25, tile);
+    }
+}
+
+#[test]
+fn layers_of_one_row_or_column_come_out_the_same_in_tiles() {
+    for (width, height) in [(1, 20), (20, 1), (1, 1)] {
+        let heights = rough(width, height, 4, false, 3);
+        for tile in TILES {
+            check(&heights, width, tile);
+        }
+    }
+}
+
+#[test]
+fn a_hollow_over_many_tiles_fills_to_its_lowest_pass() {
+    let size = 30;
+    let mut heights = vec![0.0; size * size];
+    for y in 0..size {
+        for x in 0..size {
+            let from_middle = (x as f64 - 15.0).hypot(y as f64 - 15.0);
+            // A bowl with a rim from 12 to 14 cells from the middle, too thick to leak between its cells, and a pass in it to the east.
+            heights[y * size + x] = match from_middle {
+                d if d < 12.0 => d / 4.0,
+                d if d < 14.0 => {
+                    if x > 25 && (y as isize - 15).abs() <= 1 {
+                        9.0
+                    } else {
+                        20.0
+                    }
+                }
+                _ => 1.0,
+            };
+        }
+    }
+    let memory = check(&heights, size, (4, 4));
+    assert_eq!(memory.filled[15 * size + 15], 9.0);
+    assert_eq!(memory.filled[15 * size + 5], 9.0);
+    // Everything in the bowl drains through the outer cells of the pass.
+    let through: f64 = (14..=16).map(|y| memory.drained[y * size + 28]).sum();
+    let bowl = heights.iter().filter(|&&it| it < 9.0 && it != 1.0).count();
+    assert!(through >= bowl as f64 * ACROSS * DOWN, "{through} {bowl}");
+}
+
+#[test]
+fn level_ground_drains_to_the_edge_by_short_ways_also_across_tiles() {
+    let size = 40;
+    let heights = vec![5.0; size * size];
+    for tile in [(1000, 1000), (7, 7), (3, 5), (1, 1)] {
+        let (memory, _, _) = flow_in(&heights, size, tile, usize::MAX);
+        let steps = check_directions(&memory.filled, &memory.directions, size);
+        for (cell, &steps) in steps.iter().enumerate() {
+            let (x, y) = (cell % size, cell / size);
+            let to_edge = x.min(y).min(size - 1 - x).min(size - 1 - y);
+            assert!(
+                steps <= 2 * to_edge + 2,
+                "{tile:?}: {steps} steps from {x}, {y}"
+            );
+            if tile.0 > size {
+                assert_eq!(steps, to_edge, "{x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn on_level_ground_water_turns_away_from_higher_ground() {
+    // Level ground between a wall above and on the left and lower ground on the right, along which water leaves.
+    let (width, height) = (8, 6);
+    let mut heights = vec![5.0; width * height];
+    for x in 0..width {
+        heights[x] = 9.0;
+        heights[(height - 1) * width + x] = 9.0;
+    }
+    for y in 0..height {
+        heights[y * width] = 9.0;
+        heights[y * width + width - 1] = 1.0;
+    }
+    let (memory, _, _) = flow_in(&heights, width, (1000, 1000), usize::MAX);
+    check_directions(&memory.filled, &memory.directions, width);
+    // Below the wall, water turns south-east, away from it, rather than straight east.
+    assert_eq!(memory.directions[width + 2], 2);
+    // Along the middle it runs east.
+    let middle: Vec<u8> = (2..6).map(|x| memory.directions[2 * width + x]).collect();
+    assert!(middle.contains(&1), "{middle:?}");
+}
+
+#[test]
+fn water_leaves_the_layer_by_its_edge_and_by_ground_without_heights() {
+    let (width, height) = (5, 5);
+    let mut heights = vec![3.0; width * height];
+    heights[12] = f64::NAN;
+    let (memory, _, _) = flow_in(&heights, width, (2, 2), usize::MAX);
+    for cell in 0..width * height {
+        let expected = match cell {
+            12 => NO_DIRECTION,
+            // Every cell lies at the edge or next to the hole.
+            _ => FLOWS_OUT,
+        };
+        assert_eq!(memory.directions[cell], expected, "{cell}");
+        if cell != 12 {
+            assert_eq!(memory.drained[cell], ACROSS * DOWN);
+        }
+    }
+    assert!(memory.drained[12].is_nan() && memory.filled[12].is_nan());
+}
+
+#[test]
+fn tiles_that_wait_in_files_give_the_same() {
+    let heights = rough(23, 17, 5, true, 11);
+    let (in_memory, _, used) = flow_in(&heights, 23, (4, 5), usize::MAX);
+    assert!(!used);
+    let (in_files, _, used) = flow_in(&heights, 23, (4, 5), 0);
+    assert!(used);
+    assert_eq!(in_memory.directions, in_files.directions);
+    let bits = |values: &[f64]| values.iter().map(|it| it.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&in_memory.drained), bits(&in_files.drained));
+    assert_eq!(bits(&in_memory.filled), bits(&in_files.filled));
+}
+
+#[test]
+fn a_full_disk_stops_the_work_with_a_message() {
+    let heights = rough(10, 10, 5, false, 2);
+    let layout = Layout::new(10, 10, (3, 3));
+    let folder = tempfile::tempdir().unwrap();
+    let mut store = Store::new(folder.path(), 0);
+    store.fails = true;
+    let mut memory = Memory::new(&heights, 10);
+    let mut source = Memory::new(&heights, 10);
+    let error = run(
+        &layout,
+        &mut source,
+        &measures(10, 10),
+        ALL,
+        &mut memory,
+        &mut store,
+        &mut |_| ControlFlow::Continue(()),
+    )
+    .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("cannot keep a part of the work on the disk"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_work_can_be_cancelled_and_reports_how_far_it_has_come() {
+    let heights = rough(10, 10, 5, false, 2);
+    let layout = Layout::new(10, 10, (3, 3));
+    let folder = tempfile::tempdir().unwrap();
+    for wanted in [
+        ALL,
+        Wanted {
+            filled: true,
+            directions: false,
+            drained: false,
+        },
+    ] {
+        let mut store = Store::new(folder.path(), usize::MAX);
+        let mut memory = Memory::new(&heights, 10);
+        let mut source = Memory::new(&heights, 10);
+        let mut reported = Vec::new();
+        run(
+            &layout,
+            &mut source,
+            &measures(10, 10),
+            wanted,
+            &mut memory,
+            &mut store,
+            &mut |done| {
+                reported.push(done);
+                ControlFlow::Continue(())
+            },
+        )
+        .unwrap();
+        assert!(
+            reported.is_sorted() && reported.last() == Some(&1.0),
+            "{reported:?}"
+        );
+        let mut store = Store::new(folder.path(), usize::MAX);
+        let error = run(
+            &layout,
+            &mut source,
+            &measures(10, 10),
+            wanted,
+            &mut memory,
+            &mut store,
+            &mut |done| match done > 0.5 {
+                true => ControlFlow::Break(()),
+                false => ControlFlow::Continue(()),
+            },
+        )
+        .unwrap_err();
+        assert!(error.is_cancelled());
+    }
+}
