@@ -412,16 +412,26 @@ impl Scene {
         drapes
     }
 
-    /// Whether a skirt hangs from the north, east, south and west edges of a tile: where the tile beside it is coarser, and
-    /// has other heights along the edge. Tiles of the same level have the same, and a finer one hangs its own skirt.
-    fn skirts(&self, place: TilePlace, drawn: &HashSet<TilePlace>) -> [bool; 4] {
+    /// Whether a skirt hangs from the north, east, south and west edges of a tile: where the ground beside it is drawn
+    /// coarser or finer, and so has other heights along the edge. Each of the two hangs one, since the crack opens
+    /// below the edge that lies higher, which can be either. Tiles of the same level have the same heights there.
+    /// `holding` has the places that hold finer drawn tiles, as `holding_finer` makes it.
+    fn skirts(
+        &self,
+        place: TilePlace,
+        drawn: &HashSet<TilePlace>,
+        holding: &HashSet<TilePlace>,
+    ) -> [bool; 4] {
         let coarsest = self.grid.coarsest(&self.extent);
-        let is_coarser = |(x, y): (i64, i64)| {
+        let differs = |(x, y): (i64, i64)| {
             let mut at = TilePlace {
                 x: place.x + x,
                 y: place.y + y,
                 ..place
             };
+            if holding.contains(&at) {
+                return true;
+            }
             while at.level < coarsest {
                 at = parent(at);
                 if drawn.contains(&at) {
@@ -430,7 +440,7 @@ impl Scene {
             }
             false
         };
-        [(0, -1), (1, 0), (0, 1), (-1, 0)].map(is_coarser)
+        [(0, -1), (1, 0), (0, 1), (-1, 0)].map(differs)
     }
 
     /// Shows the scene in `window`, follows the pointer and the keys, and says which tiles to read.
@@ -492,6 +502,7 @@ impl Scene {
         let mut pictures = Vec::new();
         let mut tiles = Vec::new();
         let all: HashSet<TilePlace> = drawn.iter().copied().collect();
+        let holding = holding_finer(&all, self.grid.coarsest(&self.extent));
         for place in drawn {
             let tile = self.key(self.layer, place);
             let kept = &self.heights[&tile];
@@ -507,14 +518,13 @@ impl Scene {
                 }
             }
             let area = self.grid.area(place);
-            let corner =
-                (self.camera).local(&self.ground, (area.west, area.north), self.camera.height);
-            let (across, down) = self.ground.metres_per_unit;
+            let local = |x, y| (self.camera).local(&self.ground, (x, y), self.camera.height);
+            let (corner, far) = (local(area.west, area.north), local(area.east, area.south));
             tiles.push(gpu::Placed {
                 heights: key,
                 corner: [corner[0], corner[1]],
-                size: [area.width() * across, area.height() * down],
-                skirts: self.skirts(place, &all),
+                far: [far[0], far[1]],
+                skirts: self.skirts(place, &all, &holding),
                 drapes,
             });
         }
@@ -812,6 +822,7 @@ impl App {
         };
         let chosen = scene.layer;
         let name_of = |layer: LayerId| (self.map.layer(layer)).map_or("", |it| it.name.as_str());
+        keep_together(ui, 250.0);
         let label = ui.label("Heights from:");
         let mut picked = None;
         egui::ComboBox::from_id_salt("heights in 3D")
@@ -837,6 +848,7 @@ impl App {
         let Some(scene) = &mut self.scene else {
             return;
         };
+        keep_together(ui, ui.spacing().slider_width + 130.0);
         let slider = egui::Slider::new(&mut scene.ground.exaggeration, EXAGGERATION)
             .logarithmic(true)
             .text("× heights");
@@ -959,12 +971,35 @@ impl App {
     }
 }
 
+/// Starts the next row of a wrapping toolbar when what comes next, about `width` wide, does not fit in this one: the toolbar
+/// wraps widget by widget, and would part a label from its list, or run a slider past its end.
+fn keep_together(ui: &mut Ui, width: f32) {
+    if ui.available_size_before_wrap().x < width {
+        ui.end_row();
+    }
+}
+
 fn place_of(key: TileKey) -> TilePlace {
     TilePlace {
         level: key.level,
         x: key.x,
         y: key.y,
     }
+}
+
+/// The places of coarser levels, up to `coarsest`, that hold a drawn tile.
+fn holding_finer(drawn: &HashSet<TilePlace>, coarsest: i32) -> HashSet<TilePlace> {
+    let mut holding = HashSet::new();
+    for place in drawn {
+        let mut at = *place;
+        while at.level < coarsest {
+            at = parent(at);
+            if !holding.insert(at) {
+                break;
+            }
+        }
+    }
+    holding
 }
 
 fn parent(place: TilePlace) -> TilePlace {
@@ -1360,20 +1395,16 @@ mod tests {
     }
 
     #[test]
-    fn a_skirt_hangs_only_beside_a_coarser_tile() {
+    fn a_skirt_hangs_on_both_sides_of_an_edge_between_levels_and_nowhere_else() {
         let (scene, _) = scene();
         // Two tiles of level 0 side by side in the second row, and one of level 1 under both.
         let drawn = HashSet::from([place(0, 0, 1), place(0, 1, 1), place(1, 0, 1)]);
-        assert_eq!(
-            scene.skirts(place(0, 0, 1), &drawn),
-            [false, false, true, false]
-        );
-        assert_eq!(
-            scene.skirts(place(0, 1, 1), &drawn),
-            [false, false, true, false]
-        );
-        // The coarser one hangs none: the finer ones beside it do.
-        assert_eq!(scene.skirts(place(1, 0, 1), &drawn), [false; 4]);
+        let holding = holding_finer(&drawn, scene.grid.coarsest(&scene.extent));
+        let skirts = |at| scene.skirts(at, &drawn, &holding);
+        assert_eq!(skirts(place(0, 0, 1)), [false, false, true, false]);
+        assert_eq!(skirts(place(0, 1, 1)), [false, false, true, false]);
+        // The coarser one hangs one on its north, below the finer ones.
+        assert_eq!(skirts(place(1, 0, 1)), [true, false, false, false]);
     }
 
     #[test]

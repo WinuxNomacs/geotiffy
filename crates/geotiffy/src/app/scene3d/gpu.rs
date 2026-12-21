@@ -40,10 +40,11 @@ pub enum Held<K> {
 #[derive(Debug, Clone)]
 pub struct Placed<K> {
     pub heights: K,
-    /// The north-west corner, and the width and height.
+    /// The north-west corner and the south-east one. The corners of the tiles beside are worked out alike, so that edges
+    /// between them are the same numbers.
     pub corner: [f64; 2],
-    pub size: [f64; 2],
-    /// Whether a skirt hangs from its north, east, south and west edges, over the crack beside a coarser tile.
+    pub far: [f64; 2],
+    /// Whether a skirt hangs from its north, east, south and west edges, over the crack beside a tile of another level.
     pub skirts: [bool; 4],
     /// The pictures over it, from the bottom up.
     pub drapes: Vec<Drape<K>>,
@@ -742,12 +743,13 @@ fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>) -> Vec<u8> {
 
 fn draw_bytes<K>(placed: &Placed<K>, drape: &Drape<K>, view: &View<'_, K>) -> Vec<u8> {
     // Deep enough to hide what a coarser neighbour leaves open on a steep slope.
-    let skirt = placed.size[0].max(placed.size[1]) * 0.05 * view.exaggeration.max(1.0) + 1.0;
+    let size = (placed.far[0] - placed.corner[0]).max(placed.corner[1] - placed.far[1]);
+    let skirt = size * 0.05 * view.exaggeration.max(1.0) + 1.0;
     let mut bytes: Vec<u8> = floats(&[
         placed.corner[0] as f32,
         placed.corner[1] as f32,
-        placed.size[0] as f32,
-        placed.size[1] as f32,
+        placed.far[0] as f32,
+        placed.far[1] as f32,
         view.base as f32,
         view.exaggeration as f32,
         skirt as f32,
@@ -911,10 +913,11 @@ mod tests {
     /// A tile with its own picture over it.
     fn placed(camera: &Camera, key: u32, area: Area) -> Placed<u32> {
         let corner = camera.local(&GROUND, (area.west, area.north), camera.height);
+        let far = camera.local(&GROUND, (area.east, area.south), camera.height);
         Placed {
             heights: key,
             corner: [corner[0], corner[1]],
-            size: [area.width(), area.height()],
+            far: [far[0], far[1]],
             skirts: [true; 4],
             drapes: vec![Drape::whole(key)],
         }
@@ -1067,6 +1070,129 @@ mod tests {
     }
 
     #[test]
+    fn no_pinholes_of_sky_show_between_tiles_of_one_level_without_skirts() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        // Numbers that f32 cannot hold, far from the corners of the tiles, seen at a slant.
+        let camera = Camera {
+            target: (1_234.567_89, -987.654_321),
+            height: 0.0,
+            heading: 0.7,
+            tilt: 1.3,
+            distance: 2_500.0,
+        };
+        let side = 333.333_337;
+        let wave = |x: f64, y: f64| 40.0 * (x / 700.0).sin() * (y / 900.0).cos();
+        let mut tiles = Vec::new();
+        for (index, (column, row)) in (-10..10)
+            .flat_map(|x| (-10..10).map(move |y| (x, y)))
+            .enumerate()
+        {
+            let area = Area {
+                west: -3.3 + f64::from(column) * side,
+                east: -3.3 + f64::from(column + 1) * side,
+                north: 7.7 - f64::from(row) * side,
+                south: 7.7 - f64::from(row + 1) * side,
+            };
+            let key = index as u32;
+            upload(
+                &state,
+                &mut renderer,
+                key,
+                &plain(ORANGE),
+                &heights(area, wave),
+            );
+            tiles.push(Placed {
+                skirts: [false; 4],
+                ..placed(&camera, key, area)
+            });
+        }
+        let size = (900, 600);
+        let picture = draw(&state, &mut renderer, &camera, &tiles, size);
+        keep("pinholes", &picture, size);
+        // The lower half is all ground, near the camera.
+        let half = picture.len() / 2;
+        let sky = picture[half..]
+            .iter()
+            .filter(|pixel| is_sky(**pixel))
+            .count();
+        assert_eq!(sky, 0);
+    }
+
+    #[test]
+    fn no_sky_shows_where_a_coarser_tile_meets_finer_ones_with_other_heights_along_the_edge() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        // Coarser tiles of 2 000 m west of x 0, and finer ones of 1 000 m east of it, far enough around for the ground to
+        // fill the lower half of the picture. Only the tiles along x 0 hang a skirt there, as the scene hangs them. Hills
+        // narrower than a cell of the coarser tiles give each side other heights along the edge.
+        let hills = |x: f64, y: f64| 40.0 * (x / 110.0).cos() * (y / 90.0).cos() + 0.05 * y;
+        let mut tiles = Vec::new();
+        let mut add = |west: f64, north: f64, side: f64, skirts: [bool; 4]| {
+            let area = Area {
+                west,
+                east: west + side,
+                north,
+                south: north - side,
+            };
+            tiles.push((tiles.len() as u32, area, skirts));
+        };
+        for row in -3..3 {
+            let north = f64::from(row + 1) * 2_000.0;
+            for column in -3..0 {
+                let west = f64::from(column) * 2_000.0;
+                add(west, north, 2_000.0, [false, column == -1, false, false]);
+            }
+            for half in [0.0, 1_000.0] {
+                for column in 0..6 {
+                    let west = f64::from(column) * 1_000.0;
+                    add(
+                        west,
+                        north - half,
+                        1_000.0,
+                        [false, false, false, column == 0],
+                    );
+                }
+            }
+        }
+        for &(key, area, _) in &tiles {
+            upload(
+                &state,
+                &mut renderer,
+                key,
+                &plain(ORANGE),
+                &heights(area, hills),
+            );
+        }
+        let size = (900, 600);
+        let mut found = Vec::new();
+        for heading in [0.0, 0.4, 1.2, 3.0, 4.7, 5.5] {
+            for tilt in [1.0, 1.3] {
+                let camera = Camera {
+                    target: (-50.0, -300.0),
+                    height: 0.0,
+                    heading,
+                    tilt,
+                    distance: 2_500.0,
+                };
+                let placed = tiles
+                    .iter()
+                    .map(|&(key, area, skirts)| Placed {
+                        skirts,
+                        ..placed(&camera, key, area)
+                    })
+                    .collect::<Vec<_>>();
+                let picture = draw(&state, &mut renderer, &camera, &placed, size);
+                keep(&format!("levels-{heading}-{tilt}"), &picture, size);
+                let half = picture.len() / 2;
+                let sky = picture[half..].iter().filter(|pixel| is_sky(**pixel));
+                found.push((heading, tilt, sky.count()));
+            }
+        }
+        assert!(found.iter().all(|(_, _, sky)| *sky == 0), "{found:?}");
+    }
+
+    #[test]
     fn no_sky_shows_between_two_tiles_whose_heights_differ_at_their_edges() {
         let state = card();
         let mut renderer = Renderer::new(&state.device);
@@ -1128,6 +1254,15 @@ mod tests {
             ..tile
         });
         assert!(!crack(&draw(&state, &mut renderer, &camera, &open, SIZE)).is_empty());
+        // Hung only from the lower edge, it is open too: the higher one needs its own.
+        let lower = [
+            placed(&camera, 1, west),
+            Placed {
+                skirts: [false; 4],
+                ..placed(&camera, 2, east)
+            },
+        ];
+        assert!(!crack(&draw(&state, &mut renderer, &camera, &lower, SIZE)).is_empty());
     }
 
     #[test]
@@ -1275,10 +1410,11 @@ mod tests {
         };
         renderer.upload_picture(device, queue, 11, &half);
         let corner = camera.local(&GROUND, (area.west, area.north), 0.0);
+        let far = camera.local(&GROUND, (area.east, area.south), 0.0);
         let tile = |drapes: Vec<Drape<u32>>| Placed {
             heights: 1,
             corner: [corner[0], corner[1]],
-            size: [area.width(), area.height()],
+            far: [far[0], far[1]],
             skirts: [true; 4],
             drapes,
         };

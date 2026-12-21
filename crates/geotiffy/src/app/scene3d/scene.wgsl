@@ -14,9 +14,10 @@ struct Frame {
 
 // One drawing of a tile: the ground under the layers, or the picture of one of them.
 struct Draw {
-    // The north-west corner, and the width and height, in metres around the place the camera looks at.
+    // The north-west corner and the south-east one, in metres around the place the camera looks at. The tile beside starts
+    // at the same numbers, so the edges between them are the same to the last bit, and no sky shows through.
     corner: vec2<f32>,
-    size: vec2<f32>,
+    far: vec2<f32>,
     // The height of that place, and how much heights are raised.
     base: f32,
     exaggeration: f32,
@@ -27,8 +28,8 @@ struct Draw {
     // for a missing one with a part of it.
     within: vec4<f32>,
     opacity: f32,
-    // Whether a skirt hangs from the north, east, south and west edges: only where the tile beside is coarser, and the
-    // heights at the edge differ. Tiles of the same level have the same heights there.
+    // Whether a skirt hangs from the north, east, south and west edges: only where the tile beside is of another level,
+    // and the heights at the edge differ. Tiles of the same level have the same heights there.
     skirts: vec4<f32>,
 }
 
@@ -114,10 +115,13 @@ fn vs_ground(@builtin(vertex_index) index: u32) -> Ground {
     let east = or_here(height(column + 2, row + 1), level);
     let north = or_here(height(column + 1, row), level);
     let south = or_here(height(column + 1, row + 2), level);
-    let cell = drawing.size / f32(cells);
+    let size = vec2(drawing.far.x - drawing.corner.x, drawing.corner.y - drawing.far.y);
+    let cell = size / f32(cells);
     let slope = vec2((east - west) / (2.0 * cell.x), (north - south) / (2.0 * cell.y)) * drawing.exaggeration;
     let up = (level - drawing.base) * drawing.exaggeration - select(0.0, drawing.skirt, hangs);
-    let place = vec3(drawing.corner.x + uv.x * drawing.size.x, drawing.corner.y - uv.y * drawing.size.y, up);
+    let x = select(drawing.corner.x + uv.x * size.x, drawing.far.x, column == cells);
+    let y = select(drawing.corner.y - uv.y * size.y, drawing.far.y, row == cells);
+    let place = vec3(x, y, up);
     var ground: Ground;
     ground.position = frame.view_projection * vec4(place, 1.0);
     ground.uv = uv;
