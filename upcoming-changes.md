@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: the design is drafted ([planning](#planning-what-changed-between-two-surveys)), and two decisions wait for the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -260,6 +260,56 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
 
+## Planning: what changed between two surveys
+
+Drafted 2026-12-20 from reading the code; the open decisions below are the user's. Phase 1 of "Up next". Both pieces it needs are built: live
+layers and vector layers on the map.
+
+### What the code has today
+
+- **Volume against another surface:** the tool "Volume" in the panel "Analyse", with "Base: Another layer", gives the volume above and below
+  inside outlines (`Base::Raster` in `crates/core/src/volumes.rs`, `app/summing.rs`), and `geotiffy volume`. There are only totals for each outline,
+  no areas of their own and no threshold.
+- **Onto one grid:** `sheets.rs` brings files onto the grid of a result for "Calculate" and `calculate`. No command can take its grid from another
+  file (`--like`).
+- **Across rasters:** the calculator has `min` and `max` of any number of values (`formula.rs`), but no mean, median, spread or count.
+- **Areas:** `patches.rs` only counts and removes patches; nothing turns pixels into polygons. `lines.rs` writes lines as GeoJSON, Shapefile,
+  GeoPackage and DXF.
+- **Live layers** (`live.rs`) compute a formula over layers while they are drawn, follow unsaved edits, and become a file with "Make a file".
+- **"Compare"** (in "Analyse", and `compare`) says whether two files hold the same; swipe shows two layers side by side.
+
+### Design, in four parts
+
+1. **Onto one grid, and statistics across layers.** `--like <file>` for the commands that write rasters (`calculate`, `convert`): the grid, place
+   and coordinate system of that file. The calculator gets `mean`, `median`, `spread` (standard deviation), `range` and `count` (the values with
+   data) of any number of values, so that "statistics across several rasters" is one formula, in the window, the command line and Python. Small.
+2. **Raster to polygons.** The tool "Polygons" in "Analyse", and `geotiffy polygons`: the pixels of one value that touch become a polygon with
+   that value, written as GeoJSON, Shapefile or GeoPackage (as contours are), and shown as a layer. Read by rows, never the whole raster; a limit
+   on the number of polygons, said before writing, since a noisy raster makes millions. With GDAL's polygonize if it reads by rows (to check in its
+   source at 3.13.4), else our own. Small patches can be left out ("Leave out areas smaller than").
+3. **Line up.** For repeated flights. Our own matcher (GDAL's point matching is ruled out, see `docs/arcgis-features.md`): it finds the shift
+   between two surfaces that makes their slopes agree best, in samples spread over the overlap, to a tenth of a pixel. "Line up" writes a copy
+   whose origin is moved, so no pixel is resampled and the source is not touched. In the window (in "Analyse", "Line up with:"), `geotiffy
+   lineup` and Python. The change map uses the same matcher to warn when the surveys look shifted. No new dependency.
+4. **The change map.** The tool "Cut and fill" in "Analyse": "Before:" and "After:" (two layers), "Ignore changes smaller than:".
+   - On the map: a live layer "after minus before", in a diverging ramp: cut (lowered) red, fill (raised) blue, the ignored changes see-through.
+     It follows edits of either surface, and "Make a file" keeps it.
+   - "Number the areas": the cut and fill that touch become numbered areas (with part 2), a vector layer on top with the number at each, and a
+     table in "Results": number, cut or fill, area, volume, deepest or highest change. A click on a row goes to that area. Saved as CSV, and the
+     areas as a vector file.
+   - Totals: cut, fill, net, and always the volume left out, by the threshold and by areas left out as too small.
+   - A warning when the matcher finds a shift of more than a fifth of a pixel: "The surveys look shifted by 0.4 m east: slopes then show as false
+     change. Line up first."
+   - `geotiffy change before.tif after.tif --ignore-below 0.05 [--areas areas.gpkg] [--json]` and Python (`after.change(before, ...)`).
+   - **3D:** the change map is a raster layer like any, so the 3D view drapes it over the "after" surface with no work of its own; the numbered
+     areas are a vector layer, which the 3D phase draws on the surface.
+
+Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
+
+### Open decisions (the user's)
+
+- Whether lining up also corrects the heights (up and down), and how that offset is found.
+- What "Ignore changes smaller than:" starts at.
 ## Done: the 3D trial
 
 Planned with the user on 2026-12-20. Like the proof of the stack: it settles what the 3D phase rests on before that phase is designed, and builds only
