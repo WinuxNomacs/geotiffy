@@ -60,11 +60,20 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is built and tested on the branch `3d-2-tools` (values at a click and measuring on the ground; a shape drawn for a panel, the brush and comparing end 3D, and 3D puts them down); its real-window check on Windows and in WSL, the Linux runs and the merge are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Next: part 3, vectors at their heights. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- 3D, part 2: tools on the surface (2026-12-21, [plan](#planning-3d)). A point of the window answers with a place that can be none
+  (`Placing` in `app/view.rs`): on the flat map always one, in 3D where a ray meets the drawn heights (`InSight` in `scene3d/mod.rs`), none over
+  the sky. Values at a click, "Measure length" and "Measure area" take their places from it, with the results of the flat map for the same
+  places; their lines, outlines and marks, and the outlines of clicked features, are drawn over the ground following its heights (at most
+  20,000 points for a whole line), and left out where it has none. Measuring goes on across a switch between 2D and 3D. A shape drawn for a
+  panel (Export, Analyse, Edit), the brush and comparing end 3D when chosen, and starting 3D puts them down. The lines lie over everything,
+  also where a hill stands in front of them. Tests in `scene3d/mod.rs` and `app/tests/scene3d.rs`. Checked on Windows (1089 passed), on
+  Linux (el9: 1086, Python 198) and in the real window on Windows (`view3d.ps1`, now with `3d-values.png` and `3d-measured.png`, and
+  `press-buttons.ps1`) and in WSL (`wsl-3d-values.png`). Not released yet.
 - 3D, part 1: the 3D view in its place (2026-12-20, [plan](#planning-3d)). The button "3D" always on the toolbar, with "Heights from:",
   "× heights" and "Light" beside it (on a second row when the first has no room); every visible raster, live, vector and basemap layer draped in
   its order and opacity; a compass whose click turns north up; "Save picture" of the 3D view; projects of version 5 that keep it, and open in 2D
