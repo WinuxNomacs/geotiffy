@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is being built on `surveys-4-change`: engine, `geotiffy change` and Python done, the window next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is being built on `surveys-4-change`: engine, `geotiffy change`, Python, the window and the docs built and tested; the full suites, the el9 container, `check-window` in WSL and the merge are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -352,7 +352,17 @@ layers and vector layers on the map.
    **Built so far (branch `surveys-4-change`):** the engine (`Raster::cut_and_fill`, `write_change_areas`; tests in
    `crates/core/tests/change.rs`), `geotiffy change` (`crates/geotiffy/src/change.rs`, which warns on stderr when `find_shift` finds more
    than 0.2 pixels; test in `command_line.rs`), and Python (`Raster.cut_and_fill`, `Raster.change_areas`; test in `test_tools.py`). Writing
-   polygons now reports progress up to 1, which it never did. Next: the window, then the docs.
+   polygons now reports progress up to 1, which it never did. The window (2026-12-20): the tool "Cut and fill" in "Analyse"
+   (`summing.rs::show_cut_and_fill`, `Surveys`; "Number the areas" in `computing.rs::show_change_areas`, `Recipe::ChangeAreas` and
+   `Made::Areas` in `making.rs`). "Measure" looks for a shift first, then sums; "Results" shows the totals, the warning when shifted, and
+   "Show the change on the map", a live layer of the later heights less the earlier ones in vik reversed (cut red, fill blue), its range
+   plus or minus the largest change, the ignored changes see-through: the range is known only once measured, so the button is in "Results".
+   "Write the areas" makes a file whose layer is coloured by `change` and labelled by `number` (`areas_look` in `mod.rs`, applied through
+   `vector_looks_waiting`); "Results" lists the areas, and a click on a number shows it (`Action::ShowPlace`, which converts the bounds
+   into the map's system). Files of areas name their layer `areas`. Test in `app/tests/analysing.rs`; a `check-window` step
+   (`cut-and-fill.png`, `change.png`, `numbered.png`), checked on Windows. Docs: `## change` in `docs/command-line.md`, `docs/python.md`,
+   the README and the CHANGELOG. Not done, as small: the volume left out by the threshold shows in "Results" as "Smaller than", but the
+   change layer cannot be edited into a file from the tool itself ("Make a file" in its "..." menu does that).
 
 Each part ends with its tests, the README and `docs/command-line.md`, `check-window`, and a merge.
 
