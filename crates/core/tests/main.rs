@@ -22,6 +22,7 @@ mod indices;
 mod joining;
 mod kml_and_gpx;
 mod labels;
+mod lineup;
 mod live;
 mod map_tools;
 mod measuring;

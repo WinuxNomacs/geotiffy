@@ -33,10 +33,11 @@ enum Tool {
     Colours,
     Contours,
     Polygons,
+    LineUp,
 }
 
 impl Tool {
-    const ALL: [Tool; 13] = [
+    const ALL: [Tool; 14] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Count,
@@ -50,6 +51,7 @@ impl Tool {
         Tool::Colours,
         Tool::Contours,
         Tool::Polygons,
+        Tool::LineUp,
     ];
 
     fn makes_file(self) -> bool {
@@ -66,7 +68,8 @@ impl Tool {
             | Tool::Terrain
             | Tool::Colours
             | Tool::Contours
-            | Tool::Polygons => true,
+            | Tool::Polygons
+            | Tool::LineUp => true,
         }
     }
 
@@ -96,6 +99,7 @@ impl Tool {
             Tool::Colours => "Colours of the style",
             Tool::Contours => "Contours",
             Tool::Polygons => "Polygons",
+            Tool::LineUp => "Line up",
         }
     }
 }
@@ -219,8 +223,17 @@ impl Analysing {
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
     pub fn drawn(&self) -> Option<&Measuring> {
         match self.tool.sums() {
-            Some(kind) if self.summing.takes_outline(kind) => self.summing.drawing.as_ref(),
+            _ if self.takes_line() && self.tool != Tool::Profile => self.summing.drawing.as_ref(),
             _ => (self.drawing.as_ref()).filter(|_| self.tool == Tool::Profile),
+        }
+    }
+
+    /// Whether the tool in use takes a line or an outline drawn on the map.
+    fn takes_line(&self) -> bool {
+        match self.tool.sums() {
+            Some(kind) => self.summing.takes_outline(kind),
+            None if self.tool == Tool::LineUp => self.summing.takes_unchanged_outline(),
+            None => self.tool == Tool::Profile,
         }
     }
 
@@ -378,11 +391,7 @@ impl Analysing {
             self.computing.making.rest();
             actions.push(Action::ShowChart(self.has_chart()));
         }
-        let takes_line = match self.tool.sums() {
-            Some(kind) => self.summing.takes_outline(kind),
-            None => self.tool == Tool::Profile,
-        };
-        if self.tool != before && takes_line && self.drawing().is_none() {
+        if self.tool != before && self.takes_line() && self.drawing().is_none() {
             actions.push(Action::Draw);
         }
         ui.separator();
@@ -450,6 +459,24 @@ impl Analysing {
                     }
                     _ => self.computing.show_patches(ui, chosen, around, actions),
                 }
+            }
+            Tool::LineUp => {
+                self.choose_source(ui, rasters);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let band = self.pick.band(raster);
+                let subject = Subject { raster, band };
+                let onto = (self.summing).show_lining_up(ui, subject, rasters, around, actions);
+                let onto = onto.map(|(other, unchanged)| {
+                    let other = Chosen {
+                        raster: other.raster,
+                        band: other.band,
+                    };
+                    (other, unchanged)
+                });
+                let chosen = Chosen { raster, band };
+                (self.computing).show_lineup(ui, chosen, onto, around, actions);
             }
         }
     }

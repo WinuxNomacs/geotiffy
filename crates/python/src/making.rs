@@ -11,9 +11,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::looks::Look;
-use crate::options::{Options, unknown};
-use crate::raster::{self, Opened, Raster, Source};
-use crate::{Error, failed, job};
+use crate::measuring::Shifted;
+use crate::options::{Options, Stored, unknown};
+use crate::raster::{self, Named as Given, Opened, Raster, Source};
+use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
 
@@ -443,6 +444,62 @@ pub fn polygons(
             polygons: made.polygons,
             left_out: made.left_out,
             note: outlook.and_then(note),
+        })
+    })?
+}
+
+/// What [`line_up`] has written.
+#[derive(IntoPyObject)]
+pub struct LinedUp {
+    shift: Shifted,
+    higher_by: Option<f64>,
+    unchanged_pixels: Option<usize>,
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn line_up(
+    py: Python,
+    raster: &Raster,
+    other: Given,
+    result: PathBuf,
+    band: usize,
+    other_band: usize,
+    farthest: Option<f64>,
+    unchanged: Option<PolygonFile>,
+    stored: Stored,
+    progress: Progress,
+) -> PyResult<LinedUp> {
+    let other = other.source(py)?;
+    raster.open.with(py, |open| {
+        let other = other.open().map_err(failed)?;
+        let how = geotiffy_core::LineUp {
+            farthest,
+            unchanged: (unchanged.as_ref())
+                .map(|polygons| read_polygons(polygons, None))
+                .transpose()?,
+        };
+        let options = ConvertOptions {
+            made_from: unchanged.iter().map(|(file, _)| file.clone()).collect(),
+            ..stored.read()?
+        };
+        let made = job::run(progress, |on_progress| {
+            let source = &open.raster;
+            geotiffy_core::line_up(
+                source,
+                band,
+                &other,
+                other_band,
+                &how,
+                &result,
+                &options,
+                on_progress,
+            )
+        })?;
+        Ok(LinedUp {
+            higher_by: made.height,
+            unchanged_pixels: made.height.map(|_| made.unchanged_pixels),
+            shift: Shifted::from(made.shift),
         })
     })?
 }

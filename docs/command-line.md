@@ -24,6 +24,7 @@ geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
+geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture map.geotiffy map.png [--size ...] [--basemap ...] [--other-computers] [--overwrite]
@@ -628,6 +629,47 @@ in [contours](#contours); the layer of a GeoPackage is `polygons`.
 - `--overwrite` replaces a result that exists, with all files of a Shapefile.
 
 GDAL draws the polygons, which takes memory for each of the pieces they are put together from: more than 80 million is an error.
+
+## lineup
+
+Finds how far a surface lies from another of the same ground, such as two drone flights over a site that their GPS placed apart, and
+with a result, writes a copy moved onto it. The pixels of the copy are those of the surface, unchanged: only the place it says it lies
+at is moved, so nothing is resampled.
+
+```
+geotiffy lineup june.tif may.tif
+geotiffy lineup june.tif may.tif june-lined-up.tif --unchanged roads.geojson
+```
+
+The shift is found from the slopes of the ground that both show, which heights that differ everywhere by the same do not change. The
+other surface is read onto the pixels of the first in up to 64 samples spread over the overlap. Each sample is compared at whole pixels,
+from coarse to fine, and then to a small part of a pixel. Samples with too little relief in two directions, such as a flat field or one
+long straight bank, say nothing, and neither do those that match poorly. The shift is the mean of the samples that lie within half a
+pixel of their median: at least 3 must, and a third of those that found one. Otherwise it is an error that says how many agree, since
+the surfaces may show other ground, or too much has changed. On the synthetic surfaces of the tests, and on a drone survey moved by
+parts of a pixel, it is found to a tenth of a pixel.
+
+- `--farthest DISTANCE`: the largest shift to look for, in the unit of the coordinate system. By default a 32nd of the shorter side of
+  the overlap, from 2 to 64 pixels. More than 256 pixels is an error.
+- `--unchanged FILE`: polygons of ground that did not change between the surveys, such as roads and roofs: GeoJSON, a Shapefile, a
+  GeoPackage, KML or KMZ, with `--unchanged-layer NAME` as `--polygons-layer` in [zones](#zones). The heights of the copy are then
+  lowered by how much higher it lies there than the other, the median, or raised by how much lower. It needs a result.
+- `--band`, `--other-band`: counted from 1, which is the default. The copy holds that band alone.
+- `--compression`, `--quality`, `--tolerance`, `--layout` and `--overwrite` work as in `convert`. An area, a coordinate system, a pixel
+  size or a kind of number are refused, since the copy keeps the pixels of its surface: `convert --like` brings it onto those of the
+  other afterwards.
+
+In JSON:
+
+| Field | Meaning |
+|---|---|
+| `file`, `other`, `result` | The files as they were given. `result` is `null` without one |
+| `moved` | `east` and `north`: how far the copy is moved, in `unit`, that of the coordinate system (`metre`, `degree`, or `null` when it names none). `across` and `down`: the same in pixels, to the right and down |
+| `samples` | The samples with enough relief to find a shift |
+| `agreeing` | Those of them that agree on it |
+| `spread` | How far those that agree lie from the shift, on average, in pixels |
+| `higher_by` | How much higher the surface lay than the other on the unchanged ground, which the copy is lowered by. `null` without `--unchanged` |
+| `unchanged_pixels` | The pixels of unchanged ground where both have data, which were compared. `null` without `--unchanged` |
 
 ## overviews
 

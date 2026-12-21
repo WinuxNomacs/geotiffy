@@ -32,6 +32,7 @@ mod job;
 mod labels;
 mod licences;
 mod lines;
+mod lineup;
 mod live;
 mod look_file;
 mod map;
@@ -117,6 +118,7 @@ pub use job::OnProgress;
 pub use labels::{Label, Labels, PlacedLabel};
 pub use licences::LICENCES;
 pub use lines::LineFile;
+pub use lineup::{LineUp, LinedUp, MOST_FARTHEST, Shift, line_up};
 pub use live::{Live, Recipe};
 pub use map::{
     BasemapLayer, Layer, LayerData, LayerId, LiveOf, Map, MissingLayer, MissingLook, RasterLayer,

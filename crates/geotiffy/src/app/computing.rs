@@ -1,5 +1,5 @@
 //! The tools of the panel "Analyse" that compute a new file: formulas, tables of new values, the removal of small patches, the
-//! shape of the ground, colours, and contours.
+//! shape of the ground, colours, contours, polygons, and lining up.
 
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
@@ -13,6 +13,7 @@ use super::making::{Around, Maker, Making, Model, Recipe, field, lines_text, num
 use super::panels;
 use super::sources::Candidate;
 use super::styling::{band_name, choice, show_light};
+use super::summing::Shapes;
 
 /// What a formula can use: as it is listed, what it puts into the formula, and what it does.
 const FUNCTIONS: [(&str, &str, &str); 30] = [
@@ -132,6 +133,8 @@ pub struct Computing {
     /// The size in pixels below which polygons are left out. Empty keeps all.
     leave_out: String,
     areas: LineFile,
+    /// The farthest shift to look for when lining up. Empty leaves it to the engine.
+    farthest: String,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -164,6 +167,7 @@ impl Computing {
             lines: LineFile::GeoJson,
             leave_out: String::new(),
             areas: LineFile::GeoPackage,
+            farthest: String::new(),
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -905,6 +909,63 @@ impl Computing {
             }
         }
         let hint = "Writes the polygons to a file, which becomes a layer";
+        (self.making).show_end(ui, "Write to a file", hint, actions);
+    }
+
+    /// `onto` is the band to line it up with and the ground that did not change, or what is still missing.
+    pub fn show_lineup(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        onto: Result<(Chosen, Option<Shapes>), &'static str>,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        let hint = "In the unit of its coordinate system. Empty looks a 32nd of the overlap far, and 64 pixels at most";
+        let usual = "a 32nd of the overlap";
+        field(ui, "Farthest shift:", &mut self.farthest, usual, hint);
+        note(
+            ui,
+            "Finds how far the layer lies from the other, from the slopes of the ground that both show, and writes a copy moved onto it. Its pixels stay as they are.",
+        );
+        let Chosen { raster, band } = chosen;
+        self.making.begin(("lineup", Some(raster.layer())), 0);
+        ui.separator();
+        egui::CollapsingHeader::new("Storage")
+            .id_salt("the new file")
+            .show(ui, |ui| {
+                self.making.show_storage(ui);
+                self.show_start_over(ui);
+            });
+        ui.separator();
+        let farthest = match self.farthest.trim() {
+            "" => Ok(None),
+            text => (text.parse().ok())
+                .filter(|it: &f64| it.is_finite() && *it > 0.0)
+                .map(Some)
+                .ok_or("The farthest shift has to be a number more than 0."),
+        };
+        match (onto, farthest) {
+            (Ok((other, unchanged)), Ok(farthest)) => {
+                let recipe = Recipe::LineUp {
+                    band,
+                    other_band: other.band,
+                    farthest,
+                    unchanged,
+                };
+                let sources = vec![raster.source.clone(), other.raster.source.clone()];
+                self.making.ask(recipe, sources, around);
+            }
+            (Err(missing), _) => {
+                self.making.rest();
+                note(ui, missing);
+            }
+            (_, Err(problem)) => {
+                self.making.rest();
+                warning(ui, problem);
+            }
+        }
+        let hint = "Writes the lined up copy to a file, which becomes a layer";
         (self.making).show_end(ui, "Write to a file", hint, actions);
     }
 

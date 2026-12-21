@@ -34,6 +34,28 @@ pub struct Options {
     overwrite: bool,
 }
 
+/// How a new raster is stored, by the names that `storing` gives them.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+pub struct Stored {
+    compression: String,
+    quality: u8,
+    tolerance: f64,
+    layout: String,
+    overwrite: bool,
+}
+
+impl Stored {
+    pub fn read(self) -> PyResult<ConvertOptions> {
+        Ok(ConvertOptions {
+            compression: compression(&self.compression, self.quality, self.tolerance)?,
+            layout: layout(&self.layout)?,
+            overwrite: self.overwrite,
+            ..Default::default()
+        })
+    }
+}
+
 impl Options {
     /// Reads the file with polygons, if there is one.
     pub fn read(self) -> PyResult<ConvertOptions> {

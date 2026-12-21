@@ -56,6 +56,8 @@ try {
   Choose 'Tool:' 'Polygons'; Start-Sleep 1; [Shot]::Save($h,"$Out\polygons.png"); Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'areas'))){ throw 'no dialog to write polygons with' }
   Start-Sleep -Seconds 2; "areas.gpkg exists: $(Test-Path "$Out\areas.gpkg")"; [Shot]::Save($h,"$Out\refused.png")
+  # Another layer of the same hills: the shift it finds is none, or says why there is none.
+  Choose 'Tool:' 'Line up'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\lineup.png")
   Choose 'Tool:' 'Terrain'; Choose 'Find:' 'Hillshade'; Start-Sleep 1; [Shot]::Save($h,"$Out\terrain.png")
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }

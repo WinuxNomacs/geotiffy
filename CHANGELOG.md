@@ -123,6 +123,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   with holes where others lie inside and the value in the field `DN`, into GeoJSON, a Shapefile or a GeoPackage. `--smallest` leaves out those
   of fewer pixels, `--corners` joins pixels that share a corner, and more than a million (`--most`) are refused before any is drawn. In the
   window it is the tool "Polygons" in the panel "Analyse", and the result becomes a layer; in Python, `raster.polygons`.
+- **Lining up surveys:** `geotiffy lineup june.tif may.tif` finds how far a surface lies from another of the same ground, from the slopes
+  that both show, to a tenth of a pixel, and with a third file writes a copy moved onto it, its pixels unchanged. `--unchanged roads.geojson`
+  also brings its heights onto the other's, by the median difference on ground that did not change. In the window it is the tool
+  "Line up" in the panel "Analyse", which shows the shift before the copy is written, and takes the unchanged ground from polygons or a
+  drawn outline; in Python, `raster.find_shift` and `raster.line_up`.
 
 ## 0.1.0 - 2026-12-16
 

@@ -2218,11 +2218,12 @@ impl App {
                     context.request_repaint_after(Duration::from_millis(100));
                     self.making(maker).writing = Some(writing);
                 }
-                Some(Some(Made::Done(file))) => {
+                Some(Some(Made::Done(file, told))) => {
                     if writing.is_joined {
                         self.exporting.remember_joined(file.clone());
                     }
-                    (self.messages).push(format!("{wrote} {}.", file.display()));
+                    let told = told.unwrap_or_else(|| format!("{wrote} {}.", file.display()));
+                    self.messages.push(told);
                     if let Some(look) = writing.look {
                         self.looks_waiting.insert(file.clone(), look);
                     }

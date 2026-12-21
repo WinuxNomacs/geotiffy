@@ -6,6 +6,7 @@ mod convert;
 mod edit;
 mod info;
 mod interrupt;
+mod lineup;
 mod open_files;
 mod output;
 mod overviews;
@@ -60,6 +61,9 @@ enum Command {
     Zones(zones::Zoning),
     /// Measure how much lies above and below a base, as for stockpiles and pits
     Volume(zones::Measuring),
+    /// Find how far a surface lies from another of the same ground, such as two flights over a site, and write a copy moved
+    /// onto it
+    Lineup(lineup::LiningUp),
     /// Say whether two files hold the same, and by how much their values differ
     Compare(compare::Arguments),
     /// Read a whole file and say which parts are damaged
@@ -126,6 +130,7 @@ fn main() -> ExitCode {
         Some(Command::Profile(arguments)) => profile::run(&arguments),
         Some(Command::Zones(arguments)) => zones::zones(&arguments),
         Some(Command::Volume(arguments)) => zones::volume(&arguments),
+        Some(Command::Lineup(arguments)) => lineup::run(&arguments),
         Some(Command::Compare(arguments)) => compare::run(&arguments),
         Some(Command::Validate { file, json }) => validate::run(&file, json),
         Some(Command::Convert(arguments)) => convert::run(&arguments),

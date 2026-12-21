@@ -93,7 +93,11 @@ pub fn compute(
     })
 }
 
-fn planned<'a>(task: &Task, files: &[Named<'a>], options: &ConvertOptions) -> Result<Plan<'a>> {
+pub(crate) fn planned<'a>(
+    task: &Task,
+    files: &[Named<'a>],
+    options: &ConvertOptions,
+) -> Result<Plan<'a>> {
     if options.fill_gaps.is_some() {
         return Err(Error::new("gaps are filled in a step of its own"));
     }

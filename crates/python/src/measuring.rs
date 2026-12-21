@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Base, Outlines, Profile, Range, Rim, Ruler, Values, ZoneName, Zones};
+use geotiffy_core::{Base, Outlines, Profile, Range, Rim, Ruler, Shift, Values, ZoneName, Zones};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -12,6 +12,54 @@ use crate::raster::{Named, Opened, Raster};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
+
+/// What a surface is moved by to lie on another.
+#[derive(IntoPyObject)]
+pub struct Shifted {
+    east: f64,
+    north: f64,
+    unit: Option<String>,
+    across: f64,
+    down: f64,
+    samples: usize,
+    agreeing: usize,
+    spread: f64,
+}
+
+impl From<Shift> for Shifted {
+    fn from(shift: Shift) -> Self {
+        Shifted {
+            east: shift.distance.0,
+            north: shift.distance.1,
+            unit: shift.unit,
+            across: shift.pixels.0,
+            down: shift.pixels.1,
+            samples: shift.samples,
+            agreeing: shift.agreeing,
+            spread: shift.spread,
+        }
+    }
+}
+
+#[pyfunction]
+pub fn find_shift(
+    py: Python,
+    raster: &Raster,
+    other: Named,
+    band: usize,
+    other_band: usize,
+    farthest: Option<f64>,
+    progress: Progress,
+) -> PyResult<Shifted> {
+    let other = other.source(py)?;
+    raster.open.with(py, |open| {
+        let other = other.open().map_err(failed)?;
+        let shift = job::run(progress, |on_progress| {
+            (open.raster).find_shift(band, &other, other_band, farthest, on_progress)
+        })?;
+        Ok(Shifted::from(shift))
+    })?
+}
 
 #[derive(IntoPyObject)]
 pub struct Statistics {
