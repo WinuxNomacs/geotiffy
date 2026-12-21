@@ -8,7 +8,7 @@ geotiffy map.geotiffy                    opens a project in the window
 geotiffy info map.tif [--json]
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
-geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--json | --csv]
+geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite]
@@ -25,6 +25,7 @@ geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
+geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
@@ -182,6 +183,13 @@ longer one they lie further apart than the pixels.
 In JSON, `points` holds the `distance` from the start, `x`, `y` and `value` of each place. `distance_in_metres` is `true` when the
 file has a coordinate system. The distance is then that on the ground, along the line. `unit` is that of the values, or `null`.
 
+`--line-of-sight` adds the line from an eye `--eye-height` above the ground at the first corner (1.6 when not given) to the top of
+something `--target-height` above it at the last (0 when not given), both in the [unit](#units) of the heights, as in
+[viewshed](#viewshed). The line lies lower towards its middle by as much as the earth curves between its ends, as the air bends light,
+when the file has a coordinate system. Each place then has `sight`, the height of the line there, also as a column of the table, and
+`line_of_sight` holds the `eye` and the `target` heights, `seen` (`true` when the ground nowhere rises above the line), and `hidden`,
+the `from` and `to` distances of each stretch where it does. It needs heights under the first and the last corner.
+
 ## zones
 
 Numbers about the values in each of several zones. Either one is needed:
@@ -278,6 +286,34 @@ the unit of the heights, and `reduction` how many pixels each cell spans across 
 `area` and `volume` of each of 200 levels, as in the table, and is empty when the water has no depth. `in_metres` is as in [volume](#volume): areas are then in square metres and
 volumes in cubic metres on the ground, also for a map in degrees, and heights count in their [units](#units). Otherwise areas are in
 square units of the file, and volumes are areas times heights.
+
+## viewshed
+
+What can be seen from a place: for the ground around an eye above it, how high a thing standing there must be for the eye to see
+its top. It follows the curvature of the earth, and the air that bends light a little around it, when the file has a coordinate
+system, as GDAL's viewshed does. Ground without heights hides nothing, and is neither seen nor unseen.
+
+- `--at X,Y`: the place of the eye, as in [water](#water), with `--at-crs`.
+- `--eye-height HEIGHT`: how high the eye is above the ground there, in the [unit](#units) of the heights. 1.6 when not given, as for
+  a person standing.
+- `--target-height HEIGHT`: how high what is looked at stands above the ground, in the unit of the heights. Ground counts as seen where
+  a thing that high is seen. 0 when not given, for the ground itself.
+- `--as-far-as METRES`: how far the eye looks, on the ground, or in units of the file without a coordinate system. Without it, over
+  the whole file.
+- `--seen FILE`: writes what is seen as a GeoTIFF file of bytes: 1 where it is, 0 where it is not, and no data (255) beyond the distance
+  and where there are no heights.
+- `--heights-needed FILE`: writes how high a thing must be to be seen, as a GeoTIFF file of 32-bit floats in the unit of the heights:
+  0 where the ground itself is seen, no data beyond the distance and where there are no heights. `--overwrite` replaces those files if
+  they exist.
+- `--band`: the band of the heights, counted from 1, which is the default.
+
+Both files cover the ground that the eye looks over, on the pixels of the heights. Past about 25 million pixels it is worked out on
+cells of 2 x 2 pixels or more, and the files have those cells; a note on stderr says so.
+
+In JSON, `eye` holds the `x` and `y` of the eye, in the coordinates of `--at`, the height of the `ground` there and the `height` of the
+eye above it. `target_height` and `as_far_as` (`null` for the whole file) are as given, `seen_area` and `unseen_area` are the areas of
+the ground looked over that is seen and that is not, and `reduction` is as in [water](#water). `in_metres` is as in [volume](#volume):
+areas are then in square metres on the ground. Otherwise they are in square units of the file.
 
 ## compare
 

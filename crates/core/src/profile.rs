@@ -4,8 +4,10 @@ use crate::error::{Error, Result};
 use crate::identify::shortest;
 use crate::placed::PlacedRaster;
 use crate::raster::Window;
+use crate::relief::metres_of;
 use crate::ruler::Ruler;
 use crate::table::{Cell, Table};
+use crate::viewshed::{EARTH_RADIUS, REFRACTION};
 
 /// The most places at which one line is looked at.
 const MOST_POINTS: usize = 100_000;
@@ -41,6 +43,28 @@ pub struct ProfileValues {
     pub values: Vec<Option<f64>>,
     /// What they are measured in, when the file says it.
     pub unit: Option<String>,
+}
+
+/// The line from an eye above the first place of a profile to what stands above the last, and where the ground hides one
+/// from the other.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineOfSight {
+    /// The heights of the eye and of the top of what it looks at, in the unit of the heights.
+    pub eye: f64,
+    pub target: f64,
+    /// The height of the line at each place of the profile. Over the profile, where the ground is drawn flat, the line lies
+    /// below a straight one by as much as the earth curves up between its ends, with light bent by the air as for
+    /// [`crate::Viewshed`].
+    pub line: Vec<f64>,
+    /// From where to where along the profile the ground rises above the line.
+    pub hidden: Vec<(f64, f64)>,
+}
+
+impl LineOfSight {
+    /// Whether the eye sees what it looks at.
+    pub fn is_seen(&self) -> bool {
+        self.hidden.is_empty()
+    }
 }
 
 impl Profile {
@@ -111,6 +135,84 @@ impl Profile {
                 .collect()
         });
         Table::new(titles.map(str::to_owned).collect(), rows.collect())
+    }
+
+    /// The line from an eye `eye_height` above the ground at the first place to the top of something `target_height` above
+    /// it at the last, both in the unit of the heights, over `heights` along the profile.
+    pub fn line_of_sight(
+        &self,
+        heights: &ProfileValues,
+        eye_height: f64,
+        target_height: f64,
+    ) -> Result<LineOfSight> {
+        let is_height = |value: f64| value.is_finite() && value >= 0.0;
+        if !is_height(eye_height) {
+            return Err(Error::new(
+                "the height of the eye must be a number, 0 or more",
+            ));
+        }
+        if !is_height(target_height) {
+            return Err(Error::new(
+                "the height of what is looked at must be a number, 0 or more",
+            ));
+        }
+        let values = &heights.values;
+        if values.len() != self.points.len() || values.is_empty() {
+            return Err(Error::new("the heights are not those of the profile"));
+        }
+        let (Some(first), Some(last)) = (values[0], values[values.len() - 1]) else {
+            return Err(Error::new(
+                "the line of sight needs heights under the first and the last place",
+            ));
+        };
+        let (eye, target) = (first + eye_height, last + target_height);
+        let distance = |index: usize| self.points[index].distance;
+        let length = distance(values.len() - 1);
+        // How far the ground curves up between the ends, for each metre to the one times each metre to the other.
+        let bend = match self.in_metres {
+            true => REFRACTION / (2.0 * EARTH_RADIUS) / metres_of(heights.unit.as_deref())?,
+            false => 0.0,
+        };
+        let line: Vec<f64> = (0..values.len())
+            .map(|index| {
+                let along = distance(index);
+                let share = match length > 0.0 {
+                    true => along / length,
+                    false => 0.0,
+                };
+                eye + (target - eye) * share - bend * along * (length - along)
+            })
+            .collect();
+        // How far the ground rises above the line at each place.
+        let above = |index: usize| values[index].map(|ground| ground - line[index]);
+        // Where the ground crosses the line between a place and the next.
+        let crossing = |index: usize| match (above(index), above(index + 1)) {
+            (Some(one), Some(next)) if one != next => {
+                distance(index) + (distance(index + 1) - distance(index)) * one / (one - next)
+            }
+            _ => distance(index + 1),
+        };
+        // The line starts and ends at or above the ground, so every stretch where the ground rises above it begins after
+        // the first place and ends before the last.
+        let mut hidden = Vec::new();
+        let mut from = None;
+        for index in 0..values.len() {
+            let is_above = above(index).is_some_and(|above| above > 0.0);
+            match (from, is_above) {
+                (None, true) => from = Some(crossing(index - 1)),
+                (Some(start), false) => {
+                    hidden.push((start, crossing(index - 1)));
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+        Ok(LineOfSight {
+            eye,
+            target,
+            line,
+            hidden,
+        })
     }
 }
 

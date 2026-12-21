@@ -79,6 +79,7 @@ mod text;
 mod tile_cache;
 mod translate;
 mod triangles;
+mod viewshed;
 mod volumes;
 mod water;
 mod web;
@@ -146,7 +147,7 @@ pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
 pub use placed_features::{Found, PlacedFeatures, PointShape, Reach, VectorStyle};
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
-pub use profile::{Profile, ProfilePoint, ProfileValues};
+pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{
     LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project, ProjectLayer,
     ProjectScene,
@@ -170,6 +171,7 @@ pub use style_file::STYLE_SUFFIX;
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
+pub use viewshed::{EYE_HEIGHT, REFRACTION, Seeing, SeenGrid, Sighting, Viewshed};
 pub use volumes::{Base, Between, Rim, Volume, Volumes};
 pub use water::{CURVE_STEPS, DepthGrid, Filling, LEAST_DEPTH, Outlet, Spill, Stage, Water};
 pub use web::Web;

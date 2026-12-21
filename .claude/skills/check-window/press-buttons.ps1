@@ -33,14 +33,19 @@ try {
   $chart=(Find 'Histogram of hills').Current.BoundingRectangle; $at=[Shot]::Inside($h,[int]($chart.X+$chart.Width/3),[int]($chart.Y+$chart.Height/2))
   [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\histogram.png")
   Choose 'Tool:' 'Profile along a line'; Click 900 300; Click 1300 450; Press 'Measure area'; Press 'Measure area'
-  Press 'Draw a line'; Click 900 300; Click 1300 450; Click 1400 300; Start-Sleep 1
+  # The corners lie on the map, left of the panel "Analyse".
+  Press 'Draw a line'; Click 900 300; Click 1300 450; Click 1350 300; Start-Sleep 1
   [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\profile.png")
+  Press 'Line of sight'; Start-Sleep 1; [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\sight.png")
   Choose 'Tool:' 'Count values'; Press 'Count'; Start-Sleep 1; [Shot]::Save($h,"$Out\counted.png")
   # The tool begins with drawing. Two clicks at once end the outline.
   Choose 'Tool:' 'Volume'; Click 900 250; Click 1300 250; Click 1300 500; [Shot]::Click($h,900,500); [Shot]::Click($h,900,500); Start-Sleep 1
   Press 'Measure'; Start-Sleep 1; [Shot]::Save($h,"$Out\volume.png")
   Choose 'Tool:' 'Zones'; Choose 'Zones:' 'A drawn outline'; Press 'Sum up'; Start-Sleep 1; [Shot]::Save($h,"$Out\zones.png")
   Choose 'Tool:' 'Fill with water'; Click 1100 600; Start-Sleep 2; [Shot]::Save($h,"$Out\water.png")
+  # A click keeps the eye there. It cannot follow the pointer from here: Windows says at once that the mouse has left the window.
+  Choose 'Tool:' 'Viewshed'; Click 1100 600; Start-Sleep 3; [Shot]::Save($h,"$Out\viewshed.png")
+  Choose 'Show:' 'How high a thing must be to be seen'; Start-Sleep 1; [Shot]::Save($h,"$Out\viewshed-heights.png")
   Choose 'Tool:' 'Calculate'; Press 'Functions'; [Shot]::Save($h,"$Out\functions.png"); Press 'sqrt(a)'; Press 'Use the values of hills'
   ClickOn (Find 'Area, pixels and storage'); Start-Sleep 1; [Shot]::Save($h,"$Out\calculate.png"); ClickOn (Find 'Area, pixels and storage')
   Remove-Item "$Out\roots.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2

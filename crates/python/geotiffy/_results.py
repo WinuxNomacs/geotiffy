@@ -60,6 +60,54 @@ class Profile:
     """Whether distances are in metres on the ground. If not, they are in units of the file."""
 
 
+@dataclass(frozen=True, eq=False)
+class LineOfSight:
+    """The line from an eye above the first corner of a line to the top of what stands above its last, and where the ground
+    hides one from the other."""
+
+    profile: Profile
+    """The heights along the line."""
+    line: npt.NDArray[np.float64]
+    """The height of the line at each place of the profile. When the file has a coordinate system, it lies lower towards its
+    middle by as much as the earth curves between its ends, with light bent a little by the air, as `viewshed` has it."""
+    eye: float
+    target: float
+    """The heights of the eye and of the top of what it looks at."""
+    hidden: list[tuple[float, float]]
+    """From where to where along the profile the ground rises above the line."""
+
+    @property
+    def seen(self) -> bool:
+        """Whether the eye sees the top of what it looks at: the ground nowhere rises above the line."""
+        return not self.hidden
+
+
+@dataclass(frozen=True)
+class Viewshed:
+    """What can be seen from an eye. Its place is in the coordinates of the place given."""
+
+    eye: tuple[float, float]
+    ground: float
+    """The height of the ground under the eye."""
+    eye_height: float
+    """How high the eye is above the ground, in the unit of the heights."""
+    target_height: float
+    """How high what is looked at stands above the ground. Ground counts as seen where a thing that high is seen."""
+    as_far_as: float | None
+    """How far the eye looks, in metres on the ground, or in units of the file without a coordinate system. None for the whole
+    file."""
+    seen_area: float
+    unseen_area: float
+    """Of the ground that the eye looks over: what is seen and what is not."""
+    unit: str | None
+    """That of the heights."""
+    in_metres: bool
+    """Whether areas are in square metres on the ground. If not, they are in square units of the file."""
+    reduction: int
+    """How many pixels each cell that it was worked out on spans across and down: 1 at full detail, more when the eye looks
+    over too much ground for that."""
+
+
 @dataclass(frozen=True)
 class Zone:
     """What the values inside a zone amount to. Those from `mean` on are `None` without any data."""

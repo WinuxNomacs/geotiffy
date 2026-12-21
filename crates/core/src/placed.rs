@@ -11,6 +11,7 @@ use crate::raster::{Raster, Window};
 use crate::relief::Shade;
 use crate::scene::HeightGrid;
 use crate::style::{Colours, Range, Rule, Style};
+use crate::viewshed::{Seeing, Viewshed};
 use crate::water::{Filling, Water};
 
 /// A rectangle on a map, in the units of its coordinate system.
@@ -262,6 +263,24 @@ impl PlacedRaster {
             water.convert_places(|places| conversion.convert(places));
         }
         Ok(water)
+    }
+
+    /// What can be seen from an eye above a place on the map, with the place of the eye on the map. `band` holds the
+    /// heights, counted from 1.
+    pub fn viewshed(
+        &self,
+        band: usize,
+        place: (f64, f64),
+        seeing: &Seeing,
+        on_progress: OnProgress,
+    ) -> Result<Viewshed> {
+        let mut at = [place];
+        self.find_pixels(&mut at);
+        let mut viewshed = self.raster.viewshed(band, at[0], seeing, on_progress)?;
+        if let Some(conversion) = &self.to_map {
+            viewshed.convert_places(|places| conversion.convert(places));
+        }
+        Ok(viewshed)
     }
 
     /// The style with its ranges found again, from the whole file or from what `view` shows of it, as each asks for.

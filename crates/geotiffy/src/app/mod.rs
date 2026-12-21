@@ -25,6 +25,7 @@ mod macos;
 mod making;
 mod measuring;
 mod open_dialog;
+mod overlay;
 mod panels;
 mod polygon_choice;
 mod projects;
@@ -45,6 +46,7 @@ mod tiles;
 mod vector_styling;
 mod vectors;
 mod view;
+mod viewshed;
 mod water;
 
 use std::collections::{HashMap, VecDeque};
@@ -58,7 +60,7 @@ use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
     Area, Channel, ColourBy, Crs, Features, Key as FeatureKey, Label, Layer, LayerData, LayerId,
     LiveOf, Map, PROJECT_ENDING, Part, PointTable, Project, Quantity, RasterLayer,
-    Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Style, Table, VectorStyle, Within,
+    Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Sighting, Style, Table, VectorStyle, Within,
     convert_points,
 };
 
@@ -419,6 +421,8 @@ const WIDE: usize = 2048;
 
 impl App {
     fn new(context: &egui::Context) -> Self {
+        // A list opens as tall as `choice` lets it, where the window has room: egui first measures it within this size.
+        context.all_styles_mut(|style| style.spacing.default_area_size.y = 720.0);
         App {
             map: Map::default(),
             shown: HashMap::new(),
@@ -1514,6 +1518,24 @@ impl App {
                     open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
                 });
             }
+            Action::WriteSeen(looked, sighting) => {
+                let source = looked.asked.source.file.path();
+                let name = source.file_stem().unwrap_or_default().to_string_lossy();
+                let ending = match sighting {
+                    Sighting::Seen => "seen",
+                    Sighting::HeightNeeded => "height-needed",
+                };
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&format!("{name}-{ending}.tif")))
+                    .add_filter("GeoTIFF files", &["tif", "tiff"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_seen(looked, sighting, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
+                });
+            }
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
             Action::ChangeVectorStyle(layer, style) => {
                 self.change_vector_style(layer, *style, context);
@@ -1846,6 +1868,35 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        self.write_found(context, ask, move |file, overwrite| {
+            let source = filled.asked.source.file.path();
+            let written = filled.water.write_depths(file, &[source], overwrite);
+            written.map_err(|error| format!("The depth of the water cannot be written: {error}"))
+        });
+    }
+
+    /// Writes what an eye sees, which then becomes a layer, as `write_depths` does.
+    fn write_seen(
+        &mut self,
+        looked: Arc<viewshed::Looked>,
+        sighting: Sighting,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        self.write_found(context, ask, move |file, overwrite| {
+            let source = looked.asked.source.file.path();
+            let written = (looked.viewshed).write(file, &[source], overwrite, sighting);
+            written.map_err(|error| format!("What the eye sees cannot be written: {error}"))
+        });
+    }
+
+    /// Writes what a tool found into a GeoTIFF file, which then becomes a layer.
+    fn write_found(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+        write: impl FnOnce(&Path, bool) -> Result<(), String> + Send + 'static,
+    ) {
         let is_writing = Arc::new(AtomicBool::new(false));
         let writing = is_writing.clone();
         let job = Job::start(context, move || {
@@ -1854,10 +1905,7 @@ impl App {
             };
             writing.store(true, Ordering::Relaxed);
             let (file, overwrite) = saving::tif_name(chosen);
-            let source = filled.asked.source.file.path();
-            let written = filled.water.write_depths(&file, &[source], overwrite);
-            written
-                .map_err(|error| format!("The depth of the water cannot be written: {error}"))?;
+            write(&file, overwrite)?;
             Ok(Some(file))
         });
         self.writing_depths.push(WritingDepths { job, is_writing });

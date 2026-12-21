@@ -18,6 +18,7 @@ mod stats;
 mod table;
 mod terrain;
 mod validate;
+mod viewshed;
 mod water;
 mod zones;
 
@@ -65,6 +66,8 @@ enum Command {
     Volume(zones::Measuring),
     /// Fill a hollow with water from a place: how high it can rise before it spills over, and the area and the volume under it
     Water(water::Arguments),
+    /// Work out what can be seen from a place, and how high a thing must be elsewhere to be seen from there
+    Viewshed(viewshed::Arguments),
     /// Find how far a surface lies from another of the same ground, such as two flights over a site, and write a copy moved
     /// onto it
     Lineup(lineup::LiningUp),
@@ -137,6 +140,7 @@ fn main() -> ExitCode {
         Some(Command::Zones(arguments)) => zones::zones(&arguments),
         Some(Command::Volume(arguments)) => zones::volume(&arguments),
         Some(Command::Water(arguments)) => water::run(&arguments),
+        Some(Command::Viewshed(arguments)) => viewshed::run(&arguments),
         Some(Command::Lineup(arguments)) => lineup::run(&arguments),
         Some(Command::Change(arguments)) => change::run(&arguments),
         Some(Command::Compare(arguments)) => compare::run(&arguments),

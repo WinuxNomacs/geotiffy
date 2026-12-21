@@ -33,6 +33,7 @@ __all__ = [
     "join",
     "kept_vector_style",
     "licences",
+    "line_of_sight",
     "line_up",
     "live",
     "load_project",
@@ -51,6 +52,7 @@ __all__ = [
     "validate",
     "vector_layers",
     "vector_style",
+    "viewshed",
     "volumes",
     "water",
     "zones",
@@ -274,6 +276,14 @@ def histogram(
 ) -> tuple[list[float], list[int]] | None: ...
 def count_values(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def profile(raster: Raster, line: list[tuple[float, float]], crs: str | None, band: int) -> dict[str, Any]: ...
+def line_of_sight(
+    raster: Raster,
+    line: list[tuple[float, float]],
+    crs: str | None,
+    band: int,
+    eye_height: float,
+    target_height: float,
+) -> dict[str, Any]: ...
 def zones(
     raster: Raster,
     band: int,
@@ -300,6 +310,19 @@ def water(
     level: float | None,
     least_depth: float,
     depths: tuple[str, bool] | None,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def viewshed(
+    raster: Raster,
+    at: tuple[float, float],
+    crs: str | None,
+    band: int,
+    eye_height: float,
+    target_height: float,
+    as_far_as: float | None,
+    seen: str | None,
+    heights_needed: str | None,
+    overwrite: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def compare(raster: Raster, other: _Source, tolerance: float, progress: _Progress | None) -> dict[str, Any]: ...

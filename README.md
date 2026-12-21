@@ -83,6 +83,7 @@ geotiffy fill elevation.tif whole.tif --distance 20   # --smooth 10 evens out th
 geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum and more for each field
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
 geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
+geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
 geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
@@ -202,6 +203,11 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
   says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
   higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
+- "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
+  out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
+  high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
+  file" writes either as a layer. The curvature of the earth counts. The profile of a line has "Line of sight": from an eye over its first
+  corner to the top of what stands over its last, with where the ground hides it.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,

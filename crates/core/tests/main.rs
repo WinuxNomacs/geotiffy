@@ -39,6 +39,7 @@ mod scene;
 mod shading;
 mod styling;
 mod terrain;
+mod viewshed;
 mod volumes;
 mod water;
 mod zones;

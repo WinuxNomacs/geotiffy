@@ -88,7 +88,11 @@ impl App {
             let painter = ui.painter().with_clip_rect(window);
             self.draw_layers(&painter, window, view);
             if let Some(drawn) = self.water_shown().and_then(|filled| filled.drawn.as_ref()) {
-                drawn.draw(&painter, window, view);
+                drawn.picture.draw(&painter, window, view);
+            }
+            if let Some(looked) = self.viewshed_shown() {
+                let show = self.analysing.viewing.show;
+                looked.drawn(show).picture.draw(&painter, window, view);
             }
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
@@ -182,6 +186,26 @@ impl App {
                 context.request_repaint();
             }
             self.use_escape(context, has_keys);
+        } else if self.panels_open[ANALYSE] && self.analysing.follows_pointer() {
+            // The eye of the viewshed follows the pointer, and stays where it is clicked.
+            let viewing = &mut self.analysing.viewing;
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            let pointer = (map.hover_pos()).and_then(|pointer| placing.clicked(window, pointer));
+            if pointer != viewing.pointer {
+                viewing.pointer = pointer;
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some((place, _)) = placing.clicked(window, pointer)
+            {
+                viewing.clicked = Some(place);
+                context.request_repaint();
+            }
+            self.use_escape(context, has_keys);
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
@@ -224,6 +248,14 @@ impl App {
             if let Some(at) = placing.to_window(window, filled.water.spill.place) {
                 painter.circle(at, 5.0, egui::Color32::from_rgb(15, 50, 110), ring);
             }
+        }
+        if let Some(looked) = self.viewshed_shown()
+            && let Some(at) = placing.to_window(window, looked.viewshed.eye)
+        {
+            // The eye.
+            let ring = egui::Stroke::new(2.0, egui::Color32::WHITE);
+            painter.circle(at, 5.0, ui.visuals().selection.stroke.color, ring);
+            painter.circle_stroke(at, 6.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
         }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
@@ -358,6 +390,12 @@ impl App {
     pub(super) fn water_shown(&self) -> Option<&super::water::Filled> {
         let filled = self.analysing.summing.water()?;
         (self.is_analysing() && self.analysing.takes_place()).then_some(&**filled)
+    }
+
+    /// What an eye sees, while the tool for it is in use.
+    pub(super) fn viewshed_shown(&self) -> Option<&super::viewshed::Looked> {
+        let looked = self.analysing.viewing.looked()?;
+        (self.is_analysing() && self.analysing.follows_pointer()).then_some(&**looked)
     }
 
     /// Whether clicks or drags on the map draw on it now.

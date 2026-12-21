@@ -2566,6 +2566,195 @@ fn water_fills_a_hollow_from_a_place_and_says_where_it_spills_over() {
 }
 
 #[test]
+fn viewshed_says_what_an_eye_sees_and_writes_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Flat ground at 100 m with a wall 10 m high across it, 30 m east of the eye, on pixels of 1 m.
+    let wall = at("wall.tif");
+    test_files::write_surface(Path::new(&wall), (120, 80), 1.0, |column, _| {
+        if column == 50 { 110.0 } else { 100.0 }
+    });
+    let (west, north) = test_files::GROUND_CORNER;
+    let place = |(column, row): (f64, f64)| (west + column + 0.5, north - row - 0.5);
+    let eye = place((20.0, 40.0));
+    let eye = format!("{},{}", eye.0, eye.1);
+    let near = |found: &Value, expected: f64| {
+        (found.as_f64().unwrap() - expected).abs() <= expected * 0.002
+    };
+    let looked = |more: &[&str]| -> Value {
+        let (code, text, errors) =
+            run(&[&["viewshed", &wall, "--at", &eye][..], more, &["--json"]].concat());
+        assert_eq!(code, Some(0), "{more:?}: {errors}");
+        assert_eq!(errors, "");
+        serde_json::from_str(&text).unwrap()
+    };
+
+    // The eye sees up to the wall and its top, and nothing on the ground behind it.
+    let found = looked(&[]);
+    assert_eq!(
+        (&found["eye"]["ground"], &found["eye"]["height"]),
+        (&json!(100.0), &json!(1.6))
+    );
+    assert_eq!(
+        (
+            &found["target_height"],
+            &found["as_far_as"],
+            &found["reduction"],
+            &found["in_metres"]
+        ),
+        (&json!(0.0), &json!(null), &json!(1), &json!(true))
+    );
+    // Ground in UTM is a little larger than its pixels.
+    assert!(near(&found["seen_area"], 51.0 * 80.0), "{found}");
+    assert!(near(&found["unseen_area"], 69.0 * 80.0), "{found}");
+    // What stands 30 m high is seen everywhere, over the wall.
+    assert_eq!(looked(&["--target-height", "30"])["unseen_area"], 0.0);
+    // Within 10 m, only the ground around the eye.
+    let close = looked(&["--as-far-as", "10"]);
+    assert_eq!(close["unseen_area"], 0.0);
+    let circle = std::f64::consts::PI * 100.0;
+    assert!(
+        (close["seen_area"].as_f64().unwrap() - circle).abs() < 0.1 * circle,
+        "{close}"
+    );
+
+    let (code, text, _) = run(&["viewshed", &wall, "--at", &eye]);
+    assert_eq!(code, Some(0));
+    for expected in [
+        "Eye                   1.600 above the ground at ",
+        "Ground there          100.000\n",
+        "Looking at            0.000 above the ground\n",
+        "As far as             the whole file\n",
+        "(42.5%)\n",
+        "(57.5%)\n",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+
+    // The files, which are only replaced when asked.
+    let (seen, needed) = (at("seen.tif"), at("needed.tif"));
+    let writing = [
+        "viewshed",
+        &wall,
+        "--at",
+        &eye,
+        "--seen",
+        &seen,
+        "--heights-needed",
+        &needed,
+    ];
+    assert_eq!(run(&writing).0, Some(0));
+    let band = |file: &str| {
+        let (code, text, errors) = run(&["stats", file, "--json"]);
+        assert_eq!(code, Some(0), "{errors}");
+        let stats: Value = serde_json::from_str(&text).unwrap();
+        stats["bands"][0].clone()
+    };
+    let seen_band = band(&seen);
+    assert_eq!(
+        (&seen_band["lowest"], &seen_band["highest"]),
+        (&json!(0.0), &json!(1.0))
+    );
+    assert!(near(&seen_band["mean"], 51.0 / 120.0), "{seen_band}");
+    let needed_band = band(&needed);
+    assert_eq!(needed_band["lowest"], 0.0);
+    // Behind the wall, more the further: 26.8 m 90 m from the eye.
+    let highest = needed_band["highest"].as_f64().unwrap();
+    assert!((26.8..30.0).contains(&highest), "{needed_band}");
+    let (code, _, errors) = run(&writing);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    assert_eq!(run(&[&writing[..], &["--overwrite"]].concat()).0, Some(0));
+
+    let (code, _, errors) = run(&["viewshed", &wall, "--at", "0,0"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("outside the layer"), "{errors}");
+    let (code, _, errors) = run(&["viewshed", &wall, "--at", &eye, "--as-far-as", "0"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("more than 0"), "{errors}");
+    let (code, _, errors) = run(&[
+        "viewshed",
+        &wall,
+        "--at",
+        &eye,
+        "--seen",
+        &seen,
+        "--heights-needed",
+        &seen,
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("the same file"), "{errors}");
+    for wrong in [
+        &["viewshed", &wall][..],
+        &["viewshed", &wall, "--at", "1"],
+        &["viewshed", &wall, "--at", &eye, "--overwrite"],
+        &["viewshed", &wall, "--at", &eye, "--eye-height", "x"],
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
+
+    // Along a profile over the wall, the line from the eye to the ground behind it is hidden where the wall stands.
+    let end = place((80.0, 40.0));
+    let line = format!("--line={eye},{},{}", end.0, end.1);
+    let (code, text, errors) = run(&["profile", &wall, &line, "--line-of-sight", "--json"]);
+    assert_eq!(code, Some(0), "{errors}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    let sight = &found["line_of_sight"];
+    assert!(
+        near(&sight["eye"], 101.6) && near(&sight["target"], 100.0),
+        "{sight}"
+    );
+    assert_eq!(sight["seen"], false);
+    let hidden = sight["hidden"].as_array().unwrap();
+    assert_eq!(hidden.len(), 1, "{sight}");
+    let (from, to) = (
+        hidden[0]["from"].as_f64().unwrap(),
+        hidden[0]["to"].as_f64().unwrap(),
+    );
+    assert!(
+        (29.0..30.0).contains(&from) && (30.0..31.0).contains(&to),
+        "{sight}"
+    );
+    let points = found["points"].as_array().unwrap();
+    assert!(near(&points[0]["sight"], 101.6), "{found}");
+    assert!(near(&points.last().unwrap()["sight"], 100.0), "{found}");
+    let (code, text, _) = run(&[
+        "profile",
+        &wall,
+        &line,
+        "--line-of-sight",
+        "--target-height=30",
+    ]);
+    assert_eq!(code, Some(0));
+    assert!(text.contains("The eye at 101.6 sees the top"), "{text}");
+    let (code, text, _) = run(&["profile", &wall, &line, "--line-of-sight"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        text.contains("does not see the top") && text.contains("  from 29."),
+        "{text}"
+    );
+    let (code, text, _) = run(&["profile", &wall, &line, "--line-of-sight", "--csv"]);
+    assert_eq!(code, Some(0));
+    assert!(text.starts_with("distance,x,y,value,sight\n"), "{text}");
+    // Without the line of sight, its heights mean nothing.
+    assert_eq!(run(&["profile", &wall, &line, "--eye-height=2"]).0, Some(2));
+    assert!(
+        !stdout(
+            &geotiffy()
+                .args(["profile", &wall, &line, "--json"])
+                .output()
+                .unwrap()
+        )
+        .contains("sight")
+    );
+}
+
+#[test]
 fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
     use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 

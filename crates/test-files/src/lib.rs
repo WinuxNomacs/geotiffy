@@ -779,6 +779,55 @@ pub fn gdaldem(path: &Path, what: &str, options: &[&str]) -> Vec<f64> {
     pixels.data().to_vec()
 }
 
+/// What GDAL's viewshed makes of the first band of a file, run on the file itself: how high a thing must be above the ground at
+/// each pixel to be seen from an eye `eye_height` above the ground at a place, with GDAL's curvature of the earth. Not a number
+/// beyond `as_far_as` (0 for no limit). It covers the pixels GDAL looks over, from the column and row it gives with them.
+pub fn gdal_viewshed(
+    path: &Path,
+    place: (f64, f64),
+    eye_height: f64,
+    as_far_as: f64,
+) -> ((usize, usize), (usize, usize), Vec<f64>) {
+    let source = Dataset::open(path).unwrap();
+    let band = source.rasterband(1).unwrap();
+    // SAFETY: everything passed outlives the call, and what it returns is taken over once.
+    let result = unsafe {
+        let result = gdal_sys::GDALViewshedGenerate(
+            band.c_rasterband(),
+            c"MEM".as_ptr(),
+            c"".as_ptr(),
+            std::ptr::null_mut(),
+            place.0,
+            place.1,
+            eye_height,
+            0.0,
+            255.0,
+            0.0,
+            f64::NAN,
+            -1.0,
+            0.85714,
+            gdal_sys::GDALViewshedMode::GVM_Edge,
+            as_far_as,
+            None,
+            std::ptr::null_mut(),
+            gdal_sys::GDALViewshedOutputType::GVOT_MIN_TARGET_HEIGHT_FROM_GROUND,
+            std::ptr::null_mut(),
+        );
+        assert!(!result.is_null());
+        Dataset::from_c_dataset(result)
+    };
+    let own = source.geo_transform().unwrap();
+    let found = result.geo_transform().unwrap();
+    let corner = (
+        ((found[0] - own[0]) / own[1]).round() as usize,
+        ((found[3] - own[3]) / own[5]).round() as usize,
+    );
+    let size = result.raster_size();
+    let band = result.rasterband(1).unwrap();
+    let values = band.read_as::<f64>((0, 0), size, size, None).unwrap();
+    (corner, size, values.data().to_vec())
+}
+
 /// Writes whole numbers that stand for classes, without a colour table: 10 left of the middle, 30 right of it, and 77 in the
 /// one pixel at the top left.
 pub fn write_codes(path: &Path, width: usize, height: usize) {

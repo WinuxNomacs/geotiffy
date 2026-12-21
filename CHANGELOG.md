@@ -154,6 +154,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In the window, the tool "Fill with water" in the panel "Analyse" takes a click on the map or on the ground of the 3D view, shows the
   water over it, the numbers in "Results" and the area and the volume under each level in the panel "Chart"; "Water at:" sets another
   height, and "Make a file" writes the depth as a layer. Python has it as `raster.water`.
+- **What can be seen:** `geotiffy viewshed ground.tif --at X,Y` works out what an eye 1.6 m above the ground there sees (`--eye-height`),
+  of things standing on the ground or as high as `--target-height`, over the whole layer or `--as-far-as` a distance, with the curvature
+  of the earth. It says how much ground is seen and how much is not, and writes 1 and 0 (`--seen`) or how high a thing must be to be seen
+  (`--heights-needed`) as files. `geotiffy profile --line-of-sight` adds the line from an eye over the first corner of the line to the top
+  of what stands over the last, and says where the ground hides it. In the window, the tool "Viewshed" in the panel "Analyse" follows the
+  pointer over the map, worked out as finely as the map shows it, and a click keeps the eye there at full detail; it is drawn over the map
+  and over the ground in 3D, and "Make a file" writes it as a layer. The profile has the box "Line of sight", drawn on its chart and kept
+  in its CSV. Python has `raster.viewshed` and `raster.line_of_sight`.
 
 ## 0.1.0 - 2026-12-16
 

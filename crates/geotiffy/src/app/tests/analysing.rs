@@ -1360,6 +1360,293 @@ fn a_new_outline_takes_the_numbers_of_the_old_one_away() {
     assert!(window.query_by_label("Volume of map").is_none());
 }
 
+/// Flat ground at 100 m with a wall 10 m high across it at column 50, on pixels of 1 m.
+fn wall() -> (TempDir, PathBuf) {
+    file(|path| {
+        test_files::write_surface(path, (120, 80), 1.0, |column, _| {
+            if column == 50 { 110.0 } else { 100.0 }
+        })
+    })
+}
+
+fn looked(window: &mut Window) -> Option<std::sync::Arc<super::super::viewshed::Looked>> {
+    app(window).analysing.viewing.looked().cloned()
+}
+
+/// Where a pixel of the wall is on the window.
+fn on_window(window: &mut Window, (column, row): (f64, f64)) -> egui::Pos2 {
+    let (west, north) = test_files::GROUND_CORNER;
+    let app = app(window);
+    let place = (west + column + 0.5, north - row - 0.5);
+    app.view.unwrap().to_window(app.canvas, place)
+}
+
+#[test]
+fn a_viewshed_follows_the_pointer_and_stays_where_it_is_clicked() {
+    use super::super::viewshed::Show;
+    use geotiffy_core::{Seeing, Sighting};
+
+    let (folder, path) = wall();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Viewshed");
+    window.get_by_label_contains("move the pointer over the map");
+    let raster = geotiffy_core::Raster::open(&path).unwrap();
+    let map = app(&mut window).map.crs().cloned();
+    let placed = geotiffy_core::PlacedRaster::new(raster, map.as_ref()).unwrap();
+    let engine = |place: (f64, f64), seeing: Seeing| {
+        let mut go_on = |_| std::ops::ControlFlow::Continue(());
+        placed.viewshed(1, place, &seeing, &mut go_on).unwrap()
+    };
+    let share = |viewshed: &geotiffy_core::Viewshed| {
+        viewshed.seen_area / (viewshed.seen_area + viewshed.unseen_area)
+    };
+
+    // It follows the pointer, on cells as large as the pixels of the window are on the map.
+    // 15 m west of the wall.
+    let eye = on_window(&mut window, (35.0, 40.0));
+    window.hover_at(eye);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let followed = looked(&mut window).unwrap();
+    let scale = app(&mut window).view.unwrap().scale;
+    assert!(!followed.is_fixed());
+    assert_eq!(followed.asked.scale, Some(scale));
+    assert_eq!(followed.viewshed.reduction, (scale as usize).max(1));
+    // Up to the wall, of 120 columns.
+    let seen = share(&followed.viewshed);
+    assert!((seen - 51.0 / 120.0).abs() < 0.05, "{seen}");
+    assert!(app(&mut window).viewshed_shown().is_some());
+    // Beyond the wall, it sees everything.
+    let beyond = on_window(&mut window, (80.0, 40.0));
+    window.hover_at(beyond);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let place = looked(&mut window).unwrap().asked.place;
+    assert!(place.0 > followed.asked.place.0 + 40.0, "{place:?}");
+
+    // A click keeps the eye there, at full detail, as the engine finds it.
+    let from_middle = eye - app(&mut window).canvas.center();
+    let clicked = click_map(&mut window, from_middle.x, from_middle.y);
+    wait(&mut window, "the viewshed", is_quiet);
+    let fixed = looked(&mut window).unwrap();
+    assert!(fixed.is_fixed());
+    assert_eq!(fixed.asked.place, clicked);
+    assert_eq!(fixed.viewshed.reduction, 1);
+    let expected = engine(clicked, Seeing::default());
+    assert_eq!(
+        (fixed.viewshed.seen_area, fixed.viewshed.unseen_area),
+        (expected.seen_area, expected.unseen_area)
+    );
+    window.get_by_label_contains("Not seen");
+    window.hover_at(beyond);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    assert_eq!(looked(&mut window).unwrap().asked.place, clicked);
+
+    // What stands 50 m high is seen over the wall, at most 85 m beyond the eye: 84 / 15 x 8.4 m.
+    let target = |window: &mut Window, height: f64| {
+        let field = window.get_by_role_and_label(egui::Role::SpinButton, "Target height:");
+        field.set_value_accesskit(height);
+    };
+    target(&mut window, 50.0);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let high = looked(&mut window).unwrap();
+    assert_eq!(high.viewshed.seeing.target_height, 50.0);
+    assert_eq!(high.viewshed.unseen_area, 0.0);
+    target(&mut window, 0.0);
+    // An eye 20 m high sees the ground again from 30 m beyond it, 15 m beyond the wall.
+    let eye_height = |window: &mut Window, height: f64| {
+        let field = window.get_by_role_and_label(egui::Role::SpinButton, "Eye height:");
+        field.set_value_accesskit(height);
+    };
+    eye_height(&mut window, 20.0);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let tall = looked(&mut window).unwrap();
+    assert_eq!(tall.viewshed.seeing.eye_height, 20.0);
+    let expected = engine(
+        clicked,
+        Seeing {
+            eye_height: 20.0,
+            ..Seeing::default()
+        },
+    );
+    assert_eq!(tall.viewshed.unseen_area, expected.unseen_area);
+    assert!(tall.viewshed.unseen_area < fixed.viewshed.unseen_area / 2.0);
+    eye_height(&mut window, geotiffy_core::EYE_HEIGHT);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+
+    // Only as far as a distance: a circle of 10 m around the eye.
+    choose(&mut window, "As far as:", "A distance");
+    let field = window.get_by_role_and_label(egui::Role::SpinButton, "Distance:");
+    field.set_value_accesskit(10.0);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let near = looked(&mut window).unwrap();
+    assert_eq!(near.viewshed.seeing.as_far_as, Some(10.0));
+    let looked_over = near.viewshed.seen_area + near.viewshed.unseen_area;
+    assert!(
+        (looked_over - std::f64::consts::PI * 100.0).abs() < 20.0,
+        "{looked_over}"
+    );
+    choose(&mut window, "As far as:", "The whole layer");
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    assert_eq!(looked(&mut window).unwrap().viewshed.seeing.as_far_as, None);
+
+    // It becomes a layer, as it is shown.
+    choose(&mut window, "Show:", "How high a thing must be to be seen");
+    assert_eq!(app(&mut window).analysing.viewing.show, Show::HeightNeeded);
+    assert!(is_enabled(&window, "Make a file"));
+    let context = window.ctx.clone();
+    for (name, sighting) in [("seen", Sighting::Seen), ("needed", Sighting::HeightNeeded)] {
+        let file = folder.path().join(format!("{name}.tif"));
+        let chosen = file.clone();
+        let looked = looked(&mut window).unwrap();
+        app(&mut window).write_seen(looked, sighting, &context, move || Ok(Some(chosen)));
+        wait(&mut window, "the file", is_quiet);
+        assert_eq!(layers(&mut window)[0], name);
+        let values = stored(&file);
+        let row = &values[40 * 120..41 * 120];
+        match sighting {
+            Sighting::Seen => assert!(
+                row[..=50].iter().all(|&it| it == 1.0) && row[51..].iter().all(|&it| it == 0.0)
+            ),
+            // Over the top of the wall, 30 m beyond it.
+            Sighting::HeightNeeded => assert!((row[80] - 26.8).abs() < 0.05, "{}", row[80]),
+        }
+        choose(&mut window, "Heights:", "map");
+    }
+
+    // It follows the pointer again when asked, on cells of 3 x 3 pixels when a pixel of the window shows 3 m.
+    click(&mut window, "Follow the pointer");
+    app(&mut window).view.as_mut().unwrap().scale = 3.0;
+    let middle = app(&mut window).canvas.center();
+    window.hover_at(middle);
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    let coarse = looked(&mut window).unwrap();
+    assert!(!coarse.is_fixed());
+    assert_eq!(coarse.viewshed.reduction, 3);
+    window.get_by_label_contains("Worked out on cells of 3 x 3 pixels");
+
+    // A click beside the layer says why nothing is seen.
+    let (west, north) = test_files::GROUND_CORNER;
+    app(&mut window).analysing.viewing.clicked = Some((west - 20.0, north - 40.0));
+    window.run_steps(3);
+    wait(&mut window, "the viewshed", is_quiet);
+    window.get_by_label_contains("the eye lies outside the layer");
+
+    // Another tool leaves the map as it was.
+    choose(&mut window, "Tool:", "Histogram");
+    assert!(app(&mut window).viewshed_shown().is_none());
+}
+
+#[test]
+fn a_line_of_sight_along_a_profile_says_where_the_ground_hides_what_is_looked_at() {
+    let (folder, path) = wall();
+    let mut window = open(&[&path]);
+    analyse(&mut window, "map");
+    choose(&mut window, "Tool:", "Profile along a line");
+    // 25 m west of the wall to 25 m east of it, once the chart below the map is open.
+    window.run_steps(30);
+    let middle = app(&mut window).canvas.center();
+    for column in [25.0, 75.0] {
+        let at = on_window(&mut window, (column, 40.0)) - middle;
+        click_map(&mut window, at.x, at.y);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the profile", is_quiet);
+    let checkbox = |window: &mut Window| {
+        let checkbox = window.get_by_role_and_label(egui::Role::CheckBox, "Line of sight");
+        checkbox.click();
+        window.run_steps(2);
+    };
+    checkbox(&mut window);
+    window.get_by_label("Profile of map, with the line of sight");
+    window.get_by_label_contains(
+        "The eye does not see the top of what it looks at. The ground hides it along the line from",
+    );
+
+    // The table has it, from the eye 1.6 m above the ground to the ground at the end.
+    let csv = save_chart(&mut window, &folder.path().join("sight.csv"));
+    let rows: Vec<Vec<&str>> = csv.lines().map(|row| row.split(',').collect()).collect();
+    assert_eq!(rows[0].last(), Some(&"Line of sight"));
+    let number = |text: &str| text.parse::<f64>().unwrap();
+    let (first, last) = (&rows[1], &rows[rows.len() - 1]);
+    assert!((number(first[4]) - 101.6).abs() < 1e-9, "{first:?}");
+    assert!((number(last[4]) - 100.0).abs() < 1e-9, "{last:?}");
+    // The ground is above it only at the wall, 25 m along.
+    let hidden: Vec<f64> = (rows[1..].iter())
+        .filter(|row| number(row[3]) > number(row[4]))
+        .map(|row| number(row[0]))
+        .collect();
+    assert!(
+        !hidden.is_empty() && hidden.iter().all(|it| (24.0..=26.0).contains(it)),
+        "{hidden:?}"
+    );
+
+    // The pointer over the wall says so.
+    let chart = window
+        .get_by_label("Profile of map, with the line of sight")
+        .rect();
+    // The wall is 1 m of the 50: somewhere near the middle, the axis on the left being in the way.
+    let over_wall = (-40..=40).step_by(2).any(|offset| {
+        window.hover_at(chart.center() + vec2(offset as f32, 0.0));
+        window.run_steps(2);
+        window.query_by_label_contains(", hidden").is_some()
+    });
+    assert!(over_wall);
+
+    // What stands 50 m high is seen over the wall, and so is everything from an eye 30 m high.
+    let height = |window: &mut Window, label: &str, height: f64| {
+        let field = window.get_by_role_and_label(egui::Role::SpinButton, label);
+        field.set_value_accesskit(height);
+        window.run_steps(3);
+    };
+    height(&mut window, "Target height:", 50.0);
+    window.get_by_label("The eye sees the top of what it looks at.");
+    height(&mut window, "Target height:", 0.0);
+    window.get_by_label_contains("The ground hides it");
+    height(&mut window, "Eye height:", 30.0);
+    window.get_by_label("The eye sees the top of what it looks at.");
+
+    // A new line has its own, from 5 m west of the wall, also while it is drawn.
+    height(&mut window, "Eye height:", geotiffy_core::EYE_HEIGHT);
+    click(&mut window, "Draw another line");
+    window.run_steps(30);
+    let middle = app(&mut window).canvas.center();
+    for column in [45.0, 60.0, 75.0] {
+        let at = on_window(&mut window, (column, 40.0)) - middle;
+        click_map(&mut window, at.x, at.y);
+        wait(&mut window, "the profile", is_quiet);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the profile", is_quiet);
+    let csv = save_chart(&mut window, &folder.path().join("again.csv"));
+    let rows: Vec<Vec<&str>> = csv.lines().map(|row| row.split(',').collect()).collect();
+    let last = &rows[rows.len() - 1];
+    assert!((number(last[4]) - 100.0).abs() < 1e-9, "{last:?}");
+    let hidden: Vec<f64> = (rows[1..].iter())
+        .filter(|row| number(row[3]) > number(row[4]))
+        .map(|row| number(row[0]))
+        .collect();
+    assert!(
+        !hidden.is_empty() && hidden.iter().all(|it| (4.0..=6.0).contains(it)),
+        "{hidden:?}"
+    );
+
+    // Without it, the chart and the table are as before.
+    checkbox(&mut window);
+    assert!((window.query_by_label("Profile of map, with the line of sight")).is_none());
+    let csv = save_chart(&mut window, &folder.path().join("plain.csv"));
+    assert!(!csv.lines().next().unwrap().contains("Line of sight"));
+}
+
 /// A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high.
 fn pool() -> (TempDir, PathBuf) {
     file(|path| {
