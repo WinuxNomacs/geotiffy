@@ -80,6 +80,7 @@ mod tile_cache;
 mod translate;
 mod triangles;
 mod volumes;
+mod water;
 mod web;
 mod within;
 mod zones;
@@ -170,6 +171,7 @@ pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
 pub use volumes::{Base, Between, Rim, Volume, Volumes};
+pub use water::{CURVE_STEPS, Filling, LEAST_DEPTH, Outlet, Spill, Stage, Water};
 pub use web::Web;
 pub use zones::{Zone, ZoneName, Zoned, Zones};
 

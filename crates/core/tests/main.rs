@@ -40,6 +40,7 @@ mod shading;
 mod styling;
 mod terrain;
 mod volumes;
+mod water;
 mod zones;
 
 /// Such a file would not be built, and its tests would never run.

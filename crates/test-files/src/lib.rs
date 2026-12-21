@@ -690,6 +690,41 @@ pub fn write_ground(
     dataset.close().unwrap();
 }
 
+/// Writes heights given for each column and row as 32-bit floats in UTM zone 31 north, with pixels of `pixel` metres and the
+/// top left corner at [`GROUND_CORNER`]. A height that is not a number becomes [`NODATA`].
+pub fn write_surface(
+    path: &Path,
+    (width, height): (usize, usize),
+    pixel: f64,
+    heights: impl Fn(usize, usize) -> f32,
+) {
+    let options = RasterCreationOptions::from_iter(["TILED=YES", "COMPRESS=DEFLATE"]);
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut dataset = driver
+        .create_with_band_type_with_options::<f32, _>(path, width, height, 1, &options)
+        .unwrap();
+    dataset
+        .set_spatial_ref(&SpatialRef::from_epsg(32631).unwrap())
+        .unwrap();
+    let corner = GROUND_CORNER;
+    dataset
+        .set_geo_transform(&[corner.0, pixel, 0.0, corner.1, 0.0, -pixel])
+        .unwrap();
+    let values = (0..height)
+        .flat_map(|row| (0..width).map(move |column| (column, row)))
+        .map(|(column, row)| match heights(column, row) {
+            value if value.is_nan() => NODATA as f32,
+            value => value,
+        })
+        .collect();
+    let mut band = dataset.rasterband(1).unwrap();
+    band.set_no_data_value(Some(NODATA)).unwrap();
+    let size = (width, height);
+    band.write((0, 0), size, &mut Buffer::new(size, values))
+        .unwrap();
+    dataset.close().unwrap();
+}
+
 /// Has the first band say that its values are feet.
 pub fn measure_in_feet(path: &Path) {
     measure_in(path, "ft");

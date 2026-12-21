@@ -4,12 +4,14 @@ use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
 use crate::finish::Finish;
 use crate::identify::Pixel;
+use crate::job::OnProgress;
 use crate::map_picture::{Drawn, draw_map};
 use crate::picture::Picture;
 use crate::raster::{Raster, Window};
 use crate::relief::Shade;
 use crate::scene::HeightGrid;
 use crate::style::{Colours, Range, Rule, Style};
+use crate::water::{Filling, Water};
 
 /// A rectangle on a map, in the units of its coordinate system.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -96,6 +98,7 @@ impl Area {
 pub struct PlacedRaster {
     raster: Raster,
     to_raster: Option<Conversion>,
+    to_map: Option<Conversion>,
     /// From a column and a row to the coordinates of the raster.
     from_pixels: Affine,
     to_pixels: Affine,
@@ -187,6 +190,7 @@ impl PlacedRaster {
         Ok(PlacedRaster {
             raster,
             to_raster,
+            to_map,
             from_pixels,
             to_pixels,
             extent,
@@ -240,6 +244,24 @@ impl PlacedRaster {
         for place in places {
             *place = self.to_pixels.apply(*place);
         }
+    }
+
+    /// The water of the hollow that water from a place on the map gathers in, with its places on the map. `band` holds the
+    /// heights, counted from 1.
+    pub fn water(
+        &self,
+        band: usize,
+        place: (f64, f64),
+        filling: &Filling,
+        on_progress: OnProgress,
+    ) -> Result<Water> {
+        let mut place = [place];
+        self.find_pixels(&mut place);
+        let mut water = self.raster.water(band, place[0], filling, on_progress)?;
+        if let Some(conversion) = &self.to_map {
+            water.convert_places(|places| conversion.convert(places));
+        }
+        Ok(water)
     }
 
     /// The style with its ranges found again, from the whole file or from what `view` shows of it, as each asks for.
