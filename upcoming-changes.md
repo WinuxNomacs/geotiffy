@@ -60,7 +60,7 @@ Say in each plan what that means for it. What it means in general is [below](#la
 and could not be made to fail again: 1,820 passes of the app's tests on the old code, and none with each job of the window delayed by 0 to
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
-between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is built and tested on the branch `surveys-3-lineup`, with its merge next; then part 4 (the change map). macOS is merged, and nothing since 0.1.0 is released. Still to try
+between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). Part 1 (onto one grid, statistics across layers) is done and merged; part 2 (raster to polygons) is done and merged; part 3 (line up) is done and merged; part 4 (the change map) is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -320,14 +320,14 @@ layers and vector layers on the map.
    a pixel). With unchanged ground, the moved copy is written aside first, the median of its heights minus the other's inside the outlines
    (`Within`) is taken off (formula `a - offset`), and the result is written from that. Tests: synthetic ground of mounds sampled on grids
    offset by parts of a pixel (`test-files`).
-   **Built so far** on the branch `surveys-3-lineup`: the engine (`lineup.rs`, `Raster::find_shift`, `line_up`; tests in `lineup.rs` and
+   **Done:** the engine (`lineup.rs`, `Raster::find_shift`, `line_up`; tests in `lineup.rs` and
    `crates/core/tests/lineup.rs`), `geotiffy lineup` (`crates/geotiffy/src/lineup.rs`; the storage options became `Storing` in `convert.rs`),
    and Python (`raster.find_shift`, `raster.line_up`). On the Aukerman DSM moved by parts of a pixel it finds the shift to 0.05 pixels.
    The tool "Line up" in "Analyse" (`analysing.rs`, `computing.rs::show_lineup`, `summing.rs::show_lining_up` for "Line up with:" and
    "Unchanged ground:", the recipe in `making.rs`): its preview finds the shift, so it shows before a file is chosen, and the message after
    writing says how far it moved and how much the heights changed (the sentences of the command line). Test in `app/tests/analysing.rs`.
    The docs, and a step in `check-window` (`lineup.png`; the smooth sample hills have too little relief against "roots", which it says).
-   Checked in the real window on Windows. Left: WSL, the full suites on Windows and in the el9 container, the merge.
+   Checked in the real window on Windows and in WSL; the suites pass on Windows and in the el9 container, with Python. Merged 2026-12-20.
 4. **The change map.** The tool "Cut and fill" in "Analyse": "Before:" and "After:" (two layers), "Ignore changes smaller than:" (0 at first).
    - On the map: a live layer "after minus before", in a diverging ramp: cut (lowered) red, fill (raised) blue, the ignored changes see-through.
      It follows edits of either surface, and "Make a file" keeps it.
