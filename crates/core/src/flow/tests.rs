@@ -151,10 +151,16 @@ fn filled_whole(heights: &[f64], width: usize) -> Vec<f64> {
     filled
 }
 
-#[derive(PartialEq, PartialOrd, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy)]
 struct Ordered(f64);
 
 impl Eq for Ordered {}
+
+impl PartialOrd for Ordered {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 impl Ord for Ordered {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
@@ -167,7 +173,7 @@ fn steepest(filled: &[f64], width: usize, cell: usize) -> Option<u8> {
     let height = filled.len() / width;
     let mut best = (0.0, None);
     for (way, next) in neighbours(cell, width, height) {
-        if !(filled[next] < filled[cell]) {
+        if filled[next].is_nan() || filled[next] >= filled[cell] {
             continue;
         }
         let length = match way {
@@ -419,16 +425,15 @@ fn level_ground_drains_to_the_edge_by_short_ways_also_across_tiles() {
     for tile in [(1000, 1000), (7, 7), (3, 5), (1, 1)] {
         let (memory, _, _) = flow_in(&heights, size, tile, usize::MAX);
         let steps = check_directions(&memory.filled, &memory.directions, size);
-        for cell in 0..size * size {
+        for (cell, &steps) in steps.iter().enumerate() {
             let (x, y) = (cell % size, cell / size);
             let to_edge = x.min(y).min(size - 1 - x).min(size - 1 - y);
             assert!(
-                steps[cell] <= 2 * to_edge + 2,
-                "{tile:?}: {} steps from {x}, {y}",
-                steps[cell]
+                steps <= 2 * to_edge + 2,
+                "{tile:?}: {steps} steps from {x}, {y}"
             );
             if tile.0 > size {
-                assert_eq!(steps[cell], to_edge, "{x}, {y}");
+                assert_eq!(steps, to_edge, "{x}, {y}");
             }
         }
     }

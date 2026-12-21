@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow`: the engine is built and tested (`crates/core/src/flow.rs` and `flow/`), the command `geotiffy flow` and `Raster.flow` in Python are written; next their tests, then the window, the docs and the checks.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is under way on the branch `water-3-flow`: the engine (`crates/core/src/flow.rs` and `flow/`), `geotiffy flow`, `Raster.flow` in Python, the tool "Water flow" in the panel "Analyse" and the docs are built and tested; a layer of 24000 x 24000 pixels took 177 s with 1.5 GB at most. Next the full suites on Windows and Linux, the window check, then the merge.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.

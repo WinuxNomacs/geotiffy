@@ -327,7 +327,8 @@ pub(crate) fn directions(
         let mut steepest = (0.0, None);
         for way in 0..8 {
             let next = framed.at(cell, way);
-            if !(next < here) {
+            // Also where there are no heights.
+            if next.is_nan() || next >= here {
                 continue;
             }
             let length = match way {
@@ -352,7 +353,7 @@ pub(crate) fn directions(
     // Towards lower ground: steps from it, over each piece.
     let mut towards = vec![u32::MAX; count];
     let mut waiting = VecDeque::new();
-    for cell in 0..count {
+    for (cell, steps) in towards.iter_mut().enumerate() {
         let here = framed.of(cell);
         if here.is_nan() || flats.is_flat(cell) {
             continue;
@@ -362,7 +363,7 @@ pub(crate) fn directions(
                 .is_some_and(|next| flats.is_flat(next) && framed.of(next) == here)
         });
         if by_flat {
-            towards[cell] = 0;
+            *steps = 0;
             waiting.push_back(cell);
         }
     }
@@ -389,13 +390,13 @@ pub(crate) fn directions(
     // Away from higher ground: steps from it, over each piece, with the most in each.
     let mut away = vec![u32::MAX; count];
     let mut highest = vec![0u32; flats.count];
-    for cell in 0..count {
+    for (cell, steps) in away.iter_mut().enumerate() {
         if !flats.is_flat(cell) {
             continue;
         }
         let here = framed.of(cell);
         if (0..8).any(|way| framed.at(cell, way) > here) {
-            away[cell] = 1;
+            *steps = 1;
             waiting.push_back(cell);
         }
     }
