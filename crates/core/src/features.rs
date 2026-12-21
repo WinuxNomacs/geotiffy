@@ -344,6 +344,24 @@ impl Features {
         all.get(feature).copied().filter(|(low, _)| !low.is_nan())
     }
 
+    /// The height of each corner, NaN where one has none. Empty when the file gives none.
+    pub(crate) fn corner_heights(&self) -> &[f64] {
+        &self.heights
+    }
+
+    /// The shapes of a feature, each with where the corners of each of its rings begin and end.
+    pub(crate) fn shapes_of(
+        &self,
+        feature: usize,
+    ) -> impl Iterator<Item = (ShapeKind, Vec<(usize, usize)>)> + '_ {
+        let (first, end) = between(&self.ends, feature, |&end| end);
+        (first..end).map(|shape| {
+            let (first, end) = between(&self.shapes, shape, |shape| shape.1);
+            let rings = (first..end).map(|ring| between(&self.rings, ring, |&end| end));
+            (self.shapes[shape].0, rings.collect())
+        })
+    }
+
     /// What a feature has in a column, both counted from 0. `None` when the file does not say.
     pub fn entry(&self, feature: usize, column: usize) -> Option<Entry<'_>> {
         match &self.entries[column] {

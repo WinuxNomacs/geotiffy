@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
-use crate::feature_colours::ColourBy;
+use crate::feature_colours::{ColourBy, Painter};
 use crate::features::{Features, ShapeKind, between, is_a_place};
+use crate::features_3d::In3d;
 use crate::ink::Ink;
 use crate::labels::Label;
 use crate::picture::Picture;
@@ -31,6 +32,8 @@ pub struct VectorStyle {
     /// How many pixels of the picture stand for a pixel that a file names, as a KML does for the width of its lines: as
     /// many as stand for one of `width`. It belongs to the picture, so style files do not keep it.
     pub look_scale: f32,
+    /// Where the 3D view draws the features.
+    pub in_3d: In3d,
 }
 
 /// What a point is drawn as. Each is as wide and as high as the size of points.
@@ -91,6 +94,7 @@ impl VectorStyle {
             colours: ColourBy::One,
             label: None,
             look_scale: 1.0,
+            in_3d: In3d::AtHeights,
         }
     }
 
@@ -128,6 +132,7 @@ impl VectorStyle {
             && (0.0..=1.0).contains(&self.fill)
             && self.colours.is_possible()
             && self.label.as_ref().is_none_or(Label::is_possible)
+            && self.in_3d.is_possible()
     }
 
     /// A colour written as `#rrggbb`.
@@ -332,7 +337,7 @@ impl PlacedFeatures {
         self.missing
     }
 
-    fn corners(&self) -> &[(f64, f64)] {
+    pub(crate) fn corners(&self) -> &[(f64, f64)] {
         self.corners.as_deref().unwrap_or(&self.features.corners)
     }
 
@@ -514,55 +519,10 @@ impl PlacedFeatures {
         // In one colour, all shapes of a pass are laid over the picture together, so that they do not darken each other
         // where they meet. With a colour for each feature, each feature is laid on its own: whether two of them are
         // laid together must not depend on what else a tile holds, or tiles would differ where they meet.
-        let plain = Paint {
-            colour: style.colour,
-            alpha: 1.0,
-            width: style.width,
-            fill: style.fill,
-        };
-        let paint = |shape: usize, pass: Pass| -> Option<Paint> {
+        let plain = Paint::plain(style);
+        let paint = |shape: usize, pass: Pass| {
             let feature = features.ends.partition_point(|&end| end as usize <= shape);
-            let colour = painter.colour(feature).unwrap_or(style.colour);
-            let Some(look) = painter.look(feature) else {
-                return Some(Paint { colour, ..plain });
-            };
-            let split = |it: Option<[u8; 4]>, alpha: f32| {
-                it.map_or((style.colour, alpha), |[red, green, blue, alpha]| {
-                    ([red, green, blue], f32::from(alpha) / 255.0)
-                })
-            };
-            match pass {
-                Pass::Fill if !look.is_filled => None,
-                Pass::Fill => {
-                    let (colour, fill) = split(look.fill, style.fill);
-                    Some(Paint {
-                        colour,
-                        fill,
-                        ..plain
-                    })
-                }
-                Pass::Lines if !look.is_outlined && kind(shape) == ShapeKind::Polygon => None,
-                Pass::Lines => {
-                    let (colour, alpha) = split(look.line, 1.0);
-                    let width = look
-                        .width
-                        .map_or(style.width, |width| width * style.look_scale);
-                    Some(Paint {
-                        colour,
-                        alpha,
-                        width,
-                        ..plain
-                    })
-                }
-                Pass::Points => {
-                    let (colour, alpha) = split(look.icon, 1.0);
-                    Some(Paint {
-                        colour,
-                        alpha,
-                        ..plain
-                    })
-                }
-            }
+            Paint::of(style, &painter, feature, kind(shape), pass)
         };
         // What the ink holds is drawn in, and of which feature in which pass.
         let last = std::cell::Cell::new((plain, usize::MAX));
@@ -714,7 +674,7 @@ fn sorted_by_place(boxes: Vec<Area>, order: Vec<u32>) -> (Vec<Area>, Vec<u32>) {
 
 /// The passes of a drawing, each over all that the one before drew.
 #[derive(Debug, Clone, Copy)]
-enum Pass {
+pub(crate) enum Pass {
     Fill,
     Lines,
     Points,
@@ -722,13 +682,78 @@ enum Pass {
 
 /// How a shape is drawn in a pass.
 #[derive(Debug, Clone, Copy)]
-struct Paint {
-    colour: [u8; 3],
+pub(crate) struct Paint {
+    pub(crate) colour: [u8; 3],
     /// How much of what lies below its lines and points hides, from 0 to 1.
-    alpha: f32,
-    width: f32,
+    pub(crate) alpha: f32,
+    pub(crate) width: f32,
     /// How much of what lies below its fill hides.
-    fill: f32,
+    pub(crate) fill: f32,
+}
+
+impl Paint {
+    /// As the layer has it.
+    fn plain(style: &VectorStyle) -> Self {
+        Paint {
+            colour: style.colour,
+            alpha: 1.0,
+            width: style.width,
+            fill: style.fill,
+        }
+    }
+
+    /// How a shape of a feature is drawn in a pass. `None` when it is not drawn in it, as a fill that the file says is
+    /// not filled.
+    pub(crate) fn of(
+        style: &VectorStyle,
+        painter: &Painter<'_>,
+        feature: usize,
+        kind: ShapeKind,
+        pass: Pass,
+    ) -> Option<Paint> {
+        let plain = Paint::plain(style);
+        let colour = painter.colour(feature).unwrap_or(style.colour);
+        let Some(look) = painter.look(feature) else {
+            return Some(Paint { colour, ..plain });
+        };
+        let split = |it: Option<[u8; 4]>, alpha: f32| {
+            it.map_or((style.colour, alpha), |[red, green, blue, alpha]| {
+                ([red, green, blue], f32::from(alpha) / 255.0)
+            })
+        };
+        match pass {
+            Pass::Fill if !look.is_filled => None,
+            Pass::Fill => {
+                let (colour, fill) = split(look.fill, style.fill);
+                Some(Paint {
+                    colour,
+                    fill,
+                    ..plain
+                })
+            }
+            Pass::Lines if !look.is_outlined && kind == ShapeKind::Polygon => None,
+            Pass::Lines => {
+                let (colour, alpha) = split(look.line, 1.0);
+                let width = look
+                    .width
+                    .map_or(style.width, |width| width * style.look_scale);
+                Some(Paint {
+                    colour,
+                    alpha,
+                    width,
+                    ..plain
+                })
+            }
+            Pass::Points => {
+                let (colour, alpha) = split(look.icon, 1.0);
+                Some(Paint {
+                    colour,
+                    alpha,
+                    ..plain
+                })
+            }
+        }
+    }
 }
 
 /// Part of a map that is drawn.

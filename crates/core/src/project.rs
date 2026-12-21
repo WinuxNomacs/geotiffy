@@ -15,10 +15,11 @@ use crate::error::{Error, Result, printable};
 use crate::features::{
     DecimalMark, Features, MOST_MEMORY, PointTable, Separator, TableColumn, TableReading,
 };
+use crate::features_3d::In3d;
 use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
 use crate::live::{Live, Recipe};
-use crate::look_file::{ColourDocument, LabelDocument, LookDocument};
+use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
@@ -636,6 +637,7 @@ impl Project {
                         shape: look.shape,
                         colour_by: look.colour_by,
                         label: look.label,
+                        in_3d: look.in_3d,
                         // One that cannot be written down whole is left out, as that of the map is.
                         crs: assumed.as_ref().and_then(System::of),
                         table: table.as_ref().map(TableEntry::of),
@@ -668,7 +670,11 @@ impl Project {
             light: scene.is_lit,
         });
         Ok(ProjectFile {
-            geotiffy_project: if scene.is_some() {
+            // Where the 3D view draws features is said in the version that has the 3D view.
+            geotiffy_project: if scene.is_some()
+                || self.layers.iter().any(|layer| {
+                    matches!(&layer.content, LayerContent::Vector { style, .. } if style.in_3d != In3d::AtHeights)
+                }) {
                 VERSION
             } else if has(|content| matches!(content, LayerContent::Live { .. }))
                 || self.layers.iter().any(|layer| layer.shade.is_some())
@@ -966,6 +972,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                         shape: vector.shape,
                         colour_by: vector.colour_by,
                         label: vector.label,
+                        in_3d: vector.in_3d,
                     };
                     let style = look.style().map_err(wrong)?;
                     if !style.is_possible() {
@@ -1620,6 +1627,9 @@ struct VectorEntry {
     /// What is written at each feature. Nothing without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     label: Option<LabelDocument>,
+    /// Where the 3D view draws the features. At their heights without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    in_3d: Option<In3dDocument>,
     /// What the numbers of a file that names no coordinate system are taken to be in. Without it, that of the map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     crs: Option<System>,

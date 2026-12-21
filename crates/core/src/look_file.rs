@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::classes::Split;
 use crate::error::{Error, Result, printable};
 use crate::feature_colours::{ColourBy, Key, Quantity};
+use crate::features_3d::{In3d, Raise};
 use crate::labels::Label;
 use crate::new_file::{NewFile, with_suffix};
 use crate::placed_features::{PointShape, VectorStyle};
@@ -199,6 +200,61 @@ pub(crate) struct LookDocument {
     /// What is written at each feature. Nothing without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) label: Option<LabelDocument>,
+    /// Where the 3D view draws the features. At their heights without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) in_3d: Option<In3dDocument>,
+}
+
+/// Where the 3D view draws features: on the ground, or polygons raised by what a column holds or by a height. One of them.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct In3dDocument {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    on_ground: bool,
+    /// The name of a column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raised_by_column: Option<String>,
+    /// In the units of the heights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    raised_by: Option<f64>,
+}
+
+impl In3dDocument {
+    fn of(in_3d: &In3d) -> Option<Self> {
+        let document = In3dDocument {
+            on_ground: false,
+            raised_by_column: None,
+            raised_by: None,
+        };
+        match in_3d {
+            In3d::AtHeights => None,
+            In3d::OnGround => Some(In3dDocument {
+                on_ground: true,
+                ..document
+            }),
+            In3d::Raised(Raise::Column(name)) => Some(In3dDocument {
+                raised_by_column: Some(name.clone()),
+                ..document
+            }),
+            In3d::Raised(Raise::By(height)) => Some(In3dDocument {
+                raised_by: Some(*height),
+                ..document
+            }),
+        }
+    }
+
+    fn in_3d(self) -> std::result::Result<In3d, &'static str> {
+        match (self.on_ground, self.raised_by_column, self.raised_by) {
+            (true, None, None) => Ok(In3d::OnGround),
+            (false, Some(name), None) if name.is_empty() => {
+                Err("raises polygons by a column without a name")
+            }
+            (false, Some(name), None) => Ok(In3d::Raised(Raise::Column(name))),
+            (false, None, Some(height)) => Ok(In3d::Raised(Raise::By(height))),
+            (false, None, None) => Err("says nothing of where the 3D view draws it"),
+            _ => Err("says in more than one way where the 3D view draws it"),
+        }
+    }
 }
 
 /// What is written at each feature: what it has in a column, or without one its height.
@@ -230,6 +286,7 @@ impl LookDocument {
                 size: label.size,
                 colour: colour_text(label.colour),
             }),
+            in_3d: In3dDocument::of(&style.in_3d),
         }
     }
 
@@ -256,6 +313,10 @@ impl LookDocument {
             }),
             None => None,
         };
+        let in_3d = match self.in_3d {
+            Some(in_3d) => in_3d.in_3d()?,
+            None => In3d::AtHeights,
+        };
         Ok(VectorStyle {
             colour,
             width: self.line_width,
@@ -265,6 +326,7 @@ impl LookDocument {
             colours,
             label,
             look_scale: 1.0,
+            in_3d,
         })
     }
 }
@@ -569,6 +631,7 @@ mod tests {
                 colour: [250, 128, 0],
             }),
             look_scale: 1.0,
+            in_3d: In3d::Raised(Raise::Column("storeys".into())),
         };
         let beside = VectorStyle::beside(&file);
         assert_eq!(beside, folder.path().join("fields.geojson.style.json"));
@@ -582,7 +645,11 @@ mod tests {
       "colour": "#fa8000"
     }"##;
         assert!(text.contains(label), "{text}");
-        // Labelled by the height, it names no column.
+        let in_3d = r##""in_3d": {
+      "raised_by_column": "storeys"
+    }"##;
+        assert!(text.contains(in_3d), "{text}");
+        // Labelled by the height, it names no column, and at their heights it says nothing of the 3D view.
         let by_height = VectorStyle {
             label: Some(Label::new(Quantity::Height)),
             ..VectorStyle::nth(1)
@@ -597,7 +664,18 @@ mod tests {
             ),
             "{text}"
         );
+        assert!(!text.contains("in_3d"), "{text}");
         assert_eq!(VectorStyle::from_json(&text).unwrap(), by_height);
+        for in_3d in [In3d::OnGround, In3d::Raised(Raise::By(12.5))] {
+            let style = VectorStyle {
+                in_3d,
+                ..VectorStyle::nth(2)
+            };
+            assert_eq!(
+                VectorStyle::from_json(&style.to_json().unwrap()).unwrap(),
+                style
+            );
+        }
         assert_eq!(
             VectorStyle::from_json(&style.to_json().unwrap()).unwrap(),
             style
@@ -694,6 +772,31 @@ mod tests {
                     r##""fill": 0.5, "label": {"size": 12, "colour": "#000000", "font": "Arial"}"##,
                 ),
                 "it is damaged",
+            ),
+            (
+                good.replace(r#""fill": 0.5"#, r#""fill": 0.5, "in_3d": {}"#),
+                "it says nothing of where the 3D view draws it",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r#""fill": 0.5, "in_3d": {"on_ground": true, "raised_by": 3}"#,
+                ),
+                "it says in more than one way where the 3D view draws it",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r#""fill": 0.5, "in_3d": {"raised_by": -3}"#,
+                ),
+                "some of its numbers make no sense",
+            ),
+            (
+                good.replace(
+                    r#""fill": 0.5"#,
+                    r#""fill": 0.5, "in_3d": {"raised_by_column": ""}"#,
+                ),
+                "it raises polygons by a column without a name",
             ),
         ] {
             let said = problem(&text);
