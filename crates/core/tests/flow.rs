@@ -262,8 +262,11 @@ fn two_files_of_one_name_or_none_at_all_are_refused_and_the_work_can_be_stopped(
     assert_eq!(names, ["ground.tif"]);
 }
 
+/// The numbers of a feature in some columns, and the points of its shape.
+type Feature = (Vec<f64>, Vec<(f64, f64)>);
+
 /// Each feature of the first layer of a vector file: the numbers in these columns, and the points of its shape.
-fn features(path: &Path, columns: &[&str]) -> (Vec<(Vec<f64>, Vec<(f64, f64)>)>, String) {
+fn features(path: &Path, columns: &[&str]) -> (Vec<Feature>, String) {
     use gdal::vector::LayerAccess;
     let dataset = Dataset::open(path).unwrap();
     let mut layer = dataset.layer(0).unwrap();
@@ -469,5 +472,5 @@ fn streams_and_outlines_go_only_to_files_that_keep_their_columns_and_are_refused
             &mut go_on,
         )
         .unwrap_err();
-    assert!(error.to_string().contains("more than nothing"), "{error}");
+    assert!(error.to_string().contains("must be more than 0"), "{error}");
 }

@@ -29,6 +29,23 @@ pub struct Arguments {
     /// Write the area that drains through each pixel into this GeoTIFF file, its own included
     #[arg(long, value_name = "FILE", group = "files")]
     drained: Option<PathBuf>,
+    /// Write the streams as lines from one join to the next, with their order (Strahler), what drains through their last
+    /// pixel and their length, into this GeoJSON, Shapefile or GeoPackage
+    #[arg(long, value_name = "FILE", group = "files")]
+    streams: Option<PathBuf>,
+    /// The least area that streams drain, in hectares; at first that of about 1000 pixels
+    #[arg(long, value_name = "HECTARES")]
+    stream_area: Option<f64>,
+    /// Refuse more lines of streams than this
+    #[arg(long, value_name = "COUNT", default_value_t = geotiffy_core::MOST_STREAMS)]
+    most_streams: usize,
+    /// Write the number of the basin of each pixel into this GeoTIFF file: the land that drains to an outlet that drains at
+    /// least the stream area, numbered from 1; 0, which is no data, elsewhere
+    #[arg(long, value_name = "FILE", group = "files")]
+    basins: Option<PathBuf>,
+    /// Write a polygon around each basin, with its number, into this GeoJSON, Shapefile or GeoPackage
+    #[arg(long, value_name = "FILE", group = "files")]
+    basin_outlines: Option<PathBuf>,
     /// Replace those files if they exist
     #[arg(long)]
     overwrite: bool,
@@ -43,6 +60,11 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         filled: arguments.filled.clone(),
         directions: arguments.directions.clone(),
         drained: arguments.drained.clone(),
+        streams: arguments.streams.clone(),
+        basins: arguments.basins.clone(),
+        basin_outlines: arguments.basin_outlines.clone(),
+        stream_area: arguments.stream_area.map(|hectares| hectares * 10_000.0),
+        most_streams: Some(arguments.most_streams),
     };
     let flow = {
         let mut progress = Progress::new("Following the water");
@@ -80,6 +102,13 @@ fn as_json(
         "deepest": number(flow.deepest),
         "largest_drained": flow.largest_drained.map(number),
         "tiles": flow.tiles,
+        "streams": name(&files.streams),
+        "basins": name(&files.basins),
+        "basin_outlines": name(&files.basin_outlines),
+        "stream_area": flow.stream_area.map(number),
+        "stream_lines": flow.streams,
+        "basin_count": flow.basins,
+        "outline_count": flow.outlines,
     })
 }
 
@@ -110,14 +139,34 @@ fn describe(flow: &Flow, files: &FlowFiles, unit: Option<&str>) -> String {
             format!("{largest:.3} {square} through one pixel"),
         );
     }
+    if let Some(area) = flow.stream_area {
+        line("Streams drain", format!("at least {} ha", hectares(area)));
+    }
+    if let Some(lines) = flow.streams {
+        line("Streams", format!("{lines} lines"));
+    }
+    if let Some(basins) = flow.basins {
+        line("Basins", basins.to_string());
+    }
     for (label, file) in [
         ("Filled heights", &files.filled),
         ("Directions", &files.directions),
         ("Drained area", &files.drained),
+        ("Stream lines", &files.streams),
+        ("Basins file", &files.basins),
+        ("Basin outlines", &files.basin_outlines),
     ] {
         if let Some(file) = file {
             line(label, file.display().to_string());
         }
     }
     text
+}
+
+/// Hectares, without digits that say nothing.
+fn hectares(area: f64) -> String {
+    let hectares = area / 10_000.0;
+    let text = format!("{hectares:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    text.to_owned()
 }

@@ -188,10 +188,10 @@ impl Raster {
         let about = self.number_band(band)?;
         let least = match files.stream_area {
             Some(area) if area.is_finite() && area > 0.0 => area,
-            Some(area) => {
-                return Err(Error::new(format!(
-                    "streams drain more than nothing, not {area}"
-                )));
+            Some(_) => {
+                return Err(Error::new(
+                    "the area that streams drain must be more than 0",
+                ));
             }
             None => self.stream_area(),
         };
