@@ -7,12 +7,16 @@ use std::ops::ControlFlow;
 use super::*;
 
 /// Heights in memory, with what came out.
+#[derive(Debug)]
 struct Memory {
     width: usize,
     heights: Vec<f64>,
     filled: Vec<f64>,
     directions: Vec<u8>,
     drained: Vec<f64>,
+    basins: Vec<u32>,
+    /// Each line's order, what drains through its last cell, its length and its cells.
+    streams: Vec<(u32, f64, f64, Vec<u64>)>,
 }
 
 impl Memory {
@@ -24,6 +28,8 @@ impl Memory {
             filled: vec![-1.0; count],
             directions: vec![254; count],
             drained: vec![-1.0; count],
+            basins: vec![u32::MAX; count],
+            streams: Vec::new(),
         }
     }
 
@@ -62,6 +68,20 @@ impl Sink for Memory {
         Memory::put(self.width, &mut self.drained, window, values);
         Ok(())
     }
+
+    fn basins(&mut self, window: Window, values: &[u32]) -> Result<()> {
+        Memory::put(self.width, &mut self.basins, window, values);
+        Ok(())
+    }
+
+    fn streams(&mut self, links: &[Link], cells: &mut Spread) -> Result<usize> {
+        for link in links {
+            let found = cells.read(link.first, link.count)?;
+            self.streams
+                .push((link.order, link.drains, link.length, found));
+        }
+        Ok(links.len())
+    }
 }
 
 /// Steps of 1 across and 2 down, so that cells are 2 large.
@@ -79,6 +99,10 @@ const ALL: Wanted = Wanted {
     filled: true,
     directions: true,
     drained: true,
+    streams: false,
+    basins: false,
+    least: f64::INFINITY,
+    most_lines: MOST_STREAMS,
 };
 
 fn flow_in(
@@ -87,6 +111,16 @@ fn flow_in(
     tile: (usize, usize),
     kept: usize,
 ) -> (Memory, Flow, bool) {
+    flow_with(heights, width, tile, kept, ALL).unwrap()
+}
+
+fn flow_with(
+    heights: &[f64],
+    width: usize,
+    tile: (usize, usize),
+    kept: usize,
+    wanted: Wanted,
+) -> Result<(Memory, Flow, bool)> {
     let height = heights.len() / width;
     let layout = Layout::new(width, height, tile);
     let mut memory = Memory::new(heights, width);
@@ -97,13 +131,12 @@ fn flow_in(
         &layout,
         &mut source,
         &measures(width, height),
-        ALL,
+        wanted,
         &mut memory,
         &mut store,
         &mut |_| ControlFlow::Continue(()),
-    )
-    .unwrap();
-    (memory, flow, store.used_files())
+    )?;
+    Ok((memory, flow, store.used_files()))
 }
 
 fn neighbours(cell: usize, width: usize, height: usize) -> impl Iterator<Item = (usize, usize)> {
@@ -532,6 +565,7 @@ fn the_work_can_be_cancelled_and_reports_how_far_it_has_come() {
             filled: true,
             directions: false,
             drained: false,
+            ..ALL
         },
     ] {
         let mut store = Store::new(folder.path(), usize::MAX);
@@ -571,4 +605,227 @@ fn the_work_can_be_cancelled_and_reports_how_far_it_has_come() {
         .unwrap_err();
         assert!(error.is_cancelled());
     }
+}
+
+/// Everything, with streams that drain at least `cells` cells.
+fn following(cells: f64) -> Wanted {
+    Wanted {
+        streams: true,
+        basins: true,
+        least: cells * ACROSS * DOWN,
+        ..ALL
+    }
+}
+
+/// The basin of each cell over the whole layer: the outlets that drain at least `least`, numbered in the order of the cells.
+fn basins_whole(directions: &[u8], drained: &[f64], width: usize, least: f64) -> Vec<u32> {
+    let height = directions.len() / width;
+    let outlets: Vec<usize> = (0..directions.len())
+        .filter(|&cell| directions[cell] == FLOWS_OUT && drained[cell] >= least)
+        .collect();
+    (0..directions.len())
+        .map(|start| {
+            if directions[start] == NO_DIRECTION {
+                return 0;
+            }
+            let mut cell = start;
+            while let Some(next) = next_of(cell, directions[cell], width, height) {
+                cell = next;
+            }
+            outlets.binary_search(&cell).map_or(0, |at| at as u32 + 1)
+        })
+        .collect()
+}
+
+/// The lines of streams over the whole layer, in the order of the cells they begin at: each line's order, what drains through
+/// its last cell, its length and its cells.
+fn streams_whole(
+    directions: &[u8],
+    drained: &[f64],
+    width: usize,
+    least: f64,
+) -> Vec<(u32, f64, f64, Vec<u64>)> {
+    let height = directions.len() / width;
+    let count = directions.len();
+    let is_stream = |cell: usize| directions[cell] != NO_DIRECTION && drained[cell] >= least;
+    let mut joined = vec![0; count];
+    for cell in (0..count).filter(|&cell| is_stream(cell)) {
+        if let Some(next) = next_of(cell, directions[cell], width, height) {
+            joined[next] += 1;
+        }
+    }
+    // The order of each cell, from the tops of the streams down.
+    let mut orders = vec![0u32; count];
+    let mut highest = vec![(0u32, 0u32); count];
+    let mut waiting = joined.clone();
+    let mut ready: Vec<usize> = (0..count)
+        .filter(|&cell| is_stream(cell) && joined[cell] == 0)
+        .collect();
+    while let Some(cell) = ready.pop() {
+        orders[cell] = match highest[cell] {
+            (0, _) => 1,
+            (order, 1) => order,
+            (order, _) => order + 1,
+        };
+        if let Some(next) = next_of(cell, directions[cell], width, height) {
+            let (order, many) = &mut highest[next];
+            if orders[cell] > *order {
+                (*order, *many) = (orders[cell], 1);
+            } else if orders[cell] == *order {
+                *many += 1;
+            }
+            waiting[next] -= 1;
+            if waiting[next] == 0 {
+                ready.push(next);
+            }
+        }
+    }
+    let step = |from: usize, to: usize| {
+        let (right, down) = (to % width != from % width, to / width != from / width);
+        match (right, down) {
+            (true, false) => ACROSS,
+            (false, true) => DOWN,
+            _ => ACROSS.hypot(DOWN),
+        }
+    };
+    let mut lines = Vec::new();
+    for start in (0..count).filter(|&cell| is_stream(cell) && joined[cell] != 1) {
+        let (mut cell, mut cells, mut length) = (start, vec![start as u64], 0.0);
+        while let Some(next) = next_of(cell, directions[cell], width, height) {
+            length += step(cell, next);
+            cells.push(next as u64);
+            if joined[next] >= 2 {
+                break;
+            }
+            cell = next;
+        }
+        lines.push((orders[start], drained[cell], length, cells));
+    }
+    lines
+}
+
+fn check_following(heights: &[f64], width: usize, tile: (usize, usize), cells: f64, kept: usize) {
+    let wanted = following(cells);
+    let (memory, flow, _) = match flow_with(heights, width, tile, kept, wanted) {
+        Ok(found) => found,
+        Err(error) => {
+            // Nothing drains that much.
+            let (_, flow, _) = flow_in(heights, width, tile, usize::MAX);
+            assert!(flow.largest_drained.unwrap() < wanted.least, "{error}");
+            assert!(
+                error.to_string().contains("no place drains that much"),
+                "{error}"
+            );
+            return;
+        }
+    };
+    let whole = basins_whole(&memory.directions, &memory.drained, width, wanted.least);
+    assert_eq!(
+        memory.basins, whole,
+        "{width} wide in tiles of {tile:?}, {cells} cells"
+    );
+    assert_eq!(
+        flow.basins,
+        Some(whole.iter().copied().max().unwrap_or(0) as usize)
+    );
+    let whole = streams_whole(&memory.directions, &memory.drained, width, wanted.least);
+    assert_eq!(
+        memory.streams.len(),
+        whole.len(),
+        "{width} wide in tiles of {tile:?}"
+    );
+    for (found, expected) in memory.streams.iter().zip(&whole) {
+        let what =
+            format!("{width} wide in tiles of {tile:?}, {cells} cells: {found:?} {expected:?}");
+        assert_eq!((found.0, &found.3), (expected.0, &expected.3), "{what}");
+        assert!((found.1 - expected.1).abs() <= 1e-9 * expected.1, "{what}");
+        assert!(
+            (found.2 - expected.2).abs() <= 1e-9 * expected.2.max(1.0),
+            "{what}"
+        );
+    }
+    assert_eq!(flow.streams, Some(whole.len()));
+}
+
+#[test]
+fn streams_and_basins_come_out_the_same_in_tiles_of_any_size() {
+    for (seed, (width, height)) in [(13, 9), (17, 23), (31, 30)].into_iter().enumerate() {
+        for holes in [false, true] {
+            let heights = rough(width, height, 6, holes, seed as u64 + 1);
+            for tile in TILES {
+                for cells in [1.0, 3.0, 12.0] {
+                    check_following(&heights, width, tile, cells, usize::MAX);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn streams_of_higher_orders_form_on_rough_ground() {
+    let heights = rough(40, 40, 1_000_000, false, 5);
+    let (memory, _, _) = flow_with(&heights, 40, (7, 6), usize::MAX, following(2.0)).unwrap();
+    let highest = memory.streams.iter().map(|it| it.0).max().unwrap();
+    assert!(highest >= 3, "{highest}");
+    // Lines meet: one that runs into a join ends at the first cell of the line that leaves it.
+    let starts: Vec<u64> = memory.streams.iter().map(|it| it.3[0]).collect();
+    for line in &memory.streams {
+        let last = *line.3.last().unwrap();
+        let joins = starts.contains(&last);
+        assert!(joins || line.3.len() == 1 || memory.directions[last as usize] == FLOWS_OUT);
+    }
+}
+
+#[test]
+fn layers_of_one_row_or_column_have_streams_and_basins_in_tiles() {
+    for (width, height) in [(1, 20), (20, 1), (1, 1)] {
+        let heights = rough(width, height, 4, false, 3);
+        for tile in TILES {
+            check_following(&heights, width, tile, 2.0, usize::MAX);
+        }
+    }
+}
+
+#[test]
+fn streams_whose_cells_wait_in_a_file_give_the_same() {
+    let heights = rough(23, 17, 5, true, 11);
+    let (in_memory, _, _) = flow_with(&heights, 23, (4, 5), usize::MAX, following(2.0)).unwrap();
+    let (in_files, _, used) = flow_with(&heights, 23, (4, 5), 0, following(2.0)).unwrap();
+    assert!(used);
+    assert_eq!(in_memory.basins, in_files.basins);
+    assert_eq!(in_memory.streams, in_files.streams);
+    check_following(&heights, 23, (4, 5), 2.0, 0);
+}
+
+#[test]
+fn streams_that_drain_more_than_any_place_are_refused_with_the_most_there_is() {
+    let heights = rough(10, 10, 5, false, 2);
+    let error = flow_with(&heights, 10, (3, 3), usize::MAX, following(1000.0)).unwrap_err();
+    let error = error.to_string();
+    assert!(
+        error.contains("0.20 ha, and no place drains that much: the most is"),
+        "{error}"
+    );
+}
+
+#[test]
+fn more_lines_of_streams_than_allowed_are_refused() {
+    let heights = rough(20, 20, 5, false, 2);
+    let (memory, _, _) = flow_with(&heights, 20, (6, 6), usize::MAX, following(1.0)).unwrap();
+    let lines = memory.streams.len();
+    let wanted = |most_lines| Wanted {
+        most_lines,
+        ..following(1.0)
+    };
+    assert!(flow_with(&heights, 20, (6, 6), usize::MAX, wanted(lines)).is_ok());
+    let error = flow_with(&heights, 20, (6, 6), usize::MAX, wanted(lines - 1)).unwrap_err();
+    assert!(error.to_string().contains("more than"), "{error}");
+}
+
+#[test]
+fn hectares_are_written_as_people_read_them() {
+    assert_eq!(hectares(0.0), "0 ha");
+    assert_eq!(hectares(25_000.0), "2.50 ha");
+    assert_eq!(hectares(3_456_789.0), "346 ha");
+    assert_eq!(hectares(20.0), "0.0020 ha");
 }

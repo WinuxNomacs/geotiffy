@@ -127,11 +127,28 @@ impl LineFile {
         look: &dyn Fn() -> Result<()>,
         fill_all: impl FnOnce(Fill) -> Result<()>,
     ) -> Result<usize> {
-        assert!(self != LineFile::Dxf, "polygons are not drawn");
+        let kind = OGRwkbGeometryType::wkbPolygon;
+        self.write_features(file, name, kind, crs, columns, look, fill_all)
+    }
+
+    /// Writes features of one kind of shape, such as lines, with these columns, as [`LineFile::write_areas`] writes
+    /// polygons.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_features(
+        self,
+        file: &Path,
+        name: &str,
+        kind: OGRwkbGeometryType::Type,
+        crs: Option<&Crs>,
+        columns: &[(&str, OGRFieldType::Type)],
+        look: &dyn Fn() -> Result<()>,
+        fill_all: impl FnOnce(Fill) -> Result<()>,
+    ) -> Result<usize> {
+        assert!(self != LineFile::Dxf, "features with columns are not drawn");
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
         let systems = (reference.as_ref(), conversion.as_ref());
-        let count = self.fill(&written, name, systems, columns, fill_all)?;
+        let count = self.fill(&written, name, kind, systems, columns, fill_all)?;
         self.read_back(file, &written, count, look)
     }
 
@@ -188,6 +205,7 @@ impl LineFile {
         self,
         file: &Path,
         name: &str,
+        kind: OGRwkbGeometryType::Type,
         (crs, conversion): (Option<&SpatialRef>, Option<&Conversion>),
         columns: &[(&str, OGRFieldType::Type)],
         fill_all: impl FnOnce(Fill) -> Result<()>,
@@ -200,7 +218,7 @@ impl LineFile {
         let layer = dataset.create_layer(LayerOptions {
             name,
             srs: crs,
-            ty: OGRwkbGeometryType::wkbPolygon,
+            ty: kind,
             options: (self == LineFile::GeoJson).then_some(&precise),
         })?;
         for (name, kind) in columns {
@@ -216,7 +234,7 @@ impl LineFile {
             if let Some(conversion) = conversion {
                 conversion.geometry(&mut polygon).map_err(|_| {
                     Error::new(
-                        "some polygons have no longitude and latitude: choose a Shapefile or a GeoPackage",
+                        "some of it has no longitude and latitude: choose a Shapefile or a GeoPackage",
                     )
                 })?;
             }

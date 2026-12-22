@@ -43,6 +43,7 @@ fn all(folder: &Path) -> FlowFiles {
         filled: Some(folder.join("filled.tif")),
         directions: Some(folder.join("directions.tif")),
         drained: Some(folder.join("drained.tif")),
+        ..FlowFiles::default()
     }
 }
 
