@@ -4,7 +4,10 @@ use std::f64::consts::PI;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Base, Crs, Outline, Outlines, Range, Raster, Rim, Volume, Volumes};
+use geotiffy_core::{
+    Base, Block, Crs, MOST_PICTURED, Outline, Outlines, Range, Raster, Report, Rim,
+    StockpileReport, Volume, Volumes,
+};
 use tempfile::TempDir;
 
 const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
@@ -483,4 +486,190 @@ fn a_rotated_surface_can_be_measured_against_another() {
         &Base::Level(slope(130.0, 40.0) - 18.0),
     );
     assert_close(alone.above, 20.0 * 800.0 * GROUND, 150.0);
+}
+
+/// A number as the report gives it, with spaces between its thousands.
+fn number(cell: &str) -> f64 {
+    cell.replace('\u{202f}', "").parse().unwrap()
+}
+
+fn tables(report: &Report) -> Vec<&geotiffy_core::ReportTable> {
+    let tables = report.blocks.iter().filter_map(|block| match block {
+        Block::Table(table) => Some(table),
+        _ => None,
+    });
+    tables.collect()
+}
+
+#[test]
+fn a_stockpile_report_gives_each_pile_over_each_base_with_tonnes_a_picture_and_a_section() {
+    let (_folder, at) = folder();
+    let file = at("cone.tif");
+    write(&file, |x, y| slope(x, y) + cone(x, y));
+    let square = [
+        (160.0, 160.0),
+        (190.0, 160.0),
+        (190.0, 190.0),
+        (160.0, 190.0),
+    ];
+    let outlines = all(vec![
+        outline(
+            "pile",
+            &[(50.0, 45.0), (155.0, 50.0), (150.0, 160.0), (45.0, 150.0)],
+        ),
+        outline("<b>flat</b>", &square),
+    ]);
+    let raster = Raster::open(&file).unwrap();
+    let level = Base::Level(250.0);
+    let asked = StockpileReport {
+        band: 1,
+        chosen: Some(&level),
+        density: Some(1.6),
+    };
+    let report = raster
+        .stockpile_report(&outlines, &asked, &mut go_on)
+        .unwrap();
+    assert_eq!(report.title, "Stockpiles on cone.tif");
+    let tables = tables(&report);
+    // The bases side by side, the tonnes, and a table for each pile.
+    assert_eq!(tables.len(), 4);
+    assert_eq!(
+        tables[0].titles,
+        [
+            "Pile",
+            "Area, m²",
+            "Plane of the rim, m³",
+            "Lowest of the rim, m³",
+            "Mean of the rim, m³",
+            "Level 250, m³"
+        ]
+    );
+    let (pile, flat) = (&tables[0].rows[0], &tables[0].rows[1]);
+    assert_eq!(pile[0], "pile");
+    // The plane of the rim is the slope under the cone. The lowest of the rim is below most of it.
+    assert_close(number(&pile[2]), CONE * GROUND, CONE * 2e-3);
+    assert!(number(&pile[3]) > number(&pile[2]) * 1.5);
+    assert_close(number(&flat[2]), 0.0, 1.0);
+    // The level lies under the slope, as far as the slope is high in the middle of the square.
+    let depth = slope(175.0, 175.0) - 250.0;
+    assert_close(
+        number(&flat[5]),
+        number(&flat[1]) * depth,
+        number(&flat[1]) * 0.1,
+    );
+    assert_eq!(tables[1].titles[1], "Plane of the rim, t");
+    assert_close(number(&tables[1].rows[0][1]), number(&pile[2]) * 1.6, 1.0);
+    assert_eq!(
+        tables[2].titles,
+        ["Base", "Above, m³", "Below, m³", "Net, m³", "Above, t"]
+    );
+    assert_eq!(tables[2].rows.len(), 4);
+
+    let figures: Vec<_> = (report.blocks.iter())
+        .filter_map(|block| match block {
+            Block::Figure(figure) => Some(figure),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(figures.len(), 2);
+    let figure = figures[0];
+    assert!(figure.picture.width <= 360 && figure.picture.height <= 360);
+    for &(x, y) in &figure.outlines[0] {
+        assert!(x > 0.0 && x < figure.picture.width as f64, "{x}");
+        assert!(y > 0.0 && y < figure.picture.height as f64, "{y}");
+    }
+    // The first corner is the one to the north-west.
+    let (x, y) = figure.outlines[0][0];
+    assert!(x < figure.picture.width as f64 / 3.0 && y < figure.picture.height as f64 / 3.0);
+    // The top of the cone shows in the colours, which are not all alike.
+    let colours: std::collections::HashSet<&[u8]> = figure.picture.rgba.chunks(4).collect();
+    assert!(colours.len() > 50);
+    let charts: Vec<_> = (report.blocks.iter())
+        .filter_map(|block| match block {
+            Block::Chart(chart) => Some(chart),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(charts.len(), 2);
+    // Along the longest axis, from the first corner to the third, 2.5 metres from the top of the cone, and the level under it.
+    let highest =
+        (charts[0].lines[0].values.iter().flatten()).fold(f64::MIN, |high, &it| high.max(it));
+    assert_close(highest, slope(100.0, 102.5) + cone(100.0, 102.5), 0.5);
+    assert_eq!(charts[0].lines[1].values[0], Some(250.0));
+    let length = charts[0].distances.last().unwrap();
+    assert_close(*length, 100.0_f64.hypot(115.0) / 0.9996, 0.1);
+
+    let html = report.html().unwrap();
+    assert!(html.contains("&lt;b&gt;flat&lt;/b&gt;") && !html.contains("<b>flat"));
+    assert!(html.contains("data:image/png;base64,iVBORw0KGgo"));
+    assert_eq!(html.matches("<polyline").count(), 4);
+    let written = at("report.html");
+    report.save(&written, &[&file], false).unwrap();
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), html);
+    assert!(report.save(&at("report.pdf"), &[&file], false).is_err());
+    assert!(report.save(&written, &[&file], false).is_err());
+    // Never over one of the files it was made from.
+    assert!(report.save(&written, &[&written], true).is_err());
+    report.save(&written, &[&file], true).unwrap();
+}
+
+#[test]
+fn a_report_of_many_piles_has_pictures_of_the_first_and_can_be_stopped() {
+    let (_folder, at) = folder();
+    let file = at("cone.tif");
+    write(&file, |x, y| slope(x, y) + cone(x, y));
+    let piles = (0..MOST_PICTURED + 3)
+        .map(|index| {
+            let (x, y) = (
+                (index % 9) as f64 * 20.0 + 10.0,
+                (index / 9) as f64 * 20.0 + 10.0,
+            );
+            outline(
+                &format!("pile {index}"),
+                &[(x, y), (x + 10.0, y), (x + 10.0, y + 10.0), (x, y + 10.0)],
+            )
+        })
+        .collect();
+    let outlines = all(piles);
+    let raster = Raster::open(&file).unwrap();
+    let asked = StockpileReport {
+        band: 1,
+        chosen: None,
+        density: None,
+    };
+    let report = raster
+        .stockpile_report(&outlines, &asked, &mut go_on)
+        .unwrap();
+    assert_eq!(tables(&report)[0].rows.len(), MOST_PICTURED + 3);
+    let figures = report
+        .blocks
+        .iter()
+        .filter(|it| matches!(it, Block::Figure(_)));
+    assert_eq!(figures.count(), MOST_PICTURED);
+    let said = format!(
+        "Pictures and sections are given for the first {MOST_PICTURED} piles of {}.",
+        MOST_PICTURED + 3
+    );
+    assert!(report.blocks.contains(&Block::Text(said)));
+
+    // Stopped at once, without reading for the other bases.
+    let mut asked_to_stop = 0;
+    let stop = &mut |_| {
+        asked_to_stop += 1;
+        ControlFlow::Break(())
+    };
+    let error = raster
+        .stockpile_report(&outlines, &asked, stop)
+        .unwrap_err();
+    assert!(error.is_cancelled());
+    assert_eq!(asked_to_stop, 1);
+    let bad = StockpileReport {
+        density: Some(-1.0),
+        ..asked
+    };
+    assert!(
+        raster
+            .stockpile_report(&outlines, &bad, &mut go_on)
+            .is_err()
+    );
 }

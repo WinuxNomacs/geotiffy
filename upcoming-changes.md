@@ -444,6 +444,11 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    CSV", "Save the areas as CSV" and "Save as DXF". The sections lie on the map and over the ground in 3D. Seen in the real window on
    Windows with `sections.ps1` of the skill `check-window` (new); the DXF it saved passes ezdxf's audit. Full suites passed on Windows
    (1221, Python 202) and in el9 (1218). Left for later: the line of a layer as the line, in the window, the command line and Python.
+   Part 4 so far (2026-12-22): the engine. `crates/core/src/report.rs` holds the document (headings, text, tables, figures, charts) and
+   its writer for one HTML file (pictures as PNG inside, SVG charts, a content policy that loads nothing, every name escaped);
+   `crates/core/src/stockpiles.rs` builds the report of piles: every base side by side (plane, lowest and mean of the rim, a chosen level
+   or surface), tonnes with a density, and for the first 50 piles a picture of the outline and a section along the longest axis. Tests in
+   `crates/core/tests/volumes.rs` (11 breaks seen failing). Next: `volume --report --density`, Python, the window, a look in a browser.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers
