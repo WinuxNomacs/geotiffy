@@ -39,6 +39,7 @@ mod relief;
 mod scene;
 mod shading;
 mod styling;
+mod surveyed;
 mod terrain;
 mod viewshed;
 mod volumes;

@@ -73,6 +73,7 @@ mod smooth;
 mod statistics;
 mod style;
 mod style_file;
+mod surveyed;
 mod table;
 mod task;
 mod terrain;
@@ -100,7 +101,7 @@ pub use convert::{
     preview_joined,
 };
 pub use counting::{Counted, Histogram, MOST_COUNTED, MOST_STEPS, ValueCount};
-pub use crs::{Crs, convert_points, transform_point};
+pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use description::{BandDescription, Description};
@@ -173,6 +174,7 @@ pub use smooth::SMOOTHEST;
 pub use statistics::{Statistics, Values};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};
 pub use style_file::STYLE_SUFFIX;
+pub use surveyed::{Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, SurveyedPoints};
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;

@@ -417,6 +417,9 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    CRS), and errors that grow across the area (a tilt). Window: "Check against points" in "Analyse", the points coloured by their error on
    the map and in 3D, a table that goes to each point, "Save" as CSV. `geotiffy sample <raster> <points>` (text, `--json`, `--csv`, the table
    options of `info`), Python `raster.sample(points)`.
+   Built so far: the engine (`crates/core/src/surveyed.rs`: `PlacedRaster::sample` and `check`, `SurveyedPoints`, the hints;
+   `crs::geoid_height` through PROJ with EGM96 in `downloads.rs`; tests in `crates/core/tests/surveyed.rs`) and `geotiffy sample`
+   (`crates/geotiffy/src/sample.rs`, documented, tested in `tests/command_line.rs`). Next: Python, then the window.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares and
    percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

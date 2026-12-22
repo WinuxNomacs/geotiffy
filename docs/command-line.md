@@ -9,6 +9,7 @@ geotiffy info map.tif [--json]
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
+geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite]
@@ -190,6 +191,45 @@ something `--target-height` above it at the last (0 when not given), both in the
 when the file has a coordinate system. Each place then has `sight`, the height of the line there, also as a column of the table, and
 `line_of_sight` holds the `eye` and the `target` heights, `seen` (`true` when the ground nowhere rises above the line), and `hidden`,
 the `from` and `to` distances of each stretch where it does. It needs heights under the first and the last corner.
+
+## sample
+
+The values of a band at points, and with heights in the points, how far a surface lies from them: to check a surface against points
+that were surveyed on the ground.
+
+- The points: a table of text (`.csv`, `.txt`), read as [info](#info) reads it, with `--columns`, `--separator` and `--decimal` when
+  the guess is wrong, or a file of points: GeoJSON, a Shapefile, a GeoPackage, KML, KMZ or GPX (`--points-layer NAME` names the layer
+  of a file that holds several). Every corner of a feature of points is a point; lines and polygons are left out. A column called
+  `name`, `id`, `point`, `label`, `pt`, `station`, `number` or `no`, or else the first that holds text, names each point.
+- `--crs EPSG`: the coordinate system of points whose file names none, as a table's. Without it they are taken to be in that of
+  the raster. A file that names one keeps it, and a note on stderr says so.
+- `--band`: counted from 1, which is the default.
+- `--csv`: a table with the columns `name`, `x`, `y`, `height`, `surface` and `difference`, or without heights in the points only
+  `name`, `x`, `y` and `value`.
+
+Each point takes the value between the middles of the four pixels around it, weighed by how near they are, as GDAL's bilinear
+interpolation does, with the scale and the offset that the file names. A band of whole numbers, which may be classes, gives the value
+of the nearest pixel instead. A point on a pixel without data has none; a pixel around it without data, or beside the raster, does not
+count. `x` and `y` are in the coordinate system of the raster.
+
+The difference is the height of the surface less that of the point: above 0 where the surface lies higher. The heights of the points
+are taken to be in the [unit](#units) of the surface.
+
+In JSON, `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
+`on_no_data` and `without_height` count the points beside the raster, on pixels without data and without a height. `summary`, `null`
+when no point could be compared, holds `count`, `mean` (the offset of the surface), `standard_deviation` (from the mean, divided by
+one less than the count), `rmse`, `mean_absolute` and `largest`, the point furthest from the surface, counted from 0 in `points`, the
+first of several as far.
+
+`hints` says what may explain the differences, each with its `kind`, its numbers and a `text` to show:
+
+| `kind` | When | Numbers |
+|---|---|---|
+| `shift` | The surface lies above or below the points by nearly the same everywhere: the mean is more than three times the standard deviation, over 3 points or more | `offset`, the mean |
+| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM96, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
+| `feet` | The heights of the surface are about 0.3048 times those of the points, or the other way round (within 2%, as a median over 3 points or more whose heights are 1 or more from 0). It takes the place of the others but `outside` | `surface_in_feet`, `ratio` |
+| `outside` | More than half of the points lie beside the raster: they may be in another coordinate system | `outside`, `of` |
+| `tilt` | The differences grow from one side of 6 points or more to the other, by more than three times what is left after a plane is fitted to them, which is less than half the standard deviation | `change` across the points, and `bearing` in degrees from north, clockwise, towards where they grow |
 
 ## zones
 

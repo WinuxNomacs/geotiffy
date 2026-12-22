@@ -708,6 +708,114 @@ fn profile_gives_the_values_along_a_line() {
 }
 
 #[test]
+fn sample_checks_a_surface_against_surveyed_points() {
+    let (folder, path) = sample("sample.tif");
+    // The sample holds (3x + 7y) / 4 at the middle of pixel x, y, so between middles it is exact.
+    let points = folder.path().join("points.csv");
+    let table = "id,x,y,z\n\
+                 P1,500055,4982955,10.5\n\
+                 P2,500100,4982900,23.75\n\
+                 P3,400000,4982900,1\n\
+                 P4,500200,4982800,49\n";
+    fs::write(&points, table).unwrap();
+    let points = points.to_str().unwrap();
+    let output = run(&["sample"], &path);
+    assert_eq!(output.status.code(), Some(2), "it takes the points");
+
+    let output = geotiffy()
+        .args(["sample"])
+        .arg(&path)
+        .arg(points)
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = stdout(&output);
+    for expected in [
+        "4 points, of which 1 beside the raster.\n",
+        "Compared            3\n",
+        "Mean difference     0\n",
+        "RMSE                0.204\n",
+        "Largest             0.25 at P1\n",
+        "Name            X               Y               Height        Surface       Difference\n",
+        "P1              500055.000      4982955.000     10.5          10.75         0.25\n",
+        "P3              400000.000      4982900.000     1             -             -\n",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    let csv = stdout(
+        &geotiffy()
+            .args(["sample", "--csv"])
+            .arg(&path)
+            .arg(points)
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        csv.starts_with("name,x,y,height,surface,difference\nP1,500055,4982955,10.5,10.75,0.25\n"),
+        "{csv}"
+    );
+    let output = geotiffy()
+        .args(["sample", "--json"])
+        .arg(&path)
+        .arg(points)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["summary"]["count"], 3);
+    assert_eq!(found["summary"]["largest"], 0);
+    assert_eq!(found["outside"], 1);
+    assert_eq!(found["points"][3]["difference"], -0.25);
+    assert_eq!(found["points"][2]["surface"], Value::Null);
+    assert_eq!(found["hints"], json!([]));
+
+    // In degrees: beside the raster unless they are said to be in degrees.
+    let degrees = folder.path().join("degrees.csv");
+    fs::write(&degrees, "lon,lat\n3.01,44.99\n3.02,44.99\n").unwrap();
+    let output = geotiffy()
+        .args(["sample", "--json"])
+        .arg(&path)
+        .arg(&degrees)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["outside"], 2);
+    assert_eq!(found["hints"][0]["kind"], "outside");
+    let output = (geotiffy()
+        .args(["sample", "--json", "--crs=4326"])
+        .arg(&path)
+        .arg(&degrees))
+    .output()
+    .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["outside"], 0);
+    assert!(found["points"][0]["surface"].as_f64().unwrap() > 0.0);
+    assert_eq!(found["summary"], Value::Null);
+
+    let output = (geotiffy()
+        .args(["sample", "--points-layer=x"])
+        .arg(&path)
+        .arg(points))
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let output = (geotiffy()
+        .args(["sample", "--band=2"])
+        .arg(&path)
+        .arg(points))
+    .output()
+    .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).trim_end(),
+        "error: there is no band 2"
+    );
+}
+
+#[test]
 fn validate_tells_a_script_about_damage_by_its_exit_code() {
     let (_folder, path) = sample("sample.tif");
     let output = run(&["validate"], &path);
