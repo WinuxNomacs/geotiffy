@@ -79,6 +79,17 @@ impl Store {
         Ok(bytes)
     }
 
+    /// A tile that stays: from memory, or read from its file.
+    pub(crate) fn read(&self, tile: usize) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.kept.get(&tile) {
+            return Ok(bytes.clone());
+        }
+        let Some(folder) = &self.folder else {
+            return Err(Error::new("a part of the work is missing"));
+        };
+        fs::read(folder.path().join(format!("{tile}.tile"))).map_err(|error| cannot_keep(&error))
+    }
+
     /// Room for `count` numbers, all 0 at first: in memory while it fits beside the tiles, and otherwise in a file.
     pub(crate) fn spread(&mut self, count: u64) -> Result<Spread> {
         let bytes = count.saturating_mul(8);
@@ -128,6 +139,21 @@ pub(crate) fn from_labels(values: &[u32], bytes: &mut Vec<u8>) {
     for value in values {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
+}
+
+pub(crate) fn from_floats(values: impl ExactSizeIterator<Item = f32>, bytes: &mut Vec<u8>) {
+    bytes.reserve(values.len() * 4);
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+}
+
+pub(crate) fn floats(bytes: &[u8]) -> Vec<f32> {
+    let (chunks, _) = bytes.as_chunks::<4>();
+    chunks
+        .iter()
+        .map(|chunk| f32::from_le_bytes(*chunk))
+        .collect()
 }
 
 pub(crate) fn heights(bytes: &[u8]) -> Vec<f64> {

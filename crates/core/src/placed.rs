@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
 use crate::finish::Finish;
+use crate::flow::{Downhill, FlowField, Watershed};
 use crate::identify::Pixel;
 use crate::job::OnProgress;
 use crate::map_picture::{Drawn, draw_map};
@@ -263,6 +264,43 @@ impl PlacedRaster {
             water.convert_places(|places| conversion.convert(places));
         }
         Ok(water)
+    }
+
+    /// The way that water takes from a place on the map, with its places on the map. `field` was worked out from `band`
+    /// of this raster.
+    pub fn downhill(
+        &self,
+        field: &FlowField,
+        band: usize,
+        place: (f64, f64),
+        least_depth: f64,
+        on_progress: OnProgress,
+    ) -> Result<Downhill> {
+        let mut at = [place];
+        self.find_pixels(&mut at);
+        let mut downhill = field.downhill(&self.raster, band, at[0], least_depth, on_progress)?;
+        if let Some(conversion) = &self.to_map {
+            downhill.convert_places(|places| conversion.convert(places));
+        }
+        Ok(downhill)
+    }
+
+    /// The land that drains to a place on the map, moved first onto the cell within `snap` pixels that most drains to, with
+    /// its outlet on the map. `field` was worked out from this raster.
+    pub fn drains_to(
+        &self,
+        field: &FlowField,
+        place: (f64, f64),
+        snap: usize,
+        on_progress: OnProgress,
+    ) -> Result<Watershed> {
+        let mut at = [place];
+        self.find_pixels(&mut at);
+        let mut watershed = field.drains_to(at[0], snap, on_progress)?;
+        if let Some(conversion) = &self.to_map {
+            watershed.convert_places(|places| conversion.convert(places));
+        }
+        Ok(watershed)
     }
 
     /// What can be seen from an eye above a place on the map, with the place of the eye on the map. `band` holds the

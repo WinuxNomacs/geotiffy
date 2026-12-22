@@ -5,6 +5,7 @@
 mod basins;
 mod directions;
 mod drained;
+mod field;
 mod fill;
 mod layout;
 mod store;
@@ -37,7 +38,7 @@ use crate::polygonize::{MOST_POLYGONS, Polygonize, write_named_polygons};
 use crate::raster::{BandInfo, Raster, Window};
 use crate::relief::Ground;
 use directions::{Framed, NO_DATA};
-use drained::DrainEdge;
+use drained::{DrainEdge, Graph};
 use fill::Edge;
 use layout::{Layout, ring_index, ring_length, ring_of};
 use store::{Spread, Store};
@@ -61,6 +62,8 @@ pub const MOST_STREAMS: usize = 1_000_000;
 
 /// The columns of the lines of streams.
 pub const STREAM_COLUMNS: [&str; 3] = ["strahler", "drains", "length"];
+
+pub use field::{Downhill, FlowField, Hollow, MOST_SNAP, MaskGrid, Watershed};
 
 /// The files to make. At least one.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -161,13 +164,16 @@ trait Source {
 
 /// Takes the results, a window at a time.
 trait Sink {
-    fn filled(&mut self, window: Window, values: &[f64]) -> Result<()>;
+    /// The heights with their hollows filled, after those read.
+    fn filled(&mut self, window: Window, heights: &[f64], values: &[f64]) -> Result<()>;
     fn directions(&mut self, window: Window, values: &[u8]) -> Result<()>;
     fn drained(&mut self, window: Window, values: &[f64]) -> Result<()>;
     /// The number of the basin of each cell, 0 for none.
     fn basins(&mut self, window: Window, values: &[u32]) -> Result<()>;
     /// Writes the lines of the streams, whose cells are numbered row by row in the layer, and returns how many were written.
     fn streams(&mut self, links: &[Link], cells: &mut Spread) -> Result<usize>;
+    /// How water runs between the tiles, once the area drained is worked out over them.
+    fn graph(&mut self, _graph: &Graph) {}
 }
 
 /// How long the steps between cells are, and how large the cells are.
@@ -577,13 +583,13 @@ fn run(
                 let flats = directions::flats(&framed);
                 directions::flat_edge(&framed, &flats).0
             });
-            Ok((filled, raised, deepest, flat_edge))
+            Ok((heights, filled, raised, deepest, flat_edge))
         },
-        |tile, (filled, raised, deepest, flat_edge)| {
+        |tile, (heights, filled, raised, deepest, flat_edge)| {
             flow.raised += raised;
             flow.deepest = flow.deepest.max(deepest);
             if wanted.filled {
-                sink.filled(layout.window(tile), &filled)?;
+                sink.filled(layout.window(tile), &heights, &filled)?;
             }
             if let Some(flat_edge) = flat_edge {
                 flat_edges.push(flat_edge);
@@ -649,6 +655,7 @@ fn run(
     }
     drop(flat_edges);
     let graph = drained::inflows(layout, &drain_edges)?;
+    sink.graph(&graph);
     let ends: Vec<Vec<u32>> = drain_edges.into_iter().map(|edge| edge.ends).collect();
     let inflows = &graph.inflows;
 
@@ -1064,7 +1071,7 @@ fn write<T: GdalType + Copy>(dataset: &Dataset, window: Window, values: Vec<T>) 
 }
 
 impl Sink for Files {
-    fn filled(&mut self, window: Window, values: &[f64]) -> Result<()> {
+    fn filled(&mut self, window: Window, _heights: &[f64], values: &[f64]) -> Result<()> {
         let Some((made, precise)) = &self.filled else {
             return Ok(());
         };
