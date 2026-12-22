@@ -12,6 +12,7 @@ use geotiffy_core::{
 use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
+use super::flowing::Flowing;
 use super::jobs::Job;
 use super::layers::{Action, note, warning};
 use super::making::Around;
@@ -242,6 +243,7 @@ pub struct Analysing {
     sight: Sight,
     pub summing: Summing,
     pub viewing: Viewing,
+    pub flowing: Flowing,
     pub computing: Computing,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
@@ -266,6 +268,7 @@ impl Analysing {
             },
             summing: Summing::new(),
             viewing: Viewing::new(),
+            flowing: Flowing::new(),
             computing: Computing::new(),
             marked: None,
         }
@@ -287,6 +290,16 @@ impl Analysing {
     /// Whether the tool in use follows the pointer over the map: that of the viewshed.
     pub fn follows_pointer(&self) -> bool {
         self.tool == Tool::Viewshed
+    }
+
+    /// Whether the tool in use asks where water from a place goes, or what drains to one.
+    pub fn asks_flow(&self) -> bool {
+        self.tool == Tool::Flow && self.flowing.asks()
+    }
+
+    /// Whether the tool in use makes a new file, with what it is made of on the map.
+    fn makes_file(&self) -> bool {
+        self.tool.makes_file() && !self.asks_flow()
     }
 
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
@@ -321,7 +334,7 @@ impl Analysing {
 
     /// What is drawn of the area to keep in a new file, while a tool that makes one is in use.
     pub fn area(&self) -> Option<&Measuring> {
-        (self.computing.making.drawing.as_ref()).filter(|_| self.tool.makes_file())
+        (self.computing.making.drawing.as_ref()).filter(|_| self.makes_file())
     }
 
     /// Whether clicks on the map belong to what is drawn.
@@ -349,6 +362,7 @@ impl Analysing {
         self.question = None;
         self.marked = None;
         self.viewing.rest();
+        self.flowing.rest();
         self.stop_drawing();
     }
 
@@ -356,11 +370,13 @@ impl Analysing {
     pub fn forget(&mut self, layer: LayerId) {
         self.summing.forget(layer);
         self.viewing.forget(layer);
+        self.flowing.forget(layer);
     }
 
     pub fn stop(&self) {
         self.summing.stop();
         self.viewing.stop();
+        self.flowing.stop();
         self.computing.making.stop();
     }
 
@@ -369,6 +385,7 @@ impl Analysing {
         self.asking.is_none()
             && self.summing.is_idle()
             && self.viewing.is_idle()
+            && self.flowing.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
     }
@@ -467,6 +484,7 @@ impl Analysing {
         if self.tool != before {
             self.computing.making.rest();
             self.viewing.rest();
+            self.flowing.rest();
             actions.push(Action::ShowChart(self.has_chart()));
         }
         if self.tool != before && self.takes_line() && self.drawing().is_none() {
@@ -525,11 +543,16 @@ impl Analysing {
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
-                let chosen = Chosen {
-                    raster,
-                    band: self.pick.band(raster),
-                };
-                self.computing.show_flow(ui, chosen, around, actions);
+                let band = self.pick.band(raster);
+                self.flowing.choose(ui);
+                if self.flowing.asks() {
+                    self.computing.making.rest();
+                    let subject = Subject { raster, band };
+                    self.flowing.show(ui, subject, around.map, actions);
+                } else {
+                    let chosen = Chosen { raster, band };
+                    self.computing.show_flow(ui, chosen, around, actions);
+                }
             }
             Tool::Compare => {
                 self.pick.choose_layer(ui, "Layer:", rasters, None);
@@ -797,6 +820,7 @@ impl Analysing {
                     "The numbers of this tool are in the panel Results."
                 }
                 Tool::Viewshed => "What the eye sees is drawn on the map, and its numbers are in the panel Analyse.",
+                Tool::Flow if self.flowing.asks() => "The way of the water, or the land that drains to a place, is drawn on the map, and its numbers are in the panel Analyse.",
                 _ => "The tool in use makes a new file, which becomes a layer.",
             });
             return;

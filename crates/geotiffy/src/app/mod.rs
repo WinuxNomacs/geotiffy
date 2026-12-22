@@ -11,6 +11,7 @@ mod editing;
 mod exporting;
 mod file_layers;
 mod files;
+mod flowing;
 mod handles;
 #[cfg(windows)]
 mod helper_window;
@@ -59,7 +60,7 @@ use std::time::Duration;
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
     Area, Channel, ColourBy, Crs, Features, Key as FeatureKey, Label, Layer, LayerData, LayerId,
-    LiveOf, Map, PROJECT_ENDING, Part, PointTable, Project, Quantity, RasterLayer,
+    LineFile, LiveOf, Map, PROJECT_ENDING, Part, PointTable, Project, Quantity, RasterLayer,
     Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Sighting, Style, Table, VectorStyle, Within,
     convert_points,
 };
@@ -340,6 +341,8 @@ struct WritingDepths {
     /// The file, or `None` when none was chosen.
     job: Job<Result<Option<PathBuf>, String>>,
     is_writing: Arc<AtomicBool>,
+    /// What the layer of points, lines or polygons looks like.
+    look: Option<VectorStyle>,
 }
 
 const PANELS: usize = 7;
@@ -1536,6 +1539,23 @@ impl App {
                     open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
                 });
             }
+            Action::WriteFlowFound(found) => {
+                let source = found.asked.source.file.path();
+                let name = source.file_stem().unwrap_or_default().to_string_lossy();
+                let (ending, _) = found.file();
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&format!("{name}-{ending}.gpkg")))
+                    .add_filter("GeoPackage", &["gpkg"])
+                    .add_filter("GeoJSON", &["geojson", "json"])
+                    .add_filter("Shapefile", &["shp"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_flow_found(found, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
+                });
+            }
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
             Action::ChangeVectorStyle(layer, style) => {
                 self.change_vector_style(layer, *style, context);
@@ -1731,17 +1751,22 @@ impl App {
     fn receive_styles(&mut self, context: &egui::Context) {
         let mut written = Vec::new();
         self.writing_depths
-            .retain(|writing| match writing.job.result() {
+            .retain_mut(|writing| match writing.job.result() {
                 None => true,
                 Some(result) => {
                     let stopped = || Err("Writing the file stopped unexpectedly".into());
-                    written.push(result.unwrap_or_else(stopped));
+                    written.push((result.unwrap_or_else(stopped), writing.look.take()));
                     false
                 }
             });
-        for result in written {
+        for (result, look) in written {
             match result {
-                Ok(file) => self.waiting.extend(file),
+                Ok(file) => {
+                    if let (Some(file), Some(look)) = (&file, look) {
+                        self.vector_looks_waiting.insert(file.clone(), look);
+                    }
+                    self.waiting.extend(file);
+                }
                 Err(problem) => self.messages.push(problem),
             }
         }
@@ -1868,11 +1893,18 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
-        self.write_found(context, ask, move |file, overwrite| {
-            let source = filled.asked.source.file.path();
-            let written = filled.water.write_depths(file, &[source], overwrite);
-            written.map_err(|error| format!("The depth of the water cannot be written: {error}"))
-        });
+        self.write_found(
+            context,
+            ask,
+            saving::tif_name,
+            None,
+            move |file, overwrite| {
+                let source = filled.asked.source.file.path();
+                let written = filled.water.write_depths(file, &[source], overwrite);
+                written
+                    .map_err(|error| format!("The depth of the water cannot be written: {error}"))
+            },
+        );
     }
 
     /// Writes what an eye sees, which then becomes a layer, as `write_depths` does.
@@ -1883,18 +1915,41 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
-        self.write_found(context, ask, move |file, overwrite| {
-            let source = looked.asked.source.file.path();
-            let written = (looked.viewshed).write(file, &[source], overwrite, sighting);
-            written.map_err(|error| format!("What the eye sees cannot be written: {error}"))
+        self.write_found(
+            context,
+            ask,
+            saving::tif_name,
+            None,
+            move |file, overwrite| {
+                let source = looked.asked.source.file.path();
+                let written = (looked.viewshed).write(file, &[source], overwrite, sighting);
+                written.map_err(|error| format!("What the eye sees cannot be written: {error}"))
+            },
+        );
+    }
+
+    /// Writes the way of the water from a place, or what drains to one, which then becomes a layer.
+    fn write_flow_found(
+        &mut self,
+        found: Arc<flowing::Found>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let (_, look) = found.file();
+        let name = |chosen| saving::lines_name(chosen, LineFile::GeoPackage);
+        self.write_found(context, ask, name, Some(look), move |file, overwrite| {
+            found.write(file, overwrite)
         });
     }
 
-    /// Writes what a tool found into a GeoTIFF file, which then becomes a layer.
+    /// Writes what a tool found into a file named by `name`, which then becomes a layer, looking like `look` when it holds
+    /// points, lines or polygons.
     fn write_found(
         &mut self,
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+        name: impl FnOnce(PathBuf) -> (PathBuf, bool) + Send + 'static,
+        look: Option<VectorStyle>,
         write: impl FnOnce(&Path, bool) -> Result<(), String> + Send + 'static,
     ) {
         let is_writing = Arc::new(AtomicBool::new(false));
@@ -1904,11 +1959,15 @@ impl App {
                 return Ok(None);
             };
             writing.store(true, Ordering::Relaxed);
-            let (file, overwrite) = saving::tif_name(chosen);
+            let (file, overwrite) = name(chosen);
             write(&file, overwrite)?;
             Ok(Some(file))
         });
-        self.writing_depths.push(WritingDepths { job, is_writing });
+        self.writing_depths.push(WritingDepths {
+            job,
+            is_writing,
+            look,
+        });
     }
 
     /// `ask` finds out where to write, in the thread that does the work.
