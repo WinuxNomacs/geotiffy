@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, waiting for the user's decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -372,6 +372,72 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: can I trust this surface
+
+Drafted 2026-12-22 from reading the code; the open decisions are the user's. Phase 1 of "Up next". The features are those of theme 2 in
+[docs/arcgis-features.md](docs/arcgis-features.md#2-can-i-trust-this-surface-and-hand-it-over), with "sample values at points", "zonal
+histogram" and "history of the tools run" from [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go).
+
+### What the code has today
+
+- **Points:** a CSV or TXT table opens as points (`features/points.rs`, our own reader: separator, decimal comma and header are guessed; east,
+  north and height columns found by name or given). Other columns, such as a point's name, are kept. A table has no CRS of its own: the window
+  asks ("Points from a table", `app/tables.rs`), Python takes `crs=`, the command line only in `info` and `picture`. Points show on the map, and
+  in 3D at their heights (`features_3d.rs`).
+- **Values at places:** one click identifies every layer (`identify.rs`); `values_at_places` reads many places, nearest pixel, and serves only
+  profiles and the 3D view. No command or Python call samples many points.
+- **Zones** (`zones.rs`): per polygon or per value of another raster, the pixels, area, sum, mean, lowest, highest, spread and most common
+  value. `count_values` gives the area of each value, for the whole file only. No area of each value in each zone.
+- **Profiles** (`profile.rs`): one line; the window draws several layers along it and saves a CSV. No cross-sections.
+- **Volumes** (`volumes.rs`): per outline, against a level, the rim (a plane, the lowest or the mean) or another surface, one base per run. No
+  density, no report.
+- **Writing:** DXF only for contours (`lines.rs`, layer "CONTOURS"); no HTML anywhere. `map_picture.rs` draws the whole extent, not an area.
+- **How a file was made:** nothing is recorded. New files copy their source's metadata; computed ones keep only `AREA_OR_POINT`. `info --json`
+  shows the metadata, the text of `info` does not.
+- **Heights:** no vertical CRS and no geoid model; the 17 grids shipped are horizontal. Units of height are known (`relief::metres_of`). On
+  PROJ's CDN (2026-12-22), the world geoid EGM96 at 15' is 2.7 MB (`us_nga_egm96_15.tif`), EGM2008 at 2.5' is 80.6 MB.
+
+### Design, in five parts
+
+1. **Values at points, and the check against surveyed points.** The engine reads the surface at each point, between the four nearest pixels
+   (nearest for whole numbers). With heights in the points: for each, the surface's height and the difference; for all, the count used, those
+   outside or on no data, the mean difference (the offset), its spread, RMSE, mean absolute and largest. Hints in plain words, each with its
+   number: an offset much larger than the spread (a shift: a wrong height system or base point), an offset close to the geoid's height there
+   (heights above the ellipsoid against heights above sea level), a ratio of about 0.3048 (feet and metres), most points outside (the table's
+   CRS), and errors that grow across the area (a tilt). Window: "Check against points" in "Analyse", the points coloured by their error on
+   the map and in 3D, a table that goes to each point, "Save" as CSV. `geotiffy sample <raster> <points>` (text, `--json`, `--csv`, the table
+   options of `info`), Python `raster.sample(points)`.
+2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares and
+   percent of the zone. `zones --values`, Python `zones(..., values=True)`.
+3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers
+   along each. The chart shows one section, with buttons to step through them, and the sections are drawn on the map. With two surfaces, the
+   area of cut and of fill in each section, and the volume between sections (average end areas), beside the volume from the grid as a check.
+   CSV, and DXF. `geotiffy sections`, Python `geotiffy.sections([rasters], line, every, width)`.
+4. **Stockpile report.** "Volume" computes several bases side by side (the plane of the rim, its lowest, its mean, a level, another surface),
+   and with a density in t/m3 the tonnes. "Save report" writes one file with the table, and for each pile a picture of its outline and a
+   section along its longest axis. Names taken from files are escaped. `volume --report <file> --density`, Python `volumes(..., report=)`.
+   Needs a picture of an area (not only the whole extent) from `map_picture.rs`, which "Maps for print" will use too.
+5. **How a file was made.** Each raster a tool writes records the program and version, the tool, its settings, the date, and the names of
+   the files it read, without folders and without user names. A source's own record is kept inside, so a chain of steps can be followed, with
+   its length bounded. Shown by `info` (text and JSON), in the window's "About this file", and in Python as `raster.made_by`. A switch turns
+   it off: in the settings, `--no-record` and `record=False`. "Run again" is left for later.
+
+- **One engine:** each part is a function of the core, reached from the window, the command line and Python.
+- **3D:** the points of part 1 at their heights, coloured by error; the sections of part 3 drawn on the ground.
+- **Privacy:** the record of part 5 names the files read and travels with the file; that is why it holds no folders or user names, and has
+  a switch.
+
+### What can go wrong (each gets a test)
+
+- Points in another CRS than the surface, or with no CRS: converted, or asked for; never compared in the wrong place.
+- A point on the edge of the raster or next to no data: between fewer pixels, or counted as left out, never a made-up height.
+- A table of a million points: read by window, bounded memory, with a job that can be stopped.
+- A wrong height system: the hint names it, and a test with points shifted by the geoid's height finds it.
+- Cross-sections on a curved line: sections that would cross each other are reported; a width beyond the raster gives no data, not zero.
+- A report with a name such as `<script>`: written as text. A thousand piles: the file stays bounded, pictures small.
+- A record that would grow without end through a chain of steps: cut at a bound, and says so. A source file whose record is malformed:
+  the new file is still written, with a record of its own.
 
 ## Planning: background themes
 
