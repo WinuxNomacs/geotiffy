@@ -229,6 +229,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
   file" writes either as a layer. The curvature of the earth counts. The profile of a line has "Line of sight": from an eye over its first
   corner to the top of what stands over its last, with where the ground hides it.
+- "Sections across a line" takes the line of the profile and its layers: sections square to it on the ground, every so many metres and so
+  wide, drawn on the map. The chart shows one at a time, with "Previous" and "Next". With two surfaces it gives the cut and fill of each
+  section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
+  sections as a DXF drawing for CAD.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,

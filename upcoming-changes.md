@@ -437,7 +437,12 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    which GDAL's MTEXT escapes), and `geotiffy sections` (`crates/geotiffy/src/sections.rs`, documented, tested in
    `tests/command_line.rs`; 16 breaks seen failing). The DXF passes ezdxf's audit. Values are those of the nearest pixel, as profiles
    have them, which puts areas up to half a pixel off: the grid check shows it. Python's `geotiffy.sections` (`_tools.py`, results
-   `Sections`, `Section`, `SectionVolumes`; `test_tools.py`, in `docs/python.md`) is built and tested. Next: the window.
+   `Sections`, `Section`, `SectionVolumes`; `test_tools.py`, in `docs/python.md`) is built and tested. The window's tool "Sections across
+   a line" (`app/sectioning.rs`, wired in `app/analysing.rs`, drawn by `canvas.rs`, saved through `Action::SaveSections` in `app/mod.rs`;
+   tested in `app/tests/analysing.rs`, 7 breaks seen failing) shares the line and layers of the profile, with "Every:", "Width:" (a round
+   tenth of the line and twice that until typed), "Earlier:" for two, the chart of one section with "Previous" and "Next", and "Save as
+   CSV", "Save the areas as CSV" and "Save as DXF". `sections.ps1` of the skill `check-window` drives it in the real window. Left for later:
+   the line of a layer as the line, and the sections on the ground in 3D. Next: the real window, the README, the full suites, el9.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

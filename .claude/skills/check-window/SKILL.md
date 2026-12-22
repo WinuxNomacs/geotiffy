@@ -107,6 +107,17 @@ Expect the line right of the middle in `compare-dragged.png`, one range for both
 `compare-values.png`, "compare-saved.png exists: True", "They differ." with numbers in `compare-panel.png`, and a whole layer in each of `compare-space-1.png` (old) and `-2.png` (new). When the line has
 not moved, run it again with the real mouse outside the window: Windows then sometimes says that the mouse has left.
 
+After a change to the sections across a line, with the same project:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/sections.ps1 -Out $out -File "$out\two.geotiffy"
+```
+
+Expect the sections drawn across the heap in white, the first in the colour of what is chosen, with the counts, the cut and fill "From the
+sections" beside "From every pixel" in the panel and the first section in the chart (`sections.png`), the fifth (`sections-chart.png`; the values under the
+pointer do not show in this capture, and the window test checks them), the fill as cut when "new" is the earlier (`sections-swapped.png`), and "compared said: True" and
+"sections.dxf exists: True".
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >
