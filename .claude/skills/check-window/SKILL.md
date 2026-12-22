@@ -119,6 +119,18 @@ pointer do not show in this capture, and the window test checks them), the fill 
 (`sections-3d.png`), and "compared said: True" and
 "sections.dxf exists: True".
 
+After a change to "Volume" or to the report of the piles, with three piles on a slope:
+
+```powershell
+crates\python\.venv\Scripts\python -I .claude/skills/check-window/make_piles.py $out
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/report.ps1 -Out $out -File "$out\piles.geotiffy"
+```
+
+Expect "tonnes said: True", the three piles by name under "Results" with "Save report" beside "Save the volume as CSV" (`volume-tonnes.png`; the
+table scrolls sideways to "Above, t" and "Area"), "piles.html exists: True" and "Saved ..." over the map (`report-saved.png`). Then look at
+`piles.html` in a browser (headless Edge with `--screenshot` and a fresh `--user-data-dir` in `$out`): the tables, "Gravel <fine>" written as
+text, and for each pile a picture with its outline and a section.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >

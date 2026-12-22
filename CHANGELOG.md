@@ -198,6 +198,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and at true scale, one under the other, for CAD; `--json` and `--csv` give every place. The same is `geotiffy.sections(...)` in Python,
   and "Sections across a line" in the panel "Analyse", which draws them on the map, shows one at a time in the chart and saves the CSV and
   the drawing.
+- **Stockpile report:** `geotiffy volume ... --density 1.6` adds the tonnes, and `--report piles.html` writes a report of the piles inside
+  `--outline` or `--polygons` into one HTML file that loads nothing from elsewhere: the volume of each pile above every base side by side
+  (the plane, lowest and mean of its rim, and the level or surface asked for), the tonnes, and for each of the first 50 piles a picture
+  with its outline and a section along its longest axis. The JSON of `volume` has `density`, and `above_tonnes`, `below_tonnes` and
+  `net_tonnes` for each outline. In Python, `volume` and `volumes` take `density=` and `report=`; in the window, "Volume" has "Density:"
+  and the panel "Results" "Save report".
 
 ## 0.1.0 - 2026-12-16
 

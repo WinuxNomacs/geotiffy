@@ -448,7 +448,13 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    its writer for one HTML file (pictures as PNG inside, SVG charts, a content policy that loads nothing, every name escaped);
    `crates/core/src/stockpiles.rs` builds the report of piles: every base side by side (plane, lowest and mean of the rim, a chosen level
    or surface), tonnes with a density, and for the first 50 piles a picture of the outline and a section along the longest axis. Tests in
-   `crates/core/tests/volumes.rs` (11 breaks seen failing). Next: `volume --report --density`, Python, the window, a look in a browser.
+   `crates/core/tests/volumes.rs` (11 breaks seen failing). `volume --density --report` (`crates/geotiffy/src/zones.rs`, documented, tested
+   in `tests/command_line.rs`, 10 breaks), Python's `volume` and `volumes` with `density=` and `report=` (`measuring.rs`, `_raster.py`,
+   `Volume.above_tonnes` and the rest; `test_measuring.py`, 7 breaks), and in the window "Density:" in "Volume" with the tonnes under
+   "Results" and "Save report" there (`app/summing.rs`, `Reported`, `Action::SaveReport`; `app/tests/analysing.rs`, 10 breaks). Seen in
+   headless Edge (an axis that read 0.000 at one end and 92.0 at the other was fixed) and in the real window with `report.ps1` of
+   `check-window` (new). Left for later: the plane of the rim drawn in the section of each pile (the engine keeps only its lowest and
+   highest), and a writer for PDF. Next: the full suites, then part 5.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

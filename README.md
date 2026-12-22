@@ -85,6 +85,7 @@ geotiffy fill elevation.tif whole.tif --distance 20   # --smooth 10 evens out th
 geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum and more for each field
 geotiffy zones landcover.tif --polygons parcels.gpkg --values       # the area of each class in each parcel
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
+geotiffy volume surface.tif --polygons piles.shp --base plane --density 1.6 --report piles.html   # and tonnes, and a report to send
 geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
 geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif   # where water runs, and how much ground drains through each pixel
@@ -204,7 +205,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the map. The numbers can be saved as CSV, for spreadsheets.
 - "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
   whole numbers the area of each value in each zone, and its share. "Volume" measures how much lies above
-  and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer.
+  and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer. With a
+  density it gives the tonnes, and "Save report" writes a report of the piles in one HTML file, every base side by side, with a picture
+  and a section of each pile.
   "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from
   another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
   that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
