@@ -204,6 +204,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   with its outline and a section along its longest axis. The JSON of `volume` has `density`, and `above_tonnes`, `below_tonnes` and
   `net_tonnes` for each outline. In Python, `volume` and `volumes` take `density=` and `report=`; in the window, "Volume" has "Density:"
   and the panel "Results" "Save report".
+- **How a file was made:** with `--record`, every command that writes a GeoTIFF writes into it the tool, its settings in words, the date
+  and the names of the files read, without their folders, each with its own record, up to 20 steps back. `geotiffy info` shows it under
+  "Made by", and its JSON has `made_by`. It is off unless asked. In Python it is `record=True` and `raster.made_by`; in the window,
+  "Record how files are made" on the new page "Settings" in the menu "File", and "About this file" in the "..." menu of a layer shows it.
+  A file made without it does not carry the record of the file it was made from, and an edit saved without it takes the record out.
 
 ## 0.1.0 - 2026-12-16
 

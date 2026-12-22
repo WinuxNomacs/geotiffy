@@ -13,8 +13,8 @@ geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE 
 geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
-geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite]
-geotiffy edit map.tif new.tif | --in-place [--keep-old] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ...] [--polygons ...] [--nodata ...] ...
+geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
+geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ...] [--polygons ...] [--nodata ...] ...
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -26,10 +26,10 @@ geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
-geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
-geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
-geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--band N] [--json]
-geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
+geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
+geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
+geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
+geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
@@ -72,6 +72,7 @@ What the file says about itself. Its pixels are not read.
 | `bands` | For each band: `type`, `name`, `role` (what GDAL says it shows, such as `Red`, `NIR` or `Alpha`, or `null`), `wavelength` (the middle of the light that it measures, in micrometres, or `null`), `unit`, `scale` and `offset` (a stored value stands for itself times the scale, plus the offset), `nodata`, `block_width`, `block_height`, the number of `overviews`, and `opacity`: whether the band says how opaque the pixels are |
 | `mask` | Whether a mask that is not a band marks pixels without data |
 | `metadata` | What else the file says, by name |
+| `made_by` | How the file was made, when the tool that made it was asked to record it ([below](#how-a-file-was-made)), or `null` |
 
 `centre` holds the `longitude` and `latitude` in WGS 84, and the `accuracy` of their conversion: about how many metres they can
 be off, 0 when it is exact and `null` when it is not known. `missing_grid` is a correction grid that is not part of the
@@ -151,6 +152,28 @@ left out and counted. A table without any point is an error. Text that is not UT
 `north` and `height`, counted from 1, with `null` for no height. These options are refused for other files.
 
 More than 1 GB, as a file or in memory, is an error, as is a drawing that asks for more than a million copies of its blocks.
+
+### How a file was made
+
+With `--record`, every command that writes a GeoTIFF writes into it how it was made, and `info` shows it under "Made by". It is off
+unless asked, since the names of the files read go wherever the file goes. In the window, it is "Record how files are made" in
+File > Settings, and "About this file" in the "..." menu of a layer shows it; in Python, `record=True` and `raster.made_by`.
+
+`made_by` holds:
+
+| Field | Meaning |
+|---|---|
+| `program`, `version` | `Geotiffy` and its version |
+| `tool` | The command, such as `convert`, `calculate`, `terrain`, `water` or `edit` |
+| `date` | When, in UTC, as `2026-12-22T10:31:05Z` |
+| `settings` | The settings of the tool in words, in its order: each with a `name` and a `value`, both text, such as `Compression` and `LZW`. They are for people to read, and their words can change between versions |
+| `read` | The files read, each with its `name`, without its folders, and its own `made_by`, or `null` when it does not say |
+| `more_read` | How many more files were read than are named: the first 100 are |
+| `cut` | Whether the steps before this one were left out to keep the record short |
+
+A record holds at most 20 steps, one inside the other, and 32,000 bytes: older steps are left out first. A file made without
+`--record` does not carry the record of the file it was made from, and an edit saved without it takes the file's record out, since it
+no longer says how the file was made. Overviews that `overviews` adds leave the record as it was.
 
 ## stats
 
@@ -358,7 +381,7 @@ no time.
 - `--least-depth DEPTH`: a hollow less deep than this, in the unit of the heights, is passed over: the water fills it and runs on over
   its pass, down to the next one, as on the ground of a survey with many small ones. 0.1 when not given, and 0 keeps every hollow.
 - `--depths FILE`: writes the depth of the water as a GeoTIFF file of 32-bit floats, with no data where it is dry, in the unit of the
-  heights. `--overwrite` replaces that file if it exists.
+  heights. `--overwrite` replaces that file if it exists, and `--record` writes into it how it was made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 - `--csv`: the area and the volume under each level, evenly spaced from the bottom up to the water (or to the spill height when that is
   higher), with the columns `level`, `area` and `volume`.
@@ -393,7 +416,7 @@ system, as GDAL's viewshed does. Ground without heights hides nothing, and is ne
   and where there are no heights.
 - `--heights-needed FILE`: writes how high a thing must be to be seen, as a GeoTIFF file of 32-bit floats in the unit of the heights:
   0 where the ground itself is seen, no data beyond the distance and where there are no heights. `--overwrite` replaces those files if
-  they exist.
+  they exist, and `--record` writes into them how they were made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 Both files cover the ground that the eye looks over, on the pixels of the heights. Past about 25 million pixels it is worked out on
@@ -461,6 +484,7 @@ pixel there.
   called `watershed`. Pixels that touch only at a corner lie in one polygon.
 - `--at-crs EPSG`: the coordinate system of the places, when it is another than that of the file.
 - `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
+- `--record` writes into the GeoTIFF files how they were made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 In JSON, `file`, `band` and `unit` are as in [water](#water), and `filled`, `directions` and `drained` are the files written, or `null`.
@@ -569,6 +593,8 @@ How to store it:
   value changes by more than `--tolerance`.
 - `--layout`: `tiles` (the default), `strips`, or `cog` for a cloud-optimized GeoTIFF with overviews.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
+- `--record`: writes into the result how it was made: the tool, its settings, the date and the names of the files read, without their
+  folders. See [how a file was made](#how-a-file-was-made).
 
 Before the result gets its name it is read back. Where pixels keep their values, every one is compared with the source.
 With `lerc`, every one must lie within the tolerance. Otherwise every block must be readable, and the size, position,
@@ -595,7 +621,8 @@ geotiffy edit ground.tif --in-place --everywhere --add=-0.35
 
 **Which file.** The new one, or with `--in-place` the file itself: the new version is written beside it, checked, and then takes its
 place in one step. Until then the old one is as it was. `--keep-old` keeps that beside it, as `ground.old.tif`. PNG, JPEG, ERDAS
-Imagine and ASCII grid files can only be edited into a new file.
+Imagine and ASCII grid files can only be edited into a new file. `--record` writes into the file how it was made: the edits in words, as
+[info](#how-a-file-was-made) shows them. Without it, a record that the file had is taken out.
 
 **Pixels.** `--value` gives them a value, or one for each band (`--value 255,0,0`), with the scale and offset of the band counted
 in. Whole numbers are rounded, and what the file cannot hold is refused. `--no-data` takes their data away. Or the new values are
@@ -895,7 +922,7 @@ parts of a pixel, it is found to a tenth of a pixel.
   GeoPackage, KML or KMZ, with `--unchanged-layer NAME` as `--polygons-layer` in [zones](#zones). The heights of the copy are then
   lowered by how much higher it lies there than the other, the median, or raised by how much lower. It needs a result.
 - `--band`, `--other-band`: counted from 1, which is the default. The copy holds that band alone.
-- `--compression`, `--quality`, `--tolerance`, `--layout` and `--overwrite` work as in `convert`. An area, a coordinate system, a pixel
+- `--compression`, `--quality`, `--tolerance`, `--layout`, `--overwrite` and `--record` work as in `convert`. An area, a coordinate system, a pixel
   size or a kind of number are refused, since the copy keeps the pixels of its surface: `convert --like` brings it onto those of the
   other afterwards.
 

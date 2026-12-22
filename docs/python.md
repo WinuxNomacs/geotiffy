@@ -134,6 +134,12 @@ Most of them take the options of `convert` too, so `surface.terrain("slope", "sl
 `geotiffy.Changes` lists them. An existing file is replaced only with `overwrite=True`. [The commands](command-line.md) have the same
 tools, and describe them, and [the formulas](command-line.md#calculate), in more detail.
 
+`record=True` has the new file say how it was made: the tool, its settings in words, the date and the names of the files read, without
+their folders, each with its own record. `raster.made_by` reads it as a `geotiffy.MadeBy`, or `None` when the file does not say: its
+`tool`, `date`, `settings` (a dictionary of texts, for people to read) and `read`, the files with their own `made_by`. Every tool that writes
+a raster takes it, and so do the files of `water`, `viewshed` and `flow`, and `save` and `save_as` of an edit. A file written without it
+does not carry the record of the file it was made from. [The command `info`](command-line.md#how-a-file-was-made) shows it.
+
 ## Live rasters
 
 A live raster is worked out as it is read, and has no file. It reads its sources as they are on the disk, or with the edits that a
@@ -268,7 +274,8 @@ with surface.edit() as edit:
 ```
 
 - `save` writes the new file beside the old one, checks it, and replaces the old one in one step. Edits can be undone after it, and saved
-  again. `save_as("fixed.tif")` writes another file instead.
+  again. `save_as("fixed.tif")` writes another file instead. With `record=True` the file says which edits were made since it was last
+  saved; without it, a record that the file had is taken out.
 - Edits that are not saved at the end of `with` are given up, with the warning `geotiffy.UnsavedEdits`.
 - A view stays as it is when more edits follow. Every tool takes it, such as `geotiffy.calculate("A - B", [view, "ground.tif"], ...)`. It is closed
   when the edits are saved or given up.

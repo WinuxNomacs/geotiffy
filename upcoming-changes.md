@@ -456,7 +456,17 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    "Results" and "Save report" there (`app/summing.rs`, `Reported`, `Action::SaveReport`; `app/tests/analysing.rs`, 10 breaks). Seen in
    headless Edge (an axis that read 0.000 at one end and 92.0 at the other was fixed) and in the real window with `report.ps1` of
    `check-window` (new). Left for later: the plane of the rim drawn in the section of each pile (the engine keeps only its lowest and
-   highest), and a writer for PDF. Next: the full suites, then part 5.
+   highest), and a writer for PDF. Full suites passed on Windows (1231, Python 203) and in el9 (1228, Python 211); pushed.
+   Part 5 (2026-12-22): built and tested (commit 0975627). The engine: `crates/core/src/made_by.rs`, and each writer gets a `Recording`;
+   tests in `crates/core/tests/made_by.rs` (10) and its unit tests (5), 15 pass. The command line: `--record` (convert and the commands
+   that take its options, lineup, edit, water, viewshed, flow), `info` shows "Made by" and `made_by` in JSON; tested in
+   `tests/command_line.rs` (a gap found by it: `Changes::options` dropped the flag). Python: `record=True`, `raster.made_by`,
+   `geotiffy.MadeBy` and `FileRead`; `tests/test_made_by.py` (5, 8 breaks seen failing). The window: the new page "Settings" in the menu
+   "File" (`app/settings_page.rs`, the switch kept with the other settings), and "About this file" in a layer's "..." menu
+   (`app/about_file.rs`; not offered for live layers, which have no file); tested in `app/tests/settings.rs` (3 breaks). Documented in
+   `docs/command-line.md` (`### How a file was made`), `docs/python.md`, the README and the CHANGELOG. Next: the full suites, the real
+   window, el9, the check for personal data, the merge. Left for later: overviews and Python's `NewRaster` write no record, and a copy
+   made through translate's VRT may drop band metadata of the IMAGERY domain (untested).
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers
@@ -481,6 +491,22 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
      only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 10).
    - **Settings in words:** each tool describes its own options in the engine, the same from the window, the command line and Python
      (the formula, the coordinate system, the pixel size, the compression and so on). About 16 commands write rasters.
+
+   Design (2026-12-22, from GDAL 3.13.4's source and an inventory of the writers):
+   - **Where it is kept:** JSON in the item `MADE_BY` of the GeoTIFF's metadata domain `GEOTIFFY` (`crates/core/src/made_by.rs`). A
+     domain of its own, since `gdal_translate` copies only the default domain from a source: a file made without a record then never
+     carries its source's as its own. A direct copy of a GeoTIFF carries every domain, so a copy made without recording from a file
+     that has a record goes through translate's VRT, which drops it (`-dmo GEOTIFFY:MADE_BY=`).
+   - **How it is written:** before the file is closed, since a COG cannot be changed afterwards without losing its layout. Files made
+     by `Computed::create` (convert, fill, merge, stack, calculate, index, reclassify, sieve, terrain, colours, lineup) get it there; a
+     COG made from those pixels carries it from the file aside. A plain copy gets it from translate (`-dmo` with `COPY_SRC_MDD=YES`).
+     Flow, viewshed and water set it on their own new files; an edit saved sets it in the same update that writes the description.
+   - **What it holds:** program, version, the tool by its command's name, the date and time in UTC, the settings in words, the files
+     read by name only (no folders), each with its own record, a count of names left out past 100, and `cut` where older steps were
+     left out. At most 20 steps and 32,000 bytes: older steps go first. A record that cannot be read counts as none; names lose control
+     characters and folders when read.
+   - **Asking for it:** `ConvertOptions::record` (convert, join, compute, line_up), and a `record` for flow, viewshed, water and saving an
+     edit. Not for overviews (a `.ovr` beside the file) nor Python's `NewRaster` (pixels of one's own).
 
 - **One engine:** each part is a function of the core, reached from the window, the command line and Python.
 - **3D:** the points of part 1 at their heights, coloured by error; the sections of part 3 drawn on the ground.

@@ -77,6 +77,7 @@ geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
 geotiffy convert elevation.tif cloud.tif --layout cog
+geotiffy terrain slope ground.tif slope.tif --record   # the file says how it was made, and from which files; info shows it
 geotiffy convert elevation.tif part.tif --polygons area.geojson --crs 3857
 geotiffy edit elevation.tif new.tif --polygons lake.geojson --value 312.5   # or --no-data, --fill, --add, --smooth, --in-place, --nodata
 geotiffy merge west.tif east.tif both.tif   # later files lie over earlier ones
@@ -126,6 +127,11 @@ projects opened last ("Recent" in the menu "File", and a list on the empty map).
 Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/geotiffy` on macOS; deleting that folder starts afresh. To carry them
 along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
 then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
+
+"Settings" in the menu "File" holds what each user chooses for themselves. "Record how files are made" there has every file that the
+window writes say how it was made: the tool, its settings, the date and the names of the files read, without their folders. It is off
+unless turned on, since those names go wherever the file goes. "About this file" in the "..." menu of a layer shows what the file says
+about itself, and how it was made when it says.
 
 If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME` chooses another by a part of its name, such as
 `Microsoft Basic Render Driver`, which draws on the processor in Windows; `WGPU_BACKEND` chooses the graphics system (`dx12`, `vulkan`, `gl`).
