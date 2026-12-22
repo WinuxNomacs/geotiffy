@@ -329,9 +329,9 @@ def viewshed(
 def flow(
     raster: Raster,
     band: int,
-    filled: str | None,
-    directions: str | None,
-    drained: str | None,
+    to: tuple[str | None, str | None, str | None, str | None, str | None, str | None],
+    stream_area: float | None,
+    most_streams: int | None,
     overwrite: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...

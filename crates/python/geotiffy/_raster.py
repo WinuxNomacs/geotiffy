@@ -945,6 +945,11 @@ class Raster:
         filled: Path | None = None,
         directions: Path | None = None,
         drained: Path | None = None,
+        streams: Path | None = None,
+        basins: Path | None = None,
+        basin_outlines: Path | None = None,
+        stream_area: float | None = None,
+        most_streams: int | None = None,
         band: int = 1,
         overwrite: bool = False,
         progress: Progress | None = None,
@@ -961,16 +966,28 @@ class Raster:
             south-east, 4 to the south, and so on clockwise to 128 to the north-east; 0 where water leaves the layer, and 255
             without data.
         drained: a GeoTIFF file to write the area that drains through each pixel into, its own included, in square metres on
-            the ground, or in square units of the file without a coordinate system. At least one of the three is needed, and
-            `overwrite` replaces them if they exist.
+            the ground, or in square units of the file without a coordinate system.
+        streams: a GeoJSON, Shapefile or GeoPackage file to write the streams into, the pixels that drain at least
+            `stream_area`: lines from one join to the next, from the centre of one pixel to the next, with `strahler`, their
+            order (Strahler, 1957), `drains`, the area that drains through their last pixel, and `length`.
+        basins: a GeoTIFF file of whole numbers to write the basin of each pixel into: the land that drains to one outlet
+            that drains at least `stream_area`, numbered from 1; 0, which is no data, elsewhere.
+        basin_outlines: a GeoJSON, Shapefile or GeoPackage file to write a polygon around each basin into, with its number
+            as `DN`. At least one of the six files is needed, and `overwrite` replaces them if they exist.
+        stream_area: the least area that streams drain, in hectares; at first that of about 1000 pixels.
+        most_streams: more lines of streams are refused, 1 000 000 unless given.
         """
-        files = [None if file is None else to_path(file) for file in (filled, directions, drained)]
+        given = (filled, directions, drained, streams, basins, basin_outlines)
+        filled_to, directions_to, drained_to, streams_to, basins_to, outlines_to = (
+            None if file is None else to_path(file) for file in given
+        )
+        files = (filled_to, directions_to, drained_to, streams_to, basins_to, outlines_to)
         named = [file for file in files if file is not None]
         if not named:
-            raise ValueError("give at least one of filled, directions and drained")
+            raise ValueError("give at least one of filled, directions, drained, streams, basins and basin_outlines")
         if len(set(named)) < len(named):
-            raise ValueError("the same file is given for two of filled, directions and drained")
-        found = _engine.flow(self._engine, self._one(band), files[0], files[1], files[2], overwrite, progress)
+            raise ValueError("the same file is given for two of the files")
+        found = _engine.flow(self._engine, self._one(band), files, stream_area, most_streams, overwrite, progress)
         return Flow(**found)
 
     def volumes(

@@ -110,8 +110,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
     assert tiles.asked
-    results = ["both.tif", "classes.tif", "contours.png", "detail.png", "directions.tif", "doubled.tif", "drained.tif"]
-    results += ["feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
+    results = ["basins.tif", "both.tif", "classes.tif", "contours.png", "detail.png", "directions.tif", "doubled.tif"]
+    results += ["drained.tif", "feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
     results += [
         "fields.png",
         "height.tif",
@@ -134,6 +134,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "slope.tif",
         "small.tif",
         "steep.tif",
+        "streams.gpkg",
         "surface.old.tif",
     ]
     results += ["surface.png", "town.png", "viridis.png", "web.tif"]
@@ -152,6 +153,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert script["visible"].seen_area > 0 and script["visible"].unseen_area == 0 and script["sight"].seen
     # Over 1200 x 1500 pixels, in tiles of 1024.
     assert script["flowed"].tiles == 4 and script["flowed"].largest_drained > 0
+    assert script["streams"].stream_lines > 0 and script["streams"].basin_count > 0
     check_edits(surface)
     edited = script["surface"]
     assert np.isnan(edited.at(391050, 5817050).values[0] or np.nan)

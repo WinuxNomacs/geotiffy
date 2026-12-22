@@ -124,6 +124,14 @@ class Flow:
     """Whether areas are in square metres on the ground. If not, they are in square units of the file."""
     tiles: int
     """How many tiles the layer was worked out in."""
+    stream_area: float | None
+    """The least area that streams drain, in hectares, when streams or basins were asked for."""
+    stream_lines: int | None
+    """How many lines of streams were written."""
+    basin_count: int | None
+    """How many basins there are."""
+    outline_count: int | None
+    """How many polygons were drawn around them."""
 
 
 @dataclass(frozen=True)
