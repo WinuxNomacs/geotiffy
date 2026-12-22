@@ -51,6 +51,10 @@ pub struct Arguments {
     /// Replace those files if they exist
     #[arg(long, requires = "files")]
     overwrite: bool,
+    /// Record in the file how it was made: the tool, its settings, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long, requires = "files")]
+    record: bool,
     /// Print JSON, for scripts
     #[arg(long)]
     json: bool,
@@ -98,7 +102,13 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         (&arguments.heights_needed, Sighting::HeightNeeded),
     ] {
         if let Some(file) = file {
-            viewshed.write(file, &[&path], arguments.overwrite, sighting)?;
+            viewshed.write(
+                file,
+                &[&path],
+                arguments.overwrite,
+                sighting,
+                arguments.record,
+            )?;
         }
     }
     if arguments.json {

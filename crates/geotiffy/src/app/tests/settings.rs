@@ -80,6 +80,7 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
             .to_vec(),
         background: "aurora".into(),
         background_colour: "#123456".into(),
+        record: true,
     };
     eframe::set_value(&mut storage, KEY, &nonsense);
     let mut window = restart(&storage);
@@ -217,4 +218,59 @@ fn about_names_the_versions_and_shows_the_licences_of_everything_inside() {
 
     click(&mut window, "Close");
     assert!(window.query_by_label(&engines).is_none());
+}
+
+#[test]
+fn the_settings_page_turns_on_recording_how_files_are_made_and_it_is_kept_between_runs() {
+    let mut window = window();
+    assert!(!app(&mut window).record);
+    click(&mut window, "File");
+    click(&mut window, "Settings");
+    window.get_by_label_contains("The files that the tools write say how they were made");
+    click(&mut window, "Record how files are made");
+    let app_now = app(&mut window);
+    assert!(app_now.record && app_now.editing.record);
+    click(&mut window, "Close");
+    assert!(window.query_by_label("Record how files are made").is_none());
+
+    let mut storage = Memory::default();
+    eframe::App::save(app(&mut window), &mut storage);
+    let mut window = restart(&storage);
+    let app_now = app(&mut window);
+    assert!(app_now.record && app_now.editing.record);
+}
+
+#[test]
+fn about_this_file_shows_what_info_says_and_how_the_file_was_made() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("hills.tif");
+    test_files::write_world(&source);
+    let made = folder.path().join("made.tif");
+    let options = geotiffy_core::ConvertOptions {
+        compression: geotiffy_core::Compression::Lzw,
+        record: true,
+        ..Default::default()
+    };
+    let raster = geotiffy_core::Raster::open(&source).unwrap();
+    geotiffy_core::convert(&raster, &made, &options, &mut |_| {
+        std::ops::ControlFlow::Continue(())
+    })
+    .unwrap();
+    let mut window = open(&[&source, &made]);
+
+    click(&mut window, "More for made");
+    click(&mut window, "About this file");
+    window.get_by_label("About made");
+    window.get_by_label_contains(", convert, on ");
+    // Once for the file, and once among the settings of the tool that made it.
+    assert_eq!(window.query_all_by_label("Compression").count(), 2);
+    assert_eq!(window.query_all_by_label("LZW").count(), 2);
+    window.get_by_label("Read hills.tif");
+    click(&mut window, "Close");
+    assert!(window.query_by_label("About made").is_none());
+
+    click(&mut window, "More for hills");
+    click(&mut window, "About this file");
+    window.get_by_label_contains("The file does not say.");
+    click(&mut window, "Close");
 }

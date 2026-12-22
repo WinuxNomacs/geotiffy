@@ -32,6 +32,7 @@ use crate::error::{Error, Result};
 use crate::features::refuse_unwritten_changes;
 use crate::job::{OnProgress, report};
 use crate::lines::{Field, LineFile};
+use crate::made_by::Recording;
 use crate::new_file::NewFile;
 use crate::placed::Affine;
 use crate::polygonize::{MOST_POLYGONS, Polygonize, write_named_polygons};
@@ -89,6 +90,8 @@ pub struct FlowFiles {
     pub stream_area: Option<f64>,
     /// More lines of streams are refused. Without it, [`MOST_STREAMS`].
     pub most_streams: Option<usize>,
+    /// Whether the rasters record how they were made: the tool, its settings in words, the date and the file read, by name.
+    pub record: bool,
 }
 
 impl FlowFiles {
@@ -263,7 +266,22 @@ impl Raster {
         };
         let basins = (files.basins.clone())
             .or_else(|| aside.as_ref().map(|it| it.path().join("basins.tif")));
-        let mut sink = Files::create(self, about, files, basins.as_deref(), overwrite)?;
+        let recording = files.record.then(|| {
+            (Recording::new("flow").reading(self))
+                .with("Band", band.to_string())
+                .with(
+                    "Least area of a stream",
+                    crate::identify::number_text(least),
+                )
+        });
+        let mut sink = Files::create(
+            self,
+            about,
+            files,
+            basins.as_deref(),
+            overwrite,
+            recording.as_ref(),
+        )?;
         let mut store = Store::new(&beside, MOST_KEPT);
         let mut source = Heights {
             raster: self,
@@ -901,12 +919,25 @@ impl Files {
         files: &FlowFiles,
         basins: Option<&Path>,
         overwrite: bool,
+        recording: Option<&Recording>,
     ) -> Result<Self> {
         let sources = [raster.info().path.as_path()];
         let made = |path: &Path, kind: Kind| -> Result<Made> {
             let new = NewFile::create(path, &sources, overwrite)
                 .map_err(|error| error.context(format_args!("cannot write {}", path.display())))?;
-            let dataset = create(raster, &new, kind)?;
+            let mut dataset = create(raster, &new, kind)?;
+            if let Some(recording) = recording {
+                let holds = match kind {
+                    Kind::U8 => "the direction of flow",
+                    Kind::U32 => "the number of each basin",
+                    Kind::F32 if Some(path) == files.drained.as_deref() => "the area that drains",
+                    Kind::F32 | Kind::F64 => "the heights with their hollows filled",
+                };
+                recording
+                    .clone()
+                    .with("Holds", holds.to_owned())
+                    .write(&mut dataset)?;
+            }
             Ok(Made { dataset, new })
         };
         let precise = matches!(

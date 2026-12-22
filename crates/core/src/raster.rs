@@ -290,6 +290,11 @@ impl Raster {
         &self.info
     }
 
+    /// How the file was made, when the tool that made it recorded it.
+    pub fn made_by(&self) -> Option<crate::MadeBy> {
+        crate::MadeBy::of(self.dataset())
+    }
+
     /// Reads part of a band, counted from 1, resized to `width` by `height` pixels with the nearest value.
     ///
     /// When the result is smaller than the window, GDAL reads from an overview if the file has one.

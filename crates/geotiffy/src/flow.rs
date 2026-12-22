@@ -79,6 +79,10 @@ pub struct Arguments {
     /// Replace those files if they exist
     #[arg(long)]
     overwrite: bool,
+    /// Record in the rasters how it was made: the tool, its settings, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long)]
+    record: bool,
     /// Print JSON, for scripts
     #[arg(long)]
     json: bool,
@@ -104,6 +108,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         basin_outlines: arguments.basin_outlines.clone(),
         stream_area: arguments.stream_area.map(|hectares| hectares * 10_000.0),
         most_streams: Some(arguments.most_streams),
+        record: arguments.record,
     };
     let makes_files = files.filled.is_some()
         || files.directions.is_some()

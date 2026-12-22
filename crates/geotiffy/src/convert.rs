@@ -144,6 +144,10 @@ pub struct Storing {
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
+    /// Record in the file how it was made: the tool, its settings, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long)]
+    record: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -266,6 +270,7 @@ impl Storing {
                 Arrange::Cog => Layout::CloudOptimized,
             },
             overwrite: self.overwrite,
+            record: self.record,
             ..Default::default()
         }
     }
@@ -302,6 +307,7 @@ impl Changes {
             compression: stored.compression,
             layout: stored.layout,
             overwrite: stored.overwrite,
+            record: stored.record,
             like: self.like.as_deref().map(like).transpose()?,
             ..self.place.options()?
         })

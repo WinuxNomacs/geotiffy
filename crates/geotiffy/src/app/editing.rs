@@ -219,6 +219,8 @@ pub struct Editor {
     /// Steps that wait until the one before them is done, such as strokes painted meanwhile.
     queued: Vec<(LayerId, Step, Place)>,
     keep_old: bool,
+    /// Whether saving records how the file was made: the switch in the settings, which the window keeps here too.
+    pub record: bool,
     edits: HashMap<LayerId, Edits>,
 }
 
@@ -242,6 +244,7 @@ impl Editor {
             painted: Vec::new(),
             queued: Vec::new(),
             keep_old: false,
+            record: false,
             edits: HashMap::new(),
         }
     }
@@ -336,6 +339,7 @@ impl Editor {
     pub fn saving_step(&self) -> Step {
         Step::Save {
             keep_old: self.keep_old,
+            record: self.record,
         }
     }
 
@@ -562,6 +566,7 @@ impl Editor {
             button("Redo", can_redo, &redo, edit(Step::Redo));
             let save = Step::Save {
                 keep_old: self.keep_old,
+                record: self.record,
             };
             button("Save", can_save, &save_hint, edit(save));
             let hint = "Writes a new GeoTIFF file with the edits";

@@ -1,11 +1,10 @@
 //! The report of stockpiles: the volume of each pile above several bases side by side, the tonnes from a density, and for each
 //! pile a picture of its outline and a section along its longest axis. It is a [`Report`], which a writer turns into a file.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use crate::cut::Outlines;
 use crate::error::{Error, Result};
 use crate::job::OnProgress;
+use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
 use crate::placed::{Area, PlacedRaster};
 use crate::profile::Profile;
@@ -420,43 +419,9 @@ fn plain(number: f64) -> String {
     crate::identify::number_text(number)
 }
 
-/// The date of today, in UTC, as `2026-12-22`.
-fn today() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |it| it.as_secs());
-    date_of((seconds / 86_400) as i64)
-}
-
-/// The date so many days after 1970-01-01, in the Gregorian calendar (Howard Hinnant's `civil_from_days`).
-fn date_of(days: i64) -> String {
-    let days = days + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_era = days - era * 146_097;
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let day_of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_part = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
-    let month = if month_part < 10 {
-        month_part + 3
-    } else {
-        month_part - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dates_are_those_of_the_calendar() {
-        assert_eq!(date_of(0), "1970-01-01");
-        assert_eq!(date_of(11_016), "2000-02-29");
-        assert_eq!(date_of(20_809), "2026-12-22");
-    }
-
     #[test]
     fn the_longest_axis_joins_the_corners_furthest_apart() {
         let corners = [(0.0, 0.0), (10.0, 0.0), (10.0, 3.0), (0.0, 3.0)];

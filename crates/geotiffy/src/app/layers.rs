@@ -31,6 +31,7 @@ pub enum PolygonsFor {
 pub enum Action {
     ZoomTo(LayerId),
     ActualSize(LayerId),
+    AboutFile(LayerId),
     Remove(LayerId),
     Move(LayerId, usize),
     Reload(LayerId),
@@ -221,6 +222,11 @@ impl Panel<'_> {
                         (export, file.map(Action::ShowExport)),
                         ("Move up", up),
                         ("Move down", down),
+                        // A live layer has no file of its own to tell about.
+                        (
+                            "About this file",
+                            file.filter(|_| !is_live).map(Action::AboutFile),
+                        ),
                         ("Reload", any_file.map(Action::Reload)),
                         ("Remove from the map", Some(Action::Remove(id))),
                     ] {

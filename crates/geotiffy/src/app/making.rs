@@ -225,6 +225,8 @@ pub struct Order {
     like: Option<LayerFile>,
     /// The names of the layers, with their files.
     pub layers: Vec<(String, PathBuf)>,
+    /// Whether the files say how they were made.
+    pub record: bool,
 }
 
 impl Order {
@@ -342,6 +344,7 @@ impl Order {
             return Made::Failed(problem);
         }
         self.options.overwrite = overwrite;
+        self.options.record = self.record;
         if let Some(file) = &self.like {
             match like_of(file) {
                 Ok(like) => self.options.like = Some(like),
@@ -459,6 +462,7 @@ impl Order {
                     let file = Some(result.to_owned());
                     let mut files = FlowFiles {
                         stream_area: *stream_area,
+                        record: self.record,
                         ..FlowFiles::default()
                     };
                     match made {
@@ -665,6 +669,7 @@ impl Making {
             options: request.options().ok()?,
             like: request.form.like.as_ref().map(|source| source.file.clone()),
             layers: Vec::new(),
+            record: false,
         })
     }
 

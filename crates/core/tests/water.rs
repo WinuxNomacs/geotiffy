@@ -405,7 +405,7 @@ fn the_depths_written_are_those_of_the_water_and_none_where_it_is_dry() {
     let heights = heights(&file);
     let water = fill(&raster, A, Filling::default());
     let depths = folder.path().join("depths.tif");
-    water.write_depths(&depths, &[&file], false).unwrap();
+    water.write_depths(&depths, &[&file], false, false).unwrap();
 
     let written = Dataset::open(&depths).unwrap();
     assert_eq!(written.raster_size(), SIZE);
@@ -429,9 +429,9 @@ fn the_depths_written_are_those_of_the_water_and_none_where_it_is_dry() {
     }
     drop(written);
     // It never replaces its source, and an existing file only when asked.
-    assert!(water.write_depths(&file, &[&file], true).is_err());
-    assert!(water.write_depths(&depths, &[&file], false).is_err());
-    water.write_depths(&depths, &[&file], true).unwrap();
+    assert!(water.write_depths(&file, &[&file], true, false).is_err());
+    assert!(water.write_depths(&depths, &[&file], false, false).is_err());
+    water.write_depths(&depths, &[&file], true, false).unwrap();
 
     let dry = fill(
         &raster,
@@ -442,7 +442,7 @@ fn the_depths_written_are_those_of_the_water_and_none_where_it_is_dry() {
         },
     );
     assert!(
-        dry.write_depths(&folder.path().join("dry.tif"), &[&file], false)
+        dry.write_depths(&folder.path().join("dry.tif"), &[&file], false, false)
             .is_err()
     );
     assert_eq!(dry.depth_grid(100), None);

@@ -12,6 +12,51 @@ from ._basics import Bounds, Window
 
 
 @dataclass(frozen=True)
+class FileRead:
+    """A file that a tool read to make another: its name, without its folders, and how it was made, if it says."""
+
+    name: str
+    made_by: MadeBy | None
+
+
+@dataclass(frozen=True)
+class MadeBy:
+    """How a file was made, as the tool that made it recorded it when asked to (`record=True`)."""
+
+    program: str
+    version: str
+    tool: str
+    """By the name of its command, such as "calculate"."""
+    date: str
+    """In UTC, as 2026-12-22T10:31:05Z."""
+    settings: dict[str, str]
+    """The settings of the tool, in words, in the order it gives them."""
+    read: list[FileRead]
+    more_read: int
+    """How many more files it read than are named, past the first 100."""
+    cut: bool
+    """Whether older steps were left out here, to keep the record short."""
+
+    @staticmethod
+    def of(record: dict[str, Any]) -> MadeBy:
+        read = [
+            FileRead(file["name"], None if file.get("made_by") is None else MadeBy.of(file["made_by"]))
+            for file in record.get("read", [])
+        ]
+        settings = {setting["name"]: setting["value"] for setting in record.get("settings", [])}
+        return MadeBy(
+            record["program"],
+            record["version"],
+            record["tool"],
+            record["date"],
+            settings,
+            read,
+            int(record.get("more_read", 0)),
+            bool(record.get("cut", False)),
+        )
+
+
+@dataclass(frozen=True)
 class Stats:
     """What the values of a band amount to. The last four are `None` without any data."""
 

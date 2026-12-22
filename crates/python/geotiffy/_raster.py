@@ -60,6 +60,7 @@ from ._results import (
     LargestDifference,
     LinedUp,
     LineOfSight,
+    MadeBy,
     Polygonized,
     Profile,
     Sample,
@@ -251,6 +252,12 @@ class Raster:
     @property
     def metadata(self) -> dict[str, str]:
         return dict(self._about["metadata"])
+
+    @property
+    def made_by(self) -> MadeBy | None:
+        """How the file was made, when the tool that made it recorded it: Geotiffy's tools do so with `record=True`."""
+        record = self._about["made_by"]
+        return None if record is None else MadeBy.of(json.loads(record))
 
     def read(
         self,
@@ -589,6 +596,7 @@ class Raster:
         tolerance: float | None = None,
         layout: Layout = "tiles",
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> LinedUp:
         """Writes a copy of a band of this surface that lies on another of the same ground, such as an earlier survey: its
@@ -600,11 +608,11 @@ class Raster:
         unchanged: polygons of ground that did not change, such as roads and roofs: a file, or a vector that
             `geotiffy.open_vector` read from one. The heights of the copy are moved by how much higher or lower they lie there,
             the median.
-        compression, quality, tolerance, layout, overwrite: see `Changes`.
+        compression, quality, tolerance, layout, overwrite, record: see `Changes`.
         """
         reach = None if farthest is None else float(farthest)
         polygons = None if unchanged is None else to_polygons(unchanged)
-        stored = storing(compression, quality, tolerance, layout, overwrite)
+        stored = storing(compression, quality, tolerance, layout, overwrite, record)
         number, its_band = self._one(band), to_count(other_band)
         made = _engine.line_up(
             self._engine, to_source(other), to_path(path), number, its_band, reach, polygons, stored, progress
@@ -921,6 +929,7 @@ class Raster:
         band: int = 1,
         depths: Path | None = None,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Water:
         """Fills the hollow that water from a place runs down to, until it would run out: how high it rises, where it spills
@@ -939,12 +948,14 @@ class Raster:
         least_depth: hollows less deep than this, in the unit of the heights, are passed over: the water fills them and runs on.
             0 keeps every hollow.
         depths: a GeoTIFF file to write the depth of the water into, with no data where it is dry. `overwrite` replaces it if
-            it exists.
+            it exists, and `record` has it say how it was made, as for `Changes`.
         """
         x, y = at
-        written = None if depths is None else (to_path(depths), overwrite)
+        written = None if depths is None else (to_path(depths), bool(overwrite), bool(record))
         if depths is None and overwrite:
             raise ValueError("overwrite is for the file of depths, and there is none")
+        if depths is None and record:
+            raise ValueError("record is for the file of depths, and there is none")
         found = _engine.water(
             self._engine,
             (float(x), float(y)),
@@ -970,6 +981,7 @@ class Raster:
         seen: Path | None = None,
         heights_needed: Path | None = None,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Viewshed:
         """What can be seen from an eye above a place: for the ground around it, how high a thing standing there must be for
@@ -987,11 +999,14 @@ class Raster:
         seen: a GeoTIFF file to write what is seen into: 1 where it is, 0 where it is not, and no data (255) beyond the
             distance and without heights.
         heights_needed: a GeoTIFF file to write how high a thing must be to be seen into, in the unit of the heights. Both
-            cover the ground that the eye looks over. `overwrite` replaces them if they exist.
+            cover the ground that the eye looks over. `overwrite` replaces them if they exist, and `record` has them say how
+            they were made, as for `Changes`.
         """
         x, y = at
         if seen is None and heights_needed is None and overwrite:
             raise ValueError("overwrite is for the files of what is seen, and there are none")
+        if seen is None and heights_needed is None and record:
+            raise ValueError("record is for the files of what is seen, and there are none")
         files = [None if file is None else to_path(file) for file in (seen, heights_needed)]
         if files[0] is not None and files[0] == files[1]:
             raise ValueError("seen and heights_needed name the same file")
@@ -1006,6 +1021,7 @@ class Raster:
             files[0],
             files[1],
             overwrite,
+            bool(record),
             progress,
         )
         return Viewshed(**found)
@@ -1023,6 +1039,7 @@ class Raster:
         most_streams: int | None = None,
         band: int = 1,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Flow:
         """Where water runs over the whole layer, worked out at full detail tile by tile, so for a file of any size. The
@@ -1044,7 +1061,8 @@ class Raster:
         basins: a GeoTIFF file of whole numbers to write the basin of each pixel into: the land that drains to one outlet
             that drains at least `stream_area`, numbered from 1; 0, which is no data, elsewhere.
         basin_outlines: a GeoJSON, Shapefile or GeoPackage file to write a polygon around each basin into, with its number
-            as `DN`. At least one of the six files is needed, and `overwrite` replaces them if they exist.
+            as `DN`. At least one of the six files is needed, and `overwrite` replaces them if they exist. `record` has the
+            rasters say how they were made, as for `Changes`.
         stream_area: the least area that streams drain, in hectares; at first that of about 1000 pixels.
         most_streams: more lines of streams are refused, 1 000 000 unless given.
         """
@@ -1058,7 +1076,9 @@ class Raster:
             raise ValueError("give at least one of filled, directions, drained, streams, basins and basin_outlines")
         if len(set(named)) < len(named):
             raise ValueError("the same file is given for two of the files")
-        found = _engine.flow(self._engine, self._one(band), files, stream_area, most_streams, overwrite, progress)
+        found = _engine.flow(
+            self._engine, self._one(band), files, stream_area, most_streams, overwrite, bool(record), progress
+        )
         return Flow(**found)
 
     def flow_field(self, *, band: int = 1, progress: Progress | None = None) -> FlowField:

@@ -55,6 +55,8 @@ class Changes(Place, total=False):
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
     like: a raster, or the path of one, whose pixels the result is to have: its coordinate system, the size of its pixels and
         where they lie. Where the sources do not reach, the result has no data. Not with `crs` or `pixel_size`.
+    record: whether the file says how it was made: the tool, its settings in words, the date and the names of the files read,
+        without their folders, each with its own record. `Raster.made_by` reads it.
     """
 
     like: Raster | Path | None
@@ -65,10 +67,11 @@ class Changes(Place, total=False):
     quality: int | None
     tolerance: float | None
     layout: Layout
+    record: bool
 
 
 def storing(
-    compression: str, quality: int | None, tolerance: float | None, layout: str, overwrite: bool
+    compression: str, quality: int | None, tolerance: float | None, layout: str, overwrite: bool, record: bool = False
 ) -> dict[str, Any]:
     """How to store pixels, as the engine takes it."""
     if quality is not None and compression != "jpeg":
@@ -83,6 +86,7 @@ def storing(
         "tolerance": 0.0 if tolerance is None else float(tolerance),
         "layout": layout,
         "overwrite": bool(overwrite),
+        "record": bool(record),
     }
 
 
@@ -131,6 +135,7 @@ def wanted(
             given.get("tolerance"),
             given.get("layout", "tiles"),
             given.get("overwrite", False),
+            given.get("record", False),
         ),
     }
     return request, given.get("progress")

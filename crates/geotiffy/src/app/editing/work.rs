@@ -30,13 +30,16 @@ pub enum Step {
     Undo,
     Redo,
     /// Replaces the file. The old one can be kept beside it.
+    /// With `record`, the file says how it was made.
     Save {
         keep_old: bool,
+        record: bool,
     },
     SaveAs {
         ask: Ask,
         /// The names of all layers, with their files.
         layers: Vec<(String, PathBuf)>,
+        record: bool,
     },
 }
 
@@ -271,8 +274,12 @@ impl Work<'_> {
                 true => Outcome::Changed("The edit is made again.".into()),
                 false => Outcome::Nothing,
             }),
-            Step::Save { keep_old } => self.save(keep_old),
-            Step::SaveAs { ask, layers } => return self.save_as(ask, &layers),
+            Step::Save { keep_old, record } => self.save(keep_old, record),
+            Step::SaveAs {
+                ask,
+                layers,
+                record,
+            } => return self.save_as(ask, &layers, record),
         };
         match outcome {
             Err(error) if error.is_cancelled() => Ok(Outcome::Nothing),
@@ -303,10 +310,10 @@ impl Work<'_> {
         })
     }
 
-    fn save(&mut self, keep_old: bool) -> geotiffy_core::Result<Outcome> {
+    fn save(&mut self, keep_old: bool, record: bool) -> geotiffy_core::Result<Outcome> {
         let copy = self
             .editing
-            .prepare_save(&mut |done| self.shared.progress.report(done))?;
+            .prepare_save(record, &mut |done| self.shared.progress.report(done))?;
         // Windows does not replace a file that is open. Elsewhere, what still reads the old one would go on with the new one.
         self.shared.is_waiting.store(true, Ordering::Relaxed);
         let gate = self.place.file.gate();
@@ -326,7 +333,12 @@ impl Work<'_> {
         }))
     }
 
-    fn save_as(&mut self, ask: Ask, layers: &[(String, PathBuf)]) -> Result<Outcome, String> {
+    fn save_as(
+        &mut self,
+        ask: Ask,
+        layers: &[(String, PathBuf)],
+        record: bool,
+    ) -> Result<Outcome, String> {
         let chosen = ask()?;
         self.shared.is_asking.store(false, Ordering::Relaxed);
         let Some(chosen) = chosen.filter(|_| !self.shared.progress.is_stopping()) else {
@@ -336,7 +348,7 @@ impl Work<'_> {
         if let Some(problem) = crate::app::making::is_shown(&file, layers) {
             return Err(problem);
         }
-        let outcome = (self.editing).save_as(&file, overwrite, &mut |done| {
+        let outcome = (self.editing).save_as(&file, overwrite, record, &mut |done| {
             self.shared.progress.report(done)
         });
         match outcome {

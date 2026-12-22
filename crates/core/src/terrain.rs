@@ -41,6 +41,30 @@ impl Terrain {
         .to_owned()
     }
 
+    /// In words, for the record of how a file was made.
+    pub(crate) fn words(self) -> String {
+        let number = crate::identify::number_text;
+        match self {
+            Terrain::Slope { in_percent: true } => "slope in percent".to_owned(),
+            Terrain::Slope { in_percent: false } => "slope in degrees".to_owned(),
+            Terrain::Aspect => "aspect".to_owned(),
+            Terrain::Hillshade(light) if light.from_several_sides => format!(
+                "hillshade, light from several sides {}° high, relief {} times",
+                number(light.height),
+                number(light.exaggeration)
+            ),
+            Terrain::Hillshade(light) => format!(
+                "hillshade, light from {}° and {}° high, relief {} times",
+                number(light.direction),
+                number(light.height),
+                number(light.exaggeration)
+            ),
+            Terrain::Ruggedness => "ruggedness".to_owned(),
+            Terrain::Roughness => "roughness".to_owned(),
+            Terrain::Position => "position".to_owned(),
+        }
+    }
+
     pub(crate) fn is_possible(self) -> bool {
         match self {
             Terrain::Hillshade(light) => light.is_possible(),

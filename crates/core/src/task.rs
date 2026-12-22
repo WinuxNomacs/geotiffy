@@ -12,7 +12,9 @@ use crate::convert::{
 use crate::crs::Conversion;
 use crate::error::{Error, Result};
 use crate::formula::{Formula, Named};
+use crate::identify::number_text;
 use crate::job::OnProgress;
+use crate::made_by::{Setting as Said, name_of};
 use crate::numbers::Numbers;
 use crate::patches::Patches;
 use crate::placed::Affine;
@@ -53,6 +55,83 @@ impl Task {
     }
 }
 
+impl Task {
+    /// The name of its command, for the record of how a file was made.
+    fn tool(&self) -> &'static str {
+        match self {
+            Task::Calculate(_) => "calculate",
+            Task::Reclassify { .. } => "reclassify",
+            Task::RemovePatches { .. } => "sieve",
+            Task::Terrain { .. } => "terrain",
+            Task::Colour(_) => "colours",
+        }
+    }
+
+    /// What it does, in words, for the record of how a file was made. `files` are those a formula names.
+    fn settings(&self, files: &[Named]) -> Vec<Said> {
+        let said = |name: &str, value: String| Said {
+            name: name.to_owned(),
+            value,
+        };
+        let band = |band: &usize| said("Band", band.to_string());
+        match self {
+            Task::Calculate(formula) => {
+                let mut all = vec![said("Formula", formula.text().to_owned())];
+                for file in files {
+                    all.push(said(file.name, name_of(&file.raster.info().path)));
+                }
+                all
+            }
+            Task::Reclassify {
+                band: number,
+                table,
+            } => {
+                let limit =
+                    |limit: Option<f64>| limit.map_or_else(|| "any".to_owned(), number_text);
+                let rows = (table.rows().iter()).map(|row| {
+                    let new = row.new.map_or_else(|| "no data".to_owned(), number_text);
+                    format!("{} to {}: {new}", limit(row.from), limit(row.to))
+                });
+                let others = match table.keeps_others() {
+                    true => "kept",
+                    false => "no data",
+                };
+                vec![
+                    band(number),
+                    said("Table", rows.collect::<Vec<_>>().join("; ")),
+                    said("Other values", others.to_owned()),
+                ]
+            }
+            Task::RemovePatches {
+                band: number,
+                patches,
+            } => vec![
+                band(number),
+                said(
+                    "Smallest patch kept",
+                    format!("{} pixels", patches.smallest),
+                ),
+                said(
+                    "Neighbours",
+                    match patches.with_corners {
+                        true => "with corners",
+                        false => "sides only",
+                    }
+                    .to_owned(),
+                ),
+            ],
+            Task::Terrain {
+                band: number,
+                terrain,
+            } => vec![band(number), said("Measure", terrain.words())],
+            Task::Colour(_) => vec![said(
+                "Colours",
+                "as the style of the layer shows them".to_owned(),
+            )],
+        }
+    }
+}
+
 /// What [`compute`] would make. Reads none or few of the pixels.
 pub fn preview_computed(task: &Task, files: &[Named], options: &ConvertOptions) -> Result<Outlook> {
     let plan = planned(task, files, options)?;
@@ -77,6 +156,11 @@ pub fn compute(
         .collect();
     write_new(&sources, result, options.overwrite, |new| {
         let mut plan = planned(task, files, options)?;
+        if options.record {
+            let rasters: Vec<&Raster> = files.iter().map(|file| file.raster).collect();
+            let recording = options.recording(task.tool(), &rasters);
+            plan.record(recording.with_first(task.settings(files)));
+        }
         plan.check_room(new, options.compression)?;
         let Task::RemovePatches { patches, .. } = task else {
             return plan.write(new, options, on_progress);
@@ -85,7 +169,7 @@ pub fn compute(
         patches.remove(&path, &mut |done| on_progress(0.3 + done * 0.4))?;
         let pixels = Raster::open(&path)?;
         let rest = &mut |done| on_progress(0.7 + done * 0.3);
-        store_again(&pixels, new, options, true, rest)
+        store_again(&pixels, new, options, true, plan.recording.clone(), rest)
     })
     .map_err(|error| {
         let doing = format_args!("cannot {} {}", task.name(), result.display());
@@ -466,6 +550,7 @@ impl Working {
             pixel_bytes: numbers.bytes() * picked.len(),
             resampling,
             has_classes: self.has_classes,
+            recording: None,
             computed: Some(Computed {
                 bands: (inputs.iter().map(|input| (input.source, input.band))).collect(),
                 names: Vec::new(),
@@ -487,6 +572,7 @@ impl Working {
                 fit: options.fit,
                 marking,
                 other_markings: None,
+                recording: None,
                 sheets,
             }),
         })

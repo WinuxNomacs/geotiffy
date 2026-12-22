@@ -26,6 +26,7 @@ mod kml_and_gpx;
 mod labels;
 mod lineup;
 mod live;
+mod made_by;
 mod map_tools;
 mod measuring;
 mod overviews;

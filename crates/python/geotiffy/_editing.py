@@ -235,7 +235,7 @@ class Editing:
         self._views.add(view)
         return view
 
-    def save(self, *, keep_old: bool = False, progress: Progress | None = None) -> str | None:
+    def save(self, *, keep_old: bool = False, record: bool = False, progress: Progress | None = None) -> str | None:
         """Writes the edits into the file. They can still be undone, and saved again.
 
         The new file is written beside the old one and checked, and then takes its place in one step. On Windows that fails
@@ -243,11 +243,13 @@ class Editing:
         started from shows the new file afterwards.
 
         keep_old: keep the old file beside it, as in `dsm.old.tif`. Its path is returned.
+        record: whether the file says how it was made: the edits since it was last saved, in words, and the date. Without it,
+            a record the file had is taken out, since it no longer says how the file was made. `Raster.made_by` reads it.
         """
         if not self.has_unsaved:
             return None
         is_lossy, loses_layout = self._engine.losses()
-        copy = self._engine.prepare_save(progress)
+        copy = self._engine.prepare_save(bool(record), progress)
         for view in list(self._views):
             view.close()
         old = self._engine.finish_save(copy, self._raster._engine, bool(keep_old))
@@ -255,10 +257,15 @@ class Editing:
         warn_about_losses("the file", is_lossy, loses_layout)
         return None if old is None else os.fspath(old)
 
-    def save_as(self, path: Path, *, overwrite: bool = False, progress: Progress | None = None) -> None:
-        """Writes the raster with its edits to a new GeoTIFF file. The old file stays as it is, and keeps its unsaved edits."""
+    def save_as(
+        self, path: Path, *, overwrite: bool = False, record: bool = False, progress: Progress | None = None
+    ) -> None:
+        """Writes the raster with its edits to a new GeoTIFF file. The old file stays as it is, and keeps its unsaved edits.
+
+        record: as for `save`.
+        """
         is_lossy, loses_layout = self._engine.losses()
-        self._engine.save_as(to_path(path), bool(overwrite), progress)
+        self._engine.save_as(to_path(path), bool(overwrite), bool(record), progress)
         self._is_kept = True
         warn_about_losses("the new file", is_lossy and self.has_unsaved, loses_layout)
 

@@ -26,6 +26,10 @@ pub struct Arguments {
     /// Replace the result if it exists
     #[arg(long, conflicts_with = "in_place")]
     overwrite: bool,
+    /// Record in the file how it was made: the edit, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long)]
+    record: bool,
     /// Replace the file itself. That happens in one step, once the new one is complete and checked
     #[arg(long, conflicts_with = "result")]
     in_place: bool,
@@ -349,14 +353,14 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
 
     if let Some(result) = &arguments.result {
         let mut progress = Progress::new("Saving");
-        editing.save_as(result, arguments.overwrite, &mut |done| {
+        editing.save_as(result, arguments.overwrite, arguments.record, &mut |done| {
             progress.update(done)
         })?;
         drop(progress);
         tell_losses(&saving, edit.is_some(), "the new file");
     } else if editing.has_unsaved() {
         let mut progress = Progress::new("Saving");
-        let copy = editing.prepare_save(&mut |done| progress.update(done))?;
+        let copy = editing.prepare_save(arguments.record, &mut |done| progress.update(done))?;
         drop(progress);
         let old = editing.finish_save(copy, arguments.keep_old)?;
         tell_losses(&saving, edit.is_some(), "the file");

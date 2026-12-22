@@ -32,6 +32,7 @@ pub struct Options {
     tolerance: f64,
     layout: String,
     overwrite: bool,
+    record: bool,
 }
 
 /// How a new raster is stored, by the names that `storing` gives them.
@@ -43,6 +44,7 @@ pub struct Stored {
     tolerance: f64,
     layout: String,
     overwrite: bool,
+    record: bool,
 }
 
 impl Stored {
@@ -51,6 +53,7 @@ impl Stored {
             compression: compression(&self.compression, self.quality, self.tolerance)?,
             layout: layout(&self.layout)?,
             overwrite: self.overwrite,
+            record: self.record,
             ..Default::default()
         })
     }
@@ -87,6 +90,7 @@ impl Options {
             layout: layout(&self.layout)?,
             overwrite: self.overwrite,
             made_from,
+            record: self.record,
         })
     }
 }

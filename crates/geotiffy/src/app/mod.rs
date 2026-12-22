@@ -1,4 +1,5 @@
 mod about;
+mod about_file;
 mod analysing;
 mod background;
 mod basemaps;
@@ -35,6 +36,7 @@ mod saving;
 mod scene3d;
 mod sectioning;
 mod settings;
+mod settings_page;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
 mod sources;
@@ -288,6 +290,12 @@ struct App {
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
+    /// Whether the files that the tools write say how they were made: a switch in the settings, off unless turned on.
+    pub(super) record: bool,
+    /// The page of the settings, while it is open.
+    settings_page: bool,
+    /// The window "About this file", while it is open.
+    about_file: Option<about_file::AboutFile>,
 
     /// Measures in the coordinate system beside it, which is that of the map in the last frame.
     ruler: Option<(Option<Crs>, Ruler)>,
@@ -507,6 +515,9 @@ impl App {
             crs_choice: None,
             messages: Vec::new(),
             about: None,
+            record: false,
+            settings_page: false,
+            about_file: None,
             ruler: None,
             world: None,
             scale: None,
@@ -592,6 +603,8 @@ impl App {
         self.show_layers_dialog(&context);
         self.show_polygon_layers_dialog(&context);
         self.show_about(&context);
+        self.show_settings_page(&context);
+        self.show_about_file(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
         for action in actions {
@@ -1431,6 +1444,7 @@ impl App {
             }
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
+            Action::AboutFile(layer) => self.open_about_file(layer),
             Action::Move(layer, place) => self.map.move_to(layer, place),
             Action::Remove(layer) => {
                 self.leave(Leaving::Remove(layer), context);
@@ -1925,6 +1939,7 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        let record = self.record;
         self.write_found(
             context,
             ask,
@@ -1932,7 +1947,9 @@ impl App {
             None,
             move |file, overwrite| {
                 let source = filled.asked.source.file.path();
-                let written = filled.water.write_depths(file, &[source], overwrite);
+                let written = filled
+                    .water
+                    .write_depths(file, &[source], overwrite, record);
                 written
                     .map_err(|error| format!("The depth of the water cannot be written: {error}"))
             },
@@ -1947,6 +1964,7 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        let record = self.record;
         self.write_found(
             context,
             ask,
@@ -1954,7 +1972,7 @@ impl App {
             None,
             move |file, overwrite| {
                 let source = looked.asked.source.file.path();
-                let written = (looked.viewshed).write(file, &[source], overwrite, sighting);
+                let written = (looked.viewshed).write(file, &[source], overwrite, sighting, record);
                 written.map_err(|error| format!("What the eye sees cannot be written: {error}"))
             },
         );
@@ -2480,6 +2498,7 @@ impl App {
         });
         // Those of vector layers too: contours are written as such a file, and must not replace one that the map shows.
         order.layers = layers.chain(self.vector_files()).collect();
+        order.record = self.record;
         Some(order)
     }
 

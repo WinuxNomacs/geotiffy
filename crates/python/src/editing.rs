@@ -243,9 +243,11 @@ impl Editing {
         Ok((saving.is_lossy, saving.loses_layout))
     }
 
-    fn prepare_save(&self, py: Python, progress: Progress) -> PyResult<SavedCopy> {
+    fn prepare_save(&self, py: Python, record: bool, progress: Progress) -> PyResult<SavedCopy> {
         let copy = self.open.with(py, |editing| {
-            job::run(progress, |on_progress| editing.prepare_save(on_progress))
+            job::run(progress, |on_progress| {
+                editing.prepare_save(record, on_progress)
+            })
         })??;
         Ok(SavedCopy {
             open: Open::new(copy),
@@ -285,11 +287,12 @@ impl Editing {
         py: Python,
         result: PathBuf,
         overwrite: bool,
+        record: bool,
         progress: Progress,
     ) -> PyResult<()> {
         self.open.with(py, |editing| {
             job::run(progress, |on_progress| {
-                editing.save_as(&result, overwrite, on_progress)
+                editing.save_as(&result, overwrite, record, on_progress)
             })
         })?
     }

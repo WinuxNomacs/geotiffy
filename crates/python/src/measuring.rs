@@ -787,7 +787,7 @@ pub fn water(
     band: usize,
     level: Option<f64>,
     least_depth: f64,
-    depths: Option<(PathBuf, bool)>,
+    depths: Option<(PathBuf, bool, bool)>,
     progress: Progress,
 ) -> PyResult<Filled> {
     let crs = read(crs)?;
@@ -803,8 +803,8 @@ pub fn water(
         let water = job::run(progress, |on_progress| {
             placed.water(band, at, &filling, on_progress)
         })?;
-        if let Some((result, overwrite)) = depths {
-            (water.write_depths(&result, &[&path], overwrite)).map_err(failed)?;
+        if let Some((result, overwrite, record)) = depths {
+            (water.write_depths(&result, &[&path], overwrite, record)).map_err(failed)?;
         }
         Ok(Filled {
             ground: water.clicked,
@@ -860,6 +860,7 @@ pub fn viewshed(
     seen: Option<PathBuf>,
     heights_needed: Option<PathBuf>,
     overwrite: bool,
+    record: bool,
     progress: Progress,
 ) -> PyResult<Seen> {
     let crs = read(crs)?;
@@ -885,7 +886,7 @@ pub fn viewshed(
             (heights_needed, Sighting::HeightNeeded),
         ] {
             if let Some(file) = file {
-                (viewshed.write(&file, &[&path], overwrite, sighting)).map_err(failed)?;
+                (viewshed.write(&file, &[&path], overwrite, sighting, record)).map_err(failed)?;
             }
         }
         Ok(Seen {
@@ -944,6 +945,7 @@ pub fn flow(
     stream_area: Option<f64>,
     most_streams: Option<usize>,
     overwrite: bool,
+    record: bool,
     progress: Progress,
 ) -> PyResult<Flowed> {
     raster.open.with(py, |open| {
@@ -956,6 +958,7 @@ pub fn flow(
             basin_outlines: to.5,
             stream_area: stream_area.map(|hectares| hectares * 10_000.0),
             most_streams,
+            record,
         };
         let flow = job::run(progress, |on_progress| {
             open.raster.flow(band, &files, overwrite, on_progress)

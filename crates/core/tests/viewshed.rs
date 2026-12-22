@@ -332,10 +332,10 @@ fn what_is_seen_and_how_high_a_thing_must_be_are_written_as_files() {
         folder.path().join("height.tif"),
     );
     viewshed
-        .write(&seen, &[&file], false, Sighting::Seen)
+        .write(&seen, &[&file], false, Sighting::Seen, false)
         .unwrap();
     viewshed
-        .write(&height, &[&file], false, Sighting::HeightNeeded)
+        .write(&height, &[&file], false, Sighting::HeightNeeded, false)
         .unwrap();
     let read = |path: &Path| {
         let dataset = Dataset::open(path).unwrap();
@@ -372,7 +372,7 @@ fn what_is_seen_and_how_high_a_thing_must_be_are_written_as_files() {
     assert!(at(&heights, (101, 0)).is_nan());
     // The file it is made from is never replaced.
     let error = viewshed
-        .write(&file, &[&file], true, Sighting::Seen)
+        .write(&file, &[&file], true, Sighting::Seen, false)
         .unwrap_err();
     assert!(!error.to_string().is_empty());
 }

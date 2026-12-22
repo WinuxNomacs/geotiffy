@@ -22,6 +22,7 @@ use crate::error::{Error, Result};
 use crate::formula::Program;
 use crate::gaps::Gaps;
 use crate::job::{OnProgress, report};
+use crate::made_by::Recording;
 use crate::numbers::Numbers;
 use crate::parts::Parts;
 use crate::raster::{Raster, Window};
@@ -98,6 +99,8 @@ pub(crate) struct Computed<'a> {
     /// What can mark pixels instead, the best one last, when a real value of the files is the one that `marking` names: then
     /// everything is written again with that. `None` when such a value may become the one beside it.
     pub(crate) other_markings: Option<Vec<Marking>>,
+    /// How the file is made, when it is to say so.
+    pub(crate) recording: Option<Recording>,
 }
 
 /// What each pixel of the result is worked out with, from the values of other bands there and around it.
@@ -416,6 +419,9 @@ impl Computed<'_> {
         }
         for (key, value) in about {
             new.set_metadata_item(&key, &value, "")?;
+        }
+        if let Some(recording) = &self.recording {
+            recording.write(&mut new)?;
         }
         if let Some(crs) = &self.crs {
             new.set_spatial_ref(crs)?;

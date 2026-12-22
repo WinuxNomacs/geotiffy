@@ -52,6 +52,8 @@ pub struct Settings {
     /// What shows behind the layers, by its word, and the colour of one's own as `#rrggbb`.
     pub background: String,
     pub background_colour: String,
+    /// Whether the files that the tools write say how they were made.
+    pub record: bool,
 }
 
 /// Where a panel is.
@@ -84,6 +86,7 @@ impl App {
             services: self.basemaps.kept_services(),
             background,
             background_colour,
+            record: self.record,
         }
     }
 
@@ -110,6 +113,8 @@ impl App {
         self.folders = Folders::new(settings.folders);
         (self.basemaps).use_settings(settings.basemaps, &settings.services);
         self.background = Background::of_keys(&settings.background, &settings.background_colour);
+        self.record = settings.record;
+        self.editing.record = settings.record;
     }
 
     /// Puts a file or project first in "Recent".

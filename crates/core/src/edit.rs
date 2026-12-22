@@ -88,6 +88,53 @@ pub struct Edit {
     pub change: Change,
 }
 
+impl Edit {
+    /// What it does, in words, for the record of how a file was made.
+    pub(crate) fn words(&self) -> String {
+        let number = crate::identify::number_text;
+        let numbers = |values: &[f64]| {
+            values
+                .iter()
+                .map(|&value| number(value))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let change = match &self.change {
+            Change::Values(values) => format!("set to {}", numbers(values)),
+            Change::NoData => "set to no data".to_owned(),
+            Change::Fill {
+                only_gaps: true, ..
+            } => "gaps filled from the data around".to_owned(),
+            Change::Fill { .. } => "filled from the data around".to_owned(),
+            Change::Add(values) => format!("{} added", numbers(values)),
+            Change::Multiply(values) => format!("multiplied by {}", numbers(values)),
+            Change::Smooth { radius } => format!("smoothed, {radius} pixels around"),
+        };
+        let spot = match &self.spot {
+            Spot::Pixel { column, row } => format!("the pixel in column {column}, row {row}"),
+            Spot::Inside(cut) => match &cut.shape {
+                crate::cut::Shape::Area(_) => "pixels in a rectangle".to_owned(),
+                crate::cut::Shape::Polygons(_) => "pixels in polygons".to_owned(),
+            },
+            Spot::Stroke { .. } => "pixels along a stroke".to_owned(),
+            Spot::Everywhere => "every pixel".to_owned(),
+        };
+        let bands = match self.bands.as_slice() {
+            [] => String::new(),
+            [band] => format!(", band {band}"),
+            bands => format!(
+                ", bands {}",
+                bands
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        };
+        format!("{change}: {spot}{bands}")
+    }
+}
+
 /// What an edit did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edited {
@@ -133,6 +180,8 @@ pub struct Editing {
     pub(crate) originals: Changed,
     /// The number of the next files with pieces.
     pub(crate) next: usize,
+    /// How many of the steps the file holds since it was last saved.
+    pub(crate) saved_at: usize,
 }
 
 /// What the raster says about itself.
@@ -145,6 +194,8 @@ pub(crate) struct About {
 struct Step {
     changed: Changed,
     about: About,
+    /// What it did, in words, for the record of how a file was made.
+    words: String,
 }
 
 #[derive(Debug, Clone)]
@@ -225,6 +276,7 @@ impl Editing {
             at: 0,
             originals: Changed::new(),
             next: 0,
+            saved_at: 0,
         })
     }
 
@@ -300,7 +352,7 @@ impl Editing {
             let (edited, changed, about) =
                 self.retouch_pixels(&retouch, reader, window, chosen.as_ref(), on_progress)?;
             if edited.is_different {
-                self.add(changed, about);
+                self.add(changed, about, edit.words());
             }
             return Ok(edited);
         }
@@ -393,7 +445,7 @@ impl Editing {
         }
         let is_different = !changed.is_empty() || about != *self.about();
         if is_different {
-            self.add(changed, about);
+            self.add(changed, about, edit.words());
         }
         Ok(Edited {
             pixels,
@@ -598,13 +650,38 @@ impl Editing {
                 on_progress,
             )?;
         }
-        self.add(changed, about);
+        let words = match change_pixels {
+            true => "what the file says about itself, and the pixels with the old nodata value",
+            false => "what the file says about itself",
+        };
+        self.add(changed, about, words.to_owned());
         Ok(true)
     }
 
-    fn add(&mut self, changed: Changed, about: About) {
+    /// How many steps of the edits are not undone.
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// What the edits since the file was last saved did, in words, the first first.
+    pub(crate) fn steps_in_words(&self) -> Vec<String> {
+        if self.at < self.saved_at {
+            return vec![match self.saved_at - self.at {
+                1 => "1 edit undone".to_owned(),
+                count => format!("{count} edits undone"),
+            }];
+        }
+        let steps = self.steps[self.saved_at..self.at].iter();
+        steps.map(|step| step.words.clone()).collect()
+    }
+
+    fn add(&mut self, changed: Changed, about: About, words: String) {
         self.steps.truncate(self.at);
-        self.steps.push(Step { changed, about });
+        self.steps.push(Step {
+            changed,
+            about,
+            words,
+        });
         self.at += 1;
         self.next += 1;
     }

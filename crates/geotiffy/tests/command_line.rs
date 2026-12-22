@@ -862,6 +862,79 @@ fn convert_writes_what_was_asked_for_and_replaces_nothing_unasked() {
 }
 
 #[test]
+fn record_says_in_the_file_how_it_was_made_and_info_shows_it() {
+    let (folder, path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name).display().to_string();
+    let source = path.display().to_string();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let done = |arguments: &[&str]| {
+        let (code, _, errors) = run(arguments);
+        assert_eq!((code, errors.as_str()), (Some(0), ""), "{arguments:?}");
+    };
+    let made_by = |file: &str| {
+        let (_, text, _) = run(&["info", "--json", file]);
+        serde_json::from_str::<Value>(&text).unwrap()["made_by"].take()
+    };
+
+    let converted = at("converted.tif");
+    done(&[
+        "convert",
+        &source,
+        &converted,
+        "--compression",
+        "lzw",
+        "--record",
+    ]);
+    let doubled = at("doubled.tif");
+    done(&["calculate", "A * 2", &converted, &doubled, "--record"]);
+
+    let record = made_by(&doubled);
+    assert_eq!(record["tool"], "calculate");
+    assert_eq!(record["read"][0]["name"], "converted.tif");
+    let before = &record["read"][0]["made_by"];
+    assert_eq!(before["tool"], "convert");
+    assert_eq!(before["read"][0]["name"], "sample.tif");
+    let settings = before["settings"].as_array().unwrap();
+    assert!(
+        settings.contains(&json!({"name": "Compression", "value": "LZW"})),
+        "{settings:?}"
+    );
+    // Only names: the folders the files were in stay on this computer.
+    let folder_name = folder.path().file_name().unwrap().to_string_lossy();
+    assert!(
+        !record.to_string().contains(folder_name.as_ref()),
+        "{record}"
+    );
+
+    let (_, text, _) = run(&["info", &doubled]);
+    for expected in [
+        "Made by       Geotiffy ",
+        ", calculate, ",
+        "              Formula: A * 2",
+        "              Read converted.tif",
+        "                made by Geotiffy ",
+        "                  Compression: LZW",
+        "                  Read sample.tif",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+
+    // Unless asked, nothing is recorded, and the record of the file read is not carried over.
+    let plain = at("plain.tif");
+    done(&["calculate", "A * 2", &converted, &plain]);
+    assert_eq!(made_by(&plain), Value::Null);
+    assert!(!run(&["info", &plain]).1.contains("Made by"));
+
+    // The tools that write a file only when asked take --record only with it.
+    let (code, _, errors) = run(&["water", &source, "--at", "501000,4982000", "--record"]);
+    assert_eq!(code, Some(2), "{errors}");
+}
+
+#[test]
 fn convert_changes_the_area_grid_bands_and_numbers() {
     let (folder, path) = sample("sample.tif");
     let result = folder.path().join("result.tif");

@@ -146,7 +146,7 @@ impl Raster {
 
     /// Everything that the file says about itself.
     fn info<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let (info, position, metadata, is_live) = (self.open.with(py, |open| {
+        let (info, position, metadata, is_live, made_by) = (self.open.with(py, |open| {
             let metadata = open.raster.description()?.metadata;
             let is_live = matches!(open.source, Source::Live(_));
             Ok((
@@ -154,6 +154,7 @@ impl Raster {
                 open.raster.position(),
                 metadata,
                 is_live,
+                open.raster.made_by().map(|made| made.text()),
             ))
         })?)
         .map_err(failed)?;
@@ -188,6 +189,7 @@ impl Raster {
             entries.set_item(key, value)?;
         }
         about.set_item("metadata", entries)?;
+        about.set_item("made_by", made_by)?;
         Ok(about)
     }
 

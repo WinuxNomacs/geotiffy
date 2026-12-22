@@ -13,6 +13,7 @@ use crate::cut::Outlines;
 use crate::error::{Error, Result};
 use crate::formula::{Formula, Named};
 use crate::job::{OnProgress, report};
+use crate::made_by::Setting;
 use crate::placed::Affine;
 use crate::raster::{Raster, Window};
 use crate::task::{Task, planned, values_together};
@@ -137,6 +138,35 @@ pub fn line_up(
                 ..Default::default()
             };
             let mut plan = Plan::of(&[source], None, &own, false)?;
+            let number = crate::identify::number_text;
+            let unit = shift
+                .unit
+                .as_deref()
+                .map_or_else(String::new, |unit| format!(" {unit}"));
+            let recording = options
+                .recording("lineup", &[source, other])
+                .with_first(vec![
+                    said("Band", band.to_string()),
+                    said("Band of the other surface", other_band.to_string()),
+                    said(
+                        "Farthest",
+                        how.farthest.map_or_else(
+                            || "as far as found".to_owned(),
+                            |far| format!("{} pixels", number(far)),
+                        ),
+                    ),
+                    said(
+                        "Shift",
+                        format!(
+                            "{}{unit} east, {}{unit} north",
+                            number(shift.distance.0),
+                            number(shift.distance.1)
+                        ),
+                    ),
+                ]);
+            if options.record {
+                plan.record(recording.clone());
+            }
             plan.move_by(shift.pixels);
             plan.check_room(new, options.compression)?;
             let Some(unchanged) = &how.unchanged else {
@@ -167,6 +197,19 @@ pub fn line_up(
                 ..Default::default()
             };
             let mut plan = planned(&Task::Calculate(formula), &files, &stored)?;
+            if options.record {
+                let outlines = match unchanged.list.len() {
+                    1 => "inside 1 outline".to_owned(),
+                    count => format!("inside {count} outlines"),
+                };
+                plan.record(recording.with(
+                    "Heights moved by",
+                    format!(
+                        "{}, the median difference on unchanged ground {outlines}",
+                        number(-height)
+                    ),
+                ));
+            }
             plan.write(new, &stored, &mut |done| on_progress(0.6 + done * 0.4))?;
             lined_up = Some(LinedUp {
                 shift,
@@ -181,6 +224,13 @@ pub fn line_up(
         let doing = format_args!("cannot write a lined up copy to {}", result.display());
         about_making(error, doing)
     })
+}
+
+fn said(name: &str, value: String) -> Setting {
+    Setting {
+        name: name.to_owned(),
+        value,
+    }
 }
 
 /// The median of how much higher the first surface lies than the other inside the outlines, and how many pixels say so.

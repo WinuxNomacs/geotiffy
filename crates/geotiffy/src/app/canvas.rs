@@ -655,6 +655,14 @@ impl App {
             self.save_picture(&context, frame);
         }
         ui.separator();
+        if item(
+            ui,
+            "Settings",
+            true,
+            "Your own settings, kept on this computer",
+        ) {
+            self.settings_page = true;
+        }
         let hint = "Which version this is, and the licences of everything inside";
         if item(ui, "About Geotiffy", true, hint) {
             self.about = Some(About::new(&context));

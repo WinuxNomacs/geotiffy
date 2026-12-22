@@ -15,7 +15,9 @@ use crate::description::{control_points, same_nodata};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
 use crate::gaps::{FARTHEST, FillGaps, Gaps};
+use crate::identify::number_text;
 use crate::job::{OnProgress, report};
+use crate::made_by::{self, Recording, Setting as Said, crs_words};
 use crate::new_file::NewFile;
 use crate::numbers::Numbers;
 use crate::parts::Parts;
@@ -42,6 +44,22 @@ pub enum Compression {
     Rounded {
         tolerance: f64,
     },
+}
+
+impl Compression {
+    /// In words, for the record of how a file was made.
+    pub(crate) fn words(self) -> String {
+        match self {
+            Compression::None => "none".to_owned(),
+            Compression::Lzw => "LZW".to_owned(),
+            Compression::Deflate => "Deflate".to_owned(),
+            Compression::Zstd => "Zstandard".to_owned(),
+            Compression::Jpeg { quality } => format!("JPEG, quality {quality}"),
+            Compression::Rounded { tolerance } => {
+                format!("rounded to within {}", number_text(tolerance))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -84,6 +102,17 @@ impl Resampling {
             Resampling::Cubic => "cubic",
             Resampling::Average => "average",
             Resampling::MostCommon => "mode",
+        }
+    }
+
+    /// In words, for the record of how a file was made.
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Resampling::Nearest => "nearest",
+            Resampling::Bilinear => "bilinear",
+            Resampling::Cubic => "cubic",
+            Resampling::Average => "average",
+            Resampling::MostCommon => "most common",
         }
     }
 
@@ -132,6 +161,8 @@ pub struct ConvertOptions {
     pub overwrite: bool,
     /// Files that the options come from, such as the one with the polygons of `cut`. The result never replaces them.
     pub made_from: Vec<PathBuf>,
+    /// Whether the result records how it was made: the tool, these options in words, the date and the files read, by name.
+    pub record: bool,
 }
 
 /// The pixels of another file, for a result that is to lie on them: its coordinate system, and where its pixels lie.
@@ -202,6 +233,97 @@ impl ConvertOptions {
             Some(like) => like.crs.as_ref(),
             None => self.crs.as_ref(),
         }
+    }
+
+    /// What a tool records that reads these files with these options, and then those its options name.
+    pub(crate) fn recording(&self, tool: &str, sources: &[&Raster]) -> Recording {
+        let read = sources
+            .iter()
+            .fold(Recording::new(tool), |recording, source| {
+                recording.reading(source)
+            });
+        let read = self
+            .made_from
+            .iter()
+            .fold(read, |recording, file| recording.reading_file(file));
+        read.with_all(self.settings())
+    }
+
+    /// The options in words, for the record of how a file was made. What stays as it is in the source is left out, but
+    /// for how the file is stored.
+    pub(crate) fn settings(&self) -> Vec<Said> {
+        let mut said = Vec::new();
+        let mut say = |name: &str, value: String| {
+            said.push(Said {
+                name: name.to_owned(),
+                value,
+            })
+        };
+        if let Some(cut) = &self.cut {
+            let value = match &cut.shape {
+                Shape::Area(area) => format!(
+                    "{} to {} across, {} to {} up",
+                    number_text(area.west),
+                    number_text(area.east),
+                    number_text(area.south),
+                    number_text(area.north)
+                ),
+                Shape::Polygons(polygons) => match polygons.len() {
+                    1 => "inside 1 polygon".to_owned(),
+                    count => format!("inside {count} polygons"),
+                },
+            };
+            say("Cut", value);
+        }
+        if let Some(crs) = self.wanted_crs() {
+            say("Coordinate system", crs_words(crs));
+        }
+        if self.like.is_some() {
+            say("Pixels", "those of another file".to_owned());
+        }
+        if let Some(size) = self.pixel_size {
+            say("Pixel size", number_text(size));
+        }
+        if let Some(resampling) = self.resampling {
+            say("Resampling", resampling.words().to_owned());
+        }
+        if !self.bands.is_empty() {
+            let bands: Vec<String> = self.bands.iter().map(usize::to_string).collect();
+            say("Bands", bands.join(", "));
+        }
+        if let Some(fill) = &self.fill_gaps {
+            let mut value = format!("up to {} pixels away", fill.distance);
+            if let Some(times) = fill.smoothing.filter(|&times| times > 0) {
+                value += &format!(", smoothed {times} times");
+            }
+            say("Gaps filled", value);
+        }
+        if let Some(numbers) = self.numbers {
+            say("Kind of number", numbers.name().to_owned());
+            if let Some(fit) = match self.fit {
+                Fit::Refuse => None,
+                Fit::CutOff => Some("values that do not fit are cut off".to_owned()),
+                Fit::Stretch(None) => Some("stretched from the lowest to the highest".to_owned()),
+                Fit::Stretch(Some(range)) => Some(format!(
+                    "stretched from {} to {}",
+                    number_text(range.low()),
+                    number_text(range.high())
+                )),
+            } {
+                say("Values", fit);
+            }
+        }
+        say("Compression", self.compression.words());
+        say(
+            "Layout",
+            match self.layout {
+                Layout::Tiles => "tiles",
+                Layout::Strips => "strips",
+                Layout::CloudOptimized => "cloud-optimized",
+            }
+            .to_owned(),
+        );
+        said
     }
 
     pub(crate) fn check_like(&self) -> Result<()> {
@@ -276,6 +398,14 @@ impl Plan<'_> {
             return vec![self.source];
         };
         computed.sheets.iter().map(|sheet| sheet.source).collect()
+    }
+
+    /// Makes the file say how it was made.
+    pub(crate) fn record(&mut self, recording: Recording) {
+        if let Some(computed) = &mut self.computed {
+            computed.recording = Some(recording.clone());
+        }
+        self.recording = Some(recording);
     }
 
     /// Keeps only these pixels of its window.
@@ -388,6 +518,15 @@ fn make(
         .collect();
     write_new(&files, result, options.overwrite, |new| {
         let mut plan = Plan::new(sources, joining, options)?;
+        if options.record {
+            let tool = match joining {
+                Some(Joining::OnTop) => "merge",
+                Some(Joining::AsBands) => "stack",
+                None if options.fill_gaps.is_some() => "fill",
+                None => "convert",
+            };
+            plan.record(options.recording(tool, sources));
+        }
         plan.check_room(new, options.compression)?;
         plan.write(new, options, on_progress)
     })
@@ -482,6 +621,8 @@ pub(crate) struct Plan<'a> {
     pub(crate) resampling: Option<Resampling>,
     /// Between two values lies no meaning.
     pub(crate) has_classes: bool,
+    /// How the file is made, when it is to say so.
+    pub(crate) recording: Option<Recording>,
 }
 
 impl<'a> Plan<'a> {
@@ -655,6 +796,7 @@ impl<'a> Plan<'a> {
                 computed: None,
                 resampling: None,
                 has_classes,
+                recording: None,
             });
         }
 
@@ -835,10 +977,12 @@ impl<'a> Plan<'a> {
                 fit: options.fit,
                 marking,
                 other_markings,
+                recording: None,
             }),
             picked,
             resampling,
             has_classes,
+            recording: None,
         })
     }
 
@@ -906,7 +1050,14 @@ impl<'a> Plan<'a> {
         let path = self.write_aside(new, &mut |done| on_progress(done * 0.5))?;
         let pixels = Raster::open(&path)?;
         let half = &mut |done| on_progress(0.5 + done * 0.5);
-        store_again(&pixels, new, options, self.has_classes, half)
+        store_again(
+            &pixels,
+            new,
+            options,
+            self.has_classes,
+            self.recording.clone(),
+            half,
+        )
     }
 
     /// Writes the pixels to a file that lies beside the new one only as long as that is being written.
@@ -960,6 +1111,13 @@ impl<'a> Plan<'a> {
             && info.bands.iter().any(|band| band.overviews > 0)
         {
             arguments.extend(["-co", "COPY_SRC_OVERVIEWS=YES"].map(String::from));
+        }
+        match &self.recording {
+            Some(recording) => arguments.extend(recording.arguments()),
+            None if made_by::has_record(self.source.dataset()) => {
+                arguments.extend(made_by::leave_out());
+            }
+            None => {}
         }
         translate(self.source.dataset(), result, &arguments, &mut |done| {
             on_progress(done * WRITING)
@@ -1059,6 +1217,7 @@ pub(crate) fn store_again(
     new: &NewFile,
     options: &ConvertOptions,
     has_classes: bool,
+    recording: Option<Recording>,
     on_progress: OnProgress,
 ) -> Result<()> {
     let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
@@ -1072,7 +1231,9 @@ pub(crate) fn store_again(
         layout: options.layout,
         has_classes,
     };
-    Plan::new(&[pixels], None, &as_they_are)?.copy(new.path(), store, on_progress)
+    let mut plan = Plan::new(&[pixels], None, &as_they_are)?;
+    plan.recording = recording;
+    plan.copy(new.path(), store, on_progress)
 }
 
 /// Reads every block of a new file, for when nothing says what its pixels should be.
