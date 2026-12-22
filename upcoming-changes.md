@@ -426,9 +426,13 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    CSV", the points in the colours of Vik over the map and the ground in 3D; tested in `app/tests/analysing.rs`).
    Seen in the real window on Windows (`survey.ps1` of `check-window`, new), in README and CHANGELOG. Part 1 is done: the full suite on
    Windows (1206) and in el9 (1203, and Python 208), and the window in WSL.
-   Part 2 is drafted on branch `surface-trust-values`, not yet built.
-2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares and
-   percent of the zone. `zones --values`, Python `zones(..., values=True)`.
+   Part 2 is built and tested on Windows (2026-12-22): `Zone::value_areas` and `Zoned::value_table` (`crates/core/src/zones.rs`, tests
+   in `crates/core/tests/zones.rs`), `zones --values` (text below the zones in their unit, JSON `values`, CSV a row per value in each
+   zone; `tests/command_line.rs`), "Area of each value" in the panel "Results" with "Save the area of each value as CSV" (`app/summing.rs`,
+   `app/tests/analysing.rs`, and seen in the real window with `polygon-layers.ps1` on byte classes), and Python `zones(..., values=True)`
+   (`ZoneValue`). By data type, as the most common value: a band of fractions is refused. Next: the full suites, el9, then part 3.
+2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
+   metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers
    along each. The chart shows one section, with buttons to step through them, and the sections are drawn on the map. With two surfaces, the
    area of cut and of fill in each section, and the volume between sections (average end areas), beside the volume from the grid as a check.

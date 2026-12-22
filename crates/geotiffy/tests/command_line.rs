@@ -2396,33 +2396,54 @@ fn zones_and_volumes_are_printed_in_three_ways() {
         .skip(1)
         .map(|line| line.split_whitespace().collect())
         .collect();
-    assert_eq!(
-        rows,
-        [
-            ["Zone", "Value", "Pixels", "Hectares", "Percent"],
-            ["1", "10", "1199", "11.9900", "99.92"],
-            ["1", "77", "1", "0.0100", "0.08"],
-            ["2", "10", "1200", "12.0000", "100.00"]
-        ]
-    );
+    assert_eq!(rows[0].join(" "), "Zone Value Pixels Square metres Percent");
+    // Areas are on the ground, where UTM stretches the map a little this far from its middle.
+    let expected = [
+        ["1", "10", "1199", "119900", "99.92"],
+        ["1", "77", "1", "100", "0.08"],
+        ["2", "10", "1200", "120000", "100.00"],
+    ];
+    assert_eq!(rows.len(), 4);
+    // The unit is that of the zones above: square metres.
+    for (row, expected) in rows[1..].iter().zip(expected) {
+        let area: f64 = row[3].parse().unwrap();
+        let roughly: f64 = expected[3].parse().unwrap();
+        assert!((area / roughly - 1.0).abs() < 2e-3, "{row:?}");
+        let [zone, value, pixels, _, percent] = expected;
+        assert_eq!(
+            [row[0], row[1], row[2], row[4]],
+            [zone, value, pixels, percent]
+        );
+    }
     let (_, text, _) = run(&[&by_values[..], &["--json"]].concat());
     let json: Value = serde_json::from_str(&text).unwrap();
+    let zone = &json["zones"][0];
+    let value = &zone["values"][1];
     assert_eq!(
-        json["zones"][0]["values"][1],
-        json!({"value": 77.0, "pixels": 1, "area": 100.0, "percent": 100.0 / 1200.0})
+        (&value["value"], &value["pixels"]),
+        (&json!(77.0), &json!(1))
     );
+    let (area, all) = (
+        value["area"].as_f64().unwrap(),
+        zone["area"].as_f64().unwrap(),
+    );
+    assert!((area - 100.0).abs() < 0.2, "{value}");
+    assert!((value["percent"].as_f64().unwrap() - area * 100.0 / all).abs() < 1e-12);
     assert_eq!(json["zones"][1]["values"].as_array().unwrap().len(), 1);
     let (_, text, _) = run(&[&by_file[..], &["--json"]].concat());
     let json: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(json["zones"][0].get("values"), None);
     let (_, text, _) = run(&[&by_values[..], &["--csv"]].concat());
-    assert_eq!(
-        text.lines().take(2).collect::<Vec<_>>(),
-        ["zone,value,pixels,area,percent", "1,10,1199,119900,99.91666666666667"]
-    );
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("zone,value,pixels,area,percent"));
+    assert!(lines.next().unwrap().starts_with("1,10,1199,"), "{text}");
+    assert_eq!(lines.count(), 2);
     let (code, _, errors) = run(&[&by_file[..], &["--values"]].concat());
     assert_eq!(code, Some(1));
-    assert!(errors.contains("--values needs a band of whole numbers"), "{errors}");
+    assert!(
+        errors.contains("--values needs a band of whole numbers"),
+        "{errors}"
+    );
 
     let corners = squares[0].map(|(x, y)| format!("{x},{y}")).join(",");
     let within = ["volume", &hills, "--outline", &corners];

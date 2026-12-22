@@ -1089,7 +1089,8 @@ fn zones_of_whole_numbers_give_the_area_of_each_value_in_each() {
     window.get_by_label("45.00 %");
 
     let context = window.ctx.clone();
-    let Some(Action::SaveTable { table, sources, .. }) = app(&mut window).analysing.summing.value_table()
+    let Some(Action::SaveTable { table, sources, .. }) =
+        app(&mut window).analysing.summing.value_table()
     else {
         panic!("there is nothing to save");
     };
@@ -1098,15 +1099,26 @@ fn zones_of_whole_numbers_give_the_area_of_each_value_in_each() {
     app(&mut window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
     wait(&mut window, "the table", is_quiet);
     let saved = fs::read_to_string(&csv).unwrap();
-    assert_eq!(
-        saved.trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(),
-        [
-            "zone,value,pixels,area,percent",
-            "Upper field,10,400,40000,100",
-            "Across,10,220,22000,55",
-            "Across,30,180,18000,45"
-        ]
-    );
+    let mut rows = saved.trim_start_matches('\u{feff}').lines();
+    assert_eq!(rows.next(), Some("zone,value,pixels,area,percent"));
+    // Areas are on the ground, where UTM stretches the map a little this far from its middle.
+    let expected = [
+        ("Upper field", "10", "400", 100.0),
+        ("Across", "10", "220", 55.0),
+        ("Across", "30", "180", 45.0),
+    ];
+    let rows: Vec<Vec<&str>> = rows.map(|row| row.split(',').collect()).collect();
+    assert_eq!(rows.len(), 3);
+    for (row, (zone, value, pixels, percent)) in rows.iter().zip(expected) {
+        assert_eq!(row[..3], [zone, value, pixels]);
+        let area: f64 = row[3].parse().unwrap();
+        let square_metres = pixels.parse::<f64>().unwrap() * 100.0;
+        assert!((area / square_metres - 1.0).abs() < 2e-3, "{row:?}");
+        assert!(
+            (row[4].parse::<f64>().unwrap() - percent).abs() < 1e-4,
+            "{row:?}"
+        );
+    }
 }
 
 #[test]

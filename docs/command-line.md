@@ -246,8 +246,8 @@ Numbers about the values in each of several zones. Either one is needed:
   is its band. 100,000 zones at most. A rotated first file is brought onto an upright grid, so its values are then interpolated.
 
 - `--band`: the band to sum up, counted from 1, which is the default.
-- `--values`: also the area of each value in each zone, for a band of whole numbers such as classes. The text gives it in hectares, or
-  in square units of the file, below the zones. A band of fractions, or zones with more than 5 million different values together, is
+- `--values`: also the area of each value in each zone, for a band of whole numbers such as classes. The text gives it below the zones, in
+  square metres, or in square units of the file. A band of fractions, or zones with more than 5 million different values together, is
   refused.
 - `--csv`: a table with commas, with the same names as in JSON. With `--values`, a row for each value in each zone instead: `zone`,
   `value`, `pixels`, `area` and `percent`.

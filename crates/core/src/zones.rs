@@ -51,6 +51,16 @@ pub struct Zone {
     pub value_areas: Option<Vec<ValueArea>>,
 }
 
+impl Zone {
+    /// How much of the zone's area with data an area is, in percent: 0 of a zone without data.
+    pub fn percent(&self, area: f64) -> f64 {
+        match self.area > 0.0 {
+            true => area * 100.0 / self.area,
+            false => 0.0,
+        }
+    }
+}
+
 /// How much of a zone one value covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ValueArea {
@@ -234,7 +244,7 @@ impl Zoned {
                     Cell::Number(found.value),
                     Cell::Count(found.pixels),
                     Cell::Number(found.area),
-                    Cell::Number(percent(found.area, zone.area)),
+                    Cell::Number(zone.percent(found.area)),
                 ]);
             }
         }
@@ -277,13 +287,5 @@ fn zone_cell(name: &ZoneName) -> Cell {
     match name {
         ZoneName::Text(name) => Cell::Text(name.clone()),
         ZoneName::Value(value) => Cell::Number(*value),
-    }
-}
-
-/// How much of a whole a part is, in percent: 0 of nothing.
-fn percent(part: f64, whole: f64) -> f64 {
-    match whole > 0.0 {
-        true => part * 100.0 / whole,
-        false => 0.0,
     }
 }

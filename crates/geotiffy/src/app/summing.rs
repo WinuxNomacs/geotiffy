@@ -1496,10 +1496,7 @@ fn show_value_areas(
     let titles = ["Zone", "Value", "Area", "Share"];
     show_table(ui, &titles, rows.len(), |row| {
         let (zone, found) = rows[row];
-        let share = match zone.area > 0.0 {
-            true => found.area * 100.0 / zone.area,
-            false => 0.0,
-        };
+        let share = zone.percent(found.area);
         vec![
             match &zone.name {
                 ZoneName::Text(name) => name.clone(),

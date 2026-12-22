@@ -4,7 +4,7 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Crs, Outlines, Raster, Ruler, ValueArea, Zone, ZoneName, Zoned, Zones};
+use geotiffy_core::{Crs, Outlines, Raster, Ruler, Zone, ZoneName, Zoned, Zones};
 use tempfile::TempDir;
 use test_files::{HEIGHT, WIDTH, hill};
 
@@ -102,6 +102,25 @@ fn assert_sums_up(zone: &Zone, values: &[f64]) {
     ] {
         let away = (found - expected).abs();
         assert!(away <= 1e-9 * expected.abs().max(1.0), "{found} {expected}");
+    }
+}
+
+/// The values in a zone, with their pixels, measured on the ground: their areas make up that of the zone, each in proportion to its
+/// pixels, as far as the scale of the map changes across it.
+fn assert_covers(zone: &Zone, expected: &[(f64, u64)]) {
+    let found = zone.value_areas.as_ref().unwrap();
+    let pixels: Vec<(f64, u64)> = found.iter().map(|it| (it.value, it.pixels)).collect();
+    assert_eq!(pixels, expected, "{}", zone.name);
+    let all: f64 = found.iter().map(|it| it.area).sum();
+    assert!(
+        (all - zone.area).abs() <= 1e-9 * zone.area,
+        "{all} {}",
+        zone.area
+    );
+    let each = zone.area / zone.pixels as f64;
+    for it in found {
+        let share = it.area / (it.pixels as f64 * each);
+        assert!((share - 1.0).abs() < 1e-3, "{it:?}");
     }
 }
 
@@ -258,15 +277,11 @@ fn a_large_file_gives_the_same_as_its_values() {
         let most = counts.iter().max().unwrap();
         let most_common = counts.iter().position(|count| count == most).unwrap();
         assert_eq!(zone.most_common, Some(most_common as f64));
-        let covered: Vec<ValueArea> = (counts.iter().enumerate())
+        let covered: Vec<(f64, u64)> = (counts.iter().enumerate())
             .filter(|(_, pixels)| **pixels > 0)
-            .map(|(value, &pixels)| ValueArea {
-                value: value as f64,
-                pixels,
-                area: pixels as f64 * PIXEL * PIXEL,
-            })
+            .map(|(value, &pixels)| (value as f64, pixels))
             .collect();
-        assert_eq!(zone.value_areas.as_ref(), Some(&covered));
+        assert_covers(zone, &covered);
     }
 
     let mut calls = 0;
@@ -573,7 +588,10 @@ fn the_most_common_value_is_left_out_when_there_are_too_many() {
     assert!(!found.in_metres);
     let zone = &found.zones[0];
     assert_eq!((zone.pixels, zone.most_common), (5_250_000, None));
-    assert_eq!((zone.value_areas.as_ref(), found.value_table()), (None, None));
+    assert_eq!(
+        (zone.value_areas.as_ref(), found.value_table()),
+        (None, None)
+    );
     assert_eq!(zone.area, 5_250_000.0);
 }
 
@@ -606,33 +624,35 @@ fn each_value_of_whole_numbers_has_its_area_in_each_zone() {
     let areas = at("areas.shp");
     test_files::write_shapefile(&areas, &outlines, Some(32631));
     let found = by_outlines(&file, &areas, None).unwrap();
-    let pixels = |value: f64, pixels: u64| ValueArea {
-        value,
-        pixels,
-        area: pixels as f64 * PIXEL * PIXEL,
-    };
-    assert_eq!(
-        found.zones[0].value_areas,
-        Some(vec![pixels(1.0, 50), pixels(2.0, 100)])
-    );
-    assert_eq!(found.zones[1].value_areas, Some(vec![pixels(5.0, 600)]));
+    assert_covers(&found.zones[0], &[(1.0, 50), (2.0, 100)]);
+    assert_covers(&found.zones[1], &[(5.0, 600)]);
     let table = found.value_table().unwrap().csv();
     let mut rows = table.lines();
     assert_eq!(rows.next(), Some("zone,value,pixels,area,percent"));
-    let rest: Vec<&str> = rows.collect();
-    let share = 100.0 / 3.0;
-    assert_eq!(
-        rest,
-        [
-            format!("1,1,50,5000,{share}"),
-            format!("1,2,100,10000,{}", 2.0 * share),
-            "2,5,600,60000,100".to_owned()
-        ]
+    let rows: Vec<Vec<f64>> = rows
+        .map(|row| row.split(',').map(|it| it.parse().unwrap()).collect())
+        .collect();
+    let zones = &found.zones;
+    let covered = [&zones[0], &zones[0], &zones[1]]
+        .into_iter()
+        .zip([0, 1, 0])
+        .map(|(zone, place)| zone.value_areas.as_ref().unwrap()[place].area);
+    let expected = [(1.0, 1.0, 50.0), (1.0, 2.0, 100.0), (2.0, 5.0, 600.0)];
+    for ((row, (zone, value, pixels)), area) in rows.iter().zip(expected).zip(covered) {
+        assert_eq!(row[..4], [zone, value, pixels, area]);
+    }
+    // In percent of the zone.
+    assert!(
+        (rows[0][4] - 100.0 / 3.0).abs() < 1e-6 && rows[2][4] == 100.0,
+        "{rows:?}"
     );
 
     // Fractions have no such areas.
     let hills = at("hills.tif");
     write_hills(&hills);
     let found = by_outlines(&hills, &areas, None).unwrap();
-    assert_eq!((found.zones[0].value_areas.as_ref(), found.value_table()), (None, None));
+    assert_eq!(
+        (found.zones[0].value_areas.as_ref(), found.value_table()),
+        (None, None)
+    );
 }

@@ -546,16 +546,12 @@ pub fn zones(
         let found = zoned.zones.into_iter().map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick);
             let covered = (zone.value_areas.as_ref()).filter(|_| with_values).map(|areas| {
-                let share = |area: f64| match zone.area > 0.0 {
-                    true => area * 100.0 / zone.area,
-                    false => 0.0,
-                };
                 (areas.iter())
                     .map(|it| ZoneValue {
                         value: it.value,
                         pixels: it.pixels,
                         area: it.area,
-                        percent: share(it.area),
+                        percent: zone.percent(it.area),
                     })
                     .collect()
             });

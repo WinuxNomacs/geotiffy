@@ -217,7 +217,7 @@ fn zones_as_json(zoned: &Zoned, with_values: bool) -> Vec<Value> {
                         "value": number(it.value),
                         "pixels": it.pixels,
                         "area": it.area,
-                        "percent": percent(it.area, zone.area),
+                        "percent": zone.percent(it.area),
                     })
                 });
                 found["values"] = areas.collect();
@@ -227,20 +227,9 @@ fn zones_as_json(zoned: &Zoned, with_values: bool) -> Vec<Value> {
         .collect()
 }
 
-/// How much of a whole a part is, in percent: 0 of nothing.
-fn percent(part: f64, whole: f64) -> f64 {
-    match whole > 0.0 {
-        true => part * 100.0 / whole,
-        false => 0.0,
-    }
-}
-
-/// Below the zones, for each the area of each value in it, in hectares or square units, and in percent of its area with data.
+/// Below the zones, for each the area of each value in it, in the unit of the zones above, and in percent of its area with data.
 fn describe_values(zoned: &Zoned) -> String {
-    let (area, factor) = match zoned.in_metres {
-        true => ("Hectares", 1e-4),
-        false => ("Square units", 1.0),
-    };
+    let area = area_unit(zoned);
     let mut rows = vec![["Zone", "Value", "Pixels", area, "Percent"].map(str::to_owned)];
     for zone in &zoned.zones {
         for found in zone.value_areas.iter().flatten() {
@@ -248,8 +237,8 @@ fn describe_values(zoned: &Zoned) -> String {
                 zone.name.to_string(),
                 found.value.to_string(),
                 found.pixels.to_string(),
-                format!("{:.4}", found.area * factor),
-                format!("{:.2}", percent(found.area, zone.area)),
+                format!("{:.3}", found.area),
+                format!("{:.2}", zone.percent(found.area)),
             ]);
         }
     }
@@ -274,11 +263,15 @@ fn aligned<const COLUMNS: usize>(rows: Vec<[String; COLUMNS]>) -> String {
     text
 }
 
-fn describe_zones(zoned: &Zoned) -> String {
-    let area = match zoned.in_metres {
+fn area_unit(zoned: &Zoned) -> &'static str {
+    match zoned.in_metres {
         true => "Square metres",
         false => "Square units",
-    };
+    }
+}
+
+fn describe_zones(zoned: &Zoned) -> String {
+    let area = area_unit(zoned);
     let mut rows = vec![["Zone", "Pixels", area, "Mean", "Lowest", "Highest"].map(str::to_owned)];
     rows.extend(zoned.zones.iter().map(|zone| {
         let value = |pick: fn(&Values) -> f64| {
