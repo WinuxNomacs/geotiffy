@@ -424,7 +424,7 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    and the tool "Check against points" in the panel "Analyse" (`crates/geotiffy/src/app/surveying.rs`: points from a layer of the map,
    checked as soon as both are chosen, the numbers and hints, a table from the largest difference down that goes to each point, "Save as
    CSV", the points in the colours of Vik over the map and the ground in 3D; tested in `app/tests/analysing.rs`).
-   Next: the real window (`check-window`), README and CHANGELOG, the full suite and Linux.
+   Seen in the real window on Windows (`survey.ps1` of `check-window`, new), in README and CHANGELOG. Next: the full suite and Linux.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares and
    percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

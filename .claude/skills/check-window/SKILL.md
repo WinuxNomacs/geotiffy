@@ -142,6 +142,12 @@ the dialog "Points from a table" finds the two columns by where the points fall 
 (`table-named.png`: x, y and z, and 40 of its 41 rows are points), read with commas, which leaves nothing to choose and "Add as a layer"
 greyed (`table-commas.png`), with semicolons again and no height (`table-flat.png`), and left with "Cancel" (`table-left.png`, the map as before).
 
+After a change to the tool "Check against points", `survey.ps1` opens a survey of the hills, after
+`python -I .claude/skills/check-window/make_survey.py $out` and with `-Tables $out`: through "Open" it adds `survey.csv` as a layer of 60
+points, and the tool in "Analyse" checks the hills against it (`survey.png`: the numbers, "Largest -4 at S7", and pale points on the hills
+but for S7 in blue and S13 in dark red; expect "largest said: True"). A click on S13 in the table goes there, ringed (`survey-point.png`),
+and in 3D the points lie on the ground (`survey-3d.png`).
+
 `geopackage.ps1` opens a GeoPackage with two rasters and a layer of points, after
 `uv run --no-project --with rasterio==1.5.2 python -I .claude/skills/check-window/make_geopackage.py "$out\site.gpkg"` and with that file as
 `-File`: the dialog "Layers of a GeoPackage" lists "wells" (points, 3 features), "ground" (raster, 1 band) and "shade" (raster, 4 bands), all

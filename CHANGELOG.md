@@ -183,6 +183,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   a sky, deep space with stars, a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a
   floor under the ground up to the horizon, below the sky, and the stars lie all round and turn with the view. Geotiffy remembers the
   choice on each computer; projects and pictures of the flat map leave it out, and pictures of the 3D view show it.
+- **Checking a surface against surveyed points:** `geotiffy sample surface.tif survey.csv` reads the surface at each point, between the
+  four nearest pixels, and with heights in the points says how far the surface lies from them: the mean difference, the standard
+  deviation, the RMSE and the largest. It also names what may be wrong: a shift, perhaps by the height of the geoid (EGM96 is built in),
+  feet against metres, a tilt, or points in another coordinate system. `--json` and `--csv` give every point. The same is
+  `raster.sample(points)` in Python, and "Check against points" in the panel "Analyse", which takes a layer of points, draws each in the
+  colour of its difference over the map and the ground in 3D, and lists them from the largest difference down, each a click from the map.
 
 ## 0.1.0 - 2026-12-16
 

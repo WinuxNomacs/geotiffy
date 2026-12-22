@@ -2091,6 +2091,8 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
     assert!((summary.mean - 2.125).abs() < 1e-9, "{summary:?}");
     window.get_by_label("2.5 at P2");
     window.get_by_label_contains("The surface lies 2.125 above the points nearly everywhere");
+    // Two in three lie within 2 of the surface: the colours are strongest from three times that.
+    window.get_by_label_contains("red where it lies above, the strongest from 6 on");
 
     // The table goes to each point, the largest difference first.
     let names: Vec<String> = (window.query_all_by_role(egui::Role::Button))

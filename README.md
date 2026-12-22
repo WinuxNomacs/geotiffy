@@ -72,6 +72,7 @@ geotiffy info points.geojson           # points, lines, polygons and their colum
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
+geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how far it lies from them, and what may be wrong
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
 geotiffy convert elevation.tif cloud.tif --layout cog
@@ -216,6 +217,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
   here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
   file" writes either as a layer.
+- "Check against points" reads the surface at each point of a layer, such as a survey with heights, and says how far it lies from them:
+  the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
+  geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
+  table of them, from the largest difference down, goes to each and saves as CSV.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a

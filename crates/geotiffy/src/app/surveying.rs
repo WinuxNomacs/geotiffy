@@ -22,6 +22,8 @@ use super::view::Placing;
 const MOST_DRAWN: usize = 20_000;
 /// How many pixels of the surface the map shows around a point that the table goes to.
 const AROUND: f64 = 40.0;
+/// How far from the middle of Vik the colours go, of 127.5: its ends are too dark to see on the map.
+const SPAN: f64 = 100.0;
 
 /// What is checked against what.
 #[derive(Clone, PartialEq)]
@@ -41,8 +43,9 @@ pub struct Checked {
     points_file: std::path::PathBuf,
     /// The points from the largest difference down, those without one last, by their place in `check.points`.
     order: Vec<usize>,
-    /// The difference that the strongest colours stand for: most differences are within it, so that a few far off do not
-    /// make all others look alike.
+    /// The difference that the strongest colours stand for: three times one that two in three are within, which is about three
+    /// standard deviations for errors that are spread normally, so that a few far off stand out and do not make all others
+    /// look alike.
     strongest: f64,
     /// The length of a side of a pixel of the surface, on the map.
     pixel: f64,
@@ -69,7 +72,7 @@ impl Checked {
             match point.difference() {
                 Some(difference) => {
                     let share = (difference / self.strongest).clamp(-1.0, 1.0);
-                    let [red, green, blue] = colours[(127.5 + share * 127.5).round() as usize];
+                    let [red, green, blue] = colours[(127.5 + share * SPAN).round() as usize];
                     painter.circle(at, 4.5, Color32::from_rgb(red, green, blue), edge);
                 }
                 None => {
@@ -125,7 +128,7 @@ fn check(
     let sizes: Vec<f64> = order.iter().map_while(|&index| size(index)).collect();
     let strongest = match sizes.len() {
         0 => 1.0,
-        count => sizes[count - 1 - (count - 1) * 95 / 100],
+        count => 3.0 * sizes[count - 1 - (count - 1) * 68 / 100],
     };
     Ok(Some(Checked {
         asked,
@@ -336,15 +339,14 @@ impl Surveying {
     fn show_points(&mut self, ui: &mut Ui, checked: &Checked, actions: &mut Vec<Action>) {
         let check = &checked.check;
         let has_heights = check.without_height < check.points.len();
-        note(
-            ui,
-            match has_heights {
-                true => {
-                    "Blue where the surface lies below a point, red where it lies above. Click a name to go there."
-                }
-                false => "Click a name to go there.",
-            },
-        );
+        let text = match has_heights {
+            true => format!(
+                "Blue where the surface lies below a point, red where it lies above, the strongest from {} on. Click a name to go there.",
+                rounded(checked.strongest)
+            ),
+            false => "Click a name to go there.".to_owned(),
+        };
+        note(ui, &text);
         let titles: &[&str] = match has_heights {
             true => &["Name", "Height", "Surface", "Difference"],
             false => &["Name", "Surface"],
