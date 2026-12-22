@@ -164,6 +164,7 @@ print(stats.lowest, stats.mean, stats.highest, stats.standard_deviation)
 
 heap = [(391100, 5818900), (391200, 5818900), (391200, 5818800), (391100, 5818800)]
 print(surface.volume(base="plane", outline=heap).above)             # cubic metres above a plane through its edge
+print(surface.volume(base="plane", outline=heap, density=1.6).above_tonnes)   # at 1.6 tonnes for each cubic metre
 print(surface.volume(against="ground.tif").net)
 
 for field in surface.zones("fields.geojson", name="field"):
@@ -203,7 +204,7 @@ print(shed.area, shed.moved)                                         # the land 
 | `raster.profile` | The values along a line |
 | `raster.sample` | The values at points, from a file of points, a table or `(x, y)` pairs, each taken between the four nearest pixels (from the nearest one for whole numbers). With heights in the points, `(x, y, height)` or a column of them, how far the surface lies from them: the `differences` (the surface less the point), a `summary` with the mean, the standard deviation, the RMSE and the largest, and `hints` at what may be wrong: a shift, perhaps by the height of the geoid, feet against metres, a tilt, or points in another coordinate system. Points whose file names no coordinate system are taken to be in the raster's, or in `crs` |
 | `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster. With `values=True`, for a band of whole numbers such as classes, each zone's `values`: how many pixels each value has in it, their `area`, and the `percent` of the zone they cover |
-| `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
+| `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file. `density=` adds `above_tonnes`, `below_tonnes` and `net_tonnes`. `report=` writes a report of the piles into one HTML file that loads nothing from elsewhere: every base side by side (the plane, lowest and mean of the rim, and the one asked for), the tonnes, and for each of the first 50 piles a picture and a section along its longest axis |
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
 | `raster.water` | The water that a hollow holds: where and at what height it spills over (`outlet` says over a pass, off the edge or into no data), the area, the volume and the depth under the water, as high as `level` asks, and the area and the volume under each level in `curve`. `depths=` writes the depth as a file. It is not a flood: no rain, no flow, no time |
 | `raster.viewshed` | What an eye `eye_height` above a place sees, as far as `as_far_as` asks: the area seen and that not seen, of the ground itself or of what stands `target_height` high. `seen=` writes 1 where it is seen and 0 where not, and `heights_needed=` how high a thing must be to be seen. It follows the curvature of the earth |

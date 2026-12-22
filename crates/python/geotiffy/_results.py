@@ -364,6 +364,10 @@ class Volume:
     """How much of the outline, from 0 to 1, has the heights that the base follows from."""
     in_metres: bool
     """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+    above_tonnes: float | None = None
+    """With a density: what lies above the base, in tonnes. So too `below_tonnes` and `net_tonnes`."""
+    below_tonnes: float | None = None
+    net_tonnes: float | None = None
 
 
 @dataclass(frozen=True)

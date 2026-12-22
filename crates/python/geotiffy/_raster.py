@@ -872,6 +872,9 @@ class Raster:
         outline: Iterable[tuple[float, float]] | None = None,
         outline_crs: AnyCrs | None = None,
         band: int = 1,
+        density: float | None = None,
+        report: Path | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> Volume:
         """How much lies above a base and how much is missing below it, in cubic metres. The base is one of:
@@ -883,6 +886,8 @@ class Raster:
 
         outline: the corners of the part to measure, each with its x and y, in the coordinates of the file or in those of
             `outline_crs`. Without it, everything.
+        density: in tonnes for each cubic metre, to give the tonnes too. The surface must be in metres.
+        report: an HTML file to write a report of the pile into, as `volumes` does. `overwrite` replaces it if it exists.
         """
         if outline is None and base is not None:
             raise ValueError("this base follows from the heights along an outline, and there is none")
@@ -890,7 +895,10 @@ class Raster:
             raise ValueError("outline_crs is the coordinate system of an outline, and there is none")
         place = None if outline is None else (to_corners(outline, 3), definition(outline_crs))
         compared = to_base(level, base, against, against_band)
-        [found] = _engine.volumes(self._engine, self._one(band), compared, None, place, progress)
+        written = _report(report, overwrite)
+        [found] = _engine.volumes(
+            self._engine, self._one(band), compared, None, place, _density(density), written, progress
+        )
         return Volume(**{**found, "name": None})
 
     def between(self, lower: float, upper: float, *, band: int = 1, progress: Progress | None = None) -> Between:
@@ -1073,16 +1081,30 @@ class Raster:
         against: Raster | Path | None = None,
         against_band: int | None = None,
         band: int = 1,
+        density: float | None = None,
+        report: Path | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> list[Volume]:
         """The same as `volume`, for each polygon of a file on its own, as `zones` takes them.
 
+            piles = dsm.volumes("piles.geojson", base="plane", density=1.6, report="piles.html")
+            print(sum(pile.above_tonnes for pile in piles))
+
         name: the column that names the polygons. Without it they are called by the number of their feature: "1", "2" and so
             on.
+        density: in tonnes for each cubic metre, to give the tonnes too. The surface must be in metres.
+        report: an HTML file to write a report of the piles into, one file that loads nothing from elsewhere: the volume of
+            each pile above every base side by side (the plane, lowest and mean of its rim, and the base asked for), the tonnes
+            with a density, and for each of the first 50 piles a picture and a section along its longest axis. `overwrite`
+            replaces it if it exists.
         """
         compared = to_base(level, base, against, against_band)
         place = (*to_polygons(polygons), name)
-        found = _engine.volumes(self._engine, self._one(band), compared, place, None, progress)
+        written = _report(report, overwrite)
+        found = _engine.volumes(
+            self._engine, self._one(band), compared, place, None, _density(density), written, progress
+        )
         return [Volume(**volume) for volume in found]
 
     def compare(self, other: Raster | Path, tolerance: float = 0.0, *, progress: Progress | None = None) -> Comparison:
@@ -1284,6 +1306,16 @@ def to_base(
     if against_band is not None:
         raise ValueError("against_band is a band of the surface to compare with, and there is none")
     return float(level) if level is not None else str(base)
+
+
+def _report(report: Path | None, overwrite: bool) -> tuple[str, bool] | None:
+    if report is None and overwrite:
+        raise ValueError("overwrite is for the file of the report, and there is none")
+    return None if report is None else (to_path(report), bool(overwrite))
+
+
+def _density(density: float | None) -> float | None:
+    return None if density is None else float(density)
 
 
 def _value_areas(found: list[dict[str, Any]] | None) -> list[ZoneValue] | None:

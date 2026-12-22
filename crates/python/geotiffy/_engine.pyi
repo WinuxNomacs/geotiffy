@@ -333,6 +333,8 @@ def volumes(
     against: float | str | tuple[_Source, int],
     polygons: tuple[str, str | None, str | None] | None,
     outline: tuple[list[tuple[float, float]], str | None] | None,
+    density: float | None,
+    report: tuple[str, bool] | None,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def water(

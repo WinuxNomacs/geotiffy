@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use geotiffy_core::{
     Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, PlacedRaster, Profile,
-    ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, SurveyedPoints, Values,
-    ZoneName, Zones,
+    ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, StockpileReport,
+    SurveyedPoints, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -599,14 +599,18 @@ pub struct Volume {
     base: Option<(f64, f64)>,
     outline_with_data: Option<f64>,
     in_metres: bool,
+    above_tonnes: Option<f64>,
+    below_tonnes: Option<f64>,
+    net_tonnes: Option<f64>,
 }
 
 /// Each with its x and y.
 type Corners = Vec<(f64, f64)>;
 
 /// Measures inside each of the `polygons` of a file or one of its layers, named by a column, or inside an `outline` with its coordinate system, or
-/// everywhere.
+/// everywhere. With a `density`, also the tonnes; with a `report`, writes the report of the piles into that HTML file, replacing it if asked.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 pub fn volumes(
     py: Python,
     raster: &Raster,
@@ -614,8 +618,23 @@ pub fn volumes(
     against: Against,
     polygons: Option<(PathBuf, Option<String>, Option<String>)>,
     outline: Option<(Corners, Option<String>)>,
+    density: Option<f64>,
+    report: Option<(PathBuf, bool)>,
     progress: Progress,
 ) -> PyResult<Vec<Volume>> {
+    if let Some(density) = density
+        && !(density.is_finite() && density > 0.0)
+    {
+        return Err(PyValueError::new_err(
+            "the density must be a number more than 0, in tonnes for each cubic metre",
+        ));
+    }
+    if report.is_some() && polygons.is_none() && outline.is_none() {
+        return Err(PyValueError::new_err(
+            "a report is of the piles inside an outline or polygons, and there are none",
+        ));
+    }
+    let polygon_file = polygons.as_ref().map(|(file, ..)| file.clone());
     let (other, rim) = match &against {
         Against::Raster(other, band) => (Some((other.source(py)?, *band)), None),
         Against::Rim(name) => (None, Some(rim(name)?)),
@@ -643,10 +662,43 @@ pub fn volumes(
             _ => unreachable!("the others have been looked at above"),
         };
         let found = job::run(progress, |on_progress| {
-            (open.raster).volumes(band, outlines.as_ref(), &base, on_progress)
+            let share = if report.is_some() { 0.2 } else { 1.0 };
+            let found = (open.raster).volumes(band, outlines.as_ref(), &base, &mut |done| {
+                on_progress(done * share)
+            })?;
+            let weighable = density.is_none() || found.in_metres;
+            if let (Some((file, overwrite)), Some(outlines), true) = (&report, &outlines, weighable)
+            {
+                let asked = StockpileReport {
+                    band,
+                    chosen: Some(&base),
+                    density,
+                };
+                let report = (open.raster).stockpile_report(outlines, &asked, &mut |done| {
+                    on_progress(share + done * (1.0 - share))
+                })?;
+                let mut sources = vec![open.raster.info().path.as_path()];
+                sources.extend(
+                    other
+                        .as_ref()
+                        .map(|(raster, _)| raster.info().path.as_path()),
+                );
+                sources.extend(polygon_file.as_deref());
+                report.save(file, &sources, *overwrite)?;
+            }
+            Ok(found)
         })?;
+        if density.is_some() && !found.in_metres {
+            return Err(PyValueError::new_err(
+                "a density needs a surface in metres, since it is in tonnes for each cubic metre",
+            ));
+        }
         let in_metres = found.in_metres;
+        let tonnes = |volume: f64| density.map(|density| volume * density);
         let volumes = found.volumes.into_iter().map(|volume| Volume {
+            above_tonnes: tonnes(volume.above),
+            below_tonnes: tonnes(volume.below),
+            net_tonnes: tonnes(volume.net()),
             net: volume.net(),
             name: volume.name,
             above: volume.above,
