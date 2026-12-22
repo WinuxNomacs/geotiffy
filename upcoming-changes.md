@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Part 5, "Where does water from here go?" and "What drains to here?", is being built on `water-5-questions`: the engine (`crates/core/src/flow/field.rs`), the command line (`flow --path-from`, `--drains-to`) and Python (`raster.flow_field`) are built, tested and documented; next the window, then the Linux runs.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Part 5, "Where does water from here go?" and "What drains to here?", is being built on `water-5-questions`: the engine (`crates/core/src/flow/field.rs`), the command line (`flow --path-from`, `--drains-to`) and Python (`raster.flow_field`) are built, tested and documented; the window is built (`app/flowing.rs`), tested (`app/tests/analysing.rs`, `app/tests/scene3d.rs`) and seen in the real window on Windows, in 2D and 3D; next the Linux runs, then the merge.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -474,7 +474,7 @@ Planned in detail (2026-12-21, from the code of parts 3 and 4):
   `field.drains_to(at=..., snap=...)`, each result with `.write(path)`. Scripts give exact places, so `snap` is 0 there unless given.
 - **Window:** "Water flow" starts with "Ask:": "Where does water from here go?", "What drains to here?" and "Make files" (what it does now).
   The first click on a layer works its flow out (with progress; seconds, or about a minute at 12000 x 12000 pixels); later clicks take a
-  moment. The path is drawn as a line, the stretches through hollows dashed, with its length, drop and end in the panel "Results"; the
+  moment. The path is drawn as a line, the stretches through hollows dashed, with its length, drop and end in the panel "Analyse" (changed while building: beside the question, as the viewshed's numbers are); the
   watershed as an outline with its area, moved onto the strongest stream within about 10 points of the window. "Make a file" writes the
   line or the polygon (GeoPackage), which becomes a layer. In 3D, the click is taken on the surface and both are drawn over it.
 - **Bounds:** the scratch files take about 9 bytes a pixel (some 1.3 GB at 12000 x 12000), only one layer's at a time; a path is at most

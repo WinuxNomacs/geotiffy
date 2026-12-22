@@ -175,7 +175,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The way of water, and what drains to a place:** `geotiffy flow --path-from X,Y` follows the water from a place to where it leaves the
   file, says how far it runs and how much lower it ends, and names the hollows on the way where it gathers first; `--path` writes the way
   as a line. `--drains-to X,Y` finds the land that drains to a place, moved first onto a stream nearby with `--snap`, and `--watershed`
-  writes a polygon around it. Python has `raster.flow_field()`, with `downhill` and `drains_to`, which keeps the flow for many places.
+  writes a polygon around it. In the window, "Water flow" asks "Where does water from here go?": once the flow of the layer is worked
+  out, the way follows the pointer, dashed where it runs through a hollow, and a click keeps it. "What drains to here?" outlines the land
+  that drains to a click. Both are drawn over the map and over the ground in 3D, with their numbers in the panel, and "Make a file" writes
+  either as a layer. Python has `raster.flow_field()`, with `downhill` and `drains_to`, which keeps the flow for many places.
 
 ## 0.1.0 - 2026-12-16
 

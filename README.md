@@ -209,7 +209,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
   through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
   over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
-  drain, as a raster or as outlines.
+  drain, as a raster or as outlines. It also asks "Where does water from here go?": the way follows the pointer to where the water leaves
+  the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
+  here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
+  file" writes either as a layer.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
