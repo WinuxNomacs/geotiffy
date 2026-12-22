@@ -13,22 +13,20 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Part 5, "Where does water from here go?" and "What drains to here?", is being built on `water-5-questions`: the engine (`crates/core/src/flow/field.rs`), the command line (`flow --path-from`, `--drains-to`) and Python (`raster.flow_field`) are built, tested and documented; the window is built (`app/flowing.rs`), tested (`app/tests/analysing.rs`, `app/tests/scene3d.rs`) and seen in the real window on Windows, in 2D and 3D; next the Linux runs, then the merge.
-2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
-3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-5. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+1. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+2. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+3. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+4. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-6. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-7. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+5. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+6. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-8. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-9. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-10. Coming from QGIS: its styles and projects, raster attribute tables.
-11. The georeferencer.
-12. Other languages, once the text of the interface has settled.
-13. The review before the release, and 0.2.0.
+7. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+8. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+9. Coming from QGIS: its styles and projects, raster attribute tables.
+10. The georeferencer.
+11. Other languages, once the text of the interface has settled.
+12. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -58,11 +56,26 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Water and sight, part 5: "Where does water from here go?" and "What drains to here?" (2026-12-21, branch `water-5-questions`), which
+  completes the phase ([plan and decisions](#planning-water-and-sight)). The engine (`crates/core/src/flow/field.rs`, `placed.rs`, tests
+  in `flow/tests.rs` and `crates/core/tests/flow.rs`): a `FlowField` keeps part 3's directions, drained area and filled depth in tiled
+  scratch files; `downhill` follows the water to where it leaves the layer, with its length and drop on the ground and the hollows it runs
+  through, the first deeper than the least depth named; `drains_to` moves the place onto the cell that drains most within `snap` pixels and
+  gives the land that drains there as a mask, an outline and an area. `geotiffy flow --path-from --path --drains-to --snap --watershed`
+  (`crates/geotiffy/src/flow.rs`, tests in `tests/command_line.rs`), Python's `raster.flow_field()` with `downhill` and `drains_to`
+  (`crates/python/geotiffy/_flow.py`, tests in `test_measuring.py` and `test_forked.py`). In the window (`app/flowing.rs`, tests in
+  `app/tests/analysing.rs` and `app/tests/scene3d.rs`), "Water flow" starts with "Ask:"; the first click works out the flow, then the way
+  follows the pointer, dashed through hollows, and a click keeps it; "What drains to here?" outlines the land that drains to a click; both
+  are drawn over the map and the ground in 3D, their numbers in the panel "Analyse", and "Make a file" writes a GeoPackage that becomes a
+  layer. Found and fixed on the way: forgetting another layer dropped the kept place, and a click while the flow was worked out was lost.
+  Windows 1182 Rust tests and 199 Python tests pass, Linux (el9) 1179 and 207; clippy, fmt, deny, ruff and mypy are clean (ruff would
+  reformat `crates/python/README.md`, as on `main`: for a branch of its own); the real window checked on Windows in 2D and 3D (`downhill.png`,
+  `way.png` and `watershed.png` in `check-window`) and in WSL.
 - Water and sight, part 4: streams and basins (2026-12-21, branch `water-4-streams`). The engine (`crates/core/src/flow/streams.rs`,
   `flow/basins.rs`, one more pass in `flow.rs`, tests in `flow/tests.rs` and `crates/core/tests/flow.rs`): streams are traced in pieces
   within each tile, their Strahler orders worked out on the graph of pieces of the whole layer, and the pieces between two joins written as
