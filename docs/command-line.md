@@ -9,10 +9,12 @@ geotiffy info map.tif [--json]
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
+geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE --width DISTANCE [--line-crs EPSG] [--band N] [--drawing sections.dxf [--overwrite]] [--json | --csv]
+geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
-geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite]
-geotiffy edit map.tif new.tif | --in-place [--keep-old] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ...] [--polygons ...] [--nodata ...] ...
+geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
+geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ...] [--polygons ...] [--nodata ...] ...
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -24,10 +26,10 @@ geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
-geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
-geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
-geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--band N] [--json]
-geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
+geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
+geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
+geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
+geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
@@ -70,6 +72,7 @@ What the file says about itself. Its pixels are not read.
 | `bands` | For each band: `type`, `name`, `role` (what GDAL says it shows, such as `Red`, `NIR` or `Alpha`, or `null`), `wavelength` (the middle of the light that it measures, in micrometres, or `null`), `unit`, `scale` and `offset` (a stored value stands for itself times the scale, plus the offset), `nodata`, `block_width`, `block_height`, the number of `overviews`, and `opacity`: whether the band says how opaque the pixels are |
 | `mask` | Whether a mask that is not a band marks pixels without data |
 | `metadata` | What else the file says, by name |
+| `made_by` | How the file was made, when the tool that made it was asked to record it ([below](#how-a-file-was-made)), or `null` |
 
 `centre` holds the `longitude` and `latitude` in WGS 84, and the `accuracy` of their conversion: about how many metres they can
 be off, 0 when it is exact and `null` when it is not known. `missing_grid` is a correction grid that is not part of the
@@ -150,6 +153,28 @@ left out and counted. A table without any point is an error. Text that is not UT
 
 More than 1 GB, as a file or in memory, is an error, as is a drawing that asks for more than a million copies of its blocks.
 
+### How a file was made
+
+With `--record`, every command that writes a GeoTIFF writes into it how it was made, and `info` shows it under "Made by". It is off
+unless asked, since the names of the files read go wherever the file goes. In the window, it is "Record how files are made" in
+File > Settings, and "About this file" in the "..." menu of a layer shows it; in Python, `record=True` and `raster.made_by`.
+
+`made_by` holds:
+
+| Field | Meaning |
+|---|---|
+| `program`, `version` | `Geotiffy` and its version |
+| `tool` | The command, such as `convert`, `calculate`, `terrain`, `water` or `edit` |
+| `date` | When, in UTC, as `2026-12-22T10:31:05Z` |
+| `settings` | The settings of the tool in words, in its order: each with a `name` and a `value`, both text, such as `Compression` and `LZW`. They are for people to read, and their words can change between versions |
+| `read` | The files read, each with its `name`, without its folders, and its own `made_by`, or `null` when it does not say |
+| `more_read` | How many more files were read than are named: the first 100 are |
+| `cut` | Whether the steps before this one were left out to keep the record short |
+
+A record holds at most 20 steps, one inside the other, and 32,000 bytes: older steps are left out first. A file made without
+`--record` does not carry the record of the file it was made from, and an edit saved without it takes the file's record out, since it
+no longer says how the file was made. Overviews that `overviews` adds leave the record as it was.
+
 ## stats
 
 Reads the whole file, part by part, so its size does not matter. Pixels that hold no data (the nodata value, NaN or an
@@ -191,6 +216,80 @@ when the file has a coordinate system. Each place then has `sight`, the height o
 `line_of_sight` holds the `eye` and the `target` heights, `seen` (`true` when the ground nowhere rises above the line), and `hidden`,
 the `from` and `to` distances of each stretch where it does. It needs heights under the first and the last corner.
 
+## sections
+
+Sections across a line, as for a road, a channel or a bank: one every `--every` along it from its start, and one at its end, each
+`--width` wide, half on each side, and square to the line on the ground. A section on a corner of the line is square to both of its
+sides. Distances are in metres on the ground when the first file has a coordinate system, and in its units otherwise.
+
+- `--line X,Y,X,Y...`: the corners of the line, as in [profile](#profile). Coordinates are those of the first file, or of the system
+  with the EPSG code in `--line-crs`.
+- `--band`: the band of each file, counted from 1, which is the default.
+- `--drawing sections.dxf`: a drawing of the sections, each flat and at true scale, one under the other from the first: the distance
+  across to the right and the height up, in metres when the distances are. Each file is a layer named after it; the layer `SECTIONS`
+  holds, for each section, its name with how far along the line it lies, a line at a round height under it with that height (the
+  datum), and a line up from where it crosses the line. Not over a file that exists, unless with `--overwrite`.
+- `--csv`: each place of each section with its values: `section` (counted from 1), `along`, `offset`, `x`, `y`, and a column for
+  each file, named after it.
+
+Each section has places as far apart as the smallest pixels of the files, and each place the value of the nearest pixel, as in
+[profile](#profile). `offset` is how far to the right of the line a place lies, looking along it, and negative to its left. Beside a
+file and where it has no data, the value is `null`, and empty in a table. A line can have at most 10,000 sections. Sections that cross
+each other, where the line bends sharply for their width, give a note on stderr.
+
+With two files, the second is compared with the first, as in [change](#change): in each section, the area where it lies lower (cut)
+and where higher (fill), as drawn, in square metres; between sections, their mean times the distance between them (the method of
+average end areas); and as a check, the cut and fill of every pixel in the strip that the sections cover, from the first to the last.
+The two differ where the ground changes sharply between sections, which the sections do not see.
+
+In JSON:
+
+- `files`, `band`, `units` (of the values of each file, or `null`), `in_metres`, `length` (of the line), `every`, `width`.
+- `crossing`: the pairs of sections, by their numbers, that cross each other.
+- `sections`: for each, its `number`, `along`, the `x` and `y` where it crosses the line, its `left` and `right` ends as `[x, y]`, and
+  `points`, each with its `offset`, `x`, `y` and the `values` of the files in their order. With two files, also `cut_area`,
+  `fill_area` and `without_data`, the width where one of the files has no data.
+- `volumes`, with two files: `cut`, `fill` and `net` from the sections, and `grid_cut` and `grid_fill` from the pixels.
+
+## sample
+
+The values of a band at points, and with heights in the points, how far a surface lies from them: to check a surface against points
+that were surveyed on the ground.
+
+- The points: a table of text (`.csv`, `.txt`), read as [info](#info) reads it, with `--columns`, `--separator` and `--decimal` when
+  the guess is wrong, or a file of points: GeoJSON, a Shapefile, a GeoPackage, KML, KMZ or GPX (`--points-layer NAME` names the layer
+  of a file that holds several). Every corner of a feature of points is a point; lines and polygons are left out. A column called
+  `name`, `id`, `point`, `label`, `pt`, `station`, `number` or `no`, or else the first that holds text, names each point.
+- `--crs EPSG`: the coordinate system of points whose file names none, as a table's. Without it they are taken to be in that of
+  the raster. A file that names one keeps it, and a note on stderr says so.
+- `--band`: counted from 1, which is the default.
+- `--csv`: a table with the columns `name`, `x`, `y`, `height`, `surface` and `difference`, or without heights in the points only
+  `name`, `x`, `y` and `value`.
+
+Each point takes the value between the middles of the four pixels around it, weighed by how near they are, as GDAL's bilinear
+interpolation does, with the scale and the offset that the file names. A band of whole numbers, which may be classes, gives the value
+of the nearest pixel instead. A point on a pixel without data has none; a pixel around it without data, or beside the raster, does not
+count. `x` and `y` are in the coordinate system of the raster.
+
+The difference is the height of the surface less that of the point: above 0 where the surface lies higher. The heights of the points
+are taken to be in the [unit](#units) of the surface.
+
+In JSON, `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
+`on_no_data` and `without_height` count the points beside the raster, on pixels without data and without a height. `summary`, `null`
+when no point could be compared, holds `count`, `mean` (the offset of the surface), `standard_deviation` (from the mean, divided by
+one less than the count), `rmse`, `mean_absolute` and `largest`, the point furthest from the surface, counted from 0 in `points`, the
+first of several as far.
+
+`hints` says what may explain the differences, each with its `kind`, its numbers and a `text` to show:
+
+| `kind` | When | Numbers |
+|---|---|---|
+| `shift` | The surface lies above or below the points by nearly the same everywhere: the mean is more than three times the standard deviation, over 3 points or more | `offset`, the mean |
+| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM96, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
+| `feet` | The heights of the surface are about 0.3048 times those of the points, or the other way round (within 2%, as a median over 3 points or more whose heights are 1 or more from 0). It takes the place of the others but `outside` | `surface_in_feet`, `ratio` |
+| `outside` | More than half of the points lie beside the raster: they may be in another coordinate system | `outside`, `of` |
+| `tilt` | The differences grow from one side of 6 points or more to the other, by more than three times what is left after a plane is fitted to them, which is less than half the standard deviation | `change` across the points, and `bearing` in degrees from north, clockwise, towards where they grow |
+
 ## zones
 
 Numbers about the values in each of several zones. Either one is needed:
@@ -206,7 +305,11 @@ Numbers about the values in each of several zones. Either one is needed:
   is its band. 100,000 zones at most. A rotated first file is brought onto an upright grid, so its values are then interpolated.
 
 - `--band`: the band to sum up, counted from 1, which is the default.
-- `--csv`: a table with commas, with the same names as in JSON.
+- `--values`: also the area of each value in each zone, for a band of whole numbers such as classes. The text gives it below the zones, in
+  square metres, or in square units of the file. A band of fractions, or zones with more than 5 million different values together, is
+  refused.
+- `--csv`: a table with commas, with the same names as in JSON. With `--values`, a row for each value in each zone instead: `zone`,
+  `value`, `pixels`, `area` and `percent`.
 
 In JSON, `zones` holds for each: `zone` (its name, or the value), `pixels`, `area`, `area_without_data`, `sum`, `mean`, `lowest`,
 `highest`, `standard_deviation`, and for whole numbers `most_common`, the lowest one when there are several. Pixels without data
@@ -214,7 +317,8 @@ only count in `area_without_data`, as does the part of a polygon beside the rast
 outline crosses itself. Values are those that a click on the map
 shows: with the scale and the offset that the file names. `area_in_square_metres` is as in [stats](#stats). `most_common` is `null`
 for all when the zones hold more than 5 million different values together. `left_out` is how many features without polygons were
-left out, or `null` without `--polygons`.
+left out, or `null` without `--polygons`. With `--values`, each zone also holds `values`: for each value in it, from the lowest up, its
+`value`, `pixels`, `area`, and `percent` of the zone's `area`, which is that with data.
 
 ## volume
 
@@ -237,9 +341,16 @@ Where to measure:
 
 `--band` and `--csv` are as in [zones](#zones).
 
+- `--density T/M3`: also the tonnes, from this density in tonnes for each cubic metre. The surface must be in metres (`in_metres`).
+- `--report FILE.html`: a report of the piles, in one HTML file that loads nothing from elsewhere and can be sent as it is. It needs
+  `--outline` or `--polygons`. It gives the volume of each pile above every base side by side (the plane, lowest and mean of its rim,
+  and the `--level` or `--against` asked for), with the tonnes when `--density` is given. For each of the first 50 piles, it shows a
+  table, a picture of the pile with its outline, and a section along its longest axis. `--overwrite` replaces the file if it exists.
+
 In JSON, `volumes` holds for each outline: `outline` (its name), `above`, `below` (not negative), `net` (the first without the
 second), `area`, `area_without_data`, `base_lowest` and `base_highest` in the unit of the surface, and `outline_with_data`: how much of
-the outline, from 0 to 1, has the heights that the base follows from. `in_metres` is `true` when the file has a coordinate system.
+the outline, from 0 to 1, has the heights that the base follows from. With `--density`, also `above_tonnes`, `below_tonnes` and
+`net_tonnes`, which are otherwise `null`, and the top level holds `density`. `in_metres` is `true` when the file has a coordinate system.
 `left_out` is as in [zones](#zones).
 Volumes are then in cubic metres and areas in square metres on the ground, also for a map in degrees. Otherwise a height counts as it
 is, and areas are in square units of the file.
@@ -270,7 +381,7 @@ no time.
 - `--least-depth DEPTH`: a hollow less deep than this, in the unit of the heights, is passed over: the water fills it and runs on over
   its pass, down to the next one, as on the ground of a survey with many small ones. 0.1 when not given, and 0 keeps every hollow.
 - `--depths FILE`: writes the depth of the water as a GeoTIFF file of 32-bit floats, with no data where it is dry, in the unit of the
-  heights. `--overwrite` replaces that file if it exists.
+  heights. `--overwrite` replaces that file if it exists, and `--record` writes into it how it was made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 - `--csv`: the area and the volume under each level, evenly spaced from the bottom up to the water (or to the spill height when that is
   higher), with the columns `level`, `area` and `volume`.
@@ -305,7 +416,7 @@ system, as GDAL's viewshed does. Ground without heights hides nothing, and is ne
   and where there are no heights.
 - `--heights-needed FILE`: writes how high a thing must be to be seen, as a GeoTIFF file of 32-bit floats in the unit of the heights:
   0 where the ground itself is seen, no data beyond the distance and where there are no heights. `--overwrite` replaces those files if
-  they exist.
+  they exist, and `--record` writes into them how they were made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 Both files cover the ground that the eye looks over, on the pixels of the heights. Past about 25 million pixels it is worked out on
@@ -373,6 +484,7 @@ pixel there.
   called `watershed`. Pixels that touch only at a corner lie in one polygon.
 - `--at-crs EPSG`: the coordinate system of the places, when it is another than that of the file.
 - `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
+- `--record` writes into the GeoTIFF files how they were made, as in [convert](#convert).
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 In JSON, `file`, `band` and `unit` are as in [water](#water), and `filled`, `directions` and `drained` are the files written, or `null`.
@@ -481,6 +593,8 @@ How to store it:
   value changes by more than `--tolerance`.
 - `--layout`: `tiles` (the default), `strips`, or `cog` for a cloud-optimized GeoTIFF with overviews.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
+- `--record`: writes into the result how it was made: the tool, its settings, the date and the names of the files read, without their
+  folders. See [how a file was made](#how-a-file-was-made).
 
 Before the result gets its name it is read back. Where pixels keep their values, every one is compared with the source.
 With `lerc`, every one must lie within the tolerance. Otherwise every block must be readable, and the size, position,
@@ -507,7 +621,8 @@ geotiffy edit ground.tif --in-place --everywhere --add=-0.35
 
 **Which file.** The new one, or with `--in-place` the file itself: the new version is written beside it, checked, and then takes its
 place in one step. Until then the old one is as it was. `--keep-old` keeps that beside it, as `ground.old.tif`. PNG, JPEG, ERDAS
-Imagine and ASCII grid files can only be edited into a new file.
+Imagine and ASCII grid files can only be edited into a new file. `--record` writes into the file how it was made: the edits in words, as
+[info](#how-a-file-was-made) shows them. Without it, a record that the file had is taken out.
 
 **Pixels.** `--value` gives them a value, or one for each band (`--value 255,0,0`), with the scale and offset of the band counted
 in. Whole numbers are rounded, and what the file cannot hold is refused. `--no-data` takes their data away. Or the new values are
@@ -807,7 +922,7 @@ parts of a pixel, it is found to a tenth of a pixel.
   GeoPackage, KML or KMZ, with `--unchanged-layer NAME` as `--polygons-layer` in [zones](#zones). The heights of the copy are then
   lowered by how much higher it lies there than the other, the median, or raised by how much lower. It needs a result.
 - `--band`, `--other-band`: counted from 1, which is the default. The copy holds that band alone.
-- `--compression`, `--quality`, `--tolerance`, `--layout` and `--overwrite` work as in `convert`. An area, a coordinate system, a pixel
+- `--compression`, `--quality`, `--tolerance`, `--layout`, `--overwrite` and `--record` work as in `convert`. An area, a coordinate system, a pixel
   size or a kind of number are refused, since the copy keeps the pixels of its surface: `convert --like` brings it onto those of the
   other afterwards.
 

@@ -46,6 +46,27 @@ pub struct Zone {
     /// Of whole numbers only, and the lowest one when there are several. `None` for all zones when they hold more than five
     /// million different values together.
     pub most_common: Option<f64>,
+    /// How much of the zone each value covers, from the lowest value up. Of whole numbers only, such as classes, and `None`
+    /// as `most_common` is.
+    pub value_areas: Option<Vec<ValueArea>>,
+}
+
+impl Zone {
+    /// How much of the zone's area with data an area is, in percent: 0 of a zone without data.
+    pub fn percent(&self, area: f64) -> f64 {
+        match self.area > 0.0 {
+            true => area * 100.0 / self.area,
+            false => 0.0,
+        }
+    }
+}
+
+/// How much of a zone one value covers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ValueArea {
+    pub value: f64,
+    pub pixels: u64,
+    pub area: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +92,8 @@ struct Found {
     total: f64,
     area: f64,
     without_data: f64,
-    counts: HashMap<u64, u64>,
+    /// The pixels and the area of each value, by its bits.
+    counts: HashMap<u64, (u64, f64)>,
 }
 
 impl Raster {
@@ -172,9 +194,10 @@ impl Found {
         self.total += value;
         self.area += area;
         if common.is_counted {
-            let count = self.counts.entry(value.to_bits()).or_default();
+            let (count, covered) = self.counts.entry(value.to_bits()).or_default();
             common.kept += usize::from(*count == 0);
             *count += 1;
+            *covered += area;
             common.is_counted = common.kept <= MOST_KEPT;
         } else {
             self.counts = HashMap::new();
@@ -182,12 +205,19 @@ impl Found {
     }
 
     fn summed(self, name: ZoneName, common: &Common) -> Zone {
-        let counts = self.counts.into_iter();
-        let values = counts.map(|(value, count)| (f64::from_bits(value), count));
-        let most = values.reduce(|most, next| {
-            let is_more = next.1 > most.1 || next.1 == most.1 && next.0 < most.0;
-            if is_more { next } else { most }
+        let mut value_areas: Vec<ValueArea> = (self.counts.into_iter())
+            .map(|(value, (pixels, area))| ValueArea {
+                value: f64::from_bits(value),
+                pixels,
+                area,
+            })
+            .collect();
+        value_areas.sort_unstable_by(|one, other| one.value.total_cmp(&other.value));
+        let most = (value_areas.iter()).reduce(|most, next| match next.pixels > most.pixels {
+            true => next,
+            false => most,
         });
+        let most = most.map(|most| most.value);
         Zone {
             name,
             pixels: self.sum.count(),
@@ -195,12 +225,32 @@ impl Found {
             area_without_data: self.without_data,
             sum: self.total,
             values: self.sum.values(),
-            most_common: most.filter(|_| common.is_counted).map(|(value, _)| value),
+            most_common: most.filter(|_| common.is_counted),
+            value_areas: common.is_counted.then_some(value_areas),
         }
     }
 }
 
 impl Zoned {
+    /// A row for each value in each zone: how many pixels it has there, their area, and the share of the zone's area with
+    /// data that they cover, in percent. `None` when the areas of the values are not known.
+    pub fn value_table(&self) -> Option<Table> {
+        let titles = ["zone", "value", "pixels", "area", "percent"];
+        let mut rows = Vec::new();
+        for zone in &self.zones {
+            for found in zone.value_areas.as_ref()? {
+                rows.push(vec![
+                    zone_cell(&zone.name),
+                    Cell::Number(found.value),
+                    Cell::Count(found.pixels),
+                    Cell::Number(found.area),
+                    Cell::Number(zone.percent(found.area)),
+                ]);
+            }
+        }
+        Some(Table::new(titles.map(str::to_owned).to_vec(), rows))
+    }
+
     pub fn table(&self) -> Table {
         let titles = [
             "zone",
@@ -217,10 +267,7 @@ impl Zoned {
         let rows = self.zones.iter().map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick).into();
             vec![
-                match &zone.name {
-                    ZoneName::Text(name) => Cell::Text(name.clone()),
-                    ZoneName::Value(value) => Cell::Number(*value),
-                },
+                zone_cell(&zone.name),
                 Cell::Count(zone.pixels),
                 Cell::Number(zone.area),
                 Cell::Number(zone.area_without_data),
@@ -233,5 +280,12 @@ impl Zoned {
             ]
         });
         Table::new(titles.map(str::to_owned).to_vec(), rows.collect())
+    }
+}
+
+fn zone_cell(name: &ZoneName) -> Cell {
+    match name {
+        ZoneName::Text(name) => Cell::Text(name.clone()),
+        ZoneName::Value(value) => Cell::Number(*value),
     }
 }

@@ -10,7 +10,7 @@ import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, TypeAlias, Unpack
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, Unpack
 
 import numpy as np
 import numpy.typing as npt
@@ -30,6 +30,7 @@ from ._basics import (
     to_corners,
     to_count,
     to_path,
+    to_point,
     to_polygons,
     to_range,
     to_size,
@@ -40,6 +41,9 @@ from ._editing import Editing
 from ._flow import FlowField
 from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Compression, Layout, Place, storing, wanted
+
+if TYPE_CHECKING:
+    from ._vector import Vector
 from ._results import (
     BandComparison,
     Between,
@@ -51,12 +55,16 @@ from ._results import (
     CutAndFill,
     Damage,
     Flow,
+    Hint,
     Histogram,
     LargestDifference,
     LinedUp,
     LineOfSight,
+    MadeBy,
     Polygonized,
     Profile,
+    Sample,
+    SampleSummary,
     Shift,
     Stats,
     ValueCounts,
@@ -65,6 +73,7 @@ from ._results import (
     Water,
     WaterCurve,
     Zone,
+    ZoneValue,
     arrays,
 )
 
@@ -243,6 +252,12 @@ class Raster:
     @property
     def metadata(self) -> dict[str, str]:
         return dict(self._about["metadata"])
+
+    @property
+    def made_by(self) -> MadeBy | None:
+        """How the file was made, when the tool that made it recorded it: Geotiffy's tools do so with `record=True`."""
+        record = self._about["made_by"]
+        return None if record is None else MadeBy.of(json.loads(record))
 
     def read(
         self,
@@ -581,6 +596,7 @@ class Raster:
         tolerance: float | None = None,
         layout: Layout = "tiles",
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> LinedUp:
         """Writes a copy of a band of this surface that lies on another of the same ground, such as an earlier survey: its
@@ -592,11 +608,11 @@ class Raster:
         unchanged: polygons of ground that did not change, such as roads and roofs: a file, or a vector that
             `geotiffy.open_vector` read from one. The heights of the copy are moved by how much higher or lower they lie there,
             the median.
-        compression, quality, tolerance, layout, overwrite: see `Changes`.
+        compression, quality, tolerance, layout, overwrite, record: see `Changes`.
         """
         reach = None if farthest is None else float(farthest)
         polygons = None if unchanged is None else to_polygons(unchanged)
-        stored = storing(compression, quality, tolerance, layout, overwrite)
+        stored = storing(compression, quality, tolerance, layout, overwrite, record)
         number, its_band = self._one(band), to_count(other_band)
         made = _engine.line_up(
             self._engine, to_source(other), to_path(path), number, its_band, reach, polygons, stored, progress
@@ -738,6 +754,58 @@ class Raster:
         corners = to_corners(line, 2)
         return Profile(**arrays(_engine.profile(self._engine, corners, definition(crs), self._one(band))))
 
+    def sample(
+        self,
+        points: Vector | Path | Iterable[Sequence[float]],
+        crs: AnyCrs | None = None,
+        *,
+        band: int = 1,
+        progress: Progress | None = None,
+    ) -> Sample:
+        """The values at points, and with heights in the points, how far the surface lies from them: to check a surface
+        against points that were surveyed on the ground.
+
+            survey = geotiffy.open_points("survey.csv", crs=32631)
+            check = dsm.sample(survey)
+            print(check.summary.rmse, [hint.text for hint in check.hints])
+
+        points: a file of points or a table, as `open_points` or `open_vector` opens it, the path of one, or places, each
+            as (x, y) or (x, y, height).
+        crs: that of the points, when their file names none, or of the places. Without it they are taken to be in that of
+            the raster.
+
+        Hints say what may explain the differences: a shift, a shift by the height of the geoid, feet against metres,
+        points that mostly lie beside the raster, or a tilt."""
+        from ._vector import Vector
+
+        found: dict[str, Any]
+        one = self._one(band)
+        if isinstance(points, Vector):
+            assumed = crs if crs is not None else points._assumed
+            found = _engine.sample(
+                self._engine,
+                one,
+                file=points.path,
+                table=points._table(),
+                layer=points.layer,
+                crs=definition(assumed),
+                progress=progress,
+            )
+        elif isinstance(points, (str, os.PathLike)):
+            found = _engine.sample(self._engine, one, file=to_path(points), crs=definition(crs), progress=progress)
+        else:
+            places = [to_point(point) for point in points]
+            found = _engine.sample(self._engine, one, places=places, crs=definition(crs), progress=progress)
+        names = found.pop("names")
+        summary = found.pop("summary")
+        hints = [Hint(**hint) for hint in found.pop("hints")]
+        return Sample(
+            names=names,
+            summary=None if summary is None else SampleSummary(**summary),
+            hints=hints,
+            **arrays(found),
+        )
+
     def line_of_sight(
         self,
         line: Iterable[tuple[float, float]],
@@ -774,6 +842,7 @@ class Raster:
         zones: Raster | Path | None = None,
         zones_band: int | None = None,
         band: int = 1,
+        values: bool = False,
         progress: Progress | None = None,
     ) -> list[Zone]:
         """Sums up the values inside each of several zones.
@@ -786,6 +855,7 @@ class Raster:
             `name` is the column that names them. Without it they are called by the number of their feature: "1", "2" and so
             on. Points and lines beside them are left out, with a warning, `geotiffy.LeftOutFeatures`.
         zones: or a raster in which the pixels of a zone have the same value, in `zones_band`, which is the first without it.
+        values: also how much of each zone each value covers, in its `values`, for a band of whole numbers such as classes.
         """
         if (polygons is None) == (zones is None):
             raise ValueError("give either a file with polygons or a raster whose values are the zones")
@@ -797,8 +867,8 @@ class Raster:
         other = None if zones is None else to_source(zones)
         number = self._one(band)
         its_band = 1 if zones_band is None else to_count(zones_band)
-        found = _engine.zones(self._engine, number, outlines, name, other, its_band, progress)
-        return [Zone(**zone) for zone in found]
+        found = _engine.zones(self._engine, number, outlines, name, other, its_band, values, progress)
+        return [Zone(**{**zone, "values": _value_areas(zone["values"])}) for zone in found]
 
     def volume(
         self,
@@ -810,6 +880,9 @@ class Raster:
         outline: Iterable[tuple[float, float]] | None = None,
         outline_crs: AnyCrs | None = None,
         band: int = 1,
+        density: float | None = None,
+        report: Path | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> Volume:
         """How much lies above a base and how much is missing below it, in cubic metres. The base is one of:
@@ -821,6 +894,8 @@ class Raster:
 
         outline: the corners of the part to measure, each with its x and y, in the coordinates of the file or in those of
             `outline_crs`. Without it, everything.
+        density: in tonnes for each cubic metre, to give the tonnes too. The surface must be in metres.
+        report: an HTML file to write a report of the pile into, as `volumes` does. `overwrite` replaces it if it exists.
         """
         if outline is None and base is not None:
             raise ValueError("this base follows from the heights along an outline, and there is none")
@@ -828,7 +903,10 @@ class Raster:
             raise ValueError("outline_crs is the coordinate system of an outline, and there is none")
         place = None if outline is None else (to_corners(outline, 3), definition(outline_crs))
         compared = to_base(level, base, against, against_band)
-        [found] = _engine.volumes(self._engine, self._one(band), compared, None, place, progress)
+        written = _report(report, overwrite)
+        [found] = _engine.volumes(
+            self._engine, self._one(band), compared, None, place, _density(density), written, progress
+        )
         return Volume(**{**found, "name": None})
 
     def between(self, lower: float, upper: float, *, band: int = 1, progress: Progress | None = None) -> Between:
@@ -851,6 +929,7 @@ class Raster:
         band: int = 1,
         depths: Path | None = None,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Water:
         """Fills the hollow that water from a place runs down to, until it would run out: how high it rises, where it spills
@@ -869,12 +948,14 @@ class Raster:
         least_depth: hollows less deep than this, in the unit of the heights, are passed over: the water fills them and runs on.
             0 keeps every hollow.
         depths: a GeoTIFF file to write the depth of the water into, with no data where it is dry. `overwrite` replaces it if
-            it exists.
+            it exists, and `record` has it say how it was made, as for `Changes`.
         """
         x, y = at
-        written = None if depths is None else (to_path(depths), overwrite)
+        written = None if depths is None else (to_path(depths), bool(overwrite), bool(record))
         if depths is None and overwrite:
             raise ValueError("overwrite is for the file of depths, and there is none")
+        if depths is None and record:
+            raise ValueError("record is for the file of depths, and there is none")
         found = _engine.water(
             self._engine,
             (float(x), float(y)),
@@ -900,6 +981,7 @@ class Raster:
         seen: Path | None = None,
         heights_needed: Path | None = None,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Viewshed:
         """What can be seen from an eye above a place: for the ground around it, how high a thing standing there must be for
@@ -917,11 +999,14 @@ class Raster:
         seen: a GeoTIFF file to write what is seen into: 1 where it is, 0 where it is not, and no data (255) beyond the
             distance and without heights.
         heights_needed: a GeoTIFF file to write how high a thing must be to be seen into, in the unit of the heights. Both
-            cover the ground that the eye looks over. `overwrite` replaces them if they exist.
+            cover the ground that the eye looks over. `overwrite` replaces them if they exist, and `record` has them say how
+            they were made, as for `Changes`.
         """
         x, y = at
         if seen is None and heights_needed is None and overwrite:
             raise ValueError("overwrite is for the files of what is seen, and there are none")
+        if seen is None and heights_needed is None and record:
+            raise ValueError("record is for the files of what is seen, and there are none")
         files = [None if file is None else to_path(file) for file in (seen, heights_needed)]
         if files[0] is not None and files[0] == files[1]:
             raise ValueError("seen and heights_needed name the same file")
@@ -936,6 +1021,7 @@ class Raster:
             files[0],
             files[1],
             overwrite,
+            bool(record),
             progress,
         )
         return Viewshed(**found)
@@ -953,6 +1039,7 @@ class Raster:
         most_streams: int | None = None,
         band: int = 1,
         overwrite: bool = False,
+        record: bool = False,
         progress: Progress | None = None,
     ) -> Flow:
         """Where water runs over the whole layer, worked out at full detail tile by tile, so for a file of any size. The
@@ -974,7 +1061,8 @@ class Raster:
         basins: a GeoTIFF file of whole numbers to write the basin of each pixel into: the land that drains to one outlet
             that drains at least `stream_area`, numbered from 1; 0, which is no data, elsewhere.
         basin_outlines: a GeoJSON, Shapefile or GeoPackage file to write a polygon around each basin into, with its number
-            as `DN`. At least one of the six files is needed, and `overwrite` replaces them if they exist.
+            as `DN`. At least one of the six files is needed, and `overwrite` replaces them if they exist. `record` has the
+            rasters say how they were made, as for `Changes`.
         stream_area: the least area that streams drain, in hectares; at first that of about 1000 pixels.
         most_streams: more lines of streams are refused, 1 000 000 unless given.
         """
@@ -988,7 +1076,9 @@ class Raster:
             raise ValueError("give at least one of filled, directions, drained, streams, basins and basin_outlines")
         if len(set(named)) < len(named):
             raise ValueError("the same file is given for two of the files")
-        found = _engine.flow(self._engine, self._one(band), files, stream_area, most_streams, overwrite, progress)
+        found = _engine.flow(
+            self._engine, self._one(band), files, stream_area, most_streams, overwrite, bool(record), progress
+        )
         return Flow(**found)
 
     def flow_field(self, *, band: int = 1, progress: Progress | None = None) -> FlowField:
@@ -1011,16 +1101,30 @@ class Raster:
         against: Raster | Path | None = None,
         against_band: int | None = None,
         band: int = 1,
+        density: float | None = None,
+        report: Path | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> list[Volume]:
         """The same as `volume`, for each polygon of a file on its own, as `zones` takes them.
 
+            piles = dsm.volumes("piles.geojson", base="plane", density=1.6, report="piles.html")
+            print(sum(pile.above_tonnes for pile in piles))
+
         name: the column that names the polygons. Without it they are called by the number of their feature: "1", "2" and so
             on.
+        density: in tonnes for each cubic metre, to give the tonnes too. The surface must be in metres.
+        report: an HTML file to write a report of the piles into, one file that loads nothing from elsewhere: the volume of
+            each pile above every base side by side (the plane, lowest and mean of its rim, and the base asked for), the tonnes
+            with a density, and for each of the first 50 piles a picture and a section along its longest axis. `overwrite`
+            replaces it if it exists.
         """
         compared = to_base(level, base, against, against_band)
         place = (*to_polygons(polygons), name)
-        found = _engine.volumes(self._engine, self._one(band), compared, place, None, progress)
+        written = _report(report, overwrite)
+        found = _engine.volumes(
+            self._engine, self._one(band), compared, place, None, _density(density), written, progress
+        )
         return [Volume(**volume) for volume in found]
 
     def compare(self, other: Raster | Path, tolerance: float = 0.0, *, progress: Progress | None = None) -> Comparison:
@@ -1222,3 +1326,17 @@ def to_base(
     if against_band is not None:
         raise ValueError("against_band is a band of the surface to compare with, and there is none")
     return float(level) if level is not None else str(base)
+
+
+def _report(report: Path | None, overwrite: bool) -> tuple[str, bool] | None:
+    if report is None and overwrite:
+        raise ValueError("overwrite is for the file of the report, and there is none")
+    return None if report is None else (to_path(report), bool(overwrite))
+
+
+def _density(density: float | None) -> float | None:
+    return None if density is None else float(density)
+
+
+def _value_areas(found: list[dict[str, Any]] | None) -> list[ZoneValue] | None:
+    return None if found is None else [ZoneValue(**it) for it in found]

@@ -1,4 +1,5 @@
 mod about;
+mod about_file;
 mod analysing;
 mod background;
 mod basemaps;
@@ -33,13 +34,16 @@ mod projects;
 mod reader;
 mod saving;
 mod scene3d;
+mod sectioning;
 mod settings;
+mod settings_page;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
 mod sources;
 mod status;
 mod styling;
 mod summing;
+mod surveying;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -78,7 +82,7 @@ use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
-use polygon_choice::{LayerKey, PolygonChoice, Polygons, polygon_layers};
+use polygon_choice::{LayerKey, PolygonChoice, Polygons, point_layers, polygon_layers};
 use reader::{Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
@@ -286,6 +290,12 @@ struct App {
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
+    /// Whether the files that the tools write say how they were made: a switch in the settings, off unless turned on.
+    pub(super) record: bool,
+    /// The page of the settings, while it is open.
+    settings_page: bool,
+    /// The window "About this file", while it is open.
+    about_file: Option<about_file::AboutFile>,
 
     /// Measures in the coordinate system beside it, which is that of the map in the last frame.
     ruler: Option<(Option<Crs>, Ruler)>,
@@ -505,6 +515,9 @@ impl App {
             crs_choice: None,
             messages: Vec::new(),
             about: None,
+            record: false,
+            settings_page: false,
+            about_file: None,
             ruler: None,
             world: None,
             scale: None,
@@ -590,6 +603,8 @@ impl App {
         self.show_layers_dialog(&context);
         self.show_polygon_layers_dialog(&context);
         self.show_about(&context);
+        self.show_settings_page(&context);
+        self.show_about_file(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
         for action in actions {
@@ -638,6 +653,7 @@ impl App {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    points: &[],
                     rasters: &rasters,
                 };
                 let was_drawing = self.exporting.making.is_drawing();
@@ -650,10 +666,12 @@ impl App {
             ANALYSE => {
                 let rasters = candidates(&self.map, &self.shown);
                 let polygons = polygon_layers(&self.map, &self.vectors);
+                let points = point_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    points: &points,
                     rasters: &rasters,
                 };
                 let was_drawing = self.analysing.computing.making.is_drawing();
@@ -1426,6 +1444,7 @@ impl App {
             }
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
+            Action::AboutFile(layer) => self.open_about_file(layer),
             Action::Move(layer, place) => self.map.move_to(layer, place),
             Action::Remove(layer) => {
                 self.leave(Leaving::Remove(layer), context);
@@ -1510,6 +1529,30 @@ impl App {
                 self.reading_polygons.push((purpose, key, job));
             }
             Action::LoadTable => self.load_table(context, frame),
+            Action::SaveSections(found) => {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name("sections.dxf")
+                    .add_filter("DXF drawings", &["dxf"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_sections(found, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save as DXF", &folders)
+                });
+            }
+            Action::SaveReport(reported) => {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&reported.name))
+                    .add_filter("Web pages", &["html", "htm"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_report(reported, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save report", &folders)
+                });
+            }
             Action::WriteDepths(filled) => {
                 let source = filled.asked.source.file.path();
                 let name = source.file_stem().unwrap_or_default().to_string_lossy();
@@ -1896,6 +1939,7 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        let record = self.record;
         self.write_found(
             context,
             ask,
@@ -1903,7 +1947,9 @@ impl App {
             None,
             move |file, overwrite| {
                 let source = filled.asked.source.file.path();
-                let written = filled.water.write_depths(file, &[source], overwrite);
+                let written = filled
+                    .water
+                    .write_depths(file, &[source], overwrite, record);
                 written
                     .map_err(|error| format!("The depth of the water cannot be written: {error}"))
             },
@@ -1918,6 +1964,7 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        let record = self.record;
         self.write_found(
             context,
             ask,
@@ -1925,7 +1972,7 @@ impl App {
             None,
             move |file, overwrite| {
                 let source = looked.asked.source.file.path();
-                let written = (looked.viewshed).write(file, &[source], overwrite, sighting);
+                let written = (looked.viewshed).write(file, &[source], overwrite, sighting, record);
                 written.map_err(|error| format!("What the eye sees cannot be written: {error}"))
             },
         );
@@ -1971,6 +2018,59 @@ impl App {
             is_writing,
             look,
         });
+    }
+
+    /// Writes a drawing of the sections. `ask` finds out where, in the thread that does the work.
+    fn write_sections(
+        &mut self,
+        found: Arc<sectioning::Found>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::dxf_name(chosen);
+            let sources: Vec<PathBuf> = (found.asked.sources.iter())
+                .map(|(source, _)| source.file.path().to_owned())
+                .collect();
+            let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+            let names: Vec<&str> = found.names.iter().map(String::as_str).collect();
+            let written =
+                (found.sections).write_drawing(&found.values, &names, &file, &sources, overwrite);
+            match written {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(format!("The sections cannot be written: {error}")),
+            }
+        });
+        self.saving_files.push(Saving { job, is_writing });
+    }
+
+    /// Writes the report of the piles. `ask` finds out where, in the thread that does the work.
+    fn write_report(
+        &mut self,
+        reported: Arc<summing::Reported>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::html_name(chosen);
+            match reported.write(&file, overwrite) {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(format!("The report cannot be written: {error}")),
+            }
+        });
+        self.saving_files.push(Saving { job, is_writing });
     }
 
     /// `ask` finds out where to write, in the thread that does the work.
@@ -2398,6 +2498,7 @@ impl App {
         });
         // Those of vector layers too: contours are written as such a file, and must not replace one that the map shows.
         order.layers = layers.chain(self.vector_files()).collect();
+        order.record = self.record;
         Some(order)
     }
 

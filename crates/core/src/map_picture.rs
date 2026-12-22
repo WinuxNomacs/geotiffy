@@ -265,7 +265,7 @@ impl Picture {
             .map_err(|error: Error| error.context(format_args!("cannot write {}", file.display())))
     }
 
-    fn write_png(&self, file: impl Write, credits: &[String]) -> io::Result<()> {
+    pub(crate) fn write_png(&self, file: impl Write, credits: &[String]) -> io::Result<()> {
         let too_large = |_| io::Error::other("the picture is too large");
         let (width, height) = (
             u32::try_from(self.width).map_err(too_large)?,

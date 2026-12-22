@@ -92,6 +92,16 @@ pub fn lines_name(chosen: PathBuf, kind: LineFile) -> (PathBuf, bool) {
     with_ending(chosen, &known, &format!(".{}", kind.endings()[0]))
 }
 
+/// The same for a drawing.
+pub fn dxf_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &["dxf"], ".dxf")
+}
+
+/// The same for a report.
+pub fn html_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &["html", "htm"], ".html")
+}
+
 /// The same for a table.
 pub fn csv_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["csv"], ".csv")

@@ -2,16 +2,20 @@
 
 use std::path::PathBuf;
 
+use std::collections::HashMap;
+
 use geotiffy_core::{
-    Base, CutAndFill, Filling, FlowFiles, Outlet, Outlines, Profile, ProfileValues, Range, Rim,
-    Ruler, Seeing, Shift, Sighting, Values, ZoneName, Zones,
+    Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, PlacedRaster, Profile,
+    ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, StockpileReport,
+    SurveyedPoints, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
 use crate::options::{range_of, unknown};
-use crate::raster::{Named, Opened, Raster};
+use crate::projects::GivenTable;
+use crate::raster::{Named, Opened, Raster, Source};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
@@ -298,6 +302,138 @@ pub fn line_of_sight(
     })
 }
 
+/// The values at points, and with heights in the points, the surface checked against them. Not a number where there is
+/// none.
+#[derive(IntoPyObject)]
+pub struct Sampled {
+    names: Vec<Option<String>>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    heights: Vec<f64>,
+    values: Vec<f64>,
+    differences: Vec<f64>,
+    unit: Option<String>,
+    outside: usize,
+    on_no_data: usize,
+    without_height: usize,
+    summary: Option<SampledSummary>,
+    hints: Vec<SampledHint>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SampledSummary {
+    count: usize,
+    mean: f64,
+    standard_deviation: f64,
+    rmse: f64,
+    mean_absolute: f64,
+    largest: usize,
+}
+
+#[derive(IntoPyObject)]
+pub struct SampledHint {
+    kind: &'static str,
+    text: String,
+    numbers: HashMap<&'static str, f64>,
+}
+
+/// Points from a file, with how a table is read and the layer of a file that holds several, or else given by their places.
+#[pyfunction]
+#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, progress=None))]
+#[allow(clippy::too_many_arguments)]
+pub fn sample(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    file: Option<PathBuf>,
+    table: Option<GivenTable>,
+    layer: Option<String>,
+    places: Option<Vec<(f64, f64, Option<f64>)>>,
+    crs: Option<String>,
+    progress: Progress,
+) -> PyResult<Sampled> {
+    let crs = read(crs)?;
+    let features = match &file {
+        None => None,
+        Some(file) => Some(py.detach(|| {
+            let reading = table.map(|table| table.reading(file)).transpose()?;
+            job::run(None, |on_progress| {
+                Features::open_as(file, layer.as_deref(), reading.as_ref(), on_progress)
+            })
+        })?),
+    };
+    let check = raster.open.with(py, |open| {
+        let map = open.raster.info().crs.clone();
+        let points = match (&features, &places) {
+            (Some(features), _) => SurveyedPoints::of(features, crs.as_ref(), map.as_ref()),
+            (None, Some(places)) => SurveyedPoints::of_places(places, crs.as_ref(), map.as_ref()),
+            (None, None) => return Err(PyValueError::new_err("there are no points")),
+        }
+        .map_err(failed)?;
+        let placed = open.on_map(None).map_err(failed)?;
+        job::run(progress, |on_progress| {
+            placed.check(band, &points, on_progress)
+        })
+    })??;
+    let number = |value: Option<f64>| value.unwrap_or(f64::NAN);
+    let unit = check.unit.as_deref();
+    let hints = check.hints.iter().map(|hint| {
+        let (kind, numbers): (&'static str, Vec<(&'static str, f64)>) = match *hint {
+            Hint::Shift { offset } => ("shift", vec![("offset", offset)]),
+            Hint::Geoid { offset, geoid } => ("geoid", vec![("offset", offset), ("geoid", geoid)]),
+            // Below 1 when the points are in feet, which the ratio says.
+            Hint::Feet { ratio, .. } => ("feet", vec![("ratio", ratio)]),
+            Hint::Outside { outside, of } => (
+                "outside",
+                vec![("outside", outside as f64), ("of", of as f64)],
+            ),
+            Hint::Tilt { change, bearing } => {
+                ("tilt", vec![("change", change), ("bearing", bearing)])
+            }
+        };
+        SampledHint {
+            kind,
+            text: hint.text(unit),
+            numbers: numbers.into_iter().collect(),
+        }
+    });
+    Ok(Sampled {
+        names: (check.points.iter())
+            .map(|point| point.name.as_deref().map(str::to_owned))
+            .collect(),
+        xs: check.points.iter().map(|point| point.place.0).collect(),
+        ys: check.points.iter().map(|point| point.place.1).collect(),
+        heights: check
+            .points
+            .iter()
+            .map(|point| number(point.height))
+            .collect(),
+        values: check
+            .points
+            .iter()
+            .map(|point| number(point.surface))
+            .collect(),
+        differences: check
+            .points
+            .iter()
+            .map(|point| number(point.difference()))
+            .collect(),
+        hints: hints.collect(),
+        unit: check.unit,
+        outside: check.outside,
+        on_no_data: check.on_no_data,
+        without_height: check.without_height,
+        summary: check.summary.map(|summary| SampledSummary {
+            count: summary.count,
+            mean: summary.mean,
+            standard_deviation: summary.spread,
+            rmse: summary.rmse,
+            mean_absolute: summary.mean_absolute,
+            largest: summary.largest,
+        }),
+    })
+}
+
 fn values_along(
     py: Python,
     raster: &Raster,
@@ -336,6 +472,15 @@ pub enum Name {
     Value(f64),
 }
 
+/// How much of a zone one value covers.
+#[derive(IntoPyObject)]
+pub struct ZoneValue {
+    value: f64,
+    pixels: u64,
+    area: f64,
+    percent: f64,
+}
+
 #[derive(IntoPyObject)]
 pub struct Zone {
     name: Name,
@@ -349,6 +494,8 @@ pub struct Zone {
     standard_deviation: Option<f64>,
     most_common: Option<f64>,
     in_metres: bool,
+    /// Only when asked for.
+    values: Option<Vec<ZoneValue>>,
 }
 
 /// Zones are the polygons of a file, named by one of its columns, or the equal values in a band of another raster.
@@ -362,6 +509,7 @@ pub fn zones(
     column: Option<String>,
     values: Option<Named>,
     values_band: usize,
+    with_values: bool,
     progress: Progress,
 ) -> PyResult<Vec<Zone>> {
     let values = values
@@ -391,9 +539,25 @@ pub fn zones(
             open.raster.zones(band, &zones, on_progress)
         })?;
         let in_metres = zoned.in_metres;
+        if with_values && zoned.value_table().is_none() {
+            return Err(PyValueError::new_err(
+                "values=True needs a band of whole numbers, such as classes, with at most 5000000 different values in all zones together",
+            ));
+        }
         let found = zoned.zones.into_iter().map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick);
+            let covered = (zone.value_areas.as_ref()).filter(|_| with_values).map(|areas| {
+                (areas.iter())
+                    .map(|it| ZoneValue {
+                        value: it.value,
+                        pixels: it.pixels,
+                        area: it.area,
+                        percent: zone.percent(it.area),
+                    })
+                    .collect()
+            });
             Zone {
+                values: covered,
                 pixels: zone.pixels,
                 area: zone.area,
                 area_without_data: zone.area_without_data,
@@ -435,14 +599,18 @@ pub struct Volume {
     base: Option<(f64, f64)>,
     outline_with_data: Option<f64>,
     in_metres: bool,
+    above_tonnes: Option<f64>,
+    below_tonnes: Option<f64>,
+    net_tonnes: Option<f64>,
 }
 
 /// Each with its x and y.
 type Corners = Vec<(f64, f64)>;
 
 /// Measures inside each of the `polygons` of a file or one of its layers, named by a column, or inside an `outline` with its coordinate system, or
-/// everywhere.
+/// everywhere. With a `density`, also the tonnes; with a `report`, writes the report of the piles into that HTML file, replacing it if asked.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 pub fn volumes(
     py: Python,
     raster: &Raster,
@@ -450,8 +618,23 @@ pub fn volumes(
     against: Against,
     polygons: Option<(PathBuf, Option<String>, Option<String>)>,
     outline: Option<(Corners, Option<String>)>,
+    density: Option<f64>,
+    report: Option<(PathBuf, bool)>,
     progress: Progress,
 ) -> PyResult<Vec<Volume>> {
+    if let Some(density) = density
+        && !(density.is_finite() && density > 0.0)
+    {
+        return Err(PyValueError::new_err(
+            "the density must be a number more than 0, in tonnes for each cubic metre",
+        ));
+    }
+    if report.is_some() && polygons.is_none() && outline.is_none() {
+        return Err(PyValueError::new_err(
+            "a report is of the piles inside an outline or polygons, and there are none",
+        ));
+    }
+    let polygon_file = polygons.as_ref().map(|(file, ..)| file.clone());
     let (other, rim) = match &against {
         Against::Raster(other, band) => (Some((other.source(py)?, *band)), None),
         Against::Rim(name) => (None, Some(rim(name)?)),
@@ -479,10 +662,43 @@ pub fn volumes(
             _ => unreachable!("the others have been looked at above"),
         };
         let found = job::run(progress, |on_progress| {
-            (open.raster).volumes(band, outlines.as_ref(), &base, on_progress)
+            let share = if report.is_some() { 0.2 } else { 1.0 };
+            let found = (open.raster).volumes(band, outlines.as_ref(), &base, &mut |done| {
+                on_progress(done * share)
+            })?;
+            let weighable = density.is_none() || found.in_metres;
+            if let (Some((file, overwrite)), Some(outlines), true) = (&report, &outlines, weighable)
+            {
+                let asked = StockpileReport {
+                    band,
+                    chosen: Some(&base),
+                    density,
+                };
+                let report = (open.raster).stockpile_report(outlines, &asked, &mut |done| {
+                    on_progress(share + done * (1.0 - share))
+                })?;
+                let mut sources = vec![open.raster.info().path.as_path()];
+                sources.extend(
+                    other
+                        .as_ref()
+                        .map(|(raster, _)| raster.info().path.as_path()),
+                );
+                sources.extend(polygon_file.as_deref());
+                report.save(file, &sources, *overwrite)?;
+            }
+            Ok(found)
         })?;
+        if density.is_some() && !found.in_metres {
+            return Err(PyValueError::new_err(
+                "a density needs a surface in metres, since it is in tonnes for each cubic metre",
+            ));
+        }
         let in_metres = found.in_metres;
+        let tonnes = |volume: f64| density.map(|density| volume * density);
         let volumes = found.volumes.into_iter().map(|volume| Volume {
+            above_tonnes: tonnes(volume.above),
+            below_tonnes: tonnes(volume.below),
+            net_tonnes: tonnes(volume.net()),
             net: volume.net(),
             name: volume.name,
             above: volume.above,
@@ -571,7 +787,7 @@ pub fn water(
     band: usize,
     level: Option<f64>,
     least_depth: f64,
-    depths: Option<(PathBuf, bool)>,
+    depths: Option<(PathBuf, bool, bool)>,
     progress: Progress,
 ) -> PyResult<Filled> {
     let crs = read(crs)?;
@@ -587,8 +803,8 @@ pub fn water(
         let water = job::run(progress, |on_progress| {
             placed.water(band, at, &filling, on_progress)
         })?;
-        if let Some((result, overwrite)) = depths {
-            (water.write_depths(&result, &[&path], overwrite)).map_err(failed)?;
+        if let Some((result, overwrite, record)) = depths {
+            (water.write_depths(&result, &[&path], overwrite, record)).map_err(failed)?;
         }
         Ok(Filled {
             ground: water.clicked,
@@ -644,6 +860,7 @@ pub fn viewshed(
     seen: Option<PathBuf>,
     heights_needed: Option<PathBuf>,
     overwrite: bool,
+    record: bool,
     progress: Progress,
 ) -> PyResult<Seen> {
     let crs = read(crs)?;
@@ -669,7 +886,7 @@ pub fn viewshed(
             (heights_needed, Sighting::HeightNeeded),
         ] {
             if let Some(file) = file {
-                (viewshed.write(&file, &[&path], overwrite, sighting)).map_err(failed)?;
+                (viewshed.write(&file, &[&path], overwrite, sighting, record)).map_err(failed)?;
             }
         }
         Ok(Seen {
@@ -728,6 +945,7 @@ pub fn flow(
     stream_area: Option<f64>,
     most_streams: Option<usize>,
     overwrite: bool,
+    record: bool,
     progress: Progress,
 ) -> PyResult<Flowed> {
     raster.open.with(py, |open| {
@@ -740,6 +958,7 @@ pub fn flow(
             basin_outlines: to.5,
             stream_area: stream_area.map(|hectares| hectares * 10_000.0),
             most_streams,
+            record,
         };
         let flow = job::run(progress, |on_progress| {
             open.raster.flow(band, &files, overwrite, on_progress)
@@ -1077,4 +1296,152 @@ pub fn validate(
         });
         Ok((check.blocks, check.damaged, damage.collect()))
     })?
+}
+
+/// Sections across a line. Not a number where there is no data.
+#[derive(IntoPyObject)]
+pub struct SectionsFound {
+    length: f64,
+    in_metres: bool,
+    units: Vec<Option<String>>,
+    crossing: Vec<(usize, usize)>,
+    sections: Vec<SectionFound>,
+    volumes: Option<SectionVolumes>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SectionFound {
+    along: f64,
+    x: f64,
+    y: f64,
+    left: (f64, f64),
+    right: (f64, f64),
+    offsets: Vec<f64>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    /// For each surface, at each place.
+    values: Vec<Vec<f64>>,
+    cut_area: Option<f64>,
+    fill_area: Option<f64>,
+    without_data: Option<f64>,
+    cut_to_next: Option<f64>,
+    fill_to_next: Option<f64>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SectionVolumes {
+    cut: f64,
+    fill: f64,
+    grid_cut: f64,
+    grid_fill: f64,
+}
+
+/// Sections across a line over surfaces that are opened anew, with the cut and fill of the second against the first when there
+/// are two, and a drawing of them when one is asked for, whose layers have `names`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn sections(
+    py: Python,
+    sources: Vec<Named>,
+    names: Vec<String>,
+    line: Corners,
+    every: f64,
+    width: f64,
+    crs: Option<String>,
+    band: usize,
+    drawing: Option<PathBuf>,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<SectionsFound> {
+    let crs = read(crs)?;
+    let sources: Vec<Source> = (sources.iter())
+        .map(|source| source.source(py))
+        .collect::<PyResult<_>>()?;
+    if sources.is_empty() {
+        return Err(PyValueError::new_err("sections take one surface or more"));
+    }
+    py.detach(|| {
+        let rasters: Vec<geotiffy_core::Raster> = (sources.iter())
+            .map(|source| source.open().map_err(failed))
+            .collect::<PyResult<_>>()?;
+        let map = crs.or_else(|| rasters[0].info().crs.clone());
+        let placed: Vec<PlacedRaster> = (rasters.into_iter())
+            .map(|raster| PlacedRaster::new(raster, map.as_ref()))
+            .collect::<geotiffy_core::Result<_>>()
+            .map_err(failed)?;
+        let step = (placed.iter())
+            .map(PlacedRaster::shorter_side)
+            .fold(f64::INFINITY, f64::min);
+        let ruler = Ruler::new(map.as_ref()).map_err(failed)?;
+        let sections = Sections::across(&line, &ruler, every, width, step).map_err(failed)?;
+        let bands: Vec<(&PlacedRaster, usize)> = placed.iter().map(|it| (it, band)).collect();
+        let two = placed.len() == 2;
+        let (values, compared) = job::run(progress, |on_progress| {
+            let share = if two { 0.5 } else { 1.0 };
+            let values = sections.values(&bands, &mut |done| on_progress(done * share))?;
+            let compared = match two {
+                true => {
+                    let compared = sections.compare(&values, 0, 1)?;
+                    let grid = sections.volumes_in_strip(
+                        (placed[0].raster(), band),
+                        (placed[1].raster(), band),
+                        map.as_ref(),
+                        &mut |done| on_progress(0.5 + done * 0.5),
+                    )?;
+                    Some((compared, grid))
+                }
+                false => None,
+            };
+            if let Some(drawing) = &drawing {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                let files: Vec<&std::path::Path> = (placed.iter())
+                    .map(|it| it.raster().info().path.as_path())
+                    .collect();
+                sections.write_drawing(&values, &names, drawing, &files, overwrite)?;
+            }
+            Ok((values, compared))
+        })?;
+        let number = |value: &Option<f64>| value.unwrap_or(f64::NAN);
+        let list = (sections.list.iter().zip(&values).enumerate())
+            .map(|(index, (section, found))| {
+                let [left, right] = section.ends();
+                let points = &section.across.points;
+                let area = compared.as_ref().map(|(it, _)| it.areas[index]);
+                let next = compared.as_ref().and_then(|(it, _)| it.between.get(index));
+                SectionFound {
+                    along: section.along,
+                    x: section.centre.0,
+                    y: section.centre.1,
+                    left,
+                    right,
+                    offsets: (0..points.len()).map(|it| section.offset(it)).collect(),
+                    xs: points.iter().map(|it| it.place.0).collect(),
+                    ys: points.iter().map(|it| it.place.1).collect(),
+                    values: (found.iter())
+                        .map(|it| it.values.iter().map(number).collect())
+                        .collect(),
+                    cut_area: area.map(|it| it.cut),
+                    fill_area: area.map(|it| it.fill),
+                    without_data: area.map(|it| it.without_data),
+                    cut_to_next: next.map(|it| it.cut),
+                    fill_to_next: next.map(|it| it.fill),
+                }
+            })
+            .collect();
+        Ok(SectionsFound {
+            length: sections.length,
+            in_metres: sections.in_metres,
+            units: (values.first().into_iter().flatten())
+                .map(|it| it.unit.clone())
+                .collect(),
+            crossing: sections.crossing.clone(),
+            sections: list,
+            volumes: compared.map(|(compared, grid)| SectionVolumes {
+                cut: compared.total.cut,
+                fill: compared.total.fill,
+                grid_cut: grid.cut,
+                grid_fill: grid.fill,
+            }),
+        })
+    })
 }

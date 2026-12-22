@@ -252,7 +252,7 @@ fn unusual_texts_are_kept_as_they_are() {
     description.bands[0].unit = texts[5].into();
     assert!(editing.describe(description, false, &mut go_on).unwrap());
     // Fails when the new file says anything else.
-    let copy = editing.prepare_save(&mut go_on).unwrap();
+    let copy = editing.prepare_save(false, &mut go_on).unwrap();
     editing.finish_save(copy, false).unwrap();
     let found = start(&path).description().clone();
     assert_eq!(found.metadata, expected);

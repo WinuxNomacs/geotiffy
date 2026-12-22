@@ -6,7 +6,7 @@ import operator
 import os
 import sys
 import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypeAlias
 
 import numpy as np
@@ -136,6 +136,16 @@ def to_corners(corners: Iterable[tuple[float, float]], least: int) -> list[tuple
     if not np.isfinite(places).all():
         raise ValueError("the corners are not all numbers")
     return places
+
+
+def to_point(point: Sequence[float]) -> tuple[float, float, float | None]:
+    """A place, as (x, y), or with its height as (x, y, height)."""
+    numbers = [float(number) for number in point]
+    if len(numbers) not in (2, 3):
+        raise ValueError(f"a point is (x, y) or (x, y, height), and not {tuple(point)}")
+    if not np.isfinite(numbers[:2]).all():
+        raise ValueError(f"a point has numbers for x and y, and not {tuple(point)}")
+    return numbers[0], numbers[1], numbers[2] if len(numbers) == 3 else None
 
 
 def to_path(path: Path) -> str:

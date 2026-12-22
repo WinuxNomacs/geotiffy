@@ -16,6 +16,7 @@ use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result};
 use crate::job::{OnProgress, report};
+use crate::made_by::{Recording, place_words};
 use crate::new_file::NewFile;
 use crate::placed::Affine;
 use crate::raster::{BandInfo, Raster, Window};
@@ -135,6 +136,7 @@ pub struct Water {
     /// Metres in the unit of the heights, or 1 when `in_metres` is false.
     metres: f64,
     depths: Depths,
+    recording: Recording,
 }
 
 /// The depth of the water on a grid, to draw it.
@@ -168,8 +170,14 @@ impl Water {
 
     /// Writes the depth of the water as a GeoTIFF file of 32-bit floats, with no data where it is dry. It covers the
     /// rectangle around the water, on the cells it was worked out on. `sources` are the files it is made from, which it can
-    /// never replace.
-    pub fn write_depths(&self, result: &Path, sources: &[&Path], overwrite: bool) -> Result<()> {
+    /// never replace. With `record`, the file says how it was made.
+    pub fn write_depths(
+        &self,
+        result: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        record: bool,
+    ) -> Result<()> {
         let tiles = &self.depths.tiles;
         let Some(around) = tiles
             .iter()
@@ -201,6 +209,9 @@ impl Water {
         dataset.set_geo_transform(&[corner.0, across, x_down, corner.1, y_across, down])?;
         if let Some(crs) = &self.depths.crs {
             dataset.set_spatial_ref(&crs.reference()?)?;
+        }
+        if record {
+            self.recording.write(&mut dataset)?;
         }
         {
             let mut band = dataset.rasterband(1)?;
@@ -304,7 +315,21 @@ impl Raster {
         filling: &Filling,
         on_progress: OnProgress,
     ) -> Result<Water> {
-        self.water_within(band, at, filling, (MOST_CELLS, MOST_TILES), on_progress)
+        let mut water =
+            self.water_within(band, at, filling, (MOST_CELLS, MOST_TILES), on_progress)?;
+        let level = match filling.level {
+            Some(level) => crate::identify::number_text(level),
+            None => "where it spills over".to_owned(),
+        };
+        water.recording = (Recording::new("water").reading(self))
+            .with("Band", band.to_string())
+            .with("Place", place_words(self, at))
+            .with("Level", level)
+            .with(
+                "Least depth of a hollow",
+                crate::identify::number_text(filling.least_depth),
+            );
+        Ok(water)
     }
 
     fn water_within(
@@ -695,6 +720,7 @@ impl<'a> Grid<'a> {
                             crs: self.raster.info().crs.clone(),
                             tiles: Vec::new(),
                         },
+                        recording: Recording::default(),
                     };
                     return self.measured(water, &stages).map_err(Stop::Failed);
                 }

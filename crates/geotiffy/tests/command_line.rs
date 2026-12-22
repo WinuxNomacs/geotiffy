@@ -98,6 +98,7 @@ fn info_gives_scripts_the_same_facts_as_json() {
         }],
         "mask": false,
         "metadata": {},
+        "made_by": null,
     });
     assert_eq!(found, expected);
 }
@@ -708,6 +709,114 @@ fn profile_gives_the_values_along_a_line() {
 }
 
 #[test]
+fn sample_checks_a_surface_against_surveyed_points() {
+    let (folder, path) = sample("sample.tif");
+    // The sample holds (3x + 7y) / 4 at the middle of pixel x, y, so between middles it is exact.
+    let points = folder.path().join("points.csv");
+    let table = "id,x,y,z\n\
+                 P1,500055,4982955,10.5\n\
+                 P2,500100,4982900,23.75\n\
+                 P3,400000,4982900,1\n\
+                 P4,500200,4982800,49\n";
+    fs::write(&points, table).unwrap();
+    let points = points.to_str().unwrap();
+    let output = run(&["sample"], &path);
+    assert_eq!(output.status.code(), Some(2), "it takes the points");
+
+    let output = geotiffy()
+        .args(["sample"])
+        .arg(&path)
+        .arg(points)
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = stdout(&output);
+    for expected in [
+        "4 points, of which 1 beside the raster.\n",
+        "Compared            3\n",
+        "Mean difference     0\n",
+        "RMSE                0.204\n",
+        "Largest             0.25 at P1\n",
+        "Name            X               Y               Height        Surface       Difference\n",
+        "P1              500055.000      4982955.000     10.5          10.75         0.25\n",
+        "P3              400000.000      4982900.000     1             -             -\n",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    let csv = stdout(
+        &geotiffy()
+            .args(["sample", "--csv"])
+            .arg(&path)
+            .arg(points)
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        csv.starts_with("name,x,y,height,surface,difference\nP1,500055,4982955,10.5,10.75,0.25\n"),
+        "{csv}"
+    );
+    let output = geotiffy()
+        .args(["sample", "--json"])
+        .arg(&path)
+        .arg(points)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["summary"]["count"], 3);
+    assert_eq!(found["summary"]["largest"], 0);
+    assert_eq!(found["outside"], 1);
+    assert_eq!(found["points"][3]["difference"], -0.25);
+    assert_eq!(found["points"][2]["surface"], Value::Null);
+    assert_eq!(found["hints"], json!([]));
+
+    // In degrees: beside the raster unless they are said to be in degrees.
+    let degrees = folder.path().join("degrees.csv");
+    fs::write(&degrees, "lon,lat\n3.01,44.99\n3.02,44.99\n").unwrap();
+    let output = geotiffy()
+        .args(["sample", "--json"])
+        .arg(&path)
+        .arg(&degrees)
+        .output()
+        .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["outside"], 2);
+    assert_eq!(found["hints"][0]["kind"], "outside");
+    let output = (geotiffy()
+        .args(["sample", "--json", "--crs=4326"])
+        .arg(&path)
+        .arg(&degrees))
+    .output()
+    .unwrap();
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(found["outside"], 0);
+    assert!(found["points"][0]["surface"].as_f64().unwrap() > 0.0);
+    assert_eq!(found["summary"], Value::Null);
+
+    let output = (geotiffy()
+        .args(["sample", "--points-layer=x"])
+        .arg(&path)
+        .arg(points))
+    .output()
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let output = (geotiffy()
+        .args(["sample", "--band=2"])
+        .arg(&path)
+        .arg(points))
+    .output()
+    .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr).trim_end(),
+        "error: there is no band 2"
+    );
+}
+
+#[test]
 fn validate_tells_a_script_about_damage_by_its_exit_code() {
     let (_folder, path) = sample("sample.tif");
     let output = run(&["validate"], &path);
@@ -751,6 +860,79 @@ fn convert_writes_what_was_asked_for_and_replaces_nothing_unasked() {
     assert!(stdout(&run(&["info"], &result)).contains("Compression   LZW"));
     assert_eq!(convert(&["--overwrite"]).status.code(), Some(0));
     assert!(stdout(&run(&["info"], &result)).contains("Compression   DEFLATE"));
+}
+
+#[test]
+fn record_says_in_the_file_how_it_was_made_and_info_shows_it() {
+    let (folder, path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name).display().to_string();
+    let source = path.display().to_string();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let done = |arguments: &[&str]| {
+        let (code, _, errors) = run(arguments);
+        assert_eq!((code, errors.as_str()), (Some(0), ""), "{arguments:?}");
+    };
+    let made_by = |file: &str| {
+        let (_, text, _) = run(&["info", "--json", file]);
+        serde_json::from_str::<Value>(&text).unwrap()["made_by"].take()
+    };
+
+    let converted = at("converted.tif");
+    done(&[
+        "convert",
+        &source,
+        &converted,
+        "--compression",
+        "lzw",
+        "--record",
+    ]);
+    let doubled = at("doubled.tif");
+    done(&["calculate", "A * 2", &converted, &doubled, "--record"]);
+
+    let record = made_by(&doubled);
+    assert_eq!(record["tool"], "calculate");
+    assert_eq!(record["read"][0]["name"], "converted.tif");
+    let before = &record["read"][0]["made_by"];
+    assert_eq!(before["tool"], "convert");
+    assert_eq!(before["read"][0]["name"], "sample.tif");
+    let settings = before["settings"].as_array().unwrap();
+    assert!(
+        settings.contains(&json!({"name": "Compression", "value": "LZW"})),
+        "{settings:?}"
+    );
+    // Only names: the folders the files were in stay on this computer.
+    let folder_name = folder.path().file_name().unwrap().to_string_lossy();
+    assert!(
+        !record.to_string().contains(folder_name.as_ref()),
+        "{record}"
+    );
+
+    let (_, text, _) = run(&["info", &doubled]);
+    for expected in [
+        "Made by       Geotiffy ",
+        ", calculate, ",
+        "              Formula: A * 2",
+        "              Read converted.tif",
+        "                made by Geotiffy ",
+        "                  Compression: LZW",
+        "                  Read sample.tif",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+
+    // Unless asked, nothing is recorded, and the record of the file read is not carried over.
+    let plain = at("plain.tif");
+    done(&["calculate", "A * 2", &converted, &plain]);
+    assert_eq!(made_by(&plain), Value::Null);
+    assert!(!run(&["info", &plain]).1.contains("Made by"));
+
+    // The tools that write a file only when asked take --record only with it.
+    let (code, _, errors) = run(&["water", &source, "--at", "501000,4982000", "--record"]);
+    assert_eq!(code, Some(2), "{errors}");
 }
 
 #[test]
@@ -2279,6 +2461,64 @@ fn zones_and_volumes_are_printed_in_three_ways() {
     assert_eq!(code, Some(1));
     assert!(errors.contains("no column owner"), "{errors}");
 
+    // The area of each value in each zone, of whole numbers: the codes have 77 in their first pixel.
+    let by_values = ["zones", &codes, "--polygons", &areas, "--values"];
+    let (code, text, errors) = run(&by_values);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let rows: Vec<Vec<&str>> = (text.lines())
+        .skip_while(|line| *line != "The area of each value in each zone:")
+        .skip(1)
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    assert_eq!(rows[0].join(" "), "Zone Value Pixels Square metres Percent");
+    // Areas are on the ground, where UTM stretches the map a little this far from its middle.
+    let expected = [
+        ["1", "10", "1199", "119900", "99.92"],
+        ["1", "77", "1", "100", "0.08"],
+        ["2", "10", "1200", "120000", "100.00"],
+    ];
+    assert_eq!(rows.len(), 4);
+    // The unit is that of the zones above: square metres.
+    for (row, expected) in rows[1..].iter().zip(expected) {
+        let area: f64 = row[3].parse().unwrap();
+        let roughly: f64 = expected[3].parse().unwrap();
+        assert!((area / roughly - 1.0).abs() < 2e-3, "{row:?}");
+        let [zone, value, pixels, _, percent] = expected;
+        assert_eq!(
+            [row[0], row[1], row[2], row[4]],
+            [zone, value, pixels, percent]
+        );
+    }
+    let (_, text, _) = run(&[&by_values[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(&text).unwrap();
+    let zone = &json["zones"][0];
+    let value = &zone["values"][1];
+    assert_eq!(
+        (&value["value"], &value["pixels"]),
+        (&json!(77.0), &json!(1))
+    );
+    let (area, all) = (
+        value["area"].as_f64().unwrap(),
+        zone["area"].as_f64().unwrap(),
+    );
+    assert!((area - 100.0).abs() < 0.2, "{value}");
+    assert!((value["percent"].as_f64().unwrap() - area * 100.0 / all).abs() < 1e-12);
+    assert_eq!(json["zones"][1]["values"].as_array().unwrap().len(), 1);
+    let (_, text, _) = run(&[&by_file[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["zones"][0].get("values"), None);
+    let (_, text, _) = run(&[&by_values[..], &["--csv"]].concat());
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("zone,value,pixels,area,percent"));
+    assert!(lines.next().unwrap().starts_with("1,10,1199,"), "{text}");
+    assert_eq!(lines.count(), 2);
+    let (code, _, errors) = run(&[&by_file[..], &["--values"]].concat());
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--values needs a band of whole numbers"),
+        "{errors}"
+    );
+
     let corners = squares[0].map(|(x, y)| format!("{x},{y}")).join(",");
     let within = ["volume", &hills, "--outline", &corners];
     let volume = |more: &[&str]| -> Value {
@@ -2391,6 +2631,136 @@ fn zones_and_volumes_are_printed_in_three_ways() {
         &["volume", &hills, "--level", "0", "--base", "plane"],
         &["volume", &hills, "--level", "0", "--outline", "1,2,3,4"],
         &["volume", &hills, "--level", "0", "--name", "owner"],
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
+fn a_volume_gives_tonnes_from_a_density_and_writes_a_report_of_the_piles() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (hills, areas) = (at("hills.tif"), at("areas.shp"));
+    let (west, north) = (500_000.0, 4_983_000.0);
+    test_files::write_hills(Path::new(&hills), 32631, (west, north), (10.0, -10.0));
+    let square = |from: f64| {
+        let (west, east) = (west + from, west + from + 400.0);
+        [
+            (west, north - 10.0),
+            (east, north - 10.0),
+            (east, north - 300.0),
+            (west, north - 300.0),
+        ]
+    };
+    let squares = [square(10.0), square(1000.0)];
+    test_files::write_shapefile(
+        Path::new(&areas),
+        &[&squares[0][..], &squares[1][..]],
+        Some(32631),
+    );
+    let piles = ["volume", &hills, "--polygons", &areas, "--base", "plane"];
+    let json = |more: &[&str]| -> Value {
+        let (code, text, errors) = run(&[&piles[..], more, &["--json"]].concat());
+        assert_eq!((code, errors.as_str()), (Some(0), ""), "{more:?}");
+        serde_json::from_str(&text).unwrap()
+    };
+    let plain = json(&[]);
+    assert_eq!(plain["density"], Value::Null);
+    assert_eq!(plain["volumes"][0]["above_tonnes"], Value::Null);
+    let weighed = json(&["--density", "1.6"]);
+    assert_eq!(weighed["density"], 1.6);
+    for (index, volume) in plain["volumes"].as_array().unwrap().iter().enumerate() {
+        let tonnes = &weighed["volumes"][index];
+        for side in ["above", "below", "net"] {
+            let cubic = volume[side].as_f64().unwrap();
+            let found = tonnes[format!("{side}_tonnes")].as_f64().unwrap();
+            assert!(
+                (found - cubic * 1.6).abs() <= 1e-9 * cubic.abs().max(1.0),
+                "{side}: {tonnes}"
+            );
+        }
+    }
+    assert!(
+        plain["volumes"][0]["above"].as_f64().unwrap() > 0.0,
+        "{plain}"
+    );
+    let (_, text, _) = run(&[&piles[..], &["--density", "1.6"]].concat());
+    assert_eq!(text.matches("Above, in tonnes").count(), 2, "{text}");
+    let first = weighed["volumes"][0]["above_tonnes"].as_f64().unwrap();
+    assert!(
+        text.contains(&format!("{first:.3} t\n")),
+        "{first} in {text}"
+    );
+    let (_, text, _) = run(&piles);
+    assert!(!text.contains("tonnes"), "{text}");
+
+    let report = at("piles.html");
+    let with_report = [&piles[..], &["--density", "1.6", "--report", &report]].concat();
+    let (code, _, errors) = run(&with_report);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let html = std::fs::read_to_string(&report).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"), "{html:.200}");
+    for title in [
+        "Plane of the rim",
+        "Lowest of the rim",
+        "Mean of the rim",
+        "Tonnes at 1.6 t/m³",
+    ] {
+        assert!(html.contains(title), "{title}");
+    }
+    assert_eq!(html.matches("data:image/png;base64,").count(), 2);
+    // The base asked for is named as the one chosen; a level is a base of its own beside those of the rim.
+    assert!(html.contains("The base chosen is &quot;Plane of the rim&quot;"));
+    let (code, _, errors) = run(&with_report);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    let level = at("level.html");
+    let by_level = [
+        "volume",
+        &hills,
+        "--polygons",
+        &areas,
+        "--level",
+        "-5",
+        "--report",
+        &level,
+    ];
+    assert_eq!(run(&by_level).0, Some(0));
+    let html = std::fs::read_to_string(&level).unwrap();
+    assert!(html.contains("Level -5") && !html.contains("Tonnes at"));
+    std::fs::write(&level, "kept").unwrap();
+    assert_eq!(run(&by_level).0, Some(1));
+    assert_eq!(std::fs::read_to_string(&level).unwrap(), "kept");
+    assert_eq!(run(&[&by_level[..], &["--overwrite"]].concat()).0, Some(0));
+    assert!(
+        std::fs::read_to_string(&level)
+            .unwrap()
+            .starts_with("<!DOCTYPE html>")
+    );
+    let (code, _, errors) = run(&[&piles[..], &["--report", &at("piles.txt")]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains(".html"), "{errors}");
+
+    // A surface with no place on the earth has no metres, so no tonnes.
+    let numbers = at("numbers.tif");
+    test_files::write_numbers(Path::new(&numbers), (4, 4), &[3.0f32; 16]);
+    let (code, _, errors) = run(&["volume", &numbers, "--level", "0", "--density", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--density needs a surface in metres"),
+        "{errors}"
+    );
+    for wrong in [
+        &["volume", &hills, "--level", "0", "--report", &report][..],
+        &["volume", &hills, "--between", "5,15", "--density", "2"],
+        &["volume", &hills, "--between", "5,15", "--report", &report],
+        &[&piles[..], &["--density", "0"]].concat(),
+        &[&piles[..], &["--overwrite"]].concat(),
     ] {
         assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
     }
@@ -4408,4 +4778,173 @@ fn the_pictures_of_a_kmz_are_listed_and_read_by_their_names() {
         "{errors}"
     );
     assert!(fs::read(&site).unwrap() == before);
+}
+
+#[test]
+fn sections_measure_the_cut_and_fill_across_a_line_and_draw_the_sections() {
+    use test_files::{GROUND_CORNER as CORNER, write_ground};
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (before, after) = (at("before.tif"), at("after.tif"));
+    write_ground(
+        Path::new(&before),
+        CORNER,
+        1.0,
+        (300, 300),
+        (0.0, 0.0),
+        |_, _| 0.0,
+    );
+    // Lowered in the west, raised in the east, evenly from 1.6 m down to 2.4 m up.
+    write_ground(
+        Path::new(&after),
+        CORNER,
+        1.0,
+        (300, 300),
+        (0.0, 0.0),
+        |x, _| (x - 130.0) / 50.0,
+    );
+    let line = format!(
+        "{},{y},{},{y}",
+        CORNER.0 + 50.0,
+        CORNER.0 + 250.0,
+        y = CORNER.1 - 150.0
+    );
+    let both = [
+        "sections", &before, &after, "--line", &line, "--every", "20", "--width", "60",
+    ];
+    let near = |value: &Value, wanted: f64, within: f64| {
+        (value.as_f64().unwrap() - wanted).abs() <= within
+    };
+
+    let output = geotiffy().args(both).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let text = stdout(&output);
+    assert!(
+        text.starts_with("Line          200.080 m long, 12 sections 20 m apart and 60 m wide\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nSurfaces      1 before ("), "{text}");
+    for label in ["Cut", "Fill"] {
+        let line = text.lines().find(|line| line.starts_with(label)).unwrap();
+        assert!(
+            line.contains(" m³ from the sections, ")
+                && line.ends_with(" m³ from every pixel between them"),
+            "{text}"
+        );
+    }
+    let rows: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !line.starts_with("Section"))
+        .collect();
+    assert_eq!(rows.len(), 13, "{text}");
+    assert!(
+        rows[0].contains("before on the line") && rows[0].contains("Cut m²"),
+        "{text}"
+    );
+    assert!(
+        rows[1].starts_with("1        0.000 ") && !rows[1].contains("no data"),
+        "{text}"
+    );
+
+    let mut json_arguments = both.to_vec();
+    json_arguments.push("--json");
+    let found = run_json(&json_arguments);
+    let sections = found["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 12);
+    assert_eq!(
+        (&sections[0]["number"], &sections[0]["along"]),
+        (&json!(1), &json!(0.0))
+    );
+    assert!(
+        near(&sections[0]["left"][1], CORNER.1 - 120.0, 0.05),
+        "{}",
+        sections[0]
+    );
+    let points = sections[0]["points"].as_array().unwrap();
+    assert!(
+        near(&points[0]["offset"], -30.0, 1e-6)
+            && points[0]["values"].as_array().unwrap().len() == 2
+    );
+    // The first section lies where the ground went 1.6 m down.
+    assert!(
+        near(&sections[0]["cut_area"], 96.0, 1.0) && near(&sections[0]["fill_area"], 0.0, 1e-9)
+    );
+    let volumes = &found["volumes"];
+    let (cut, fill) = (3840.0 / 0.9996, 8640.0 / 0.9996);
+    assert!(
+        near(&volumes["cut"], cut, cut * 0.015) && near(&volumes["fill"], fill, fill * 0.015),
+        "{volumes}"
+    );
+    for (grid, sections) in [("grid_cut", "cut"), ("grid_fill", "fill")] {
+        let wanted = volumes[sections].as_f64().unwrap();
+        assert!(near(&volumes[grid], wanted, wanted * 0.015), "{volumes}");
+    }
+    assert_eq!(
+        (&found["crossing"], &found["in_metres"]),
+        (&json!([]), &json!(true))
+    );
+
+    // One surface: its heights, and no cut or fill.
+    let one = run_json(&[
+        "sections", &before, "--line", &line, "--every", "100", "--width", "10", "--json",
+    ]);
+    assert!(
+        one["volumes"].is_null() && one["sections"][0]["cut_area"].is_null(),
+        "{one}"
+    );
+    assert_eq!(one["sections"].as_array().unwrap().len(), 4);
+
+    let mut csv_arguments = both.to_vec();
+    csv_arguments.push("--csv");
+    let csv = stdout(&geotiffy().args(&csv_arguments).output().unwrap());
+    assert!(
+        csv.starts_with("section,along,offset,x,y,before,after\n1,0,-30,"),
+        "{}",
+        &csv[..200]
+    );
+
+    let drawing = at("sections.dxf");
+    let mut drawing_arguments = both.to_vec();
+    drawing_arguments.extend(["--drawing", &drawing]);
+    let output = geotiffy().args(&drawing_arguments).output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let drawn = std::fs::read_to_string(&drawing).unwrap();
+    assert!(
+        drawn.contains("\nTEXT\n") && drawn.contains("\n  1\nSection 1 at 0\n"),
+        "a drawing without texts"
+    );
+    // In metres, where the surfaces are.
+    assert!(
+        drawn.contains("\n$INSUNITS\n 70\n6\n"),
+        "a drawing in other units"
+    );
+    // Not over the old one, unless asked.
+    let output = geotiffy().args(&drawing_arguments).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    drawing_arguments.push("--overwrite");
+    assert_eq!(
+        geotiffy()
+            .args(&drawing_arguments)
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(0)
+    );
+
+    let output = geotiffy()
+        .args([
+            "sections", &before, "--line", &line, "--every", "0", "--width", "10",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("distance between sections"), "{errors}");
 }

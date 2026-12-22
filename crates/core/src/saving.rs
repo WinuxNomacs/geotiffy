@@ -21,6 +21,7 @@ use crate::edit::{Editing, Held, Stamp};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
 use crate::job::{OnProgress, report};
+use crate::made_by::{self, Recording, Setting as Said};
 use crate::new_file::{COMPANIONS, NewFile, with_suffix};
 use crate::overviews::leave_one_processor;
 use crate::pieces::{Changed, Layer, Place, Reader, Writers, with_layer};
@@ -48,6 +49,8 @@ pub struct SavedCopy {
     new: NewFile,
     held: Held,
     originals: Changed,
+    /// The step of the edits that it holds.
+    saved_at: usize,
 }
 
 /// How the edits get into the file.
@@ -80,8 +83,8 @@ impl Editing {
 
     /// Writes the edited file beside the old one and checks it. The old one is only read, and stays in use until
     /// [`finish_save`](Self::finish_save).
-    pub fn prepare_save(&self, on_progress: OnProgress) -> Result<SavedCopy> {
-        self.prepare(on_progress)
+    pub fn prepare_save(&self, record: bool, on_progress: OnProgress) -> Result<SavedCopy> {
+        self.prepare(record, on_progress)
             .map_err(|error| self.about_saving(error))
     }
 
@@ -92,12 +95,19 @@ impl Editing {
             .map_err(|error| self.about_saving(error))
     }
 
-    /// Writes the raster with its edits to a new GeoTIFF file. The edits stay unsaved in the old one.
-    pub fn save_as(&self, result: &Path, overwrite: bool, on_progress: OnProgress) -> Result<()> {
+    /// Writes the raster with its edits to a new GeoTIFF file. The edits stay unsaved in the old one. With `record`, saving
+    /// says in the file how it was made: what was edited since the old one was last saved.
+    pub fn save_as(
+        &self,
+        result: &Path,
+        overwrite: bool,
+        record: bool,
+        on_progress: OnProgress,
+    ) -> Result<()> {
         let mut write = || {
             self.check_is_same()?;
             write_new(&[&self.path], result, overwrite, |new| {
-                self.write(new, on_progress)
+                self.write(new, record, on_progress)
             })
         };
         write().map_err(|error| {
@@ -110,7 +120,7 @@ impl Editing {
         about_making(error, format_args!("cannot save {}", self.path.display()))
     }
 
-    fn prepare(&self, on_progress: OnProgress) -> Result<SavedCopy> {
+    fn prepare(&self, record: bool, on_progress: OnProgress) -> Result<SavedCopy> {
         self.check_is_same()?;
         let file = self.open()?;
         if file.info().format != "GeoTIFF" {
@@ -135,7 +145,7 @@ impl Editing {
         self.check_link()?;
         let originals = self.keep_originals(file, &mut |part| on_progress(part * KEEPING))?;
         let new = NewFile::create(&self.path, &[], true)?;
-        self.write(&new, &mut |part| {
+        self.write(&new, record, &mut |part| {
             on_progress(KEEPING + part * (1.0 - KEEPING))
         })?;
         let mut held = Held {
@@ -148,6 +158,7 @@ impl Editing {
             new,
             held,
             originals,
+            saved_at: self.at(),
         })
     }
 
@@ -181,6 +192,7 @@ impl Editing {
             return Err(error);
         }
         self.stamp = Stamp::of(&self.path);
+        self.saved_at = copy.saved_at;
         self.in_file = copy.held;
         self.originals.extend(copy.originals);
         Ok(old)
@@ -237,16 +249,27 @@ impl Editing {
     }
 
     /// Writes the raster with its edits, and checks the result.
-    fn write(&self, new: &NewFile, on_progress: OnProgress) -> Result<()> {
+    fn write(&self, new: &NewFile, record: bool, on_progress: OnProgress) -> Result<()> {
         // Damage that a picture viewer passes over must not get into the result.
         let _damage = Setting::set(STRICT_JPEG, "YES");
         let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
         let file = self.open()?;
+        let recording = record.then(|| {
+            let steps = self.steps_in_words().into_iter().enumerate();
+            let edits = steps.map(|(index, words)| Said {
+                name: format!("Edit {}", index + 1),
+                value: words,
+            });
+            Recording::new("edit")
+                .reading(&file)
+                .with_all(edits.collect())
+        });
         match self.way(&file, file.info().file_size)? {
             Way::Patch => {
                 let _threads = leave_one_processor();
                 self.copy_file(new, &mut |part| on_progress(part * 0.4))?;
-                self.patch(file, new, &mut |part| on_progress(0.4 + part * 0.3))?;
+                let patching = &mut |part| on_progress(0.4 + part * 0.3);
+                self.patch(file, new, recording.as_ref(), patching)?;
                 self.check(new, &mut |part| on_progress(0.7 + part * 0.3))?;
             }
             Way::Anew(way) => {
@@ -258,7 +281,14 @@ impl Editing {
                     layout: way.layout,
                     ..Default::default()
                 };
-                store_again(&edited, new, &options, self.has_classes, on_progress)?;
+                store_again(
+                    &edited,
+                    new,
+                    &options,
+                    self.has_classes,
+                    recording,
+                    on_progress,
+                )?;
                 let copy = Raster::open(new.path())?;
                 self.check_description(&copy, &edited)?;
             }
@@ -367,7 +397,13 @@ impl Editing {
     }
 
     /// Writes the description and every block that differs into the copy.
-    fn patch(&self, file: Raster, new: &NewFile, on_progress: OnProgress) -> Result<()> {
+    fn patch(
+        &self,
+        file: Raster,
+        new: &NewFile,
+        recording: Option<&Recording>,
+        on_progress: OnProgress,
+    ) -> Result<()> {
         let about = self.about();
         let over = self.over_file();
         let had_old_overviews = file.has_old_overviews();
@@ -379,6 +415,11 @@ impl Editing {
         let transform = file.transform();
         let dataset = copy.dataset_mut();
         about.description.write(dataset, &now)?;
+        match recording {
+            Some(recording) => recording.write(dataset)?,
+            // The old record no longer says how the file was made.
+            None => made_by::forget(dataset)?,
+        }
         // It can have been in a file that does not move with the copy.
         if let Some(transform) = transform
             && !same_place(Some(transform), dataset)
@@ -834,7 +875,7 @@ mod tests {
         editing.edit(&edit, go_on).unwrap();
         let spoiled = |spoil: &dyn Fn(&Path)| {
             let copy = editing
-                .prepare_save(&mut |_| ControlFlow::Continue(()))
+                .prepare_save(false, &mut |_| ControlFlow::Continue(()))
                 .unwrap();
             assert!(
                 editing

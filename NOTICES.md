@@ -1,6 +1,7 @@
 # Notices for the correction grids
 
-The program contains grids that correct the positions of old surveys when coordinates are converted to a modern system. The
+The program contains grids that correct the positions of old surveys when coordinates are converted to a modern system, and
+the world's geoid, which tells heights above the sea from heights above the ellipsoid. The
 files are those of [PROJ-data](https://github.com/OSGeo/PROJ-data) 1.25.0, where each was converted to GeoTIFF.
 
 | Country | File | Made by | Licence |
@@ -13,6 +14,7 @@ files are those of [PROJ-data](https://github.com/OSGeo/PROJ-data) 1.25.0, where
 | New Zealand | `nz_linz_nzgd2kgrid0005.tif` | Derived from work by Land Information New Zealand | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Spain | `es_ign_SPED2ETV2.tif` | Derived work from original IGN data SPED2ETV2.gsb. Copyright 2009, [IGN Spain](https://www.ign.es/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | USA | `us_noaa_*.tif` | Derived from work by NOAA | Public domain |
+| World | `us_nga_egm96_15.tif`, the geoid EGM96 | Derived from work by NGA | Public domain |
 
 **Changed:** `us_noaa_nadcon5_nad27_nad83_1986_conus.tif` and `us_noaa_nadcon5_nad27_nad83_1986_alaska.tif` have no values in
 Canada, so that the Canadian grid is used there. The border is from [Natural Earth](https://www.naturalearthdata.com), in the

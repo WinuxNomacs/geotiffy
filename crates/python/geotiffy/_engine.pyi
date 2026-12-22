@@ -48,9 +48,11 @@ __all__ = [
     "profile",
     "raster_layers",
     "reclassify",
+    "sample",
     "save_project",
     "save_project_picture",
     "save_vector_style",
+    "sections",
     "sieve",
     "stats",
     "terrain",
@@ -137,9 +139,9 @@ class Editing:
     def state(self) -> tuple[bool, bool, bool]: ...
     def view(self) -> Raster: ...
     def losses(self) -> tuple[bool, bool]: ...
-    def prepare_save(self, progress: _Progress | None) -> SavedCopy: ...
+    def prepare_save(self, record: bool, progress: _Progress | None) -> SavedCopy: ...
     def finish_save(self, copy: SavedCopy, raster: Raster, keeps_old: bool) -> os.PathLike[str] | None: ...
-    def save_as(self, result: str, overwrite: bool, progress: _Progress | None) -> None: ...
+    def save_as(self, result: str, overwrite: bool, record: bool, progress: _Progress | None) -> None: ...
     def close(self) -> None: ...
 
 @final
@@ -284,6 +286,28 @@ def histogram(
 ) -> tuple[list[float], list[int]] | None: ...
 def count_values(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def profile(raster: Raster, line: list[tuple[float, float]], crs: str | None, band: int) -> dict[str, Any]: ...
+def sections(
+    sources: list[_Source],
+    names: list[str],
+    line: list[tuple[float, float]],
+    every: float,
+    width: float,
+    crs: str | None,
+    band: int,
+    drawing: str | None,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def sample(
+    raster: Raster,
+    band: int,
+    file: str | None = None,
+    table: dict[str, Any] | None = None,
+    layer: str | None = None,
+    places: list[tuple[float, float, float | None]] | None = None,
+    crs: str | None = None,
+    progress: _Progress | None = None,
+) -> dict[str, Any]: ...
 def line_of_sight(
     raster: Raster,
     line: list[tuple[float, float]],
@@ -299,6 +323,7 @@ def zones(
     column: str | None,
     values: _Source | None,
     values_band: int,
+    with_values: bool,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def between(raster: Raster, band: int, lower: float, upper: float, progress: _Progress | None) -> dict[str, Any]: ...
@@ -308,6 +333,8 @@ def volumes(
     against: float | str | tuple[_Source, int],
     polygons: tuple[str, str | None, str | None] | None,
     outline: tuple[list[tuple[float, float]], str | None] | None,
+    density: float | None,
+    report: tuple[str, bool] | None,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def water(
@@ -317,7 +344,7 @@ def water(
     band: int,
     level: float | None,
     least_depth: float,
-    depths: tuple[str, bool] | None,
+    depths: tuple[str, bool, bool] | None,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def viewshed(
@@ -331,6 +358,7 @@ def viewshed(
     seen: str | None,
     heights_needed: str | None,
     overwrite: bool,
+    record: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def flow(
@@ -340,6 +368,7 @@ def flow(
     stream_area: float | None,
     most_streams: int | None,
     overwrite: bool,
+    record: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def flow_field(raster: Raster, band: int, progress: _Progress | None) -> tuple[FlowField, dict[str, Any]]: ...

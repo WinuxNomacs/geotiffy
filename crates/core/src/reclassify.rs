@@ -220,6 +220,11 @@ impl Reclassification {
         &self.rows
     }
 
+    /// Whether values that no row takes stay as they are.
+    pub fn keeps_others(&self) -> bool {
+        self.keeps_others
+    }
+
     /// Whether a pixel with data can lose it.
     pub(crate) fn can_make_gaps(&self) -> bool {
         !self.keeps_others || self.rows.iter().any(|row| row.new.is_none())

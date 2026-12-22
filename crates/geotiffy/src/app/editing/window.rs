@@ -233,6 +233,7 @@ impl App {
         let step = Step::SaveAs {
             ask: Box::new(ask),
             layers: layers.collect(),
+            record: self.editing.record,
         };
         self.edit(layer, step, context);
     }

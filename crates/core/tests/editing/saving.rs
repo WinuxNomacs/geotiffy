@@ -21,7 +21,7 @@ fn names(folder: &Path) -> Vec<String> {
 }
 
 fn save_failure(editing: &Editing) -> String {
-    match editing.prepare_save(&mut go_on) {
+    match editing.prepare_save(false, &mut go_on) {
         Ok(_) => panic!("it was saved"),
         Err(error) => error.to_string(),
     }
@@ -49,7 +49,7 @@ fn other_kinds_of_file_are_saved_as_a_new_geotiff() {
     let error = save_failure(&editing);
     assert!(error.contains("of the kind PNG"), "{error}");
     let result = folder.path().join("new.tif");
-    editing.save_as(&result, false, &mut go_on).unwrap();
+    editing.save_as(&result, false, false, &mut go_on).unwrap();
     for band in 1..=3 {
         assert!(saved(&result, band) == unsaved(&editing, band));
         assert_eq!(saved(&result, band)[40 * 1100 + 50], band as f64);
@@ -66,7 +66,7 @@ fn saving_under_another_name_leaves_the_file_and_its_edits() {
     let mut editing = start(&path);
     edit(&mut editing, &set(placed(&SQUARE), &[1.0]));
     let result = folder.path().join("new.tif");
-    editing.save_as(&result, false, &mut go_on).unwrap();
+    editing.save_as(&result, false, false, &mut go_on).unwrap();
     assert!(saved(&result, 1) == unsaved(&editing, 1));
     assert!(fs::read(&path).unwrap() == original && editing.has_unsaved());
     // Neither over another file without permission nor over the one that is edited.
@@ -74,10 +74,12 @@ fn saving_under_another_name_leaves_the_file_and_its_edits() {
         (&result, false, "exists already"),
         (&path, true, "is the file being read"),
     ] {
-        let error = editing.save_as(name, overwrite, &mut go_on).unwrap_err();
+        let error = editing
+            .save_as(name, overwrite, false, &mut go_on)
+            .unwrap_err();
         assert!(error.to_string().contains(part), "{error}");
     }
-    editing.save_as(&result, true, &mut go_on).unwrap();
+    editing.save_as(&result, true, false, &mut go_on).unwrap();
     assert_eq!(names(folder.path()), ["new.tif", "sample.tif"]);
 }
 
@@ -202,7 +204,7 @@ fn a_file_that_another_program_has_changed_is_not_replaced() {
     let (folder, path) = heights();
     let mut editing = start(&path);
     edit(&mut editing, &set(placed(&SQUARE), &[1.0]));
-    let copy = editing.prepare_save(&mut go_on).unwrap();
+    let copy = editing.prepare_save(false, &mut go_on).unwrap();
     test_files::describe(&path, &[("by", "another program")]);
     let changed = fs::read(&path).unwrap();
     let part = "another program has changed the file";
@@ -264,17 +266,20 @@ fn stopping_at_any_moment_changes_nothing() {
             assert!(times > 5, "{times}");
 
             let mut copy = None;
-            let times = stop_everywhere(|on_progress| match editing.prepare_save(on_progress) {
-                Ok(new) => {
-                    copy = Some(new);
-                    false
-                }
-                Err(error) => {
-                    assert!(error.is_cancelled(), "{error}");
-                    assert_eq!(names(folder.path()), files);
-                    true
-                }
-            });
+            let times =
+                stop_everywhere(
+                    |on_progress| match editing.prepare_save(false, on_progress) {
+                        Ok(new) => {
+                            copy = Some(new);
+                            false
+                        }
+                        Err(error) => {
+                            assert!(error.is_cancelled(), "{error}");
+                            assert_eq!(names(folder.path()), files);
+                            true
+                        }
+                    },
+                );
             assert!(times > 3, "{times}");
             // And also when all of it is done.
             drop(copy);
@@ -282,16 +287,16 @@ fn stopping_at_any_moment_changes_nothing() {
             assert!(fs::read(&path).unwrap() == original);
 
             let result = folder.path().join("new.tif");
-            stop_everywhere(
-                |on_progress| match editing.save_as(&result, false, on_progress) {
+            stop_everywhere(|on_progress| {
+                match editing.save_as(&result, false, false, on_progress) {
                     Ok(()) => false,
                     Err(error) => {
                         assert!(error.is_cancelled(), "{error}");
                         assert_eq!(names(folder.path()), files);
                         true
                     }
-                },
-            );
+                }
+            });
             assert!(saved(&result, 1) == unsaved(&editing, 1));
         },
     );
@@ -311,7 +316,7 @@ fn a_damaged_block_is_an_error_where_it_is_needed_and_kept_elsewhere() {
     // Pixels that are whole can be changed, and saved: the copy holds the same damage, which is no reason to refuse.
     let top = [(0.0, 0.0), (50.0, 0.0), (50.0, 5.0)];
     edit(&mut editing, &set(placed(&top), &[1.0]));
-    drop(editing.prepare_save(&mut go_on).unwrap());
+    drop(editing.prepare_save(false, &mut go_on).unwrap());
     assert!(fs::read(&path).unwrap() == damaged);
     assert_eq!(names(folder.path()), ["sample.tif"]);
 }
@@ -507,7 +512,7 @@ fn the_old_file_is_kept_when_that_is_asked_for() {
     for (value, name) in [(1.0, "sample.old.tif"), (2.0, "sample.old-2.tif")] {
         let before = fs::read(&path).unwrap();
         edit(&mut editing, &set(placed(&SQUARE), &[value]));
-        let copy = editing.prepare_save(&mut go_on).unwrap();
+        let copy = editing.prepare_save(false, &mut go_on).unwrap();
         let old = editing.finish_save(copy, true).unwrap().unwrap();
         assert_eq!(old, folder.path().join(name));
         assert!(fs::read(&old).unwrap() == before && fs::read(&path).unwrap() != before);
@@ -559,7 +564,7 @@ fn a_file_that_is_protected_against_writing_can_be_saved_under_another_name() {
     edit(&mut editing, &set(placed(&SQUARE), &[1.0]));
     let expected = unsaved(&editing, 1);
     let result = folder.path().join("new.tif");
-    let outcome = editing.save_as(&result, false, &mut go_on);
+    let outcome = editing.save_as(&result, false, false, &mut go_on);
     protect(&path, false);
     outcome.unwrap();
     assert!(saved(&result, 1) == expected);
@@ -578,7 +583,7 @@ fn what_other_programs_measure_while_a_file_is_edited_does_not_stop_saving() {
     assert!(!editing.has_changed_outside());
     let expected = unsaved(&editing, 1);
     let result = folder.path().join("new.tif");
-    editing.save_as(&result, false, &mut go_on).unwrap();
+    editing.save_as(&result, false, false, &mut go_on).unwrap();
     save(&mut editing);
     for file in [&path, &result] {
         assert!(saved(file, 1) == expected);
@@ -707,7 +712,7 @@ fn a_file_that_another_program_holds_open_stays_and_so_do_the_edits() {
             .open(folder.path().join(held))
             .unwrap();
         for keep_old in [false, true] {
-            let copy = editing.prepare_save(&mut go_on).unwrap();
+            let copy = editing.prepare_save(false, &mut go_on).unwrap();
             assert!(editing.finish_save(copy, keep_old).is_err());
             assert_eq!(names(folder.path()), files);
             assert!(fs::read(&path).unwrap() == original);
@@ -730,7 +735,7 @@ fn a_raster_that_names_another_one_as_its_overviews_never_changes_that_one() {
     let mut editing = start(&path);
     edit(&mut editing, &set(Spot::Everywhere, &[5.0]));
     let new = folder.path().join("new.tif");
-    editing.save_as(&new, false, &mut go_on).unwrap();
+    editing.save_as(&new, false, false, &mut go_on).unwrap();
     save(&mut editing);
     assert_eq!((saved(&path, 1)[0], saved(&new, 1)[0]), (5.0, 5.0));
     assert!(

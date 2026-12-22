@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Base, Between, Crs, Outlines, Range, Raster, Rim, Values, Volumes, ZoneName, Zoned, Zones,
+    Base, Between, Crs, Outlines, Range, Raster, Rim, StockpileReport, Values, Volume, Volumes,
+    ZoneName, Zoned, Zones,
 };
 use serde_json::{Value, json};
 
@@ -47,6 +48,9 @@ pub struct Zoning {
     /// The band to sum up, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
+    /// Also the area of each value in each zone, for a band of whole numbers such as classes
+    #[arg(long)]
+    values: bool,
     #[command(flatten)]
     form: Form,
 }
@@ -127,6 +131,15 @@ pub struct Measuring {
     /// The band of the surface, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
+    /// Also the tonnes, from this density in tonnes for each cubic metre
+    #[arg(long, value_name = "T/M3", conflicts_with = "between")]
+    density: Option<f64>,
+    /// Write a report of the piles into an HTML file: every base side by side, and a picture and a section of each pile
+    #[arg(long, value_name = "FILE", conflicts_with = "between")]
+    report: Option<PathBuf>,
+    /// Replace the report if it exists
+    #[arg(long, requires = "report")]
+    overwrite: bool,
     #[command(flatten)]
     form: Form,
 }
@@ -160,8 +173,15 @@ pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
         let mut progress = Progress::new("Reading");
         raster.zones(arguments.band, &zones, &mut |done| progress.update(done))?
     };
+    let value_table = match arguments.values {
+        true => Some(zoned.value_table().ok_or(
+            "--values needs a band of whole numbers, such as classes, with at most 5000000 different values in all zones together",
+        )?),
+        false => None,
+    };
     if arguments.form.csv {
-        return output::print(&zoned.table().csv());
+        let table = value_table.unwrap_or_else(|| zoned.table());
+        return output::print(&table.csv());
     }
     let unit = raster.info().bands[arguments.band - 1].unit.as_deref();
     if arguments.form.json {
@@ -171,18 +191,22 @@ pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
             "unit": unit,
             "area_in_square_metres": zoned.in_metres,
             "left_out": outlines.as_ref().map(|outlines| outlines.left_out),
-            "zones": zones_as_json(&zoned),
+            "zones": zones_as_json(&zoned, arguments.values),
         }));
     }
-    output::print(&describe_zones(&zoned))
+    let mut text = describe_zones(&zoned);
+    if arguments.values {
+        text += &describe_values(&zoned);
+    }
+    output::print(&text)
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn zones_as_json(zoned: &Zoned) -> Vec<Value> {
+fn zones_as_json(zoned: &Zoned, with_values: bool) -> Vec<Value> {
     (zoned.zones.iter())
         .map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick).map(number);
-            json!({
+            let mut found = json!({
                 "zone": match &zone.name {
                     ZoneName::Text(name) => name.as_str().into(),
                     ZoneName::Value(value) => number(*value),
@@ -196,16 +220,68 @@ fn zones_as_json(zoned: &Zoned) -> Vec<Value> {
                 "highest": value(|values| values.highest),
                 "standard_deviation": value(|values| values.standard_deviation),
                 "most_common": zone.most_common.map(number),
-            })
+            });
+            if with_values {
+                let areas = zone.value_areas.iter().flatten().map(|it| {
+                    json!({
+                        "value": number(it.value),
+                        "pixels": it.pixels,
+                        "area": it.area,
+                        "percent": zone.percent(it.area),
+                    })
+                });
+                found["values"] = areas.collect();
+            }
+            found
         })
         .collect()
 }
 
-fn describe_zones(zoned: &Zoned) -> String {
-    let area = match zoned.in_metres {
+/// Below the zones, for each the area of each value in it, in the unit of the zones above, and in percent of its area with data.
+fn describe_values(zoned: &Zoned) -> String {
+    let area = area_unit(zoned);
+    let mut rows = vec![["Zone", "Value", "Pixels", area, "Percent"].map(str::to_owned)];
+    for zone in &zoned.zones {
+        for found in zone.value_areas.iter().flatten() {
+            rows.push([
+                zone.name.to_string(),
+                found.value.to_string(),
+                found.pixels.to_string(),
+                format!("{:.3}", found.area),
+                format!("{:.2}", zone.percent(found.area)),
+            ]);
+        }
+    }
+    format!("\nThe area of each value in each zone:\n{}", aligned(rows))
+}
+
+/// Rows of text, each column as wide as its widest cell.
+fn aligned<const COLUMNS: usize>(rows: Vec<[String; COLUMNS]>) -> String {
+    let widths: [usize; COLUMNS] = std::array::from_fn(|column| {
+        let lengths = rows.iter().map(|row| row[column].chars().count());
+        lengths.max().unwrap_or_default()
+    });
+    let mut text = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (cell, width) in row.iter().zip(widths) {
+            write!(line, "{cell:<width$}  ").expect("a String takes any text");
+        }
+        text += line.trim_end();
+        text.push('\n');
+    }
+    text
+}
+
+fn area_unit(zoned: &Zoned) -> &'static str {
+    match zoned.in_metres {
         true => "Square metres",
         false => "Square units",
-    };
+    }
+}
+
+fn describe_zones(zoned: &Zoned) -> String {
+    let area = area_unit(zoned);
     let mut rows = vec![["Zone", "Pixels", area, "Mean", "Lowest", "Highest"].map(str::to_owned)];
     rows.extend(zoned.zones.iter().map(|zone| {
         let value = |pick: fn(&Values) -> f64| {
@@ -221,20 +297,7 @@ fn describe_zones(zoned: &Zoned) -> String {
             value(|values| values.highest),
         ]
     }));
-    let widths: [usize; 6] = std::array::from_fn(|column| {
-        let lengths = rows.iter().map(|row| row[column].chars().count());
-        lengths.max().unwrap_or_default()
-    });
-    let mut text = String::new();
-    for row in rows {
-        let mut line = String::new();
-        for (cell, width) in row.iter().zip(widths) {
-            write!(line, "{cell:<width$}  ").expect("a String takes any text");
-        }
-        text += line.trim_end();
-        text.push('\n');
-    }
-    text
+    aligned(rows)
 }
 
 /// Two numbers with a comma between them, the second not lower than the first.
@@ -259,6 +322,14 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     let outline = arguments.outline.as_ref().map(outline_of);
     if arguments.base.is_some() && outline.is_none() && arguments.polygons.is_none() {
         wrong("--base needs --outline or --polygons: it follows from the heights along them");
+    }
+    if arguments.report.is_some() && outline.is_none() && arguments.polygons.is_none() {
+        wrong("--report needs --outline or --polygons: it is a report of the piles inside them");
+    }
+    if let Some(density) = arguments.density
+        && !(density.is_finite() && density > 0.0)
+    {
+        wrong("--density takes a number more than 0, in tonnes for each cubic metre");
     }
     let raster = Raster::open(&arguments.file)?;
     let outlines = match (&arguments.polygons, outline) {
@@ -292,6 +363,24 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             progress.update(done)
         })?
     };
+    if arguments.density.is_some() && !found.in_metres {
+        return Err("--density needs a surface in metres, since the density is in tonnes for each cubic metre".into());
+    }
+    if let (Some(file), Some(outlines)) = (&arguments.report, &outlines) {
+        let asked = StockpileReport {
+            band: arguments.band,
+            chosen: Some(&base),
+            density: arguments.density,
+        };
+        let report = {
+            let mut progress = Progress::new("Reporting");
+            raster.stockpile_report(outlines, &asked, &mut |done| progress.update(done))?
+        };
+        let mut sources = vec![arguments.file.as_path()];
+        sources.extend(arguments.against.as_deref());
+        sources.extend(arguments.polygons.as_deref());
+        report.save(file, &sources, arguments.overwrite)?;
+    }
     if arguments.form.csv {
         return output::print(&found.table().csv());
     }
@@ -303,10 +392,11 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             "unit": unit,
             "in_metres": found.in_metres,
             "left_out": (arguments.polygons.as_ref()).and(outlines.as_ref().map(|outlines| outlines.left_out)),
-            "volumes": volumes_as_json(&found),
+            "density": arguments.density,
+            "volumes": volumes_as_json(&found, arguments.density),
         }));
     }
-    output::print(&describe_volumes(&found, unit))
+    output::print(&describe_volumes(&found, unit, arguments.density))
 }
 
 fn between(arguments: &Measuring, limits: Range) -> Result<(), Box<dyn Error>> {
@@ -360,9 +450,11 @@ fn describe_between(found: &Between, unit: Option<&str>) -> String {
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn volumes_as_json(found: &Volumes) -> Vec<Value> {
+fn volumes_as_json(found: &Volumes, density: Option<f64>) -> Vec<Value> {
     (found.volumes.iter())
         .map(|volume| {
+            let tonnes =
+                |pick: fn(&Volume) -> f64| density.map(|density| number(pick(volume) * density));
             json!({
                 "outline": volume.name,
                 "above": number(volume.above),
@@ -373,12 +465,15 @@ fn volumes_as_json(found: &Volumes) -> Vec<Value> {
                 "base_lowest": volume.base.map(|base| number(base.0)),
                 "base_highest": volume.base.map(|base| number(base.1)),
                 "outline_with_data": volume.rim_with_data,
+                "above_tonnes": tonnes(|it| it.above),
+                "below_tonnes": tonnes(|it| it.below),
+                "net_tonnes": tonnes(Volume::net),
             })
         })
         .collect()
 }
 
-fn describe_volumes(found: &Volumes, unit: Option<&str>) -> String {
+fn describe_volumes(found: &Volumes, unit: Option<&str>, density: Option<f64>) -> String {
     let (cubic, square) = match found.in_metres {
         true => ("m³", "m²"),
         false => ("cubic units", "square units"),
@@ -395,6 +490,17 @@ fn describe_volumes(found: &Volumes, unit: Option<&str>) -> String {
         line("Above the base", format!("{:.3} {cubic}", volume.above));
         line("Below the base", format!("{:.3} {cubic}", volume.below));
         line("Net", format!("{:.3} {cubic}", volume.net()));
+        if let Some(density) = density {
+            line(
+                "Above, in tonnes",
+                format!("{:.3} t", volume.above * density),
+            );
+            line(
+                "Below, in tonnes",
+                format!("{:.3} t", volume.below * density),
+            );
+            line("Net, in tonnes", format!("{:.3} t", volume.net() * density));
+        }
         line("Area", format!("{:.3} {square}", volume.area));
         line(
             "Area without data",

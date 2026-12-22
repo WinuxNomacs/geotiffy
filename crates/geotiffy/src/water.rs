@@ -43,6 +43,10 @@ pub struct Arguments {
     /// Replace that file if it exists
     #[arg(long, requires = "depths")]
     overwrite: bool,
+    /// Record in the file how it was made: the tool, its settings, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long, requires = "depths")]
+    record: bool,
     /// Print JSON, for scripts
     #[arg(long)]
     json: bool,
@@ -99,7 +103,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         ));
     }
     if let Some(depths) = &arguments.depths {
-        water.write_depths(depths, &[&path], arguments.overwrite)?;
+        water.write_depths(depths, &[&path], arguments.overwrite, arguments.record)?;
     }
     if arguments.csv {
         return output::print(&water.table().csv());

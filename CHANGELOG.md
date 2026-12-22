@@ -183,6 +183,32 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   a sky, deep space with stars, a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a
   floor under the ground up to the horizon, below the sky, and the stars lie all round and turn with the view. Geotiffy remembers the
   choice on each computer; projects and pictures of the flat map leave it out, and pictures of the 3D view show it.
+- **Checking a surface against surveyed points:** `geotiffy sample surface.tif survey.csv` reads the surface at each point, between the
+  four nearest pixels, and with heights in the points says how far the surface lies from them: the mean difference, the standard
+  deviation, the RMSE and the largest. It also names what may be wrong: a shift, perhaps by the height of the geoid (EGM96 is built in),
+  feet against metres, a tilt, or points in another coordinate system. `--json` and `--csv` give every point. The same is
+  `raster.sample(points)` in Python, and "Check against points" in the panel "Analyse", which takes a layer of points, draws each in the
+  colour of its difference over the map and the ground in 3D, and lists them from the largest difference down, each a click from the map.
+- **The area of each class in each zone:** `geotiffy zones landcover.tif --polygons parcels.gpkg --values` gives, for a band of whole
+  numbers, how much of each zone each value covers, in area and percent, also in `--json` and `--csv`. "Zones" in the window shows it
+  below the zones and saves it as CSV, and `raster.zones(..., values=True)` gives it in Python.
+- **Sections across a line:** `geotiffy sections before.tif after.tif --line ... --every 20 --width 60` reads the surfaces across a
+  line at even distances along it, square to it on the ground. With two surfaces it gives the cut and fill in each section and between
+  them by average end areas, beside the cut and fill of every pixel in the strip as a check. `--drawing sections.dxf` draws them flat
+  and at true scale, one under the other, for CAD; `--json` and `--csv` give every place. The same is `geotiffy.sections(...)` in Python,
+  and "Sections across a line" in the panel "Analyse", which draws them on the map, shows one at a time in the chart and saves the CSV and
+  the drawing.
+- **Stockpile report:** `geotiffy volume ... --density 1.6` adds the tonnes, and `--report piles.html` writes a report of the piles inside
+  `--outline` or `--polygons` into one HTML file that loads nothing from elsewhere: the volume of each pile above every base side by side
+  (the plane, lowest and mean of its rim, and the level or surface asked for), the tonnes, and for each of the first 50 piles a picture
+  with its outline and a section along its longest axis. The JSON of `volume` has `density`, and `above_tonnes`, `below_tonnes` and
+  `net_tonnes` for each outline. In Python, `volume` and `volumes` take `density=` and `report=`; in the window, "Volume" has "Density:"
+  and the panel "Results" "Save report".
+- **How a file was made:** with `--record`, every command that writes a GeoTIFF writes into it the tool, its settings in words, the date
+  and the names of the files read, without their folders, each with its own record, up to 20 steps back. `geotiffy info` shows it under
+  "Made by", and its JSON has `made_by`. It is off unless asked. In Python it is `record=True` and `raster.made_by`; in the window,
+  "Record how files are made" on the new page "Settings" in the menu "File", and "About this file" in the "..." menu of a layer shows it.
+  A file made without it does not carry the record of the file it was made from, and an edit saved without it takes the record out.
 
 ## 0.1.0 - 2026-12-16
 

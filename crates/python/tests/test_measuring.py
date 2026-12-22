@@ -121,6 +121,44 @@ def test_a_profile_has_the_values_along_its_line(hills, heights):
             raster.profile(line)
 
 
+def test_a_surface_is_sampled_and_checked_at_points(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    # The heights are (3 column + 7 row) / 4 at the middles of the pixels, so between them they are exact.
+    found = raster.sample([(500055, 4982977.5, 10.0), (500105, 4982952.5), (499000, 4982900, 1.0)])
+    assert found.names == [None, None, None]
+    assert found.values[:2].tolist() == [10.75, 23.25]
+    assert np.isnan(found.values[2])
+    assert found.differences[0] == 0.75
+    assert np.isnan(found.differences[1:]).all()
+    assert (found.outside, found.on_no_data, found.without_height) == (1, 0, 1)
+    assert found.summary == geotiffy.SampleSummary(1, 0.75, 0.0, 0.75, 0.75, 0)
+    assert found.hints == []
+
+    table = tmp_path / "survey.csv"
+    # Point i lies in the middle of column 5 + 2i and row 4 + 2i, 2 below the surface.
+    rows = [f"P{i},{500055 + 20 * i},{4982977.5 - 10 * i},{(43 + 20 * i) / 4 - 2}" for i in range(10)]
+    table.write_text("id,x,y,z\n" + "\n".join(rows) + "\n")
+    for points in [table, str(table), geotiffy.open_points(table)]:
+        found = raster.sample(points)
+        assert found.names[3] == "P3"
+        assert found.differences == pytest.approx(np.full(10, 2.0))
+        [hint] = found.hints
+        assert (hint.kind, hint.numbers) == ("shift", {"offset": pytest.approx(2.0)})
+        assert hint.text.startswith("The surface lies 2 above the points"), hint.text
+
+    # In degrees, inside the raster only when they are said to be.
+    assert raster.sample([(3.01, 44.995)]).outside == 1
+    found = raster.sample([(3.01, 44.995)], crs=4326)
+    assert found.outside == 0 and found.values[0] > 0
+    again = raster.sample([(found.xs[0], found.ys[0])])
+    assert again.values[0] == found.values[0]
+
+    with pytest.raises(ValueError, match=r"a point is \(x, y\) or \(x, y, height\)"):
+        raster.sample([(1.0,)])
+    with pytest.raises(ValueError, match="there is no band 2"):
+        raster.sample([(500055, 4982977.5)], band=2)
+
+
 def test_zones_sum_up_what_lies_in_polygons(hills, heights, tmp_path):
     write_polygons(
         tmp_path / "fields.geojson",
@@ -227,6 +265,26 @@ def test_zones_can_be_the_values_of_another_raster(hills, heights, tmp_path):
             raster.zones(**options)
 
 
+def test_zones_give_the_area_of_each_value_in_them_when_asked(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    classes = np.zeros((200, 300), "uint8")
+    classes[:, 100:] = 4
+    classes[:50, 250:] = 9
+    geotiffy.write(tmp_path / "classes.tif", classes, like=raster)
+    write_polygons(tmp_path / "fields.geojson", {"name": "across", "corners": box(90, 40, 260, 60)})
+    found = geotiffy.open(tmp_path / "classes.tif")
+    [plain] = found.zones(tmp_path / "fields.geojson")
+    assert plain.values is None
+    [across] = found.zones(tmp_path / "fields.geojson", values=True)
+    pixels = {0: 10 * 20, 4: 150 * 20 + 10 * 10, 9: 10 * 10}
+    assert [(it.value, it.pixels) for it in across.values] == list(pixels.items())
+    assert sum(it.percent for it in across.values) == pytest.approx(100)
+    assert across.values[1].area == pytest.approx(across.area * pixels[4] / across.pixels)
+    assert across.values[1].percent == pytest.approx(pixels[4] / across.pixels * 100)
+    with pytest.raises(ValueError, match="whole numbers"):
+        raster.zones(tmp_path / "fields.geojson", values=True)
+
+
 def test_volumes_are_those_of_a_box(tmp_path):
     """A box of 10 x 20 pixels, 3 m high, on level ground at 50 m, with a pit of 2 x 2 pixels, 1 m deep."""
     surface = np.full((60, 80), 50, "float32")
@@ -263,6 +321,59 @@ def test_volumes_are_those_of_a_box(tmp_path):
     heap, hole = raster.volumes(tmp_path / "places.geojson", base="mean", name="name")
     assert (heap.name, heap.above, hole.name, hole.below) == ("heap", box, "pit", pit)
     assert [it.name for it in raster.volumes(tmp_path / "places.geojson", 50)] == ["1", "2"]
+
+
+def test_volumes_give_tonnes_from_a_density_and_write_a_report_of_the_piles(tmp_path):
+    """The box of the test above, weighed at 1.6 t/m3 and reported with the pit."""
+    surface = np.full((60, 80), 50, "float32")
+    surface[20:40, 30:40] = 53
+    surface[5:7, 5:7] = 49
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 60, WEST + 80, NORTH)}
+    geotiffy.write(tmp_path / "surface.tif", surface, units="m", **place)
+    raster = geotiffy.open(tmp_path / "surface.tif")
+    outline = [(WEST + 25, NORTH - 15), (WEST + 45, NORTH - 15), (WEST + 45, NORTH - 45), (WEST + 25, NORTH - 45)]
+    pit_outline = [(WEST + 3, NORTH - 3), (WEST + 9, NORTH - 3), (WEST + 9, NORTH - 9), (WEST + 3, NORTH - 9)]
+    features = {"name": "heap", "corners": outline}, {"name": "<b>pit</b>", "corners": pit_outline}
+    write_polygons(tmp_path / "places.geojson", *features)
+
+    plain = raster.volume(50, outline=outline)
+    assert plain.above_tonnes is None and plain.net_tonnes is None
+    weighed = raster.volume(50, outline=outline, density=1.6)
+    assert weighed.above_tonnes == pytest.approx(plain.above * 1.6)
+    assert weighed.below_tonnes == pytest.approx(plain.below * 1.6)
+    assert weighed.net_tonnes == pytest.approx(plain.net * 1.6)
+
+    report = tmp_path / "piles.html"
+    heap, pit = raster.volumes(tmp_path / "places.geojson", 50, name="name", density=1.6, report=report)
+    assert heap.above_tonnes == pytest.approx(heap.above * 1.6) and pit.below_tonnes == pytest.approx(pit.below * 1.6)
+    html = report.read_text(encoding="utf-8")
+    assert html.startswith("<!DOCTYPE html>")
+    assert "Plane of the rim" in html and "Level 50 m" in html and "Tonnes at 1.6 t/m³" in html
+    assert "&lt;b&gt;pit&lt;/b&gt;" in html and "<b>pit</b>" not in html
+    assert html.count("data:image/png;base64,") == 2
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.volumes(tmp_path / "places.geojson", base="plane", report=report)
+    raster.volumes(tmp_path / "places.geojson", base="plane", report=report, overwrite=True)
+    assert "Level 50" not in report.read_text(encoding="utf-8")
+    one = tmp_path / "one.htm"
+    raster.volume(base="mean", outline=outline, report=one)
+    assert one.read_text(encoding="utf-8").count("data:image/png;base64,") == 1
+
+    with pytest.raises(ValueError, match="more than 0"):
+        raster.volume(50, density=0)
+    with pytest.raises(ValueError, match="an outline or polygons"):
+        raster.volume(50, report=tmp_path / "none.html")
+    with pytest.raises(ValueError, match="overwrite"):
+        raster.volume(50, outline=outline, overwrite=True)
+    geotiffy.write(tmp_path / "nowhere.tif", surface)
+    nowhere = geotiffy.open(tmp_path / "nowhere.tif")
+    with pytest.raises(ValueError, match="in metres"):
+        nowhere.volume(50, density=2)
+    with pytest.raises(ValueError, match="in metres"):
+        nowhere.volume(
+            50, outline=[(10, -10), (30, -10), (30, -30), (10, -30)], density=2, report=tmp_path / "none.html"
+        )
+    assert not (tmp_path / "none.html").exists()
 
 
 def test_water_fills_a_pool_up_to_its_notch_and_spreads_over_it_as_a_bathtub(tmp_path):

@@ -802,3 +802,52 @@ def test_an_index_is_the_formula_of_the_bands_that_play_its_parts(tmp_path):
     ]:
         with pytest.raises(kind, match=message):
             wrong()
+
+
+def test_sections_across_a_line_give_the_cut_and_fill_between_two_surfaces_and_draw_them(tmp_path):
+    """Ground at 50 m, later lower by 1.6 m in the west and higher by 2.4 m in the east, changing evenly, on pixels of 1 m."""
+    middles = np.arange(300) + 0.5
+    before = np.full((300, 300), 50, "float32")
+    after = (before + (middles - 130) / 50).astype("float32")
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 300, WEST + 300, NORTH)}
+    geotiffy.write(tmp_path / "before.tif", before, units="m", **place)
+    geotiffy.write(tmp_path / "after.tif", after, units="m", **place)
+    line = [(WEST + 50, NORTH - 150), (WEST + 250, NORTH - 150)]
+    drawing = tmp_path / "sections.dxf"
+    surfaces = [tmp_path / "before.tif", geotiffy.open(tmp_path / "after.tif")]
+
+    found = geotiffy.sections(surfaces, line, 20, 60, drawing=drawing)
+    # On the ground the line is a little longer than on the map, so the last section lies just beyond 200 m.
+    assert len(found.sections) == 12 and found.length == pytest.approx(200 / 0.9996, rel=1e-5)
+    assert found.in_metres and found.units == ["m", "m"] and found.crossing == []
+    first = found.sections[0]
+    assert (first.along, first.x, first.y) == (0, WEST + 50, NORTH - 150)
+    # Looking east, the left lies to the north.
+    assert first.left == pytest.approx((WEST + 50, NORTH - 120), abs=0.05)
+    assert first.offsets[0] == pytest.approx(-30) and first.offsets[-1] == pytest.approx(30)
+    assert first.values.shape == (2, len(first.offsets)) == (2, len(first.xs))
+    assert first.cut_area == pytest.approx(60 * 1.6, abs=1) and first.fill_area == 0 and first.without_data == 0
+    assert first.cut_to_next > 0 and found.sections[-1].cut_to_next is None
+    volumes = found.volumes
+    assert volumes.cut == pytest.approx(3840 / 0.9996, rel=0.015) and volumes.fill == pytest.approx(
+        8640 / 0.9996, rel=0.015
+    )
+    assert volumes.grid_cut == pytest.approx(volumes.cut, rel=0.015)
+    assert volumes.grid_fill == pytest.approx(volumes.fill, rel=0.015)
+    assert volumes.net == volumes.fill - volumes.cut
+    assert "\n  1\nSection 1 at 0\n" in drawing.read_text()
+    with pytest.raises(geotiffy.Error, match="exists"):
+        geotiffy.sections(surfaces, line, 20, 60, drawing=drawing)
+    geotiffy.sections(surfaces, line, 20, 60, drawing=drawing, overwrite=True)
+
+    # One surface: its heights alone, and none beyond its northern edge.
+    near_edge = [(WEST + 50, NORTH - 10), (WEST + 150, NORTH - 10)]
+    one = geotiffy.sections([tmp_path / "before.tif"], near_edge, 50, 60)
+    assert one.volumes is None and one.sections[0].cut_area is None
+    values = one.sections[0].values[0]
+    assert math.isnan(values[0]) and values[-1] == 50
+
+    with pytest.raises(geotiffy.Error, match="distance between sections"):
+        geotiffy.sections(surfaces, line, 0, 60)
+    with pytest.raises(TypeError, match="a list of files"):
+        geotiffy.sections(tmp_path / "before.tif", line, 20, 60)

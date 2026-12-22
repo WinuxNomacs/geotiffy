@@ -1065,6 +1065,63 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
 }
 
 #[test]
+fn zones_of_whole_numbers_give_the_area_of_each_value_in_each() {
+    let folder = tempfile::tempdir().unwrap();
+    let codes = folder.path().join("codes.tif");
+    // 10 in the left half and 30 in the right, from column 151.
+    test_files::write_codes(&codes, 300, 200);
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("Across", 140.0, 100.0, 20.0),
+        ],
+    );
+    let mut window = open(&[&codes, &fields]);
+    use_tool(&mut window, "codes", "Zones");
+    choose(&mut window, "Zones:", "The polygons of a layer");
+    wait(&mut window, "the polygons", is_quiet);
+    choose(&mut window, "Names:", "field");
+    click(&mut window, "Sum up");
+    wait(&mut window, "the numbers", is_quiet);
+    window.get_by_label("Area of each value");
+    window.get_by_label("45.00 %");
+
+    let context = window.ctx.clone();
+    let Some(Action::SaveTable { table, sources, .. }) =
+        app(&mut window).analysing.summing.value_table()
+    else {
+        panic!("there is nothing to save");
+    };
+    let csv = folder.path().join("values.csv");
+    let chosen = csv.clone();
+    app(&mut window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the table", is_quiet);
+    let saved = fs::read_to_string(&csv).unwrap();
+    let mut rows = saved.trim_start_matches('\u{feff}').lines();
+    assert_eq!(rows.next(), Some("zone,value,pixels,area,percent"));
+    // Areas are on the ground, where UTM stretches the map a little this far from its middle.
+    let expected = [
+        ("Upper field", "10", "400", 100.0),
+        ("Across", "10", "220", 55.0),
+        ("Across", "30", "180", 45.0),
+    ];
+    let rows: Vec<Vec<&str>> = rows.map(|row| row.split(',').collect()).collect();
+    assert_eq!(rows.len(), 3);
+    for (row, (zone, value, pixels, percent)) in rows.iter().zip(expected) {
+        assert_eq!(row[..3], [zone, value, pixels]);
+        let area: f64 = row[3].parse().unwrap();
+        let square_metres = pixels.parse::<f64>().unwrap() * 100.0;
+        assert!((area / square_metres - 1.0).abs() < 2e-3, "{row:?}");
+        assert!(
+            (row[4].parse::<f64>().unwrap() - percent).abs() < 1e-4,
+            "{row:?}"
+        );
+    }
+}
+
+#[test]
 fn zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again() {
     let (folder, path) = hills();
     let fields = folder.path().join("fields.geojson");
@@ -1088,6 +1145,8 @@ fn zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again() {
     wait(&mut window, "the numbers", is_quiet);
     window.get_by_label("Zones of map");
     window.get_by_label("Lower field");
+    // Heights have fractions: no value has an area of its own.
+    assert!(window.query_by_label("Area of each value").is_none());
     let csv = save_sums(&mut window, &folder.path().join("zones.csv"));
     // As many pixels as each square holds.
     assert_eq!(csv.lines().count(), 3);
@@ -1148,6 +1207,101 @@ fn a_volume_is_measured_inside_the_polygons_of_a_layer_as_inside_those_of_its_fi
         .unwrap();
     assert_eq!(csv.trim_start_matches('\u{feff}'), found.table().csv());
     assert_eq!(csv.lines().count(), 3, "{csv}");
+}
+
+#[test]
+fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("<b>Lower</b>", 100.0, 60.0, 40.0),
+        ],
+    );
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Volume");
+    choose(&mut window, "Within:", "The polygons of a layer");
+    app(&mut window).waiting.push_back(fields.clone());
+    wait(&mut window, "the layer", is_quiet);
+    choose(&mut window, "Names:", "field");
+    write_in(&mut window, "Density:", "heavy");
+    window.get_by_label_contains("Type the density as a number more than 0");
+    assert!(!is_enabled(&window, "Measure"));
+    write_in(&mut window, "Density:", "0");
+    assert!(!is_enabled(&window, "Measure"));
+    write_in(&mut window, "Density:", "1.6");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Above, t");
+    // As the engine finds them.
+    let raster = geotiffy_core::Raster::open(&path).unwrap();
+    let outlines = geotiffy_core::Outlines::load(&fields, None, Some("field")).unwrap();
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let base = geotiffy_core::Base::Rim(geotiffy_core::Rim::Plane);
+    let found = raster
+        .volumes(1, Some(&outlines), &base, &mut go_on)
+        .unwrap();
+    assert_eq!(found.volumes.len(), 2);
+    for volume in &found.volumes {
+        assert!(volume.above > 0.0);
+        window.get_by_label(&summing::tonnes_text(volume.above * 1.6));
+    }
+
+    window.get_by_label("Save report");
+    let report = app(&mut window).analysing.summing.report().unwrap();
+    assert_eq!(report.name, "map-report.html");
+    let context = window.ctx.clone();
+    let chosen = folder.path().join("piles");
+    app(&mut window).write_report(report.clone(), &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    let written = folder.path().join("piles.html");
+    let html = fs::read_to_string(&written).unwrap();
+    for part in [
+        "Upper field",
+        "&lt;b&gt;Lower&lt;/b&gt;",
+        "Tonnes at 1.6 t/m³",
+        "The base chosen is &quot;Plane of the rim&quot;",
+    ] {
+        assert!(html.contains(part), "{part}");
+    }
+    assert!(!html.contains("<b>Lower"));
+    assert_eq!(html.matches("data:image/png;base64,").count(), 2);
+    let said = format!("Saved {}.", written.display());
+    assert!(app(&mut window).messages.contains(&said));
+    // Saved again under the name the dialog was given, which it asked about replacing.
+    fs::write(&written, "kept").unwrap();
+    let chosen = written.clone();
+    app(&mut window).write_report(report, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    assert!(
+        fs::read_to_string(&written)
+            .unwrap()
+            .starts_with("<!DOCTYPE html>")
+    );
+
+    // Against a typed height, which is a base of its own in the report.
+    choose(&mut window, "Base:", "Typed height");
+    write_in(&mut window, "Height:", "-5");
+    write_in(&mut window, "Density:", " ");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    assert!(window.query_by_label("Above, t").is_none());
+    let report = app(&mut window).analysing.summing.report().unwrap();
+    let chosen = folder.path().join("level.htm");
+    app(&mut window).write_report(report, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    let html = fs::read_to_string(folder.path().join("level.htm")).unwrap();
+    assert!(html.contains("Level -5") && !html.contains("Tonnes at"));
+
+    // Everything is no pile.
+    choose(&mut window, "Within:", "Everything");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Volume of map");
+    assert!(window.query_by_label("Save report").is_none());
+    assert!(app(&mut window).analysing.summing.report().is_none());
 }
 
 #[test]
@@ -2029,4 +2183,289 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     assert!(app(&mut window).flow_shown().is_some());
     choose(&mut window, "Tool:", "Histogram");
     assert!(app(&mut window).flow_shown().is_none());
+}
+
+/// Points with names and heights, in UTM zone 31 north.
+fn write_surveyed(path: &Path, points: &[(&str, f64, f64, f64)]) {
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let features: Vec<String> = (points.iter())
+        .map(|(name, x, y, z)| {
+            format!(
+                r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {{"type": "Point", "coordinates": [{x}, {y}, {z}]}}}}"#
+            )
+        })
+        .collect();
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [{}]}}"#,
+        features.join(", ")
+    );
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_listed() {
+    let (folder, path) = hills();
+    let points = folder.path().join("survey.geojson");
+    // In the middles of pixels, 2 below the surface but for one, and one beside it.
+    let at = |column: usize, row: usize, off: f64| {
+        let (x, y) = (
+            500_005.0 + 10.0 * column as f64,
+            4_982_995.0 - 10.0 * row as f64,
+        );
+        (x, y, f64::from(test_files::hill(column, row)) - 2.0 + off)
+    };
+    let survey: Vec<(&str, f64, f64, f64)> = [
+        ("P1", at(10, 10, 0.0)),
+        ("P2", at(100, 50, -0.5)),
+        ("P3", at(50, 120, 0.0)),
+        ("P4", at(60, 30, 0.0)),
+        ("P5", (499_000.0, 4_984_000.0, 10.0)),
+    ]
+    .into_iter()
+    .map(|(name, (x, y, z))| (name, x, y, z))
+    .collect();
+    write_surveyed(&points, &survey);
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Check against points");
+    window.get_by_label_contains("Open a file of points, or a table of them, as a layer");
+    assert!(app(&mut window).survey_shown().is_none());
+
+    // A layer of points is checked as soon as it is there.
+    app(&mut window).waiting.push_back(points.clone());
+    wait(&mut window, "the check", is_quiet);
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Points:");
+    assert_eq!(list.accesskit_node().value().as_deref(), Some("survey"));
+    window.get_by_label("5 points in survey, of which 1 beside the surface.");
+    let checked = app(&mut window)
+        .survey_shown()
+        .map(|it| it.check.clone())
+        .unwrap();
+    let summary = checked.summary.unwrap();
+    assert_eq!(summary.count, 4);
+    assert!((summary.mean - 2.125).abs() < 1e-9, "{summary:?}");
+    window.get_by_label("2.5 at P2");
+    window.get_by_label_contains("The surface lies 2.125 above the points nearly everywhere");
+    // Two in three lie within 2 of the surface: the colours are strongest from three times that.
+    window.get_by_label_contains("red where it lies above, the strongest from 6 on");
+
+    // The table goes to each point, the largest difference first.
+    let names: Vec<String> = (window.query_all_by_role(egui::Role::Button))
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.starts_with('P'))
+        .collect();
+    assert_eq!(names, ["P2", "P1", "P3", "P4", "P5"]);
+    click(&mut window, "P3");
+    let centre = app(&mut window).view.unwrap().centre;
+    let (x, y) = (survey[2].1, survey[2].2);
+    assert!(
+        (centre.0 - x).abs() < 1e-6 && (centre.1 - y).abs() < 1e-6,
+        "{centre:?}"
+    );
+    assert_eq!(app(&mut window).analysing.surveying.chosen, Some(2));
+
+    // Saved, it is the table of the check.
+    let context = window.ctx.clone();
+    let Some(Action::SaveTable { table, sources, .. }) =
+        app(&mut window).survey_shown().map(|it| it.table())
+    else {
+        panic!("there is nothing to save");
+    };
+    assert_eq!(sources, [path.clone(), points.clone()]);
+    let csv = folder.path().join("checked.csv");
+    let chosen = csv.clone();
+    app(&mut window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the table", is_quiet);
+    let saved = fs::read_to_string(&csv).unwrap();
+    assert_eq!(saved.trim_start_matches('\u{feff}'), checked.table().csv());
+
+    // Another tool hides the points.
+    choose(&mut window, "Tool:", "Histogram");
+    assert!(app(&mut window).survey_shown().is_none());
+    choose(&mut window, "Tool:", "Check against points");
+    wait(&mut window, "the check", is_quiet);
+    assert!(app(&mut window).survey_shown().is_some());
+}
+
+/// Clicks on the map at a place on it.
+fn click_place(window: &mut Window, place: (f64, f64)) {
+    window.run_steps(30);
+    let app = app(window);
+    let at = app.view.unwrap().to_window(app.canvas, place);
+    window.hover_at(at);
+    window.step();
+    window.drag_at(at);
+    window.step();
+    window.drop_at(at);
+    window.run_steps(2);
+}
+
+/// Ticks a box, if it is not ticked yet.
+fn tick(window: &mut Window, label: &str) {
+    let checkbox = window.get_by_role_and_label(egui::Role::CheckBox, label);
+    if checkbox.accesskit_node().toggled() != Some(egui::accesskit::Toggled::True) {
+        click(window, label);
+    }
+}
+
+#[test]
+fn sections_across_a_drawn_line_give_the_cut_and_fill_between_two_layers_and_are_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    // The later surface is 10 higher in the three rows north of the middle.
+    let surface = |name: &str, raised: u8| {
+        let path = at(name);
+        test_files::write_bytes(
+            &path,
+            (30, 20, 1),
+            (500_000.0, 4_983_000.0),
+            10.0,
+            |_, y, _| {
+                if (7..10).contains(&y) {
+                    10 + raised
+                } else {
+                    10
+                }
+            },
+        );
+        path
+    };
+    let (before, after) = (surface("before.tif", 0), surface("after.tif", 10));
+    let mut window = open(&[&before, &after]);
+    analyse(&mut window, "after");
+    choose(&mut window, "Tool:", "Sections across a line");
+    window.get_by_label("Draw a line on the map to see sections across it.");
+    tick(&mut window, "Sections of after");
+    tick(&mut window, "Sections of before");
+    type_number(&mut window, "Every:", "20");
+    type_number(&mut window, "Width:", "100");
+    // 15 metres south of where it rises, so that the sections cover the three rows, in the part of the layer that the map shows beside the panels.
+    let y = 4_982_885.0;
+    click_place(&mut window, (500_070.0, y));
+    click_place(&mut window, (500_230.0, y));
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the sections", is_quiet);
+
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    // On the ground, the line is a little longer than on a map of UTM.
+    let length = found.sections.length;
+    assert!((length - 160.0 / 0.9996).abs() < 1.0, "{length}");
+    let count = found.sections.list.len();
+    assert!(count == 9 || count == 10, "{count}");
+    assert_eq!(found.names, ["after", "before"]);
+    let (compared, grid) = found.compared.as_ref().unwrap();
+    // 30 metres of each section are 10 higher.
+    for area in &compared.areas {
+        assert!(
+            (area.fill - 300.0).abs() < 1.0 && area.cut == 0.0,
+            "{area:?}"
+        );
+    }
+    let fill = 300.0 * length;
+    assert!(
+        (compared.total.fill - fill).abs() < fill * 0.02,
+        "{:?}",
+        compared.total
+    );
+    assert!(
+        (grid.fill - fill).abs() < fill * 0.02 && grid.cut < 1.0,
+        "{grid:?}"
+    );
+    window.get_by_label_contains("sections 20 m apart and 100 m wide");
+    window.get_by_label("From every pixel");
+    assert!(app(&mut window).sections_shown().is_some());
+
+    // The chart shows one section at a time, and the place under the pointer on the map.
+    window.get_by_label("Section 1 of after, before");
+    click(&mut window, "Next");
+    window.get_by_label_contains(&format!("Section 2 of {count}, 20"));
+    let chart = window.get_by_label("Section 2 of after, before").rect();
+    // Past the numbers of the axis.
+    window.hover_at(pos2(chart.left() + chart.width() * 0.15, chart.center().y));
+    window.run_steps(4);
+    let marked = app(&mut window).analysing.marked.unwrap();
+    // Distances across are from the line, to the right.
+    let left = ["-40.00 m", "-30.00 m"];
+    assert!(left.iter().any(|it| window.query_by_label(it).is_some()));
+    let second = found.sections.list[1].centre;
+    assert!((marked.0 - second.0).abs() < 1.0, "{marked:?} {second:?}");
+    // The left of the section is to the north, where the line goes east.
+    assert!(marked.1 > y + 30.0, "{marked:?}");
+    assert_eq!(app(&mut window).sections_shown().unwrap().1, 1);
+
+    let context = window.ctx.clone();
+    let save = |window: &mut Window, action: Action, name: &str| {
+        let Action::SaveTable { table, sources, .. } = action else {
+            panic!("not a table");
+        };
+        let chosen = at(name);
+        app(window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+        wait(window, "the table", is_quiet);
+        fs::read_to_string(at(name)).unwrap()
+    };
+    assert!(is_enabled(&window, "Save as CSV") && is_enabled(&window, "Save as DXF"));
+    let csv = save(&mut window, found.table(), "places.csv");
+    let mut rows = csv.lines();
+    assert_eq!(
+        rows.next(),
+        Some("\u{feff}section,along,offset,x,y,after,before")
+    );
+    let first: Vec<f64> = (rows.next().unwrap().split(','))
+        .map(|number| number.parse().unwrap())
+        .collect();
+    let expected = [1.0, 0.0, -50.0, 500_070.0, y + 50.0 * 0.9996, 10.0, 10.0];
+    let away = first
+        .iter()
+        .zip(expected)
+        .map(|(one, other)| (one - other).abs());
+    assert!(away.fold(0.0, f64::max) < 0.01, "{first:?}");
+    let csv = save(&mut window, found.areas().unwrap(), "areas.csv");
+    assert!(
+        csv.starts_with("\u{feff}section,along,cut_area,fill_area"),
+        "{csv}"
+    );
+    assert_eq!(csv.lines().count(), count + 1);
+    let chosen = at("drawn");
+    app(&mut window).write_sections(found.clone(), &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the drawing", is_quiet);
+    let drawing = fs::read_to_string(at("drawn.dxf")).unwrap();
+    assert!(drawing.contains("Section 1 at 0") && drawing.contains("\nafter\n"));
+
+    // Against the other, the change is cut.
+    choose(&mut window, "Earlier:", "after");
+    wait(&mut window, "the sections", is_quiet);
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    let (compared, grid) = found.compared.as_ref().unwrap();
+    assert!((compared.total.cut - fill).abs() < fill * 0.02 && compared.total.fill == 0.0);
+    assert!((grid.cut - fill).abs() < fill * 0.02, "{grid:?}");
+
+    // One surface has nothing to compare.
+    click(&mut window, "Sections of before");
+    wait(&mut window, "the sections", is_quiet);
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    assert!(found.compared.is_none() && found.names == ["after"]);
+    assert!(window.query_by_label("Save the areas as CSV").is_none());
+    assert!(window.query_by_label("Earlier:").is_none());
+
+    // The sections are drawn on the map only while their tool is in use.
+    choose(&mut window, "Tool:", "Profile along a line");
+    assert!(app(&mut window).sections_shown().is_none());
+    // Which shares the line and the layers: its box, and its chart.
+    wait(&mut window, "the profile", is_quiet);
+    assert_eq!(window.query_all_by_label("Profile of after").count(), 2);
 }

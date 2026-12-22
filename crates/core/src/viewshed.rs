@@ -20,6 +20,7 @@ use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result};
 use crate::job::{OnProgress, report};
+use crate::made_by::{Recording, place_words};
 use crate::new_file::NewFile;
 use crate::placed::Affine;
 use crate::raster::{Raster, Window};
@@ -93,6 +94,7 @@ pub struct Viewshed {
     /// How many pixels of the raster each cell spans across and down: 1 at full detail, more when it looks over too many.
     pub reduction: usize,
     cells: Cells,
+    recording: Recording,
 }
 
 /// The cells around the eye.
@@ -190,13 +192,15 @@ impl Viewshed {
     }
 
     /// Writes what can be seen as a GeoTIFF file over the ground that the eye looks over, on the cells it was worked out on,
-    /// with no data where the eye does not look. `sources` are the files it is made from, which it can never replace.
+    /// with no data where the eye does not look. `sources` are the files it is made from, which it can never replace. With
+    /// `record`, the file says how it was made.
     pub fn write(
         &self,
         result: &Path,
         sources: &[&Path],
         overwrite: bool,
         sighting: Sighting,
+        record: bool,
     ) -> Result<()> {
         let cells = &self.cells;
         let new = NewFile::create(result, sources, overwrite)?;
@@ -238,6 +242,16 @@ impl Viewshed {
         dataset.set_geo_transform(&cells.transform)?;
         if let Some(crs) = &cells.crs {
             dataset.set_spatial_ref(&crs.reference()?)?;
+        }
+        if record {
+            let shows = match sighting {
+                Sighting::Seen => "what is seen",
+                Sighting::HeightNeeded => "the height needed to be seen",
+            };
+            self.recording
+                .clone()
+                .with("Shows", shows.to_owned())
+                .write(&mut dataset)?;
         }
         {
             let mut band = dataset.rasterband(1)?;
@@ -305,7 +319,18 @@ impl Raster {
         seeing: &Seeing,
         on_progress: OnProgress,
     ) -> Result<Viewshed> {
-        self.viewshed_within(band, at, seeing, MOST_CELLS, on_progress)
+        let mut viewshed = self.viewshed_within(band, at, seeing, MOST_CELLS, on_progress)?;
+        let number = crate::identify::number_text;
+        let mut recording = (Recording::new("viewshed").reading(self))
+            .with("Band", band.to_string())
+            .with("Eye", place_words(self, at))
+            .with("Height of the eye", number(seeing.eye_height))
+            .with("Height of what is looked at", number(seeing.target_height));
+        if let Some(distance) = seeing.as_far_as {
+            recording = recording.with("As far as", number(distance));
+        }
+        viewshed.recording = recording;
+        Ok(viewshed)
     }
 
     fn viewshed_within(
@@ -457,6 +482,7 @@ impl Raster {
                 needed,
                 heights,
             },
+            recording: Recording::default(),
         })
     }
 

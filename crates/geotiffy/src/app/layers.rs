@@ -31,6 +31,7 @@ pub enum PolygonsFor {
 pub enum Action {
     ZoomTo(LayerId),
     ActualSize(LayerId),
+    AboutFile(LayerId),
     Remove(LayerId),
     Move(LayerId, usize),
     Reload(LayerId),
@@ -110,6 +111,10 @@ pub enum Action {
     ),
     /// Asks where to write the way of the water from a place, or what drains to one, which becomes a layer.
     WriteFlowFound(std::sync::Arc<super::flowing::Found>),
+    /// Asks where to write a drawing of the sections.
+    SaveSections(std::sync::Arc<super::sectioning::Found>),
+    /// Asks where to write the report of the piles whose volumes were measured.
+    SaveReport(std::sync::Arc<super::summing::Reported>),
 }
 
 /// The layer whose name is being changed, and the new name.
@@ -217,6 +222,11 @@ impl Panel<'_> {
                         (export, file.map(Action::ShowExport)),
                         ("Move up", up),
                         ("Move down", down),
+                        // A live layer has no file of its own to tell about.
+                        (
+                            "About this file",
+                            file.filter(|_| !is_live).map(Action::AboutFile),
+                        ),
                         ("Reload", any_file.map(Action::Reload)),
                         ("Remove from the map", Some(Action::Remove(id))),
                     ] {

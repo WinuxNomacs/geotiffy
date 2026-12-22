@@ -288,6 +288,13 @@ impl App {
         if let Some(found) = self.flow_shown() {
             found.draw(&painter, window, placing);
         }
+        if let Some(checked) = self.survey_shown() {
+            checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
+        }
+        if let Some((found, chosen)) = self.sections_shown() {
+            let colour = ui.visuals().selection.stroke.color;
+            found.draw(&painter, (window, placing), chosen, colour);
+        }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
         {
@@ -433,6 +440,20 @@ impl App {
     pub(super) fn flow_shown(&self) -> Option<&super::flowing::Found> {
         let found = self.analysing.flowing.found()?;
         (self.is_analysing() && self.analysing.asks_flow()).then_some(&**found)
+    }
+
+    /// The points that a surface is checked against, while the tool for it is in use.
+    pub(super) fn survey_shown(&self) -> Option<&super::surveying::Checked> {
+        let checked = self.analysing.surveying.checked()?;
+        (self.is_analysing() && self.analysing.checks_points()).then_some(&**checked)
+    }
+
+    /// The sections across the line, with the one the chart shows, while the tool for them is in use.
+    pub(super) fn sections_shown(&self) -> Option<(&super::sectioning::Found, usize)> {
+        let sectioning = &self.analysing.sectioning;
+        let found = sectioning.found()?;
+        let is_shown = self.is_analysing() && self.analysing.shows_sections();
+        is_shown.then_some((&**found, sectioning.chosen))
     }
 
     /// Whether clicks or drags on the map draw on it now.
@@ -634,6 +655,14 @@ impl App {
             self.save_picture(&context, frame);
         }
         ui.separator();
+        if item(
+            ui,
+            "Settings",
+            true,
+            "Your own settings, kept on this computer",
+        ) {
+            self.settings_page = true;
+        }
         let hint = "Which version this is, and the licences of everything inside";
         if item(ui, "About Geotiffy", true, hint) {
             self.about = Some(About::new(&context));

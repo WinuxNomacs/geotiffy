@@ -352,7 +352,7 @@ impl NewRaster {
             let pixels = Raster::open(&self.pixels)?;
             let has_classes = pixels.seems_classified();
             let options = self.blank.storing();
-            store_again(&pixels, &self.new, &options, has_classes, on_progress)?;
+            store_again(&pixels, &self.new, &options, has_classes, None, on_progress)?;
         }
         self.new.finish()
     }

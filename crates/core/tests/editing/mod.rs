@@ -81,7 +81,7 @@ fn failure(editing: &mut Editing, edit: &Edit) -> String {
 }
 
 fn save(editing: &mut Editing) {
-    let copy = editing.prepare_save(&mut go_on).unwrap();
+    let copy = editing.prepare_save(false, &mut go_on).unwrap();
     editing.finish_save(copy, false).unwrap();
 }
 

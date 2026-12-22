@@ -107,6 +107,40 @@ Expect the line right of the middle in `compare-dragged.png`, one range for both
 `compare-values.png`, "compare-saved.png exists: True", "They differ." with numbers in `compare-panel.png`, and a whole layer in each of `compare-space-1.png` (old) and `-2.png` (new). When the line has
 not moved, run it again with the real mouse outside the window: Windows then sometimes says that the mouse has left.
 
+After a change to the sections across a line, with the same project:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/sections.ps1 -Out $out -File "$out\two.geotiffy"
+```
+
+Expect the sections drawn across the heap in white, the first in the colour of what is chosen, with the counts, the cut and fill "From the
+sections" beside "From every pixel" in the panel and the first section in the chart (`sections.png`), the fifth (`sections-chart.png`; the values under the
+pointer do not show in this capture, and the window test checks them), the fill as cut when "new" is the earlier (`sections-swapped.png`), the sections over the ground in 3D, up and down with it
+(`sections-3d.png`), and "compared said: True" and
+"sections.dxf exists: True".
+
+After a change to "Volume" or to the report of the piles, with three piles on a slope:
+
+```powershell
+crates\python\.venv\Scripts\python -I .claude/skills/check-window/make_piles.py $out
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/report.ps1 -Out $out -File "$out\piles.geotiffy"
+```
+
+Expect "tonnes said: True", the three piles by name under "Results" with "Save report" beside "Save the volume as CSV" (`volume-tonnes.png`; the
+table scrolls sideways to "Above, t" and "Area"), "piles.html exists: True" and "Saved ..." over the map (`report-saved.png`). Then look at
+`piles.html` in a browser (headless Edge with `--screenshot` and a fresh `--user-data-dir` in `$out`): the tables, "Gravel <fine>" written as
+text, and for each pile a picture with its outline and a section.
+
+After a change to the record of how a file was made, the page "Settings" or "About this file", with the hills of `make_sample.py`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/made-by.ps1 -Out $out -File "$out\hills.tif"
+```
+
+It makes `made.tif` with `convert --record` first. Expect the page "Settings" with "Files" and the switch off (`settings.png`), then on
+(`settings-on.png`), "About made" with the file's size, compression, coordinate system and band, and under "How it was made" the line of
+`convert`, its settings and "Read hills.tif" (`about-file.png`), and "record shown: True".
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >
@@ -141,6 +175,12 @@ the dialog "Points from a table" finds the two columns by where the points fall 
 "Add as a layer" puts 85 points on the hills (`table-layer.png`). Then `survey.csv`, with semicolons, decimal commas and a header
 (`table-named.png`: x, y and z, and 40 of its 41 rows are points), read with commas, which leaves nothing to choose and "Add as a layer"
 greyed (`table-commas.png`), with semicolons again and no height (`table-flat.png`), and left with "Cancel" (`table-left.png`, the map as before).
+
+After a change to the tool "Check against points", `survey.ps1` opens a survey of the hills, after
+`python -I .claude/skills/check-window/make_survey.py $out` and with `-Tables $out`: through "Open" it adds `survey.csv` as a layer of 60
+points, and the tool in "Analyse" checks the hills against it (`survey.png`: the numbers, "Largest -4 at S7", and pale points on the hills
+but for S7 in blue and S13 in dark red; expect "largest said: True"). A click on S13 in the table goes there, ringed (`survey-point.png`),
+and in 3D the points lie on the ground (`survey-3d.png`).
 
 `geopackage.ps1` opens a GeoPackage with two rasters and a layer of points, after
 `uv run --no-project --with rasterio==1.5.2 python -I .claude/skills/check-window/make_geopackage.py "$out\site.gpkg"` and with that file as

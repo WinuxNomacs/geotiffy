@@ -72,16 +72,21 @@ geotiffy info points.geojson           # points, lines, polygons and their colum
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
+geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
+geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how far it lies from them, and what may be wrong
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
 geotiffy convert elevation.tif cloud.tif --layout cog
+geotiffy terrain slope ground.tif slope.tif --record   # the file says how it was made, and from which files; info shows it
 geotiffy convert elevation.tif part.tif --polygons area.geojson --crs 3857
 geotiffy edit elevation.tif new.tif --polygons lake.geojson --value 312.5   # or --no-data, --fill, --add, --smooth, --in-place, --nodata
 geotiffy merge west.tif east.tif both.tif   # later files lie over earlier ones
 geotiffy stack red.tif green.tif blue.tif colour.tif
 geotiffy fill elevation.tif whole.tif --distance 20   # --smooth 10 evens out the seams in large gaps
 geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum and more for each field
+geotiffy zones landcover.tif --polygons parcels.gpkg --values       # the area of each class in each parcel
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
+geotiffy volume surface.tif --polygons piles.shp --base plane --density 1.6 --report piles.html   # and tonnes, and a report to send
 geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
 geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif   # where water runs, and how much ground drains through each pixel
@@ -122,6 +127,11 @@ projects opened last ("Recent" in the menu "File", and a list on the empty map).
 Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/geotiffy` on macOS; deleting that folder starts afresh. To carry them
 along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
 then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
+
+"Settings" in the menu "File" holds what each user chooses for themselves. "Record how files are made" there has every file that the
+window writes say how it was made: the tool, its settings, the date and the names of the files read, without their folders. It is off
+unless turned on, since those names go wherever the file goes. "About this file" in the "..." menu of a layer shows what the file says
+about itself, and how it was made when it says.
 
 If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME` chooses another by a part of its name, such as
 `Microsoft Basic Render Driver`, which draws on the processor in Windows; `WGPU_BACKEND` chooses the graphics system (`dx12`, `vulkan`, `gl`).
@@ -199,8 +209,11 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Analyse" in the "..." menu of a layer shows how often its values occur (a histogram), the values along a line drawn on the
   map, for several layers at once, or how many pixels and how much ground each value covers. Charts are in a panel below
   the map. The numbers can be saved as CSV, for spreadsheets.
-- "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer. "Volume" measures how much lies above
-  and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer.
+- "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
+  whole numbers the area of each value in each zone, and its share. "Volume" measures how much lies above
+  and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer. With a
+  density it gives the tonnes, and "Save report" writes a report of the piles in one HTML file, every base side by side, with a picture
+  and a section of each pile.
   "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from
   another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
   that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
@@ -216,11 +229,19 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
   here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
   file" writes either as a layer.
+- "Check against points" reads the surface at each point of a layer, such as a survey with heights, and says how far it lies from them:
+  the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
+  geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
+  table of them, from the largest difference down, goes to each and saves as CSV.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
   file" writes either as a layer. The curvature of the earth counts. The profile of a line has "Line of sight": from an eye over its first
   corner to the top of what stands over its last, with where the ground hides it.
+- "Sections across a line" takes the line of the profile and its layers: sections square to it on the ground, every so many metres and so
+  wide, drawn on the map. The chart shows one at a time, with "Previous" and "Next". With two surfaces it gives the cut and fill of each
+  section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
+  sections as a DXF drawing for CAD.
 - The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,

@@ -9,7 +9,8 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
     LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shape,
-    Shift, Style, Values, Volume, Volumes, ZoneName, Zoned, Zones, height_ratio,
+    Shift, StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones,
+    height_ratio,
 };
 
 use crate::lineup::describe;
@@ -229,6 +230,7 @@ impl Surveys {
             name: self.names.0.clone(),
             sources: vec![self.after.clone(), self.before.clone()],
             names: None,
+            own: None,
             unit: self.unit.clone(),
             is_drawn: false,
             polygons: None,
@@ -298,10 +300,64 @@ pub struct AreasWritten {
     pub crs: Option<Crs>,
 }
 
+/// What a report of the piles is made from. It is made when it is saved, since it reads the surface again for each base.
+pub struct Reported {
+    source: Source,
+    band: usize,
+    shapes: Shapes,
+    against: Against,
+    level: f64,
+    other: Option<(Source, usize)>,
+    density: Option<f64>,
+    /// What its file is called at first.
+    pub name: String,
+}
+
+impl Reported {
+    /// Writes the report into `file`, which is replaced if `overwrite` says so.
+    pub fn write(&self, file: &Path, overwrite: bool) -> Result<(), String> {
+        let outlines = self.shapes.clone().outlines()?;
+        let (_in_use, raster) = self.source.file.open()?;
+        let other = match &self.other {
+            Some((source, band)) => Some((source.file.open()?, *band)),
+            None => None,
+        };
+        let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
+        let base = base_of(self.against, self.level, other_raster);
+        let asked = StockpileReport {
+            band: self.band,
+            chosen: Some(&base),
+            density: self.density,
+        };
+        let going_on = &mut |_| std::ops::ControlFlow::Continue(());
+        let report = (raster.stockpile_report(&outlines, &asked, going_on))
+            .map_err(|error| error.to_string())?;
+        let mut sources = vec![self.source.file.path()];
+        sources.extend(self.other.as_ref().map(|(source, _)| source.file.path()));
+        sources.extend(self.shapes.file());
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
+}
+
+/// The base that `against` names, with the level typed and the other layer chosen.
+fn base_of<'a>(against: Against, level: f64, other: Option<(&'a Raster, usize)>) -> Base<'a> {
+    match (against, other) {
+        (Against::Rim(rim), _) => Base::Rim(rim),
+        (_, Some((raster, band))) => Base::Raster { raster, band },
+        _ => Base::Level(level),
+    }
+}
+
 enum Found {
     Values(Counted),
     Zones(Zoned),
-    Volumes(Volumes),
+    Volumes {
+        volumes: Volumes,
+        /// In tonnes for each cubic metre, as typed.
+        density: Option<f64>,
+        /// When they were measured inside outlines.
+        report: Option<Arc<Reported>>,
+    },
     /// With what its differences are.
     Comparison(Comparison, String),
     CutAndFill {
@@ -323,6 +379,8 @@ struct About {
     sources: Vec<Source>,
     /// The layer and the band whose style may name the values.
     names: Option<(LayerId, usize)>,
+    /// Those that are summed up, whose style may name their values in turn.
+    own: Option<(LayerId, usize)>,
     unit: Option<String>,
     /// They are about the outline that the user has drawn.
     is_drawn: bool,
@@ -354,6 +412,8 @@ pub struct Summing {
     names: Option<String>,
     /// The outline.
     pub drawing: Option<Measuring>,
+    /// In tonnes for each cubic metre, as typed.
+    density: String,
     running: Option<Running>,
     found: Option<(About, Found)>,
     problem: Option<(Kind, String)>,
@@ -384,6 +444,7 @@ impl Subject<'_, '_> {
             name,
             sources: vec![self.raster.source.clone()],
             names: None,
+            own: Some((self.raster.layer(), self.band)),
             unit: self.unit().map(str::to_owned),
             is_drawn: false,
             polygons: None,
@@ -424,6 +485,7 @@ impl Summing {
             polygons: PolygonChoice::default(),
             names: None,
             drawing: None,
+            density: String::new(),
             running: None,
             found: None,
             problem: None,
@@ -874,38 +936,70 @@ impl Summing {
                 "The file does not say what its heights are measured in. They count as metres.",
             );
         }
+        field(
+            ui,
+            "Density:",
+            &mut self.density,
+            "",
+            "Tonnes for each cubic metre, to give the tonnes too. Empty for none",
+        );
+        let density = match self.density.trim() {
+            "" => None,
+            typed => match typed
+                .parse()
+                .ok()
+                .filter(|it: &f64| it.is_finite() && *it > 0.0)
+            {
+                Some(density) => Some(density),
+                None => {
+                    missing = missing.or(Some("Type the density as a number more than 0, in tonnes for each cubic metre, or leave it empty"));
+                    None
+                }
+            },
+        };
         if self.start_button(ui, Kind::Volume, without.or(missing)) {
             let shapes = self.shapes(self.volume, around.map);
             let band = subject.band;
             let mut about = subject.about(Kind::Volume);
             about.is_drawn = self.volume == Inside::Outline;
             about.polygons = self.polygons_of(self.volume);
-            let other_source = other.map(|it| it.raster.source.clone());
-            about.sources.extend(other_source);
-            let (open, against) = (subject.opener(), self.against);
+            let other_source = other.map(|it| (it.raster.source.clone(), it.band));
+            about
+                .sources
+                .extend(other_source.clone().map(|(source, _)| source));
+            let against = self.against;
+            let report = shapes.clone().map(|shapes| {
+                Arc::new(Reported {
+                    source: subject.raster.source.clone(),
+                    band,
+                    shapes,
+                    against,
+                    level,
+                    other: other_source,
+                    density,
+                    name: format!("{}-report.html", about.name),
+                })
+            });
+            let open = subject.opener();
             let other = other.map(|other| (other.opener(), other.band));
             self.start(ui.ctx(), about, move |progress| {
                 let outlines = shapes.map(Shapes::outlines).transpose()?;
-                let (_in_use, other) = match other {
-                    Some((open, band)) => {
-                        let (in_use, raster) = open()?;
-                        (Some(in_use), Some((raster, band)))
-                    }
-                    None => (None, None),
+                let other = match other {
+                    Some((open, band)) => Some((open()?, band)),
+                    None => None,
                 };
-                let base = match (against, &other) {
-                    (Against::Rim(rim), _) => Base::Rim(rim),
-                    (_, Some((raster, band))) => Base::Raster {
-                        raster,
-                        band: *band,
-                    },
-                    _ => Base::Level(level),
-                };
+                let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
+                let base = base_of(against, level, other_raster);
                 let (_in_use, raster) = open()?;
                 let found = raster.volumes(band, outlines.as_ref(), &base, &mut |done| {
                     progress.report(done)
                 });
-                Ok(unless_stopped(found)?.map(Found::Volumes))
+                let found = unless_stopped(found)?;
+                Ok(found.map(|volumes| Found::Volumes {
+                    volumes,
+                    density,
+                    report,
+                }))
             });
         }
         self.show_progress(ui, Kind::Volume);
@@ -1060,6 +1154,7 @@ impl Summing {
                 name: format!("{} and {}", first.name, second.name),
                 sources: files.to_vec(),
                 names: None,
+                own: None,
                 unit: unit(first).filter(|_| unit(first) == unit(second)),
                 is_drawn: false,
                 polygons: None,
@@ -1223,8 +1318,14 @@ impl Summing {
             Found::Values(counted) => {
                 show_counted(ui, counted, &value_names(about.names, rasters));
             }
-            Found::Zones(zoned) => show_zoned(ui, zoned, &value_names(about.names, rasters)),
-            Found::Volumes(volumes) => show_volumes(ui, volumes, about.unit.as_deref()),
+            Found::Zones(zoned) => {
+                let zone_names = value_names(about.names, rasters);
+                show_zoned(ui, zoned, &zone_names);
+                show_value_areas(ui, zoned, &zone_names, &value_names(about.own, rasters));
+            }
+            Found::Volumes {
+                volumes, density, ..
+            } => show_volumes(ui, volumes, about.unit.as_deref(), *density),
             Found::Comparison(found, direction) => {
                 show_comparison(ui, found, about.unit.as_deref());
                 if !found.is_same() && !found.bands.is_empty() {
@@ -1268,10 +1369,47 @@ impl Summing {
             if ui.button(format!("Save the {numbers} as CSV")).clicked() {
                 actions.extend(self.table());
             }
+            if let Found::Volumes {
+                report: Some(report),
+                ..
+            } = found
+                && ui.button("Save report").clicked()
+            {
+                actions.push(Action::SaveReport(report.clone()));
+            }
+            if let Found::Zones(zoned) = found
+                && zoned.value_table().is_some()
+                && ui.button("Save the area of each value as CSV").clicked()
+            {
+                actions.extend(self.value_table());
+            }
             if ui.button("Close the numbers").clicked() {
                 actions.push(Action::CloseNumbers);
             }
         });
+    }
+
+    /// The report of the piles whose volumes are shown, if they were measured inside outlines.
+    #[cfg(test)]
+    pub fn report(&self) -> Option<Arc<Reported>> {
+        match self.found.as_ref()? {
+            (_, Found::Volumes { report, .. }) => report.clone(),
+            _ => None,
+        }
+    }
+
+    /// The area of each value in each zone, to be saved.
+    pub fn value_table(&self) -> Option<Action> {
+        let (about, Found::Zones(zoned)) = self.found.as_ref()? else {
+            return None;
+        };
+        Some(Action::SaveTable {
+            table: Box::new(zoned.value_table()?),
+            name: format!("{}-areas-of-values.csv", about.name),
+            sources: (about.sources.iter())
+                .map(|it| it.file.path().to_owned())
+                .collect(),
+        })
     }
 
     /// The numbers, to be saved.
@@ -1280,7 +1418,7 @@ impl Summing {
         let table = match found {
             Found::Values(counted) => counted.table(),
             Found::Zones(zoned) => zoned.table(),
-            Found::Volumes(volumes) => volumes.table(),
+            Found::Volumes { volumes, .. } => volumes.table(),
             Found::Comparison(found, _) => found.table(),
             Found::CutAndFill { totals, .. } => totals.table(),
             Found::Areas(written) => written.areas.table(),
@@ -1449,6 +1587,37 @@ fn show_zoned(ui: &mut Ui, zoned: &Zoned, names: &HashMap<u64, &str>) {
     });
 }
 
+/// Below the zones, how much of each zone each value covers, when the band holds whole numbers, such as classes.
+fn show_value_areas(
+    ui: &mut Ui,
+    zoned: &Zoned,
+    zone_names: &HashMap<u64, &str>,
+    names: &HashMap<u64, &str>,
+) {
+    let rows: Vec<(&geotiffy_core::Zone, &ValueArea)> = (zoned.zones.iter())
+        .flat_map(|zone| (zone.value_areas.iter().flatten()).map(move |it| (zone, it)))
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.strong("Area of each value");
+    let titles = ["Zone", "Value", "Area", "Share"];
+    show_table(ui, &titles, rows.len(), |row| {
+        let (zone, found) = rows[row];
+        let share = zone.percent(found.area);
+        vec![
+            match &zone.name {
+                ZoneName::Text(name) => name.clone(),
+                ZoneName::Value(value) => with_name(*value, zone_names),
+            },
+            with_name(found.value, names),
+            area(found.area, zoned.in_metres),
+            format!("{share:.2} %"),
+        ]
+    });
+}
+
 fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
     match found.is_same() {
         true => ui.label("They are the same."),
@@ -1591,15 +1760,33 @@ pub fn volume_text(volume: f64, in_metres: bool) -> String {
     }
 }
 
-fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>) {
+/// In tonnes, to the kilogram while that means something.
+pub fn tonnes_text(tonnes: f64) -> String {
+    let decimals = if tonnes.abs() < 1e5 { 2 } else { 0 };
+    format!("{tonnes:.decimals$} t")
+}
+
+fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>, typed: Option<f64>) {
     let cubic = |volume: f64| volume_text(volume, found.in_metres);
+    let density = typed.filter(|_| found.in_metres);
+    let tonnes = |volume: f64| density.map(|density| tonnes_text(volume * density));
     if let [volume] = &found.volumes[..] {
         let mut rows = vec![
             ("Above the base", cubic(volume.above)),
             ("Below the base", cubic(volume.below)),
             ("Net", cubic(volume.net())),
-            ("Area", area(volume.area, found.in_metres)),
         ];
+        let weighed = [
+            ("Above, in tonnes", tonnes(volume.above)),
+            ("Below, in tonnes", tonnes(volume.below)),
+            ("Net, in tonnes", tonnes(volume.net())),
+        ];
+        rows.extend(
+            weighed
+                .into_iter()
+                .filter_map(|(label, it)| Some((label, it?))),
+        );
+        rows.push(("Area", area(volume.area, found.in_metres)));
         if volume.area_without_data > 0.0 {
             let without = area(volume.area_without_data, found.in_metres);
             rows.push(("Without data", without));
@@ -1614,17 +1801,29 @@ fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>) {
         }
         show_list(ui, &rows);
     } else {
-        let titles = ["Outline", "Above", "Below", "Net", "Area"];
+        let mut titles = vec!["Outline", "Above", "Below", "Net"];
+        if density.is_some() {
+            titles.push("Above, t");
+        }
+        titles.push("Area");
         show_table(ui, &titles, found.volumes.len(), |row| {
             let volume = &found.volumes[row];
-            vec![
+            let mut cells = vec![
                 volume.name.clone().unwrap_or_default(),
                 cubic(volume.above),
                 cubic(volume.below),
                 cubic(volume.net()),
-                area(volume.area, found.in_metres),
-            ]
+            ];
+            cells.extend(tonnes(volume.above));
+            cells.push(area(volume.area, found.in_metres));
+            cells
         });
+    }
+    if typed.is_some() && !found.in_metres {
+        warning(
+            ui,
+            "The layer does not say that it is in metres, so there are no tonnes.",
+        );
     }
     // Less than half a percent does not matter.
     let has_gaps = |volume: &&Volume| volume.rim_with_data.is_some_and(|share| share < 0.995);

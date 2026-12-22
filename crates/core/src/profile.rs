@@ -3,7 +3,7 @@
 use crate::error::{Error, Result};
 use crate::identify::shortest;
 use crate::placed::PlacedRaster;
-use crate::raster::Window;
+use crate::raster::{Raster, Window};
 use crate::relief::metres_of;
 use crate::ruler::Ruler;
 use crate::table::{Cell, Table};
@@ -243,7 +243,13 @@ impl PlacedRaster {
             let (length, window) = together(&pixels[start..]);
             if let Some(window) = window {
                 let part = start..start + length;
-                self.read_pixels(band, window, &pixels[part.clone()], &mut values[part])?;
+                read_pixels(
+                    self.raster(),
+                    band,
+                    window,
+                    &pixels[part.clone()],
+                    &mut values[part],
+                )?;
             }
             start += length;
         }
@@ -261,35 +267,36 @@ impl PlacedRaster {
             unit: about.unit.clone(),
         })
     }
+}
 
-    fn read_pixels(
-        &self,
-        band: usize,
-        window: Window,
-        pixels: &[Option<(usize, usize)>],
-        values: &mut [Option<f64>],
-    ) -> Result<()> {
-        let raster = self.raster();
-        let read = raster.read(band, window, window.width, window.height)?;
-        let opacity = match raster.info().opacity_band == Some(band) {
-            true => None,
-            false => raster.opacity(window, window.width, window.height)?,
+/// The values of a band, counted from 1, at pixels inside a window, which is read whole. `None` for a pixel without data, and
+/// where none is asked for.
+pub(crate) fn read_pixels(
+    raster: &Raster,
+    band: usize,
+    window: Window,
+    pixels: &[Option<(usize, usize)>],
+    values: &mut [Option<f64>],
+) -> Result<()> {
+    let read = raster.read(band, window, window.width, window.height)?;
+    let opacity = match raster.info().opacity_band == Some(band) {
+        true => None,
+        false => raster.opacity(window, window.width, window.height)?,
+    };
+    let info = &raster.info().bands[band - 1];
+    for (value, pixel) in values.iter_mut().zip(pixels) {
+        let Some((column, row)) = *pixel else {
+            continue;
         };
-        let info = &raster.info().bands[band - 1];
-        for (value, pixel) in values.iter_mut().zip(pixels) {
-            let Some((column, row)) = *pixel else {
-                continue;
-            };
-            let index = (row - window.y) * window.width + column - window.x;
-            let is_hidden = (opacity.as_ref()).is_some_and(|opacity| opacity[index] == 0.0);
-            *value = Some(read[index]).filter(|&value| !is_hidden && !info.is_missing(value));
-        }
-        Ok(())
+        let index = (row - window.y) * window.width + column - window.x;
+        let is_hidden = (opacity.as_ref()).is_some_and(|opacity| opacity[index] == 0.0);
+        *value = Some(read[index]).filter(|&value| !is_hidden && !info.is_missing(value));
     }
+    Ok(())
 }
 
 /// How many of the next places to read at once, and the pixels that hold them. `None` when all of them lie beside the raster.
-fn together(places: &[Option<(usize, usize)>]) -> (usize, Option<Window>) {
+pub(crate) fn together(places: &[Option<(usize, usize)>]) -> (usize, Option<Window>) {
     let mut around: Option<Window> = None;
     for (index, place) in places.iter().take(TOGETHER).enumerate() {
         let Some((x, y)) = *place else {

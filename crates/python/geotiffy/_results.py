@@ -12,6 +12,51 @@ from ._basics import Bounds, Window
 
 
 @dataclass(frozen=True)
+class FileRead:
+    """A file that a tool read to make another: its name, without its folders, and how it was made, if it says."""
+
+    name: str
+    made_by: MadeBy | None
+
+
+@dataclass(frozen=True)
+class MadeBy:
+    """How a file was made, as the tool that made it recorded it when asked to (`record=True`)."""
+
+    program: str
+    version: str
+    tool: str
+    """By the name of its command, such as "calculate"."""
+    date: str
+    """In UTC, as 2026-12-22T10:31:05Z."""
+    settings: dict[str, str]
+    """The settings of the tool, in words, in the order it gives them."""
+    read: list[FileRead]
+    more_read: int
+    """How many more files it read than are named, past the first 100."""
+    cut: bool
+    """Whether older steps were left out here, to keep the record short."""
+
+    @staticmethod
+    def of(record: dict[str, Any]) -> MadeBy:
+        read = [
+            FileRead(file["name"], None if file.get("made_by") is None else MadeBy.of(file["made_by"]))
+            for file in record.get("read", [])
+        ]
+        settings = {setting["name"]: setting["value"] for setting in record.get("settings", [])}
+        return MadeBy(
+            record["program"],
+            record["version"],
+            record["tool"],
+            record["date"],
+            settings,
+            read,
+            int(record.get("more_read", 0)),
+            bool(record.get("cut", False)),
+        )
+
+
+@dataclass(frozen=True)
 class Stats:
     """What the values of a band amount to. The last four are `None` without any data."""
 
@@ -58,6 +103,60 @@ class Profile:
     unit: str | None
     in_metres: bool
     """Whether distances are in metres on the ground. If not, they are in units of the file."""
+
+
+@dataclass(frozen=True)
+class SampleSummary:
+    """What the differences of the points that could be compared amount to, in the unit of the surface. A difference is the
+    height of the surface less that of the point."""
+
+    count: int
+    mean: float
+    """The offset of the surface from the points."""
+    standard_deviation: float
+    """From the mean, divided by one less than the count."""
+    rmse: float
+    mean_absolute: float
+    largest: int
+    """The point furthest from the surface, counted from 0, the first of several as far."""
+
+
+@dataclass(frozen=True)
+class Hint:
+    """What may explain the differences between a surface and the points, as `docs/command-line.md` lists them under
+    `sample`."""
+
+    kind: Literal["shift", "geoid", "feet", "outside", "tilt"]
+    text: str
+    """In plain words, with its numbers."""
+    numbers: dict[str, float]
+    """Such as the `offset` of a shift, the `geoid` height, the `ratio` of the heights, or the `change` and `bearing` of a
+    tilt."""
+
+
+@dataclass(frozen=True, eq=False)
+class Sample:
+    """The values at points, and with heights in the points, how far the surface lies from them. NaN where there is none."""
+
+    names: list[str | None]
+    """From a column such as "name" or "id", or else the first that holds text."""
+    xs: npt.NDArray[np.float64]
+    ys: npt.NDArray[np.float64]
+    """In the coordinates of the raster."""
+    heights: npt.NDArray[np.float64]
+    """As surveyed."""
+    values: npt.NDArray[np.float64]
+    """Of the raster, between the middles of the four pixels around each point, or of the nearest for whole numbers."""
+    differences: npt.NDArray[np.float64]
+    """The surface less the point: above 0 where the surface lies higher."""
+    unit: str | None
+    outside: int
+    """How many points lie beside the raster, on pixels without data, and have no height."""
+    on_no_data: int
+    without_height: int
+    summary: SampleSummary | None
+    """`None` when no point could be compared."""
+    hints: list[Hint]
 
 
 @dataclass(frozen=True, eq=False)
@@ -212,6 +311,19 @@ class Zone:
     """Of whole numbers, and the lowest one when there are several."""
     in_metres: bool
     """Whether areas are in square metres on the ground. If not, they are in square units of the file."""
+    values: list[ZoneValue] | None = None
+    """How much of the zone each value covers, from the lowest value up, when `zones(values=True)` asked for it."""
+
+
+@dataclass(frozen=True)
+class ZoneValue:
+    """How much of a zone one value covers."""
+
+    value: float
+    pixels: int
+    area: float
+    percent: float
+    """Of the zone's area with data."""
 
 
 @dataclass(frozen=True)
@@ -297,6 +409,10 @@ class Volume:
     """How much of the outline, from 0 to 1, has the heights that the base follows from."""
     in_metres: bool
     """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+    above_tonnes: float | None = None
+    """With a density: what lies above the base, in tonnes. So too `below_tonnes` and `net_tonnes`."""
+    below_tonnes: float | None = None
+    net_tonnes: float | None = None
 
 
 @dataclass(frozen=True)
@@ -429,6 +545,70 @@ class ChangedArea:
     """The most that it was lowered or raised, in the unit of the heights of the later survey."""
     bounds: Bounds
     """Where it lies, in the coordinates of the later survey."""
+
+
+@dataclass(frozen=True, eq=False)
+class Section:
+    """A section across a line, square to it on the ground, with places from its left end to its right one, looking along the
+    line."""
+
+    along: float
+    """How far along the line it lies."""
+    x: float
+    y: float
+    """Where it crosses the line."""
+    left: tuple[float, float]
+    right: tuple[float, float]
+    """Its ends."""
+    offsets: npt.NDArray[np.float64]
+    """How far to the right of the line each place lies, negative to its left."""
+    xs: npt.NDArray[np.float64]
+    ys: npt.NDArray[np.float64]
+    values: npt.NDArray[np.float64]
+    """One row for each surface, in their order, with the value of the nearest pixel at each place. NaN where there is no data,
+    and beside a surface."""
+    cut_area: float | None
+    fill_area: float | None
+    """With two surfaces, the area of the section where the second lies below the first and where above it, as drawn."""
+    without_data: float | None
+    """With two surfaces, how much of its width one of them has no data on."""
+    cut_to_next: float | None
+    fill_to_next: float | None
+    """With two surfaces, the volumes between it and the next, the mean of their areas times the distance between them.
+    `None` for the last."""
+
+
+@dataclass(frozen=True)
+class SectionVolumes:
+    """The cut and fill of the second surface against the first along all sections, from the sections and, as a check, from
+    every pixel in the strip that they cover. The two differ where the ground changes sharply between sections."""
+
+    cut: float
+    fill: float
+    grid_cut: float
+    grid_fill: float
+
+    @property
+    def net(self) -> float:
+        """What was added less what was taken away, from the sections."""
+        return self.fill - self.cut
+
+
+@dataclass(frozen=True, eq=False)
+class Sections:
+    """Sections across a line, at even distances along it and one at its end."""
+
+    sections: list[Section]
+    length: float
+    """Of the line."""
+    in_metres: bool
+    """Whether distances, areas and volumes are in metres on the ground. If not, they are in units of the first file."""
+    units: list[str | None]
+    """Of the values of each surface."""
+    crossing: list[tuple[int, int]]
+    """Pairs of sections, counted from 0, that cross each other where the line bends sharply for their width."""
+    volumes: SectionVolumes | None
+    """With two surfaces."""
 
 
 @dataclass(frozen=True)

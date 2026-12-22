@@ -94,6 +94,11 @@ const GRIDS: &[(&str, &str)] = &[
         "us_noaa_stpaul.tif",
         "c293a6c1ac33d3cfe41dd911c1c0ea813c429c29e0d56574048318c5392b58df",
     ),
+    // The world's geoid, EGM96 at 15 minutes: how far heights above sea level lie from those above the ellipsoid.
+    (
+        "us_nga_egm96_15.tif",
+        "db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d",
+    ),
 ];
 
 pub fn gdal() -> Download {

@@ -159,8 +159,8 @@ mod _engine {
     #[pymodule_export]
     use super::measuring::{
         FlowField, between, compare, count_values, cut_and_fill, downhill, drains_to, find_shift,
-        flow, flow_field, histogram, line_of_sight, profile, stats, validate, viewshed, volumes,
-        water, zones,
+        flow, flow_field, histogram, line_of_sight, profile, sample, sections, stats, validate,
+        viewshed, volumes, water, zones,
     };
     #[pymodule_export]
     use super::projects::{

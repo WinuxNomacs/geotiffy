@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use geotiffy_core::{
-    Contents, Crs, DecimalMark, Description, Features, Holds, PointTable, Raster, RasterInfo,
-    Separator, TableLayout, VectorInfo,
+    Contents, Crs, DecimalMark, Description, Features, Holds, MadeBy, PointTable, Raster,
+    RasterInfo, Separator, TableLayout, VectorInfo,
 };
 use serde_json::{Map, Value, json};
 
@@ -57,14 +57,18 @@ pub fn run(
     }
     let raster = Raster::open_layer(file, layer)?;
     if json {
-        output::print_json(&as_json(raster.info(), &raster.description()?))
+        output::print_json(&as_json(
+            raster.info(),
+            &raster.description()?,
+            raster.made_by().as_ref(),
+        ))
     } else {
-        output::print(&describe(raster.info()))
+        output::print(&describe(raster.info(), raster.made_by().as_ref()))
     }
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn as_json(info: &RasterInfo, description: &Description) -> Value {
+fn as_json(info: &RasterInfo, description: &Description, made_by: Option<&MadeBy>) -> Value {
     let metadata: Map<String, Value> = (description.metadata.iter())
         .map(|(name, text)| (name.clone(), text.as_str().into()))
         .collect();
@@ -118,6 +122,7 @@ fn as_json(info: &RasterInfo, description: &Description) -> Value {
         "bands": bands,
         "mask": info.has_mask,
         "metadata": metadata,
+        "made_by": made_by,
     })
 }
 
@@ -375,7 +380,7 @@ fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
     text
 }
 
-fn describe(info: &RasterInfo) -> String {
+fn describe(info: &RasterInfo, made_by: Option<&MadeBy>) -> String {
     let mut text = String::new();
     let mut line = |label: &str, value: String| {
         writeln!(text, "{label:<14}{value}").expect("a String takes any text")
@@ -442,5 +447,48 @@ fn describe(info: &RasterInfo) -> String {
     if info.has_mask {
         line("Mask", "marks pixels without data".into());
     }
+    if let Some(made) = made_by {
+        write!(text, "{:<14}", "Made by").expect("a String takes any text");
+        steps(&mut text, made, 14);
+    }
     text
+}
+
+/// One step of the record of how a file was made, and those before it, each further in. The record's texts were made safe
+/// for a terminal when it was read.
+fn steps(text: &mut String, made: &MadeBy, indent: usize) {
+    fn line(text: &mut String, words: &str, inward: usize) {
+        writeln!(text, "{:inward$}{words}", "").expect("a String takes any text");
+    }
+    // The first line follows its label.
+    let first = format!(
+        "{} {}, {}, {}",
+        made.program, made.version, made.tool, made.date
+    );
+    line(text, &first, 0);
+    for setting in &made.settings {
+        line(
+            text,
+            &format!("{}: {}", setting.name, setting.value),
+            indent,
+        );
+    }
+    for read in &made.read {
+        line(text, &format!("Read {}", read.name), indent);
+        if let Some(before) = &read.made_by {
+            write!(text, "{:width$}made by ", "", width = indent + 2)
+                .expect("a String takes any text");
+            steps(text, before, indent + 4);
+        }
+    }
+    if made.more_read > 0 {
+        line(text, &format!("and {} more files", made.more_read), indent);
+    }
+    if made.cut {
+        line(
+            text,
+            "Older steps were left out, to keep the record short",
+            indent,
+        );
+    }
 }

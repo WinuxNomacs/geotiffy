@@ -1,7 +1,7 @@
 use std::ffi::{CString, c_char};
 use std::{iter, ptr};
 
-use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef};
+use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, CoordTransformOptions, SpatialRef};
 use serde::Deserialize;
 
 use crate::engine;
@@ -26,6 +26,12 @@ impl Crs {
         SpatialRef::from_epsg(code)
             .map(|srs| Crs::of(&srs))
             .map_err(|_| Error::new(format!("there is no coordinate system EPSG:{code}")))
+    }
+
+    /// Whether its coordinates are longitudes and latitudes.
+    pub(crate) fn is_geographic(&self) -> bool {
+        self.reference()
+            .is_ok_and(|reference| reference.is_geographic())
     }
 
     /// A system written as PROJJSON by someone else. GDAL may neither open a file nor connect anywhere to read it.
@@ -227,6 +233,35 @@ pub fn convert_points(
         .into_iter()
         .map(|point| is_real(&point).then_some(point))
         .collect())
+}
+
+/// From longitude and latitude in degrees to the height of the world's geoid, EGM96, above the ellipsoid of WGS 84, from
+/// the grid that is built into PROJ with the others. It names the grid, so that a program built without it fails, where
+/// PROJ would otherwise go on without the grid and give 0. GDAL hands it the latitude first, as EPSG orders the axes of
+/// WGS 84, whatever order the coordinates were given in.
+const GEOID: &str = "+proj=pipeline \
+    +step +proj=axisswap +order=2,1 \
+    +step +proj=unitconvert +xy_in=deg +xy_out=rad \
+    +step +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 \
+    +step +proj=unitconvert +xy_in=rad +xy_out=deg \
+    +step +proj=axisswap +order=2,1";
+
+/// How far the world's geoid, EGM96, lies above the ellipsoid of WGS 84 at a longitude and latitude, in metres: what a
+/// height above the sea becomes, less what it was, as a height above the ellipsoid. `None` when it cannot be found.
+pub fn geoid_height(longitude: f64, latitude: f64) -> Option<f64> {
+    engine::start();
+    let found = || -> Result<f64> {
+        let mut degrees = SpatialRef::from_epsg(4326)?;
+        degrees.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
+        let mut options = CoordTransformOptions::new()?;
+        options.set_coordinate_operation(GEOID, false)?;
+        let conversion = CoordTransform::new_with_options(&degrees, &degrees, &options)?;
+        let (mut xs, mut ys, mut zs) = ([longitude], [latitude], [0.0]);
+        conversion.transform_coords(&mut xs, &mut ys, &mut zs)?;
+        Ok(zs[0])
+    };
+    let is_place = longitude.is_finite() && (-90.0..=90.0).contains(&latitude);
+    (is_place.then(found)?.ok()).filter(|height| height.is_finite())
 }
 
 pub(crate) fn transform(from: &mut SpatialRef, to_epsg: u32, x: f64, y: f64) -> Result<(f64, f64)> {

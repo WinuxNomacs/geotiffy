@@ -134,6 +134,12 @@ Most of them take the options of `convert` too, so `surface.terrain("slope", "sl
 `geotiffy.Changes` lists them. An existing file is replaced only with `overwrite=True`. [The commands](command-line.md) have the same
 tools, and describe them, and [the formulas](command-line.md#calculate), in more detail.
 
+`record=True` has the new file say how it was made: the tool, its settings in words, the date and the names of the files read, without
+their folders, each with its own record. `raster.made_by` reads it as a `geotiffy.MadeBy`, or `None` when the file does not say: its
+`tool`, `date`, `settings` (a dictionary of texts, for people to read) and `read`, the files with their own `made_by`. Every tool that writes
+a raster takes it, and so do the files of `water`, `viewshed` and `flow`, and `save` and `save_as` of an edit. A file written without it
+does not carry the record of the file it was made from. [The command `info`](command-line.md#how-a-file-was-made) shows it.
+
 ## Live rasters
 
 A live raster is worked out as it is read, and has no file. It reads its sources as they are on the disk, or with the edits that a
@@ -164,6 +170,7 @@ print(stats.lowest, stats.mean, stats.highest, stats.standard_deviation)
 
 heap = [(391100, 5818900), (391200, 5818900), (391200, 5818800), (391100, 5818800)]
 print(surface.volume(base="plane", outline=heap).above)             # cubic metres above a plane through its edge
+print(surface.volume(base="plane", outline=heap, density=1.6).above_tonnes)   # at 1.6 tonnes for each cubic metre
 print(surface.volume(against="ground.tif").net)
 
 for field in surface.zones("fields.geojson", name="field"):
@@ -174,6 +181,10 @@ if not found.same and found.bands:
     print(found.bands[0].different, found.bands[0].largest)
 
 along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.distances and along.values
+check = surface.sample("survey.csv")                                 # the surface at surveyed points, and how far off it lies
+print(check.names, check.differences, check.summary.rmse)
+for hint in check.hints:
+    print(hint.text)                                                 # here: the surface has heights above the ellipsoid
 pond = surface.water((392500, 5818000))                              # the hollow that water from there runs down to, filled
 print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to where it spills over
 visible = surface.viewshed((392500, 5818000), eye_height=10, as_far_as=500, seen="seen.tif")
@@ -197,8 +208,9 @@ print(shed.area, shed.moved)                                         # the land 
 | `raster.histogram` | How many pixels have values in each of some steps |
 | `raster.count_values` | Every value, with its pixels and their area |
 | `raster.profile` | The values along a line |
-| `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster |
-| `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
+| `raster.sample` | The values at points, from a file of points, a table or `(x, y)` pairs, each taken between the four nearest pixels (from the nearest one for whole numbers). With heights in the points, `(x, y, height)` or a column of them, how far the surface lies from them: the `differences` (the surface less the point), a `summary` with the mean, the standard deviation, the RMSE and the largest, and `hints` at what may be wrong: a shift, perhaps by the height of the geoid, feet against metres, a tilt, or points in another coordinate system. Points whose file names no coordinate system are taken to be in the raster's, or in `crs` |
+| `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster. With `values=True`, for a band of whole numbers such as classes, each zone's `values`: how many pixels each value has in it, their `area`, and the `percent` of the zone they cover |
+| `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file. `density=` adds `above_tonnes`, `below_tonnes` and `net_tonnes`. `report=` writes a report of the piles into one HTML file that loads nothing from elsewhere: every base side by side (the plane, lowest and mean of the rim, and the one asked for), the tonnes, and for each of the first 50 piles a picture and a section along its longest axis |
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |
 | `raster.water` | The water that a hollow holds: where and at what height it spills over (`outlet` says over a pass, off the edge or into no data), the area, the volume and the depth under the water, as high as `level` asks, and the area and the volume under each level in `curve`. `depths=` writes the depth as a file. It is not a flood: no rain, no flow, no time |
 | `raster.viewshed` | What an eye `eye_height` above a place sees, as far as `as_far_as` asks: the area seen and that not seen, of the ground itself or of what stands `target_height` high. `seen=` writes 1 where it is seen and 0 where not, and `heights_needed=` how high a thing must be to be seen. It follows the curvature of the earth |
@@ -207,6 +219,7 @@ print(shed.area, shed.moved)                                         # the land 
 | `raster.flow_field` | The flow of the whole raster, kept to ask about places, in memory up to 128 MB and the rest in temporary files. `field.downhill(place)` follows the water from there to where it leaves the raster: the `line` from pixel to pixel, its `length` and `drop`, the `outlet` and the `hollows` at least `least_depth` deep on the way, where water gathers first; `path=` writes the line. `field.drains_to(place)` finds the land that drains there, its `area` and `pixels`, after moving the place by up to `snap` pixels onto the one that most drains to; `watershed=` writes a polygon around it |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.find_shift` | How far it lies from another survey of the same ground: `east`, `north` and `unit`, and `across` and `down` in pixels |
+| `geotiffy.sections` | Sections across a line, as for a road, a channel or a bank: `geotiffy.sections(["may.tif", "june.tif"], line, every=20, width=60)`, each square to the line on the ground, with the `offsets` of its places to the right of the line and a row of `values` for each surface. With two surfaces, the `cut_area` and `fill_area` of each section, the volumes `cut_to_next` and `fill_to_next` by average end areas, and in `volumes` their totals beside `grid_cut` and `grid_fill`, from every pixel in the strip, as a check. `drawing=` writes the sections into a DXF file, flat and at true scale, one under the other; `crossing` names the sections that cross where the line bends sharply |
 | `raster.cut_and_fill` | How much was taken away and added since an earlier survey, on how much ground, and how much changed by less than `ignore_below`. Check `find_shift` first: shifted surveys show slopes as cut and fill |
 | `raster.validate` | The damaged blocks of a file |
 
@@ -261,7 +274,8 @@ with surface.edit() as edit:
 ```
 
 - `save` writes the new file beside the old one, checks it, and replaces the old one in one step. Edits can be undone after it, and saved
-  again. `save_as("fixed.tif")` writes another file instead.
+  again. `save_as("fixed.tif")` writes another file instead. With `record=True` the file says which edits were made since it was last
+  saved; without it, a record that the file had is taken out.
 - Edits that are not saved at the end of `with` are given up, with the warning `geotiffy.UnsavedEdits`.
 - A view stays as it is when more edits follow. Every tool takes it, such as `geotiffy.calculate("A - B", [view, "ground.tif"], ...)`. It is closed
   when the edits are saved or given up.

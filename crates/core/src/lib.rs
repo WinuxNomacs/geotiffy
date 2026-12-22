@@ -38,6 +38,7 @@ mod lines;
 mod lineup;
 mod live;
 mod look_file;
+mod made_by;
 mod map;
 mod map_contours;
 mod map_picture;
@@ -62,17 +63,21 @@ mod raster;
 mod reclassify;
 mod relief;
 mod repaint;
+mod report;
 mod retouch;
 mod ruler;
 mod saving;
 mod scene;
+mod sections;
 mod settings_place;
 mod sheets;
 mod shrink;
 mod smooth;
 mod statistics;
+mod stockpiles;
 mod style;
 mod style_file;
+mod surveyed;
 mod table;
 mod task;
 mod terrain;
@@ -100,7 +105,7 @@ pub use convert::{
     preview_joined,
 };
 pub use counting::{Counted, Histogram, MOST_COUNTED, MOST_STEPS, ValueCount};
-pub use crs::{Crs, convert_points, transform_point};
+pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use description::{BandDescription, Description};
@@ -137,6 +142,7 @@ pub use licences::LICENCES;
 pub use lines::LineFile;
 pub use lineup::{LineUp, LinedUp, MOST_FARTHEST, Shift, line_up};
 pub use live::{Live, Recipe};
+pub use made_by::{FileRead, LONGEST_RECORD, MOST_NAMES, MOST_RECORDED_STEPS, MadeBy, Setting};
 pub use map::{
     BasemapLayer, Layer, LayerData, LayerId, LiveOf, Map, MissingLayer, MissingLook, RasterLayer,
     VectorLayer,
@@ -161,18 +167,22 @@ pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
+pub use report::{Block, Chart, ChartLine, Figure, Report, ReportTable};
 pub use ruler::{Measure, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{
     CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT,
     Matrix, Ray, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
+pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
 pub use statistics::{Statistics, Values};
+pub use stockpiles::{MOST_PICTURED, StockpileReport};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};
 pub use style_file::STYLE_SUFFIX;
+pub use surveyed::{Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, SurveyedPoints};
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
@@ -180,7 +190,7 @@ pub use viewshed::{EYE_HEIGHT, REFRACTION, Seeing, SeenGrid, Sighting, Viewshed}
 pub use volumes::{Base, Between, Rim, Volume, Volumes};
 pub use water::{CURVE_STEPS, DepthGrid, Filling, LEAST_DEPTH, Outlet, Spill, Stage, Water};
 pub use web::Web;
-pub use zones::{Zone, ZoneName, Zoned, Zones};
+pub use zones::{ValueArea, Zone, ZoneName, Zoned, Zones};
 
 #[cfg(test)]
 mod tests {
