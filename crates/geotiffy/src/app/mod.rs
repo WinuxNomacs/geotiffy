@@ -40,6 +40,7 @@ mod sources;
 mod status;
 mod styling;
 mod summing;
+mod surveying;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -78,7 +79,7 @@ use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
-use polygon_choice::{LayerKey, PolygonChoice, Polygons, polygon_layers};
+use polygon_choice::{LayerKey, PolygonChoice, Polygons, point_layers, polygon_layers};
 use reader::{Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
@@ -638,6 +639,7 @@ impl App {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    points: &[],
                     rasters: &rasters,
                 };
                 let was_drawing = self.exporting.making.is_drawing();
@@ -650,10 +652,12 @@ impl App {
             ANALYSE => {
                 let rasters = candidates(&self.map, &self.shown);
                 let polygons = polygon_layers(&self.map, &self.vectors);
+                let points = point_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.view.map(|view| view.area(self.canvas)),
                     polygons: &polygons,
+                    points: &points,
                     rasters: &rasters,
                 };
                 let was_drawing = self.analysing.computing.making.is_drawing();

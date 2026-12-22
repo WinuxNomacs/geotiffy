@@ -20,6 +20,7 @@ use super::measuring::{Kind, Measuring, length_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::{band_name, choice};
 use super::summing::{self, Subject, Summing};
+use super::surveying::Surveying;
 use super::viewshed::{self, Viewing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -27,6 +28,7 @@ enum Tool {
     #[default]
     Histogram,
     Profile,
+    Survey,
     Count,
     Zones,
     Volume,
@@ -46,9 +48,10 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 18] = [
+    const ALL: [Tool; 19] = [
         Tool::Histogram,
         Tool::Profile,
+        Tool::Survey,
         Tool::Count,
         Tool::Zones,
         Tool::Volume,
@@ -71,6 +74,7 @@ impl Tool {
         match self {
             Tool::Histogram
             | Tool::Profile
+            | Tool::Survey
             | Tool::Count
             | Tool::Zones
             | Tool::Volume
@@ -107,6 +111,7 @@ impl Tool {
         match self {
             Tool::Histogram => "Histogram",
             Tool::Profile => "Profile along a line",
+            Tool::Survey => "Check against points",
             Tool::Count => "Count values",
             Tool::Zones => "Zones",
             Tool::Volume => "Volume",
@@ -244,6 +249,7 @@ pub struct Analysing {
     pub summing: Summing,
     pub viewing: Viewing,
     pub flowing: Flowing,
+    pub surveying: Surveying,
     pub computing: Computing,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
@@ -269,6 +275,7 @@ impl Analysing {
             summing: Summing::new(),
             viewing: Viewing::new(),
             flowing: Flowing::new(),
+            surveying: Surveying::new(),
             computing: Computing::new(),
             marked: None,
         }
@@ -290,6 +297,11 @@ impl Analysing {
     /// Whether the tool in use follows the pointer over the map: that of the viewshed.
     pub fn follows_pointer(&self) -> bool {
         self.tool == Tool::Viewshed
+    }
+
+    /// Whether the tool in use checks a surface against points.
+    pub fn checks_points(&self) -> bool {
+        self.tool == Tool::Survey
     }
 
     /// Whether the tool in use asks where water from a place goes, or what drains to one.
@@ -371,12 +383,14 @@ impl Analysing {
         self.summing.forget(layer);
         self.viewing.forget(layer);
         self.flowing.forget(layer);
+        self.surveying.forget(layer);
     }
 
     pub fn stop(&self) {
         self.summing.stop();
         self.viewing.stop();
         self.flowing.stop();
+        self.surveying.stop();
         self.computing.making.stop();
     }
 
@@ -386,6 +400,7 @@ impl Analysing {
             && self.summing.is_idle()
             && self.viewing.is_idle()
             && self.flowing.is_idle()
+            && self.surveying.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
     }
@@ -499,6 +514,17 @@ impl Analysing {
                 }
             }
             Tool::Profile => self.show_profile(ui, rasters, actions),
+            Tool::Survey => {
+                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let subject = Subject {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                (self.surveying).show(ui, subject, around.points, around.map, actions);
+            }
             Tool::Count | Tool::Zones | Tool::Volume => {
                 self.choose_source(ui, rasters);
                 let Some(raster) = self.chosen(rasters) else {
@@ -820,6 +846,7 @@ impl Analysing {
                     "The numbers of this tool are in the panel Results."
                 }
                 Tool::Viewshed => "What the eye sees is drawn on the map, and its numbers are in the panel Analyse.",
+                Tool::Survey => "The points are drawn on the map in the colours of their differences, and their numbers are in the panel Analyse.",
                 Tool::Flow if self.flowing.asks() => "The way of the water, or the land that drains to a place, is drawn on the map, and its numbers are in the panel Analyse.",
                 _ => "The tool in use makes a new file, which becomes a layer.",
             });

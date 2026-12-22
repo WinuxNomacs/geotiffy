@@ -288,6 +288,9 @@ impl App {
         if let Some(found) = self.flow_shown() {
             found.draw(&painter, window, placing);
         }
+        if let Some(checked) = self.survey_shown() {
+            checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
+        }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
         {
@@ -433,6 +436,12 @@ impl App {
     pub(super) fn flow_shown(&self) -> Option<&super::flowing::Found> {
         let found = self.analysing.flowing.found()?;
         (self.is_analysing() && self.analysing.asks_flow()).then_some(&**found)
+    }
+
+    /// The points that a surface is checked against, while the tool for it is in use.
+    pub(super) fn survey_shown(&self) -> Option<&super::surveying::Checked> {
+        let checked = self.analysing.surveying.checked()?;
+        (self.is_analysing() && self.analysing.checks_points()).then_some(&**checked)
     }
 
     /// Whether clicks or drags on the map draw on it now.

@@ -2030,3 +2030,102 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     choose(&mut window, "Tool:", "Histogram");
     assert!(app(&mut window).flow_shown().is_none());
 }
+
+/// Points with names and heights, in UTM zone 31 north.
+fn write_surveyed(path: &Path, points: &[(&str, f64, f64, f64)]) {
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let features: Vec<String> = (points.iter())
+        .map(|(name, x, y, z)| {
+            format!(
+                r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {{"type": "Point", "coordinates": [{x}, {y}, {z}]}}}}"#
+            )
+        })
+        .collect();
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [{}]}}"#,
+        features.join(", ")
+    );
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_listed() {
+    let (folder, path) = hills();
+    let points = folder.path().join("survey.geojson");
+    // In the middles of pixels, 2 below the surface but for one, and one beside it.
+    let at = |column: usize, row: usize, off: f64| {
+        let (x, y) = (
+            500_005.0 + 10.0 * column as f64,
+            4_982_995.0 - 10.0 * row as f64,
+        );
+        (x, y, f64::from(test_files::hill(column, row)) - 2.0 + off)
+    };
+    let survey: Vec<(&str, f64, f64, f64)> = [
+        ("P1", at(10, 10, 0.0)),
+        ("P2", at(100, 50, -0.5)),
+        ("P3", at(50, 120, 0.0)),
+        ("P4", at(60, 30, 0.0)),
+        ("P5", (499_000.0, 4_984_000.0, 10.0)),
+    ]
+    .into_iter()
+    .map(|(name, (x, y, z))| (name, x, y, z))
+    .collect();
+    write_surveyed(&points, &survey);
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Check against points");
+    window.get_by_label_contains("Open a file of points, or a table of them, as a layer");
+    assert!(app(&mut window).survey_shown().is_none());
+
+    // A layer of points is checked as soon as it is there.
+    app(&mut window).waiting.push_back(points.clone());
+    wait(&mut window, "the check", is_quiet);
+    let list = window.get_by_role_and_label(egui::Role::ComboBox, "Points:");
+    assert_eq!(list.accesskit_node().value().as_deref(), Some("survey"));
+    window.get_by_label("5 points in survey, of which 1 beside the surface.");
+    let checked = app(&mut window)
+        .survey_shown()
+        .map(|it| it.check.clone())
+        .unwrap();
+    let summary = checked.summary.unwrap();
+    assert_eq!(summary.count, 4);
+    assert!((summary.mean - 2.125).abs() < 1e-9, "{summary:?}");
+    window.get_by_label("2.5 at P2");
+    window.get_by_label_contains("The surface lies 2.125 above the points nearly everywhere");
+
+    // The table goes to each point, the largest difference first.
+    let names: Vec<String> = (window.query_all_by_role(egui::Role::Button))
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.starts_with('P'))
+        .collect();
+    assert_eq!(names, ["P2", "P1", "P3", "P4", "P5"]);
+    click(&mut window, "P3");
+    let centre = app(&mut window).view.unwrap().centre;
+    let (x, y) = (survey[2].1, survey[2].2);
+    assert!(
+        (centre.0 - x).abs() < 1e-6 && (centre.1 - y).abs() < 1e-6,
+        "{centre:?}"
+    );
+    assert_eq!(app(&mut window).analysing.surveying.chosen, Some(2));
+
+    // Saved, it is the table of the check.
+    let context = window.ctx.clone();
+    let Some(Action::SaveTable { table, sources, .. }) =
+        app(&mut window).survey_shown().map(|it| it.table())
+    else {
+        panic!("there is nothing to save");
+    };
+    assert_eq!(sources, [path.clone(), points.clone()]);
+    let csv = folder.path().join("checked.csv");
+    let chosen = csv.clone();
+    app(&mut window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the table", is_quiet);
+    let saved = fs::read_to_string(&csv).unwrap();
+    assert_eq!(saved.trim_start_matches('\u{feff}'), checked.table().csv());
+
+    // Another tool hides the points.
+    choose(&mut window, "Tool:", "Histogram");
+    assert!(app(&mut window).survey_shown().is_none());
+    choose(&mut window, "Tool:", "Check against points");
+    wait(&mut window, "the check", is_quiet);
+    assert!(app(&mut window).survey_shown().is_some());
+}

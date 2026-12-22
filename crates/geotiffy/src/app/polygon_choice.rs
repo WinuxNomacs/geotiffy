@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{Crs, Cut, Features, LayerData, LayerId, Map, Outlines};
+use geotiffy_core::{Crs, Cut, Features, LayerData, LayerId, Map, Outlines, VectorInfo};
 
 use super::layers::{Action, PolygonsFor, note, warning};
 use super::styling::choice;
 use super::vectors::VectorShown;
 
-/// A layer of the map with polygons.
+/// A layer of the map with polygons, or with points for the tool "Check against points".
 #[derive(Clone)]
 pub struct PolygonLayer {
     pub layer: LayerId,
@@ -33,12 +33,25 @@ impl PolygonLayer {
 
 /// The layers of the map with polygons, from the top down, hidden or not.
 pub fn polygon_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec<PolygonLayer> {
+    layers_with(map, vectors, |info| info.polygons > 0)
+}
+
+/// Those with points.
+pub fn point_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec<PolygonLayer> {
+    layers_with(map, vectors, |info| info.points > 0)
+}
+
+fn layers_with(
+    map: &Map,
+    vectors: &HashMap<LayerId, VectorShown>,
+    holds: impl Fn(&VectorInfo) -> bool,
+) -> Vec<PolygonLayer> {
     let layers = map.layers().iter().filter_map(|layer| {
         let LayerData::Vector(vector) = &layer.data else {
             return None;
         };
         let shown = vectors.get(&layer.id())?;
-        (shown.features.info().polygons > 0).then(|| PolygonLayer {
+        holds(shown.features.info()).then(|| PolygonLayer {
             layer: layer.id(),
             name: layer.name.clone(),
             features: shown.features.clone(),

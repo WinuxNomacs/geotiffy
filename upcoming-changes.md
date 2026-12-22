@@ -420,8 +420,11 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    Built so far: the engine (`crates/core/src/surveyed.rs`: `PlacedRaster::sample` and `check`, `SurveyedPoints`, the hints;
    `crs::geoid_height` through PROJ with EGM96 in `downloads.rs`; tests in `crates/core/tests/surveyed.rs`) and `geotiffy sample`
    (`crates/geotiffy/src/sample.rs`, documented, tested in `tests/command_line.rs`), and Python's `raster.sample` (`crates/python/src/measuring.rs`,
-   `_raster.py`, results `Sample`, `SampleSummary`, `Hint`; in `docs/python.md`; tested in `test_measuring.py` and the guide's test).
-   Next: the window.
+   `_raster.py`, results `Sample`, `SampleSummary`, `Hint`; in `docs/python.md`; tested in `test_measuring.py` and the guide's test),
+   and the tool "Check against points" in the panel "Analyse" (`crates/geotiffy/src/app/surveying.rs`: points from a layer of the map,
+   checked as soon as both are chosen, the numbers and hints, a table from the largest difference down that goes to each point, "Save as
+   CSV", the points in the colours of Vik over the map and the ground in 3D; tested in `app/tests/analysing.rs`).
+   Next: the real window (`check-window`), README and CHANGELOG, the full suite and Linux.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares and
    percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

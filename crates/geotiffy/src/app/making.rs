@@ -527,6 +527,8 @@ pub struct Around<'a> {
     pub view: Option<Area>,
     /// The layers of the map with polygons.
     pub polygons: &'a [PolygonLayer],
+    /// Those with points, for the panel "Analyse".
+    pub points: &'a [PolygonLayer],
     /// Those with pixels.
     pub rasters: &'a [Candidate<'a>],
 }
