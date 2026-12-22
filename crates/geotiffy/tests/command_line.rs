@@ -4575,3 +4575,172 @@ fn the_pictures_of_a_kmz_are_listed_and_read_by_their_names() {
     );
     assert!(fs::read(&site).unwrap() == before);
 }
+
+#[test]
+fn sections_measure_the_cut_and_fill_across_a_line_and_draw_the_sections() {
+    use test_files::{GROUND_CORNER as CORNER, write_ground};
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (before, after) = (at("before.tif"), at("after.tif"));
+    write_ground(
+        Path::new(&before),
+        CORNER,
+        1.0,
+        (300, 300),
+        (0.0, 0.0),
+        |_, _| 0.0,
+    );
+    // Lowered in the west, raised in the east, evenly from 1.6 m down to 2.4 m up.
+    write_ground(
+        Path::new(&after),
+        CORNER,
+        1.0,
+        (300, 300),
+        (0.0, 0.0),
+        |x, _| (x - 130.0) / 50.0,
+    );
+    let line = format!(
+        "{},{y},{},{y}",
+        CORNER.0 + 50.0,
+        CORNER.0 + 250.0,
+        y = CORNER.1 - 150.0
+    );
+    let both = [
+        "sections", &before, &after, "--line", &line, "--every", "20", "--width", "60",
+    ];
+    let near = |value: &Value, wanted: f64, within: f64| {
+        (value.as_f64().unwrap() - wanted).abs() <= within
+    };
+
+    let output = geotiffy().args(both).output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let text = stdout(&output);
+    assert!(
+        text.starts_with("Line          200.080 m long, 12 sections 20 m apart and 60 m wide\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nSurfaces      1 before ("), "{text}");
+    for label in ["Cut", "Fill"] {
+        let line = text.lines().find(|line| line.starts_with(label)).unwrap();
+        assert!(
+            line.contains(" m³ from the sections, ")
+                && line.ends_with(" m³ from every pixel between them"),
+            "{text}"
+        );
+    }
+    let rows: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !line.starts_with("Section"))
+        .collect();
+    assert_eq!(rows.len(), 13, "{text}");
+    assert!(
+        rows[0].contains("before on the line") && rows[0].contains("Cut m²"),
+        "{text}"
+    );
+    assert!(
+        rows[1].starts_with("1        0.000 ") && !rows[1].contains("no data"),
+        "{text}"
+    );
+
+    let mut json_arguments = both.to_vec();
+    json_arguments.push("--json");
+    let found = run_json(&json_arguments);
+    let sections = found["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 12);
+    assert_eq!(
+        (&sections[0]["number"], &sections[0]["along"]),
+        (&json!(1), &json!(0.0))
+    );
+    assert!(
+        near(&sections[0]["left"][1], CORNER.1 - 120.0, 0.05),
+        "{}",
+        sections[0]
+    );
+    let points = sections[0]["points"].as_array().unwrap();
+    assert!(
+        near(&points[0]["offset"], -30.0, 1e-6)
+            && points[0]["values"].as_array().unwrap().len() == 2
+    );
+    // The first section lies where the ground went 1.6 m down.
+    assert!(
+        near(&sections[0]["cut_area"], 96.0, 1.0) && near(&sections[0]["fill_area"], 0.0, 1e-9)
+    );
+    let volumes = &found["volumes"];
+    let (cut, fill) = (3840.0 / 0.9996, 8640.0 / 0.9996);
+    assert!(
+        near(&volumes["cut"], cut, cut * 0.015) && near(&volumes["fill"], fill, fill * 0.015),
+        "{volumes}"
+    );
+    for (grid, sections) in [("grid_cut", "cut"), ("grid_fill", "fill")] {
+        let wanted = volumes[sections].as_f64().unwrap();
+        assert!(near(&volumes[grid], wanted, wanted * 0.015), "{volumes}");
+    }
+    assert_eq!(
+        (&found["crossing"], &found["in_metres"]),
+        (&json!([]), &json!(true))
+    );
+
+    // One surface: its heights, and no cut or fill.
+    let one = run_json(&[
+        "sections", &before, "--line", &line, "--every", "100", "--width", "10", "--json",
+    ]);
+    assert!(
+        one["volumes"].is_null() && one["sections"][0]["cut_area"].is_null(),
+        "{one}"
+    );
+    assert_eq!(one["sections"].as_array().unwrap().len(), 4);
+
+    let mut csv_arguments = both.to_vec();
+    csv_arguments.push("--csv");
+    let csv = stdout(&geotiffy().args(&csv_arguments).output().unwrap());
+    assert!(
+        csv.starts_with("section,along,offset,x,y,before,after\n1,0,-30,"),
+        "{}",
+        &csv[..200]
+    );
+
+    let drawing = at("sections.dxf");
+    let mut drawing_arguments = both.to_vec();
+    drawing_arguments.extend(["--drawing", &drawing]);
+    let output = geotiffy().args(&drawing_arguments).output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let drawn = std::fs::read_to_string(&drawing).unwrap();
+    assert!(
+        drawn.contains("\nTEXT\n") && drawn.contains("\n  1\nSection 1 at 0\n"),
+        "a drawing without texts"
+    );
+    // In metres, where the surfaces are.
+    assert!(
+        drawn.contains("\n$INSUNITS\n 70\n6\n"),
+        "a drawing in other units"
+    );
+    // Not over the old one, unless asked.
+    let output = geotiffy().args(&drawing_arguments).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    drawing_arguments.push("--overwrite");
+    assert_eq!(
+        geotiffy()
+            .args(&drawing_arguments)
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(0)
+    );
+
+    let output = geotiffy()
+        .args([
+            "sections", &before, "--line", &line, "--every", "0", "--width", "10",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains("distance between sections"), "{errors}");
+}

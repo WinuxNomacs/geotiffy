@@ -66,6 +66,7 @@ mod retouch;
 mod ruler;
 mod saving;
 mod scene;
+mod sections;
 mod settings_place;
 mod sheets;
 mod shrink;
@@ -168,6 +169,7 @@ pub use scene::{
     CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT,
     Matrix, Ray, Sight, Surface, TileGrid, TilePlace, hit, tiles_in_sight,
 };
+pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;

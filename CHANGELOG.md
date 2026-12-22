@@ -192,6 +192,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The area of each class in each zone:** `geotiffy zones landcover.tif --polygons parcels.gpkg --values` gives, for a band of whole
   numbers, how much of each zone each value covers, in area and percent, also in `--json` and `--csv`. "Zones" in the window shows it
   below the zones and saves it as CSV, and `raster.zones(..., values=True)` gives it in Python.
+- **Sections across a line:** `geotiffy sections before.tif after.tif --line ... --every 20 --width 60` reads the surfaces across a
+  line at even distances along it, square to it on the ground. With two surfaces it gives the cut and fill in each section and between
+  them by average end areas, beside the cut and fill of every pixel in the strip as a check. `--drawing sections.dxf` draws them flat
+  and at true scale, one under the other, for CAD; `--json` and `--csv` give every place.
 
 ## 0.1.0 - 2026-12-16
 

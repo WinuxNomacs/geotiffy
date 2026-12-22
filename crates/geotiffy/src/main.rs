@@ -16,6 +16,7 @@ mod picture;
 mod profile;
 mod progress;
 mod sample;
+mod sections;
 mod stats;
 mod table;
 mod terrain;
@@ -62,6 +63,8 @@ enum Command {
     Stats(stats::Arguments),
     /// Show the values along a line, for a section through a landscape
     Profile(profile::Arguments),
+    /// Draw sections across a line at even distances along it, and measure the cut and fill between two surfaces in them
+    Sections(sections::Arguments),
     /// Read the values at points, and check a surface against points whose heights were surveyed
     Sample(sample::Arguments),
     /// Sum up the values in zones: the polygons of a file, or the pixels with the same value in another raster
@@ -144,6 +147,7 @@ fn main() -> ExitCode {
         }) => info::run(&file, json, &table, layer.as_deref()),
         Some(Command::Stats(arguments)) => stats::run(&arguments),
         Some(Command::Profile(arguments)) => profile::run(&arguments),
+        Some(Command::Sections(arguments)) => sections::run(&arguments),
         Some(Command::Sample(arguments)) => sample::run(&arguments),
         Some(Command::Zones(arguments)) => zones::zones(&arguments),
         Some(Command::Volume(arguments)) => zones::volume(&arguments),

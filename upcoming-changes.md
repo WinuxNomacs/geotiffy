@@ -430,7 +430,13 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    in `crates/core/tests/zones.rs`), `zones --values` (text below the zones in their unit, JSON `values`, CSV a row per value in each
    zone; `tests/command_line.rs`), "Area of each value" in the panel "Results" with "Save the area of each value as CSV" (`app/summing.rs`,
    `app/tests/analysing.rs`, and seen in the real window with `polygon-layers.ps1` on byte classes), and Python `zones(..., values=True)`
-   (`ZoneValue`). By data type, as the most common value: a band of fractions is refused. Next: the full suites, el9, then part 3.
+   (`ZoneValue`). By data type, as the most common value: a band of fractions is refused. Full suites passed on Windows (1208) and in
+   el9 (Python 209; the Rust run stopped at a styling test that clicked too early, fixed on `main` in 537e683 and merged in).
+   Part 3 so far (2026-12-22): the engine (`crates/core/src/sections.rs`: `Sections::across`, `values`, `compare`, `volumes_in_strip`,
+   `table`, `write_drawing`; tests in `crates/core/tests/sections.rs`), the drawing through `lines.rs` (now with layers and plain TEXT,
+   which GDAL's MTEXT escapes), and `geotiffy sections` (`crates/geotiffy/src/sections.rs`, documented, tested in
+   `tests/command_line.rs`; 16 breaks seen failing). The DXF passes ezdxf's audit. Values are those of the nearest pixel, as profiles
+   have them, which puts areas up to half a pixel off: the grid check shows it. Next: Python, then the window.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

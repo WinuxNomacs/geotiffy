@@ -37,6 +37,7 @@ mod projects;
 mod reading;
 mod relief;
 mod scene;
+mod sections;
 mod shading;
 mod styling;
 mod surveyed;

@@ -9,6 +9,7 @@ geotiffy info map.tif [--json]
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
+geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE --width DISTANCE [--line-crs EPSG] [--band N] [--drawing sections.dxf [--overwrite]] [--json | --csv]
 geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
@@ -191,6 +192,41 @@ something `--target-height` above it at the last (0 when not given), both in the
 when the file has a coordinate system. Each place then has `sight`, the height of the line there, also as a column of the table, and
 `line_of_sight` holds the `eye` and the `target` heights, `seen` (`true` when the ground nowhere rises above the line), and `hidden`,
 the `from` and `to` distances of each stretch where it does. It needs heights under the first and the last corner.
+
+## sections
+
+Sections across a line, as for a road, a channel or a bank: one every `--every` along it from its start, and one at its end, each
+`--width` wide, half on each side, and square to the line on the ground. A section on a corner of the line is square to both of its
+sides. Distances are in metres on the ground when the first file has a coordinate system, and in its units otherwise.
+
+- `--line X,Y,X,Y...`: the corners of the line, as in [profile](#profile). Coordinates are those of the first file, or of the system
+  with the EPSG code in `--line-crs`.
+- `--band`: the band of each file, counted from 1, which is the default.
+- `--drawing sections.dxf`: a drawing of the sections, each flat and at true scale, one under the other from the first: the distance
+  across to the right and the height up, in metres when the distances are. Each file is a layer named after it; the layer `SECTIONS`
+  holds, for each section, its name with how far along the line it lies, a line at a round height under it with that height (the
+  datum), and a line up from where it crosses the line. Not over a file that exists, unless with `--overwrite`.
+- `--csv`: each place of each section with its values: `section` (counted from 1), `along`, `offset`, `x`, `y`, and a column for
+  each file, named after it.
+
+Each section has places as far apart as the smallest pixels of the files, and each place the value of the nearest pixel, as in
+[profile](#profile). `offset` is how far to the right of the line a place lies, looking along it, and negative to its left. Beside a
+file and where it has no data, the value is `null`, and empty in a table. A line can have at most 10,000 sections. Sections that cross
+each other, where the line bends sharply for their width, give a note on stderr.
+
+With two files, the second is compared with the first, as in [change](#change): in each section, the area where it lies lower (cut)
+and where higher (fill), as drawn, in square metres; between sections, their mean times the distance between them (the method of
+average end areas); and as a check, the cut and fill of every pixel in the strip that the sections cover, from the first to the last.
+The two differ where the ground changes sharply between sections, which the sections do not see.
+
+In JSON:
+
+- `files`, `band`, `units` (of the values of each file, or `null`), `in_metres`, `length` (of the line), `every`, `width`.
+- `crossing`: the pairs of sections, by their numbers, that cross each other.
+- `sections`: for each, its `number`, `along`, the `x` and `y` where it crosses the line, its `left` and `right` ends as `[x, y]`, and
+  `points`, each with its `offset`, `x`, `y` and the `values` of the files in their order. With two files, also `cut_area`,
+  `fill_area` and `without_data`, the width where one of the files has no data.
+- `volumes`, with two files: `cut`, `fill` and `net` from the sections, and `grid_cut` and `grid_fill` from the pixels.
 
 ## sample
 

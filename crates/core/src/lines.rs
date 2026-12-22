@@ -43,6 +43,23 @@ pub(crate) type Draw<'a> = &'a mut dyn FnMut(f64, &[(f64, f64)]) -> Result<()>;
 /// Takes what a polygon holds in each column, and the polygon.
 pub(crate) type Fill<'a> = &'a mut dyn FnMut(&[Field], Geometry) -> Result<()>;
 
+/// A part of a drawing that is not a map, on a layer of the drawing.
+pub(crate) enum Drawn<'a> {
+    /// At a height, as contours are. A line that ends where it begins has that point twice.
+    Line {
+        layer: &'a str,
+        height: f64,
+        points: &'a [(f64, f64)],
+    },
+    /// Its line starts at `at`, and its capitals are `size` high. Of the letters and signs of ASCII.
+    Text {
+        layer: &'a str,
+        at: (f64, f64),
+        size: f64,
+        text: &'a str,
+    },
+}
+
 /// What a polygon holds in a column.
 pub(crate) enum Field {
     Whole(i32),
@@ -109,7 +126,24 @@ impl LineFile {
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
         let count = match self {
-            LineFile::Dxf => draw_dxf(file, reference.as_ref(), draw_all)?,
+            LineFile::Dxf => {
+                let crs = reference.as_ref();
+                // A micrometre, or less than a tenth of a millimetre where the units can be degrees.
+                let decimals = match crs.is_some_and(|crs| !crs.is_geographic()) {
+                    true => 6,
+                    false => 9,
+                };
+                let units = drawing_units(crs);
+                draw_dxf(file, crs, units, decimals, &[DXF_LAYER], |drawn| {
+                    draw_all(&mut |height, points| {
+                        drawn(Drawn::Line {
+                            layer: DXF_LAYER,
+                            height,
+                            points,
+                        })
+                    })
+                })?
+            }
             _ => self.draw(&written, reference.as_ref(), conversion.as_ref(), draw_all)?,
         };
         self.read_back(file, &written, count, look)
@@ -341,49 +375,93 @@ impl LineFile {
     }
 }
 
-/// Writes a drawing. GDAL makes everything in it but the lines: on Windows it would hand each of their numbers to the system
-/// on its own, which takes minutes for a large surface.
+/// Writes a drawing that is not a map, such as sections, in metres or in no unit, of the parts that `draw_all` gives, each on one
+/// of `layers`. Returns how many there are.
+pub(crate) fn write_drawing(
+    file: &Path,
+    in_metres: bool,
+    layers: &[&str],
+    draw_all: impl FnOnce(&mut dyn FnMut(Drawn) -> Result<()>) -> Result<()>,
+) -> Result<usize> {
+    let units = match in_metres {
+        true => ("METERS", "METRIC"),
+        false => ("UNITLESS", "METRIC"),
+    };
+    draw_dxf(file, None, units, 6, layers, draw_all)
+}
+
+/// Writes a drawing with numbers of `decimals` digits after the point, in `units` as GDAL names them. GDAL makes everything in
+/// it but the lines and texts: on Windows it would hand each of their numbers to the system on its own, which takes minutes for
+/// a large surface, and it would write a space in a text in a way that not every program reads. Each part goes on one of
+/// `layers`.
 fn draw_dxf(
     file: &Path,
     crs: Option<&SpatialRef>,
-    draw_all: impl FnOnce(Draw) -> Result<()>,
+    units: (&str, &str),
+    decimals: usize,
+    layers: &[&str],
+    draw_all: impl FnOnce(&mut dyn FnMut(Drawn) -> Result<()>) -> Result<()>,
 ) -> Result<usize> {
     let failed = |error: io::Error| Error::new(error.to_string());
     // Beside the new file, in a folder that goes when it is finished.
     let aside = file.with_file_name("LINES");
     let mut lines = BufWriter::new(File::create(&aside).map_err(failed)?);
-    // A micrometre, or less than a tenth of a millimetre where the units can be degrees.
-    let decimals = match crs.is_some_and(|crs| !crs.is_geographic()) {
-        true => 6,
-        false => 9,
-    };
     let mut count: u32 = 0;
     let mut west_south = (f64::INFINITY, f64::INFINITY);
     let mut east_north = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    draw_all(&mut |height, points| {
-        for &(x, y) in points {
-            west_south = (west_south.0.min(x), west_south.1.min(y));
-            east_north = (east_north.0.max(x), east_north.1.max(y));
-        }
-        // A ring is closed by what is said about it, and not by a point that is there twice.
-        let is_ring = points.len() > 2 && points.first() == points.last();
-        let points = &points[..points.len() - usize::from(is_ring)];
+    let mut reach = |(x, y): (f64, f64)| {
+        west_south = (west_south.0.min(x), west_south.1.min(y));
+        east_north = (east_north.0.max(x), east_north.1.max(y));
+    };
+    draw_all(&mut |drawn| {
         let handle = FIRST_HANDLE + count;
         count += 1;
-        let mut write = || {
-            write!(
-                lines,
-                "  0\nLWPOLYLINE\n  5\n{handle:X}\n100\nAcDbEntity\n  8\n{DXF_LAYER}\n100\nAcDbPolyline\n 70\n{}\n 90\n{}\n 38\n{}\n",
-                u8::from(is_ring),
-                points.len(),
-                plain(height),
-            )?;
-            for (x, y) in points {
-                write!(lines, " 10\n{x:.decimals$}\n 20\n{y:.decimals$}\n")?;
+        let written = match drawn {
+            Drawn::Line {
+                layer,
+                height,
+                points,
+            } => {
+                debug_assert!(layers.contains(&layer));
+                points.iter().copied().for_each(&mut reach);
+                // A ring is closed by what is said about it, and not by a point that is there twice.
+                let is_ring = points.len() > 2 && points.first() == points.last();
+                let points = &points[..points.len() - usize::from(is_ring)];
+                let mut write = || {
+                    write!(
+                        lines,
+                        "  0\nLWPOLYLINE\n  5\n{handle:X}\n100\nAcDbEntity\n  8\n{layer}\n100\nAcDbPolyline\n 70\n{}\n 90\n{}\n 38\n{}\n",
+                        u8::from(is_ring),
+                        points.len(),
+                        plain(height),
+                    )?;
+                    for (x, y) in points {
+                        write!(lines, " 10\n{x:.decimals$}\n 20\n{y:.decimals$}\n")?;
+                    }
+                    Ok(())
+                };
+                write()
             }
-            Ok(())
+            Drawn::Text {
+                layer,
+                at: (x, y),
+                size,
+                text,
+            } => {
+                debug_assert!(layers.contains(&layer));
+                reach((x, y));
+                reach((x, y + size));
+                debug_assert!(
+                    text.chars()
+                        .all(|it| it.is_ascii() && !it.is_ascii_control())
+                );
+                write!(
+                    lines,
+                    "  0\nTEXT\n  5\n{handle:X}\n100\nAcDbEntity\n  8\n{layer}\n100\nAcDbText\n 10\n{x:.decimals$}\n 20\n{y:.decimals$}\n 30\n0.0\n 40\n{size:.decimals$}\n  1\n{text}\n100\nAcDbText\n",
+                )
+            }
         };
-        write().map_err(failed)
+        written.map_err(failed)
     })?;
     lines.flush().map_err(failed)?;
     drop(lines);
@@ -392,7 +470,14 @@ fn draw_dxf(
         return Ok(0);
     }
     let around = [west_south, east_north];
-    let frame = frame_of_dxf(&file.with_file_name("FRAME.dxf"), crs, around, count)?;
+    let frame = frame_of_dxf(
+        &file.with_file_name("FRAME.dxf"),
+        crs,
+        units,
+        layers,
+        around,
+        count,
+    )?;
     let start = "  0\nLWPOLYLINE\n";
     let end = "  0\nENDSEC\n";
     let parts = frame.split_once(start).and_then(|(before, rest)| {
@@ -413,10 +498,13 @@ fn draw_dxf(
     Ok(count as usize)
 }
 
-/// A drawing with one line from the first corner of all lines to the other one, and a number above those of all `count` lines.
+/// A drawing with a line on each of `layers` from the first corner of all parts to the other one, numbered above those of all
+/// `count` parts, so that the drawing knows each layer and where its parts reach.
 fn frame_of_dxf(
     file: &Path,
     crs: Option<&SpatialRef>,
+    (unit, system): (&str, &str),
+    layers: &[&str],
     around: [(f64, f64); 2],
     count: u32,
 ) -> Result<String> {
@@ -431,7 +519,6 @@ fn frame_of_dxf(
         fs::write(&part, text).map_err(failed)?;
         options.set_name_value(name, &part.to_string_lossy())?;
     }
-    let (unit, system) = drawing_units(crs);
     options.set_name_value("INSUNITS", unit)?;
     options.set_name_value("MEASUREMENT", system)?;
     let mut dataset = DriverManager::get_driver_by_name(LineFile::Dxf.driver())?
@@ -443,22 +530,23 @@ fn frame_of_dxf(
         ty: OGRwkbGeometryType::wkbLineString,
         options: None,
     })?;
-    let mut line = Geometry::empty(OGRwkbGeometryType::wkbLineString)?;
-    for (index, (x, y)) in around.into_iter().enumerate() {
-        line.set_point_2d(index, (x, y));
+    for (index, name) in (0..).zip(layers) {
+        let mut line = Geometry::empty(OGRwkbGeometryType::wkbLineString)?;
+        for (index, (x, y)) in around.into_iter().enumerate() {
+            line.set_point_2d(index, (x, y));
+        }
+        let mut feature = Feature::new(layer.defn())?;
+        feature.set_field_string(layer.defn().field_index("Layer")?, name)?;
+        let number = i64::from(FIRST_HANDLE + count + index);
+        // SAFETY: the handle belongs to `feature`.
+        let numbered = unsafe { gdal_sys::OGR_F_SetFID(feature.c_feature(), number) };
+        if numbered != gdal_sys::OGRErr::OGRERR_NONE {
+            return Err(Error::new("a line of the drawing cannot be numbered"));
+        }
+        feature.set_geometry(line)?;
+        let written = feature.create(&layer);
+        written.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
     }
-    let mut feature = Feature::new(layer.defn())?;
-    feature.set_field_string(layer.defn().field_index("Layer")?, DXF_LAYER)?;
-    // SAFETY: the handle belongs to `feature`.
-    let numbered =
-        unsafe { gdal_sys::OGR_F_SetFID(feature.c_feature(), i64::from(FIRST_HANDLE + count)) };
-    if numbered != gdal_sys::OGRErr::OGRERR_NONE {
-        return Err(Error::new("a line of the drawing cannot be numbered"));
-    }
-    feature.set_geometry(line)?;
-    let written = feature.create(&layer);
-    written.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
-    drop(feature);
     dataset.close()?;
     if let Some(error) = engine::failure() {
         return Err(error);
