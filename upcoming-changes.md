@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is planned with the user's answer and being built on `water-4-streams`.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is planned with the user's answer and being built on `water-4-streams`: the engine, `geotiffy flow --streams --basins --basin-outlines` and Python are built and tested; next the window, then the checks.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -419,10 +419,10 @@ order (Strahler, 1957), followed across tiles; basins, each the land that drains
 
 Planned in detail (2026-12-21, from the code of part 3):
 - **Streams:** each stretch between two joins (a link) is one line, from the centre of its first cell to that of the cell it joins, so lines
-  meet; with its `order`, the area it `drains` at its lower end and its `length`. In the pass of the drained area, each tile traces its
+  meet; with its order (`strahler`), the area it `drains` at its lower end and its `length` on the ground. In the pass of the drained area, each tile traces its
   stretches and keeps their points in the Store; what crosses its edge goes into a small graph of pieces, on which the orders are worked out
-  for the whole layer; then the pieces are joined across edges and written. To GeoJSON, a Shapefile, a GeoPackage or DXF by the ending
-  (`lines.rs`). More than 1 000 000 lines are refused unless more are allowed, as polygons are. The threshold at first is the area of about
+  for the whole layer; then the pieces are joined across edges and written. To GeoJSON, a Shapefile or a GeoPackage by the ending
+  (`lines.rs`); not to DXF, which keeps no columns. More than 1 000 000 lines are refused unless more are allowed, as polygons are. The threshold at first is the area of about
   1000 cells, rounded to 1, 2 or 5 times a power of ten hectares; on a raster not in metres, hectares are 10 000 of its square units.
 - **Basins:** each cell gets the number of the outlet its water leaves by (the edge of the layer or ground without data), worked out over
   tiles as the drained area is: each tile labels its cells by where their water leaves it, the labels are linked across edges, and a second
