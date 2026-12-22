@@ -266,6 +266,19 @@ class Zone:
     """Of whole numbers, and the lowest one when there are several."""
     in_metres: bool
     """Whether areas are in square metres on the ground. If not, they are in square units of the file."""
+    values: list[ZoneValue] | None = None
+    """How much of the zone each value covers, from the lowest value up, when `zones(values=True)` asked for it."""
+
+
+@dataclass(frozen=True)
+class ZoneValue:
+    """How much of a zone one value covers."""
+
+    value: float
+    pixels: int
+    area: float
+    percent: float
+    """Of the zone's area with data."""
 
 
 @dataclass(frozen=True)

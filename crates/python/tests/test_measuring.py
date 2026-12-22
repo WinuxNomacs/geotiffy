@@ -265,6 +265,26 @@ def test_zones_can_be_the_values_of_another_raster(hills, heights, tmp_path):
             raster.zones(**options)
 
 
+def test_zones_give_the_area_of_each_value_in_them_when_asked(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    classes = np.zeros((200, 300), "uint8")
+    classes[:, 100:] = 4
+    classes[:50, 250:] = 9
+    geotiffy.write(tmp_path / "classes.tif", classes, like=raster)
+    write_polygons(tmp_path / "fields.geojson", {"name": "across", "corners": box(90, 40, 260, 60)})
+    found = geotiffy.open(tmp_path / "classes.tif")
+    [plain] = found.zones(tmp_path / "fields.geojson")
+    assert plain.values is None
+    [across] = found.zones(tmp_path / "fields.geojson", values=True)
+    pixels = {0: 10 * 20, 4: 150 * 20 + 10 * 10, 9: 10 * 10}
+    assert [(it.value, it.pixels) for it in across.values] == list(pixels.items())
+    assert sum(it.percent for it in across.values) == pytest.approx(100)
+    assert across.values[1].area == pytest.approx(across.area * pixels[4] / across.pixels)
+    assert across.values[1].percent == pytest.approx(pixels[4] / across.pixels * 100)
+    with pytest.raises(ValueError, match="whole numbers"):
+        raster.zones(tmp_path / "fields.geojson", values=True)
+
+
 def test_volumes_are_those_of_a_box(tmp_path):
     """A box of 10 x 20 pixels, 3 m high, on level ground at 50 m, with a pit of 2 x 2 pixels, 1 m deep."""
     surface = np.full((60, 80), 50, "float32")

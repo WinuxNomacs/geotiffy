@@ -471,6 +471,15 @@ pub enum Name {
     Value(f64),
 }
 
+/// How much of a zone one value covers.
+#[derive(IntoPyObject)]
+pub struct ZoneValue {
+    value: f64,
+    pixels: u64,
+    area: f64,
+    percent: f64,
+}
+
 #[derive(IntoPyObject)]
 pub struct Zone {
     name: Name,
@@ -484,6 +493,8 @@ pub struct Zone {
     standard_deviation: Option<f64>,
     most_common: Option<f64>,
     in_metres: bool,
+    /// Only when asked for.
+    values: Option<Vec<ZoneValue>>,
 }
 
 /// Zones are the polygons of a file, named by one of its columns, or the equal values in a band of another raster.
@@ -497,6 +508,7 @@ pub fn zones(
     column: Option<String>,
     values: Option<Named>,
     values_band: usize,
+    with_values: bool,
     progress: Progress,
 ) -> PyResult<Vec<Zone>> {
     let values = values
@@ -526,9 +538,29 @@ pub fn zones(
             open.raster.zones(band, &zones, on_progress)
         })?;
         let in_metres = zoned.in_metres;
+        if with_values && zoned.value_table().is_none() {
+            return Err(PyValueError::new_err(
+                "values=True needs a band of whole numbers, such as classes, with at most 5000000 different values in all zones together",
+            ));
+        }
         let found = zoned.zones.into_iter().map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick);
+            let covered = (zone.value_areas.as_ref()).filter(|_| with_values).map(|areas| {
+                let share = |area: f64| match zone.area > 0.0 {
+                    true => area * 100.0 / zone.area,
+                    false => 0.0,
+                };
+                (areas.iter())
+                    .map(|it| ZoneValue {
+                        value: it.value,
+                        pixels: it.pixels,
+                        area: it.area,
+                        percent: share(it.area),
+                    })
+                    .collect()
+            });
             Zone {
+                values: covered,
                 pixels: zone.pixels,
                 area: zone.area,
                 area_without_data: zone.area_without_data,

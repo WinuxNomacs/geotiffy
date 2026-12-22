@@ -2387,6 +2387,43 @@ fn zones_and_volumes_are_printed_in_three_ways() {
     assert_eq!(code, Some(1));
     assert!(errors.contains("no column owner"), "{errors}");
 
+    // The area of each value in each zone, of whole numbers: the codes have 77 in their first pixel.
+    let by_values = ["zones", &codes, "--polygons", &areas, "--values"];
+    let (code, text, errors) = run(&by_values);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let rows: Vec<Vec<&str>> = (text.lines())
+        .skip_while(|line| *line != "The area of each value in each zone:")
+        .skip(1)
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["Zone", "Value", "Pixels", "Hectares", "Percent"],
+            ["1", "10", "1199", "11.9900", "99.92"],
+            ["1", "77", "1", "0.0100", "0.08"],
+            ["2", "10", "1200", "12.0000", "100.00"]
+        ]
+    );
+    let (_, text, _) = run(&[&by_values[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        json["zones"][0]["values"][1],
+        json!({"value": 77.0, "pixels": 1, "area": 100.0, "percent": 100.0 / 1200.0})
+    );
+    assert_eq!(json["zones"][1]["values"].as_array().unwrap().len(), 1);
+    let (_, text, _) = run(&[&by_file[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json["zones"][0].get("values"), None);
+    let (_, text, _) = run(&[&by_values[..], &["--csv"]].concat());
+    assert_eq!(
+        text.lines().take(2).collect::<Vec<_>>(),
+        ["zone,value,pixels,area,percent", "1,10,1199,119900,99.91666666666667"]
+    );
+    let (code, _, errors) = run(&[&by_file[..], &["--values"]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--values needs a band of whole numbers"), "{errors}");
+
     let corners = squares[0].map(|(x, y)| format!("{x},{y}")).join(",");
     let within = ["volume", &hills, "--outline", &corners];
     let volume = |more: &[&str]| -> Value {

@@ -47,6 +47,9 @@ pub struct Zoning {
     /// The band to sum up, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
+    /// Also the area of each value in each zone, for a band of whole numbers such as classes
+    #[arg(long)]
+    values: bool,
     #[command(flatten)]
     form: Form,
 }
@@ -160,8 +163,15 @@ pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
         let mut progress = Progress::new("Reading");
         raster.zones(arguments.band, &zones, &mut |done| progress.update(done))?
     };
+    let value_table = match arguments.values {
+        true => Some(zoned.value_table().ok_or(
+            "--values needs a band of whole numbers, such as classes, with at most 5000000 different values in all zones together",
+        )?),
+        false => None,
+    };
     if arguments.form.csv {
-        return output::print(&zoned.table().csv());
+        let table = value_table.unwrap_or_else(|| zoned.table());
+        return output::print(&table.csv());
     }
     let unit = raster.info().bands[arguments.band - 1].unit.as_deref();
     if arguments.form.json {
@@ -171,18 +181,22 @@ pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
             "unit": unit,
             "area_in_square_metres": zoned.in_metres,
             "left_out": outlines.as_ref().map(|outlines| outlines.left_out),
-            "zones": zones_as_json(&zoned),
+            "zones": zones_as_json(&zoned, arguments.values),
         }));
     }
-    output::print(&describe_zones(&zoned))
+    let mut text = describe_zones(&zoned);
+    if arguments.values {
+        text += &describe_values(&zoned);
+    }
+    output::print(&text)
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn zones_as_json(zoned: &Zoned) -> Vec<Value> {
+fn zones_as_json(zoned: &Zoned, with_values: bool) -> Vec<Value> {
     (zoned.zones.iter())
         .map(|zone| {
             let value = |pick: fn(&Values) -> f64| zone.values.as_ref().map(pick).map(number);
-            json!({
+            let mut found = json!({
                 "zone": match &zone.name {
                     ZoneName::Text(name) => name.as_str().into(),
                     ZoneName::Value(value) => number(*value),
@@ -196,9 +210,68 @@ fn zones_as_json(zoned: &Zoned) -> Vec<Value> {
                 "highest": value(|values| values.highest),
                 "standard_deviation": value(|values| values.standard_deviation),
                 "most_common": zone.most_common.map(number),
-            })
+            });
+            if with_values {
+                let areas = zone.value_areas.iter().flatten().map(|it| {
+                    json!({
+                        "value": number(it.value),
+                        "pixels": it.pixels,
+                        "area": it.area,
+                        "percent": percent(it.area, zone.area),
+                    })
+                });
+                found["values"] = areas.collect();
+            }
+            found
         })
         .collect()
+}
+
+/// How much of a whole a part is, in percent: 0 of nothing.
+fn percent(part: f64, whole: f64) -> f64 {
+    match whole > 0.0 {
+        true => part * 100.0 / whole,
+        false => 0.0,
+    }
+}
+
+/// Below the zones, for each the area of each value in it, in hectares or square units, and in percent of its area with data.
+fn describe_values(zoned: &Zoned) -> String {
+    let (area, factor) = match zoned.in_metres {
+        true => ("Hectares", 1e-4),
+        false => ("Square units", 1.0),
+    };
+    let mut rows = vec![["Zone", "Value", "Pixels", area, "Percent"].map(str::to_owned)];
+    for zone in &zoned.zones {
+        for found in zone.value_areas.iter().flatten() {
+            rows.push([
+                zone.name.to_string(),
+                found.value.to_string(),
+                found.pixels.to_string(),
+                format!("{:.4}", found.area * factor),
+                format!("{:.2}", percent(found.area, zone.area)),
+            ]);
+        }
+    }
+    format!("\nThe area of each value in each zone:\n{}", aligned(rows))
+}
+
+/// Rows of text, each column as wide as its widest cell.
+fn aligned<const COLUMNS: usize>(rows: Vec<[String; COLUMNS]>) -> String {
+    let widths: [usize; COLUMNS] = std::array::from_fn(|column| {
+        let lengths = rows.iter().map(|row| row[column].chars().count());
+        lengths.max().unwrap_or_default()
+    });
+    let mut text = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (cell, width) in row.iter().zip(widths) {
+            write!(line, "{cell:<width$}  ").expect("a String takes any text");
+        }
+        text += line.trim_end();
+        text.push('\n');
+    }
+    text
 }
 
 fn describe_zones(zoned: &Zoned) -> String {
@@ -221,20 +294,7 @@ fn describe_zones(zoned: &Zoned) -> String {
             value(|values| values.highest),
         ]
     }));
-    let widths: [usize; 6] = std::array::from_fn(|column| {
-        let lengths = rows.iter().map(|row| row[column].chars().count());
-        lengths.max().unwrap_or_default()
-    });
-    let mut text = String::new();
-    for row in rows {
-        let mut line = String::new();
-        for (cell, width) in row.iter().zip(widths) {
-            write!(line, "{cell:<width$}  ").expect("a String takes any text");
-        }
-        text += line.trim_end();
-        text.push('\n');
-    }
-    text
+    aligned(rows)
 }
 
 /// Two numbers with a comma between them, the second not lower than the first.

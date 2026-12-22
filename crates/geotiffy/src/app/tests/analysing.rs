@@ -1065,6 +1065,51 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
 }
 
 #[test]
+fn zones_of_whole_numbers_give_the_area_of_each_value_in_each() {
+    let folder = tempfile::tempdir().unwrap();
+    let codes = folder.path().join("codes.tif");
+    // 10 in the left half and 30 in the right, from column 151.
+    test_files::write_codes(&codes, 300, 200);
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("Across", 140.0, 100.0, 20.0),
+        ],
+    );
+    let mut window = open(&[&codes, &fields]);
+    use_tool(&mut window, "codes", "Zones");
+    choose(&mut window, "Zones:", "The polygons of a layer");
+    wait(&mut window, "the polygons", is_quiet);
+    choose(&mut window, "Names:", "field");
+    click(&mut window, "Sum up");
+    wait(&mut window, "the numbers", is_quiet);
+    window.get_by_label("Area of each value");
+    window.get_by_label("45.00 %");
+
+    let context = window.ctx.clone();
+    let Some(Action::SaveTable { table, sources, .. }) = app(&mut window).analysing.summing.value_table()
+    else {
+        panic!("there is nothing to save");
+    };
+    let csv = folder.path().join("values.csv");
+    let chosen = csv.clone();
+    app(&mut window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the table", is_quiet);
+    let saved = fs::read_to_string(&csv).unwrap();
+    assert_eq!(
+        saved.trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(),
+        [
+            "zone,value,pixels,area,percent",
+            "Upper field,10,400,40000,100",
+            "Across,10,220,22000,55",
+            "Across,30,180,18000,45"
+        ]
+    );
+}
+
+#[test]
 fn zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again() {
     let (folder, path) = hills();
     let fields = folder.path().join("fields.geojson");
@@ -1088,6 +1133,8 @@ fn zones_are_the_polygons_of_a_layer_and_stop_when_it_is_read_again() {
     wait(&mut window, "the numbers", is_quiet);
     window.get_by_label("Zones of map");
     window.get_by_label("Lower field");
+    // Heights have fractions: no value has an area of its own.
+    assert!(window.query_by_label("Area of each value").is_none());
     let csv = save_sums(&mut window, &folder.path().join("zones.csv"));
     // As many pixels as each square holds.
     assert_eq!(csv.lines().count(), 3);

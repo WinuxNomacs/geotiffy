@@ -9,7 +9,7 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
     LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shape,
-    Shift, Style, Values, Volume, Volumes, ZoneName, Zoned, Zones, height_ratio,
+    Shift, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones, height_ratio,
 };
 
 use crate::lineup::describe;
@@ -229,6 +229,7 @@ impl Surveys {
             name: self.names.0.clone(),
             sources: vec![self.after.clone(), self.before.clone()],
             names: None,
+            own: None,
             unit: self.unit.clone(),
             is_drawn: false,
             polygons: None,
@@ -323,6 +324,8 @@ struct About {
     sources: Vec<Source>,
     /// The layer and the band whose style may name the values.
     names: Option<(LayerId, usize)>,
+    /// Those that are summed up, whose style may name their values in turn.
+    own: Option<(LayerId, usize)>,
     unit: Option<String>,
     /// They are about the outline that the user has drawn.
     is_drawn: bool,
@@ -384,6 +387,7 @@ impl Subject<'_, '_> {
             name,
             sources: vec![self.raster.source.clone()],
             names: None,
+            own: Some((self.raster.layer(), self.band)),
             unit: self.unit().map(str::to_owned),
             is_drawn: false,
             polygons: None,
@@ -1060,6 +1064,7 @@ impl Summing {
                 name: format!("{} and {}", first.name, second.name),
                 sources: files.to_vec(),
                 names: None,
+                own: None,
                 unit: unit(first).filter(|_| unit(first) == unit(second)),
                 is_drawn: false,
                 polygons: None,
@@ -1223,7 +1228,11 @@ impl Summing {
             Found::Values(counted) => {
                 show_counted(ui, counted, &value_names(about.names, rasters));
             }
-            Found::Zones(zoned) => show_zoned(ui, zoned, &value_names(about.names, rasters)),
+            Found::Zones(zoned) => {
+                let zone_names = value_names(about.names, rasters);
+                show_zoned(ui, zoned, &zone_names);
+                show_value_areas(ui, zoned, &zone_names, &value_names(about.own, rasters));
+            }
             Found::Volumes(volumes) => show_volumes(ui, volumes, about.unit.as_deref()),
             Found::Comparison(found, direction) => {
                 show_comparison(ui, found, about.unit.as_deref());
@@ -1268,10 +1277,30 @@ impl Summing {
             if ui.button(format!("Save the {numbers} as CSV")).clicked() {
                 actions.extend(self.table());
             }
+            if let Found::Zones(zoned) = found
+                && zoned.value_table().is_some()
+                && ui.button("Save the area of each value as CSV").clicked()
+            {
+                actions.extend(self.value_table());
+            }
             if ui.button("Close the numbers").clicked() {
                 actions.push(Action::CloseNumbers);
             }
         });
+    }
+
+    /// The area of each value in each zone, to be saved.
+    pub fn value_table(&self) -> Option<Action> {
+        let (about, Found::Zones(zoned)) = self.found.as_ref()? else {
+            return None;
+        };
+        Some(Action::SaveTable {
+            table: Box::new(zoned.value_table()?),
+            name: format!("{}-areas-of-values.csv", about.name),
+            sources: (about.sources.iter())
+                .map(|it| it.file.path().to_owned())
+                .collect(),
+        })
     }
 
     /// The numbers, to be saved.
@@ -1445,6 +1474,40 @@ fn show_zoned(ui: &mut Ui, zoned: &Zoned, names: &HashMap<u64, &str>) {
             value(|values| values.mean, mean_text),
             value(|values| values.lowest, number_text),
             value(|values| values.highest, number_text),
+        ]
+    });
+}
+
+/// Below the zones, how much of each zone each value covers, when the band holds whole numbers, such as classes.
+fn show_value_areas(
+    ui: &mut Ui,
+    zoned: &Zoned,
+    zone_names: &HashMap<u64, &str>,
+    names: &HashMap<u64, &str>,
+) {
+    let rows: Vec<(&geotiffy_core::Zone, &ValueArea)> = (zoned.zones.iter())
+        .flat_map(|zone| (zone.value_areas.iter().flatten()).map(move |it| (zone, it)))
+        .collect();
+    if rows.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    ui.strong("Area of each value");
+    let titles = ["Zone", "Value", "Area", "Share"];
+    show_table(ui, &titles, rows.len(), |row| {
+        let (zone, found) = rows[row];
+        let share = match zone.area > 0.0 {
+            true => found.area * 100.0 / zone.area,
+            false => 0.0,
+        };
+        vec![
+            match &zone.name {
+                ZoneName::Text(name) => name.clone(),
+                ZoneName::Value(value) => with_name(*value, zone_names),
+            },
+            with_name(found.value, names),
+            area(found.area, zoned.in_metres),
+            format!("{share:.2} %"),
         ]
     });
 }

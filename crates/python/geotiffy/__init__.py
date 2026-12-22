@@ -57,6 +57,7 @@ from ._results import (
     WaterCurve,
     Watershed,
     Zone,
+    ZoneValue,
 )
 from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, stack
 from ._vector import Column, Feature, FileLayer, Vector, layers, open_points, open_vector
@@ -122,6 +123,7 @@ __all__ = [
     "Where",
     "Window",
     "Zone",
+    "ZoneValue",
     "basemaps",
     "calculate",
     "create",

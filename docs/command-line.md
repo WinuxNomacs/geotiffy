@@ -246,7 +246,11 @@ Numbers about the values in each of several zones. Either one is needed:
   is its band. 100,000 zones at most. A rotated first file is brought onto an upright grid, so its values are then interpolated.
 
 - `--band`: the band to sum up, counted from 1, which is the default.
-- `--csv`: a table with commas, with the same names as in JSON.
+- `--values`: also the area of each value in each zone, for a band of whole numbers such as classes. The text gives it in hectares, or
+  in square units of the file, below the zones. A band of fractions, or zones with more than 5 million different values together, is
+  refused.
+- `--csv`: a table with commas, with the same names as in JSON. With `--values`, a row for each value in each zone instead: `zone`,
+  `value`, `pixels`, `area` and `percent`.
 
 In JSON, `zones` holds for each: `zone` (its name, or the value), `pixels`, `area`, `area_without_data`, `sum`, `mean`, `lowest`,
 `highest`, `standard_deviation`, and for whole numbers `most_common`, the lowest one when there are several. Pixels without data
@@ -254,7 +258,8 @@ only count in `area_without_data`, as does the part of a polygon beside the rast
 outline crosses itself. Values are those that a click on the map
 shows: with the scale and the offset that the file names. `area_in_square_metres` is as in [stats](#stats). `most_common` is `null`
 for all when the zones hold more than 5 million different values together. `left_out` is how many features without polygons were
-left out, or `null` without `--polygons`.
+left out, or `null` without `--polygons`. With `--values`, each zone also holds `values`: for each value in it, from the lowest up, its
+`value`, `pixels`, `area`, and `percent` of the zone's `area`, which is that with data.
 
 ## volume
 

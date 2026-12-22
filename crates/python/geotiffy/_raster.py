@@ -58,8 +58,8 @@ from ._results import (
     Hint,
     Histogram,
     LargestDifference,
-    LinedUp,
     LineOfSight,
+    LinedUp,
     Polygonized,
     Profile,
     Sample,
@@ -72,6 +72,7 @@ from ._results import (
     Water,
     WaterCurve,
     Zone,
+    ZoneValue,
     arrays,
 )
 
@@ -833,6 +834,7 @@ class Raster:
         zones: Raster | Path | None = None,
         zones_band: int | None = None,
         band: int = 1,
+        values: bool = False,
         progress: Progress | None = None,
     ) -> list[Zone]:
         """Sums up the values inside each of several zones.
@@ -845,6 +847,7 @@ class Raster:
             `name` is the column that names them. Without it they are called by the number of their feature: "1", "2" and so
             on. Points and lines beside them are left out, with a warning, `geotiffy.LeftOutFeatures`.
         zones: or a raster in which the pixels of a zone have the same value, in `zones_band`, which is the first without it.
+        values: also how much of each zone each value covers, in its `values`, for a band of whole numbers such as classes.
         """
         if (polygons is None) == (zones is None):
             raise ValueError("give either a file with polygons or a raster whose values are the zones")
@@ -856,8 +859,8 @@ class Raster:
         other = None if zones is None else to_source(zones)
         number = self._one(band)
         its_band = 1 if zones_band is None else to_count(zones_band)
-        found = _engine.zones(self._engine, number, outlines, name, other, its_band, progress)
-        return [Zone(**zone) for zone in found]
+        found = _engine.zones(self._engine, number, outlines, name, other, its_band, values, progress)
+        return [Zone(**{**zone, "values": _value_areas(zone["values"])}) for zone in found]
 
     def volume(
         self,
@@ -1281,3 +1284,7 @@ def to_base(
     if against_band is not None:
         raise ValueError("against_band is a band of the surface to compare with, and there is none")
     return float(level) if level is not None else str(base)
+
+
+def _value_areas(found: list[dict[str, Any]] | None) -> list[ZoneValue] | None:
+    return None if found is None else [ZoneValue(**it) for it in found]

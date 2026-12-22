@@ -310,6 +310,7 @@ def zones(
     column: str | None,
     values: _Source | None,
     values_band: int,
+    with_values: bool,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def between(raster: Raster, band: int, lower: float, upper: float, progress: _Progress | None) -> dict[str, Any]: ...
