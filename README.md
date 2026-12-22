@@ -86,6 +86,7 @@ geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow ris
 geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif   # where water runs, and how much ground drains through each pixel
 geotiffy flow ground.tif --streams streams.gpkg --basins basins.tif   # the streams, with their order, and the basins they drain
+geotiffy flow ground.tif --path-from 500200,4980300 --drains-to 500900,4979600 --snap 10   # where water from a place goes, and what drains to another
 geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata

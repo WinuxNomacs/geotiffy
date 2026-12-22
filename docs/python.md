@@ -184,6 +184,11 @@ flowed = surface.flow(drained="drained.tif", directions="directions.tif")
 print(flowed.largest_drained, flowed.raised)                        # the most ground that drains through one pixel
 streams = surface.flow(streams="streams.gpkg", basins="basins.tif")
 print(streams.stream_lines, streams.basin_count)                    # streams that drain about 1000 pixels, and their basins
+field = surface.flow_field()                                         # the flow, kept to ask about places
+way = field.downhill((392500, 5818000), path="path.gpkg")
+print(way.length, way.drop, way.outlet, way.hollows[:1])             # how far water runs from there, and where it first gathers
+shed = field.drains_to((392600, 5818100), snap=10, watershed="watershed.gpkg")
+print(shed.area, shed.moved)                                         # the land that drains to the stream nearby
 ```
 
 | Tool | What it returns |
@@ -199,6 +204,7 @@ print(streams.stream_lines, streams.basin_count)                    # streams th
 | `raster.viewshed` | What an eye `eye_height` above a place sees, as far as `as_far_as` asks: the area seen and that not seen, of the ground itself or of what stands `target_height` high. `seen=` writes 1 where it is seen and 0 where not, and `heights_needed=` how high a thing must be to be seen. It follows the curvature of the earth |
 | `raster.line_of_sight` | The line from an eye above the first corner of a line to the top of what stands above the last: the `profile`, the height of the `line` along it, whether it is `seen`, and where the ground hides it |
 | `raster.flow` | Where water runs over the whole raster, of any size: `filled=` writes the heights with their hollows filled, `directions=` the direction of flow from each pixel (1 to the east, 2 to the south-east, and so on clockwise to 128 to the north-east, 0 where water leaves the raster), `drained=` the area that drains through each pixel, its own included, `streams=` the streams that drain at least `stream_area` hectares, as lines with their order (Strahler), `basins=` the basin of each pixel, numbered from 1, and `basin_outlines=` a polygon around each. It says how many pixels the filling `raised`, by how much at most (`deepest`), the `largest_drained`, how many `stream_lines`, basins (`basin_count`) and polygons (`outline_count`) there are, and the `highest_order` of a stream |
+| `raster.flow_field` | The flow of the whole raster, kept to ask about places, in memory up to 128 MB and the rest in temporary files. `field.downhill(place)` follows the water from there to where it leaves the raster: the `line` from pixel to pixel, its `length` and `drop`, the `outlet` and the `hollows` at least `least_depth` deep on the way, where water gathers first; `path=` writes the line. `field.drains_to(place)` finds the land that drains there, its `area` and `pixels`, after moving the place by up to `snap` pixels onto the one that most drains to; `watershed=` writes a polygon around it |
 | `raster.compare` | Whether another file holds the same, and by how much the values differ. Ask for its `same` |
 | `raster.find_shift` | How far it lies from another survey of the same ground: `east`, `north` and `unit`, and `across` and `down` in pixels |
 | `raster.cut_and_fill` | How much was taken away and added since an earlier survey, on how much ground, and how much changed by less than `ignore_below`. Check `find_shift` first: shifted surveys show slopes as cut and fill |
