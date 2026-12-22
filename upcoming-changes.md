@@ -441,8 +441,9 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    a line" (`app/sectioning.rs`, wired in `app/analysing.rs`, drawn by `canvas.rs`, saved through `Action::SaveSections` in `app/mod.rs`;
    tested in `app/tests/analysing.rs`, 7 breaks seen failing) shares the line and layers of the profile, with "Every:", "Width:" (a round
    tenth of the line and twice that until typed), "Earlier:" for two, the chart of one section with "Previous" and "Next", and "Save as
-   CSV", "Save the areas as CSV" and "Save as DXF". `sections.ps1` of the skill `check-window` drives it in the real window. Left for later:
-   the line of a layer as the line, and the sections on the ground in 3D. Next: the real window, the README, the full suites, el9.
+   CSV", "Save the areas as CSV" and "Save as DXF". The sections lie on the map and over the ground in 3D. Seen in the real window on
+   Windows with `sections.ps1` of the skill `check-window` (new); the DXF it saved passes ezdxf's audit. Full suites passed on Windows
+   (1221, Python 202) and in el9 (1218). Left for later: the line of a layer as the line, in the window, the command line and Python.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

@@ -48,7 +48,7 @@ pub struct Found {
 }
 
 impl Found {
-    /// Draws the sections on the map, the one the chart shows in `colour`.
+    /// Draws the sections on the map, or over the ground of the 3D view, the one the chart shows in `colour`.
     pub fn draw(
         &self,
         painter: &egui::Painter,
@@ -64,18 +64,18 @@ impl Found {
             if index % every != 0 && index != chosen && index + 1 != list.len() {
                 continue;
             }
-            let [left, right] = section.ends();
-            let ends = [left, section.centre, right].map(|it| placing.to_window(window, it));
-            let [Some(left), Some(centre), Some(right)] = ends else {
-                continue;
-            };
             let (width, ink) = match index == chosen {
                 true => (3.0, colour),
                 false => (1.5, egui::Color32::WHITE),
             };
-            painter.line_segment([left, right], halo);
-            painter.line_segment([left, right], egui::Stroke::new(width, ink));
-            if index == chosen {
+            // Up and down with the ground in 3D.
+            for piece in placing.path(window, &section.ends()) {
+                painter.add(egui::Shape::line(piece.clone(), halo));
+                painter.add(egui::Shape::line(piece, egui::Stroke::new(width, ink)));
+            }
+            if index == chosen
+                && let Some(centre) = placing.to_window(window, section.centre)
+            {
                 painter.circle_filled(centre, 3.0, ink);
             }
         }

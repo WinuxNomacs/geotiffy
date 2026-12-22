@@ -23,6 +23,7 @@ try {
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Earlier:'); ClickOn $w.FindFirst($T::Descendants,(New-Object Windows.Automation.AndCondition($type,$name)))
   $button=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Button); $new=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'new'); ClickOn $w.FindFirst($T::Descendants,(New-Object Windows.Automation.AndCondition($button,$new)))
   Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\sections-swapped.png")
+  Press '3D'; Start-Sleep -Seconds 6; [Shot]::Save($h,"$Out\sections-3d.png"); Press '3D'
   Press 'Save as DXF'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save as DXF', "$(Resolve-Path $Out)\sections")){ throw 'no dialog to save with' }
   Start-Sleep -Seconds 3; "sections.dxf exists: $(Test-Path "$Out\sections.dxf")"

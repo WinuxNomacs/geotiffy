@@ -115,7 +115,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/
 
 Expect the sections drawn across the heap in white, the first in the colour of what is chosen, with the counts, the cut and fill "From the
 sections" beside "From every pixel" in the panel and the first section in the chart (`sections.png`), the fifth (`sections-chart.png`; the values under the
-pointer do not show in this capture, and the window test checks them), the fill as cut when "new" is the earlier (`sections-swapped.png`), and "compared said: True" and
+pointer do not show in this capture, and the window test checks them), the fill as cut when "new" is the earlier (`sections-swapped.png`), the sections over the ground in 3D, up and down with it
+(`sections-3d.png`), and "compared said: True" and
 "sections.dxf exists: True".
 
 ## macOS
