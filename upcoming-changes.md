@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Next: part 5, "Where does water from here go?" and "What drains to here?".
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Part 5, "Where does water from here go?" and "What drains to here?", is planned with the user's answers and being built on `water-5-questions`: next the engine.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -386,6 +386,10 @@ are those the [feature list](docs/qgis-raster-features.md#where-the-features-mar
 - "Water flow" takes a layer of any size at full detail in this phase: tiled methods, not a bound.
 - Basins are made only for outlets that drain at least the stream threshold: land that runs off elsewhere (the slivers one pixel wide
   along the edge and beside no data) gets no basin (asked when planning part 4).
+- "Where does water from here go?" runs on to where water leaves the layer; the stretches through hollows are dashed, and the first hollow
+  deeper than "Pass over hollows less deep than:" is named, since water gathers there first (asked when planning part 5).
+- Its path follows the pointer once the layer's flow is worked out, as the viewshed does, and a click fixes it; "What drains to here?"
+  takes a click only (asked when planning part 5).
 
 ### Design, in five parts
 
@@ -451,6 +455,30 @@ Planned in detail (2026-12-21, from the code of part 3):
 downhill to an outlet or a hollow, drawn as a line, with its length and drop) and "What drains to here?" (the watershed of the place, moved
 onto the strongest stream within a few pixels, drawn as an outline with its area; "Make a file" writes the polygon). From part 3's
 directions, worked out once for the layer and kept while it is unchanged; reading only the tiles the path or the watershed reaches.
+
+Planned in detail (2026-12-21, from the code of parts 3 and 4):
+- **The engine:** a `FlowField` of a heights band: part 3's passes write the directions, the area drained (Float32) and the depth that
+  filling adds (Float32, mostly 0) into tiled files of a `geotiffy-flow-` scratch folder, removed with it. The window keeps one for the layer
+  in use while its file is unchanged; Python keeps it in an object; the command line makes one for each run. From it:
+  - `downhill(place)`: the cells from `place` along the directions to where water leaves the layer (its edge, or ground without data),
+    read a tile at a time; the line through their centres, its length on the ground and its drop, and the stretches where it crosses ground
+    that filling raised (water that gathers there runs on only once the hollow is full), with the first hollow deeper than "Pass over
+    hollows less deep than:" (0.1 in the unit of the heights at first, as in "Fill with water"), worked out by `water.rs` from where the
+    line enters it.
+  - `drains_to(place, snap)`: first moved to the cell that drains most within `snap` pixels (0 for none), then every cell whose water
+    passes through it, labelled over tiles as part 4's basins are with that cell as the only outlet, and only on tiles that drain into
+    its tile; as a mask, an outline (`polygonize.rs`, corners joined) and its area.
+- **Command line:** `geotiffy flow ground.tif --path-from X,Y --path path.gpkg` and `--drains-to X,Y [--snap PIXELS] --watershed
+  watershed.gpkg` (with `--at-crs`, as `water` has), with the other files of `flow` or alone; JSON: length, drop, where it ends, the first
+  hollow; the area, the place moved to, the area drained there. Python: `field = raster.flow_field(band)`, `field.downhill(at=...)`,
+  `field.drains_to(at=..., snap=...)`, each result with `.write(path)`. Scripts give exact places, so `snap` is 0 there unless given.
+- **Window:** "Water flow" starts with "Ask:": "Where does water from here go?", "What drains to here?" and "Make files" (what it does now).
+  The first click on a layer works its flow out (with progress; seconds, or about a minute at 12000 x 12000 pixels); later clicks take a
+  moment. The path is drawn as a line, the stretches through hollows dashed, with its length, drop and end in the panel "Results"; the
+  watershed as an outline with its area, moved onto the strongest stream within about 10 points of the window. "Make a file" writes the
+  line or the polygon (GeoPackage), which becomes a layer. In 3D, the click is taken on the surface and both are drawn over it.
+- **Bounds:** the scratch files take about 9 bytes a pixel (some 1.3 GB at 12000 x 12000), only one layer's at a time; a path is at most
+  the cells of the layer, without a loop since D8 has none.
 
 ### What can go wrong (each gets a test)
 
