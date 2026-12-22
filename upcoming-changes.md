@@ -13,21 +13,20 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-2. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-3. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+1. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+2. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-4. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-5. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+3. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+4. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-6. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-7. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-8. Coming from QGIS: its styles and projects, raster attribute tables.
-9. The georeferencer.
-10. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
-    their layout, and how easy they are to use (the user, 2026-12-22).
-11. Other languages, once the text of the interface has settled.
-12. The review before the release, and 0.2.0.
+5. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+6. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+7. Coming from QGIS: its styles and projects, raster attribute tables.
+8. The georeferencer.
+9. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+   their layout, and how easy they are to use (the user, 2026-12-22).
+10. Other languages, once the text of the interface has settled.
+11. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -57,10 +56,18 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. Part 1, values at points and the check against surveyed points, is being built. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "From raw surface to clean ground", with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
+
+- Can I trust this surface, and hand it over (2026-12-22, branch `surface-trust`, [plan and decisions](#planning-can-i-trust-this-surface)):
+  the check against surveyed points with its hints (EGM96 inside), the area of each value in each zone, sections across a line with a DXF,
+  the stockpile report in one HTML file, and the record of how a file was made (off unless asked) with the new page "Settings" and "About
+  this file". Where the code and tests of each part are is under "Design, in five parts" of its planning. Full suites passed on Windows
+  (1248, Python 208) and in el9 (1245, Python 216). Left for later: the line of a layer as the line of sections; the plane of the rim
+  drawn in a pile's section and a writer for PDF; a record for overviews and for Python's `NewRaster`; and whether a copy made through
+  translate's VRT drops band metadata of the IMAGERY domain (untested).
 
 - Background themes (2026-12-22, branch `background-themes`, [plan and decisions](#planning-background-themes)): a list "Background:" on
   the toolbar of the map chooses Grid, Sky, Deep space, Plain or a colour of one's own for the 2D map and the 3D view, kept in the settings.
@@ -465,7 +472,7 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    "File" (`app/settings_page.rs`, the switch kept with the other settings), and "About this file" in a layer's "..." menu
    (`app/about_file.rs`; not offered for live layers, which have no file); tested in `app/tests/settings.rs` (3 breaks). Documented in
    `docs/command-line.md` (`### How a file was made`), `docs/python.md`, the README and the CHANGELOG. Next: the full suites, the real
-   window, el9, the check for personal data, the merge. Left for later: overviews and Python's `NewRaster` write no record, and a copy
+   window, el9, the check for personal data, the merge: all done, and merged. Left for later: overviews and Python's `NewRaster` write no record, and a copy
    made through translate's VRT may drop band metadata of the IMAGERY domain (untested).
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
@@ -488,7 +495,7 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
      bands, compression) and the record: tool, settings, date, files read, and the steps before.
    - **A settings page,** new, for what is each user's own: the window has reached the point where it needs one. The switch "Record how
      files are made" goes there, in a section that fits it. The page keeps what `Settings` (`app/settings.rs`) keeps, on this computer
-     only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 10).
+     only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 9).
    - **Settings in words:** each tool describes its own options in the engine, the same from the window, the command line and Python
      (the formula, the coordinate system, the pixel size, the compression and so on). About 16 commands write rasters.
 
