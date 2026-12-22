@@ -131,6 +131,16 @@ table scrolls sideways to "Above, t" and "Area"), "piles.html exists: True" and 
 `piles.html` in a browser (headless Edge with `--screenshot` and a fresh `--user-data-dir` in `$out`): the tables, "Gravel <fine>" written as
 text, and for each pile a picture with its outline and a section.
 
+After a change to the record of how a file was made, the page "Settings" or "About this file", with the hills of `make_sample.py`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/made-by.ps1 -Out $out -File "$out\hills.tif"
+```
+
+It makes `made.tif` with `convert --record` first. Expect the page "Settings" with "Files" and the switch off (`settings.png`), then on
+(`settings-on.png`), "About made" with the file's size, compression, coordinate system and band, and under "How it was made" the line of
+`convert`, its settings and "Read hills.tif" (`about-file.png`), and "record shown: True".
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >

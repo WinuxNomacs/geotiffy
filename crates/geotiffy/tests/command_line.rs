@@ -98,6 +98,7 @@ fn info_gives_scripts_the_same_facts_as_json() {
         }],
         "mask": false,
         "metadata": {},
+        "made_by": null,
     });
     assert_eq!(found, expected);
 }
