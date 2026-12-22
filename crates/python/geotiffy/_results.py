@@ -137,6 +137,62 @@ class Flow:
 
 
 @dataclass(frozen=True)
+class HollowOnTheWay:
+    """A hollow on the way of water. Water gathers in it, and runs on over it once it is full. Its place is in the coordinates
+    of the place given."""
+
+    deepest: tuple[float, float]
+    """Its deepest place."""
+    depth: float
+    """How deep it is there, in the unit of the heights."""
+    level: float
+    """The height of its water when it is full."""
+    area: float
+    """Under its water when it is full."""
+    along: float
+    """How far along the way the water reaches it."""
+    whole: bool
+    """Whether all of it was measured. If not, it is at least as deep and as large."""
+
+
+@dataclass(frozen=True)
+class Downhill:
+    """The way that water takes from a place to where it leaves the file, from the middle of one pixel to that of the next.
+    Places are in the coordinates of the place given, and lengths on the ground."""
+
+    line: list[tuple[float, float]]
+    along: list[float]
+    """How far along the way each point of the line lies."""
+    length: float
+    start_height: float
+    end_height: float
+    drop: float
+    """How much lower it ends than it starts, in the unit of the heights."""
+    outlet: Literal["edge", "no data"]
+    """Off the edge of the file, or into ground without heights."""
+    hollows: list[HollowOnTheWay]
+    """Those at least as deep as asked, in the order that water reaches them: it gathers in the first."""
+    unit: str | None
+    """That of the heights."""
+    in_metres: bool
+    """Whether lengths are in metres and areas in square metres on the ground. If not, they are in units of the file."""
+
+
+@dataclass(frozen=True)
+class Watershed:
+    """The land that drains to a place."""
+
+    outlet: tuple[float, float]
+    """The middle of the pixel it drains to, in the coordinates of the place given, which may have been moved onto a stream."""
+    moved: float
+    """How far the place given was moved, in pixels."""
+    area: float
+    pixels: int
+    in_metres: bool
+    """Whether the area is in square metres on the ground. If not, it is in square units of the file."""
+
+
+@dataclass(frozen=True)
 class Zone:
     """What the values inside a zone amount to. Those from `mean` on are `None` without any data."""
 

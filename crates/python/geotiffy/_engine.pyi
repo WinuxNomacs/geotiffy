@@ -6,6 +6,7 @@ from typing import Any, TypeAlias, final
 __all__ = [
     "Editing",
     "Error",
+    "FlowField",
     "NewRaster",
     "Placed",
     "Raster",
@@ -25,10 +26,13 @@ __all__ = [
     "crs_from_json",
     "cut_and_fill",
     "describe_vector",
+    "downhill",
+    "drains_to",
     "draw_project",
     "engine_version",
     "find_shift",
     "flow",
+    "flow_field",
     "histogram",
     "index_formula",
     "join",
@@ -140,6 +144,9 @@ class Editing:
 
 @final
 class SavedCopy: ...
+
+@final
+class FlowField: ...
 
 _Told: TypeAlias = "tuple[int, list[str], dict[str, Any], tuple[float, float] | None]"
 
@@ -333,6 +340,26 @@ def flow(
     stream_area: float | None,
     most_streams: int | None,
     overwrite: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def flow_field(raster: Raster, band: int, progress: _Progress | None) -> tuple[FlowField, dict[str, Any]]: ...
+def downhill(
+    raster: Raster,
+    field: FlowField,
+    at: tuple[float, float],
+    crs: str | None,
+    band: int,
+    least_depth: float,
+    path: tuple[str, bool] | None,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def drains_to(
+    raster: Raster,
+    field: FlowField,
+    at: tuple[float, float],
+    crs: str | None,
+    snap: int,
+    watershed: tuple[str, bool] | None,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def compare(raster: Raster, other: _Source, tolerance: float, progress: _Progress | None) -> dict[str, Any]: ...

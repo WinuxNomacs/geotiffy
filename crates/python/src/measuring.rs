@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use geotiffy_core::{
-    Base, CutAndFill, Filling, FlowFiles, Outlines, Profile, ProfileValues, Range, Rim, Ruler,
-    Seeing, Shift, Sighting, Values, ZoneName, Zones,
+    Base, CutAndFill, Filling, FlowFiles, Outlet, Outlines, Profile, ProfileValues, Range, Rim,
+    Ruler, Seeing, Shift, Sighting, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -760,6 +760,206 @@ pub fn flow(
             highest_order: flow.highest_order,
             basin_count: flow.basins,
             outline_count: flow.outlines,
+        })
+    })?
+}
+
+/// The flow of a whole layer, kept to ask about places. Its files go with it, but not from a forked process, whose copy
+/// shares them with the one that worked it out.
+#[pyclass(frozen, module = "geotiffy._engine")]
+pub struct FlowField {
+    process: u32,
+    field: Option<geotiffy_core::FlowField>,
+}
+
+impl Drop for FlowField {
+    fn drop(&mut self) {
+        if self.process != std::process::id() {
+            std::mem::forget(self.field.take());
+        }
+    }
+}
+
+impl FlowField {
+    fn field(&self) -> PyResult<&geotiffy_core::FlowField> {
+        match self.process == std::process::id() {
+            true => self
+                .field
+                .as_ref()
+                .ok_or_else(|| Error::new_err("the flow is gone")),
+            false => Err(Error::new_err(
+                "the flow was worked out before this process was forked: work it out again in this one",
+            )),
+        }
+    }
+}
+
+/// Works out where water runs over the whole layer, and keeps it to ask about places.
+#[pyfunction]
+pub fn flow_field(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    progress: Progress,
+) -> PyResult<(FlowField, Flowed)> {
+    raster.open.with(py, |open| {
+        let field = job::run(progress, |on_progress| {
+            open.raster.flow_field(band, on_progress)
+        })?;
+        let flow = field.flow();
+        let bands = &open.raster.info().bands;
+        let unit = (band.checked_sub(1).and_then(|index| bands.get(index)))
+            .and_then(|band| band.unit.clone())
+            .filter(|unit| !unit.is_empty());
+        let flowed = Flowed {
+            raised: flow.raised,
+            deepest: flow.deepest,
+            largest_drained: flow.largest_drained,
+            unit,
+            in_metres: flow.in_metres,
+            tiles: flow.tiles,
+            stream_area: None,
+            stream_lines: None,
+            highest_order: None,
+            basin_count: None,
+            outline_count: None,
+        };
+        let field = FlowField {
+            process: std::process::id(),
+            field: Some(field),
+        };
+        Ok((field, flowed))
+    })?
+}
+
+/// A hollow on the way of water.
+#[derive(IntoPyObject)]
+pub struct HollowOnTheWay {
+    deepest: (f64, f64),
+    depth: f64,
+    level: f64,
+    area: f64,
+    along: f64,
+    whole: bool,
+}
+
+/// The way of water from a place.
+#[derive(IntoPyObject)]
+pub struct WayOfWater {
+    line: Vec<(f64, f64)>,
+    along: Vec<f64>,
+    length: f64,
+    start_height: f64,
+    end_height: f64,
+    drop: f64,
+    outlet: &'static str,
+    hollows: Vec<HollowOnTheWay>,
+    in_metres: bool,
+}
+
+/// Follows the water from a place to where it leaves the layer, and writes its line into `path` if it is given.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn downhill(
+    py: Python,
+    raster: &Raster,
+    field: &FlowField,
+    at: (f64, f64),
+    crs: Option<String>,
+    band: usize,
+    least_depth: f64,
+    path: Option<(PathBuf, bool)>,
+    progress: Progress,
+) -> PyResult<WayOfWater> {
+    let crs = read(crs)?;
+    let field = field.field()?;
+    raster.open.with(py, |open| {
+        if crs.is_some() && open.raster.info().crs.is_none() {
+            return Err(Error::new_err(
+                "the file names no coordinate system, so the place cannot be converted to it",
+            ));
+        }
+        let source = open.raster.info().path.clone();
+        let map = crs.clone().or_else(|| open.raster.info().crs.clone());
+        let placed = open.on_map(crs).map_err(failed)?;
+        let downhill = job::run(progress, |on_progress| {
+            placed.downhill(field, band, at, least_depth, on_progress)
+        })?;
+        if let Some((result, overwrite)) = path {
+            (downhill.write(&result, map.as_ref(), &[&source], overwrite)).map_err(failed)?;
+        }
+        let hollows = (downhill.hollows.iter())
+            .map(|hollow| HollowOnTheWay {
+                deepest: hollow.deepest,
+                depth: hollow.depth,
+                level: hollow.level,
+                area: hollow.area,
+                along: downhill.along[hollow.points.0],
+                whole: hollow.is_whole,
+            })
+            .collect();
+        Ok(WayOfWater {
+            length: downhill.length,
+            start_height: downhill.start_height,
+            end_height: downhill.end_height,
+            drop: downhill.drop(),
+            outlet: match downhill.end {
+                Outlet::NoData => "no data",
+                _ => "edge",
+            },
+            hollows,
+            in_metres: downhill.in_metres,
+            line: downhill.line,
+            along: downhill.along,
+        })
+    })?
+}
+
+/// The land that drains to a place.
+#[derive(IntoPyObject)]
+pub struct DrainedTo {
+    outlet: (f64, f64),
+    moved: f64,
+    area: f64,
+    pixels: u64,
+    in_metres: bool,
+}
+
+/// Finds the land that drains to a place, and writes a polygon around it into `watershed` if it is given.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn drains_to(
+    py: Python,
+    raster: &Raster,
+    field: &FlowField,
+    at: (f64, f64),
+    crs: Option<String>,
+    snap: usize,
+    watershed: Option<(PathBuf, bool)>,
+    progress: Progress,
+) -> PyResult<DrainedTo> {
+    let crs = read(crs)?;
+    let field = field.field()?;
+    raster.open.with(py, |open| {
+        if crs.is_some() && open.raster.info().crs.is_none() {
+            return Err(Error::new_err(
+                "the file names no coordinate system, so the place cannot be converted to it",
+            ));
+        }
+        let source = open.raster.info().path.clone();
+        let placed = open.on_map(crs).map_err(failed)?;
+        let found = job::run(progress, |on_progress| {
+            placed.drains_to(field, at, snap, on_progress)
+        })?;
+        if let Some((result, overwrite)) = watershed {
+            (found.write(&result, &[&source], overwrite)).map_err(failed)?;
+        }
+        Ok(DrainedTo {
+            outlet: found.outlet,
+            moved: found.moved,
+            area: found.area,
+            pixels: found.cells,
+            in_metres: found.in_metres,
         })
     })?
 }

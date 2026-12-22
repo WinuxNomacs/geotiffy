@@ -160,6 +160,24 @@ def test_edits_are_left_to_the_process_that_made_them(tmp_path, source, monkeypa
     assert names(folder) == []
 
 
+def test_the_flow_of_a_layer_is_left_to_the_process_that_worked_it_out(source):
+    held = [geotiffy.open(source).flow_field()]
+    at = (500750.5, 4982250.5)
+    expected = held[0].drains_to(at, snap=20).pixels
+
+    def work(_):
+        with pytest.raises(geotiffy.Error, match="before this process was forked"):
+            held[0].drains_to(at)
+        # Nothing else holds it: the copy ends here.
+        held.clear()
+        gc.collect()
+        # It can work out its own.
+        assert geotiffy.open(source).flow_field().drains_to(at, snap=20).pixels == expected
+
+    assert in_forks(work, count=2) == [0, 0]
+    assert held[0].drains_to(at, snap=20).pixels == expected
+
+
 def test_a_fork_downloads_tiles_after_its_parent_did(tmp_path, tiles):
     basemap = geotiffy.Basemap("Mine", tiles.url)
 

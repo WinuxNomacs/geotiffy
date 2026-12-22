@@ -14,8 +14,8 @@ use super::fill::NONE;
 use super::layout::{AROUND, Layout, ring_index, ring_length};
 use super::store::{self, Store};
 use super::{
-    FLOWS_OUT, Heights, MOST_STREAMS, Measures, NO_DIRECTION, Sink, Source, Spread, TILE, Wanted,
-    run,
+    FLOWS_OUT, Flow, Heights, MOST_STREAMS, Measures, NO_DIRECTION, Sink, Source, Spread, TILE,
+    Wanted, run,
 };
 use crate::crs::Crs;
 use crate::engine;
@@ -57,7 +57,7 @@ pub struct FlowField {
     measures: Measures,
     transform: Affine,
     crs: Option<Crs>,
-    largest_drained: f64,
+    flow: Flow,
 }
 
 /// The way that water takes from a place, to where it leaves the layer.
@@ -497,6 +497,7 @@ impl FlowField {
             on_progress,
         )?;
         drop(store);
+        let measures_in_metres = measures.areas.in_metres();
         let Keeping { kept, graph, .. } = keeping;
         let (onwards, starts, order) =
             graph.expect("the area drained is worked out over the graph");
@@ -509,14 +510,22 @@ impl FlowField {
             measures,
             transform,
             crs,
-            largest_drained: flow.largest_drained.unwrap_or(0.0),
+            flow: Flow {
+                in_metres: measures_in_metres,
+                ..flow
+            },
         })
+    }
+
+    /// What was found on the way, as [`Raster::flow`] finds it.
+    pub fn flow(&self) -> &Flow {
+        &self.flow
     }
 
     /// The largest area that drains through one cell, in square metres, or in square units of the raster when its areas are
     /// not in metres.
     pub fn largest_drained(&self) -> f64 {
-        self.largest_drained
+        self.flow.largest_drained.unwrap_or(0.0)
     }
 
     pub fn in_metres(&self) -> bool {

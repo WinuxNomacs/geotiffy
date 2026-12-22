@@ -37,6 +37,7 @@ from ._basics import (
 )
 from ._crs import AnyCrs, Crs, definition
 from ._editing import Editing
+from ._flow import FlowField
 from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Compression, Layout, Place, storing, wanted
 from ._results import (
@@ -989,6 +990,16 @@ class Raster:
             raise ValueError("the same file is given for two of the files")
         found = _engine.flow(self._engine, self._one(band), files, stream_area, most_streams, overwrite, progress)
         return Flow(**found)
+
+    def flow_field(self, *, band: int = 1, progress: Progress | None = None) -> FlowField:
+        """Works out where water runs over the whole layer, as `flow` does, and keeps it to ask where water from a place runs,
+        and what drains to one, as often as needed.
+
+            field = ground.flow_field()
+            way = field.downhill((500200, 4980300))
+        """
+        engine, found = _engine.flow_field(self._engine, self._one(band), progress)
+        return FlowField(self, self._one(band), engine, Flow(**found))
 
     def volumes(
         self,
