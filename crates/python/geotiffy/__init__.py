@@ -21,6 +21,7 @@ from ._basics import Bounds, InexactConversion, LeftOutFeatures, Window
 from ._crs import Crs
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
+from ._flow import FlowField
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Place
 from ._projects import Layer, Project, open_project
@@ -35,8 +36,10 @@ from ._results import (
     Contours,
     CutAndFill,
     Damage,
+    Downhill,
     Flow,
     Histogram,
+    HollowOnTheWay,
     LargestDifference,
     LinedUp,
     LineOfSight,
@@ -49,6 +52,7 @@ from ._results import (
     Volume,
     Water,
     WaterCurve,
+    Watershed,
     Zone,
 )
 from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, stack
@@ -71,6 +75,7 @@ __all__ = [
     "Crs",
     "CutAndFill",
     "Damage",
+    "Downhill",
     "Edited",
     "Editing",
     "Error",
@@ -78,7 +83,9 @@ __all__ = [
     "FileLayer",
     "FileRaster",
     "Flow",
+    "FlowField",
     "Histogram",
+    "HollowOnTheWay",
     "IncompletePicture",
     "InexactConversion",
     "LargestDifference",
@@ -105,6 +112,7 @@ __all__ = [
     "Volume",
     "Water",
     "WaterCurve",
+    "Watershed",
     "Where",
     "Window",
     "Zone",

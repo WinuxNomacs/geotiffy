@@ -94,6 +94,9 @@ impl App {
                 let show = self.analysing.viewing.show;
                 looked.drawn(show).picture.draw(&painter, window, view);
             }
+            if let Some(found) = self.flow_shown() {
+                found.draw_picture(&painter, window, view);
+            }
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
         } else {
@@ -206,6 +209,26 @@ impl App {
                 context.request_repaint();
             }
             self.use_escape(context, has_keys);
+        } else if self.panels_open[ANALYSE] && self.analysing.asks_flow() {
+            // The way of the water follows the pointer, and stays where it is clicked; what drains to a place takes a click.
+            let flowing = &mut self.analysing.flowing;
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            let pointer = (map.hover_pos()).and_then(|pointer| placing.clicked(window, pointer));
+            if pointer != flowing.pointer {
+                flowing.pointer = pointer;
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some(clicked) = placing.clicked(window, pointer)
+            {
+                flowing.clicked = Some(clicked);
+                context.request_repaint();
+            }
+            self.use_escape(context, has_keys);
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
@@ -256,6 +279,9 @@ impl App {
             let ring = egui::Stroke::new(2.0, egui::Color32::WHITE);
             painter.circle(at, 5.0, ui.visuals().selection.stroke.color, ring);
             painter.circle_stroke(at, 6.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
+        }
+        if let Some(found) = self.flow_shown() {
+            found.draw(&painter, window, placing);
         }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
@@ -396,6 +422,12 @@ impl App {
     pub(super) fn viewshed_shown(&self) -> Option<&super::viewshed::Looked> {
         let looked = self.analysing.viewing.looked()?;
         (self.is_analysing() && self.analysing.follows_pointer()).then_some(&**looked)
+    }
+
+    /// The way of the water from a place, or what drains to one, while the tool for it is in use.
+    pub(super) fn flow_shown(&self) -> Option<&super::flowing::Found> {
+        let found = self.analysing.flowing.found()?;
+        (self.is_analysing() && self.analysing.asks_flow()).then_some(&**found)
     }
 
     /// Whether clicks or drags on the map draw on it now.

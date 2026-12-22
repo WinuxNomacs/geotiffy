@@ -26,7 +26,7 @@ geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--ba
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
-geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--overwrite] [--band N] [--json]
+geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
@@ -319,18 +319,22 @@ areas are then in square metres on the ground. Otherwise they are in square unit
 ## flow
 
 Where water runs over the whole file, at its own pixels: the heights with every hollow filled, the direction in which water leaves each
-pixel, how much ground drains through it, the streams, and the basins they drain. Give at least one of the files.
+pixel, how much ground drains through it, the streams, and the basins they drain. And from one place, the way water takes from there, and
+for another, the land that drains to it. Give at least one of the files, or a place.
 
 ```
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif
 geotiffy flow ground.tif --streams streams.gpkg --stream-area 5 --basins basins.tif --basin-outlines basins.gpkg
+geotiffy flow ground.tif --path-from 512300,4103650 --path path.gpkg --drains-to 513120,4102980 --snap 10 --watershed watershed.gpkg
 ```
 
 Hollows are filled first, up to where each would spill over, so that all water runs off somewhere. Water then goes from each pixel to
 the one of its eight neighbours down which it falls most steeply, which counts the distance to a corner as longer. Over level ground,
 filled hollows included, it takes the shortest way to lower ground and turns away from higher ground, so that it does not run in a
 circle. It leaves the file at its edge and where there are no heights. Files of any size are worked on in tiles; the parts that wait are
-kept in a folder beside the first file to be written while they do not fit in memory, and removed at the end.
+kept in a folder beside the first file to be written while they do not fit in memory, and removed at the end. For a place, the flow is
+kept while the places are answered, in the folder for temporary files of the system for what does not fit, which takes about 9 bytes a
+pixel there.
 
 - `--filled FILE`: writes the heights with their hollows filled, as a GeoTIFF file in the unit of the heights: of 64-bit floats when the
   heights have more digits than 32-bit floats hold, otherwise of 32-bit floats.
@@ -355,6 +359,19 @@ kept in a folder beside the first file to be written while they do not fit in me
 - `--basin-outlines FILE`: writes a polygon around each basin, with its number as `DN`, as `polygons` writes them: to GeoJSON, a
   Shapefile or a GeoPackage, where the layer is called `basins` (and that of `--streams` is called `streams`). Pixels of a basin that
   touch only at a corner lie in one polygon.
+- `--path-from X,Y`: the place where the water starts, as easting and northing, or longitude and latitude, in the coordinates of the file
+  or of the system with the EPSG code in `--at-crs`. The water is followed from pixel to pixel, as the directions above go, to where it
+  leaves the file. On the way it fills the hollows that the filling raised, and runs on over each once it is full.
+- `--path FILE`: writes that way as a line, from the middle of one pixel to the next, to GeoJSON, a Shapefile or a GeoPackage, where the
+  layer is called `downhill`, with its `length` and its `drop`, as in JSON below.
+- `--least-depth DEPTH`: the hollows on the way that are at least this deep, in the unit of the heights, are named: 0.1 unless given, as in
+  [water](#water). The first of them is where water first gathers.
+- `--drains-to X,Y`: the place whose watershed is found, the land that drains to it, given as `--path-from` is.
+- `--snap PIXELS`: moves that place first onto the pixel within so many pixels of it that most drains to, so that a place beside a stream
+  finds the stream's watershed; the nearest of those that drain as much. 0 unless given, and at most 1000.
+- `--watershed FILE`: writes a polygon around the watershed, with its `area`, to GeoJSON, a Shapefile or a GeoPackage, where the layer is
+  called `watershed`. Pixels that touch only at a corner lie in one polygon.
+- `--at-crs EPSG`: the coordinate system of the places, when it is another than that of the file.
 - `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
 - `--band`: the band of the heights, counted from 1, which is the default.
 
@@ -365,6 +382,18 @@ most ground that drains through one pixel, `null` when none of `--drained`, `--s
 `stream_area` is the least area that streams drain, in the unit of `largest_drained`, `stream_lines`, `basin_count` and
 `outline_count` are how many lines, basins and polygons there are, and `highest_order` is the highest order of a stream; each is `null`
 when it was not asked for.
+
+`downhill` is `null` without `--path-from`. Otherwise `file` is the file of `--path`, or `null`; `start` and `end` have the `x` and `y` of
+the middle of the first and of the last pixel, in the coordinates of the places, and their `height`; `end` also has `outlet`, `"edge"`
+where water leaves the file at its edge and `"no data"` where it runs into ground without heights. `length` is how far it runs, on the
+ground in metres when `in_metres` is `true`, `drop` how much lower it ends, and `points` how many points the line has. `hollows` lists the
+hollows named, in the order the water reaches them: `x` and `y` of their deepest pixel, their `depth` there and `level`, the height of
+the water when it is full, in the unit of the heights, their `area` under water, in the unit of `largest_drained`, `along`, how far along
+the way the water reaches it, and `whole`, `false` for a hollow too large to measure whole, which is then at least that deep and that large.
+
+`watershed` is `null` without `--drains-to`. Otherwise `file` is the file of `--watershed`, or `null`; `x` and `y` are the middle of the
+pixel it drains to, `moved` how many pixels the place was moved onto it, `area` its area, in the unit of `largest_drained`, and `pixels`
+how many pixels it covers.
 
 ## compare
 

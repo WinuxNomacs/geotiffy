@@ -2932,6 +2932,134 @@ fn flow_writes_streams_with_their_order_and_the_basins_they_drain() {
 }
 
 #[test]
+fn flow_follows_the_water_from_a_place_and_finds_what_drains_to_another() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // A valley that falls to the east along row 20, on pixels of 1 m, with a pit in it at column 20.
+    let ground = at("ground.tif");
+    test_files::write_surface(Path::new(&ground), (60, 40), 1.0, |x, y| {
+        let pit = if (19..=21).contains(&x) && (19..=21).contains(&y) {
+            2.0
+        } else {
+            0.0
+        };
+        100.0 - 0.2 * x as f32 + 0.5 * (y as f32 - 20.0).abs() - pit
+    });
+    let (west, north) = test_files::GROUND_CORNER;
+    let place = |column: f64, row: f64| format!("{},{}", west + column, north - row);
+    let (from, to) = (place(5.5, 20.5), place(40.5, 20.5));
+    let (path, watershed) = (at("path.gpkg"), at("watershed.geojson"));
+    let asking = [
+        "flow",
+        &ground,
+        "--path-from",
+        &from,
+        "--path",
+        &path,
+        "--drains-to",
+        &to,
+        "--watershed",
+        &watershed,
+    ];
+    let (code, text, errors) = run(&[&asking[..], &["--json"]].concat());
+    assert_eq!(code, Some(0), "{errors}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    let downhill = &found["downhill"];
+    assert_eq!(downhill["file"], json!(path));
+    assert_eq!(
+        (&downhill["start"]["x"], &downhill["start"]["y"]),
+        (&json!(west + 5.5), &json!(north - 20.5))
+    );
+    let end = &downhill["end"];
+    assert_eq!(
+        (&end["x"], &end["y"], &end["outlet"]),
+        (&json!(west + 59.5), &json!(north - 20.5), &json!("edge"))
+    );
+    // The lengths are on the ground, which UTM draws 0.9996 times as long at its middle.
+    let length = downhill["length"].as_f64().unwrap();
+    assert!((length - 54.0 / 0.9996).abs() < 1e-3, "{downhill}");
+    assert_eq!(downhill["points"], json!(55));
+    let drop = downhill["drop"].as_f64().unwrap();
+    assert!((drop - 0.2 * 54.0).abs() < 1e-4, "{downhill}");
+    let hollows = downhill["hollows"].as_array().unwrap();
+    assert_eq!(hollows.len(), 1, "{downhill}");
+    let hollow = &hollows[0];
+    let on_ground = |pixels: f64| pixels / 0.9996 / 0.9996;
+    assert_eq!(hollow["whole"], json!(true));
+    assert!(
+        (hollow["area"].as_f64().unwrap() - on_ground(9.0)).abs() < 1e-3,
+        "{hollow}"
+    );
+    let depth = hollow["depth"].as_f64().unwrap();
+    assert!((1.5..=2.0).contains(&depth), "{hollow}");
+    let shed = &found["watershed"];
+    assert_eq!(shed["file"], json!(watershed));
+    assert_eq!(
+        (&shed["x"], &shed["y"], &shed["moved"]),
+        (&json!(west + 40.5), &json!(north - 20.5), &json!(0.0))
+    );
+    let pixels = shed["pixels"].as_u64().unwrap();
+    assert!((40 * 40..=41 * 40).contains(&pixels), "{shed}");
+    let area = shed["area"].as_f64().unwrap();
+    assert!((area - on_ground(pixels as f64)).abs() < 1e-2, "{shed}");
+    let (code, text, errors) = run(&["info", &path, "--json"]);
+    assert_eq!(code, Some(0), "{errors}");
+    let info: Value = serde_json::from_str(&text).unwrap();
+    let layer = &info["layers"][0];
+    assert_eq!(
+        (&layer["name"], &layer["shapes"], &layer["features"]),
+        (&json!("downhill"), &json!("lines"), &json!(1))
+    );
+    let (code, text, errors) = run(&["info", &watershed, "--json"]);
+    assert_eq!(code, Some(0), "{errors}");
+    let info: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (
+            &info["polygons"],
+            &info["features"],
+            &info["columns"][0]["name"]
+        ),
+        (&json!(1), &json!(1), &json!("area")),
+        "{info}"
+    );
+    // Without files, and with the place moved onto the stream nearby.
+    let moved = place(40.5, 23.5);
+    let (code, text, errors) = run(&[
+        "flow",
+        &ground,
+        "--path-from",
+        &from,
+        "--drains-to",
+        &moved,
+        "--snap",
+        "3",
+    ]);
+    assert_eq!(code, Some(0), "{errors}");
+    for expected in [
+        "Water runs            54.0 m off the edge, 10.800 lower\n",
+        "First gathers         after 14.0 m, in a hollow 1.800 deep at 500021.5, 3999979.5\n",
+        "Drains to             500040.5, 3999979.5, moved 3.0 pixels onto a stream\n",
+        "Watershed             0.1641 ha, 1640 pixels\n",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    assert!(!text.contains("Way of the water"), "{text}");
+    let (code, _, errors) = run(&["flow", &ground, "--drains-to", &to, "--snap", "1001"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("at most 1000 pixels"), "{errors}");
+    let (code, _, errors) = run(&["flow", &ground, "--path-from", &place(-5.0, 20.5)]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("outside the layer"), "{errors}");
+    let (code, _, _) = run(&["flow", &ground, "--path", &path]);
+    assert_eq!(code, Some(2));
+}
+
+#[test]
 fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
     use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 

@@ -1762,6 +1762,7 @@ fn water_flow_writes_what_drains_through_each_pixel_where_it_goes_and_the_filled
     let (folder, path) = pool();
     let mut window = open(&[&path]);
     use_tool(&mut window, "map", "Water flow");
+    choose(&mut window, "Ask:", "Make files");
     wait(&mut window, "what will be made", is_quiet);
     window.get_by_label("The whole layer, 40 x 40 pixels of 1.");
     let order = app(&mut window).order_for(Maker::Analysis).unwrap();
@@ -1812,6 +1813,7 @@ fn water_flow_draws_streams_darker_as_their_order_rises_and_the_basins_they_drai
     let (folder, path) = pool();
     let mut window = open(&[&path]);
     use_tool(&mut window, "map", "Water flow");
+    choose(&mut window, "Ask:", "Make files");
     wait(&mut window, "what will be made", is_quiet);
     choose(&mut window, "Make:", "Streams");
     wait(&mut window, "what will be made", is_quiet);
@@ -1865,4 +1867,166 @@ fn water_flow_draws_streams_darker_as_their_order_rises_and_the_basins_they_drai
     choose(&mut window, "Make:", "Drained area");
     wait(&mut window, "what will be made", is_quiet);
     assert!(window.query_by_label("Streams drain at least:").is_none());
+}
+
+fn flow_found(window: &mut Window) -> Option<std::sync::Arc<super::super::flowing::Found>> {
+    app(window).analysing.flowing.found().cloned()
+}
+
+fn hover_map(window: &mut Window, from_middle: egui::Vec2) {
+    let at = app(window).canvas.center() + from_middle;
+    window.hover_at(at);
+}
+
+/// Where the middle of a pixel of the pool is on the window, from the middle of the map.
+fn in_pool(window: &mut Window, pixel: (f64, f64)) -> egui::Vec2 {
+    on_window(window, pixel) - app(window).canvas.center()
+}
+
+#[test]
+fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to_a_click() {
+    use super::super::flowing::Answer;
+    use geotiffy_core::{LEAST_DEPTH, Outlet, PlacedRaster, Raster};
+
+    let (folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Water flow");
+    let ask = app(&mut window).analysing.flowing.ask;
+    assert_eq!(ask, super::super::flowing::Ask::Downhill);
+    window.get_by_label_contains("the flow of the layer is worked out first");
+    let layer = app(&mut window).map.layers()[0].id();
+    // Nothing follows the pointer before the flow is known.
+    let inside = in_pool(&mut window, (15.0, 15.0));
+    hover_map(&mut window, inside);
+    window.run_steps(3);
+    assert!(
+        flow_found(&mut window).is_none() && !app(&mut window).analysing.flowing.knows(layer, 1)
+    );
+
+    // The first click works it out, and then the way of the water starts under the pointer.
+    let place = click_map(&mut window, inside.x, inside.y);
+    wait(&mut window, "the flow", is_quiet);
+    assert!(app(&mut window).analysing.flowing.knows(layer, 1));
+    hover_map(&mut window, inside);
+    window.run_steps(3);
+    wait(&mut window, "the way of the water", is_quiet);
+    let map = app(&mut window).map.crs().cloned();
+    let raster = Raster::open(&path).unwrap();
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let field = raster.flow_field(1, &mut go_on).unwrap();
+    let placed = PlacedRaster::new(raster, map.as_ref()).unwrap();
+    let downhill = |place: (f64, f64), least_depth: f64| {
+        let mut go_on = |_| std::ops::ControlFlow::Continue(());
+        placed
+            .downhill(&field, 1, place, least_depth, &mut go_on)
+            .unwrap()
+    };
+    let found = flow_found(&mut window).unwrap();
+    assert!(!found.asked.is_fixed());
+    let Answer::Downhill(way) = &found.answer else {
+        panic!("not the way of the water")
+    };
+    // It fills the pool, runs out over its notch and off the edge to the east.
+    assert_eq!(way, &downhill(place, LEAST_DEPTH));
+    assert_eq!(way.end, Outlet::Edge);
+    assert_eq!((way.hollows.len(), way.hollows[0].depth), (1, 3.0));
+    assert!(app(&mut window).flow_shown().is_some());
+    window.get_by_label("First gathers");
+    window.get_by_label("3.00 deep");
+
+    // Above the pool, the pointer leads it straight off the edge.
+    let beside = in_pool(&mut window, (22.0, 3.0));
+    hover_map(&mut window, beside);
+    window.run_steps(3);
+    wait(&mut window, "the way of the water", is_quiet);
+    let found = flow_found(&mut window).unwrap();
+    let Answer::Downhill(way) = &found.answer else {
+        panic!("not the way of the water")
+    };
+    assert!(
+        way.hollows.is_empty() && way.line.len() == 4 && way.line[0].0 > place.0 + 5.0,
+        "{:?}",
+        way.line[0]
+    );
+    window.get_by_label("nowhere on the way");
+
+    // A click keeps it there, and it becomes a layer.
+    let clicked = click_map(&mut window, inside.x, inside.y);
+    wait(&mut window, "the way of the water", is_quiet);
+    hover_map(&mut window, beside);
+    window.run_steps(3);
+    wait(&mut window, "the way of the water", is_quiet);
+    let found = flow_found(&mut window).unwrap();
+    assert!(found.asked.is_fixed());
+    let Answer::Downhill(way) = &found.answer else {
+        panic!("not the way of the water")
+    };
+    assert_eq!(way, &downhill(clicked, LEAST_DEPTH));
+    assert!(is_enabled(&window, "Make a file"));
+    let file = folder.path().join("way.gpkg");
+    let context = window.ctx.clone();
+    let chosen = file.clone();
+    app(&mut window).write_flow_found(found, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(layers(&mut window)[0], "downhill");
+    let app_now = app(&mut window);
+    let LayerData::Vector(line) = &app_now.map.layers()[0].data else {
+        panic!("not a vector")
+    };
+    assert_eq!(line.style.colour, [20, 90, 200]);
+
+    // A pool less deep than asked is passed over.
+    write_in(&mut window, "Pass over hollows less deep than:", "3.5");
+    window.run_steps(3);
+    wait(&mut window, "the way of the water", is_quiet);
+    let found = flow_found(&mut window).unwrap();
+    let Answer::Downhill(way) = &found.answer else {
+        panic!("not the way of the water")
+    };
+    assert!(way.hollows.is_empty());
+    assert_eq!(way, &downhill(clicked, 3.5));
+
+    // What drains to the notch is the pool and the notch, or more when the place is moved onto the pixel beyond, which
+    // drains them too.
+    choose(&mut window, "Ask:", "What drains to here?");
+    assert!(flow_found(&mut window).is_none());
+    let notch = in_pool(&mut window, (30.0, 20.0));
+    let at_notch = click_map(&mut window, notch.x, notch.y);
+    wait(&mut window, "what drains there", is_quiet);
+    let found = flow_found(&mut window).unwrap();
+    let Answer::DrainsTo { watershed, .. } = &found.answer else {
+        panic!("not a watershed")
+    };
+    let scale = app(&mut window).view.unwrap().scale;
+    let snap = (10.0 * scale / placed.shorter_side()).round() as usize;
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let expected = placed
+        .drains_to(&field, at_notch, snap, &mut go_on)
+        .unwrap();
+    assert_eq!(
+        (watershed.outlet, watershed.cells, watershed.area),
+        (expected.outlet, expected.cells, expected.area)
+    );
+    assert!(watershed.cells >= 401, "{}", watershed.cells);
+    window.get_by_label("Drains here");
+    assert!(is_enabled(&window, "Make a file"));
+    let file = folder.path().join("shed.gpkg");
+    let chosen = file.clone();
+    app(&mut window).write_flow_found(found, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the file", is_quiet);
+    assert_eq!(layers(&mut window)[0], "watershed");
+    let app_now = app(&mut window);
+    let LayerData::Vector(outline) = &app_now.map.layers()[0].data else {
+        panic!("not a vector")
+    };
+    assert_eq!(outline.style.fill, 0.0);
+
+    // Making files leaves the map as it was, and so does another tool.
+    choose(&mut window, "Ask:", "Make files");
+    assert!(app(&mut window).flow_shown().is_none());
+    window.get_by_label("Make:");
+    choose(&mut window, "Ask:", "What drains to here?");
+    assert!(app(&mut window).flow_shown().is_some());
+    choose(&mut window, "Tool:", "Histogram");
+    assert!(app(&mut window).flow_shown().is_none());
 }

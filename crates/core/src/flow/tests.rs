@@ -5,6 +5,7 @@ use std::collections::{BinaryHeap, VecDeque};
 use std::ops::ControlFlow;
 
 use super::*;
+use crate::water::Outlet;
 
 /// Heights in memory, with what came out.
 #[derive(Debug)]
@@ -54,7 +55,7 @@ impl Source for Memory {
 }
 
 impl Sink for Memory {
-    fn filled(&mut self, window: Window, values: &[f64]) -> Result<()> {
+    fn filled(&mut self, window: Window, _heights: &[f64], values: &[f64]) -> Result<()> {
         Memory::put(self.width, &mut self.filled, window, values);
         Ok(())
     }
@@ -829,4 +830,395 @@ fn hectares_are_written_as_people_read_them() {
     assert_eq!(hectares(25_000.0), "2.50 ha");
     assert_eq!(hectares(3_456_789.0), "346 ha");
     assert_eq!(hectares(20.0), "0.0020 ha");
+}
+
+/// The flow of a layer kept to ask about places, worked out in tiles of `tile`, and what the same tiles give for the whole
+/// layer.
+fn field_in(
+    heights: &[f64],
+    width: usize,
+    tile: (usize, usize),
+    kept: usize,
+) -> (FlowField, Memory) {
+    let height = heights.len() / width;
+    let layout = Layout::new(width, height, tile);
+    let mut source = Memory::new(heights, width);
+    let field = FlowField::build(
+        layout,
+        &mut source,
+        measures(width, height),
+        (Affine::UNPLACED, None),
+        (&std::env::temp_dir(), (kept, kept)),
+        &mut |_| ControlFlow::Continue(()),
+    )
+    .unwrap();
+    let (memory, _, _) = flow_in(heights, width, tile, usize::MAX);
+    (field, memory)
+}
+
+/// The cell whose middle is at a place of an unplaced raster.
+fn cell_of((x, y): (f64, f64), width: usize) -> usize {
+    (-y - 0.5).round() as usize * width + (x - 0.5).round() as usize
+}
+
+fn step_length(from: usize, to: usize, width: usize) -> f64 {
+    match (from % width == to % width, from / width == to / width) {
+        (false, true) => ACROSS,
+        (true, false) => DOWN,
+        _ => ACROSS.hypot(DOWN),
+    }
+}
+
+/// The hollows along a way, over the whole layer: ground that filling raised, with the cells beside it, corners too, that
+/// it raised. Each with its first and last point on the way, its greatest depth and its area.
+fn hollows_whole(memory: &Memory, way: &[usize], least: f64) -> Vec<((usize, usize), f64, f64)> {
+    let width = memory.width;
+    let height = memory.heights.len() / width;
+    let depth = |cell: usize| memory.filled[cell] - memory.heights[cell];
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < way.len() {
+        if depth(way[index]).is_nan() || depth(way[index]) <= 0.0 {
+            index += 1;
+            continue;
+        }
+        let first = index;
+        while index + 1 < way.len() && depth(way[index + 1]) > 0.0 {
+            index += 1;
+        }
+        let mut seen = vec![false; memory.heights.len()];
+        let mut waiting = vec![way[first]];
+        seen[way[first]] = true;
+        let (mut deepest, mut cells) = (0.0f64, 0);
+        while let Some(cell) = waiting.pop() {
+            deepest = deepest.max(depth(cell));
+            cells += 1;
+            for (_, next) in neighbours(cell, width, height) {
+                if depth(next) > 0.0 && !seen[next] {
+                    seen[next] = true;
+                    waiting.push(next);
+                }
+            }
+        }
+        if deepest >= least {
+            found.push(((first, index), deepest, cells as f64 * ACROSS * DOWN));
+        }
+        index += 1;
+    }
+    found
+}
+
+fn check_downhill(heights: &[f64], width: usize, tile: (usize, usize), kept: usize, least: f64) {
+    let (field, memory) = field_in(heights, width, tile, kept);
+    let height = heights.len() / width;
+    let height_at = |(x, y): (usize, usize)| Ok(heights[y * width + x]);
+    for start in 0..heights.len() {
+        let found = field.downhill_from(
+            (start % width, start / width),
+            least,
+            &mut { height_at },
+            usize::MAX,
+            &mut |_| ControlFlow::Continue(()),
+        );
+        if heights[start].is_nan() {
+            assert_eq!(found.unwrap_err().to_string(), "there is no data there");
+            continue;
+        }
+        let found = found.unwrap();
+        let mut way = vec![start];
+        while let Some(next) = next_of(
+            *way.last().unwrap(),
+            memory.directions[*way.last().unwrap()],
+            width,
+            height,
+        ) {
+            way.push(next);
+        }
+        let cells: Vec<usize> = found
+            .line
+            .iter()
+            .map(|&place| cell_of(place, width))
+            .collect();
+        assert_eq!(
+            cells, way,
+            "{width} wide in tiles of {tile:?}, from {start}"
+        );
+        let length: f64 = way
+            .windows(2)
+            .map(|pair| step_length(pair[0], pair[1], width))
+            .sum();
+        assert!(
+            (found.length - length).abs() < 1e-9,
+            "{} {length}",
+            found.length
+        );
+        assert_eq!(found.along.len(), way.len());
+        assert_eq!(found.along.last().copied(), Some(found.length));
+        let end = *way.last().unwrap();
+        let (x, y) = (end % width, end / width);
+        let on_edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+        assert_eq!(
+            found.end,
+            if on_edge {
+                Outlet::Edge
+            } else {
+                Outlet::NoData
+            }
+        );
+        assert_eq!(found.drop(), heights[start] - heights[end]);
+        let expected = hollows_whole(&memory, &way, least);
+        assert_eq!(
+            found.hollows.len(),
+            expected.len(),
+            "{width} wide in tiles of {tile:?}, from {start}"
+        );
+        for (hollow, (points, depth, area)) in found.hollows.iter().zip(expected) {
+            assert_eq!(hollow.points, points);
+            assert!(
+                (hollow.depth - depth).abs() <= 1e-6 * depth.max(1.0),
+                "{} {depth}",
+                hollow.depth
+            );
+            assert_eq!(hollow.area, area);
+            assert!(hollow.is_whole);
+            let deepest = cell_of(hollow.deepest, width);
+            assert!(
+                (memory.filled[deepest] - memory.heights[deepest] - depth).abs()
+                    <= 1e-6 * depth.max(1.0)
+            );
+            assert!(
+                (hollow.level - memory.filled[deepest]).abs() <= 1e-6 * hollow.level.abs().max(1.0)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_way_of_water_follows_the_directions_to_where_it_leaves_the_layer_in_tiles_of_any_size() {
+    for (seed, (width, height)) in [(13, 9), (17, 23)].into_iter().enumerate() {
+        for holes in [false, true] {
+            let heights = rough(width, height, 6, holes, seed as u64 + 1);
+            for tile in TILES {
+                for least in [0.0, 2.0] {
+                    check_downhill(&heights, width, tile, usize::MAX, least);
+                }
+            }
+        }
+    }
+    for (width, height) in [(1, 20), (20, 1), (1, 1)] {
+        let heights = rough(width, height, 4, false, 3);
+        for tile in TILES {
+            check_downhill(&heights, width, tile, usize::MAX, 0.0);
+        }
+    }
+}
+
+#[test]
+fn the_way_of_water_is_the_same_from_tiles_kept_in_files() {
+    let heights = rough(17, 23, 6, true, 5);
+    for tile in [(4, 4), (5, 7)] {
+        check_downhill(&heights, 17, tile, 0, 1.0);
+    }
+}
+
+/// Ground that falls to the west, with a bowl 3 deep in it.
+fn sloping_bowl() -> (Vec<f64>, usize) {
+    let (width, height) = (30, 11);
+    let heights = (0..width * height)
+        .map(|cell| {
+            let (x, y) = ((cell % width) as isize, (cell / width) as isize);
+            match (x - 10).abs() <= 2 && (y - 5).abs() <= 2 {
+                true => 4.0,
+                false => x as f64,
+            }
+        })
+        .collect();
+    (heights, width)
+}
+
+#[test]
+fn the_way_of_water_names_the_hollows_it_crosses_with_their_depth_and_level() {
+    let (heights, width) = sloping_bowl();
+    let (field, _) = field_in(&heights, width, (7, 4), usize::MAX);
+    let height_at = |(x, y): (usize, usize)| Ok(heights[y * width + x]);
+    let downhill = field
+        .downhill_from((20, 5), 0.1, &mut { height_at }, usize::MAX, &mut |_| {
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert_eq!(downhill.end, Outlet::Edge);
+    assert_eq!(downhill.drop(), 20.0);
+    assert_eq!(downhill.line.len(), 21);
+    let [hollow] = &downhill.hollows[..] else {
+        panic!("{:?}", downhill.hollows);
+    };
+    // From the column 12 to the column 8.
+    assert_eq!(hollow.points, (8, 12));
+    assert_eq!((hollow.depth, hollow.level), (3.0, 7.0));
+    assert_eq!(hollow.area, 25.0 * ACROSS * DOWN);
+    assert!(hollow.is_whole);
+    // Deeper than any hollow on the way, so none is named.
+    let shallow = field
+        .downhill_from((20, 5), 3.5, &mut { height_at }, usize::MAX, &mut |_| {
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert!(shallow.hollows.is_empty());
+    // Measured only in part, it is at least as deep as found, and named.
+    let partly = field
+        .downhill_from((20, 5), 3.5, &mut { height_at }, 4, &mut |_| {
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    let [hollow] = &partly.hollows[..] else {
+        panic!("{:?}", partly.hollows);
+    };
+    assert!(!hollow.is_whole);
+    assert_eq!(hollow.area, 4.0 * ACROSS * DOWN);
+}
+
+/// Which cells drain to a cell: those whose water passes through it.
+fn drains_to_whole(directions: &[u8], width: usize, outlet: usize) -> Vec<bool> {
+    let height = directions.len() / width;
+    (0..directions.len())
+        .map(|start| {
+            if directions[start] == NO_DIRECTION {
+                return false;
+            }
+            let mut cell = start;
+            loop {
+                if cell == outlet {
+                    return true;
+                }
+                match next_of(cell, directions[cell], width, height) {
+                    Some(next) => cell = next,
+                    None => return false,
+                }
+            }
+        })
+        .collect()
+}
+
+/// The cells of a watershed of an unplaced raster, in the whole layer.
+fn cells_of(watershed: &Watershed, width: usize, height: usize) -> Vec<bool> {
+    let grid = watershed.grid(usize::MAX);
+    let (left, top) = (grid.transform[0] as usize, -grid.transform[3] as usize);
+    let mut cells = vec![false; width * height];
+    for (index, &inside) in grid.cells.iter().enumerate() {
+        if inside {
+            cells[(top + index / grid.width) * width + left + index % grid.width] = true;
+        }
+    }
+    cells
+}
+
+fn check_drains_to(heights: &[f64], width: usize, tile: (usize, usize), kept: usize) {
+    let (field, memory) = field_in(heights, width, tile, kept);
+    let height = heights.len() / width;
+    for outlet in 0..heights.len() {
+        let at = ((outlet % width) as f64 + 0.5, (outlet / width) as f64 + 0.5);
+        let found = field.drains_to(at, 0, &mut |_| ControlFlow::Continue(()));
+        if heights[outlet].is_nan() {
+            assert_eq!(found.unwrap_err().to_string(), "there is no data there");
+            continue;
+        }
+        let found = found.unwrap();
+        assert_eq!(cell_of(found.outlet, width), outlet);
+        assert_eq!(found.moved, 0.0);
+        let expected = drains_to_whole(&memory.directions, width, outlet);
+        assert_eq!(
+            cells_of(&found, width, height),
+            expected,
+            "{width} wide in tiles of {tile:?}, to {outlet}"
+        );
+        let count = expected.iter().filter(|&&it| it).count();
+        assert_eq!(found.cells, count as u64);
+        assert_eq!(found.area, count as f64 * ACROSS * DOWN);
+        assert_eq!(found.area, memory.drained[outlet]);
+    }
+}
+
+#[test]
+fn what_drains_to_a_place_is_every_cell_whose_water_passes_it_in_tiles_of_any_size() {
+    for (seed, (width, height)) in [(13, 9), (17, 23)].into_iter().enumerate() {
+        for holes in [false, true] {
+            let heights = rough(width, height, 6, holes, seed as u64 + 1);
+            for tile in TILES {
+                check_drains_to(&heights, width, tile, usize::MAX);
+            }
+        }
+    }
+    for (width, height) in [(1, 20), (20, 1), (1, 1)] {
+        let heights = rough(width, height, 4, false, 3);
+        for tile in TILES {
+            check_drains_to(&heights, width, tile, usize::MAX);
+        }
+    }
+    check_drains_to(&rough(17, 23, 6, true, 5), 17, (4, 4), 0);
+}
+
+#[test]
+fn a_place_is_moved_onto_the_cell_nearby_that_drains_most() {
+    let (width, height) = (17, 23);
+    let heights = rough(width, height, 6, true, 9);
+    let (field, memory) = field_in(&heights, width, (5, 7), usize::MAX);
+    for snap in [1, 3] {
+        for given in (0..heights.len()).step_by(7) {
+            let (x, y) = (given % width, given / width);
+            let found = field
+                .drains_to((x as f64 + 0.5, y as f64 + 0.5), snap, &mut |_| {
+                    ControlFlow::Continue(())
+                })
+                .unwrap();
+            let mut best: Option<(usize, f64, usize)> = None;
+            for (cell, &drained) in memory.drained.iter().enumerate() {
+                let far = (cell % width).abs_diff(x).pow(2) + (cell / width).abs_diff(y).pow(2);
+                if far > snap * snap || drained.is_nan() {
+                    continue;
+                }
+                if best.is_none_or(|(_, most, nearest)| {
+                    drained > most || drained == most && far < nearest
+                }) {
+                    best = Some((cell, drained, far));
+                }
+            }
+            let (cell, drained, far) = best.unwrap();
+            assert_eq!(cell_of(found.outlet, width), cell, "{snap} from {given}");
+            assert_eq!(found.area, drained);
+            assert_eq!(found.moved, (far as f64).sqrt());
+        }
+    }
+    let error = field.drains_to(
+        (0.5, 0.5),
+        MOST_SNAP + 1,
+        &mut |_| ControlFlow::Continue(()),
+    );
+    assert!(
+        error
+            .unwrap_err()
+            .to_string()
+            .contains("at most 1000 pixels")
+    );
+    let _ = height;
+}
+
+#[test]
+fn places_outside_the_layer_and_hollows_of_no_depth_are_refused() {
+    let (heights, width) = sloping_bowl();
+    let (field, _) = field_in(&heights, width, (7, 4), usize::MAX);
+    let outside = field.drains_to((30.0, 2.0), 0, &mut |_| ControlFlow::Continue(()));
+    assert_eq!(
+        outside.unwrap_err().to_string(),
+        "the place lies outside the layer"
+    );
+    let outside = field.drains_to((2.0, -0.5), 0, &mut |_| ControlFlow::Continue(()));
+    assert_eq!(
+        outside.unwrap_err().to_string(),
+        "the place lies outside the layer"
+    );
+    let height_at = |(x, y): (usize, usize)| Ok(heights[y * width + x]);
+    let negative = field.downhill_from((20, 5), -1.0, &mut { height_at }, usize::MAX, &mut |_| {
+        ControlFlow::Continue(())
+    });
+    assert!(negative.unwrap_err().to_string().contains("0 or more"));
 }

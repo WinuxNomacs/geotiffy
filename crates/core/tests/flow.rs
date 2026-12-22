@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use gdal::Dataset;
-use geotiffy_core::{FLOWS_OUT, FlowFiles, NO_DIRECTION, Raster};
+use geotiffy_core::{FLOWS_OUT, FlowFiles, NO_DIRECTION, Outlet, PlacedRaster, Raster};
 use test_files::GROUND_CORNER;
 
 fn go_on(_: f64) -> ControlFlow<()> {
@@ -473,4 +473,186 @@ fn streams_and_outlines_go_only_to_files_that_keep_their_columns_and_are_refused
         )
         .unwrap_err();
     assert!(error.to_string().contains("must be more than 0"), "{error}");
+}
+
+#[test]
+fn the_way_of_water_and_what_drains_to_a_place_are_found_on_the_map_and_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("ground.tif");
+    let size = (1100, 60);
+    test_files::write_surface(&heights, size, 1.0, |x, y| {
+        match (500..520).contains(&x) && (20..30).contains(&y) {
+            true => f32::NAN,
+            false => test_files::ground(x as f64 * 0.27, y as f64) as f32,
+        }
+    });
+    test_files::measure_in(&heights, "m");
+    let raster = Raster::open(&heights).unwrap();
+    let files = FlowFiles {
+        directions: Some(folder.path().join("directions.tif")),
+        drained: Some(folder.path().join("drained.tif")),
+        ..FlowFiles::default()
+    };
+    raster.flow(1, &files, false, &mut go_on).unwrap();
+    let directions = read(file(&files, |it| &it.directions)).values;
+    let drained = read(file(&files, |it| &it.drained)).values;
+    let source = read(&heights).values;
+    let field = raster.flow_field(1, &mut go_on).unwrap();
+    assert!(field.in_metres());
+    let largest = drained
+        .iter()
+        .copied()
+        .filter(|it| !it.is_nan())
+        .fold(0.0, f64::max);
+    assert!((field.largest_drained() / largest - 1.0).abs() < 1e-5);
+    let crs = raster.info().crs.clone();
+    let placed = PlacedRaster::new(Raster::open(&heights).unwrap(), crs.as_ref()).unwrap();
+    let corner = test_files::GROUND_CORNER;
+    let place = |(column, row): (usize, usize)| {
+        (corner.0 + column as f64 + 0.5, corner.1 - row as f64 - 0.5)
+    };
+    let cell_of = |(x, y): (f64, f64)| {
+        ((corner.1 - y - 0.5).round() as usize) * size.0 + (x - corner.0 - 0.5).round() as usize
+    };
+
+    // From a place in the second tile, along the directions written by `flow`, to where water leaves the layer.
+    let start = (1030, 31);
+    let downhill = placed
+        .downhill(&field, 1, place(start), 0.1, &mut go_on)
+        .unwrap();
+    let mut cell = start.1 * size.0 + start.0;
+    let mut way = vec![cell];
+    while let Some(next) = next_of(cell, directions[cell] as u8, size) {
+        way.push(next);
+        cell = next;
+    }
+    let cells: Vec<usize> = downhill.line.iter().map(|&it| cell_of(it)).collect();
+    assert_eq!(cells, way);
+    assert!(way.len() > 10, "{}", way.len());
+    let along: f64 = (downhill.line.windows(2))
+        .map(|it| (it[1].0 - it[0].0).hypot(it[1].1 - it[0].1))
+        .sum();
+    assert!((along / 0.9996 - downhill.length).abs() < 1e-6 * downhill.length);
+    assert_eq!(downhill.start_height, source[way[0]]);
+    assert_eq!(downhill.end_height, source[*way.last().unwrap()]);
+    let end = *way.last().unwrap();
+    let on_edge = end % size.0 == 0
+        || end / size.0 == 0
+        || end % size.0 == size.0 - 1
+        || end / size.0 == size.1 - 1;
+    assert_eq!(
+        downhill.end,
+        if on_edge {
+            Outlet::Edge
+        } else {
+            Outlet::NoData
+        }
+    );
+    let path = folder.path().join("downhill.gpkg");
+    let sources = [heights.as_path()];
+    downhill
+        .write(&path, crs.as_ref(), &sources, false)
+        .unwrap();
+    let (lines, written_crs) = features(&path, &["length", "drop"]);
+    let [(values, points)] = &lines[..] else {
+        panic!("{} lines", lines.len());
+    };
+    assert_eq!(values, &vec![downhill.length, downhill.drop()]);
+    assert_eq!(points, &downhill.line);
+    assert!(written_crs.contains("31N"), "{written_crs}");
+    let error = downhill
+        .write(&path, crs.as_ref(), &sources, false)
+        .unwrap_err();
+    assert!(error.to_string().contains("exists"), "{error}");
+    let error = downhill
+        .write(
+            &folder.path().join("way.dxf"),
+            crs.as_ref(),
+            &sources,
+            false,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("GeoPackage"), "{error}");
+
+    // Moved onto the cell nearby that drains most, it holds all that drains through that cell.
+    let watershed = placed
+        .drains_to(&field, place((600, 31)), 5, &mut go_on)
+        .unwrap();
+    let outlet = cell_of(watershed.outlet);
+    let near = (outlet % size.0).abs_diff(600).pow(2) + (outlet / size.0).abs_diff(31).pow(2);
+    assert!(near <= 25 && watershed.moved == (near as f64).sqrt());
+    assert!(
+        (watershed.area / drained[outlet] - 1.0).abs() < 1e-5,
+        "{} {}",
+        watershed.area,
+        drained[outlet]
+    );
+    assert!(watershed.cells > 20, "{}", watershed.cells);
+    let outline = folder.path().join("watershed.shp");
+    watershed.write(&outline, &sources, false).unwrap();
+    use gdal::vector::LayerAccess;
+    let dataset = Dataset::open(&outline).unwrap();
+    let mut layer = dataset.layer(0).unwrap();
+    let polygons: Vec<_> = layer.features().collect();
+    let [polygon] = &polygons[..] else {
+        panic!("{} polygons", polygons.len());
+    };
+    let index = polygon.field_index("area").unwrap();
+    assert_eq!(
+        polygon.field_as_double(index).unwrap(),
+        Some(watershed.area)
+    );
+    // A pixel is 1 by 1 on the map.
+    assert_eq!(polygon.geometry().unwrap().area(), watershed.cells as f64);
+    let mut names: Vec<_> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with("watershed."))
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "directions.tif",
+            "downhill.gpkg",
+            "drained.tif",
+            "ground.tif"
+        ]
+    );
+
+    // On ground where water runs from corner to corner, its cells touch only at their corners, and make one polygon.
+    let diagonal = folder.path().join("diagonal.tif");
+    test_files::write_surface(&diagonal, (40, 30), 1.0, |x, y| (x + y) as f32);
+    let corners = Raster::open(&diagonal)
+        .unwrap()
+        .flow_field(1, &mut go_on)
+        .unwrap();
+    let watershed = corners.drains_to((10.5, 10.5), 0, &mut go_on).unwrap();
+    assert_eq!(watershed.cells, 20);
+    let outline = folder.path().join("diagonal.gpkg");
+    watershed
+        .write(&outline, &[diagonal.as_path()], false)
+        .unwrap();
+    let (polygons, _) = features(&outline, &["area"]);
+    assert_eq!(polygons.len(), 1);
+
+    // Not over another layer, nor where there are no heights.
+    let other = folder.path().join("other.tif");
+    test_files::write_surface(&other, (50, 40), 1.0, |x, y| {
+        test_files::ground(x as f64, y as f64) as f32
+    });
+    let error = field
+        .downhill(
+            &Raster::open(&other).unwrap(),
+            1,
+            (3.0, 3.0),
+            0.1,
+            &mut go_on,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("another layer"), "{error}");
+    let error = placed
+        .downhill(&field, 1, place((505, 25)), 0.1, &mut go_on)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "there is no data there");
 }

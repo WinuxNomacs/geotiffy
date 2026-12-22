@@ -108,6 +108,8 @@ pub enum Action {
         std::sync::Arc<super::viewshed::Looked>,
         geotiffy_core::Sighting,
     ),
+    /// Asks where to write the way of the water from a place, or what drains to one, which becomes a layer.
+    WriteFlowFound(std::sync::Arc<super::flowing::Found>),
 }
 
 /// The layer whose name is being changed, and the new name.

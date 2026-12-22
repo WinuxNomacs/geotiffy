@@ -566,3 +566,43 @@ def test_files_are_compared_by_their_values(tmp_path):
     assert not apart.same and apart.bands == [] and "overlap" in apart.obstacle
     with pytest.raises(geotiffy.Error, match="tolerance"):
         raster.compare(raster, -1)
+
+
+def test_water_from_a_place_runs_down_the_valley_and_the_land_above_drains_to_it(tmp_path):
+    # A valley that falls to the east, with a hollow 3 m deep in it, on pixels of 1 m.
+    rows, columns = np.mgrid[0:40, 0:60]
+    ground = (100 - 0.5 * columns + abs(rows - 20)).astype("float32")
+    ground[18:23, 28:33] -= 3 + 0.5 * (columns[18:23, 28:33] - 28)
+    geotiffy.write(tmp_path / "ground.tif", ground, crs=32631, bounds=(WEST, NORTH - 40, WEST + 60, NORTH))
+    raster = geotiffy.open(tmp_path / "ground.tif")
+    field = raster.flow_field()
+    assert field.flow.raised > 0 and field.flow.largest_drained is not None
+    start = (WEST + 10.5, NORTH - 20.5)
+    way = field.downhill(start, path=tmp_path / "way.gpkg")
+    assert way.line[0] == start and way.outlet == "edge"
+    assert way.line[-1] == (WEST + 59.5, NORTH - 20.5)
+    assert way.length == pytest.approx(49 / 0.9996)
+    assert way.drop == pytest.approx(ground[20, 10] - ground[20, 59])
+    assert len(way.along) == len(way.line)
+    [hollow] = way.hollows
+    assert hollow.depth > 3 and hollow.level > ground[20, 33] - 0.01
+    assert 18 / 0.9996 < hollow.along < 28 / 0.9996
+    assert (tmp_path / "way.gpkg").exists()
+    # Deeper than the hollow, nothing is named.
+    assert field.downhill(start, least_depth=10).hollows == []
+
+    # Just beside the valley, the place is moved onto it; downstream of the hollow, all the valley above drains to it.
+    land = field.drains_to((WEST + 50.5, NORTH - 23.5), snap=3, watershed=tmp_path / "watershed.shp")
+    assert land.outlet == (WEST + 50.5, NORTH - 20.5)
+    assert land.moved == 3
+    assert land.pixels > 40 * 40
+    assert land.area == pytest.approx(land.pixels * GROUND)
+    assert (tmp_path / "watershed.shp").exists()
+    with pytest.raises(geotiffy.Error, match="outside"):
+        field.drains_to((WEST - 5, NORTH - 5))
+    with pytest.raises(geotiffy.Error, match="at most 1000"):
+        field.drains_to(start, snap=1001)
+    with pytest.raises(ValueError, match="overwrite"):
+        field.downhill(start, overwrite=True)
+    with pytest.raises(geotiffy.Error, match="exists"):
+        field.downhill(start, path=tmp_path / "way.gpkg")

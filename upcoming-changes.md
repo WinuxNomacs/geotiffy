@@ -13,22 +13,20 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Next: part 5, "Where does water from here go?" and "What drains to here?".
-2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
-3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
-4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-5. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+1. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
+2. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
+3. From raw surface to clean ground: repairs, smoothing, slope over a distance.
+4. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-6. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-7. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+5. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+6. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-8. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-9. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-10. Coming from QGIS: its styles and projects, raster attribute tables.
-11. The georeferencer.
-12. Other languages, once the text of the interface has settled.
-13. The review before the release, and 0.2.0.
+7. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+8. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+9. Coming from QGIS: its styles and projects, raster attribute tables.
+10. The georeferencer.
+11. Other languages, once the text of the interface has settled.
+12. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -58,11 +56,26 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
 
+- Water and sight, part 5: "Where does water from here go?" and "What drains to here?" (2026-12-21, branch `water-5-questions`), which
+  completes the phase ([plan and decisions](#planning-water-and-sight)). The engine (`crates/core/src/flow/field.rs`, `placed.rs`, tests
+  in `flow/tests.rs` and `crates/core/tests/flow.rs`): a `FlowField` keeps part 3's directions, drained area and filled depth in tiled
+  scratch files; `downhill` follows the water to where it leaves the layer, with its length and drop on the ground and the hollows it runs
+  through, the first deeper than the least depth named; `drains_to` moves the place onto the cell that drains most within `snap` pixels and
+  gives the land that drains there as a mask, an outline and an area. `geotiffy flow --path-from --path --drains-to --snap --watershed`
+  (`crates/geotiffy/src/flow.rs`, tests in `tests/command_line.rs`), Python's `raster.flow_field()` with `downhill` and `drains_to`
+  (`crates/python/geotiffy/_flow.py`, tests in `test_measuring.py` and `test_forked.py`). In the window (`app/flowing.rs`, tests in
+  `app/tests/analysing.rs` and `app/tests/scene3d.rs`), "Water flow" starts with "Ask:"; the first click works out the flow, then the way
+  follows the pointer, dashed through hollows, and a click keeps it; "What drains to here?" outlines the land that drains to a click; both
+  are drawn over the map and the ground in 3D, their numbers in the panel "Analyse", and "Make a file" writes a GeoPackage that becomes a
+  layer. Found and fixed on the way: forgetting another layer dropped the kept place, and a click while the flow was worked out was lost.
+  Windows 1182 Rust tests and 199 Python tests pass, Linux (el9) 1179 and 207; clippy, fmt, deny, ruff and mypy are clean (ruff would
+  reformat `crates/python/README.md`, as on `main`: for a branch of its own); the real window checked on Windows in 2D and 3D (`downhill.png`,
+  `way.png` and `watershed.png` in `check-window`) and in WSL.
 - Water and sight, part 4: streams and basins (2026-12-21, branch `water-4-streams`). The engine (`crates/core/src/flow/streams.rs`,
   `flow/basins.rs`, one more pass in `flow.rs`, tests in `flow/tests.rs` and `crates/core/tests/flow.rs`): streams are traced in pieces
   within each tile, their Strahler orders worked out on the graph of pieces of the whole layer, and the pieces between two joins written as
@@ -386,6 +399,10 @@ are those the [feature list](docs/qgis-raster-features.md#where-the-features-mar
 - "Water flow" takes a layer of any size at full detail in this phase: tiled methods, not a bound.
 - Basins are made only for outlets that drain at least the stream threshold: land that runs off elsewhere (the slivers one pixel wide
   along the edge and beside no data) gets no basin (asked when planning part 4).
+- "Where does water from here go?" runs on to where water leaves the layer; the stretches through hollows are dashed, and the first hollow
+  deeper than "Pass over hollows less deep than:" is named, since water gathers there first (asked when planning part 5).
+- Its path follows the pointer once the layer's flow is worked out, as the viewshed does, and a click fixes it; "What drains to here?"
+  takes a click only (asked when planning part 5).
 
 ### Design, in five parts
 
@@ -451,6 +468,30 @@ Planned in detail (2026-12-21, from the code of part 3):
 downhill to an outlet or a hollow, drawn as a line, with its length and drop) and "What drains to here?" (the watershed of the place, moved
 onto the strongest stream within a few pixels, drawn as an outline with its area; "Make a file" writes the polygon). From part 3's
 directions, worked out once for the layer and kept while it is unchanged; reading only the tiles the path or the watershed reaches.
+
+Planned in detail (2026-12-21, from the code of parts 3 and 4):
+- **The engine:** a `FlowField` of a heights band: part 3's passes write the directions, the area drained (Float32) and the depth that
+  filling adds (Float32, mostly 0) into tiled files of a `geotiffy-flow-` scratch folder, removed with it. The window keeps one for the layer
+  in use while its file is unchanged; Python keeps it in an object; the command line makes one for each run. From it:
+  - `downhill(place)`: the cells from `place` along the directions to where water leaves the layer (its edge, or ground without data),
+    read a tile at a time; the line through their centres, its length on the ground and its drop, and the stretches where it crosses ground
+    that filling raised (water that gathers there runs on only once the hollow is full), with the first hollow deeper than "Pass over
+    hollows less deep than:" (0.1 in the unit of the heights at first, as in "Fill with water"), worked out by `water.rs` from where the
+    line enters it.
+  - `drains_to(place, snap)`: first moved to the cell that drains most within `snap` pixels (0 for none), then every cell whose water
+    passes through it, labelled over tiles as part 4's basins are with that cell as the only outlet, and only on tiles that drain into
+    its tile; as a mask, an outline (`polygonize.rs`, corners joined) and its area.
+- **Command line:** `geotiffy flow ground.tif --path-from X,Y --path path.gpkg` and `--drains-to X,Y [--snap PIXELS] --watershed
+  watershed.gpkg` (with `--at-crs`, as `water` has), with the other files of `flow` or alone; JSON: length, drop, where it ends, the first
+  hollow; the area, the place moved to, the area drained there. Python: `field = raster.flow_field(band)`, `field.downhill(at=...)`,
+  `field.drains_to(at=..., snap=...)`, each result with `.write(path)`. Scripts give exact places, so `snap` is 0 there unless given.
+- **Window:** "Water flow" starts with "Ask:": "Where does water from here go?", "What drains to here?" and "Make files" (what it does now).
+  The first click on a layer works its flow out (with progress; seconds, or about a minute at 12000 x 12000 pixels); later clicks take a
+  moment. The path is drawn as a line, the stretches through hollows dashed, with its length, drop and end in the panel "Analyse" (changed while building: beside the question, as the viewshed's numbers are); the
+  watershed as an outline with its area, moved onto the strongest stream within about 10 points of the window. "Make a file" writes the
+  line or the polygon (GeoPackage), which becomes a layer. In 3D, the click is taken on the surface and both are drawn over it.
+- **Bounds:** the scratch files take about 9 bytes a pixel (some 1.3 GB at 12000 x 12000), only one layer's at a time; a path is at most
+  the cells of the layer, without a loop since D8 has none.
 
 ### What can go wrong (each gets a test)
 

@@ -120,7 +120,10 @@ pub use features_3d::{
     Shapes3d,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
-pub use flow::{FLOWS_OUT, Flow, FlowFiles, MOST_STREAMS, NO_DIRECTION, STREAM_COLUMNS};
+pub use flow::{
+    Downhill, FLOWS_OUT, Flow, FlowField, FlowFiles, Hollow, MOST_SNAP, MOST_STREAMS, MaskGrid,
+    NO_DIRECTION, STREAM_COLUMNS, Watershed,
+};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use identify::{BandValue, Number, Pixel, number_text};

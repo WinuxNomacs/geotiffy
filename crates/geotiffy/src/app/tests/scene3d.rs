@@ -1053,3 +1053,60 @@ fn what_an_eye_sees_lies_over_the_ground_where_it_is_clicked() {
     assert_eq!(middle(&mut window), bare);
     assert!(shapes_on_card(&mut window, layer).is_empty());
 }
+
+#[test]
+fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
+    use crate::app::flowing::Answer;
+
+    // A pool with a notch to the east, in ground that falls to the east.
+    let (_folder, path) = file(|path| {
+        test_files::write_surface(path, (40, 40), 1.0, |column, row| {
+            let inside =
+                |from: usize, to: usize| (from..to).contains(&column) && (from..to).contains(&row);
+            let ground = 2.0 - column as f32 * 0.02;
+            match (column, row) {
+                _ if inside(10, 30) => 0.0,
+                (30, 20) => 3.0,
+                _ if inside(9, 31) => 5.0,
+                _ => ground,
+            }
+        })
+    });
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let layer = app(&mut window).map.layers()[0].id();
+    click(&mut window, "More for map");
+    click(&mut window, "Analyse");
+    choose(&mut window, "Tool:", "Water flow");
+    choose(&mut window, "Ask:", "What drains to here?");
+    assert!(app(&mut window).scene.is_some());
+    // The first click works out the flow, and finds what drains to the place under it.
+    let at = app(&mut window).canvas.center() + vec2(0.0, 40.0);
+    let place = ground_at(&mut window, at);
+    click_at(&mut window, at);
+    wait(&mut window, "the flow", is_quiet);
+    assert!(app(&mut window).analysing.flowing.knows(layer, 1));
+    let found = app(&mut window).analysing.flowing.found().unwrap().clone();
+    assert!(found.asked.is_fixed());
+    let Answer::DrainsTo { watershed, .. } = &found.answer else {
+        panic!("not a watershed")
+    };
+    assert!(watershed.cells >= 1);
+    assert!(app(&mut window).flow_shown().is_some());
+    assert!(app(&mut window).scene.is_some());
+
+    // The way of the water starts under the pointer on the ground.
+    choose(&mut window, "Ask:", "Where does water from here go?");
+    window.hover_at(at);
+    window.run_steps(3);
+    wait(&mut window, "the way of the water", is_quiet);
+    let found = app(&mut window).analysing.flowing.found().unwrap().clone();
+    let Answer::Downhill(way) = &found.answer else {
+        panic!("not the way of the water")
+    };
+    let start = way.line[0];
+    assert!(
+        (start.0 - place.0).abs() <= 0.5 && (start.1 - place.1).abs() <= 0.5,
+        "{start:?} {place:?}"
+    );
+    assert_eq!(way.end, geotiffy_core::Outlet::Edge);
+}
