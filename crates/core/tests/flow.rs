@@ -261,3 +261,213 @@ fn two_files_of_one_name_or_none_at_all_are_refused_and_the_work_can_be_stopped(
     names.sort();
     assert_eq!(names, ["ground.tif"]);
 }
+
+/// Each feature of the first layer of a vector file: the numbers in these columns, and the points of its shape.
+fn features(path: &Path, columns: &[&str]) -> (Vec<(Vec<f64>, Vec<(f64, f64)>)>, String) {
+    use gdal::vector::LayerAccess;
+    let dataset = Dataset::open(path).unwrap();
+    let mut layer = dataset.layer(0).unwrap();
+    let crs = layer.spatial_ref().unwrap().to_wkt().unwrap();
+    let found = layer
+        .features()
+        .map(|feature| {
+            let values = (columns.iter())
+                .map(|name| {
+                    let index = feature.field_index(name).unwrap();
+                    feature.field_as_double(index).unwrap().unwrap()
+                })
+                .collect();
+            let mut points = Vec::new();
+            feature.geometry().unwrap().get_points(&mut points);
+            (values, points.iter().map(|it| (it.0, it.1)).collect())
+        })
+        .collect();
+    (found, crs)
+}
+
+#[test]
+fn streams_basins_and_their_outlines_are_written_where_the_layer_lies() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("ground.tif");
+    let size = (1100, 60);
+    test_files::write_surface(&heights, size, 1.0, |x, y| {
+        match (500..520).contains(&x) && (20..30).contains(&y) {
+            true => f32::NAN,
+            false => test_files::ground(x as f64 * 0.27, y as f64) as f32,
+        }
+    });
+    let raster = Raster::open(&heights).unwrap();
+    // About 1000 pixels of a little more than 1 square metre.
+    assert_eq!(raster.stream_area(), 1000.0);
+    let files = FlowFiles {
+        drained: Some(folder.path().join("drained.tif")),
+        streams: Some(folder.path().join("streams.gpkg")),
+        basins: Some(folder.path().join("basins.tif")),
+        basin_outlines: Some(folder.path().join("basins.gpkg")),
+        stream_area: Some(300.0),
+        ..FlowFiles::default()
+    };
+    let mut reported = Vec::new();
+    let flow = raster
+        .flow(1, &files, false, &mut |done| {
+            reported.push(done);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+    assert!(reported.is_sorted() && reported.last() == Some(&1.0));
+    assert_eq!(flow.tiles, 2);
+    assert_eq!(flow.stream_area, Some(300.0));
+    let source = read(&heights);
+    let drained = read(file(&files, |it| &it.drained));
+    let basins = read(file(&files, |it| &it.basins));
+    assert_eq!((basins.kind.as_str(), basins.nodata), ("UInt32", Some(0.0)));
+    assert_eq!(
+        (basins.transform, &basins.projection),
+        (source.transform, &source.projection)
+    );
+    let count = flow.basins.unwrap();
+    assert!(count > 3, "{flow:?}");
+    let highest = basins.values.iter().copied().fold(0.0, f64::max);
+    assert_eq!(highest as usize, count);
+    // Each cell with a basin drains to an outlet that drains enough, and its basin holds all the cells upstream of it.
+    let mut cells_in = vec![0usize; count + 1];
+    for (cell, &basin) in basins.values.iter().enumerate() {
+        cells_in[basin as usize] += 1;
+        if source.values[cell] == test_files::NODATA {
+            assert_eq!(basin, 0.0);
+        }
+    }
+    assert!(cells_in[1..].iter().all(|&it| it > 0));
+
+    // A polygon around each basin, also where its cells touch only at a corner, which basins of diagonal steps often do.
+    let (outlines, crs) = features(file(&files, |it| &it.basin_outlines), &["DN"]);
+    assert_eq!(flow.outlines, Some(count));
+    assert_eq!(outlines.len(), count);
+    let mut numbers: Vec<usize> = outlines.iter().map(|it| it.0[0] as usize).collect();
+    numbers.sort();
+    assert_eq!(numbers, (1..=count).collect::<Vec<_>>());
+    assert!(crs.contains("31N"), "{crs}");
+    let mut parts = 0;
+    for basin in 1..=count {
+        let mut seen = vec![false; basins.values.len()];
+        for start in 0..seen.len() {
+            if seen[start] || basins.values[start] != basin as f64 {
+                continue;
+            }
+            parts += 1;
+            let mut open = vec![start];
+            seen[start] = true;
+            while let Some(cell) = open.pop() {
+                let (x, y) = (cell % size.0, cell / size.0);
+                let sides = [
+                    (x + 1, y),
+                    (x.wrapping_sub(1), y),
+                    (x, y + 1),
+                    (x, y.wrapping_sub(1)),
+                ];
+                for (x, y) in sides {
+                    let next = y * size.0 + x;
+                    if x < size.0
+                        && y < size.1
+                        && !seen[next]
+                        && basins.values[next] == basin as f64
+                    {
+                        seen[next] = true;
+                        open.push(next);
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        parts > count,
+        "no basin touches itself only at a corner: {parts}"
+    );
+
+    // Lines with their order, what drains through their last cell and their length, from cell centre to cell centre.
+    let (streams, crs) = features(
+        file(&files, |it| &it.streams),
+        &["strahler", "drains", "length"],
+    );
+    assert_eq!(flow.streams, Some(streams.len()));
+    assert!(crs.contains("31N"), "{crs}");
+    let corner = test_files::GROUND_CORNER;
+    let mut highest = 0.0f64;
+    for (values, points) in &streams {
+        let (order, drains, length) = (values[0], values[1], values[2]);
+        highest = highest.max(order);
+        assert!(order >= 1.0 && drains >= 300.0);
+        let along: f64 = points
+            .windows(2)
+            .map(|it| (it[1].0 - it[0].0).hypot(it[1].1 - it[0].1))
+            .sum();
+        // On the ground, where the metres of UTM are a little shorter there.
+        assert!(
+            (along / 0.9996 - length).abs() < 1e-4 * length.max(1.0),
+            "{along} {length}"
+        );
+        for &(x, y) in points {
+            let (column, row) = ((x - corner.0 - 0.5).round(), (corner.1 - y - 0.5).round());
+            assert!(
+                (x - corner.0 - 0.5 - column).abs() < 1e-6
+                    && (corner.1 - y - 0.5 - row).abs() < 1e-6
+            );
+            let cell = row as usize * size.0 + column as usize;
+            assert!(drained.values[cell] >= 300.0 / 1.001, "{x} {y}");
+        }
+    }
+    assert!(highest >= 2.0, "{highest}");
+}
+
+#[test]
+fn streams_and_outlines_go_only_to_files_that_keep_their_columns_and_are_refused_before_the_work() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("ground.tif");
+    test_files::write_surface(&heights, (60, 40), 1.0, |x, y| {
+        test_files::ground(x as f64, y as f64) as f32
+    });
+    let raster = Raster::open(&heights).unwrap();
+    let in_drawing = FlowFiles {
+        streams: Some(folder.path().join("streams.dxf")),
+        ..FlowFiles::default()
+    };
+    let error = raster.flow(1, &in_drawing, false, &mut go_on).unwrap_err();
+    assert!(error.to_string().contains("GeoPackage"), "{error}");
+    // Outlines that are there already stop it before anything is written.
+    std::fs::write(folder.path().join("basins.gpkg"), "").unwrap();
+    let there = FlowFiles {
+        basins: Some(folder.path().join("basins.tif")),
+        basin_outlines: Some(folder.path().join("basins.gpkg")),
+        ..FlowFiles::default()
+    };
+    let error = raster.flow(1, &there, false, &mut go_on).unwrap_err();
+    assert!(error.to_string().contains("exists"), "{error}");
+    assert!(!folder.path().join("basins.tif").exists());
+    // Outlines alone leave no file of basins behind.
+    let alone = FlowFiles {
+        basin_outlines: Some(folder.path().join("outlines.shp")),
+        stream_area: Some(50.0),
+        ..FlowFiles::default()
+    };
+    let flow = raster.flow(1, &alone, false, &mut go_on).unwrap();
+    assert_eq!(flow.outlines, flow.basins);
+    let mut names: Vec<_> = std::fs::read_dir(folder.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with("outlines."))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["basins.gpkg", "ground.tif"]);
+    let error = raster
+        .flow(
+            1,
+            &FlowFiles {
+                stream_area: Some(-1.0),
+                ..alone
+            },
+            true,
+            &mut go_on,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("more than nothing"), "{error}");
+}
