@@ -554,6 +554,8 @@ fn a_style_that_is_saved_is_there_when_the_file_is_opened_again() {
     assert_eq!(style(&mut window, 0), chosen);
     click(&mut window, "More for map");
     click(&mut window, "Style");
+    // The panel measures the raster first, and a click before it is quiet can miss.
+    wait(&mut window, "the panel", is_quiet);
     click(&mut window, "First look");
     wait(&mut window, "the first look", is_quiet);
     assert!(matches!(
@@ -575,6 +577,7 @@ fn a_damaged_style_file_is_named_and_the_file_opens_all_the_same() {
     assert!(app(&mut window).messages.is_empty());
     click(&mut window, "More for map");
     click(&mut window, "Style");
+    wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     assert!(Style::load(&Style::beside(&path)).is_ok());
