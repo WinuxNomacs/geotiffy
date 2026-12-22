@@ -436,7 +436,8 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    `table`, `write_drawing`; tests in `crates/core/tests/sections.rs`), the drawing through `lines.rs` (now with layers and plain TEXT,
    which GDAL's MTEXT escapes), and `geotiffy sections` (`crates/geotiffy/src/sections.rs`, documented, tested in
    `tests/command_line.rs`; 16 breaks seen failing). The DXF passes ezdxf's audit. Values are those of the nearest pixel, as profiles
-   have them, which puts areas up to half a pixel off: the grid check shows it. Next: Python, then the window.
+   have them, which puts areas up to half a pixel off: the grid check shows it. Python's `geotiffy.sections` (`_tools.py`, results
+   `Sections`, `Section`, `SectionVolumes`; `test_tools.py`, in `docs/python.md`) is built and tested. Next: the window.
 2. **Area of each value in each zone.** For a raster of whole numbers, "Zones" adds the area of each value in each zone, in hectares (square
    metres on the command line, as its zones) and percent of the zone. `zones --values`, Python `zones(..., values=True)`.
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers

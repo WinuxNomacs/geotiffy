@@ -498,6 +498,70 @@ class ChangedArea:
     """Where it lies, in the coordinates of the later survey."""
 
 
+@dataclass(frozen=True, eq=False)
+class Section:
+    """A section across a line, square to it on the ground, with places from its left end to its right one, looking along the
+    line."""
+
+    along: float
+    """How far along the line it lies."""
+    x: float
+    y: float
+    """Where it crosses the line."""
+    left: tuple[float, float]
+    right: tuple[float, float]
+    """Its ends."""
+    offsets: npt.NDArray[np.float64]
+    """How far to the right of the line each place lies, negative to its left."""
+    xs: npt.NDArray[np.float64]
+    ys: npt.NDArray[np.float64]
+    values: npt.NDArray[np.float64]
+    """One row for each surface, in their order, with the value of the nearest pixel at each place. NaN where there is no data,
+    and beside a surface."""
+    cut_area: float | None
+    fill_area: float | None
+    """With two surfaces, the area of the section where the second lies below the first and where above it, as drawn."""
+    without_data: float | None
+    """With two surfaces, how much of its width one of them has no data on."""
+    cut_to_next: float | None
+    fill_to_next: float | None
+    """With two surfaces, the volumes between it and the next, the mean of their areas times the distance between them.
+    `None` for the last."""
+
+
+@dataclass(frozen=True)
+class SectionVolumes:
+    """The cut and fill of the second surface against the first along all sections, from the sections and, as a check, from
+    every pixel in the strip that they cover. The two differ where the ground changes sharply between sections."""
+
+    cut: float
+    fill: float
+    grid_cut: float
+    grid_fill: float
+
+    @property
+    def net(self) -> float:
+        """What was added less what was taken away, from the sections."""
+        return self.fill - self.cut
+
+
+@dataclass(frozen=True, eq=False)
+class Sections:
+    """Sections across a line, at even distances along it and one at its end."""
+
+    sections: list[Section]
+    length: float
+    """Of the line."""
+    in_metres: bool
+    """Whether distances, areas and volumes are in metres on the ground. If not, they are in units of the first file."""
+    units: list[str | None]
+    """Of the values of each surface."""
+    crossing: list[tuple[int, int]]
+    """Pairs of sections, counted from 0, that cross each other where the line bends sharply for their width."""
+    volumes: SectionVolumes | None
+    """With two surfaces."""
+
+
 @dataclass(frozen=True)
 class ChangedAreas:
     """The areas of cut and fill that were written, with the totals."""

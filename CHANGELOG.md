@@ -195,7 +195,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Sections across a line:** `geotiffy sections before.tif after.tif --line ... --every 20 --width 60` reads the surfaces across a
   line at even distances along it, square to it on the ground. With two surfaces it gives the cut and fill in each section and between
   them by average end areas, beside the cut and fill of every pixel in the strip as a check. `--drawing sections.dxf` draws them flat
-  and at true scale, one under the other, for CAD; `--json` and `--csv` give every place.
+  and at true scale, one under the other, for CAD; `--json` and `--csv` give every place. The same is `geotiffy.sections(...)` in Python.
 
 ## 0.1.0 - 2026-12-16
 

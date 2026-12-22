@@ -5,8 +5,9 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 
 use geotiffy_core::{
-    Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, Profile, ProfileValues,
-    Range, Rim, Ruler, Seeing, Shift, Sighting, SurveyedPoints, Values, ZoneName, Zones,
+    Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, PlacedRaster, Profile,
+    ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, SurveyedPoints, Values,
+    ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,7 +15,7 @@ use pyo3::prelude::*;
 use crate::crs::read;
 use crate::options::{range_of, unknown};
 use crate::projects::GivenTable;
-use crate::raster::{Named, Opened, Raster};
+use crate::raster::{Named, Opened, Raster, Source};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
@@ -1240,4 +1241,152 @@ pub fn validate(
         });
         Ok((check.blocks, check.damaged, damage.collect()))
     })?
+}
+
+/// Sections across a line. Not a number where there is no data.
+#[derive(IntoPyObject)]
+pub struct SectionsFound {
+    length: f64,
+    in_metres: bool,
+    units: Vec<Option<String>>,
+    crossing: Vec<(usize, usize)>,
+    sections: Vec<SectionFound>,
+    volumes: Option<SectionVolumes>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SectionFound {
+    along: f64,
+    x: f64,
+    y: f64,
+    left: (f64, f64),
+    right: (f64, f64),
+    offsets: Vec<f64>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    /// For each surface, at each place.
+    values: Vec<Vec<f64>>,
+    cut_area: Option<f64>,
+    fill_area: Option<f64>,
+    without_data: Option<f64>,
+    cut_to_next: Option<f64>,
+    fill_to_next: Option<f64>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SectionVolumes {
+    cut: f64,
+    fill: f64,
+    grid_cut: f64,
+    grid_fill: f64,
+}
+
+/// Sections across a line over surfaces that are opened anew, with the cut and fill of the second against the first when there
+/// are two, and a drawing of them when one is asked for, whose layers have `names`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn sections(
+    py: Python,
+    sources: Vec<Named>,
+    names: Vec<String>,
+    line: Corners,
+    every: f64,
+    width: f64,
+    crs: Option<String>,
+    band: usize,
+    drawing: Option<PathBuf>,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<SectionsFound> {
+    let crs = read(crs)?;
+    let sources: Vec<Source> = (sources.iter())
+        .map(|source| source.source(py))
+        .collect::<PyResult<_>>()?;
+    if sources.is_empty() {
+        return Err(PyValueError::new_err("sections take one surface or more"));
+    }
+    py.detach(|| {
+        let rasters: Vec<geotiffy_core::Raster> = (sources.iter())
+            .map(|source| source.open().map_err(failed))
+            .collect::<PyResult<_>>()?;
+        let map = crs.or_else(|| rasters[0].info().crs.clone());
+        let placed: Vec<PlacedRaster> = (rasters.into_iter())
+            .map(|raster| PlacedRaster::new(raster, map.as_ref()))
+            .collect::<geotiffy_core::Result<_>>()
+            .map_err(failed)?;
+        let step = (placed.iter())
+            .map(PlacedRaster::shorter_side)
+            .fold(f64::INFINITY, f64::min);
+        let ruler = Ruler::new(map.as_ref()).map_err(failed)?;
+        let sections = Sections::across(&line, &ruler, every, width, step).map_err(failed)?;
+        let bands: Vec<(&PlacedRaster, usize)> = placed.iter().map(|it| (it, band)).collect();
+        let two = placed.len() == 2;
+        let (values, compared) = job::run(progress, |on_progress| {
+            let share = if two { 0.5 } else { 1.0 };
+            let values = sections.values(&bands, &mut |done| on_progress(done * share))?;
+            let compared = match two {
+                true => {
+                    let compared = sections.compare(&values, 0, 1)?;
+                    let grid = sections.volumes_in_strip(
+                        (placed[0].raster(), band),
+                        (placed[1].raster(), band),
+                        map.as_ref(),
+                        &mut |done| on_progress(0.5 + done * 0.5),
+                    )?;
+                    Some((compared, grid))
+                }
+                false => None,
+            };
+            if let Some(drawing) = &drawing {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                let files: Vec<&std::path::Path> = (placed.iter())
+                    .map(|it| it.raster().info().path.as_path())
+                    .collect();
+                sections.write_drawing(&values, &names, drawing, &files, overwrite)?;
+            }
+            Ok((values, compared))
+        })?;
+        let number = |value: &Option<f64>| value.unwrap_or(f64::NAN);
+        let list = (sections.list.iter().zip(&values).enumerate())
+            .map(|(index, (section, found))| {
+                let [left, right] = section.ends();
+                let points = &section.across.points;
+                let area = compared.as_ref().map(|(it, _)| it.areas[index]);
+                let next = compared.as_ref().and_then(|(it, _)| it.between.get(index));
+                SectionFound {
+                    along: section.along,
+                    x: section.centre.0,
+                    y: section.centre.1,
+                    left,
+                    right,
+                    offsets: (0..points.len()).map(|it| section.offset(it)).collect(),
+                    xs: points.iter().map(|it| it.place.0).collect(),
+                    ys: points.iter().map(|it| it.place.1).collect(),
+                    values: (found.iter())
+                        .map(|it| it.values.iter().map(number).collect())
+                        .collect(),
+                    cut_area: area.map(|it| it.cut),
+                    fill_area: area.map(|it| it.fill),
+                    without_data: area.map(|it| it.without_data),
+                    cut_to_next: next.map(|it| it.cut),
+                    fill_to_next: next.map(|it| it.fill),
+                }
+            })
+            .collect();
+        Ok(SectionsFound {
+            length: sections.length,
+            in_metres: sections.in_metres,
+            units: (values.first().into_iter().flatten())
+                .map(|it| it.unit.clone())
+                .collect(),
+            crossing: sections.crossing.clone(),
+            sections: list,
+            volumes: compared.map(|(compared, grid)| SectionVolumes {
+                cut: compared.total.cut,
+                fill: compared.total.fill,
+                grid_cut: grid.cut,
+                grid_fill: grid.fill,
+            }),
+        })
+    })
 }

@@ -8,9 +8,11 @@ from collections.abc import Iterable, Mapping
 from typing import Literal, TypeAlias, Unpack
 
 from . import _engine
-from ._basics import Path, tell, to_path, to_whole
+from ._basics import Path, Progress, tell, to_corners, to_count, to_path, to_whole
+from ._crs import AnyCrs, definition
 from ._options import Changes, wanted
 from ._raster import Raster, Terrain, to_source
+from ._results import Section, Sections, SectionVolumes, arrays
 
 Index: TypeAlias = Literal["ndvi", "ndre", "ndwi", "savi", "evi", "vari", "exg", "gli"]
 Part: TypeAlias = Literal["blue", "green", "red", "red_edge", "nir"]
@@ -43,6 +45,52 @@ def stack(
     """
     request, progress = wanted("stack", options, to_bands(bands))
     tell(_engine.join(to_sources(sources), True, to_path(path), request, progress))
+
+
+def sections(
+    sources: Iterable[Raster | Path],
+    line: Iterable[tuple[float, float]],
+    every: float,
+    width: float,
+    crs: AnyCrs | None = None,
+    *,
+    band: int = 1,
+    drawing: Path | None = None,
+    overwrite: bool = False,
+    progress: Progress | None = None,
+) -> Sections:
+    """Sections across a line, as for a road, a channel or a bank: one every `every` along it from its start, and one at its
+    end, each `width` wide, half on each side, and square to the line on the ground. With two surfaces, the cut and fill of the
+    second against the first.
+
+        found = geotiffy.sections(["may.tif", "june.tif"], [(500050, 3999850), (500250, 3999850)], every=20, width=60)
+        print(found.volumes.cut, found.volumes.grid_cut)
+
+    line: its corners, each with its x and y, in the coordinates of the first surface or in those of `crs`.
+    every, width: in metres on the ground, or in units of the first surface where it has no coordinate system.
+    drawing: a DXF file to draw the sections in, each flat and at true scale, one under the other, with a layer for each
+        surface, named after its file.
+    """
+    listed = to_list(sources)
+    if not listed:
+        raise ValueError("sections take one surface or more")
+    names = [to_name(source) for source in listed]
+    names = [name if names.count(name) == 1 else f"{name}_{index + 1}" for index, name in enumerate(names)]
+    found = _engine.sections(
+        [to_source(source) for source in listed],
+        names,
+        to_corners(line, 2),
+        float(every),
+        float(width),
+        definition(crs),
+        to_count(band),
+        None if drawing is None else to_path(drawing),
+        overwrite,
+        progress,
+    )
+    volumes = found.pop("volumes")
+    found["sections"] = [Section(**arrays(section)) for section in found["sections"]]
+    return Sections(**found, volumes=None if volumes is None else SectionVolumes(**volumes))
 
 
 def calculate(

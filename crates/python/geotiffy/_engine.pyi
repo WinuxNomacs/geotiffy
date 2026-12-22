@@ -52,6 +52,7 @@ __all__ = [
     "save_project",
     "save_project_picture",
     "save_vector_style",
+    "sections",
     "sieve",
     "stats",
     "terrain",
@@ -285,6 +286,18 @@ def histogram(
 ) -> tuple[list[float], list[int]] | None: ...
 def count_values(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def profile(raster: Raster, line: list[tuple[float, float]], crs: str | None, band: int) -> dict[str, Any]: ...
+def sections(
+    sources: list[_Source],
+    names: list[str],
+    line: list[tuple[float, float]],
+    every: float,
+    width: float,
+    crs: str | None,
+    band: int,
+    drawing: str | None,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
 def sample(
     raster: Raster,
     band: int,

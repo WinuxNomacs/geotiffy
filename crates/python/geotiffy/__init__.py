@@ -48,6 +48,9 @@ from ._results import (
     Profile,
     Sample,
     SampleSummary,
+    Section,
+    Sections,
+    SectionVolumes,
     Shift,
     Stats,
     ValueCounts,
@@ -59,7 +62,7 @@ from ._results import (
     Zone,
     ZoneValue,
 )
-from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, stack
+from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, sections, stack
 from ._vector import Column, Feature, FileLayer, Vector, layers, open_points, open_vector
 from ._writing import NewRaster, create, write
 
@@ -109,6 +112,9 @@ __all__ = [
     "RoughPicture",
     "Sample",
     "SampleSummary",
+    "Section",
+    "SectionVolumes",
+    "Sections",
     "Shift",
     "Stats",
     "UnsavedEdits",
@@ -140,6 +146,7 @@ __all__ = [
     "open_project",
     "open_vector",
     "rasters",
+    "sections",
     "stack",
     "write",
 ]
