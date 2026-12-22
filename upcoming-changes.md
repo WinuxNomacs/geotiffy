@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Next: part 4, streams and basins.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is planned with the user's answer and being built on `water-4-streams`.
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -369,6 +369,8 @@ are those the [feature list](docs/qgis-raster-features.md#where-the-features-mar
   a bathtub, and says that real water would run out at the spill height.
 - The curve of height, area and volume is only inside "Fill with water" (it stays "Out" as a tool of its own).
 - "Water flow" takes a layer of any size at full detail in this phase: tiled methods, not a bound.
+- Basins are made only for outlets that drain at least the stream threshold: land that runs off elsewhere (the slivers one pixel wide
+  along the edge and beside no data) gets no basin (asked when planning part 4).
 
 ### Design, in five parts
 
@@ -414,6 +416,21 @@ water leaves the layer, 255 without data.
 **4. Streams and basins.** From part 3: streams, where the drained area is at least "Streams drain at least:" (hectares), as lines with their
 order (Strahler, 1957), followed across tiles; basins, each the land that drains to one outlet, as a raster and as polygons (`polygonize.rs`).
 `geotiffy flow --streams --basins`, Python.
+
+Planned in detail (2026-12-21, from the code of part 3):
+- **Streams:** each stretch between two joins (a link) is one line, from the centre of its first cell to that of the cell it joins, so lines
+  meet; with its `order`, the area it `drains` at its lower end and its `length`. In the pass of the drained area, each tile traces its
+  stretches and keeps their points in the Store; what crosses its edge goes into a small graph of pieces, on which the orders are worked out
+  for the whole layer; then the pieces are joined across edges and written. To GeoJSON, a Shapefile, a GeoPackage or DXF by the ending
+  (`lines.rs`). More than 1 000 000 lines are refused unless more are allowed, as polygons are. The threshold at first is the area of about
+  1000 cells, rounded to 1, 2 or 5 times a power of ten hectares; on a raster not in metres, hectares are 10 000 of its square units.
+- **Basins:** each cell gets the number of the outlet its water leaves by (the edge of the layer or ground without data), worked out over
+  tiles as the drained area is: each tile labels its cells by where their water leaves it, the labels are linked across edges, and a second
+  pass writes the numbers (UInt32, 0 for no basin). Polygons from that raster with `polygonize.rs`.
+- **Command line and Python:** `geotiffy flow ground.tif --streams streams.gpkg --stream-area 5 --basins basins.tif --basin-outlines
+  basins.gpkg`; `raster.flow(streams=..., stream_area=..., basins=..., basin_outlines=...)`.
+- **Window:** "Make:" in "Water flow" gains "Streams" (with "Streams drain at least:", coloured and thicker as the order rises), "Basins"
+  (each its own colour) and "Basin outlines".
 
 **5. Two plain questions at a click.** In "Water flow" too, without filling anything first: "Where does water from here go?" (the path
 downhill to an outlet or a hollow, drawn as a line, with its length and drop) and "What drains to here?" (the watershed of the place, moved
