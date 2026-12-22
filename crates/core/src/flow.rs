@@ -2,11 +2,13 @@
 //! area that drains through it. Worked out at full detail on a layer of any size, a tile at a time: the tiles pass only what
 //! lies along their edges to each other, and wait between the steps in memory or, past a bound, in files.
 
+mod basins;
 mod directions;
 mod drained;
 mod fill;
 mod layout;
 mod store;
+mod streams;
 #[cfg(test)]
 mod tests;
 
@@ -17,21 +19,29 @@ use std::path::{Path, PathBuf};
 use std::thread;
 
 use gdal::raster::{Buffer, GdalType, RasterCreationOptions};
+use gdal::vector::{Geometry, OGRFieldType, OGRwkbGeometryType};
 use gdal::{Dataset, DriverManager};
 
 use crate::areas::PixelAreas;
 use crate::compute::{join_all, succeeded};
+use crate::convert::ConvertOptions;
+use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result};
+use crate::features::refuse_unwritten_changes;
 use crate::job::{OnProgress, report};
+use crate::lines::{Field, LineFile};
 use crate::new_file::NewFile;
+use crate::placed::Affine;
+use crate::polygonize::{MOST_POLYGONS, Polygonize, write_named_polygons};
 use crate::raster::{BandInfo, Raster, Window};
 use crate::relief::Ground;
 use directions::{Framed, NO_DATA};
 use drained::DrainEdge;
 use fill::Edge;
-use layout::{Layout, ring_index, ring_length};
-use store::Store;
+use layout::{Layout, ring_index, ring_length, ring_of};
+use store::{Spread, Store};
+use streams::{Link, Piece};
 
 /// The direction of flow of a cell that water leaves the layer from, or runs into ground without heights from.
 pub const FLOWS_OUT: u8 = directions::OUT;
@@ -46,6 +56,12 @@ const MOST_THREADS: usize = 8;
 /// The direction of flow of a cell without data, in the file of directions.
 pub const NO_DIRECTION: u8 = NO_DATA;
 
+/// More lines of streams than this are refused unless more are allowed, as polygons are.
+pub const MOST_STREAMS: usize = 1_000_000;
+
+/// The columns of the lines of streams.
+pub const STREAM_COLUMNS: [&str; 3] = ["strahler", "drains", "length"];
+
 /// The files to make. At least one.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FlowFiles {
@@ -57,13 +73,33 @@ pub struct FlowFiles {
     pub directions: Option<PathBuf>,
     /// The area that drains through each cell, its own included.
     pub drained: Option<PathBuf>,
+    /// Lines along the cells that drain at least `stream_area`, from one join to the next, with their order (Strahler, 1957),
+    /// what drains through their last cell and their length: to GeoJSON, a Shapefile or a GeoPackage, by the ending.
+    pub streams: Option<PathBuf>,
+    /// The number of the basin of each cell, from 1: the land that drains to an outlet that drains at least `stream_area`.
+    /// 0 elsewhere, which is no data.
+    pub basins: Option<PathBuf>,
+    /// A polygon around each basin, with its number: to GeoJSON, a Shapefile or a GeoPackage.
+    pub basin_outlines: Option<PathBuf>,
+    /// The least area that streams drain, in square metres, or in square units of the raster when its areas are not in
+    /// metres. Without it, [`Raster::stream_area`].
+    pub stream_area: Option<f64>,
+    /// More lines of streams are refused. Without it, [`MOST_STREAMS`].
+    pub most_streams: Option<usize>,
 }
 
 impl FlowFiles {
     fn all(&self) -> impl Iterator<Item = &Path> {
-        [&self.filled, &self.directions, &self.drained]
-            .into_iter()
-            .filter_map(|it| it.as_deref())
+        [
+            &self.filled,
+            &self.directions,
+            &self.drained,
+            &self.streams,
+            &self.basins,
+            &self.basin_outlines,
+        ]
+        .into_iter()
+        .filter_map(|it| it.as_deref())
     }
 }
 
@@ -80,6 +116,16 @@ pub struct Flow {
     pub in_metres: bool,
     /// How many tiles the layer was worked out in.
     pub tiles: usize,
+    /// How many lines of streams were written.
+    pub streams: Option<usize>,
+    /// The highest order of a stream.
+    pub highest_order: Option<u32>,
+    /// How many basins there are.
+    pub basins: Option<usize>,
+    /// How many polygons were drawn around them.
+    pub outlines: Option<usize>,
+    /// The least area that streams drain, when streams or basins were asked for, in the unit of `largest_drained`.
+    pub stream_area: Option<f64>,
 }
 
 /// What is asked for.
@@ -88,6 +134,24 @@ struct Wanted {
     filled: bool,
     directions: bool,
     drained: bool,
+    streams: bool,
+    basins: bool,
+    /// The least area that streams drain, and that the outlet of a basin drains.
+    least: f64,
+    /// The most lines of streams.
+    most_lines: usize,
+}
+
+impl Wanted {
+    /// Whether the area that drains through each cell is worked out.
+    fn gathers(&self) -> bool {
+        self.drained || self.streams || self.basins
+    }
+
+    /// Whether streams or basins are, which take one more step.
+    fn follows(&self) -> bool {
+        self.streams || self.basins
+    }
 }
 
 /// Reads the heights of a window: not a number without data.
@@ -100,6 +164,10 @@ trait Sink {
     fn filled(&mut self, window: Window, values: &[f64]) -> Result<()>;
     fn directions(&mut self, window: Window, values: &[u8]) -> Result<()>;
     fn drained(&mut self, window: Window, values: &[f64]) -> Result<()>;
+    /// The number of the basin of each cell, 0 for none.
+    fn basins(&mut self, window: Window, values: &[u32]) -> Result<()>;
+    /// Writes the lines of the streams, whose cells are numbered row by row in the layer, and returns how many were written.
+    fn streams(&mut self, links: &[Link], cells: &mut Spread) -> Result<usize>;
 }
 
 /// How long the steps between cells are, and how large the cells are.
@@ -120,10 +188,29 @@ impl Raster {
         on_progress: OnProgress,
     ) -> Result<Flow> {
         let about = self.number_band(band)?;
+        let least = match files.stream_area {
+            Some(area) if area.is_finite() && area > 0.0 => area,
+            Some(_) => {
+                return Err(Error::new(
+                    "the area that streams drain must be more than 0",
+                ));
+            }
+            None => self.stream_area(),
+        };
+        let most_lines = files.most_streams.unwrap_or(MOST_STREAMS);
+        if most_lines == 0 {
+            return Err(Error::new(
+                "the most lines of streams to allow is 1 or more",
+            ));
+        }
         let wanted = Wanted {
             filled: files.filled.is_some(),
             directions: files.directions.is_some(),
             drained: files.drained.is_some(),
+            streams: files.streams.is_some(),
+            basins: files.basins.is_some() || files.basin_outlines.is_some(),
+            least,
+            most_lines,
         };
         let paths: Vec<&Path> = files.all().collect();
         let Some(first) = paths.first() else {
@@ -143,17 +230,42 @@ impl Raster {
         let info = self.info();
         let layout = Layout::new(info.width, info.height, (TILE, TILE));
         let measures = Measures::of(self);
-        let mut sink = Files::create(self, about, files, overwrite)?;
         let beside = std::path::absolute(first)
             .ok()
             .and_then(|it| it.parent().map(Path::to_owned))
             .unwrap_or_default();
+        let sources = [self.info().path.as_path()];
+        let outlines =
+            match &files.basin_outlines {
+                // Refused now rather than once the rest is done.
+                Some(path) => Some(outline_file(path, &sources, overwrite).map_err(|error| {
+                    error.context(format_args!("cannot write {}", path.display()))
+                })?),
+                None => None,
+            };
+        // Basins to draw polygons around, and no file of them asked for.
+        let aside = match (&files.basins, &files.basin_outlines) {
+            (None, Some(_)) => Some(
+                tempfile::Builder::new()
+                    .prefix("geotiffy-basins-")
+                    .tempdir_in(&beside)
+                    .map_err(|error| {
+                        Error::new(format!("cannot write in {}: {error}", beside.display()))
+                    })?,
+            ),
+            _ => None,
+        };
+        let basins = (files.basins.clone())
+            .or_else(|| aside.as_ref().map(|it| it.path().join("basins.tif")));
+        let mut sink = Files::create(self, about, files, basins.as_deref(), overwrite)?;
         let mut store = Store::new(&beside, MOST_KEPT);
         let mut source = Heights {
             raster: self,
             band,
             about,
         };
+        // The polygons take a part of the time.
+        let share = if outlines.is_some() { 0.8 } else { 1.0 };
         let mut flow = run(
             &layout,
             &mut source,
@@ -161,12 +273,68 @@ impl Raster {
             wanted,
             &mut sink,
             &mut store,
-            on_progress,
+            &mut |done| on_progress(done * share),
         )?;
+        drop(store);
         sink.finish()?;
         flow.in_metres = measures.areas.in_metres();
+        if let (Some(path), Some(basins)) = (&files.basin_outlines, &basins) {
+            drop(outlines);
+            let raster = Raster::open(basins)?;
+            let how = Polygonize {
+                with_corners: true,
+                smallest: 1,
+                most: MOST_POLYGONS,
+            };
+            let options = ConvertOptions {
+                overwrite,
+                made_from: vec![self.info().path.clone()],
+                ..ConvertOptions::default()
+            };
+            let into = (path.as_path(), "basins");
+            let polygons = write_named_polygons(&raster, 1, &how, into, &options, &mut |done| {
+                on_progress(share + done * (1.0 - share))
+            })?;
+            flow.outlines = Some(polygons.polygons);
+        }
         Ok(flow)
     }
+
+    /// The least area that streams drain unless another is asked for: that of about 1000 cells, rounded to 1, 2 or 5 times a
+    /// power of ten hectares. In square metres, or in square units of the raster when its areas are not in metres.
+    pub fn stream_area(&self) -> f64 {
+        let info = self.info();
+        let mut cell = Vec::new();
+        let areas = PixelAreas::of(self);
+        areas.row(info.height / 2, info.width / 2, 1, &mut cell);
+        let hectares = cell.first().copied().unwrap_or(1.0) * 1000.0 / 10_000.0;
+        if !(hectares.is_finite() && hectares > 0.0) {
+            return 10_000.0;
+        }
+        let power = 10f64.powf(hectares.log10().floor());
+        let nearest = [1.0, 2.0, 5.0, 10.0]
+            .into_iter()
+            .map(|it| it * power)
+            .min_by(|a, b| {
+                (a / hectares)
+                    .ln()
+                    .abs()
+                    .total_cmp(&(b / hectares).ln().abs())
+            })
+            .expect("there are some");
+        nearest * 10_000.0
+    }
+}
+
+/// Checks that polygons can be written there.
+fn outline_file(path: &Path, sources: &[&Path], overwrite: bool) -> Result<NewFile> {
+    let file = LineFile::named(path)?;
+    if file == LineFile::Dxf {
+        return Err(Error::new(
+            "polygons are written to GeoJSON, a Shapefile or a GeoPackage",
+        ));
+    }
+    NewFile::create_with(path, file.others(), sources, overwrite)
 }
 
 impl Measures {
@@ -322,10 +490,13 @@ fn run(
     on_progress: OnProgress,
 ) -> Result<Flow> {
     let count = layout.count();
-    let flows = wanted.directions || wanted.drained;
+    let flows = wanted.directions || wanted.gathers();
     let mut steps = Steps {
         done: 0,
-        all: count * (2 + usize::from(flows) + usize::from(wanted.drained)),
+        all: count
+            * (2 + usize::from(flows)
+                + usize::from(wanted.gathers())
+                + usize::from(wanted.follows())),
     };
     let store = RefCell::new(store);
 
@@ -362,6 +533,11 @@ fn run(
         largest_drained: None,
         in_metres: false,
         tiles: count,
+        streams: None,
+        highest_order: None,
+        basins: None,
+        outlines: None,
+        stream_area: None,
     };
     let mut flat_edges = Vec::with_capacity(count);
     in_turn(
@@ -440,7 +616,7 @@ fn run(
             let exits = directions::exits(layout, &flat_edges, (&crossings.0, &crossings.1), tile);
             let lengths = &measures.lengths[window.y..window.y + window.height];
             let found = directions::directions(&framed, &flats, lengths, &exits);
-            let drain_edge = match wanted.drained {
+            let drain_edge = match wanted.gathers() {
                 true => {
                     let mut gathered = measures.areas(window);
                     let order =
@@ -468,15 +644,20 @@ fn run(
             steps.next(&mut *on_progress)
         },
     )?;
-    if !wanted.drained {
+    if !wanted.gathers() {
         return Ok(flow);
     }
     drop(flat_edges);
-    let inflows = drained::inflows(layout, &drain_edges)?;
-    drop(drain_edges);
+    let graph = drained::inflows(layout, &drain_edges)?;
+    let ends: Vec<Vec<u32>> = drain_edges.into_iter().map(|edge| edge.ends).collect();
+    let inflows = &graph.inflows;
 
     // The area that drains through each cell, with what flows into the tile.
     let mut largest = 0.0f64;
+    let least = wanted.least;
+    // For each tile, whether a stream runs from each cell along its edge, and the outlets of basins.
+    let mut edge_streams = Vec::with_capacity(count);
+    let mut outlets = Vec::new();
     in_turn(
         count,
         |tile| store.borrow_mut().take(tile),
@@ -488,15 +669,35 @@ fn run(
                 gathered[y * window.width + x] += inflow;
             }
             drained::gather(&found, window.width, window.height, &mut gathered)?;
-            Ok(gathered)
+            let followed = wanted.follows().then(|| {
+                let streams: Vec<bool> = ring_of(&gathered, window.width, window.height)
+                    .into_iter()
+                    .map(|it| it >= least)
+                    .collect();
+                let outlets: Vec<u64> = (0..found.len())
+                    .filter(|&cell| found[cell] == FLOWS_OUT && gathered[cell] >= least)
+                    .map(|cell| basins::in_layer(layout, tile, cell))
+                    .collect();
+                let mut bytes = found.clone();
+                store::from_heights(&gathered, &mut bytes);
+                (streams, outlets, bytes)
+            });
+            Ok((gathered, followed))
         },
-        |tile, gathered| {
+        |tile, (gathered, followed)| {
             largest = gathered
                 .iter()
                 .copied()
                 .filter(|it| !it.is_nan())
                 .fold(largest, f64::max);
-            sink.drained(layout.window(tile), &gathered)?;
+            if wanted.drained {
+                sink.drained(layout.window(tile), &gathered)?;
+            }
+            if let Some((streams, found, bytes)) = followed {
+                edge_streams.push(streams);
+                outlets.extend(found);
+                store.borrow_mut().put(tile, bytes)?;
+            }
             steps.next(&mut *on_progress)
         },
     )?;
@@ -505,7 +706,151 @@ fn run(
         it.len() == ring_length(window.width, window.height)
     }));
     flow.largest_drained = Some(largest);
+    if !wanted.follows() {
+        return Ok(flow);
+    }
+    if largest < least {
+        return Err(Error::new(format!(
+            "streams are to drain at least {}, and no place drains that much: the most is {}",
+            hectares(least),
+            hectares(largest)
+        )));
+    }
+    flow.stream_area = Some(least);
+
+    // How many streams run into each cell along the edge of a tile from other tiles.
+    let mut from_outside: Vec<Vec<u8>> =
+        (graph.inflows.iter()).map(|it| vec![0; it.len()]).collect();
+    for (tile, streams) in edge_streams.iter().enumerate() {
+        for (index, _) in streams.iter().enumerate().filter(|(_, it)| **it) {
+            let next = graph.onwards[graph.starts[tile] + index];
+            if next == fill::NONE as usize {
+                continue;
+            }
+            let other = graph.tile_of(next);
+            if other != tile {
+                from_outside[other][next - graph.starts[other]] += 1;
+            }
+        }
+    }
+    drop(edge_streams);
+    let edge_outlets = match wanted.basins {
+        true => basins::edge_outlets(layout, &graph, &ends),
+        false => Vec::new(),
+    };
+    drop(ends);
+    outlets.sort_unstable();
+    if outlets.len() >= u32::MAX as usize {
+        return Err(Error::new("there are too many basins to number"));
+    }
+    let outlets = basins::Outlets(outlets);
+
+    // The basins, and the pieces of streams in each tile.
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut lines = 0usize;
+    let mut kept_cells = vec![false; count];
+    in_turn(
+        count,
+        |tile| store.borrow_mut().take(tile),
+        |tile, bytes| {
+            let window = layout.window(tile);
+            let cells = window.width * window.height;
+            let (found, gathered) = bytes.split_at(cells);
+            let gathered = store::heights(gathered);
+            let order = drained::order(found, window.width, window.height)?;
+            let labels = wanted.basins.then(|| {
+                let start = graph.starts[tile];
+                let edge = &edge_outlets[start..start + graph.inflows[tile].len()];
+                basins::label(
+                    found,
+                    (window.width, window.height),
+                    &order,
+                    edge,
+                    &outlets,
+                    |cell| basins::in_layer(layout, tile, cell),
+                )
+            });
+            let traced = wanted.streams.then(|| {
+                let lengths = &measures.lengths[window.y..window.y + window.height];
+                streams::pieces(
+                    found,
+                    &gathered,
+                    window,
+                    layout.width,
+                    tile,
+                    least,
+                    &from_outside[tile],
+                    lengths,
+                )
+            });
+            Ok((labels, traced))
+        },
+        |tile, (labels, traced)| {
+            if let Some(labels) = labels {
+                sink.basins(layout.window(tile), &labels)?;
+            }
+            if let Some((found, cells)) = traced {
+                lines += found.iter().filter(|it| !it.continues).count();
+                if lines > wanted.most_lines {
+                    return Err(Error::new(format!(
+                        "it would make more than {} lines of streams: let streams drain more, or allow more lines",
+                        wanted.most_lines
+                    )));
+                }
+                pieces.extend(found);
+                if !cells.is_empty() {
+                    let mut bytes = Vec::new();
+                    store::from_labels(&cells, &mut bytes);
+                    store.borrow_mut().put(tile, bytes)?;
+                    kept_cells[tile] = true;
+                }
+            }
+            steps.next(&mut *on_progress)
+        },
+    )?;
+    if wanted.basins {
+        flow.basins = Some(outlets.0.len());
+    }
+    if !wanted.streams {
+        return Ok(flow);
+    }
+
+    // The lines, put together from their pieces.
+    let network = streams::network(&pieces)?;
+    let mut cells = store.borrow_mut().spread(network.cells)?;
+    let mut by_tile: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for (at, piece) in pieces.iter().enumerate() {
+        by_tile[piece.tile as usize].push(at);
+    }
+    for tile in (0..count).filter(|&tile| kept_cells[tile]) {
+        let kept = store::labels(&store.borrow_mut().take(tile)?);
+        for &at in &by_tile[tile] {
+            let piece = &pieces[at];
+            let range = piece.first as usize..(piece.first + piece.count) as usize;
+            let in_layer: Vec<u64> = (kept[range].iter())
+                .map(|&cell| basins::in_layer(layout, tile, cell as usize))
+                .collect();
+            cells.write(network.places[at], &in_layer)?;
+        }
+    }
+    for &(place, cell) in &network.joins {
+        cells.write(place, &[cell])?;
+    }
+    drop(pieces);
+    flow.streams = Some(sink.streams(&network.links, &mut cells)?);
+    flow.highest_order = network.links.iter().map(|link| link.order).max();
     Ok(flow)
+}
+
+/// An area in hectares, as people read it.
+fn hectares(area: f64) -> String {
+    let hectares = area / 10_000.0;
+    let digits = match hectares.abs() {
+        it if it >= 100.0 || it == 0.0 => 0,
+        it if it >= 1.0 => 2,
+        it => (-it.log10().floor()) as usize + 1,
+    };
+    format!("{hectares:.digits$} ha")
 }
 
 /// A file being written. The dataset is closed before the unfinished file is deleted.
@@ -520,6 +865,17 @@ struct Files {
     filled: Option<(Made, bool)>,
     directions: Option<Made>,
     drained: Option<Made>,
+    basins: Option<Made>,
+    streams: Option<Lines>,
+}
+
+/// A file of lines being written.
+struct Lines {
+    new: NewFile,
+    file: LineFile,
+    crs: Option<Crs>,
+    transform: [f64; 6],
+    width: u64,
 }
 
 fn options(predictor: &str) -> RasterCreationOptions {
@@ -536,6 +892,7 @@ impl Files {
         raster: &Raster,
         about: &BandInfo,
         files: &FlowFiles,
+        basins: Option<&Path>,
         overwrite: bool,
     ) -> Result<Self> {
         let sources = [raster.info().path.as_path()];
@@ -575,10 +932,40 @@ impl Files {
             .as_deref()
             .map(|path| made(path, Kind::F32))
             .transpose()?;
+        let basins = basins.map(|path| made(path, Kind::U32)).transpose()?;
+        let streams = match &files.streams {
+            Some(path) => {
+                let lines = || {
+                    let file = LineFile::named(path)?;
+                    if file == LineFile::Dxf {
+                        return Err(Error::new(
+                            "streams are written to GeoJSON, a Shapefile or a GeoPackage, which keep their order",
+                        ));
+                    }
+                    let new = NewFile::create_with(path, file.others(), &sources, overwrite)?;
+                    if file == LineFile::GeoPackage {
+                        refuse_unwritten_changes(path)?;
+                    }
+                    Ok(Lines {
+                        new,
+                        file,
+                        crs: raster.info().crs.clone(),
+                        transform: raster.transform().unwrap_or(Affine::UNPLACED.0),
+                        width: raster.info().width as u64,
+                    })
+                };
+                Some(lines().map_err(|error: Error| {
+                    error.context(format_args!("cannot write {}", path.display()))
+                })?)
+            }
+            None => None,
+        };
         Ok(Files {
             filled,
             directions,
             drained,
+            basins,
+            streams,
         })
     }
 
@@ -588,6 +975,7 @@ impl Files {
             self.filled.map(|(made, _)| made),
             self.directions,
             self.drained,
+            self.basins,
         ];
         for Made { dataset, new } in all.into_iter().flatten() {
             dataset.close()?;
@@ -596,6 +984,7 @@ impl Files {
             }
             closed.push(new);
         }
+        closed.extend(self.streams.map(|lines| lines.new));
         for new in closed {
             new.finish()?;
         }
@@ -607,6 +996,7 @@ impl Files {
 #[derive(Clone, Copy)]
 enum Kind {
     U8,
+    U32,
     F32,
     F64,
 }
@@ -618,6 +1008,13 @@ fn create(raster: &Raster, new: &NewFile, kind: Kind) -> Result<Dataset> {
     let (width, height) = (info.width, info.height);
     let created = match kind {
         Kind::U8 => driver.create_with_band_type_with_options::<u8, _>(
+            new.path(),
+            width,
+            height,
+            1,
+            &options("PREDICTOR=2"),
+        ),
+        Kind::U32 => driver.create_with_band_type_with_options::<u32, _>(
             new.path(),
             width,
             height,
@@ -649,6 +1046,7 @@ fn create(raster: &Raster, new: &NewFile, kind: Kind) -> Result<Dataset> {
     let mut band = dataset.rasterband(1)?;
     band.set_no_data_value(Some(match kind {
         Kind::U8 => f64::from(NO_DATA),
+        Kind::U32 => 0.0,
         Kind::F32 | Kind::F64 => f64::NAN,
     }))?;
     Ok(dataset)
@@ -695,6 +1093,61 @@ impl Sink for Files {
                 values.iter().map(|&it| it as f32).collect(),
             ),
             None => Ok(()),
+        }
+    }
+
+    fn basins(&mut self, window: Window, values: &[u32]) -> Result<()> {
+        match &self.basins {
+            Some(made) => write(&made.dataset, window, values.to_vec()),
+            None => Ok(()),
+        }
+    }
+
+    fn streams(&mut self, links: &[Link], cells: &mut Spread) -> Result<usize> {
+        let Some(lines) = &self.streams else {
+            return Ok(0);
+        };
+        let columns = [
+            (STREAM_COLUMNS[0], OGRFieldType::OFTInteger),
+            (STREAM_COLUMNS[1], OGRFieldType::OFTReal),
+            (STREAM_COLUMNS[2], OGRFieldType::OFTReal),
+        ];
+        let place = Affine(lines.transform);
+        let written = lines.file.write_features(
+            lines.new.path(),
+            "streams",
+            OGRwkbGeometryType::wkbLineString,
+            lines.crs.as_ref(),
+            &columns,
+            &|| Ok(()),
+            |fill| {
+                for link in links {
+                    // A stream of one cell that leaves the layer at once has no line.
+                    if link.count < 2 {
+                        continue;
+                    }
+                    let mut line = Geometry::empty(OGRwkbGeometryType::wkbLineString)?;
+                    let found = cells.read(link.first, link.count)?;
+                    // From the last one on, so that the memory for all of them is there at once.
+                    for (index, &cell) in found.iter().enumerate().rev() {
+                        let (x, y) = ((cell % lines.width) as f64, (cell / lines.width) as f64);
+                        line.set_point_2d(index, place.apply((x + 0.5, y + 0.5)));
+                    }
+                    let fields = [
+                        Field::Whole(link.order as i32),
+                        Field::Number(link.drains),
+                        Field::Number(link.length),
+                    ];
+                    fill(&fields, line)?;
+                }
+                Ok(())
+            },
+        )?;
+        match written {
+            0 => Err(Error::new(
+                "no stream is longer than one cell: let streams drain less",
+            )),
+            written => Ok(written),
         }
     }
 }

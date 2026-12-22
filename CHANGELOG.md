@@ -167,6 +167,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   pixel (`--drained`), in square metres on the ground. Over level ground water takes the shortest way to lower ground. In the window,
   the tool "Water flow" in the panel "Analyse" writes one of them as a layer, with streams standing out on the drained area. Python
   has `raster.flow`.
+- **Streams and basins:** `geotiffy flow --streams` writes the streams, the pixels that drain at least `--stream-area` hectares, as lines
+  from one join to the next with their order (Strahler), the area they drain and their length, followed across the tiles of a file of any
+  size. `--basins` writes the basin of each pixel, the land that drains to one outlet with a stream, and `--basin-outlines` a polygon
+  around each. In the window, "Water flow" makes them as layers too, the streams darker as their order rises. Python has them in
+  `raster.flow`.
 
 ## 0.1.0 - 2026-12-16
 

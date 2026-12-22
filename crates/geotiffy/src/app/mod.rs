@@ -2492,10 +2492,13 @@ impl App {
                     }
                     self.waiting.push_back(file);
                 }
-                Some(Some(Made::Drawn(file, told, crs))) => {
+                Some(Some(Made::Drawn(file, told, crs, look))) => {
                     self.messages.push(told);
                     self.written_in.retain(|(written, _)| *written != file);
                     self.written_in.extend(crs.map(|crs| (file.clone(), crs)));
+                    if let Some(look) = look {
+                        self.vector_looks_waiting.insert(file.clone(), look);
+                    }
                     self.waiting.push_back(file);
                 }
                 Some(Some(Made::Areas(written, told))) => {

@@ -79,6 +79,25 @@ pub fn write_polygons(
     options: &ConvertOptions,
     on_progress: OnProgress,
 ) -> Result<Polygonized> {
+    write_named_polygons(
+        source,
+        band,
+        how,
+        (result, "polygons"),
+        options,
+        on_progress,
+    )
+}
+
+/// As [`write_polygons`], into a layer of this name where the file has one.
+pub(crate) fn write_named_polygons(
+    source: &Raster,
+    band: usize,
+    how: &Polygonize,
+    (result, name): (&Path, &str),
+    options: &ConvertOptions,
+    on_progress: OnProgress,
+) -> Result<Polygonized> {
     let write = || {
         let file = LineFile::named(result)?;
         if file == LineFile::Dxf {
@@ -145,16 +164,15 @@ pub fn write_polygons(
 
         let pixel = (transform[1] * transform[5] - transform[2] * transform[4]).abs();
         let mut left_out = 0;
-        let polygons =
-            file.write_areas(new.path(), "polygons", crs, &VALUE_COLUMNS, &look, |fill| {
-                copy_polygons(&drawn, counter.polygons, &note, &mut |value, polygon| {
-                    if how.smallest > 1 && (polygon.area() / pixel).round() < how.smallest as f64 {
-                        left_out += 1;
-                        return Ok(());
-                    }
-                    fill(&[Field::Whole(value)], polygon)
-                })
-            })?;
+        let polygons = file.write_areas(new.path(), name, crs, &VALUE_COLUMNS, &look, |fill| {
+            copy_polygons(&drawn, counter.polygons, &note, &mut |value, polygon| {
+                if how.smallest > 1 && (polygon.area() / pixel).round() < how.smallest as f64 {
+                    left_out += 1;
+                    return Ok(());
+                }
+                fill(&[Field::Whole(value)], polygon)
+            })
+        })?;
         if polygons == 0 {
             let all = match left_out {
                 1 => "its one polygon is".to_owned(),

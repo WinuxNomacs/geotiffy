@@ -1806,3 +1806,63 @@ fn water_flow_writes_what_drains_through_each_pixel_where_it_goes_and_the_filled
     assert_eq!(heights[20 * 40 + 20], 3.0);
     assert_eq!(heights[0], 1.0);
 }
+
+#[test]
+fn water_flow_draws_streams_darker_as_their_order_rises_and_the_basins_they_drain() {
+    let (folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Water flow");
+    wait(&mut window, "what will be made", is_quiet);
+    choose(&mut window, "Make:", "Streams");
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-streams.gpkg");
+    // What drains through no more than the pass of the hollow, of a little more than 400 pixels.
+    write_in(&mut window, "Streams drain at least:", "x");
+    window.get_by_label_contains("has to be a number of hectares more than 0");
+    write_in(&mut window, "Streams drain at least:", "0.03");
+    let streams = folder.path().join("streams.gpkg");
+    make(&mut window, Maker::Analysis, &streams);
+    window.get_by_label_contains("of streams that drain at least 0.03 ha");
+    assert_eq!(layers(&mut window)[0], "streams");
+    let app_now = app(&mut window);
+    let LayerData::Vector(lines) = &app_now.map.layers()[0].data else {
+        panic!("not a vector")
+    };
+    let geotiffy_core::ColourBy::Ramp { of, low, high, .. } = &lines.style.colours else {
+        panic!("not a ramp: {:?}", lines.style.colours)
+    };
+    assert_eq!(of, &geotiffy_core::Quantity::Column("strahler".into()));
+    assert!(*low == 0.0 && *high >= 1.0, "{low} {high}");
+
+    choose(&mut window, "Make:", "Basins");
+    wait(&mut window, "what will be made", is_quiet);
+    let basins = folder.path().join("basins.tif");
+    make(&mut window, Maker::Analysis, &basins);
+    window.get_by_label_contains(
+        "the land that drains to each outlet of a stream that drains at least 0.03 ha",
+    );
+    values(&mut window);
+    let numbers = stored(&basins);
+    // The hollow drains over its pass to the east, and is one basin with it.
+    let pass = numbers[20 * 40 + 30];
+    assert!(pass >= 1.0, "{pass}");
+    assert_eq!(numbers[20 * 40 + 20], pass);
+
+    choose(&mut window, "Make:", "Basin outlines");
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-basins.gpkg");
+    let outlines = folder.path().join("outlines.gpkg");
+    make(&mut window, Maker::Analysis, &outlines);
+    assert_eq!(layers(&mut window)[0], "basins");
+    let app_now = app(&mut window);
+    let LayerData::Vector(polygons) = &app_now.map.layers()[0].data else {
+        panic!("not a vector")
+    };
+    assert_eq!(polygons.style.fill, 0.0);
+    // Without streams the field is gone.
+    choose(&mut window, "Make:", "Drained area");
+    wait(&mut window, "what will be made", is_quiet);
+    assert!(window.query_by_label("Streams drain at least:").is_none());
+}

@@ -2859,6 +2859,79 @@ fn flow_fills_hollows_and_writes_where_water_runs_and_what_drains_through_each_p
 }
 
 #[test]
+fn flow_writes_streams_with_their_order_and_the_basins_they_drain() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Two valleys that fall to the east and meet, on pixels of 1 m: the streams of the valleys join into one of order 2.
+    let ground = at("ground.tif");
+    test_files::write_surface(Path::new(&ground), (60, 40), 1.0, |x, y| {
+        let valley = (y as f32 - 10.0).abs().min((y as f32 - 30.0).abs());
+        let joined = (y as f32 - 20.0).abs();
+        let side = if x < 30 { valley } else { joined };
+        100.0 - 0.2 * x as f32 + 0.5 * side
+    });
+    let (streams, basins, outlines) = (at("streams.gpkg"), at("basins.tif"), at("outlines.shp"));
+    let writing = [
+        "flow",
+        &ground,
+        "--streams",
+        &streams,
+        "--stream-area",
+        "0.02",
+        "--basins",
+        &basins,
+        "--basin-outlines",
+        &outlines,
+    ];
+    let (code, text, errors) = run(&[&writing[..], &["--json"]].concat());
+    assert_eq!(code, Some(0), "{errors}");
+    let found: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (
+            &found["streams"],
+            &found["basins"],
+            &found["basin_outlines"]
+        ),
+        (&json!(streams), &json!(basins), &json!(outlines))
+    );
+    assert_eq!(found["stream_area"], json!(200.0));
+    assert_eq!(found["basin_count"], found["outline_count"]);
+    assert!(found["stream_lines"].as_u64().unwrap() >= 3, "{found}");
+    assert_eq!(found["highest_order"], json!(2));
+    let (code, text, errors) = run(&["info", &streams, "--json"]);
+    assert_eq!(code, Some(0), "{errors}");
+    let info: Value = serde_json::from_str(&text).unwrap();
+    let layer = &info["layers"][0];
+    assert_eq!(
+        (&layer["name"], &layer["shapes"], &layer["features"]),
+        (&json!("streams"), &json!("lines"), &found["stream_lines"])
+    );
+    let (code, text, _) = run(&[&writing[..], &["--overwrite"]].concat());
+    assert_eq!(code, Some(0));
+    for expected in [
+        "Streams drain         at least 0.02 ha\n",
+        "Streams               ",
+        " lines, of orders 1 to 2\n",
+        "Basins                ",
+    ] {
+        assert!(text.contains(expected), "no {expected:?} in\n{text}");
+    }
+    let mut too_much = writing.to_vec();
+    too_much[5] = "1000";
+    let (code, _, errors) = run(&[&too_much[..], &["--overwrite"]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("no place drains that much"), "{errors}");
+    let (code, _, errors) = run(&[&writing[..], &["--overwrite", "--most-streams", "1"]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("more than 1 lines"), "{errors}");
+}
+
+#[test]
 fn polygons_come_from_a_named_layer_and_features_without_them_are_counted() {
     use test_files::OGRwkbGeometryType::{wkbPoint, wkbPolygon};
 

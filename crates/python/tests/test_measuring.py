@@ -406,6 +406,34 @@ def test_water_runs_down_a_valley_to_where_it_leaves_and_fills_a_hollow_on_the_w
         raster.flow(drained=tmp_path / "other.tif", band=2)
 
 
+def test_streams_of_two_valleys_join_and_their_land_is_one_basin(tmp_path):
+    # Two valleys that fall to the east and meet halfway, on pixels of 1 m.
+    rows, columns = np.mgrid[0:40, 0:60]
+    valleys = np.minimum(abs(rows - 10), abs(rows - 30))
+    side = np.where(columns < 30, valleys, abs(rows - 20))
+    ground = (100 - 0.2 * columns + 0.5 * side).astype("float32")
+    geotiffy.write(tmp_path / "ground.tif", ground, crs=32631, bounds=(WEST, NORTH - 40, WEST + 60, NORTH))
+    raster = geotiffy.open(tmp_path / "ground.tif")
+    streams, basins, outlines = (tmp_path / name for name in ("streams.gpkg", "basins.tif", "basins.gpkg"))
+    found = raster.flow(streams=streams, basins=basins, basin_outlines=outlines, stream_area=0.02)
+    assert found.stream_area == pytest.approx(0.02)
+    assert found.stream_lines is not None and found.stream_lines >= 3
+    # The streams of the two valleys are of order 1, and the one they join into is of order 2.
+    assert found.highest_order == 2
+    assert found.basin_count == found.outline_count
+    numbers = geotiffy.open(basins).read()
+    assert numbers.max() == found.basin_count
+    # Where the valleys have joined, the land on both sides drains to the same outlet.
+    assert numbers[15, 45] == numbers[25, 45] != 0
+    assert streams.exists() and outlines.exists()
+    with pytest.raises(geotiffy.Error, match="no place drains that much"):
+        raster.flow(streams=tmp_path / "more.gpkg", stream_area=1000)
+    with pytest.raises(geotiffy.Error, match="more than 0"):
+        raster.flow(basins=tmp_path / "none.tif", stream_area=0)
+    nothing = raster.flow(drained=tmp_path / "drained.tif")
+    assert (nothing.stream_area, nothing.stream_lines, nothing.basin_count) == (None, None, None)
+
+
 def test_a_line_of_sight_is_hidden_where_the_wall_rises_above_it(wall):
     raster, eye = wall
     end = (WEST + 80.5, NORTH - 40.5)

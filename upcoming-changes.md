@@ -14,7 +14,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 ([why that order](#why-this-order)).
 
 1. Water and sight: fill with water, viewshed, watershed; with hydrology, tiled for layers of any size; in five parts
-   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Next: part 4, streams and basins.
+   ([plan and decisions](#planning-water-and-sight)). Part 1, "Fill with water", is done. Part 2, what can be seen, is done (see "Done"). Part 3, water flow, tiled, is done (see "Done"). Part 4, streams and basins, is done (see "Done"). Next: part 5, "Where does water from here go?" and "What drains to here?".
 2. Background themes: other backgrounds than the grid, such as sky or deep space (asked for on 2026-12-13). Small once the 3D view has its sky.
 3. Can I trust this surface, and hand it over: surveyed points, reports, cross-sections, how a file was made.
 4. From raw surface to clean ground: repairs, smoothing, slope over a distance.
@@ -63,6 +63,21 @@ on the Mac by a person, when the user chooses: the trackpad on the 2D map, and l
 
 **Done**
 
+- Water and sight, part 4: streams and basins (2026-12-21, branch `water-4-streams`). The engine (`crates/core/src/flow/streams.rs`,
+  `flow/basins.rs`, one more pass in `flow.rs`, tests in `flow/tests.rs` and `crates/core/tests/flow.rs`): streams are traced in pieces
+  within each tile, their Strahler orders worked out on the graph of pieces of the whole layer, and the pieces between two joins written as
+  one line with `strahler`, `drains` and `length` (on the ground), its points gathered in memory or, past the bound, in a file of the store.
+  Basins, as the user decided, only for outlets that drain at least the stream threshold, found over tiles from the graph of the drained
+  area; outlines through `polygonize.rs` with corners joined, so each basin is one polygon, in a layer called `basins`. Checked against
+  whole-layer versions for tile sizes from 1 x 1 up, and each new test seen to fail with the code broken. `geotiffy flow --streams
+  --stream-area --most-streams --basins --basin-outlines`, Python's `raster.flow(streams=, stream_area=, basins=, basin_outlines=)`, and in
+  "Water flow" the choices "Streams" (with "Streams drain at least:", in hectares), "Basins" and "Basin outlines". Streams are coloured
+  darker as their order rises; drawing them wider by order would need a new kind of vector style (only a KML's own looks set widths now).
+  Streams go to GeoJSON, Shapefiles and GeoPackages, not DXF, which keeps no columns. Timed with the optimised build, the drained area,
+  streams, basins and outlines: 6000 x 6000 pixels in 16 s with 0.9 GB at most (22 178 lines, orders up to 8, 256 basins), 12000 x 12000 in
+  64 s with 1.5 GB (86 633 lines, 518 basins); VS Code, Docker, Logi Options and Discord were running. Windows 1172 Rust tests and 198
+  Python tests pass, Linux (el9) 1169 and 205; clippy, fmt, deny, ruff and mypy are clean; the real window checked on Windows (`streams.png`
+  in `check-window`) and in WSL.
 - Water and sight, part 3: water flow over a layer of any size (2026-12-21, branch `water-3-flow`). The engine (`crates/core/src/flow.rs`,
   `flow/`: `layout.rs`, `fill.rs`, `directions.rs`, `drained.rs`, `store.rs`, tests in `flow/tests.rs` and `crates/core/tests/flow.rs`) works
   in tiles of 1024 pixels, at most 8 at once: Barnes's tiled Priority-Flood fills the hollows, D8 directions follow the steepest fall, level
@@ -369,6 +384,8 @@ are those the [feature list](docs/qgis-raster-features.md#where-the-features-mar
   a bathtub, and says that real water would run out at the spill height.
 - The curve of height, area and volume is only inside "Fill with water" (it stays "Out" as a tool of its own).
 - "Water flow" takes a layer of any size at full detail in this phase: tiled methods, not a bound.
+- Basins are made only for outlets that drain at least the stream threshold: land that runs off elsewhere (the slivers one pixel wide
+  along the edge and beside no data) gets no basin (asked when planning part 4).
 
 ### Design, in five parts
 
@@ -414,6 +431,21 @@ water leaves the layer, 255 without data.
 **4. Streams and basins.** From part 3: streams, where the drained area is at least "Streams drain at least:" (hectares), as lines with their
 order (Strahler, 1957), followed across tiles; basins, each the land that drains to one outlet, as a raster and as polygons (`polygonize.rs`).
 `geotiffy flow --streams --basins`, Python.
+
+Planned in detail (2026-12-21, from the code of part 3):
+- **Streams:** each stretch between two joins (a link) is one line, from the centre of its first cell to that of the cell it joins, so lines
+  meet; with its order (`strahler`), the area it `drains` at its lower end and its `length` on the ground. In the pass of the drained area, each tile traces its
+  stretches and keeps their points in the Store; what crosses its edge goes into a small graph of pieces, on which the orders are worked out
+  for the whole layer; then the pieces are joined across edges and written. To GeoJSON, a Shapefile or a GeoPackage by the ending
+  (`lines.rs`); not to DXF, which keeps no columns. More than 1 000 000 lines are refused unless more are allowed, as polygons are. The threshold at first is the area of about
+  1000 cells, rounded to 1, 2 or 5 times a power of ten hectares; on a raster not in metres, hectares are 10 000 of its square units.
+- **Basins:** each cell gets the number of the outlet its water leaves by (the edge of the layer or ground without data), worked out over
+  tiles as the drained area is: each tile labels its cells by where their water leaves it, the labels are linked across edges, and a second
+  pass writes the numbers (UInt32, 0 for no basin). Polygons from that raster with `polygonize.rs`.
+- **Command line and Python:** `geotiffy flow ground.tif --streams streams.gpkg --stream-area 5 --basins basins.tif --basin-outlines
+  basins.gpkg`; `raster.flow(streams=..., stream_area=..., basins=..., basin_outlines=...)`.
+- **Window:** "Make:" in "Water flow" gains "Streams" (with "Streams drain at least:", coloured and thicker as the order rises), "Basins"
+  (each its own colour) and "Basin outlines".
 
 **5. Two plain questions at a click.** In "Water flow" too, without filling anything first: "Where does water from here go?" (the path
 downhill to an outlet or a hollow, drawn as a line, with its length and drop) and "What drains to here?" (the watershed of the place, moved

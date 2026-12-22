@@ -696,27 +696,50 @@ pub struct Flowed {
     unit: Option<String>,
     in_metres: bool,
     tiles: usize,
+    /// In hectares.
+    stream_area: Option<f64>,
+    stream_lines: Option<usize>,
+    highest_order: Option<u32>,
+    basin_count: Option<usize>,
+    outline_count: Option<usize>,
 }
 
-/// Fills the hollows of the heights, works out the direction of flow and the area that drains through each pixel, and writes
-/// the files that are given.
+/// The files that `flow` writes: the filled heights, the directions, the drained area, the streams, the basins and their
+/// outlines.
+#[derive(FromPyObject)]
+pub struct FlowTo(
+    Option<PathBuf>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+);
+
+/// Fills the hollows of the heights, works out the direction of flow, the area that drains through each pixel, the streams and
+/// the basins, and writes the files that are given. The area that streams drain is in hectares.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub fn flow(
     py: Python,
     raster: &Raster,
     band: usize,
-    filled: Option<PathBuf>,
-    directions: Option<PathBuf>,
-    drained: Option<PathBuf>,
+    to: FlowTo,
+    stream_area: Option<f64>,
+    most_streams: Option<usize>,
     overwrite: bool,
     progress: Progress,
 ) -> PyResult<Flowed> {
     raster.open.with(py, |open| {
         let files = FlowFiles {
-            filled,
-            directions,
-            drained,
+            filled: to.0,
+            directions: to.1,
+            drained: to.2,
+            streams: to.3,
+            basins: to.4,
+            basin_outlines: to.5,
+            stream_area: stream_area.map(|hectares| hectares * 10_000.0),
+            most_streams,
         };
         let flow = job::run(progress, |on_progress| {
             open.raster.flow(band, &files, overwrite, on_progress)
@@ -732,6 +755,11 @@ pub fn flow(
             unit,
             in_metres: flow.in_metres,
             tiles: flow.tiles,
+            stream_area: flow.stream_area.map(|area| area / 10_000.0),
+            stream_lines: flow.streams,
+            highest_order: flow.highest_order,
+            basin_count: flow.basins,
+            outline_count: flow.outlines,
         })
     })?
 }

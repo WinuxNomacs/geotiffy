@@ -26,7 +26,7 @@ geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--ba
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--band N] [--json]
-geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--overwrite] [--band N] [--json]
+geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--overwrite] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
@@ -319,10 +319,11 @@ areas are then in square metres on the ground. Otherwise they are in square unit
 ## flow
 
 Where water runs over the whole file, at its own pixels: the heights with every hollow filled, the direction in which water leaves each
-pixel, and how much ground drains through it. Give at least one of the files.
+pixel, how much ground drains through it, the streams, and the basins they drain. Give at least one of the files.
 
 ```
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif
+geotiffy flow ground.tif --streams streams.gpkg --stream-area 5 --basins basins.tif --basin-outlines basins.gpkg
 ```
 
 Hollows are filled first, up to where each would spill over, so that all water runs off somewhere. Water then goes from each pixel to
@@ -338,13 +339,32 @@ kept in a folder beside the first file to be written while they do not fit in me
   north-east. 0 is where water leaves the file, and no data (255) where there are no heights.
 - `--drained FILE`: writes the area that drains through each pixel, its own included, as a GeoTIFF file of 32-bit floats: in square
   metres on the ground when `in_metres` is `true`, below, otherwise in square units of the file. No data where there are no heights.
+- `--streams FILE`: writes the streams, the pixels that drain at least `--stream-area`, as lines to GeoJSON, a Shapefile or a GeoPackage,
+  by the ending of the name. Each line runs from where a stream begins, or where two meet, to where it meets another or leaves the file,
+  from the centre of one pixel to the next; a line that meets others ends at the first pixel of the line that leaves the join. Each has
+  `strahler`, its order (Strahler, 1957: 1 where nothing joins it, and one more where two of the same order meet), `drains`, the area that
+  drains through its last pixel, in the unit of `--drained`, and `length`, on the ground in metres when `in_metres` is `true`. A stream of
+  one pixel that leaves the file at once has no line.
+- `--stream-area HECTARES`: the least area that streams drain, and the outlet of a basin. At first that of about 1000 pixels, rounded to
+  1, 2 or 5 times a power of ten hectares. Where `in_metres` is `false`, a hectare is 10 000 square units of the file. When no pixel drains
+  that much, it is an error that says the most that one does.
+- `--most-streams COUNT`: more lines are refused, 1 000 000 unless given, as `polygons` refuses more polygons.
+- `--basins FILE`: writes a GeoTIFF file of 32-bit whole numbers: for each pixel, the number of its basin, the land that drains to one
+  outlet where water leaves the file and that drains at least `--stream-area`. Basins are numbered from 1 in the order of their outlets,
+  row by row. Land that drains elsewhere, such as the narrow strips along the edge that drain straight out of it, has 0, which is no data.
+- `--basin-outlines FILE`: writes a polygon around each basin, with its number as `DN`, as `polygons` writes them: to GeoJSON, a
+  Shapefile or a GeoPackage, where the layer is called `basins` (and that of `--streams` is called `streams`). Pixels of a basin that
+  touch only at a corner lie in one polygon.
 - `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 In JSON, `file`, `band` and `unit` are as in [water](#water), and `filled`, `directions` and `drained` are the files written, or `null`.
 `raised` is how many pixels the filling raised, and `deepest` by how much at most, in the unit of the heights. `largest_drained` is the
-most ground that drains through one pixel, `null` without `--drained`. `in_metres` is as in [volume](#volume). `tiles` is how many tiles
-the file was worked on in.
+most ground that drains through one pixel, `null` when none of `--drained`, `--streams` and the basins is asked for. `in_metres` is as in
+[volume](#volume). `tiles` is how many tiles the file was worked on in. `streams`, `basins` and `basin_outlines` are those files, or `null`;
+`stream_area` is the least area that streams drain, in the unit of `largest_drained`, `stream_lines`, `basin_count` and
+`outline_count` are how many lines, basins and polygons there are, and `highest_order` is the highest order of a stream; each is `null`
+when it was not asked for.
 
 ## compare
 

@@ -142,6 +142,8 @@ pub struct Computing {
     smallest_area: String,
     /// What "Water flow" writes.
     flow_made: FlowMade,
+    /// The least area that streams drain, in hectares, as typed.
+    stream_area: String,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -177,6 +179,7 @@ impl Computing {
             farthest: String::new(),
             smallest_area: String::new(),
             flow_made: FlowMade::default(),
+            stream_area: String::new(),
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -1048,6 +1051,21 @@ impl Computing {
             }
         });
         note(ui, flow_made_text(self.flow_made).1);
+        let stream_area = match self.flow_made.follows_streams() {
+            true => {
+                let hint = "In hectares. Left empty, the area of about 1000 pixels, rounded";
+                let empty = "about 1000 pixels";
+                field(
+                    ui,
+                    "Streams drain at least:",
+                    &mut self.stream_area,
+                    empty,
+                    hint,
+                );
+                stream_area_of(&self.stream_area)
+            }
+            false => Ok(None),
+        };
         note(
             ui,
             "Hollows are filled first, so that all water runs off somewhere. Over level ground it goes the shortest way to lower ground, away from higher ground. Pixels without data and the edge of the layer let it out.",
@@ -1056,11 +1074,20 @@ impl Computing {
         self.making.begin(("flow", Some(raster.layer())), 0);
         self.making.look = look_of_flow(self.flow_made);
         ui.separator();
-        let recipe = Recipe::Flow {
-            band,
-            made: self.flow_made,
-        };
-        (self.making).ask(recipe, vec![raster.source.clone()], around);
+        match stream_area {
+            Ok(stream_area) => {
+                let recipe = Recipe::Flow {
+                    band,
+                    made: self.flow_made,
+                    stream_area,
+                };
+                (self.making).ask(recipe, vec![raster.source.clone()], around);
+            }
+            Err(problem) => {
+                self.making.rest();
+                warning(ui, problem);
+            }
+        }
         self.show_end(ui, actions);
     }
 
@@ -1263,6 +1290,17 @@ fn look_of(index: Index) -> Style {
 }
 
 /// What a file of "Water flow" is called, and what it holds.
+/// The least area that streams drain, in square metres, from the hectares typed: none when nothing is.
+fn stream_area_of(text: &str) -> Result<Option<f64>, &'static str> {
+    match text.trim() {
+        "" => Ok(None),
+        text => match text.parse::<f64>() {
+            Ok(hectares) if hectares.is_finite() && hectares > 0.0 => Ok(Some(hectares * 10_000.0)),
+            _ => Err("The area that streams drain has to be a number of hectares more than 0."),
+        },
+    }
+}
+
 fn flow_made_text(made: FlowMade) -> (&'static str, &'static str) {
     match made {
         FlowMade::Drained => (
@@ -1276,6 +1314,18 @@ fn flow_made_text(made: FlowMade) -> (&'static str, &'static str) {
         FlowMade::Filled => (
             "Filled heights",
             "The heights with every hollow filled up to where it would spill over.",
+        ),
+        FlowMade::Streams => (
+            "Streams",
+            "Lines along the pixels that drain at least the area below, from one join to the next, darker as their order (Strahler) rises: 1 where nothing joins a stream, and one more where two of the same order meet. In a GeoPackage.",
+        ),
+        FlowMade::Basins => (
+            "Basins",
+            "Each pixel has the number of its basin, the land that drains to one outlet of a stream. Land that drains elsewhere, such as along the edge, has none.",
+        ),
+        FlowMade::BasinOutlines => (
+            "Basin outlines",
+            "A polygon around each basin, the land that drains to one outlet of a stream, with its number. In a GeoPackage.",
         ),
     }
 }
@@ -1296,8 +1346,10 @@ fn look_of_flow(made: FlowMade) -> Option<Style> {
             is_reversed: true,
             light: None,
         })),
-        FlowMade::Directions => Some(Style::from(Colours::Values(UniqueValues::new(1)))),
-        FlowMade::Filled => None,
+        FlowMade::Directions | FlowMade::Basins => {
+            Some(Style::from(Colours::Values(UniqueValues::new(1))))
+        }
+        FlowMade::Filled | FlowMade::Streams | FlowMade::BasinOutlines => None,
     }
 }
 
