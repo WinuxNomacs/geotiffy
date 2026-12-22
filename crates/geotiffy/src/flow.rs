@@ -107,6 +107,7 @@ fn as_json(
         "basin_outlines": name(&files.basin_outlines),
         "stream_area": flow.stream_area.map(number),
         "stream_lines": flow.streams,
+        "highest_order": flow.highest_order,
         "basin_count": flow.basins,
         "outline_count": flow.outlines,
     })
@@ -143,7 +144,11 @@ fn describe(flow: &Flow, files: &FlowFiles, unit: Option<&str>) -> String {
         line("Streams drain", format!("at least {} ha", hectares(area)));
     }
     if let Some(lines) = flow.streams {
-        line("Streams", format!("{lines} lines"));
+        let orders = match flow.highest_order {
+            Some(highest) if highest > 1 => format!(", of orders 1 to {highest}"),
+            _ => String::new(),
+        };
+        line("Streams", format!("{lines} lines{orders}"));
     }
     if let Some(basins) = flow.basins {
         line("Basins", basins.to_string());

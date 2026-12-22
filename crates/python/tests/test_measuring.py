@@ -418,6 +418,8 @@ def test_streams_of_two_valleys_join_and_their_land_is_one_basin(tmp_path):
     found = raster.flow(streams=streams, basins=basins, basin_outlines=outlines, stream_area=0.02)
     assert found.stream_area == pytest.approx(0.02)
     assert found.stream_lines is not None and found.stream_lines >= 3
+    # The streams of the two valleys are of order 1, and the one they join into is of order 2.
+    assert found.highest_order == 2
     assert found.basin_count == found.outline_count
     numbers = geotiffy.open(basins).read()
     assert numbers.max() == found.basin_count

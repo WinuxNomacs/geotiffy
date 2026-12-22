@@ -745,6 +745,7 @@ fn check_following(heights: &[f64], width: usize, tile: (usize, usize), cells: f
         );
     }
     assert_eq!(flow.streams, Some(whole.len()));
+    assert_eq!(flow.highest_order, whole.iter().map(|it| it.0).max());
 }
 
 #[test]

@@ -9,11 +9,11 @@ use crate::lineup::{describe, heights_text};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, ChangedAreas, Changing, Contours, ConvertOptions, Crs, Flow, FlowFiles, Joining, LayerId,
-    Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook, Polygonize, Polygonized, Raster,
-    RasterInfo, Shape, Style, Task, Terrain, compute, convert, height_ratio, join, line_up,
-    preview, preview_computed, preview_contours, preview_joined, preview_polygons,
-    write_change_areas, write_contours, write_polygons,
+    Area, ChangedAreas, Changing, ColourBy, Contours, ConvertOptions, Crs, Flow, FlowFiles,
+    Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook, Polygonize,
+    Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape, Style, Task, Terrain, VectorStyle,
+    compute, convert, height_ratio, join, line_up, preview, preview_computed, preview_contours,
+    preview_joined, preview_polygons, write_change_areas, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -80,6 +80,8 @@ pub enum Recipe {
     Flow {
         band: usize,
         made: FlowMade,
+        /// The least area that streams drain, in square metres, or that of about 1000 pixels.
+        stream_area: Option<f64>,
     },
 }
 
@@ -90,10 +92,33 @@ pub enum FlowMade {
     Drained,
     Directions,
     Filled,
+    Streams,
+    Basins,
+    BasinOutlines,
 }
 
 impl FlowMade {
-    pub const ALL: [FlowMade; 3] = [FlowMade::Drained, FlowMade::Directions, FlowMade::Filled];
+    pub const ALL: [FlowMade; 6] = [
+        FlowMade::Drained,
+        FlowMade::Directions,
+        FlowMade::Filled,
+        FlowMade::Streams,
+        FlowMade::Basins,
+        FlowMade::BasinOutlines,
+    ];
+
+    /// Whether it follows streams, which drain at least an area.
+    pub fn follows_streams(self) -> bool {
+        matches!(
+            self,
+            FlowMade::Streams | FlowMade::Basins | FlowMade::BasinOutlines
+        )
+    }
+
+    /// Whether it is a vector file, a GeoPackage.
+    fn is_drawn(self) -> bool {
+        matches!(self, FlowMade::Streams | FlowMade::BasinOutlines)
+    }
 }
 
 impl Recipe {
@@ -183,9 +208,9 @@ pub enum Made {
     Nothing,
     /// A raster, with what the user is told about it when there is more to say than its name.
     Done(PathBuf, Option<String>),
-    /// Lines or polygons, which become a vector layer, with what the user is told about them, and the coordinate system they
-    /// are in.
-    Drawn(PathBuf, String, Option<Crs>),
+    /// Lines or polygons, which become a vector layer, with what the user is told about them, the coordinate system they
+    /// are in, and how the layer looks when it has a look of its own.
+    Drawn(PathBuf, String, Option<Crs>, Option<VectorStyle>),
     /// Areas of cut and fill, which become a vector layer and are listed, with what the user is told about them.
     Areas(Box<AreasWritten>, String),
     Failed(String),
@@ -266,11 +291,14 @@ impl Order {
             Recipe::ChangeAreas { kind, .. } => {
                 format!("{stem}-changes.{}", kind.endings()[0])
             }
-            Recipe::Flow { made, .. } => after(match made {
-                FlowMade::Drained => "drained",
-                FlowMade::Directions => "directions",
-                FlowMade::Filled => "filled",
-            }),
+            Recipe::Flow { made, .. } => match made {
+                FlowMade::Drained => after("drained"),
+                FlowMade::Directions => after("directions"),
+                FlowMade::Filled => after("filled"),
+                FlowMade::Basins => after("basins"),
+                FlowMade::Streams => format!("{stem}-streams.gpkg"),
+                FlowMade::BasinOutlines => format!("{stem}-basins.gpkg"),
+            },
         }
     }
 
@@ -280,6 +308,10 @@ impl Order {
             Recipe::Contours { kind, .. }
             | Recipe::Polygons { kind, .. }
             | Recipe::ChangeAreas { kind, .. } => (lines_text(*kind), kind.endings()),
+            Recipe::Flow { made, .. } if made.is_drawn() => {
+                let kind = LineFile::GeoPackage;
+                (lines_text(kind), kind.endings())
+            }
             _ => ("GeoTIFF", &["tif", "tiff"]),
         }
     }
@@ -293,6 +325,11 @@ impl Order {
             | Recipe::ChangeAreas { kind, .. } => {
                 let (file, was_asked) = saving::lines_name(chosen, *kind);
                 // A Shapefile is several files, and the user was asked about one of them.
+                let is_there = file.exists();
+                (file, was_asked && is_there)
+            }
+            Recipe::Flow { made, .. } if made.is_drawn() => {
+                let (file, was_asked) = saving::lines_name(chosen, LineFile::GeoPackage);
                 let is_there = file.exists();
                 (file, was_asked && is_there)
             }
@@ -333,7 +370,7 @@ impl Order {
                     return write_contours(source, *band, levels, result, options, on_progress)
                         .map(|contours| {
                             let told = drawn_text(result, &contours);
-                            Made::Drawn(result.to_owned(), told, crs)
+                            Made::Drawn(result.to_owned(), told, crs, None)
                         });
                 }
                 Recipe::Polygons { band, how, .. } => {
@@ -342,7 +379,7 @@ impl Order {
                     return write_polygons(source, *band, how, result, options, on_progress).map(
                         |made| {
                             let told = polygons_text(result, &made, how.smallest);
-                            Made::Drawn(result.to_owned(), told, crs)
+                            Made::Drawn(result.to_owned(), told, crs, None)
                         },
                     );
                 }
@@ -414,26 +451,33 @@ impl Order {
                     };
                     return Ok(Made::Areas(Box::new(written), told));
                 }
-                Recipe::Flow { band, made } => {
+                Recipe::Flow {
+                    band,
+                    made,
+                    stream_area,
+                } => {
                     let file = Some(result.to_owned());
-                    let files = match made {
-                        FlowMade::Drained => FlowFiles {
-                            drained: file,
-                            ..FlowFiles::default()
-                        },
-                        FlowMade::Directions => FlowFiles {
-                            directions: file,
-                            ..FlowFiles::default()
-                        },
-                        FlowMade::Filled => FlowFiles {
-                            filled: file,
-                            ..FlowFiles::default()
-                        },
+                    let mut files = FlowFiles {
+                        stream_area: *stream_area,
+                        ..FlowFiles::default()
                     };
+                    match made {
+                        FlowMade::Drained => files.drained = file,
+                        FlowMade::Directions => files.directions = file,
+                        FlowMade::Filled => files.filled = file,
+                        FlowMade::Streams => files.streams = file,
+                        FlowMade::Basins => files.basins = file,
+                        FlowMade::BasinOutlines => files.basin_outlines = file,
+                    }
                     let source = &sources[0];
                     let flow = source.flow(*band, &files, options.overwrite, on_progress)?;
                     let unit = source.info().bands[band - 1].unit.as_deref();
                     let told = flow_text(result, &flow, *made, unit);
+                    if made.is_drawn() {
+                        let crs = source.info().crs.clone();
+                        let look = look_of_drawn_flow(*made, &flow);
+                        return Ok(Made::Drawn(result.to_owned(), told, crs, Some(look)));
+                    }
                     return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
             }
@@ -811,7 +855,58 @@ fn flow_text(file: &Path, flow: &Flow, made: FlowMade, unit: Option<&str>) -> St
                 None => wrote,
             }
         }
+        FlowMade::Streams => {
+            let lines = match flow.streams.unwrap_or(0) {
+                1 => "1 line".to_owned(),
+                count => format!("{count} lines"),
+            };
+            let orders = match flow.highest_order {
+                Some(highest) if highest > 1 => format!(", of orders 1 to {highest}"),
+                _ => String::new(),
+            };
+            format!(
+                "Wrote {lines} of streams that drain at least {}{orders} to {}.",
+                area_text(flow),
+                file.display()
+            )
+        }
+        FlowMade::Basins | FlowMade::BasinOutlines => {
+            let basins = match flow.basins.unwrap_or(0) {
+                1 => "1 basin".to_owned(),
+                count => format!("{count} basins"),
+            };
+            format!(
+                "{wrote} It holds {basins}, the land that drains to each outlet of a stream that drains at least {}.",
+                area_text(flow)
+            )
+        }
     }
+}
+
+/// The least area that streams drain, in hectares.
+fn area_text(flow: &Flow) -> String {
+    let hectares = flow.stream_area.unwrap_or(0.0) / 10_000.0;
+    format!("{} ha", number_text(hectares))
+}
+
+/// How the lines of streams or the outlines of basins look: streams darker as their order rises, and basins outlined only.
+fn look_of_drawn_flow(made: FlowMade, flow: &Flow) -> VectorStyle {
+    let mut look = VectorStyle::nth(1);
+    match made {
+        FlowMade::Streams => {
+            look.width = 2.0;
+            look.colours = ColourBy::Ramp {
+                of: Quantity::Column("strahler".into()),
+                ramp: Ramp::Davos,
+                is_reversed: true,
+                // So that streams of the first order are not white.
+                low: 0.0,
+                high: f64::from(flow.highest_order.unwrap_or(1).max(1)),
+            };
+        }
+        _ => look.fill = 0.0,
+    }
+    look
 }
 
 /// What the user is told about lines that have been written.

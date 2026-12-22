@@ -128,6 +128,8 @@ class Flow:
     """The least area that streams drain, in hectares, when streams or basins were asked for."""
     stream_lines: int | None
     """How many lines of streams were written."""
+    highest_order: int | None
+    """The highest order of a stream (Strahler)."""
     basin_count: int | None
     """How many basins there are."""
     outline_count: int | None

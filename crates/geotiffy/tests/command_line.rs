@@ -2902,6 +2902,7 @@ fn flow_writes_streams_with_their_order_and_the_basins_they_drain() {
     assert_eq!(found["stream_area"], json!(200.0));
     assert_eq!(found["basin_count"], found["outline_count"]);
     assert!(found["stream_lines"].as_u64().unwrap() >= 3, "{found}");
+    assert_eq!(found["highest_order"], json!(2));
     let (code, text, errors) = run(&["info", &streams, "--json"]);
     assert_eq!(code, Some(0), "{errors}");
     let info: Value = serde_json::from_str(&text).unwrap();
@@ -2915,7 +2916,7 @@ fn flow_writes_streams_with_their_order_and_the_basins_they_drain() {
     for expected in [
         "Streams drain         at least 0.02 ha\n",
         "Streams               ",
-        " lines\n",
+        " lines, of orders 1 to 2\n",
         "Basins                ",
     ] {
         assert!(text.contains(expected), "no {expected:?} in\n{text}");

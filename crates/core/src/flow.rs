@@ -33,7 +33,7 @@ use crate::job::{OnProgress, report};
 use crate::lines::{Field, LineFile};
 use crate::new_file::NewFile;
 use crate::placed::Affine;
-use crate::polygonize::{MOST_POLYGONS, Polygonize, write_polygons};
+use crate::polygonize::{MOST_POLYGONS, Polygonize, write_named_polygons};
 use crate::raster::{BandInfo, Raster, Window};
 use crate::relief::Ground;
 use directions::{Framed, NO_DATA};
@@ -118,6 +118,8 @@ pub struct Flow {
     pub tiles: usize,
     /// How many lines of streams were written.
     pub streams: Option<usize>,
+    /// The highest order of a stream.
+    pub highest_order: Option<u32>,
     /// How many basins there are.
     pub basins: Option<usize>,
     /// How many polygons were drawn around them.
@@ -289,7 +291,8 @@ impl Raster {
                 made_from: vec![self.info().path.clone()],
                 ..ConvertOptions::default()
             };
-            let polygons = write_polygons(&raster, 1, &how, path, &options, &mut |done| {
+            let into = (path.as_path(), "basins");
+            let polygons = write_named_polygons(&raster, 1, &how, into, &options, &mut |done| {
                 on_progress(share + done * (1.0 - share))
             })?;
             flow.outlines = Some(polygons.polygons);
@@ -531,6 +534,7 @@ fn run(
         in_metres: false,
         tiles: count,
         streams: None,
+        highest_order: None,
         basins: None,
         outlines: None,
         stream_area: None,
@@ -834,6 +838,7 @@ fn run(
     }
     drop(pieces);
     flow.streams = Some(sink.streams(&network.links, &mut cells)?);
+    flow.highest_order = network.links.iter().map(|link| link.order).max();
     Ok(flow)
 }
 

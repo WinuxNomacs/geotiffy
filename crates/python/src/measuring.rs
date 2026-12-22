@@ -699,6 +699,7 @@ pub struct Flowed {
     /// In hectares.
     stream_area: Option<f64>,
     stream_lines: Option<usize>,
+    highest_order: Option<u32>,
     basin_count: Option<usize>,
     outline_count: Option<usize>,
 }
@@ -756,6 +757,7 @@ pub fn flow(
             tiles: flow.tiles,
             stream_area: flow.stream_area.map(|area| area / 10_000.0),
             stream_lines: flow.streams,
+            highest_order: flow.highest_order,
             basin_count: flow.basins,
             outline_count: flow.outlines,
         })

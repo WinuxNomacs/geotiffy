@@ -207,7 +207,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
 - "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
   through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
-  over, the streams that drain at least a given area as lines with their order (Strahler), drawn wider as it rises, or the basins they
+  over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
   drain, as a raster or as outlines.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how

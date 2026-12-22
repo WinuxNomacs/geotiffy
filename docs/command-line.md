@@ -353,7 +353,8 @@ kept in a folder beside the first file to be written while they do not fit in me
   outlet where water leaves the file and that drains at least `--stream-area`. Basins are numbered from 1 in the order of their outlets,
   row by row. Land that drains elsewhere, such as the narrow strips along the edge that drain straight out of it, has 0, which is no data.
 - `--basin-outlines FILE`: writes a polygon around each basin, with its number as `DN`, as `polygons` writes them: to GeoJSON, a
-  Shapefile or a GeoPackage. Pixels of a basin that touch only at a corner lie in one polygon.
+  Shapefile or a GeoPackage, where the layer is called `basins` (and that of `--streams` is called `streams`). Pixels of a basin that
+  touch only at a corner lie in one polygon.
 - `--overwrite` replaces those files if they exist. The same file cannot be given twice, and none can be the file of the heights.
 - `--band`: the band of the heights, counted from 1, which is the default.
 
@@ -361,8 +362,9 @@ In JSON, `file`, `band` and `unit` are as in [water](#water), and `filled`, `dir
 `raised` is how many pixels the filling raised, and `deepest` by how much at most, in the unit of the heights. `largest_drained` is the
 most ground that drains through one pixel, `null` when none of `--drained`, `--streams` and the basins is asked for. `in_metres` is as in
 [volume](#volume). `tiles` is how many tiles the file was worked on in. `streams`, `basins` and `basin_outlines` are those files, or `null`;
-`stream_area` is the least area that streams drain, in the unit of `largest_drained`, and `stream_lines`, `basin_count` and
-`outline_count` are how many lines, basins and polygons there are; each is `null` when it was not asked for.
+`stream_area` is the least area that streams drain, in the unit of `largest_drained`, `stream_lines`, `basin_count` and
+`outline_count` are how many lines, basins and polygons there are, and `highest_order` is the highest order of a stream; each is `null`
+when it was not asked for.
 
 ## compare
 
