@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, waiting for the user's decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. Part 1, values at points and the check against surveyed points, is being built. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -375,7 +375,7 @@ So comparing surveys is in two phases. Swipe and `compare` need neither piece, a
 
 ## Planning: can I trust this surface
 
-Drafted 2026-12-22 from reading the code; the open decisions are the user's. Phase 1 of "Up next". The features are those of theme 2 in
+Drafted 2026-12-22 from reading the code, with the user's four decisions below. Phase 1 of "Up next". The features are those of theme 2 in
 [docs/arcgis-features.md](docs/arcgis-features.md#2-can-i-trust-this-surface-and-hand-it-over), with "sample values at points", "zonal
 histogram" and "history of the tools run" from [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go).
 
@@ -398,6 +398,15 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
 - **Heights:** no vertical CRS and no geoid model; the 17 grids shipped are horizontal. Units of height are known (`relief::metres_of`). On
   PROJ's CDN (2026-12-22), the world geoid EGM96 at 15' is 2.7 MB (`us_nga_egm96_15.tif`), EGM2008 at 2.5' is 80.6 MB.
 
+### Decided by the user, 2026-12-22
+
+- **Heights:** a hint, with the world geoid EGM96 (2.7 MB) inside, so that the check can tell an offset by the geoid's height from others.
+  No conversion of heights in this phase.
+- **DXF of cross-sections:** drawn sections, each a flat drawing (distance across, height up) one under the other at true scale, labelled
+  with its distance along the line.
+- **Record of how a file was made:** off unless asked.
+- **Report:** one HTML file first, designed so that other forms, such as PDF, can be added later.
+
 ### Design, in five parts
 
 1. **Values at points, and the check against surveyed points.** The engine reads the surface at each point, between the four nearest pixels
@@ -413,20 +422,24 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
 3. **Cross-sections along a line.** A drawn line or a line of a layer; "every ... m, ... m wide"; sections across it, and all chosen layers
    along each. The chart shows one section, with buttons to step through them, and the sections are drawn on the map. With two surfaces, the
    area of cut and of fill in each section, and the volume between sections (average end areas), beside the volume from the grid as a check.
-   CSV, and DXF. `geotiffy sections`, Python `geotiffy.sections([rasters], line, every, width)`.
+   CSV, and DXF as drawn sections (the user's decision). `geotiffy sections`, Python `geotiffy.sections([rasters], line, every, width)`.
 4. **Stockpile report.** "Volume" computes several bases side by side (the plane of the rim, its lowest, its mean, a level, another surface),
-   and with a density in t/m3 the tonnes. "Save report" writes one file with the table, and for each pile a picture of its outline and a
-   section along its longest axis. Names taken from files are escaped. `volume --report <file> --density`, Python `volumes(..., report=)`.
+   and with a density in t/m3 the tonnes. "Save report" writes one HTML file, pictures inside, with the table, and for each pile a picture
+   of its outline and a section along its longest axis. The engine builds the report as a document of its own (headings, text, tables,
+   pictures, sections as lines), and a writer turns it into HTML, so that a writer for PDF can be added later without changing what the
+   report holds. Names taken from files are escaped. `volume --report <file> --density`, Python `volumes(..., report=)`.
    Needs a picture of an area (not only the whole extent) from `map_picture.rs`, which "Maps for print" will use too.
 5. **How a file was made.** Each raster a tool writes records the program and version, the tool, its settings, the date, and the names of
    the files it read, without folders and without user names. A source's own record is kept inside, so a chain of steps can be followed, with
-   its length bounded. Shown by `info` (text and JSON), in the window's "About this file", and in Python as `raster.made_by`. A switch turns
-   it off: in the settings, `--no-record` and `record=False`. "Run again" is left for later.
+   its length bounded. Shown by `info` (text and JSON), in the window's "About this file", and in Python as `raster.made_by`. Off unless
+   asked (the user's decision): a switch in the settings, `--record` and `record=True` turn it on. "Run again" is left for later.
 
 - **One engine:** each part is a function of the core, reached from the window, the command line and Python.
 - **3D:** the points of part 1 at their heights, coloured by error; the sections of part 3 drawn on the ground.
-- **Privacy:** the record of part 5 names the files read and travels with the file; that is why it holds no folders or user names, and has
-  a switch.
+- **Privacy:** the record of part 5 names the files read and travels with the file; that is why it holds no folders or user names, and is
+  off unless asked.
+- **EGM96:** goes in with the other grids (`downloads.rs`, its licence in `THIRD-PARTY.txt`); the check reads it as PROJ does, and a file
+  without it (a build that left the grids out) gives the hint from the numbers only.
 
 ### What can go wrong (each gets a test)
 
