@@ -24,8 +24,10 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 7. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 8. Coming from QGIS: its styles and projects, raster attribute tables.
 9. The georeferencer.
-10. Other languages, once the text of the interface has settled.
-11. The review before the release, and 0.2.0.
+10. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+    their layout, and how easy they are to use (the user, 2026-12-22).
+11. Other languages, once the text of the interface has settled.
+12. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -471,6 +473,14 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
    the files it read, without folders and without user names. A source's own record is kept inside, so a chain of steps can be followed, with
    its length bounded. Shown by `info` (text and JSON), in the window's "About this file", and in Python as `raster.made_by`. Off unless
    asked (the user's decision): a switch in the settings, `--record` and `record=True` turn it on. "Run again" is left for later.
+   Decided by the user, 2026-12-22:
+   - **"About this file"**, a new entry in a layer's "..." menu, opens a window with what `geotiffy info` says (size, coordinate system,
+     bands, compression) and the record: tool, settings, date, files read, and the steps before.
+   - **A settings page,** new, for what is each user's own: the window has reached the point where it needs one. The switch "Record how
+     files are made" goes there, in a section that fits it. The page keeps what `Settings` (`app/settings.rs`) keeps, on this computer
+     only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 10).
+   - **Settings in words:** each tool describes its own options in the engine, the same from the window, the command line and Python
+     (the formula, the coordinate system, the pixel size, the compression and so on). About 16 commands write rasters.
 
 - **One engine:** each part is a function of the core, reached from the window, the command line and Python.
 - **3D:** the points of part 1 at their heights, coloured by error; the sections of part 3 drawn on the ground.
