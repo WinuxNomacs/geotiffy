@@ -318,9 +318,16 @@ Where to measure:
 
 `--band` and `--csv` are as in [zones](#zones).
 
+- `--density T/M3`: also the tonnes, from this density in tonnes for each cubic metre. The surface must be in metres (`in_metres`).
+- `--report FILE.html`: a report of the piles, in one HTML file that loads nothing from elsewhere and can be sent as it is. It needs
+  `--outline` or `--polygons`. It gives the volume of each pile above every base side by side (the plane, lowest and mean of its rim,
+  and the `--level` or `--against` asked for), with the tonnes when `--density` is given. For each of the first 50 piles, it shows a
+  table, a picture of the pile with its outline, and a section along its longest axis. `--overwrite` replaces the file if it exists.
+
 In JSON, `volumes` holds for each outline: `outline` (its name), `above`, `below` (not negative), `net` (the first without the
 second), `area`, `area_without_data`, `base_lowest` and `base_highest` in the unit of the surface, and `outline_with_data`: how much of
-the outline, from 0 to 1, has the heights that the base follows from. `in_metres` is `true` when the file has a coordinate system.
+the outline, from 0 to 1, has the heights that the base follows from. With `--density`, also `above_tonnes`, `below_tonnes` and
+`net_tonnes`, which are otherwise `null`, and the top level holds `density`. `in_metres` is `true` when the file has a coordinate system.
 `left_out` is as in [zones](#zones).
 Volumes are then in cubic metres and areas in square metres on the ground, also for a map in degrees. Otherwise a height counts as it
 is, and areas are in square units of the file.

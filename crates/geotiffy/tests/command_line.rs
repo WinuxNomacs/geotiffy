@@ -2563,6 +2563,136 @@ fn zones_and_volumes_are_printed_in_three_ways() {
 }
 
 #[test]
+fn a_volume_gives_tonnes_from_a_density_and_writes_a_report_of_the_piles() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (hills, areas) = (at("hills.tif"), at("areas.shp"));
+    let (west, north) = (500_000.0, 4_983_000.0);
+    test_files::write_hills(Path::new(&hills), 32631, (west, north), (10.0, -10.0));
+    let square = |from: f64| {
+        let (west, east) = (west + from, west + from + 400.0);
+        [
+            (west, north - 10.0),
+            (east, north - 10.0),
+            (east, north - 300.0),
+            (west, north - 300.0),
+        ]
+    };
+    let squares = [square(10.0), square(1000.0)];
+    test_files::write_shapefile(
+        Path::new(&areas),
+        &[&squares[0][..], &squares[1][..]],
+        Some(32631),
+    );
+    let piles = ["volume", &hills, "--polygons", &areas, "--base", "plane"];
+    let json = |more: &[&str]| -> Value {
+        let (code, text, errors) = run(&[&piles[..], more, &["--json"]].concat());
+        assert_eq!((code, errors.as_str()), (Some(0), ""), "{more:?}");
+        serde_json::from_str(&text).unwrap()
+    };
+    let plain = json(&[]);
+    assert_eq!(plain["density"], Value::Null);
+    assert_eq!(plain["volumes"][0]["above_tonnes"], Value::Null);
+    let weighed = json(&["--density", "1.6"]);
+    assert_eq!(weighed["density"], 1.6);
+    for (index, volume) in plain["volumes"].as_array().unwrap().iter().enumerate() {
+        let tonnes = &weighed["volumes"][index];
+        for side in ["above", "below", "net"] {
+            let cubic = volume[side].as_f64().unwrap();
+            let found = tonnes[format!("{side}_tonnes")].as_f64().unwrap();
+            assert!(
+                (found - cubic * 1.6).abs() <= 1e-9 * cubic.abs().max(1.0),
+                "{side}: {tonnes}"
+            );
+        }
+    }
+    assert!(
+        plain["volumes"][0]["above"].as_f64().unwrap() > 0.0,
+        "{plain}"
+    );
+    let (_, text, _) = run(&[&piles[..], &["--density", "1.6"]].concat());
+    assert_eq!(text.matches("Above, in tonnes").count(), 2, "{text}");
+    let first = weighed["volumes"][0]["above_tonnes"].as_f64().unwrap();
+    assert!(
+        text.contains(&format!("{first:.3} t\n")),
+        "{first} in {text}"
+    );
+    let (_, text, _) = run(&piles);
+    assert!(!text.contains("tonnes"), "{text}");
+
+    let report = at("piles.html");
+    let with_report = [&piles[..], &["--density", "1.6", "--report", &report]].concat();
+    let (code, _, errors) = run(&with_report);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let html = std::fs::read_to_string(&report).unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"), "{html:.200}");
+    for title in [
+        "Plane of the rim",
+        "Lowest of the rim",
+        "Mean of the rim",
+        "Tonnes at 1.6 t/m³",
+    ] {
+        assert!(html.contains(title), "{title}");
+    }
+    assert_eq!(html.matches("data:image/png;base64,").count(), 2);
+    // The base asked for is named as the one chosen; a level is a base of its own beside those of the rim.
+    assert!(html.contains("The base chosen is &quot;Plane of the rim&quot;"));
+    let (code, _, errors) = run(&with_report);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    let level = at("level.html");
+    let by_level = [
+        "volume",
+        &hills,
+        "--polygons",
+        &areas,
+        "--level",
+        "-5",
+        "--report",
+        &level,
+    ];
+    assert_eq!(run(&by_level).0, Some(0));
+    let html = std::fs::read_to_string(&level).unwrap();
+    assert!(html.contains("Level -5") && !html.contains("Tonnes at"));
+    std::fs::write(&level, "kept").unwrap();
+    assert_eq!(run(&by_level).0, Some(1));
+    assert_eq!(std::fs::read_to_string(&level).unwrap(), "kept");
+    assert_eq!(run(&[&by_level[..], &["--overwrite"]].concat()).0, Some(0));
+    assert!(
+        std::fs::read_to_string(&level)
+            .unwrap()
+            .starts_with("<!DOCTYPE html>")
+    );
+    let (code, _, errors) = run(&[&piles[..], &["--report", &at("piles.txt")]].concat());
+    assert_eq!(code, Some(1));
+    assert!(errors.contains(".html"), "{errors}");
+
+    // A surface with no place on the earth has no metres, so no tonnes.
+    let numbers = at("numbers.tif");
+    test_files::write_numbers(Path::new(&numbers), (4, 4), &[3.0f32; 16]);
+    let (code, _, errors) = run(&["volume", &numbers, "--level", "0", "--density", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--density needs a surface in metres"),
+        "{errors}"
+    );
+    for wrong in [
+        &["volume", &hills, "--level", "0", "--report", &report][..],
+        &["volume", &hills, "--between", "5,15", "--density", "2"],
+        &["volume", &hills, "--between", "5,15", "--report", &report],
+        &[&piles[..], &["--density", "0"]].concat(),
+        &[&piles[..], &["--overwrite"]].concat(),
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong:?}");
+    }
+}
+
+#[test]
 fn water_fills_a_hollow_from_a_place_and_says_where_it_spills_over() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

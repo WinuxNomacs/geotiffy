@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Base, Between, Crs, Outlines, Range, Raster, Rim, Values, Volumes, ZoneName, Zoned, Zones,
+    Base, Between, Crs, Outlines, Range, Raster, Rim, StockpileReport, Values, Volume, Volumes,
+    ZoneName, Zoned, Zones,
 };
 use serde_json::{Value, json};
 
@@ -130,6 +131,15 @@ pub struct Measuring {
     /// The band of the surface, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
+    /// Also the tonnes, from this density in tonnes for each cubic metre
+    #[arg(long, value_name = "T/M3", conflicts_with = "between")]
+    density: Option<f64>,
+    /// Write a report of the piles into an HTML file: every base side by side, and a picture and a section of each pile
+    #[arg(long, value_name = "FILE", conflicts_with = "between")]
+    report: Option<PathBuf>,
+    /// Replace the report if it exists
+    #[arg(long, requires = "report")]
+    overwrite: bool,
     #[command(flatten)]
     form: Form,
 }
@@ -313,6 +323,14 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     if arguments.base.is_some() && outline.is_none() && arguments.polygons.is_none() {
         wrong("--base needs --outline or --polygons: it follows from the heights along them");
     }
+    if arguments.report.is_some() && outline.is_none() && arguments.polygons.is_none() {
+        wrong("--report needs --outline or --polygons: it is a report of the piles inside them");
+    }
+    if let Some(density) = arguments.density
+        && !(density.is_finite() && density > 0.0)
+    {
+        wrong("--density takes a number more than 0, in tonnes for each cubic metre");
+    }
     let raster = Raster::open(&arguments.file)?;
     let outlines = match (&arguments.polygons, outline) {
         (Some(file), _) => {
@@ -345,6 +363,24 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             progress.update(done)
         })?
     };
+    if arguments.density.is_some() && !found.in_metres {
+        return Err("--density needs a surface in metres, since the density is in tonnes for each cubic metre".into());
+    }
+    if let (Some(file), Some(outlines)) = (&arguments.report, &outlines) {
+        let asked = StockpileReport {
+            band: arguments.band,
+            chosen: Some(&base),
+            density: arguments.density,
+        };
+        let report = {
+            let mut progress = Progress::new("Reporting");
+            raster.stockpile_report(outlines, &asked, &mut |done| progress.update(done))?
+        };
+        let mut sources = vec![arguments.file.as_path()];
+        sources.extend(arguments.against.as_deref());
+        sources.extend(arguments.polygons.as_deref());
+        report.save(file, &sources, arguments.overwrite)?;
+    }
     if arguments.form.csv {
         return output::print(&found.table().csv());
     }
@@ -356,10 +392,11 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             "unit": unit,
             "in_metres": found.in_metres,
             "left_out": (arguments.polygons.as_ref()).and(outlines.as_ref().map(|outlines| outlines.left_out)),
-            "volumes": volumes_as_json(&found),
+            "density": arguments.density,
+            "volumes": volumes_as_json(&found, arguments.density),
         }));
     }
-    output::print(&describe_volumes(&found, unit))
+    output::print(&describe_volumes(&found, unit, arguments.density))
 }
 
 fn between(arguments: &Measuring, limits: Range) -> Result<(), Box<dyn Error>> {
@@ -413,9 +450,11 @@ fn describe_between(found: &Between, unit: Option<&str>) -> String {
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn volumes_as_json(found: &Volumes) -> Vec<Value> {
+fn volumes_as_json(found: &Volumes, density: Option<f64>) -> Vec<Value> {
     (found.volumes.iter())
         .map(|volume| {
+            let tonnes =
+                |pick: fn(&Volume) -> f64| density.map(|density| number(pick(volume) * density));
             json!({
                 "outline": volume.name,
                 "above": number(volume.above),
@@ -426,12 +465,15 @@ fn volumes_as_json(found: &Volumes) -> Vec<Value> {
                 "base_lowest": volume.base.map(|base| number(base.0)),
                 "base_highest": volume.base.map(|base| number(base.1)),
                 "outline_with_data": volume.rim_with_data,
+                "above_tonnes": tonnes(|it| it.above),
+                "below_tonnes": tonnes(|it| it.below),
+                "net_tonnes": tonnes(Volume::net),
             })
         })
         .collect()
 }
 
-fn describe_volumes(found: &Volumes, unit: Option<&str>) -> String {
+fn describe_volumes(found: &Volumes, unit: Option<&str>, density: Option<f64>) -> String {
     let (cubic, square) = match found.in_metres {
         true => ("m³", "m²"),
         false => ("cubic units", "square units"),
@@ -448,6 +490,17 @@ fn describe_volumes(found: &Volumes, unit: Option<&str>) -> String {
         line("Above the base", format!("{:.3} {cubic}", volume.above));
         line("Below the base", format!("{:.3} {cubic}", volume.below));
         line("Net", format!("{:.3} {cubic}", volume.net()));
+        if let Some(density) = density {
+            line(
+                "Above, in tonnes",
+                format!("{:.3} t", volume.above * density),
+            );
+            line(
+                "Below, in tonnes",
+                format!("{:.3} t", volume.below * density),
+            );
+            line("Net, in tonnes", format!("{:.3} t", volume.net() * density));
+        }
         line("Area", format!("{:.3} {square}", volume.area));
         line(
             "Area without data",
