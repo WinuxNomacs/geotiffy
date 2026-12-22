@@ -1210,6 +1210,101 @@ fn a_volume_is_measured_inside_the_polygons_of_a_layer_as_inside_those_of_its_fi
 }
 
 #[test]
+fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[
+            ("Upper field", 10.0, 10.0, 20.0),
+            ("<b>Lower</b>", 100.0, 60.0, 40.0),
+        ],
+    );
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Volume");
+    choose(&mut window, "Within:", "The polygons of a layer");
+    app(&mut window).waiting.push_back(fields.clone());
+    wait(&mut window, "the layer", is_quiet);
+    choose(&mut window, "Names:", "field");
+    write_in(&mut window, "Density:", "heavy");
+    window.get_by_label_contains("Type the density as a number more than 0");
+    assert!(!is_enabled(&window, "Measure"));
+    write_in(&mut window, "Density:", "0");
+    assert!(!is_enabled(&window, "Measure"));
+    write_in(&mut window, "Density:", "1.6");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Above, t");
+    // As the engine finds them.
+    let raster = geotiffy_core::Raster::open(&path).unwrap();
+    let outlines = geotiffy_core::Outlines::load(&fields, None, Some("field")).unwrap();
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let base = geotiffy_core::Base::Rim(geotiffy_core::Rim::Plane);
+    let found = raster
+        .volumes(1, Some(&outlines), &base, &mut go_on)
+        .unwrap();
+    assert_eq!(found.volumes.len(), 2);
+    for volume in &found.volumes {
+        assert!(volume.above > 0.0);
+        window.get_by_label(&summing::tonnes_text(volume.above * 1.6));
+    }
+
+    window.get_by_label("Save report");
+    let report = app(&mut window).analysing.summing.report().unwrap();
+    assert_eq!(report.name, "map-report.html");
+    let context = window.ctx.clone();
+    let chosen = folder.path().join("piles");
+    app(&mut window).write_report(report.clone(), &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    let written = folder.path().join("piles.html");
+    let html = fs::read_to_string(&written).unwrap();
+    for part in [
+        "Upper field",
+        "&lt;b&gt;Lower&lt;/b&gt;",
+        "Tonnes at 1.6 t/m³",
+        "The base chosen is &quot;Plane of the rim&quot;",
+    ] {
+        assert!(html.contains(part), "{part}");
+    }
+    assert!(!html.contains("<b>Lower"));
+    assert_eq!(html.matches("data:image/png;base64,").count(), 2);
+    let said = format!("Saved {}.", written.display());
+    assert!(app(&mut window).messages.contains(&said));
+    // Saved again under the name the dialog was given, which it asked about replacing.
+    fs::write(&written, "kept").unwrap();
+    let chosen = written.clone();
+    app(&mut window).write_report(report, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    assert!(
+        fs::read_to_string(&written)
+            .unwrap()
+            .starts_with("<!DOCTYPE html>")
+    );
+
+    // Against a typed height, which is a base of its own in the report.
+    choose(&mut window, "Base:", "Typed height");
+    write_in(&mut window, "Height:", "-5");
+    write_in(&mut window, "Density:", " ");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    assert!(window.query_by_label("Above, t").is_none());
+    let report = app(&mut window).analysing.summing.report().unwrap();
+    let chosen = folder.path().join("level.htm");
+    app(&mut window).write_report(report, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the report", is_quiet);
+    let html = fs::read_to_string(folder.path().join("level.htm")).unwrap();
+    assert!(html.contains("Level -5") && !html.contains("Tonnes at"));
+
+    // Everything is no pile.
+    choose(&mut window, "Within:", "Everything");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Volume of map");
+    assert!(window.query_by_label("Save report").is_none());
+    assert!(app(&mut window).analysing.summing.report().is_none());
+}
+
+#[test]
 fn a_volume_is_measured_inside_a_drawn_outline() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);

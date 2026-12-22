@@ -97,6 +97,11 @@ pub fn dxf_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["dxf"], ".dxf")
 }
 
+/// The same for a report.
+pub fn html_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &["html", "htm"], ".html")
+}
+
 /// The same for a table.
 pub fn csv_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["csv"], ".csv")

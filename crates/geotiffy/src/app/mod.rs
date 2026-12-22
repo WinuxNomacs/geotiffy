@@ -1527,6 +1527,18 @@ impl App {
                     open_dialog::ask_where_to_save(dialog, "Save as DXF", &folders)
                 });
             }
+            Action::SaveReport(reported) => {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&reported.name))
+                    .add_filter("Web pages", &["html", "htm"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_report(reported, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save report", &folders)
+                });
+            }
             Action::WriteDepths(filled) => {
                 let source = filled.asked.source.file.path();
                 let name = source.file_stem().unwrap_or_default().to_string_lossy();
@@ -2015,6 +2027,29 @@ impl App {
             match written {
                 Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
                 Err(error) => Err(format!("The sections cannot be written: {error}")),
+            }
+        });
+        self.saving_files.push(Saving { job, is_writing });
+    }
+
+    /// Writes the report of the piles. `ask` finds out where, in the thread that does the work.
+    fn write_report(
+        &mut self,
+        reported: Arc<summing::Reported>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::html_name(chosen);
+            match reported.write(&file, overwrite) {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(format!("The report cannot be written: {error}")),
             }
         });
         self.saving_files.push(Saving { job, is_writing });
