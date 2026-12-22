@@ -226,7 +226,7 @@ fn chart_html(html: &mut String, chart: &Chart) {
             y(value),
             left - 6.0,
             y(value) + 4.0,
-            short(value)
+            short(value, low.abs().max(high.abs()))
         );
     }
     let _ = writeln!(
@@ -240,7 +240,7 @@ fn chart_html(html: &mut String, chart: &Chart) {
             "<text x=\"{:.1}\" y=\"{}\" text-anchor=\"{anchor}\">{}</text>",
             x(distance),
             bottom + 16.0,
-            short(distance)
+            short(distance, first.abs().max(last.abs()))
         );
     }
     let _ = writeln!(
@@ -296,9 +296,9 @@ fn chart_html(html: &mut String, chart: &Chart) {
     );
 }
 
-/// A number for an axis: as many decimals as its size asks for.
-fn short(value: f64) -> String {
-    let decimals = match value.abs() {
+/// A number for an axis: as many decimals as the largest number of that axis asks for, so that both ends have as many.
+fn short(value: f64, largest: f64) -> String {
+    let decimals = match largest {
         size if size >= 100.0 => 0,
         size if size >= 1.0 => 1,
         _ => 3,
@@ -392,6 +392,13 @@ mod tests {
             escaped("<script>alert('x')</script> & \"y\""),
             "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt; &amp; &quot;y&quot;"
         );
+    }
+
+    #[test]
+    fn both_ends_of_an_axis_have_as_many_decimals() {
+        assert_eq!([short(0.0, 92.0), short(92.0, 92.0)], ["0.0", "92.0"]);
+        assert_eq!([short(0.0, 109.0), short(109.4, 109.4)], ["0", "109"]);
+        assert_eq!([short(0.25, 0.5), short(-0.5, 0.5)], ["0.250", "-0.500"]);
     }
 
     #[test]
