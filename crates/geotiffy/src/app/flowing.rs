@@ -582,8 +582,10 @@ impl Flowing {
             _ => None,
         };
         if let Some(place) = self.clicked.take() {
-            // The first click works out the flow; later ones keep a place.
-            if is_known || self.ask == Ask::DrainsTo {
+            // The first click works out the flow; later ones keep a place, also while it is worked out.
+            let is_working_out = (self.working_out.as_ref())
+                .is_some_and(|it| it.source == source && it.band == subject.band);
+            if is_known || is_working_out || self.ask == Ask::DrainsTo {
                 self.fixed = Some(place);
             }
             if !is_known {
@@ -753,20 +755,16 @@ fn show_numbers(ui: &mut Ui, found: &Found) {
                 ),
                 ("Drop", height(way.drop())),
             ];
-            rows.push((
-                "First gathers",
-                match way.hollows.first() {
-                    Some(hollow) => {
-                        let at_least = if hollow.is_whole { "" } else { "at least " };
-                        format!(
-                            "after {}, in a hollow {at_least}{} deep",
-                            length(way.along[hollow.points.0], way.in_metres),
-                            height(hollow.depth)
-                        )
-                    }
-                    None => "nowhere on the way".into(),
-                },
-            ));
+            match way.hollows.first() {
+                Some(hollow) => {
+                    let along = length(way.along[hollow.points.0], way.in_metres);
+                    let at_least = if hollow.is_whole { "" } else { "at least " };
+                    rows.push(("First gathers", format!("after {along}")));
+                    let depth = format!("{at_least}{} deep", height(hollow.depth));
+                    rows.push(("In a hollow", depth));
+                }
+                None => rows.push(("First gathers", "nowhere on the way".into())),
+            }
             if way.hollows.len() > 1 {
                 rows.push(("Hollows on the way", way.hollows.len().to_string()));
             }

@@ -77,7 +77,7 @@ function ClickOn($e){ $r=$e.Current.BoundingRectangle; $at=[Shot]::Inside($h,[in
 function Choose($list,$entry){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$list); $both=New-Object Windows.Automation.AndCondition($type,$name)
   $e=$w.FindFirst($T::Descendants,$both); if(-not $e){throw "no list: $list"}; ClickOn $e
-  [Shot]::Save($h,"$Out\list-$entry.png"); ClickOn (Find $entry); "chose $entry" }
+  [Shot]::Save($h,"$Out\list-$($entry -replace '[\\/:*?"<>|]','-').png"); ClickOn (Find $entry); "chose $entry" }
 # Types numbers into a field, with their digits, point and minus.
 function Enter-Number($field,$text){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$field); $both=New-Object Windows.Automation.AndCondition($type,$name)

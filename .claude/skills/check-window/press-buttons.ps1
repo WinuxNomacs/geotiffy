@@ -74,8 +74,16 @@ try {
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }
   Start-Sleep -Seconds 3; "shade.tif exists: $(Test-Path "$Out\shade.tif")"; [Shot]::Save($h,"$Out\shade.png")
+  # The way of water from a place: the first click works out the flow, and the second keeps the way there, which becomes a
+  # layer. The second goes a pixel aside: the window takes no click where the pointer has not moved since the last one.
+  Choose 'Tool:' 'Water flow'; Choose 'Heights:' 'hills'; Click 1100 600; Start-Sleep -Milliseconds 100; Click 1101 600; Start-Sleep 6
+  [Shot]::Save($h,"$Out\downhill.png"); Remove-Item "$Out\way.gpkg" -ErrorAction SilentlyContinue; Press 'Make a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Make a file', (Join-Path (Resolve-Path $Out) 'way'))){ throw 'no dialog to write the way of the water with' }
+  Start-Sleep -Seconds 3; "way.gpkg exists: $(Test-Path "$Out\way.gpkg")"; [Shot]::Save($h,"$Out\way.png")
+  # What drains to a place, outlined.
+  Choose 'Ask:' 'What drains to here?'; Click 1100 600; Start-Sleep 2; [Shot]::Save($h,"$Out\watershed.png")
   # Where water runs over the hills: the drained area, which becomes a layer on top, light on the slopes and dark blue in the valleys.
-  Choose 'Tool:' 'Water flow'; Choose 'Heights:' 'hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\flow.png")
+  Choose 'Ask:' 'Make files'; Choose 'Heights:' 'hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\flow.png")
   Remove-Item "$Out\drained.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'drained'))){ throw 'no dialog to write the flow with' }
   Start-Sleep -Seconds 3; "drained.tif exists: $(Test-Path "$Out\drained.tif")"; [Shot]::Save($h,"$Out\drained.png")

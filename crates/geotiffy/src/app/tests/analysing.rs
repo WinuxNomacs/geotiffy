@@ -1932,7 +1932,7 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     assert_eq!((way.hollows.len(), way.hollows[0].depth), (1, 3.0));
     assert!(app(&mut window).flow_shown().is_some());
     window.get_by_label("First gathers");
-    window.get_by_label_contains("in a hollow 3.00 deep");
+    window.get_by_label("3.00 deep");
 
     // Above the pool, the pointer leads it straight off the edge.
     let beside = in_pool(&mut window, (22.0, 3.0));
