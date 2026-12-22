@@ -155,6 +155,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
   along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
+- "Background:" on the bar above the map chooses what shows where the layers have nothing to show: the grid, a sky, deep space,
+  a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a floor under the ground, and
+  the stars lie all round. Geotiffy remembers the choice on each computer.
 - "3D" on the bar above the map shows it in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
   layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
   turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and

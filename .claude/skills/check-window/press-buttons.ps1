@@ -95,6 +95,8 @@ try {
   Press 'Close the panel Analyse'
   Press 'Measure area'; Click 900 500; Click 1300 500; Click 1300 800; [Shot]::Move($h,900,800); Start-Sleep -Milliseconds 400
   [Shot]::Save($h,"$Out\area.png"); Press 'Measure area'
+  # Each background behind the hills, then the grid again.
+  foreach($kind in 'Sky','Deep space','Plain','Colour','Grid'){ Choose 'Background:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\background-$kind.png") }
   Remove-Item "$Out\saved.png" -ErrorAction SilentlyContinue
   Press 'File'; [Shot]::Save($h,"$Out\file-menu.png"); Press 'Save picture'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save the map as a picture', (Join-Path (Resolve-Path $Out) 'saved'))){ throw 'no dialog to save with' }

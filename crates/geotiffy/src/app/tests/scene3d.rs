@@ -88,16 +88,33 @@ fn the_3d_button_needs_a_graphics_card_and_a_raster_of_heights() {
 fn the_scene_shows_the_heights_under_a_sky_and_says_how_high_the_pointer_is() {
     let (_folder, mut window) = hills_in_3d();
     let canvas = app(&mut window).canvas;
-    let picture = window.render().unwrap();
-    let scale = picture.width() as f32 / 1000.0;
-    let pixel = |at: egui::Pos2| *picture.get_pixel((at.x * scale) as u32, (at.y * scale) as u32);
-    // Below the horizon, beyond the hills: the grey of the sky shader.
-    let sky = pixel(canvas.left_top() + vec2(20.0, 150.0));
+    let beyond = canvas.left_top() + vec2(20.0, 150.0);
+    let pixel = |window: &mut Window, at: egui::Pos2| {
+        let picture = window.render().unwrap();
+        let scale = picture.width() as f32 / 1000.0;
+        *picture.get_pixel((at.x * scale) as u32, (at.y * scale) as u32)
+    };
+    // Below the horizon, beyond the hills: the dark floor of the grid, which is the background at first.
+    let floor = pixel(&mut window, beyond);
+    assert!(floor.0.iter().take(3).all(|part| *part < 110), "{floor:?}");
+    // Under the sky, grey.
+    choose(&mut window, "Background:", "Sky");
+    let sky = pixel(&mut window, beyond);
     assert!(
         sky.0[0].abs_diff(133) < 4 && sky.0[2].abs_diff(148) < 4,
         "{sky:?}"
     );
-    assert!(pixel(canvas.center()) != sky);
+    assert!(pixel(&mut window, canvas.center()) != sky);
+    // Plain is as dark as the window, and a colour of one's own is that colour.
+    choose(&mut window, "Background:", "Plain");
+    assert_eq!(pixel(&mut window, beyond).0, [22, 24, 29, 255]);
+    window.ctx.set_theme(egui::Theme::Light);
+    window.run_steps(2);
+    assert_eq!(pixel(&mut window, beyond).0, [236, 239, 243, 255]);
+    choose(&mut window, "Background:", "Colour");
+    app(&mut window).background.colour = egui::Color32::from_rgb(120, 40, 40);
+    window.run_steps(2);
+    assert_eq!(pixel(&mut window, beyond).0, [120, 40, 40, 255]);
     window.hover_at(canvas.center());
     window.run_steps(2);
     let ((x, y), height) = app(&mut window).scene.as_ref().unwrap().pointed.unwrap();

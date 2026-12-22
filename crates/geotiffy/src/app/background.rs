@@ -162,20 +162,26 @@ pub fn plain(is_dark: bool) -> Color32 {
     }
 }
 
-/// An empty floor of squares, seen from above and behind.
-fn draw_grid(painter: &Painter, window: Rect, is_dark: bool) {
-    let (line, strong) = if is_dark {
-        (
+/// The colours of the grid: its floor, its lines, and every fifth line on the map or the lines of larger squares in 3D.
+pub fn grid_colours(is_dark: bool) -> [Color32; 3] {
+    match is_dark {
+        true => [
+            plain(true),
             Color32::from_rgb(45, 52, 64),
             Color32::from_rgb(70, 84, 106),
-        )
-    } else {
-        (
+        ],
+        false => [
+            plain(false),
             Color32::from_rgb(208, 215, 224),
             Color32::from_rgb(174, 186, 202),
-        )
-    };
-    painter.rect_filled(window, 0.0, plain(is_dark));
+        ],
+    }
+}
+
+/// An empty floor of squares, seen from above and behind.
+fn draw_grid(painter: &Painter, window: Rect, is_dark: bool) {
+    let [floor, line, strong] = grid_colours(is_dark);
+    painter.rect_filled(window, 0.0, floor);
     if window.width() < 1.0 || window.height() < 1.0 {
         return;
     }
