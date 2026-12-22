@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use super::super::background::{self, Background};
 use super::super::basemaps::KeptService;
 use super::super::open_dialog::Folders;
 use super::super::settings::{KEY, MOST_RECENT, Settings, Side, problem_with};
@@ -77,6 +78,8 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
                 credit: String::new(),
             })
             .to_vec(),
+        background: "aurora".into(),
+        background_colour: "#123456".into(),
     };
     eframe::set_value(&mut storage, KEY, &nonsense);
     let mut window = restart(&storage);
@@ -89,11 +92,36 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
     assert!(settings.folders.is_empty());
     assert_eq!(settings.basemaps, ["openstreetmap"]);
     assert_eq!(settings.services, nonsense.services[..1]);
+    assert_eq!(settings.background, "grid");
+    assert_eq!(settings.background_colour, "#123456");
 
     // A damaged file of settings is as if there were none.
     eframe::Storage::set_string(&mut storage, KEY, "(panels: {".into());
     let mut window = restart(&storage);
     assert_eq!(app(&mut window).settings(), window_settings());
+}
+
+#[test]
+fn the_background_chosen_on_the_toolbar_is_kept_between_runs() {
+    let mut window = window();
+    assert_eq!(app(&mut window).background, Background::default());
+    choose(&mut window, "Background:", "Deep space");
+    assert_eq!(app(&mut window).background.kind, background::Kind::Space);
+    assert!(window.query_by_label("Colour of the background").is_none());
+    choose(&mut window, "Background:", "Colour");
+    window.get_by_label("Colour of the background");
+    app(&mut window).background.colour = egui::Color32::from_rgb(200, 30, 60);
+    let mut storage = Memory::default();
+    eframe::App::save(app(&mut window), &mut storage);
+
+    let mut window = restart(&storage);
+    let kept = app(&mut window).background;
+    assert_eq!(kept.kind, background::Kind::Colour);
+    assert_eq!(kept.colour, egui::Color32::from_rgb(200, 30, 60));
+    // The settings of a version before backgrounds.
+    eframe::Storage::set_string(&mut storage, KEY, "(recent: [])".into());
+    let mut window = restart(&storage);
+    assert_eq!(app(&mut window).background, Background::default());
 }
 
 /// Those of a window that has never run before.

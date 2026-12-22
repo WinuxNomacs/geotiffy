@@ -248,6 +248,8 @@ struct App {
     recent: Vec<PathBuf>,
     /// The folder that each file dialog was last left in.
     folders: open_dialog::Folders,
+    /// What shows behind the layers, on the map and in 3D.
+    background: background::Background,
     reloading: Vec<(LayerId, Job<Result<Opened, String>>)>,
     /// Live layers being worked out, with their names.
     making_live: Vec<(LiveOf, String, Job<Opening>)>,
@@ -468,6 +470,7 @@ impl App {
             finding_file: None,
             recent: Vec::new(),
             folders: open_dialog::Folders::default(),
+            background: background::Background::default(),
             opening: None,
             reloading: Vec::new(),
             making_live: Vec::new(),

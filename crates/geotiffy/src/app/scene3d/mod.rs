@@ -1514,7 +1514,7 @@ impl App {
 
 /// Starts the next row of a wrapping toolbar when what comes next, about `width` wide, does not fit in this one: the toolbar
 /// wraps widget by widget, and would part a label from its list, or run a slider past its end.
-fn keep_together(ui: &mut Ui, width: f32) {
+pub(super) fn keep_together(ui: &mut Ui, width: f32) {
     if ui.available_size_before_wrap().x < width {
         ui.end_row();
     }
