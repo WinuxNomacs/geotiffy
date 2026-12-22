@@ -31,7 +31,12 @@ impl App {
                 }
             });
         }
-        background::draw(ui.painter(), window, ui.visuals().dark_mode);
+        background::draw(
+            ui.painter(),
+            window,
+            self.background,
+            ui.visuals().dark_mode,
+        );
         self.pointer = None;
 
         if self.view.is_none() {
@@ -699,6 +704,8 @@ impl App {
                 self.stop_drawing_but(None);
             }
         }
+        ui.separator();
+        background::choose(ui, &mut self.background);
         ui.separator();
         self.show_3d_tools(ui);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);

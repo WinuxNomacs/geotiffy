@@ -2,7 +2,7 @@
 // symbols of points that face the camera, as wide on the screen wherever they lie. Colours stay as the layer has them,
 // as those of the pictures over the ground do.
 
-// As in scene.wgsl.
+// The first part of that of scene.wgsl.
 struct Frame {
     view_projection: mat4x4<f32>,
     forward: vec4<f32>,

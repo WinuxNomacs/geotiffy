@@ -1934,8 +1934,8 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     window.get_by_label("First gathers");
     window.get_by_label("3.00 deep");
 
-    // Above the pool, the pointer leads it straight off the edge.
-    let beside = in_pool(&mut window, (22.0, 3.0));
+    // Below the pool, the pointer leads it straight off the edge. Above it, the toolbar covers the map.
+    let beside = in_pool(&mut window, (22.0, 36.0));
     hover_map(&mut window, beside);
     window.run_steps(3);
     wait(&mut window, "the way of the water", is_quiet);

@@ -29,7 +29,7 @@ const MISSING: f32 = -3.0e38;
 /// each corner of cells along them. The shader has room for 65 corners.
 const DRAW_BYTES: u64 = 80 + 16 * (CELLS as u64 + 1);
 const _: () = assert!(CELLS == 64);
-const FRAME_BYTES: u64 = 128;
+const FRAME_BYTES: u64 = 208;
 /// Of the uniforms of a layer at its heights, as lifted.wgsl has them.
 const LIFT_BYTES: u64 = 48;
 
@@ -89,6 +89,21 @@ impl<K> Drape<K> {
     }
 }
 
+/// What lies behind the ground. Colours are as egui has them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Backdrop {
+    Sky,
+    /// A floor of squares under the sky, at a height as those of the ground are drawn: from the base, and raised.
+    Grid {
+        height: f64,
+        floor: [u8; 3],
+        lines: [u8; 3],
+        strong: [u8; 3],
+    },
+    Space,
+    Colour([u8; 3]),
+}
+
 /// A layer whose points, lines and polygons are drawn at their heights.
 #[derive(Debug, Clone, Copy)]
 pub struct Lifted<K> {
@@ -108,6 +123,7 @@ pub struct View<'a, K> {
     pub exaggeration: f64,
     /// Towards the light that lights the surface, or `None` to show the colours as they are.
     pub light: Option<[f64; 3]>,
+    pub backdrop: Backdrop,
     /// In pixels.
     pub size: (u32, u32),
     pub tiles: &'a [Placed<K>],
@@ -596,7 +612,11 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         {
             self.target = Some(target(device, size));
         }
-        queue.write_buffer(&self.frame_buffer, 0, &frame_bytes(view.sight, view.light));
+        queue.write_buffer(
+            &self.frame_buffer,
+            0,
+            &frame_bytes(view.sight, view.light, view.backdrop),
+        );
         // The ground of each tile whose heights are on the card, then the pictures over it that are.
         let mut drawn = Vec::new();
         let mut uniforms = Vec::new();
@@ -990,7 +1010,7 @@ fn floats(values: &[f32]) -> impl Iterator<Item = u8> + '_ {
     values.iter().flat_map(|value| value.to_le_bytes())
 }
 
-fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>) -> Vec<u8> {
+fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>, backdrop: Backdrop) -> Vec<u8> {
     let half = (geotiffy_core::FIELD_OF_VIEW / 2.0).tan();
     let axis = |axis: [f64; 3], w: f64| [axis[0], axis[1], axis[2], w].map(|value| value as f32);
     let towards = light.map_or([0.0, 0.0, 1.0], |light| {
@@ -1005,6 +1025,25 @@ fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>) -> Vec<u8> {
         towards,
         if light.is_some() { 1.0 } else { 0.0 },
     )));
+    let colour =
+        |[red, green, blue]: [u8; 3]| [red, green, blue, 255].map(|part| f32::from(part) / 255.0);
+    let none = [0; 3];
+    let (kind, height, paint, lines, strong) = match backdrop {
+        Backdrop::Sky => (0.0, 0.0, none, none, none),
+        Backdrop::Grid {
+            height,
+            floor,
+            lines,
+            strong,
+        } => (1.0, height as f32, floor, lines, strong),
+        Backdrop::Space => (2.0, 0.0, none, none, none),
+        Backdrop::Colour(paint) => (3.0, 0.0, paint, none, none),
+    };
+    bytes.extend(floats(&[kind, height, 0.0, 0.0]));
+    for part in [paint, lines, strong] {
+        bytes.extend(floats(&colour(part)));
+    }
+    bytes.extend(floats(&axis(sight.eye, 0.0)));
     debug_assert_eq!(bytes.len() as u64, FRAME_BYTES);
     bytes
 }
@@ -1262,6 +1301,23 @@ mod tests {
         size: (u32, u32),
         light: Option<[f64; 3]>,
     ) -> Vec<[u8; 4]> {
+        let backdrop = Backdrop::Sky;
+        draw_before(
+            state, renderer, camera, tiles, lifted, size, light, backdrop,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_before(
+        state: &egui_wgpu::RenderState,
+        renderer: &mut Renderer<u32>,
+        camera: &Camera,
+        tiles: &[Placed<u32>],
+        lifted: &[Lifted<u32>],
+        size: (u32, u32),
+        light: Option<[f64; 3]>,
+        backdrop: Backdrop,
+    ) -> Vec<[u8; 4]> {
         let (device, queue) = (&state.device, &state.queue);
         let sight = camera.sight(f64::from(size.0) / f64::from(size.1));
         let view = View {
@@ -1269,6 +1325,7 @@ mod tests {
             base: camera.height,
             exaggeration: GROUND.exaggeration,
             light,
+            backdrop,
             size,
             tiles,
             lifted,
@@ -1626,6 +1683,190 @@ mod tests {
         }
         let differ = (pictures[0].iter().zip(&pictures[1])).filter(|(one, other)| one != other);
         assert_eq!(differ.count(), 0);
+    }
+
+    const DARK_GRID: Backdrop = Backdrop::Grid {
+        height: -1.0,
+        floor: [22, 24, 29],
+        lines: [45, 52, 64],
+        strong: [70, 84, 106],
+    };
+
+    /// Looking north, nearly level, over one red tile of 1 000 m.
+    fn looking_north() -> (Camera, Area) {
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 1.35,
+            distance: 500.0,
+        };
+        let area = Area {
+            west: -500.0,
+            south: -500.0,
+            east: 500.0,
+            north: 500.0,
+        };
+        (camera, area)
+    }
+
+    #[test]
+    fn each_background_lies_behind_the_ground_and_shows_where_there_is_none() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let (camera, area) = looking_north();
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(RED),
+            &heights(area, |_, _| 0.0),
+        );
+        let tiles = [placed(&camera, 1, area)];
+        let ground = pixel(&camera, [0.0, -200.0, 0.0], SIZE);
+        // Beyond the tile, on the floor of the grid; and far off, near the horizon.
+        let beyond = pixel(&camera, [0.0, 800.0, -1.0], SIZE);
+        let far = pixel(&camera, [0.0, 20_000.0, -1.0], SIZE);
+        let draw = |renderer: &mut Renderer<u32>, backdrop: Backdrop| {
+            let picture = draw_before(&state, renderer, &camera, &tiles, &[], SIZE, None, backdrop);
+            assert!(is_reddish(at(&picture, ground)), "{backdrop:?}");
+            [(5, 2), beyond, far].map(|place| at(&picture, place))
+        };
+
+        let [sky, below, horizon] = draw(&mut renderer, Backdrop::Sky);
+        assert!(sky[2] > sky[0] + 40, "{sky:?}");
+        // Grey below the horizon.
+        assert!(
+            below[0].abs_diff(below[2]) < 30 && below[0] > 110,
+            "{below:?}"
+        );
+        let [above, floor, far_off] = draw(&mut renderer, DARK_GRID);
+        assert_eq!(above, sky);
+        assert!(floor.iter().take(3).all(|part| *part < 110), "{floor:?}");
+        assert!(is_sky(floor));
+        // Far off, the floor has the colour of the horizon, without lines that shimmer.
+        let pale = [204, 219, 235];
+        assert!(
+            (0..3).all(|part| far_off[part].abs_diff(pale[part]) < 16),
+            "{far_off:?} {horizon:?}"
+        );
+        let [above, below, _] = draw(&mut renderer, Backdrop::Space);
+        assert!(above.iter().take(3).all(|part| *part < 40), "{above:?}");
+        assert!(below.iter().take(3).all(|part| *part < 40), "{below:?}");
+        let blue = [30, 40, 220];
+        for seen in draw(&mut renderer, Backdrop::Colour(blue)) {
+            assert_eq!(seen, [30, 40, 220, 255]);
+        }
+    }
+
+    #[test]
+    fn from_straight_above_the_floor_of_the_grid_shows_around_the_ground_and_never_over_it() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 0.0,
+            distance: 1_000.0,
+        };
+        let area = Area {
+            west: -100.0,
+            south: -100.0,
+            east: 100.0,
+            north: 100.0,
+        };
+        upload(
+            &state,
+            &mut renderer,
+            3,
+            &plain(RED),
+            &heights(area, |_, _| 0.0),
+        );
+        let tiles = [placed(&camera, 3, area)];
+        let picture = draw_before(
+            &state,
+            &mut renderer,
+            &camera,
+            &tiles,
+            &[],
+            SIZE,
+            None,
+            DARK_GRID,
+        );
+        let inside = pixel(&camera, [0.0, 0.0, 0.0], SIZE);
+        let corner = pixel(&camera, [95.0, 95.0, 0.0], SIZE);
+        assert!(is_reddish(at(&picture, inside)) && is_reddish(at(&picture, corner)));
+        // Around it, the floor and its lines, and nothing else: no sky, and nothing undefined straight down.
+        let around: Vec<_> = (picture.iter())
+            .filter(|pixel| !is_reddish(**pixel))
+            .collect();
+        assert!(around.len() > picture.len() / 2);
+        assert!(
+            around
+                .iter()
+                .all(|pixel| is_sky(**pixel) && pixel[2] <= 106 && pixel[0] >= 22)
+        );
+        let floor = around
+            .iter()
+            .filter(|pixel| pixel[..3] == [22, 24, 29])
+            .count();
+        let lines = around.iter().filter(|pixel| pixel[2] > 40).count();
+        assert!(
+            floor > around.len() / 2 && lines > 100,
+            "{floor} {lines} {}",
+            around.len()
+        );
+    }
+
+    #[test]
+    fn the_stars_of_deep_space_turn_with_the_camera_and_are_the_same_each_time() {
+        let state = card();
+        let mut renderer = Renderer::new(&state.device);
+        let (camera, area) = looking_north();
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(RED),
+            &heights(area, |_, _| 0.0),
+        );
+        let size = (600, 400);
+        let mut draw = |camera: &Camera| {
+            let tiles = [placed(camera, 1, area)];
+            draw_before(
+                &state,
+                &mut renderer,
+                camera,
+                &tiles,
+                &[],
+                size,
+                None,
+                Backdrop::Space,
+            )
+        };
+        let stars = |picture: &[[u8; 4]]| -> Vec<usize> {
+            let upper = &picture[..picture.len() / 4];
+            (upper.iter().enumerate())
+                .filter(|(_, pixel)| pixel[..3].iter().any(|part| *part > 100))
+                .map(|(index, _)| index)
+                .collect()
+        };
+        let seen = stars(&draw(&camera));
+        assert!(seen.len() > 10, "{}", seen.len());
+        assert_eq!(stars(&draw(&camera)), seen);
+        let turned = Camera {
+            heading: 0.05,
+            ..camera
+        };
+        // They move across the picture: few stay where they were.
+        let other = stars(&draw(&turned));
+        let stayed = other.iter().filter(|star| seen.contains(star)).count();
+        assert!(
+            other.len() > 10 && stayed * 4 < other.len(),
+            "{stayed} of {}",
+            other.len()
+        );
     }
 
     #[test]

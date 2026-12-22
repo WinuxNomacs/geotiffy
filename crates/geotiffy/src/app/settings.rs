@@ -8,6 +8,7 @@ use eframe::egui::pos2;
 use serde::{Deserialize, Serialize};
 
 use super::App;
+use super::background::Background;
 use super::basemaps::KeptService;
 use super::open_dialog::Folders;
 use super::panels::Place;
@@ -48,6 +49,9 @@ pub struct Settings {
     pub basemaps: Vec<String>,
     /// The services of map tiles that the user added. An address can hold a key.
     pub services: Vec<KeptService>,
+    /// What shows behind the layers, by its word, and the colour of one's own as `#rrggbb`.
+    pub background: String,
+    pub background_colour: String,
 }
 
 /// Where a panel is.
@@ -71,12 +75,15 @@ impl App {
             };
             (panel.name().to_owned(), side)
         });
+        let (background, background_colour) = self.background.keys();
         Settings {
             panels: panels.collect(),
             recent: self.recent.clone(),
             folders: self.folders.known(),
             basemaps: self.basemaps.agreed.iter().cloned().collect(),
             services: self.basemaps.kept_services(),
+            background,
+            background_colour,
         }
     }
 
@@ -102,6 +109,7 @@ impl App {
         self.recent = recent.take(MOST_RECENT).collect();
         self.folders = Folders::new(settings.folders);
         (self.basemaps).use_settings(settings.basemaps, &settings.services);
+        self.background = Background::of_keys(&settings.background, &settings.background_colour);
     }
 
     /// Puts a file or project first in "Recent".

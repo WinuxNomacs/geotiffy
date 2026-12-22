@@ -1,6 +1,6 @@
 # The 3D view in the real window: opens the file, presses "3D", and captures the view as it loads, after keys that move, turn,
 # tilt and zoom, after the compass and "Light", after a drag, after a click for the values and a measured line on the ground, smaller
-# and larger, and back in 2D, and with the water of "Fill with water" and what an eye sees there. With -Lifted (a file of make_lifted.py) it opens that too after the measured line, captures it above the
+# and larger, and back in 2D, with each background, and with the water of "Fill with water" and what an eye sees there. With -Lifted (a file of make_lifted.py) it opens that too after the measured line, captures it above the
 # ground, and saves the project lifted.geotiffy beside it, for lifted-wsl.sh. With -Warp it draws with WARP,
 # the software renderer of Windows, in place of the graphics card. Run from the repository root.
 # The drag goes through even while the real mouse is elsewhere, but hover and the wheel do not: Windows says at once that the
@@ -17,6 +17,10 @@ try {
   $map = Find 'Map'; $r = $map.Current.BoundingRectangle
   $c = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Click $c.X $c.Y
+  # Each background, tilted until the horizon shows, then the grid again and tilted back. First, while no button holds the keys.
+  Keys 0x21 6; Start-Sleep 2
+  foreach ($kind in 'Sky', 'Deep space', 'Plain', 'Colour', 'Grid') { Choose 'Background:' $kind; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-background-$kind.png") }
+  Click $c.X $c.Y; Keys 0x22 6; Start-Sleep 2
   # Q turns, Page Up tilts towards the horizon, + goes nearer, and the up arrow ahead.
   Keys 0x51 2; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-turned.png")
   Press 'Turn north up'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-north.png")

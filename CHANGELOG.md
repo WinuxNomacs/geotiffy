@@ -179,6 +179,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   out, the way follows the pointer, dashed where it runs through a hollow, and a click keeps it. "What drains to here?" outlines the land
   that drains to a click. Both are drawn over the map and over the ground in 3D, with their numbers in the panel, and "Make a file" writes
   either as a layer. Python has `raster.flow_field()`, with `downhill` and `drains_to`, which keeps the flow for many places.
+- **Backgrounds:** "Background:" on the bar above the map chooses what shows behind the layers where they have nothing to show: the grid,
+  a sky, deep space with stars, a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a
+  floor under the ground up to the horizon, below the sky, and the stars lie all round and turn with the view. Geotiffy remembers the
+  choice on each computer; projects and pictures of the flat map leave it out, and pictures of the 3D view show it.
 
 ## 0.1.0 - 2026-12-16
 

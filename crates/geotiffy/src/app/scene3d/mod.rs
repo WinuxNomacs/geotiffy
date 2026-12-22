@@ -15,6 +15,7 @@ use geotiffy_core::{
 };
 
 use super::App;
+use super::background::{self, Background, Kind};
 use super::basemaps::Basemaps;
 use super::files::LayerFile;
 use super::jobs::Job;
@@ -420,6 +421,38 @@ impl Scene {
         self.heights.len()
     }
 
+    /// What the renderer draws behind the ground. The floor of the grid lies a little under the lowest ground shown so far.
+    fn backdrop(&self, background: Background, is_dark: bool) -> gpu::Backdrop {
+        match background.kind {
+            Kind::Grid => {
+                let (lowest, highest) =
+                    (self.height_range()).unwrap_or((self.camera.height, self.camera.height));
+                let under = 0.02 * (highest - lowest) + 1.0;
+                let exaggeration = self.ground.exaggeration;
+                let [floor, lines, strong] = background::grid_colours(is_dark).map(|colour| {
+                    let [red, green, blue, _] = colour.to_array();
+                    [red, green, blue]
+                });
+                gpu::Backdrop::Grid {
+                    height: (lowest - under - self.camera.height) * exaggeration,
+                    floor,
+                    lines,
+                    strong,
+                }
+            }
+            Kind::Sky => gpu::Backdrop::Sky,
+            Kind::Space => gpu::Backdrop::Space,
+            Kind::Plain | Kind::Colour => {
+                let colour = match background.kind {
+                    Kind::Plain => background::plain(is_dark),
+                    _ => background.colour,
+                };
+                let [red, green, blue, _] = colour.to_array();
+                gpu::Backdrop::Colour([red, green, blue])
+            }
+        }
+    }
+
     /// The lowest and highest heights that the tiles have shown so far.
     fn height_range(&self) -> Option<(f64, f64)> {
         (self.heights.values())
@@ -664,7 +697,13 @@ impl Scene {
     }
 
     /// Shows the scene in `window`, follows the pointer and the keys, and says which tiles to read.
-    pub fn show(&mut self, ui: &mut Ui, response: &egui::Response, window: Rect) -> Vec<Wanted> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        response: &egui::Response,
+        window: Rect,
+        background: Background,
+    ) -> Vec<Wanted> {
         let context = ui.ctx().clone();
         let pixels_per_point = f64::from(context.pixels_per_point());
         let size = (
@@ -810,6 +849,7 @@ impl Scene {
             base: self.camera.height,
             exaggeration: self.ground.exaggeration,
             light: self.is_lit.then(|| towards(Light::USUAL)),
+            backdrop: self.backdrop(background, ui.visuals().dark_mode),
             size: (size.0 as u32, size.1 as u32),
             read: self.to_read.take(),
         };
@@ -1489,7 +1529,7 @@ impl App {
             .collect();
         scene.follow(shown.version, draped);
         scene.water = water;
-        let wanted = scene.show(ui, map, window);
+        let wanted = scene.show(ui, map, window, self.background);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
             .partition(|wanted| basemaps.iter().any(|(layer, _)| *layer == wanted.key.layer));
@@ -1514,7 +1554,7 @@ impl App {
 
 /// Starts the next row of a wrapping toolbar when what comes next, about `width` wide, does not fit in this one: the toolbar
 /// wraps widget by widget, and would part a label from its list, or run a slider past its end.
-fn keep_together(ui: &mut Ui, width: f32) {
+pub(super) fn keep_together(ui: &mut Ui, width: f32) {
     if ui.available_size_before_wrap().x < width {
         ui.end_row();
     }
@@ -1722,6 +1762,7 @@ struct Paint {
     base: f64,
     exaggeration: f64,
     light: Option<[f64; 3]>,
+    backdrop: gpu::Backdrop,
     size: (u32, u32),
     /// Where to put the picture of the frame, when it is wanted.
     read: Option<PictureSlot>,
@@ -1759,6 +1800,7 @@ impl egui_wgpu::CallbackTrait for Paint {
             base: self.base,
             exaggeration: self.exaggeration,
             light: self.light,
+            backdrop: self.backdrop,
             size: self.size,
             tiles: &self.tiles,
             lifted: &self.lifted,
