@@ -60,6 +60,60 @@ class Profile:
     """Whether distances are in metres on the ground. If not, they are in units of the file."""
 
 
+@dataclass(frozen=True)
+class SampleSummary:
+    """What the differences of the points that could be compared amount to, in the unit of the surface. A difference is the
+    height of the surface less that of the point."""
+
+    count: int
+    mean: float
+    """The offset of the surface from the points."""
+    standard_deviation: float
+    """From the mean, divided by one less than the count."""
+    rmse: float
+    mean_absolute: float
+    largest: int
+    """The point furthest from the surface, counted from 0, the first of several as far."""
+
+
+@dataclass(frozen=True)
+class Hint:
+    """What may explain the differences between a surface and the points, as `docs/command-line.md` lists them under
+    `sample`."""
+
+    kind: Literal["shift", "geoid", "feet", "outside", "tilt"]
+    text: str
+    """In plain words, with its numbers."""
+    numbers: dict[str, float]
+    """Such as the `offset` of a shift, the `geoid` height, the `ratio` of the heights, or the `change` and `bearing` of a
+    tilt."""
+
+
+@dataclass(frozen=True, eq=False)
+class Sample:
+    """The values at points, and with heights in the points, how far the surface lies from them. NaN where there is none."""
+
+    names: list[str | None]
+    """From a column such as "name" or "id", or else the first that holds text."""
+    xs: npt.NDArray[np.float64]
+    ys: npt.NDArray[np.float64]
+    """In the coordinates of the raster."""
+    heights: npt.NDArray[np.float64]
+    """As surveyed."""
+    values: npt.NDArray[np.float64]
+    """Of the raster, between the middles of the four pixels around each point, or of the nearest for whole numbers."""
+    differences: npt.NDArray[np.float64]
+    """The surface less the point: above 0 where the surface lies higher."""
+    unit: str | None
+    outside: int
+    """How many points lie beside the raster, on pixels without data, and have no height."""
+    on_no_data: int
+    without_height: int
+    summary: SampleSummary | None
+    """`None` when no point could be compared."""
+    hints: list[Hint]
+
+
 @dataclass(frozen=True, eq=False)
 class LineOfSight:
     """The line from an eye above the first corner of a line to the top of what stands above its last, and where the ground

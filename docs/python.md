@@ -174,6 +174,10 @@ if not found.same and found.bands:
     print(found.bands[0].different, found.bands[0].largest)
 
 along = surface.profile([(391000, 5818000), (394000, 5818500)])     # along.distances and along.values
+check = surface.sample("survey.csv")                                 # the surface at surveyed points, and how far off it lies
+print(check.names, check.differences, check.summary.rmse)
+for hint in check.hints:
+    print(hint.text)                                                 # here: the surface has heights above the ellipsoid
 pond = surface.water((392500, 5818000))                              # the hollow that water from there runs down to, filled
 print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to where it spills over
 visible = surface.viewshed((392500, 5818000), eye_height=10, as_far_as=500, seen="seen.tif")
@@ -197,6 +201,7 @@ print(shed.area, shed.moved)                                         # the land 
 | `raster.histogram` | How many pixels have values in each of some steps |
 | `raster.count_values` | Every value, with its pixels and their area |
 | `raster.profile` | The values along a line |
+| `raster.sample` | The values at points, from a file of points, a table or `(x, y)` pairs, each taken between the four nearest pixels (from the nearest one for whole numbers). With heights in the points, `(x, y, height)` or a column of them, how far the surface lies from them: the `differences` (the surface less the point), a `summary` with the mean, the standard deviation, the RMSE and the largest, and `hints` at what may be wrong: a shift, perhaps by the height of the geoid, feet against metres, a tilt, or points in another coordinate system. Points whose file names no coordinate system are taken to be in the raster's, or in `crs` |
 | `raster.zones` | The same as `stats`, and more, for each polygon or each class of another raster |
 | `raster.volume`, `raster.volumes` | What lies above and below a base, for one outline or for each polygon of a file |
 | `raster.between` | The area between two heights, what lies above the lower one and what is missing below the upper one |

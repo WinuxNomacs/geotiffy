@@ -10,7 +10,7 @@ import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Literal, TypeAlias, Unpack
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, Unpack
 
 import numpy as np
 import numpy.typing as npt
@@ -30,6 +30,7 @@ from ._basics import (
     to_corners,
     to_count,
     to_path,
+    to_point,
     to_polygons,
     to_range,
     to_size,
@@ -40,6 +41,9 @@ from ._editing import Editing
 from ._flow import FlowField
 from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Compression, Layout, Place, storing, wanted
+
+if TYPE_CHECKING:
+    from ._vector import Vector
 from ._results import (
     BandComparison,
     Between,
@@ -51,12 +55,15 @@ from ._results import (
     CutAndFill,
     Damage,
     Flow,
+    Hint,
     Histogram,
     LargestDifference,
     LinedUp,
     LineOfSight,
     Polygonized,
     Profile,
+    Sample,
+    SampleSummary,
     Shift,
     Stats,
     ValueCounts,
@@ -737,6 +744,58 @@ class Raster:
         """
         corners = to_corners(line, 2)
         return Profile(**arrays(_engine.profile(self._engine, corners, definition(crs), self._one(band))))
+
+    def sample(
+        self,
+        points: Vector | Path | Iterable[Sequence[float]],
+        crs: AnyCrs | None = None,
+        *,
+        band: int = 1,
+        progress: Progress | None = None,
+    ) -> Sample:
+        """The values at points, and with heights in the points, how far the surface lies from them: to check a surface
+        against points that were surveyed on the ground.
+
+            survey = geotiffy.open_points("survey.csv", crs=32631)
+            check = dsm.sample(survey)
+            print(check.summary.rmse, [hint.text for hint in check.hints])
+
+        points: a file of points or a table, as `open_points` or `open_vector` opens it, the path of one, or places, each
+            as (x, y) or (x, y, height).
+        crs: that of the points, when their file names none, or of the places. Without it they are taken to be in that of
+            the raster.
+
+        Hints say what may explain the differences: a shift, a shift by the height of the geoid, feet against metres,
+        points that mostly lie beside the raster, or a tilt."""
+        from ._vector import Vector
+
+        found: dict[str, Any]
+        one = self._one(band)
+        if isinstance(points, Vector):
+            assumed = crs if crs is not None else points._assumed
+            found = _engine.sample(
+                self._engine,
+                one,
+                file=points.path,
+                table=points._table(),
+                layer=points.layer,
+                crs=definition(assumed),
+                progress=progress,
+            )
+        elif isinstance(points, (str, os.PathLike)):
+            found = _engine.sample(self._engine, one, file=to_path(points), crs=definition(crs), progress=progress)
+        else:
+            places = [to_point(point) for point in points]
+            found = _engine.sample(self._engine, one, places=places, crs=definition(crs), progress=progress)
+        names = found.pop("names")
+        summary = found.pop("summary")
+        hints = [Hint(**hint) for hint in found.pop("hints")]
+        return Sample(
+            names=names,
+            summary=None if summary is None else SampleSummary(**summary),
+            hints=hints,
+            **arrays(found),
+        )
 
     def line_of_sight(
         self,

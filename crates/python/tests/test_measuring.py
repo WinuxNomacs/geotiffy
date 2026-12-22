@@ -121,6 +121,44 @@ def test_a_profile_has_the_values_along_its_line(hills, heights):
             raster.profile(line)
 
 
+def test_a_surface_is_sampled_and_checked_at_points(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    # The heights are (3 column + 7 row) / 4 at the middles of the pixels, so between them they are exact.
+    found = raster.sample([(500055, 4982977.5, 10.0), (500105, 4982952.5), (499000, 4982900, 1.0)])
+    assert found.names == [None, None, None]
+    assert found.values[:2].tolist() == [10.75, 23.25]
+    assert np.isnan(found.values[2])
+    assert found.differences[0] == 0.75
+    assert np.isnan(found.differences[1:]).all()
+    assert (found.outside, found.on_no_data, found.without_height) == (1, 0, 1)
+    assert found.summary == geotiffy.SampleSummary(1, 0.75, 0.0, 0.75, 0.75, 0)
+    assert found.hints == []
+
+    table = tmp_path / "survey.csv"
+    # Point i lies in the middle of column 5 + 2i and row 4 + 2i, 2 below the surface.
+    rows = [f"P{i},{500055 + 20 * i},{4982977.5 - 10 * i},{(43 + 20 * i) / 4 - 2}" for i in range(10)]
+    table.write_text("id,x,y,z\n" + "\n".join(rows) + "\n")
+    for points in [table, str(table), geotiffy.open_points(table)]:
+        found = raster.sample(points)
+        assert found.names[3] == "P3"
+        assert found.differences == pytest.approx(np.full(10, 2.0))
+        [hint] = found.hints
+        assert (hint.kind, hint.numbers) == ("shift", {"offset": pytest.approx(2.0)})
+        assert hint.text.startswith("The surface lies 2 above the points"), hint.text
+
+    # In degrees, inside the raster only when they are said to be.
+    assert raster.sample([(3.01, 44.995)]).outside == 1
+    found = raster.sample([(3.01, 44.995)], crs=4326)
+    assert found.outside == 0 and found.values[0] > 0
+    again = raster.sample([(found.xs[0], found.ys[0])])
+    assert again.values[0] == found.values[0]
+
+    with pytest.raises(ValueError, match=r"a point is \(x, y\) or \(x, y, height\)"):
+        raster.sample([(1.0,)])
+    with pytest.raises(ValueError, match="there is no band 2"):
+        raster.sample([(500055, 4982977.5)], band=2)
+
+
 def test_zones_sum_up_what_lies_in_polygons(hills, heights, tmp_path):
     write_polygons(
         tmp_path / "fields.geojson",

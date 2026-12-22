@@ -164,4 +164,6 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "0 ('polygons',) {'field': 'south'} None" in printed
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
     assert "photo 256 256 4" in printed
+    # The survey lies about as far below the surface as the geoid lies above the ellipsoid in Berlin.
+    assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM96)" in printed
     assert geotiffy.open("photo.tif").format == "GeoTIFF"

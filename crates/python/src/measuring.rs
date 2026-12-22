@@ -2,15 +2,18 @@
 
 use std::path::PathBuf;
 
+use std::collections::HashMap;
+
 use geotiffy_core::{
-    Base, CutAndFill, Filling, FlowFiles, Outlet, Outlines, Profile, ProfileValues, Range, Rim,
-    Ruler, Seeing, Shift, Sighting, Values, ZoneName, Zones,
+    Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, Profile, ProfileValues,
+    Range, Rim, Ruler, Seeing, Shift, Sighting, SurveyedPoints, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
 use crate::options::{range_of, unknown};
+use crate::projects::GivenTable;
 use crate::raster::{Named, Opened, Raster};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
@@ -295,6 +298,138 @@ pub fn line_of_sight(
         eye: sight.eye,
         target: sight.target,
         hidden: sight.hidden,
+    })
+}
+
+/// The values at points, and with heights in the points, the surface checked against them. Not a number where there is
+/// none.
+#[derive(IntoPyObject)]
+pub struct Sampled {
+    names: Vec<Option<String>>,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    heights: Vec<f64>,
+    values: Vec<f64>,
+    differences: Vec<f64>,
+    unit: Option<String>,
+    outside: usize,
+    on_no_data: usize,
+    without_height: usize,
+    summary: Option<SampledSummary>,
+    hints: Vec<SampledHint>,
+}
+
+#[derive(IntoPyObject)]
+pub struct SampledSummary {
+    count: usize,
+    mean: f64,
+    standard_deviation: f64,
+    rmse: f64,
+    mean_absolute: f64,
+    largest: usize,
+}
+
+#[derive(IntoPyObject)]
+pub struct SampledHint {
+    kind: &'static str,
+    text: String,
+    numbers: HashMap<&'static str, f64>,
+}
+
+/// Points from a file, with how a table is read and the layer of a file that holds several, or else given by their places.
+#[pyfunction]
+#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, progress=None))]
+#[allow(clippy::too_many_arguments)]
+pub fn sample(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    file: Option<PathBuf>,
+    table: Option<GivenTable>,
+    layer: Option<String>,
+    places: Option<Vec<(f64, f64, Option<f64>)>>,
+    crs: Option<String>,
+    progress: Progress,
+) -> PyResult<Sampled> {
+    let crs = read(crs)?;
+    let features = match &file {
+        None => None,
+        Some(file) => Some(py.detach(|| {
+            let reading = table.map(|table| table.reading(file)).transpose()?;
+            job::run(None, |on_progress| {
+                Features::open_as(file, layer.as_deref(), reading.as_ref(), on_progress)
+            })
+        })?),
+    };
+    let check = raster.open.with(py, |open| {
+        let map = open.raster.info().crs.clone();
+        let points = match (&features, &places) {
+            (Some(features), _) => SurveyedPoints::of(features, crs.as_ref(), map.as_ref()),
+            (None, Some(places)) => SurveyedPoints::of_places(places, crs.as_ref(), map.as_ref()),
+            (None, None) => return Err(PyValueError::new_err("there are no points")),
+        }
+        .map_err(failed)?;
+        let placed = open.on_map(None).map_err(failed)?;
+        job::run(progress, |on_progress| {
+            placed.check(band, &points, on_progress)
+        })
+    })??;
+    let number = |value: Option<f64>| value.unwrap_or(f64::NAN);
+    let unit = check.unit.as_deref();
+    let hints = check.hints.iter().map(|hint| {
+        let (kind, numbers): (&'static str, Vec<(&'static str, f64)>) = match *hint {
+            Hint::Shift { offset } => ("shift", vec![("offset", offset)]),
+            Hint::Geoid { offset, geoid } => ("geoid", vec![("offset", offset), ("geoid", geoid)]),
+            // Below 1 when the points are in feet, which the ratio says.
+            Hint::Feet { ratio, .. } => ("feet", vec![("ratio", ratio)]),
+            Hint::Outside { outside, of } => (
+                "outside",
+                vec![("outside", outside as f64), ("of", of as f64)],
+            ),
+            Hint::Tilt { change, bearing } => {
+                ("tilt", vec![("change", change), ("bearing", bearing)])
+            }
+        };
+        SampledHint {
+            kind,
+            text: hint.text(unit),
+            numbers: numbers.into_iter().collect(),
+        }
+    });
+    Ok(Sampled {
+        names: (check.points.iter())
+            .map(|point| point.name.as_deref().map(str::to_owned))
+            .collect(),
+        xs: check.points.iter().map(|point| point.place.0).collect(),
+        ys: check.points.iter().map(|point| point.place.1).collect(),
+        heights: check
+            .points
+            .iter()
+            .map(|point| number(point.height))
+            .collect(),
+        values: check
+            .points
+            .iter()
+            .map(|point| number(point.surface))
+            .collect(),
+        differences: check
+            .points
+            .iter()
+            .map(|point| number(point.difference()))
+            .collect(),
+        hints: hints.collect(),
+        unit: check.unit,
+        outside: check.outside,
+        on_no_data: check.on_no_data,
+        without_height: check.without_height,
+        summary: check.summary.map(|summary| SampledSummary {
+            count: summary.count,
+            mean: summary.mean,
+            standard_deviation: summary.spread,
+            rmse: summary.rmse,
+            mean_absolute: summary.mean_absolute,
+            largest: summary.largest,
+        }),
     })
 }
 

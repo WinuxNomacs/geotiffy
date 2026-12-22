@@ -20,8 +20,8 @@ pub const MOST_SURVEYED: usize = 10_000_000;
 const BETWEEN_REPORTS: usize = 4096;
 
 /// Columns that name a point, as surveyors' tables call them, in the order they are looked for.
-const NAME_COLUMNS: [&str; 8] = [
-    "name", "id", "point", "label", "pt", "station", "number", "no",
+const NAME_COLUMNS: [&str; 9] = [
+    "name", "id", "point", "label", "pt", "station", "number", "no", "nr",
 ];
 
 /// How many times the spread of the differences their mean must be, to be called a shift of the whole surface.
@@ -271,6 +271,38 @@ impl SurveyedPoints {
             return Err(Error::new("it has no points"));
         }
         let own = features.info().crs.as_ref().or(crs);
+        SurveyedPoints::on_map(points, own, map)
+    }
+
+    /// Points given by their easting and northing, or longitude and latitude, each with its height or none, in `crs`, or
+    /// without it on the map as they are. They have no names, and each is a feature of its own.
+    pub fn of_places(
+        places: &[(f64, f64, Option<f64>)],
+        crs: Option<&Crs>,
+        map: Option<&Crs>,
+    ) -> Result<SurveyedPoints> {
+        if places.len() > MOST_SURVEYED {
+            return Err(Error::new(format!(
+                "there are more than {MOST_SURVEYED} points, which are too many to check at once"
+            )));
+        }
+        let points = (places.iter().enumerate())
+            .map(|(feature, &(x, y, height))| SurveyedPoint {
+                feature,
+                name: None,
+                place: (x, y),
+                height: height.filter(|height| height.is_finite()),
+                surface: None,
+            })
+            .collect();
+        SurveyedPoints::on_map(points, crs, map)
+    }
+
+    fn on_map(
+        mut points: Vec<SurveyedPoint>,
+        own: Option<&Crs>,
+        map: Option<&Crs>,
+    ) -> Result<SurveyedPoints> {
         if let (Some(own), Some(map)) = (own, map) {
             let places: Vec<_> = points.iter().map(|point| point.place).collect();
             let converted = convert_points(own, map, &places)?;

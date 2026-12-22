@@ -48,6 +48,7 @@ __all__ = [
     "profile",
     "raster_layers",
     "reclassify",
+    "sample",
     "save_project",
     "save_project_picture",
     "save_vector_style",
@@ -284,6 +285,16 @@ def histogram(
 ) -> tuple[list[float], list[int]] | None: ...
 def count_values(raster: Raster, band: int, raw: bool, progress: _Progress | None) -> dict[str, Any]: ...
 def profile(raster: Raster, line: list[tuple[float, float]], crs: str | None, band: int) -> dict[str, Any]: ...
+def sample(
+    raster: Raster,
+    band: int,
+    file: str | None = None,
+    table: dict[str, Any] | None = None,
+    layer: str | None = None,
+    places: list[tuple[float, float, float | None]] | None = None,
+    crs: str | None = None,
+    progress: _Progress | None = None,
+) -> dict[str, Any]: ...
 def line_of_sight(
     raster: Raster,
     line: list[tuple[float, float]],
