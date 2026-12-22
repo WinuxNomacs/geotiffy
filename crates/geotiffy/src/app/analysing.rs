@@ -17,6 +17,7 @@ use super::jobs::Job;
 use super::layers::{Action, note, warning};
 use super::making::Around;
 use super::measuring::{Kind, Measuring, length_text};
+use super::sectioning::Sectioning;
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::{band_name, choice};
 use super::summing::{self, Subject, Summing};
@@ -28,6 +29,7 @@ enum Tool {
     #[default]
     Histogram,
     Profile,
+    Sections,
     Survey,
     Count,
     Zones,
@@ -48,9 +50,10 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 19] = [
+    const ALL: [Tool; 20] = [
         Tool::Histogram,
         Tool::Profile,
+        Tool::Sections,
         Tool::Survey,
         Tool::Count,
         Tool::Zones,
@@ -74,6 +77,7 @@ impl Tool {
         match self {
             Tool::Histogram
             | Tool::Profile
+            | Tool::Sections
             | Tool::Survey
             | Tool::Count
             | Tool::Zones
@@ -111,6 +115,7 @@ impl Tool {
         match self {
             Tool::Histogram => "Histogram",
             Tool::Profile => "Profile along a line",
+            Tool::Sections => "Sections across a line",
             Tool::Survey => "Check against points",
             Tool::Count => "Count values",
             Tool::Zones => "Zones",
@@ -247,6 +252,7 @@ pub struct Analysing {
     asking: Option<(Question, Job<Result<Answer, String>>)>,
     sight: Sight,
     pub summing: Summing,
+    pub sectioning: Sectioning,
     pub viewing: Viewing,
     pub flowing: Flowing,
     pub surveying: Surveying,
@@ -273,6 +279,7 @@ impl Analysing {
                 found: None,
             },
             summing: Summing::new(),
+            sectioning: Sectioning::new(),
             viewing: Viewing::new(),
             flowing: Flowing::new(),
             surveying: Surveying::new(),
@@ -286,7 +293,10 @@ impl Analysing {
     }
 
     pub fn has_chart(&self) -> bool {
-        matches!(self.tool, Tool::Histogram | Tool::Profile | Tool::Water)
+        matches!(
+            self.tool,
+            Tool::Histogram | Tool::Profile | Tool::Sections | Tool::Water
+        )
     }
 
     /// Whether a click on the map gives the tool in use its place: that of the water.
@@ -297,6 +307,11 @@ impl Analysing {
     /// Whether the tool in use follows the pointer over the map: that of the viewshed.
     pub fn follows_pointer(&self) -> bool {
         self.tool == Tool::Viewshed
+    }
+
+    /// Whether the tool in use draws sections across a line.
+    pub fn shows_sections(&self) -> bool {
+        self.tool == Tool::Sections
     }
 
     /// Whether the tool in use checks a surface against points.
@@ -314,11 +329,16 @@ impl Analysing {
         self.tool.makes_file() && !self.asks_flow()
     }
 
+    /// Whether the tool in use takes the line of the profile, which the sections share.
+    fn takes_profile_line(&self) -> bool {
+        matches!(self.tool, Tool::Profile | Tool::Sections)
+    }
+
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
     pub fn drawn(&self) -> Option<&Measuring> {
         match self.tool.sums() {
-            _ if self.takes_line() && self.tool != Tool::Profile => self.summing.drawing.as_ref(),
-            _ => (self.drawing.as_ref()).filter(|_| self.tool == Tool::Profile),
+            _ if self.takes_line() && !self.takes_profile_line() => self.summing.drawing.as_ref(),
+            _ => (self.drawing.as_ref()).filter(|_| self.takes_profile_line()),
         }
     }
 
@@ -327,14 +347,14 @@ impl Analysing {
         match self.tool.sums() {
             Some(kind) => self.summing.takes_outline(kind),
             None if self.tool == Tool::LineUp => self.summing.takes_unchanged_outline(),
-            None => self.tool == Tool::Profile,
+            None => self.takes_profile_line(),
         }
     }
 
     /// The same to be changed.
     pub fn drawing(&mut self) -> &mut Option<Measuring> {
         match self.tool {
-            Tool::Profile => &mut self.drawing,
+            Tool::Profile | Tool::Sections => &mut self.drawing,
             _ => &mut self.summing.drawing,
         }
     }
@@ -356,7 +376,7 @@ impl Analysing {
 
     pub fn draw(&mut self) {
         match self.tool {
-            Tool::Profile => self.drawing = Some(Measuring::new(Kind::Length)),
+            Tool::Profile | Tool::Sections => self.drawing = Some(Measuring::new(Kind::Length)),
             _ => self.summing.draw(),
         }
     }
@@ -381,6 +401,7 @@ impl Analysing {
     /// The file of a layer has changed, or the layer is gone.
     pub fn forget(&mut self, layer: LayerId) {
         self.summing.forget(layer);
+        self.sectioning.forget(layer);
         self.viewing.forget(layer);
         self.flowing.forget(layer);
         self.surveying.forget(layer);
@@ -388,6 +409,7 @@ impl Analysing {
 
     pub fn stop(&self) {
         self.summing.stop();
+        self.sectioning.stop();
         self.viewing.stop();
         self.flowing.stop();
         self.surveying.stop();
@@ -398,6 +420,7 @@ impl Analysing {
     pub fn is_idle(&self) -> bool {
         self.asking.is_none()
             && self.summing.is_idle()
+            && self.sectioning.is_idle()
             && self.viewing.is_idle()
             && self.flowing.is_idle()
             && self.surveying.is_idle()
@@ -514,6 +537,7 @@ impl Analysing {
                 }
             }
             Tool::Profile => self.show_profile(ui, rasters, actions),
+            Tool::Sections => self.show_sections(ui, rasters, around.map, actions),
             Tool::Survey => {
                 self.pick.choose(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
@@ -675,33 +699,65 @@ impl Analysing {
             .on_hover_text("A table that spreadsheets open")
     }
 
-    fn show_profile(&mut self, ui: &mut Ui, rasters: &[Candidate], actions: &mut Vec<Action>) {
-        ui.horizontal(|ui| {
-            let text = match self.drawing {
-                None => "Draw a line",
-                Some(_) => "Draw another line",
-            };
-            if ui.button(text).clicked() {
-                actions.push(Action::Draw);
-            }
-            if self.save_button(ui).clicked() {
-                actions.extend(self.table(rasters));
-            }
-        });
+    /// The button to draw the line of the profile, with what it is to be followed by.
+    fn draw_button(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let text = match self.drawing {
+            None => "Draw a line",
+            Some(_) => "Draw another line",
+        };
+        if ui.button(text).clicked() {
+            actions.push(Action::Draw);
+        }
+    }
+
+    fn drawing_note(&self, ui: &mut Ui) {
         if self.is_drawing() {
             note(
                 ui,
                 "Click along a line on the map, and double-click or press Enter to finish.",
             );
         }
+    }
+
+    /// The layers to choose for the profile, or for the sections, which share them.
+    fn choose_surfaces(&mut self, ui: &mut Ui, rasters: &[Candidate], what: &str) {
         for raster in rasters {
             let mut is_wanted = self.is_wanted(raster);
-            let text = format!("Profile of {}", raster.name);
+            let text = format!("{what} of {}", raster.name);
             let checkbox = egui::Checkbox::new(&mut is_wanted, text);
             if ui.add_enabled(raster.is_placed, checkbox).changed() {
                 self.wanted.insert(raster.layer(), is_wanted);
             }
         }
+    }
+
+    fn show_sections(
+        &mut self,
+        ui: &mut Ui,
+        rasters: &[Candidate],
+        map: Option<&Crs>,
+        actions: &mut Vec<Action>,
+    ) {
+        self.draw_button(ui, actions);
+        self.drawing_note(ui);
+        self.choose_surfaces(ui, rasters, "Sections");
+        let surfaces: Vec<&Candidate> = self.in_profile(rasters).collect();
+        if surfaces.is_empty() {
+            note(ui, "Choose at least one layer.");
+        }
+        let line = self.drawing.as_ref().and_then(Measuring::line);
+        (self.sectioning).show(ui, line, &surfaces, map, actions);
+    }
+
+    fn show_profile(&mut self, ui: &mut Ui, rasters: &[Candidate], actions: &mut Vec<Action>) {
+        ui.horizontal(|ui| {
+            self.draw_button(ui, actions);
+            if self.save_button(ui).clicked() {
+                actions.extend(self.table(rasters));
+            }
+        });
+        self.drawing_note(ui);
+        self.choose_surfaces(ui, rasters, "Profile");
         match rasters.iter().filter(|it| self.is_wanted(it)).count() {
             0 => note(ui, "Choose at least one layer."),
             count if count > MOST_LINES => {
@@ -829,6 +885,10 @@ impl Analysing {
         if self.tool == Tool::Profile {
             self.line_of_sight();
         }
+        if self.tool == Tool::Sections {
+            self.marked = self.sectioning.show_chart(ui, rasters);
+            return;
+        }
         if self.tool == Tool::Water {
             match self.summing.water() {
                 Some(filled) => chart::show_water(ui, &filled.water),
@@ -925,7 +985,7 @@ impl Analysing {
                     Some(_) => format!("Profile of {}, with the line of sight", names.join(", ")),
                     None => format!("Profile of {}", names.join(", ")),
                 };
-                let marked = chart::show_profile(ui, profile, &lines, sight, &describe);
+                let marked = chart::show_profile(ui, profile, 0.0, &lines, sight, &describe);
                 self.marked = marked;
             }
             _ => {}

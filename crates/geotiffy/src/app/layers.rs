@@ -110,6 +110,8 @@ pub enum Action {
     ),
     /// Asks where to write the way of the water from a place, or what drains to one, which becomes a layer.
     WriteFlowFound(std::sync::Arc<super::flowing::Found>),
+    /// Asks where to write a drawing of the sections.
+    SaveSections(std::sync::Arc<super::sectioning::Found>),
 }
 
 /// The layer whose name is being changed, and the new name.

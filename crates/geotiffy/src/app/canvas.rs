@@ -291,6 +291,10 @@ impl App {
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
         }
+        if let Some((found, chosen)) = self.sections_shown() {
+            let colour = ui.visuals().selection.stroke.color;
+            found.draw(&painter, (window, placing), chosen, colour);
+        }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
         {
@@ -442,6 +446,14 @@ impl App {
     pub(super) fn survey_shown(&self) -> Option<&super::surveying::Checked> {
         let checked = self.analysing.surveying.checked()?;
         (self.is_analysing() && self.analysing.checks_points()).then_some(&**checked)
+    }
+
+    /// The sections across the line, with the one the chart shows, while the tool for them is in use.
+    pub(super) fn sections_shown(&self) -> Option<(&super::sectioning::Found, usize)> {
+        let sectioning = &self.analysing.sectioning;
+        let found = sectioning.found()?;
+        let is_shown = self.is_analysing() && self.analysing.shows_sections();
+        is_shown.then_some((&**found, sectioning.chosen))
     }
 
     /// Whether clicks or drags on the map draw on it now.

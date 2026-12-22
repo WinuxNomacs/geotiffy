@@ -33,6 +33,7 @@ mod projects;
 mod reader;
 mod saving;
 mod scene3d;
+mod sectioning;
 mod settings;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
@@ -1514,6 +1515,18 @@ impl App {
                 self.reading_polygons.push((purpose, key, job));
             }
             Action::LoadTable => self.load_table(context, frame),
+            Action::SaveSections(found) => {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name("sections.dxf")
+                    .add_filter("DXF drawings", &["dxf"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_sections(found, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save as DXF", &folders)
+                });
+            }
             Action::WriteDepths(filled) => {
                 let source = filled.asked.source.file.path();
                 let name = source.file_stem().unwrap_or_default().to_string_lossy();
@@ -1975,6 +1988,36 @@ impl App {
             is_writing,
             look,
         });
+    }
+
+    /// Writes a drawing of the sections. `ask` finds out where, in the thread that does the work.
+    fn write_sections(
+        &mut self,
+        found: Arc<sectioning::Found>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::dxf_name(chosen);
+            let sources: Vec<PathBuf> = (found.asked.sources.iter())
+                .map(|(source, _)| source.file.path().to_owned())
+                .collect();
+            let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+            let names: Vec<&str> = found.names.iter().map(String::as_str).collect();
+            let written =
+                (found.sections).write_drawing(&found.values, &names, &file, &sources, overwrite);
+            match written {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(format!("The sections cannot be written: {error}")),
+            }
+        });
+        self.saving_files.push(Saving { job, is_writing });
     }
 
     /// `ask` finds out where to write, in the thread that does the work.

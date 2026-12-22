@@ -2190,3 +2190,187 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
     wait(&mut window, "the check", is_quiet);
     assert!(app(&mut window).survey_shown().is_some());
 }
+
+/// Clicks on the map at a place on it.
+fn click_place(window: &mut Window, place: (f64, f64)) {
+    window.run_steps(30);
+    let app = app(window);
+    let at = app.view.unwrap().to_window(app.canvas, place);
+    window.hover_at(at);
+    window.step();
+    window.drag_at(at);
+    window.step();
+    window.drop_at(at);
+    window.run_steps(2);
+}
+
+/// Ticks a box, if it is not ticked yet.
+fn tick(window: &mut Window, label: &str) {
+    let checkbox = window.get_by_role_and_label(egui::Role::CheckBox, label);
+    if checkbox.accesskit_node().toggled() != Some(egui::accesskit::Toggled::True) {
+        click(window, label);
+    }
+}
+
+#[test]
+fn sections_across_a_drawn_line_give_the_cut_and_fill_between_two_layers_and_are_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    // The later surface is 10 higher in the three rows north of the middle.
+    let surface = |name: &str, raised: u8| {
+        let path = at(name);
+        test_files::write_bytes(
+            &path,
+            (30, 20, 1),
+            (500_000.0, 4_983_000.0),
+            10.0,
+            |_, y, _| {
+                if (7..10).contains(&y) {
+                    10 + raised
+                } else {
+                    10
+                }
+            },
+        );
+        path
+    };
+    let (before, after) = (surface("before.tif", 0), surface("after.tif", 10));
+    let mut window = open(&[&before, &after]);
+    analyse(&mut window, "after");
+    choose(&mut window, "Tool:", "Sections across a line");
+    window.get_by_label("Draw a line on the map to see sections across it.");
+    tick(&mut window, "Sections of after");
+    tick(&mut window, "Sections of before");
+    type_number(&mut window, "Every:", "20");
+    type_number(&mut window, "Width:", "100");
+    // 15 metres south of where it rises, so that the sections cover the three rows, in the part of the layer that the map shows beside the panels.
+    let y = 4_982_885.0;
+    click_place(&mut window, (500_070.0, y));
+    click_place(&mut window, (500_230.0, y));
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the sections", is_quiet);
+
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    // On the ground, the line is a little longer than on a map of UTM.
+    let length = found.sections.length;
+    assert!((length - 160.0 / 0.9996).abs() < 1.0, "{length}");
+    let count = found.sections.list.len();
+    assert!(count == 9 || count == 10, "{count}");
+    assert_eq!(found.names, ["after", "before"]);
+    let (compared, grid) = found.compared.as_ref().unwrap();
+    // 30 metres of each section are 10 higher.
+    for area in &compared.areas {
+        assert!(
+            (area.fill - 300.0).abs() < 1.0 && area.cut == 0.0,
+            "{area:?}"
+        );
+    }
+    let fill = 300.0 * length;
+    assert!(
+        (compared.total.fill - fill).abs() < fill * 0.02,
+        "{:?}",
+        compared.total
+    );
+    assert!(
+        (grid.fill - fill).abs() < fill * 0.02 && grid.cut < 1.0,
+        "{grid:?}"
+    );
+    window.get_by_label_contains("sections 20 m apart and 100 m wide");
+    window.get_by_label("From every pixel");
+    assert!(app(&mut window).sections_shown().is_some());
+
+    // The chart shows one section at a time, and the place under the pointer on the map.
+    window.get_by_label("Section 1 of after, before");
+    click(&mut window, "Next");
+    window.get_by_label_contains(&format!("Section 2 of {count}, 20"));
+    let chart = window.get_by_label("Section 2 of after, before").rect();
+    // Past the numbers of the axis.
+    window.hover_at(pos2(chart.left() + chart.width() * 0.15, chart.center().y));
+    window.run_steps(4);
+    let marked = app(&mut window).analysing.marked.unwrap();
+    // Distances across are from the line, to the right.
+    let left = ["-40.00 m", "-30.00 m"];
+    assert!(left.iter().any(|it| window.query_by_label(it).is_some()));
+    let second = found.sections.list[1].centre;
+    assert!((marked.0 - second.0).abs() < 1.0, "{marked:?} {second:?}");
+    // The left of the section is to the north, where the line goes east.
+    assert!(marked.1 > y + 30.0, "{marked:?}");
+    assert_eq!(app(&mut window).sections_shown().unwrap().1, 1);
+
+    let context = window.ctx.clone();
+    let save = |window: &mut Window, action: Action, name: &str| {
+        let Action::SaveTable { table, sources, .. } = action else {
+            panic!("not a table");
+        };
+        let chosen = at(name);
+        app(window).write_table(*table, sources, &context, move || Ok(Some(chosen)));
+        wait(window, "the table", is_quiet);
+        fs::read_to_string(at(name)).unwrap()
+    };
+    assert!(is_enabled(&window, "Save as CSV") && is_enabled(&window, "Save as DXF"));
+    let csv = save(&mut window, found.table(), "places.csv");
+    let mut rows = csv.lines();
+    assert_eq!(
+        rows.next(),
+        Some("\u{feff}section,along,offset,x,y,after,before")
+    );
+    let first: Vec<f64> = (rows.next().unwrap().split(','))
+        .map(|number| number.parse().unwrap())
+        .collect();
+    let expected = [1.0, 0.0, -50.0, 500_070.0, y + 50.0 * 0.9996, 10.0, 10.0];
+    let away = first
+        .iter()
+        .zip(expected)
+        .map(|(one, other)| (one - other).abs());
+    assert!(away.fold(0.0, f64::max) < 0.01, "{first:?}");
+    let csv = save(&mut window, found.areas().unwrap(), "areas.csv");
+    assert!(
+        csv.starts_with("\u{feff}section,along,cut_area,fill_area"),
+        "{csv}"
+    );
+    assert_eq!(csv.lines().count(), count + 1);
+    let chosen = at("drawn");
+    app(&mut window).write_sections(found.clone(), &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the drawing", is_quiet);
+    let drawing = fs::read_to_string(at("drawn.dxf")).unwrap();
+    assert!(drawing.contains("Section 1 at 0") && drawing.contains("\nafter\n"));
+
+    // Against the other, the change is cut.
+    choose(&mut window, "Earlier:", "after");
+    wait(&mut window, "the sections", is_quiet);
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    let (compared, grid) = found.compared.as_ref().unwrap();
+    assert!((compared.total.cut - fill).abs() < fill * 0.02 && compared.total.fill == 0.0);
+    assert!((grid.cut - fill).abs() < fill * 0.02, "{grid:?}");
+
+    // One surface has nothing to compare.
+    click(&mut window, "Sections of before");
+    wait(&mut window, "the sections", is_quiet);
+    let found = app(&mut window)
+        .analysing
+        .sectioning
+        .found()
+        .unwrap()
+        .clone();
+    assert!(found.compared.is_none() && found.names == ["after"]);
+    assert!(window.query_by_label("Save the areas as CSV").is_none());
+    assert!(window.query_by_label("Earlier:").is_none());
+
+    // The sections are drawn on the map only while their tool is in use.
+    choose(&mut window, "Tool:", "Profile along a line");
+    assert!(app(&mut window).sections_shown().is_none());
+    // Which shares the line and the layers: its box, and its chart.
+    wait(&mut window, "the profile", is_quiet);
+    assert_eq!(window.query_all_by_label("Profile of after").count(), 2);
+}

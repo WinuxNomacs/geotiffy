@@ -318,10 +318,12 @@ fn step_text(histogram: &Histogram, step: usize) -> String {
 }
 
 /// Draws the lines, and the line of sight over the first when there is one, and returns the place on the map that the pointer
-/// is at.
+/// is at. The axis along the profile starts at `from`: 0 for a profile, and minus half the width for a section, whose middle is on
+/// its line.
 pub fn show_profile(
     ui: &mut Ui,
     profile: &Profile,
+    from: f64,
     lines: &[Line],
     sight: Option<&LineOfSight>,
     describe: &str,
@@ -351,7 +353,8 @@ pub fn show_profile(
     } else {
         ""
     };
-    let (across, up) = (Axis::new(0.0, length / unit), Axis::new(low, high));
+    let across = Axis::new(from / unit, (from + length) / unit);
+    let (across, up) = (across, Axis::new(low, high));
     let (Some(across), Some(up)) = (across, up) else {
         ui.weak("The values lie too far apart to show.");
         return None;
@@ -364,7 +367,8 @@ pub fn show_profile(
         describe,
     )?;
     let painter = ui.painter_at(plot.area.expand(2.0));
-    let at = |index: usize, value: f64| plot.place(profile.points[index].distance / unit, value);
+    let along = |index: usize| (profile.points[index].distance + from) / unit;
+    let at = |index: usize, value: f64| plot.place(along(index), value);
     for line in lines.iter().rev() {
         let colour = colour(ui, line.colour);
         let columns = plot.area.width().max(1.0) as usize;
@@ -403,7 +407,7 @@ pub fn show_profile(
         painter.circle(at(sight.line.len() - 1, sight.target), 4.0, ink, ring);
     }
 
-    let distance = plot.pointed()? * unit;
+    let distance = plot.pointed()? * unit - from;
     let after = (profile.points).partition_point(|point| point.distance < distance);
     let index = [after.saturating_sub(1), after.min(profile.points.len() - 1)]
         .into_iter()
@@ -412,7 +416,7 @@ pub fn show_profile(
             away(one).total_cmp(&away(other))
         })?;
     let ink = ui.visuals().weak_text_color();
-    let x = plot.place(profile.points[index].distance / unit, 0.0).x;
+    let x = plot.place(along(index), 0.0).x;
     painter.vline(x, plot.area.y_range(), Stroke::new(1.0, ink));
     for line in lines.iter().rev() {
         if let Some(value) = line.values[index] {
@@ -422,7 +426,7 @@ pub fn show_profile(
     }
     let place = profile.points[index].place;
     plot.explain(|ui| {
-        let distance = profile.points[index].distance / unit;
+        let distance = along(index);
         let decimals = if unit > 1.0 { 3 } else { 2 };
         ui.strong(format!("{distance:.decimals$} {name}"));
         egui::Grid::new("values here")
