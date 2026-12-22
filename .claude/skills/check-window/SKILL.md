@@ -191,10 +191,11 @@ uv run --no-project python -I .claude/skills/check-window/make_lifted.py $out
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/view3d.ps1 -Out $out -File "$out\hills.tif" -Lifted "$out\lifted.geojson"
 ```
 
-Expect the hills tilted over the dark floor of the grid, lit from the north-west, with the compass at the bottom right (`3d.png`), turned with the
+Expect the hills tilted over the dark floor of the grid, lit from the north-west, with the compass at the bottom right (`3d.png`), tilted until the horizon shows with each background (`3d-background-*.png`: the sky,
+stars all round, plain, a colour, and the grid's floor under the hills up to the horizon, each also through the round hole), turned with the
 compass's red needle turned too (`3d-turned.png`), north up again after a click on the compass (`3d-north.png`), without the light
 (`3d-unlit.png`), tilted until the blue of the sky shows
-(`3d-tilted.png`), with each background (`3d-background-*.png`: the sky, stars all round, plain, a colour, and the grid's floor under the hills up to the horizon), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), with the values of a
+(`3d-tilted.png`), nearer (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), with the values of a
 click below the middle in "Results" and its mark on the ground (`3d-values.png`), with a line of three corners measured over the hills, white
 on dark and following their heights, and its length (`3d-measured.png`), the water of "Fill with water" in blue over a hollow below the middle (`3d-water.png`), what an eye there sees draped over the hills, light and dark (`3d-viewshed.png`), the features of `make_lifted.py` above the ground in orange
 (`3d-lifted.png`): the hall between the hills raised with walls and a roof, the ridge line high over the first hill, a point over each

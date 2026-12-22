@@ -17,15 +17,16 @@ try {
   $map = Find 'Map'; $r = $map.Current.BoundingRectangle
   $c = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Click $c.X $c.Y
+  # Each background, tilted until the horizon shows, then the grid again and tilted back. First, while no button holds the keys.
+  Keys 0x21 6; Start-Sleep 2
+  foreach ($kind in 'Sky', 'Deep space', 'Plain', 'Colour', 'Grid') { Choose 'Background:' $kind; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-background-$kind.png") }
+  Click $c.X $c.Y; Keys 0x22 6; Start-Sleep 2
   # Q turns, Page Up tilts towards the horizon, + goes nearer, and the up arrow ahead.
   Keys 0x51 2; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-turned.png")
   Press 'Turn north up'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-north.png")
   Press 'Light'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-unlit.png")
   Press 'Light'; ClickOn (Find 'Map')
   Keys 0x21 4; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-tilted.png")
-  # Each background, with the horizon in sight, then the grid again; a click on the map takes the keys back.
-  foreach ($kind in 'Sky', 'Deep space', 'Plain', 'Colour', 'Grid') { Choose 'Background:' $kind; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-background-$kind.png") }
-  ClickOn (Find 'Map')
   Keys 0xBB 2; Start-Sleep 3; [Shot]::Save($h, "$Out\3d-nearer.png")
   Keys 0x26 2; Start-Sleep 3; [Shot]::Save($h, "$Out\3d-ahead.png")
   [Shot]::Drag($h, $c.X, $c.Y, $c.X + 200, $c.Y + 100); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-dragged.png")
