@@ -79,6 +79,11 @@ try {
   Remove-Item "$Out\drained.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'drained'))){ throw 'no dialog to write the flow with' }
   Start-Sleep -Seconds 3; "drained.tif exists: $(Test-Path "$Out\drained.tif")"; [Shot]::Save($h,"$Out\drained.png")
+  # The streams of the hills as lines on top, darker as their order rises.
+  Choose 'Make:' 'Streams'; Choose 'Heights:' 'hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\streams-tool.png")
+  Remove-Item "$Out\streams.gpkg" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'streams'))){ throw 'no dialog to write the streams with' }
+  Start-Sleep -Seconds 3; "streams.gpkg exists: $(Test-Path "$Out\streams.gpkg")"; [Shot]::Save($h,"$Out\streams.png")
   Press 'Close the panel Analyse'
   Press 'Measure area'; Click 900 500; Click 1300 500; Click 1300 800; [Shot]::Move($h,900,800); Start-Sleep -Milliseconds 400
   [Shot]::Save($h,"$Out\area.png"); Press 'Measure area'
