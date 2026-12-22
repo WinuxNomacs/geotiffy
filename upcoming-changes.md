@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`; part 1 is next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -367,6 +367,66 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: background themes
+
+Drafted 2026-12-21 from reading the code. Phase 1 of "Up next", asked for on 2026-12-13. No new library.
+
+### What the code has today
+
+- **2D:** `app/background.rs` paints a floor of squares seen from above and behind, in light or dark colours by the window's mode, wherever the
+  map has nothing to show. It belongs to the window and stays still when the map moves (`canvas.rs` calls it before the layers).
+- **3D:** `fs_sky` in `app/scene3d/scene.wgsl` draws a sky by the direction of view, in one triangle over the whole target before the ground:
+  blue at the zenith, pale at the horizon, grey below it. The tests in `scene3d/gpu.rs` tell sky from ground by its colour (`is_sky`).
+- **Pictures:** "Save picture" of the 2D map leaves the background out (see-through where there is no data); of the 3D view it writes what the
+  window shows, sky included. `picture` and Python draw no background.
+- **Kept:** nothing chooses a background. `Settings` (`app/settings.rs`) keeps panels, recent files, folders and basemaps; projects keep none.
+
+### Decided by the user, 2026-12-21
+
+- Five backgrounds: Grid (today's, and the default), Sky, Deep space, Plain (light or dark by the window's mode), and a colour of one's own.
+- One choice for both views, each drawing it the way it sees it.
+- Kept on this computer, with the window's other settings; projects don't keep it.
+- Chosen in a list "Background:" on the toolbar of the map, beside the button "3D".
+
+### Design
+
+| Background | 2D map | 3D view |
+|---|---|---|
+| Grid | as today | today's sky above the horizon; below it, a floor of squares at a little under the lowest height of the ground, reaching to the horizon, in place of today's grey |
+| Sky | blue at the top to pale at the bottom | as today |
+| Deep space | stars of varied brightness on black, with a faint band across; still, as the grid is | stars all round, below the horizon too, that turn with the camera, and the band along a great circle |
+| Plain | the floor colour of the grid, light or dark | the same colour all round |
+| A colour | the colour chosen, opaque | the same |
+
+- **The choice:** a list "Background:" on the toolbar of the map beside "3D", shown in 2D and 3D. With "Colour", a colour button beside it.
+  Changing it redraws at once and reads nothing again.
+- **Light and dark:** Grid and Plain follow the window's mode, as the grid does today; Sky and Deep space look the same in both.
+- **2D drawing** stays in `background.rs`, with egui's painter: the sky as a mesh with a colour at each corner; stars placed by our own small
+  hash in cells fixed to the centre of the window, so they don't jump when the window is resized, and bounded in number on a very large window.
+- **3D drawing** stays in `fs_sky`, which gets the background (kind and colour) and the camera's place in the frame's uniform. The floor of
+  the grid is where the ray of each pixel meets a level plane, drawn in the sky's pass, so the ground always covers it. Its lines are smoothed
+  by their width on the screen and fade into the horizon's colour far off, so they don't shimmer. Stars come from a hash of the direction.
+- **Kept:** `Settings` gets `background`, with the colour. An unknown name in the file (changed by hand, or from a later version) is the grid.
+- **Pictures:** "Save picture" of the 3D view keeps writing what the window shows, the chosen background with it. The 2D picture stays
+  see-through around the data, since the background belongs to the window. `picture` and Python stay without one.
+- **For later phases:** the 3D view's pictures from the command line and Python (phase 6, "Maps for print") take the renderer into the
+  engine; the background is a plain value given to the shader, so it goes with it.
+
+### Parts
+
+1. The choice, kept in the settings, and the five backgrounds on the 2D map.
+2. The five backgrounds in the 3D view, and the check of the real window in 2D and 3D.
+
+### What can go wrong (each gets a test)
+
+- A settings file with an unknown background, or a colour that is not one: the grid, and the rest of the settings are still read.
+- Stars that move when the window is resized, or when the map moves; too many on a window of 8K.
+- The floor of the grid in 3D drawn over the ground, or showing where the ground is: the ground hides it from every side and from straight above.
+- Lines of the floor that shimmer near the horizon: far off, the floor has the horizon's colour.
+- Looking straight up or down in each background: no seam, nothing undefined (a ray parallel to the floor).
+- The tests that tell sky from ground by its colour (`is_sky`) still tell them apart in every background.
+- A change of light or dark mode changes the grid and Plain, and not the others.
 
 ## Planning: water and sight
 
