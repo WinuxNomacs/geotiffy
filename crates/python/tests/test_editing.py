@@ -280,6 +280,44 @@ def test_spikes_are_found_and_filled_from_around_in_one_band(hills, heights, pho
         edit.close()
 
 
+def test_smoothing_keeps_edges_alike_on_pixels_of_any_shape_and_within_a_limit(tmp_path):
+    rows, columns = np.mgrid[0:120, 0:160]
+    noise = ((columns * 7919 + rows * 104729) % 1000) / 1000 - 0.5
+    roof = np.where((columns >= 60) & (columns < 100) & (rows >= 40) & (rows < 80), 3.0, 0.0)
+    ground = (0.02 * columns + 0.01 * rows + 0.2 * noise + roof).astype("float32")
+    # Pixels 10 m wide and 5 m high, and the same ground turned, with pixels 5 m wide and 10 m high.
+    wide, tall = tmp_path / "wide.tif", tmp_path / "tall.tif"
+    geotiffy.write(wide, ground, crs=32631, bounds=(500000, 4982000, 501600, 4982600))
+    geotiffy.write(tall, np.ascontiguousarray(ground.T), crs=32631, bounds=(500000, 4982000, 500600, 4983600))
+
+    def smoothed(path, **options):
+        with geotiffy.open(path).edit() as edit:
+            edit.smooth_keeping_edges(20, everywhere=True, **options)
+            result = edit.view().read()
+            edit.close()
+        return result
+
+    kept = smoothed(wide, within=3, rounds=4)
+    assert np.allclose(kept, smoothed(tall, within=3, rounds=4).T, atol=1e-4)
+    assert not np.allclose(kept, ground, atol=1e-2)
+    assert not np.allclose(kept, smoothed(wide, within=1, rounds=4), atol=1e-3)
+    assert not np.allclose(kept, smoothed(wide, within=3, rounds=1), atol=1e-3)
+    # The limit is in what the band means.
+    with geotiffy.open(wide).edit() as edit:
+        edit.describe(scale=2)
+        before = edit.view().read()
+        edit.smooth_keeping_edges(20.0, at_most=0.05, everywhere=True)
+        moved = np.abs(edit.view().read() - before)
+        assert 0.04 < moved.max() <= 0.05 + 1e-5
+        with pytest.raises(TypeError, match="edges is a number"):
+            edit.smooth_keeping_edges("20", everywhere=True)
+        with pytest.raises(ValueError, match="from 1 on"):
+            edit.smooth_keeping_edges(20, within=0, everywhere=True)
+        with pytest.raises(geotiffy.Error, match="90 degrees"):
+            edit.smooth_keeping_edges(95, everywhere=True)
+        edit.close()
+
+
 def test_steps_are_undone_and_redone(hills, heights, tmp_path):
     with geotiffy.open(hills) as raster, raster.edit() as edit:
         assert not edit.undo() and not edit.redo()

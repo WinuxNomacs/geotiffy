@@ -196,6 +196,26 @@ impl Editing {
         self.edit(py, &place, Change::Smooth { radius }, progress)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn smooth_keeping_edges(
+        &self,
+        py: Python,
+        place: Place,
+        edges: f64,
+        within: usize,
+        rounds: usize,
+        at_most: Option<f64>,
+        progress: Progress,
+    ) -> PyResult<Edited> {
+        let change = Change::SmoothKeepingEdges {
+            edges,
+            within,
+            rounds,
+            at_most,
+        };
+        self.edit(py, &place, change, progress)
+    }
+
     fn level(&self, py: Python, place: Place, to: &str, progress: Progress) -> PyResult<Edited> {
         let level = match to {
             "plane" => Level::Plane,
