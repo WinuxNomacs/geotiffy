@@ -84,7 +84,10 @@ class Edited:
     cut_off: int
     """Values worked out that the file could not hold. They became the lowest or the highest that it can."""
     out_of_reach: int
-    """Pixels to be filled that had no data near enough. They stay as they were."""
+    """Pixels to be filled that had no data near enough, or to be copied that the other file has no data for. They stay as they
+    were."""
+    shifted: list[float]
+    """For a copy that meets the heights at the edge, what was added to each band. Empty otherwise."""
     new_nodata: float | None
     """The value that marks pixels without data from now on, when the file had no way to say so. No pixel had it."""
     has_new_mask: bool
@@ -168,6 +171,25 @@ class Editing:
         to: "plane" for the plane closest to the pixels around, by least squares; "lowest" to level them at the lowest of those.
         """
         return self._edit(self._engine.level, "level", where, to)
+
+    def copy_from(
+        self,
+        file: Path,
+        *,
+        copy_bands: int | Iterable[int] | None = None,
+        meet_edge: bool = False,
+        **where: Unpack[Where],
+    ) -> Edited:
+        """Gives the pixels what those of another raster file mean where they lie, converted to the unit of each band when both
+        say theirs. Classes take its nearest pixel, other values are mixed bilinearly. Pixels that it has no data for stay as they
+        were, and pixels without data get it.
+
+        copy_bands: of that file, one for all bands that change or one for each. By default those of the same numbers.
+        meet_edge: adds the median of how much higher the pixels around the chosen ones are than the other file there, so that
+            a patch from another survey meets the heights at its edge. `Edited.shifted` says how much that was.
+        """
+        numbers = [] if copy_bands is None else to_bands(copy_bands)
+        return self._edit(self._engine.copy_from, "copy_from", where, to_path(file), numbers, bool(meet_edge))
 
     def describe(
         self,

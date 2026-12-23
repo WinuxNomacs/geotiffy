@@ -187,6 +187,27 @@ def test_pixels_are_worked_out_from_what_they_were(photo, hills, heights):
         edit.close()
 
 
+def test_pixels_are_copied_from_another_file_and_meet_the_heights_at_the_edge(hills, heights, tmp_path):
+    lower = tmp_path / "lower.tif"
+    with geotiffy.open(hills).edit() as edit:
+        edit.add(-2, everywhere=True)
+        edit.save_as(lower)
+    building = corners(110, 110, 120, 120)
+    with geotiffy.open(hills).edit() as edit:
+        edited = edit.copy_from(lower, outline=building)
+        assert (edited.pixels, edited.out_of_reach, edited.shifted) == (100, 0, [])
+        expected = heights.copy()
+        expected[110:120, 110:120] -= 2
+        assert np.allclose(edit.view().read(), expected, atol=1e-4, equal_nan=True)
+        edit.undo()
+        edited = edit.copy_from(str(lower), copy_bands=1, meet_edge=True, outline=building)
+        assert edited.shifted == [pytest.approx(2, abs=1e-4)]
+        assert np.allclose(edit.view().read(), heights, atol=1e-4, equal_nan=True)
+        with pytest.raises(geotiffy.Error, match="no band 2"):
+            edit.copy_from(lower, copy_bands=2, outline=building)
+        edit.close()
+
+
 def test_steps_are_undone_and_redone(hills, heights, tmp_path):
     with geotiffy.open(hills) as raster, raster.edit() as edit:
         assert not edit.undo() and not edit.redo()

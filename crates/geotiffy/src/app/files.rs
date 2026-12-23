@@ -72,6 +72,11 @@ impl LayerFile {
         self.live.is_some()
     }
 
+    /// Whether it shows edits that its file does not hold yet.
+    pub fn has_edits(&self) -> bool {
+        self.edits.is_some()
+    }
+
     /// The name of the file as the user knows it. That of a live layer, which has no file of its own.
     pub fn file_name(&self) -> String {
         match &self.live {

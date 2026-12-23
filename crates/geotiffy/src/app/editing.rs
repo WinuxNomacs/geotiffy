@@ -6,6 +6,7 @@ mod window;
 mod work;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -80,14 +81,16 @@ enum How {
     Multiply,
     Smooth,
     Level,
+    Copy,
 }
 
 impl How {
-    const ALL: [How; 7] = [
+    const ALL: [How; 8] = [
         How::Value,
         How::NoData,
         How::Fill,
         How::Level,
+        How::Copy,
         How::Raise,
         How::Multiply,
         How::Smooth,
@@ -102,6 +105,7 @@ impl How {
             How::Multiply => "Multiplied",
             How::Smooth => "Smoothed",
             How::Level => "Levelled to the ground around",
+            How::Copy => "Copied from another layer",
         }
     }
 
@@ -120,7 +124,7 @@ impl How {
                 "Multiply by:",
                 "What a click on the map shows is multiplied by it",
             )),
-            How::NoData | How::Fill | How::Smooth | How::Level => None,
+            How::NoData | How::Fill | How::Smooth | How::Level | How::Copy => None,
         }
     }
 }
@@ -214,6 +218,11 @@ pub struct Editor {
     radius: usize,
     /// How levelling takes the ground around.
     level: Level,
+    /// The layer copied from, and its band.
+    copy: Pick,
+    meets_edge: bool,
+    /// Its file and the bands to copy, or what is missing.
+    copying: Result<(PathBuf, Vec<usize>), &'static str>,
     /// The width of the brush, in pixels of the file.
     size: f64,
     brush: Option<Brush>,
@@ -244,6 +253,9 @@ impl Editor {
             smoothing: (false, USUAL_SMOOTHING),
             radius: 3,
             level: Level::Plane,
+            copy: Pick::default(),
+            meets_edge: false,
+            copying: Err("Choose a layer to copy from."),
             size: 10.0,
             brush: None,
             stroke: Vec::new(),
@@ -527,7 +539,8 @@ impl Editor {
         }
         self.show_saving(ui, layer, actions);
         ui.separator();
-        self.show_pixels(ui, raster, clicked(layer), (map, polygons), actions);
+        let around = (rasters, map, polygons);
+        self.show_pixels(ui, raster, clicked(layer), around, actions);
         ui.separator();
         ui.strong("What the file says");
         let Some(edits) = self.edits.get_mut(&layer) else {
@@ -632,9 +645,10 @@ impl Editor {
         ui: &mut Ui,
         raster: &Candidate,
         clicked: Option<(usize, usize)>,
-        around: (Option<&Crs>, &[PolygonLayer]),
+        (rasters, map, polygons): (&[Candidate], Option<&Crs>, &[PolygonLayer]),
         actions: &mut Vec<Action>,
     ) {
+        let around = (map, polygons);
         let layer = raster.layer();
         let bands = bands(raster.info);
         if self.layer != Some(layer) || self.values.len() != bands.len() {
@@ -654,7 +668,7 @@ impl Editor {
             self.values.iter_mut().for_each(|(_, text)| text.clear());
         }
         self.show_values(ui, raster.info, &bands);
-        self.show_way(ui);
+        self.show_way(ui, rasters, layer);
         let change = self.change(&bands);
         if self.place == Where::Brush {
             match change {
@@ -699,8 +713,8 @@ impl Editor {
         }
     }
 
-    /// The settings of filling and smoothing.
-    fn show_way(&mut self, ui: &mut Ui) {
+    /// The settings of filling, smoothing, levelling and copying. `layer` is the one edited.
+    fn show_way(&mut self, ui: &mut Ui, rasters: &[Candidate], layer: LayerId) {
         match self.how {
             How::Fill => {
                 let is_everything = self.place == Where::Everything;
@@ -741,8 +755,54 @@ impl Editor {
                      on a slope. Pixels without data stay so.",
                 );
             }
+            How::Copy => self.show_copying(ui, rasters, layer),
             How::Value | How::NoData | How::Raise | How::Multiply => {}
         }
+    }
+
+    /// The layer to copy from, and its band when one band changes.
+    fn show_copying(&mut self, ui: &mut Ui, rasters: &[Candidate], layer: LayerId) {
+        if self.copy.chosen(rasters, Some(layer)).is_none() {
+            self.copying = Err("Open another raster layer to copy from.");
+            return;
+        }
+        let is_one_band = self
+            .values
+            .iter()
+            .filter(|(is_changed, _)| *is_changed)
+            .count()
+            == 1;
+        match is_one_band {
+            true => (self.copy).choose(ui, "From:", "Its band:", rasters, Some(layer)),
+            false => (self.copy).choose_layer(ui, "From:", rasters, Some(layer)),
+        }
+        let Some(other) = self.copy.chosen(rasters, Some(layer)) else {
+            return;
+        };
+        // Several bands take those of the same numbers.
+        let bands = match is_one_band {
+            true => vec![self.copy.band(other)],
+            false => Vec::new(),
+        };
+        let file = &other.source.file;
+        self.copying = if file.is_live() {
+            Err("A live layer has no file to copy from: export it first.")
+        } else if file.has_edits() {
+            Err("That layer has edits that are not saved: save them first.")
+        } else if file.layer().is_some() {
+            Err("That layer is one of several rasters in its file: export it first.")
+        } else {
+            Ok((file.path().to_owned(), bands))
+        };
+        ui.checkbox(&mut self.meets_edge, "Meet the heights at the edge")
+            .on_hover_text(
+                "Adds to what is copied the median of how much higher the pixels around the chosen ones are than the other \
+                 layer there, for a patch from another survey",
+            );
+        note(
+            ui,
+            "Pixels that the other layer has no data for stay as they were. Those without data get it.",
+        );
     }
 
     /// Lets the user choose which pixels change. Returns them, or what is still missing. `Ok(None)` stands for the polygons of
@@ -864,6 +924,14 @@ impl Editor {
         let change = match self.how {
             How::NoData => Change::NoData,
             How::Level => Change::Level(self.level),
+            How::Copy => {
+                let (file, bands) = self.copying.clone()?;
+                Change::CopyFrom {
+                    file,
+                    bands,
+                    meets_edge: self.meets_edge,
+                }
+            }
             How::Smooth => Change::Smooth {
                 radius: self.radius,
             },

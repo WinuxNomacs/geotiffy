@@ -972,6 +972,28 @@ fn pixels_can_be_raised_multiplied_smoothed_levelled_and_filled_from_the_panel()
     );
 }
 
+#[test]
+fn a_pixel_can_be_copied_from_another_layer_and_meet_the_heights_around_it() {
+    let (folder, path) = file(|path| test_files::write(path, "DEFLATE"));
+    // The same pixels, which mean 1 less.
+    let lower = folder.path().join("lower.tif");
+    test_files::write(&lower, "DEFLATE");
+    test_files::give_meaning(&lower, 1.0, -1.0);
+    let mut window = open(&[&path, &lower]);
+    edit(&mut window, "map");
+    let pixel = click_pixel(&mut window, 0.0, 0.0);
+    choose(&mut window, "They are:", "Copied from another layer");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel copied.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - (own(pixel) - 1.0)).abs() < 1e-3);
+    click(&mut window, "Meet the heights at the edge");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel copied. Raised by 1 to meet the heights at the edge.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - own(pixel)).abs() < 1e-3);
+}
+
 /// Drags on the map with a button, from one place to another, in steps.
 fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
     window.run_steps(30);

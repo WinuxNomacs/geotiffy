@@ -76,6 +76,7 @@ pub struct Edited {
     values: Vec<f64>,
     cut_off: u64,
     out_of_reach: u64,
+    shifted: Vec<f64>,
     new_nodata: Option<f64>,
     has_new_mask: bool,
 }
@@ -206,6 +207,23 @@ impl Editing {
             }
         };
         self.edit(py, &place, Change::Level(level), progress)
+    }
+
+    fn copy_from(
+        &self,
+        py: Python,
+        place: Place,
+        file: PathBuf,
+        bands: Vec<usize>,
+        meets_edge: bool,
+        progress: Progress,
+    ) -> PyResult<Edited> {
+        let change = Change::CopyFrom {
+            file,
+            bands,
+            meets_edge,
+        };
+        self.edit(py, &place, change, progress)
     }
 
     /// Returns whether anything is different.
@@ -339,6 +357,7 @@ impl Editing {
             values: edited.values,
             cut_off: edited.cut_off,
             out_of_reach: edited.out_of_reach,
+            shifted: edited.shifted,
             new_nodata: match edited.marking {
                 Some(NewMarking::Nodata(value)) => Some(value),
                 _ => None,

@@ -685,7 +685,7 @@ impl Editing {
         window: Window,
         chosen: Option<&Chosen>,
         retouch: &Retouch,
-        take: &mut dyn FnMut(Window, &[(usize, usize)], &[Vec<f64>]) -> Result<()>,
+        take: &mut TakeRing,
     ) -> Result<()> {
         let size = self.pieces.levels[0];
         let is_chosen = |part: Window| match chosen {
@@ -1337,6 +1337,9 @@ impl Editing {
 }
 
 /// Whether coordinates change from one system to the other.
+/// What [`Editing::around_chosen`] hands the pixels around the chosen ones to, part by part.
+type TakeRing<'a> = dyn FnMut(Window, &[(usize, usize)], &[Vec<f64>]) -> Result<()> + 'a;
+
 /// The pixels around those chosen, to meet the heights of another file there.
 struct Edge<'a> {
     editing: &'a Editing,
