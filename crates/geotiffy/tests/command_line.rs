@@ -3861,6 +3861,26 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         "0.1",
     ]);
     let lowered = pixel("bumped.tif", 120, 80) - pixel("lowered.tif", 120, 80);
+    // Without the limit, each of the other options changes what the bump becomes.
+    let smoothed = |result: &str, options: &[&str]| {
+        let mut arguments = vec![
+            "bumped.tif",
+            result,
+            "--everywhere",
+            "--smooth-keeping-edges",
+            "20",
+        ];
+        arguments.extend(options);
+        works(&arguments);
+        pixel(result, 120, 80)
+    };
+    let both = smoothed(
+        "both.tif",
+        &["--keeping-edges-within", "2", "--keeping-edges-rounds", "3"],
+    );
+    let wider = smoothed("wider.tif", &["--keeping-edges-rounds", "3"]);
+    let more = smoothed("more.tif", &["--keeping-edges-within", "2"]);
+    assert!(both != wider && both != more, "{both} {wider} {more}");
     assert!(lowered > 0.09 && lowered <= 0.1 + 1e-5, "{lowered}");
     // The pixel copied back from the file it came from, and the area from a copy that lies 1 lower, meeting the heights at its
     // edge.

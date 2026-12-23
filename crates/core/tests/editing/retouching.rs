@@ -958,8 +958,14 @@ fn smoothing_that_keeps_edges_is_the_same_as_working_out_the_whole_file_at_once(
     let (_folder, path) = folder_with(write_roof);
     let before = saved(&path, 1);
     let mut editing = start(&path);
-    let (spot, pixels) = rectangle(outline, (960, 200), (1070, 320));
-    let pixels: HashSet<_> = pixels.into_iter().collect();
+    // A triangle, so that pixels in its window are not chosen, and stay, also where the chosen ones depend on them.
+    let spot = outline(&[(960.0, 200.0), (1070.0, 200.0), (960.0, 320.0)]);
+    let pixels: HashSet<(usize, usize)> = (200..320)
+        .flat_map(|y| (960..1070).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            (x as f64 + 0.5 - 960.0) * 120.0 + (y as f64 + 0.5 - 200.0) * 110.0 <= 13_200.0
+        })
+        .collect();
     edit(&mut editing, &change(spot, keeping_edges(20.0, 3, 4, None)));
     let now = unsaved(&editing, 1);
     let moving = |x, y| pixels.contains(&(x, y));
