@@ -521,8 +521,12 @@ Built and tested, on `vector-editing`:
   features drawn around in yellow on the map and in 3D (the first 200,000 corners of them), "Zoom to them", "Save them as", and "Table"
   and "Save as" in the menu of a vector layer. Saving asks before what the format does not keep, and never replaces a file the map shows.
 
-Next: the real window (`features-table.ps1` of the skill check-window), each new test seen to fail once, the full suites on Windows and
-in el9, then the merge.
+- Checked: the real window (`features-table.ps1` of the skill check-window, and its usual steps), and each new test seen to fail once.
+  That found a bug, fixed: in RFC 7946 mode GDAL cuts shapes at the date line, which without GEOS drops points that share a feature with
+  other shapes, so saving such a feature as GeoJSON was refused. The cutting is turned off (`WRAPDATELINE=NO`), since the writer already
+  turns the corners into longitudes and latitudes.
+
+Next: the full suites on Windows and in el9, lint, then the merge.
 
 ### What can go wrong (each gets a test)
 
