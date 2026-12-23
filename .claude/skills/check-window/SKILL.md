@@ -172,6 +172,13 @@ summary below), selects the second row (`table-row.png`: that row highlighted an
 rectangle on the map (`table-rectangle.png`), selects `kind = 'wood'` (`table-expression.png`: the two woods), shows only those
 (`table-only.png`) and saves them through the dialog (`table-saved.png`, a new layer "woods" on top). Expect "woods.gpkg exists: True".
 
+`features-editing.ps1` takes a new file of `make_fields.py`, which it changes: "Edit" in the menu of the layer (`edit-start.png`: the row
+"Editing:" in the panel "Table"), adds the column "note" (`edit-added.png`), calculates "half" as `trees / 2` (`edit-calculated.png`: 5,
+10, 20, 0 and 15; "Edited, and not saved yet." under the layer), takes it back and makes it again (`edit-undone.png`, `edit-redone.png`),
+double-clicks the kind of the first row (`edit-cell.png`: a field over "wood"), types "meadow" (`edit-typed.png`) and saves
+(`edit-saved.png`: "Saved ...", "Save" greyed, "Done" enabled, no mark under the layer). Expect "saved half: True" and "saved
+meadow: True". A double-click is posted as one burst (`[Shot]::DoubleClick`): between two posted clicks Windows says that the pointer left.
+
 `polygon-layers.ps1` uses those fields as the polygons of a layer. The program opens one file from the command line, so make a project of
 the fields over the hills with the Python of `crates/python/.venv`:
 `geotiffy.Project([geotiffy.Layer(fields), geotiffy.Layer(hills)]).save(f"{out}/two.geotiffy")`, and give it as `-File`. It chooses "The
