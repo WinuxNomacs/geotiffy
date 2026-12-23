@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Next is part 3, repairs in "Edit". macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Next: part 4, smoothing that keeps edges, on `clean-ground`. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -426,7 +426,7 @@ Each part works in the window, the command line and Python, from one engine, by 
    median, lowest, highest, range or spread of the pixels with data; the most common value for classes. A file or a live layer,
    `geotiffy around`, Python's `raster.around`. The radius is bounded in pixels (a number set by timing it), and the median uses a running
    histogram so that a wide circle stays fast. Tests against a direct count for each pixel.
-3. **Repairs in "Edit"**, each with undo, for any "where":
+3. **Repairs in "Edit"**. Built (see [Results of part 3](#results-of-part-3-repairs-in-edit)), each with undo, for any "where":
    - "Levelled to the ground around": a plane fitted to the pixels just outside the chosen ones, or level at the lowest of them, for a
      building on a slope where filling from around falls short.
    - "Copied from another layer": the values of another raster layer, brought onto these pixels, with "Meet the heights at the edge"
@@ -510,6 +510,61 @@ Built on `clean-ground`, 2026-12-22 (commits "Statistics around each pixel: the 
   check on Windows passed, with a new step for "Around each pixel".
 - **Window check fixed on the way** (branch `fix-window-check-volume`, merged): its scripts ended drawn outlines with a double-click whose
   clicks were sometimes lost, which stopped `press-buttons.ps1` at "Measure" of "Volume" one run in two, also on `main`. Enter ends them now.
+
+### Results of part 3: repairs in "Edit"
+
+Built on `clean-ground` and merged into `main`, 2026-12-22.
+
+- **Levelled to the ground around** (commits "Levelling to the ground around, in the engine" and "Levelled to the ground around: geotiffy
+  edit --level, ..."): `Change::Level(Level::Plane | Level::Lowest)` in `edit.rs`. The ground around is the pixels with data that are not
+  chosen and touch a chosen one at a side or a corner (the hidden ones and those without data left out). The plane is fitted to them by
+  least squares, from sums centred on the middle of the window; on one line it is refused, with a message that offers the lowest. Pixels
+  without data stay so, a file of classes and "everything" are refused. `geotiffy edit --level plane|lowest`, "Levelled to the ground
+  around" with "Level:" in the panel "Edit", Python's `edit.level(to=...)`.
+- **Its tests**: `tests/editing/retouching.rs` (a building on a plane, with gaps on its edge and beside it: the plane and the lowest, every
+  other pixel the same, a spike levelled back to the plane, the refusals), `command_line.rs`, `app/tests/editing.rs`, Python's
+  `test_editing.py` (against numpy's least squares). Ten breaks, nine caught; the one missed made the test of a line exact (`== 0`): ring
+  pixels lie on half pixels, so their sums are exact and a line gives a determinant of exactly 0. The tolerance stays as a guard against
+  rounding in very large windows, which no small test reaches.
+- **Copied from another layer** (commits "Copying from another file, in the engine and with geotiffy edit --copy-from", "Copied from
+  another layer, in the panel Edit and Python's edit.copy_from" and "Copying: tests that catch every break, and the docs"):
+  `Change::CopyFrom { file, bands, meets_edge }`. The other file is read on the pixels of the edited one through `values_together`
+  (as the line-up of two surfaces reads them), by tile: bilinearly, or from the nearest pixel when either holds classes; a file on
+  the same grid, or shifted by whole pixels, is read as it is. Its values are converted to the band's unit when both say a unit of
+  length (`relief::metres`), and refused when they say different other units. Pixels it has no data for stay, and are counted
+  (`out_of_reach`); pixels without data, and hidden ones, get data and are shown. "Meet the heights at the edge" adds the median of
+  the differences over the ring that levelling uses (`around_chosen`, shared now), where both have data; `Edited::shifted` says how
+  much. Bands: by their numbers, one for all, or one for each. `geotiffy edit --copy-from FILE [--copy-bands ...] [--meet-edge]`;
+  in the panel "Edit", "Copied from another layer" with "From:", "Its band:" (when one band changes) and "Meet the heights at the
+  edge", only from a layer whose file holds what it shows (a live layer, one with unsaved edits and a raster among several in a
+  file say what to do first); Python's `edit.copy_from(file, copy_bands=..., meet_edge=...)` (`copy_bands`, since `bands` already
+  says which bands of the edited file change).
+- **Its tests**: `tests/editing/retouching.rs` (a survey in feet, 5 m lower and wobbling, covering part of a building, with a gap:
+  what is copied, what stays, the gap of the building filled, the median at the edge, the refusals and a unit that is not one of
+  length), `command_line.rs`, `app/tests/editing.rs` and `work.rs`, Python's `test_editing.py` (bands by number and as asked, a ramp
+  copied into classes from its nearest pixels, the file's own offset at the edge). 27 breaks, all caught; three were missed first
+  and led to the wobble, the ramp into classes (classes copied from classes are read from the nearest pixel anyway) and a copy onto
+  pixels that the other file does not cover.
+- **Spikes filled from around** (commits "Spikes filled from around: in the engine, geotiffy edit --spikes, the panel Edit and Python"
+  and those after it): `Change::Spikes { within, by }`, in `spikes.rs`. Among the chosen pixels, those more than `by` (in what the band
+  means, so its scale counts) above or below the median of the pixels with data within `within` metres stand out; the median is that of
+  "Around each pixel" (`around::Neighbourhood`), worked out step by step with its reach as margin, in threads joined one by one. Their
+  places are kept sorted (at most 1000000, more is refused), and filled as filling from around fills (100 pixels), with a mask of them
+  as the chosen pixels (`Chosen::Places`), so that spikes beside each other are not filled from each other. One band, no classes.
+  `Editing::spikes` finds them without changing anything, with their middles in the file's coordinates. `geotiffy edit --spikes HEIGHT
+  --spikes-within METRES`; in the panel "Edit", "Spikes filled from around" with "Within:" and "Standing out by:" (the plan's labels
+  were longer), and "Find them", which marks them on the map (one in so many past 5000) until the panel asks for something else or the
+  pixels change; Python's `edit.find_spikes()` and `edit.fill_spikes()`. The marks are drawn as the other marks of the map are, so the
+  3D view shows them over the ground.
+- **Its tests**: `tests/editing/retouching.rs` (a spike, a pit, four together across pieces, a bump too low, a gap, a building whose
+  corners stand out, a wall that ends at the edge of a step of 1024 columns, a spike beyond it, and a hidden half: against a median
+  worked out by hand for every pixel, and the fill against GDAL's; a triangle, the refusals, classes and several bands),
+  `command_line.rs`, `app/tests/editing.rs` (marks, cleared when the height changes, one band) and `work.rs`, Python's
+  `test_editing.py` (a band's scale, bands passed on). 24 breaks, all caught; three were missed first and led to the triangle, the run
+  with two spikes and the file with several bands. Not tested: the limit of 1000000 (no small file reaches it), and the conversion of
+  the marks to the map's coordinate system when it differs from the file's.
+- **Suites** before the merge: Windows 1281 Rust and 213 Python (9 skipped), el9 1278 Rust and 221 Python, all passed. The window check
+  on Windows passed, with new steps in `edit.ps1` that find a spike, mark it and fill it.
 
 ### What can go wrong (each gets a test)
 

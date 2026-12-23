@@ -433,7 +433,7 @@ pub(crate) fn height_unit(raster: &Raster, band: usize) -> f64 {
 
 /// How long one of this unit is. Without a name it is a metre. `None` when it is not known, since a guess would be wrong by a
 /// factor that nobody sees.
-fn metres(unit: &str) -> Option<f64> {
+pub(crate) fn metres(unit: &str) -> Option<f64> {
     let unit = unit.trim().to_lowercase().replace("u.s.", "us");
     if unit.is_empty() {
         return Some(1.0);

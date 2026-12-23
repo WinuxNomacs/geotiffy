@@ -896,7 +896,7 @@ fn drawing_for_an_edit_ends_other_tools_and_ends_with_the_panel() {
 }
 
 #[test]
-fn pixels_can_be_raised_multiplied_smoothed_and_filled_from_the_panel() {
+fn pixels_can_be_raised_multiplied_smoothed_levelled_and_filled_from_the_panel() {
     let (_folder, path) = file(|path| test_files::write(path, "DEFLATE"));
     let holes = [(20, 30), (21, 30), (250, 150)];
     test_files::make_holes(&path, &holes);
@@ -921,6 +921,14 @@ fn pixels_can_be_raised_multiplied_smoothed_and_filled_from_the_panel() {
     press(&mut window, "Change the pixels");
     window.get_by_label("1 pixel smoothed.");
     assert!(window.query_by_label(&doubled.to_string()).is_none());
+    // The values rise evenly, so the plane through those around the pixel gives it its own value back.
+    choose(&mut window, "They are:", "Levelled to the ground around");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel levelled.");
+    window.get_by_label(&own(pixel).to_string());
+    choose(&mut window, "Level:", "The lowest of the pixels around");
+    press(&mut window, "Change the pixels");
+    window.get_by_label(&own((pixel.0 - 1, pixel.1 - 1)).to_string());
 
     choose(&mut window, "They are:", "Filled from around them");
     choose(&mut window, "Change:", "Everything");
@@ -962,6 +970,72 @@ fn pixels_can_be_raised_multiplied_smoothed_and_filled_from_the_panel() {
         held(&path, pixel),
         stored(&path)[pixel.1 * test_files::WIDTH + pixel.0]
     );
+}
+
+#[test]
+fn a_pixel_can_be_copied_from_another_layer_and_meet_the_heights_around_it() {
+    let (folder, path) = file(|path| test_files::write(path, "DEFLATE"));
+    // The same pixels, which mean 1 less.
+    let lower = folder.path().join("lower.tif");
+    test_files::write(&lower, "DEFLATE");
+    test_files::give_meaning(&lower, 1.0, -1.0);
+    let mut window = open(&[&path, &lower]);
+    edit(&mut window, "map");
+    let pixel = click_pixel(&mut window, 0.0, 0.0);
+    choose(&mut window, "They are:", "Copied from another layer");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel copied.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - (own(pixel) - 1.0)).abs() < 1e-3);
+    click(&mut window, "Meet the heights at the edge");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel copied. Raised by 1 to meet the heights at the edge.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - own(pixel)).abs() < 1e-3);
+}
+
+#[test]
+fn spikes_are_marked_on_the_map_until_something_else_is_asked_and_then_filled() {
+    let (_folder, path) = file(|path| test_files::write(path, "DEFLATE"));
+    let mut window = open_to_edit(&path);
+    let pixel = change_pixel(&mut window, "5000");
+    choose(&mut window, "Change:", "Everything");
+    choose(&mut window, "They are:", "Spikes filled from around");
+    window.get_by_label("Type how far around to look, in metres.");
+    write_in(&mut window, "Within:", "25");
+    write_in(&mut window, "Standing out by:", "far");
+    window.get_by_label("How far spikes stand out has to be a number.");
+    // Within 1000 m, the corners would stand out.
+    write_in(&mut window, "Standing out by:", "1000");
+    press(&mut window, "Find them");
+    window.get_by_label("1 pixel stands out. It is marked on the map.");
+    let marks: Vec<(f64, f64)> = app(&mut window).editing.spikes_shown().collect();
+    let middle = (
+        500_000.0 + 10.0 * pixel.0 as f64 + 5.0,
+        4_983_000.0 - 10.0 * pixel.1 as f64 - 5.0,
+    );
+    assert!(
+        marks.len() == 1 && (marks[0].0 - middle.0).hypot(marks[0].1 - middle.1) < 1e-6,
+        "{marks:?}"
+    );
+    write_in(&mut window, "Standing out by:", "30");
+    assert_eq!(app(&mut window).editing.spikes_shown().count(), 0);
+    write_in(&mut window, "Standing out by:", "1000");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 spike filled.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - own(pixel)).abs() < 1.0);
+}
+
+#[test]
+fn spikes_are_found_in_one_band() {
+    let (_folder, path) = file(test_files::write_satellite);
+    let mut window = open_to_edit(&path);
+    choose(&mut window, "Change:", "Everything");
+    choose(&mut window, "They are:", "Spikes filled from around");
+    write_in(&mut window, "Within:", "25");
+    write_in(&mut window, "Standing out by:", "10");
+    window.get_by_label("Spikes are found in one band: choose one.");
 }
 
 /// Drags on the map with a button, from one place to another, in steps.

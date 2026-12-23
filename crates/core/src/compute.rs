@@ -598,6 +598,24 @@ impl Computed<'_> {
         report(on_progress, 1, 1)
     }
 
+    /// The values of `part`, a window of the grid within that of the result, one band of the result after the other, as
+    /// [`rows`](Self::rows) hands them over.
+    pub(crate) fn values_in(&self, part: Window, values: &mut Vec<f64>) -> Result<()> {
+        let part = Window {
+            x: part.x - self.window.x,
+            y: part.y - self.window.y,
+            ..part
+        };
+        let mut pixels = Pixels {
+            values: std::mem::take(values),
+            ..Pixels::default()
+        };
+        self.read(part, &mut pixels)?;
+        *values = pixels.values;
+        values.truncate(self.layers() * part.width * part.height);
+        Ok(())
+    }
+
     /// The lowest and the highest value of all colours together. `None` when there is no data.
     fn range(&self, on_progress: OnProgress) -> Result<Option<Range>> {
         let (mut lowest, mut highest) = (f64::INFINITY, f64::NEG_INFINITY);

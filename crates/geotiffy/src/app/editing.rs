@@ -6,13 +6,14 @@ mod window;
 mod work;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use eframe::egui::{self, Key, Modifiers, Ui};
 
 use super::canvas::shortcut;
-use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, RasterInfo, Saving, Spot};
+use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, Level, RasterInfo, Saving, Spot};
 
 use super::jobs::Opened;
 use super::layers::{Action, PolygonsFor, note, warning};
@@ -23,8 +24,11 @@ use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::sources::{Candidate, Pick};
 use super::styling::{band_name, choice, steady};
 use about::About;
+pub use work::{Found, Place, Step};
 use work::{Known, Outcome, Working};
-pub use work::{Place, Step};
+
+/// The most spikes that are marked on the map. Of more, one in so many is.
+const MOST_MARKS: usize = 5000;
 
 /// Which pixels are changed.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -79,13 +83,19 @@ enum How {
     Raise,
     Multiply,
     Smooth,
+    Level,
+    Copy,
+    Spikes,
 }
 
 impl How {
-    const ALL: [How; 6] = [
+    const ALL: [How; 9] = [
         How::Value,
         How::NoData,
         How::Fill,
+        How::Spikes,
+        How::Level,
+        How::Copy,
         How::Raise,
         How::Multiply,
         How::Smooth,
@@ -99,6 +109,9 @@ impl How {
             How::Raise => "Raised or lowered",
             How::Multiply => "Multiplied",
             How::Smooth => "Smoothed",
+            How::Level => "Levelled to the ground around",
+            How::Copy => "Copied from another layer",
+            How::Spikes => "Spikes filled from around",
         }
     }
 
@@ -117,7 +130,7 @@ impl How {
                 "Multiply by:",
                 "What a click on the map shows is multiplied by it",
             )),
-            How::NoData | How::Fill | How::Smooth => None,
+            How::NoData | How::Fill | How::Smooth | How::Level | How::Copy | How::Spikes => None,
         }
     }
 }
@@ -158,6 +171,8 @@ struct Edits {
     /// What the last step did, or why it failed.
     said: Option<Result<String, String>>,
     about: Option<About>,
+    /// The spikes found last, while the panel asks for the same.
+    found: Option<Found>,
     /// They are in another file, so that nothing is lost without them.
     is_kept: bool,
     /// The file is not the one that it was when editing began.
@@ -209,6 +224,16 @@ pub struct Editor {
     smoothing: (bool, usize),
     /// Of smoothing, in pixels.
     radius: usize,
+    /// How levelling takes the ground around.
+    level: Level,
+    /// The layer copied from, and its band.
+    copy: Pick,
+    meets_edge: bool,
+    /// Its file and the bands to copy, or what is missing.
+    copying: Result<(PathBuf, Vec<usize>), &'static str>,
+    /// For spikes: how far around the median is taken, in metres, and how far they stand out from it.
+    within: String,
+    by: String,
     /// The width of the brush, in pixels of the file.
     size: f64,
     brush: Option<Brush>,
@@ -238,6 +263,12 @@ impl Editor {
             distance: String::new(),
             smoothing: (false, USUAL_SMOOTHING),
             radius: 3,
+            level: Level::Plane,
+            copy: Pick::default(),
+            meets_edge: false,
+            copying: Err("Choose a layer to copy from."),
+            within: String::new(),
+            by: String::new(),
             size: 10.0,
             brush: None,
             stroke: Vec::new(),
@@ -427,7 +458,12 @@ impl Editor {
             edits.said = match done.outcome {
                 Ok(Outcome::Nothing) => None,
                 Ok(Outcome::Changed(text)) => {
-                    edits.is_kept = false;
+                    (edits.is_kept, edits.found) = (false, None);
+                    Some(Ok(text))
+                }
+                Ok(Outcome::Found(found)) => {
+                    let text = found_text(found.count);
+                    edits.found = Some(found);
                     Some(Ok(text))
                 }
                 Ok(Outcome::Saved(text)) => {
@@ -521,7 +557,8 @@ impl Editor {
         }
         self.show_saving(ui, layer, actions);
         ui.separator();
-        self.show_pixels(ui, raster, clicked(layer), (map, polygons), actions);
+        let around = (rasters, map, polygons);
+        self.show_pixels(ui, raster, clicked(layer), around, actions);
         ui.separator();
         ui.strong("What the file says");
         let Some(edits) = self.edits.get_mut(&layer) else {
@@ -534,6 +571,17 @@ impl Editor {
             let step = Step::Describe(Box::new(description), change_pixels);
             actions.push(Action::Edit(layer, step));
         }
+    }
+
+    /// The middles of the spikes found, on the map, while the panel asks for the edit that found them. One in so many when there
+    /// are many.
+    pub fn spikes_shown(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let found = self
+            .layer
+            .and_then(|layer| self.edits.get(&layer)?.found.as_ref());
+        let points = found.map_or(&[][..], |found| &found.points[..]);
+        let every = points.len().div_ceil(MOST_MARKS).max(1);
+        points.iter().step_by(every).copied()
     }
 
     /// The buttons for what has been done, and how far the current step is.
@@ -626,9 +674,10 @@ impl Editor {
         ui: &mut Ui,
         raster: &Candidate,
         clicked: Option<(usize, usize)>,
-        around: (Option<&Crs>, &[PolygonLayer]),
+        (rasters, map, polygons): (&[Candidate], Option<&Crs>, &[PolygonLayer]),
         actions: &mut Vec<Action>,
     ) {
+        let around = (map, polygons);
         let layer = raster.layer();
         let bands = bands(raster.info);
         if self.layer != Some(layer) || self.values.len() != bands.len() {
@@ -648,7 +697,7 @@ impl Editor {
             self.values.iter_mut().for_each(|(_, text)| text.clear());
         }
         self.show_values(ui, raster.info, &bands);
-        self.show_way(ui);
+        self.show_way(ui, rasters, layer);
         let change = self.change(&bands);
         if self.place == Where::Brush {
             match change {
@@ -670,9 +719,34 @@ impl Editor {
         if let Err(missing) = &edit {
             note(ui, missing);
         }
+        if let Some(edits) = self.edits.get_mut(&layer)
+            && let Some(found) = &edits.found
+        {
+            // Polygons are only made into a spot when they are used.
+            let is_same = match &edit {
+                Ok((spot, (bands, change))) => {
+                    (spot.as_ref()).is_none_or(|spot| *spot == found.edit.spot)
+                        && (found.edit.bands == *bands && found.edit.change == *change)
+                }
+                Err(_) => false,
+            };
+            if !is_same {
+                edits.found = None;
+            }
+        }
         let is_possible = edit.is_ok() && self.edits[&layer].editing.is_some();
-        let button = egui::Button::new("Change the pixels");
-        if ui.add_enabled(is_possible, button).clicked()
+        let (mut finds, mut changes) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            if self.how == How::Spikes {
+                let button = egui::Button::new("Find them");
+                finds = (ui.add_enabled(is_possible, button))
+                    .on_hover_text("Marks them on the map, and changes nothing")
+                    .clicked();
+            }
+            let button = egui::Button::new("Change the pixels");
+            changes = ui.add_enabled(is_possible, button).clicked();
+        });
+        if (finds || changes)
             && let Ok((spot, (bands, change))) = edit
         {
             let polygons = || {
@@ -688,13 +762,17 @@ impl Editor {
                     bands,
                     change,
                 };
-                actions.push(Action::Edit(layer, Step::Change(edit)));
+                let step = match finds {
+                    true => Step::FindSpikes(edit),
+                    false => Step::Change(edit),
+                };
+                actions.push(Action::Edit(layer, step));
             }
         }
     }
 
-    /// The settings of filling and smoothing.
-    fn show_way(&mut self, ui: &mut Ui) {
+    /// The settings of filling, smoothing, levelling and copying. `layer` is the one edited.
+    fn show_way(&mut self, ui: &mut Ui, rasters: &[Candidate], layer: LayerId) {
         match self.how {
             How::Fill => {
                 let is_everything = self.place == Where::Everything;
@@ -719,8 +797,83 @@ impl Editor {
                 let hint = "Each pixel gets the mean of those with data this near, the nearer counting more";
                 radius_of_smoothing(ui, &mut self.radius, hint);
             }
+            How::Level => {
+                let text = |level: Level| match level {
+                    Level::Plane => "A plane through the pixels around",
+                    Level::Lowest => "The lowest of the pixels around",
+                };
+                choice(ui, "Level:", text(self.level), |ui| {
+                    for level in [Level::Plane, Level::Lowest] {
+                        ui.selectable_value(&mut self.level, level, text(level));
+                    }
+                });
+                note(
+                    ui,
+                    "The pixels get heights from those beside them that are not chosen, such as the ground around a building \
+                     on a slope. Pixels without data stay so.",
+                );
+            }
+            How::Copy => self.show_copying(ui, rasters, layer),
+            How::Spikes => {
+                let hint = "How far around each pixel the median of the others is taken, in metres on the ground: farther than \
+                            the spikes are wide, and less far than what is to stay, since a building narrower than that stands \
+                            out too";
+                field(ui, "Within:", &mut self.within, "metres", hint);
+                let hint = "Pixels more than this above or below that median are spikes, in the unit of the band";
+                field(ui, "Standing out by:", &mut self.by, "", hint);
+                note(
+                    ui,
+                    "Pixels that stand out from those around them, such as birds, a crane or noise, are filled from the data \
+                     around. \"Find them\" marks them on the map first.",
+                );
+            }
             How::Value | How::NoData | How::Raise | How::Multiply => {}
         }
+    }
+
+    /// The layer to copy from, and its band when one band changes.
+    fn show_copying(&mut self, ui: &mut Ui, rasters: &[Candidate], layer: LayerId) {
+        if self.copy.chosen(rasters, Some(layer)).is_none() {
+            self.copying = Err("Open another raster layer to copy from.");
+            return;
+        }
+        let is_one_band = self
+            .values
+            .iter()
+            .filter(|(is_changed, _)| *is_changed)
+            .count()
+            == 1;
+        match is_one_band {
+            true => (self.copy).choose(ui, "From:", "Its band:", rasters, Some(layer)),
+            false => (self.copy).choose_layer(ui, "From:", rasters, Some(layer)),
+        }
+        let Some(other) = self.copy.chosen(rasters, Some(layer)) else {
+            return;
+        };
+        // Several bands take those of the same numbers.
+        let bands = match is_one_band {
+            true => vec![self.copy.band(other)],
+            false => Vec::new(),
+        };
+        let file = &other.source.file;
+        self.copying = if file.is_live() {
+            Err("A live layer has no file to copy from: export it first.")
+        } else if file.has_edits() {
+            Err("That layer has edits that are not saved: save them first.")
+        } else if file.layer().is_some() {
+            Err("That layer is one of several rasters in its file: export it first.")
+        } else {
+            Ok((file.path().to_owned(), bands))
+        };
+        ui.checkbox(&mut self.meets_edge, "Meet the heights at the edge")
+            .on_hover_text(
+                "Adds to what is copied the median of how much higher the pixels around the chosen ones are than the other \
+                 layer there, for a patch from another survey",
+            );
+        note(
+            ui,
+            "Pixels that the other layer has no data for stay as they were. Those without data get it.",
+        );
     }
 
     /// Lets the user choose which pixels change. Returns them, or what is still missing. `Ok(None)` stands for the polygons of
@@ -841,9 +994,39 @@ impl Editor {
         let numbers: Vec<usize> = changed.iter().map(|(band, _)| *band).collect();
         let change = match self.how {
             How::NoData => Change::NoData,
+            How::Level => Change::Level(self.level),
+            How::Copy => {
+                let (file, bands) = self.copying.clone()?;
+                Change::CopyFrom {
+                    file,
+                    bands,
+                    meets_edge: self.meets_edge,
+                }
+            }
             How::Smooth => Change::Smooth {
                 radius: self.radius,
             },
+            How::Spikes => {
+                if numbers.len() != 1 {
+                    return Err("Spikes are found in one band: choose one.");
+                }
+                let number = |text: &str, missing, wrong| match text.trim() {
+                    "" => Err(missing),
+                    text => text.parse::<f64>().map_err(|_| wrong),
+                };
+                Change::Spikes {
+                    within: number(
+                        &self.within,
+                        "Type how far around to look, in metres.",
+                        "How far around to look has to be a number of metres.",
+                    )?,
+                    by: number(
+                        &self.by,
+                        "Type how far spikes stand out.",
+                        "How far spikes stand out has to be a number.",
+                    )?,
+                }
+            }
             How::Fill => {
                 let distance = match self.distance.trim() {
                     "" => None,
@@ -881,6 +1064,22 @@ impl Editor {
             }
         };
         Ok((numbers, change))
+    }
+}
+
+/// What the user is told about the spikes found.
+fn found_text(count: usize) -> String {
+    let marked = match count.div_ceil(MOST_MARKS) {
+        0 | 1 => String::new(),
+        every => format!(" One in every {every} is marked on the map."),
+    };
+    match count {
+        0 => "No pixel stands out that much.".to_owned(),
+        1 => "1 pixel stands out. It is marked on the map.".to_owned(),
+        count if marked.is_empty() => {
+            format!("{count} pixels stand out. They are marked on the map.")
+        }
+        count => format!("{count} pixels stand out.{marked}"),
     }
 }
 

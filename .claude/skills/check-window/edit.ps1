@@ -1,4 +1,4 @@
-# Changes pixels in the real window (a value, no data in an outline, a brush stroke and a fill), takes that back, saves it, and closes
+# Changes pixels in the real window (a value, no data in an outline, a brush stroke, a fill, and spikes found and filled), takes that back, saves it, and closes
 # the window with an edit that is not saved. Works on a copy of the file in $Out. Captures each step. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 $copy=Join-Path (Resolve-Path $Out) 'edited.tif'; Copy-Item $File $copy -Force; $File=$copy
@@ -16,6 +16,10 @@ try {
   Choose 'Change:' 'A drawn rectangle'; Click 450 500; Click 650 700; Choose 'They are:' 'Filled from around them'
   Press 'Change the pixels'; Start-Sleep 2; [Shot]::Save($h,"$Out\edit-filled.png")
   Press 'Undo'; Start-Sleep 1; Press 'Smooth what is filled'; Press 'Change the pixels'; Start-Sleep 2; [Shot]::Save($h,"$Out\edit-filled-smooth.png")
+  Choose 'Change:' 'The pixel that you click'; Choose 'They are:' 'Set to a value'; Click 600 950; Enter-Number 'Value:' '900'; Press 'Change the pixels'
+  Choose 'Change:' 'Everything'; Choose 'They are:' 'Spikes filled from around'; Enter-Number 'Within:' '30'; Enter-Number 'Standing out by:' '50'
+  Press 'Find them'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-found.png")
+  Press 'Change the pixels'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-filled.png")
   "file untouched before saving: $((& $hash) -eq $before)"
   Press 'Keep the old file'; Press 'Save'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\edit-saved.png")
   "file changed by saving: $((& $hash) -ne $before), old file kept: $(Test-Path "$Out\edited.old.tif")"

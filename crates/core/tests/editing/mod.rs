@@ -9,8 +9,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Change, Crs, Cut, Edit, Edited, Editing, NewMarking, PlacedRaster, Raster, Shape, Spot,
-    Window,
+    Area, Change, Crs, Cut, Edit, Edited, Editing, Level, NewMarking, PlacedRaster, Raster, Shape,
+    Spot, Window,
 };
 use tempfile::TempDir;
 use test_files::{HEIGHT, Hiding, NODATA, WIDTH, value};

@@ -1,5 +1,5 @@
-//! Edits that work out new values from those the pixels have: filling from around, raising or lowering, multiplying and
-//! smoothing. And which pixels a brush stroke covers.
+//! Edits that work out new values from those the pixels have, or from another file: filling from around, raising or lowering,
+//! multiplying, smoothing, levelling and copying. And which pixels a brush stroke covers.
 
 use crate::cut::Fill;
 use crate::gaps::Gaps;
@@ -17,6 +17,8 @@ pub(crate) enum Chosen {
     Outline(Fill),
     /// Those whose middle lies at most `radius` from a line, in columns and rows of the file.
     Stroke { line: Vec<(f64, f64)>, radius: f64 },
+    /// Those at these places of a grid `width` pixels wide, counted row by row, in order.
+    Places { width: usize, places: Vec<u64> },
 }
 
 impl Chosen {
@@ -24,6 +26,7 @@ impl Chosen {
         match self {
             Chosen::Outline(fill) => fill.inside(window),
             Chosen::Stroke { line, radius } => stroked(line, *radius, window),
+            Chosen::Places { width, places } => crate::spikes::places_in(places, *width, window),
         }
     }
 }
@@ -111,6 +114,14 @@ pub(crate) enum How {
     Multiply,
     /// A weighted mean of the pixels with data within the radius.
     Smooth { radius: usize },
+    /// The ground around: for each band, in the order of [`Retouch::bands`], `a + b x + c y` at the middle of each pixel.
+    Level {
+        level: crate::edit::Level,
+        planes: Vec<[f64; 3]>,
+    },
+    /// What another file's pixels mean there, times the scale and plus the shift of each band, in the order of
+    /// [`Retouch::bands`]: the scale turns its unit into that of the band, the shift meets the heights at the edge.
+    Copy { scales: Vec<f64>, shifts: Vec<f64> },
 }
 
 /// A band that changes.
@@ -149,8 +160,13 @@ impl Retouch {
         match self.how {
             How::Fill { gaps, .. } => gaps.margin(),
             How::Smooth { radius } => radius,
-            How::Add | How::Multiply => 0,
+            How::Add | How::Multiply | How::Level { .. } | How::Copy { .. } => 0,
         }
+    }
+
+    /// Whether pixels without data, or hidden ones, can get some, and so are shown.
+    pub(crate) fn gives_data(&self) -> bool {
+        matches!(self.how, How::Fill { .. } | How::Copy { .. })
     }
 
     /// The parts of `part` that are worked out at once, so that the memory used stays bounded.
@@ -170,11 +186,13 @@ impl Retouch {
     }
 
     /// The new values of one band in `part`, in the order of its pixels, as the band stores them before they are fitted.
-    /// `values` holds the pixels of `around`, with those without data not a number. `None` for a pixel that stays as it was.
+    /// `values` holds the pixels of `around`, with those without data not a number, and `copied` what the other file's pixels
+    /// mean there when they are copied. `None` for a pixel that stays as it was.
     pub(crate) fn work_out(
         &self,
         band: &Band,
         values: &mut [f64],
+        copied: &[f64],
         around: Window,
         part: Window,
         inside: &[bool],
@@ -190,6 +208,10 @@ impl Retouch {
         let (scale, offset, amount) = (band.scale, band.offset, band.amount);
         let changed =
             |index: usize, value: f64| (inside[index] && !value.is_nan()).then_some(value);
+        let place = || {
+            let place = (self.bands.iter()).position(|other| other.band == band.band);
+            place.expect("the band is one of those that change")
+        };
         match self.how {
             How::Add => (0..inside.len())
                 .map(|index| changed(index, values[at(index)]).map(|value| value + amount / scale))
@@ -200,6 +222,29 @@ impl Retouch {
                     Some(((value * scale + offset) * amount - offset) / scale)
                 })
                 .collect(),
+            How::Copy {
+                ref scales,
+                ref shifts,
+            } => {
+                let (times, plus) = (scales[place()], shifts[place()]);
+                (0..inside.len())
+                    .map(|index| {
+                        let value = copied[at(index)];
+                        (inside[index] && value.is_finite())
+                            .then(|| (value * times + plus - offset) / scale)
+                    })
+                    .collect()
+            }
+            How::Level { ref planes, .. } => {
+                let [a, b, c] = planes[place()];
+                (0..inside.len())
+                    .map(|index| {
+                        changed(index, values[at(index)])?;
+                        let (x, y) = (part.x + index % part.width, part.y + index / part.width);
+                        Some(a + b * (x as f64 + 0.5) + c * (y as f64 + 0.5))
+                    })
+                    .collect()
+            }
             How::Smooth { radius } => {
                 let smooth = smoothed(values, around.width, within, radius);
                 (0..inside.len())

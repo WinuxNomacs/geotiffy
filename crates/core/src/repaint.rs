@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::compute::Computed;
 use crate::edit::{About, Editing, whole};
 use crate::error::Result;
 use crate::job::{OnProgress, report};
@@ -44,6 +45,8 @@ pub(crate) enum Rule<'a> {
         retouch: &'a Retouch,
         /// The layers that hide pixels, with the value that shows them. Pixels that get data are shown.
         hiding: &'a [(Layer, f64)],
+        /// What the bands of another file mean on these pixels, after one band of this file, when they are copied.
+        copied: Option<&'a Computed<'a>>,
         /// Counts those inside.
         pixels: &'a mut u64,
         counts: &'a mut Counts,
@@ -88,7 +91,7 @@ impl Repaint<'_> {
                 retouch, hiding, ..
             } => {
                 let bands = retouch.bands.iter().map(|band| Layer::Band(band.band));
-                let shows = matches!(retouch.how, How::Fill { .. });
+                let shows = retouch.gives_data();
                 bands
                     .chain(hiding.iter().filter(|_| shows).map(|hiding| hiding.0))
                     .collect()
@@ -305,6 +308,7 @@ impl Repaint<'_> {
             chosen,
             retouch,
             hiding,
+            copied,
             pixels,
             counts,
         } = &mut self.rule
@@ -315,7 +319,7 @@ impl Repaint<'_> {
         let size = pieces.levels[0];
         let whole = pieces.window(0, (column, row));
         let part = whole.overlap(window).expect("the window touches the piece");
-        let shows = matches!(retouch.how, How::Fill { .. });
+        let shows = retouch.gives_data();
         let margin = retouch.margin();
         let layers = (retouch.bands.iter().map(|band| Layer::Band(band.band)))
             .chain(hiding.iter().filter(|_| shows).map(|hiding| hiding.0));
@@ -326,7 +330,8 @@ impl Repaint<'_> {
             reader.read(layer, 0, whole, &mut pixels)?;
             stored.push((layer, pixels, Bounds::default()));
         }
-        let (mut raw, mut values, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut raw, mut values, mut other, mut from) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for step in Retouch::steps(part) {
             let inside = match chosen {
                 Some(chosen) => chosen.inside(step),
@@ -378,7 +383,14 @@ impl Repaint<'_> {
             // Those that get a value, and those that were to get one.
             let mut got = vec![false; step.width * step.height];
             let mut targets = vec![false; step.width * step.height];
-            for (band, (layer, piece, bounds)) in retouch.bands.iter().zip(&mut stored) {
+            let count = around.width * around.height;
+            if let Some(copied) = copied {
+                copied.values_in(around, &mut from)?;
+                targets.copy_from_slice(&inside);
+            }
+            for (index, (band, (layer, piece, bounds))) in
+                retouch.bands.iter().zip(&mut stored).enumerate()
+            {
                 reader.values(*layer, 0, around, &mut raw, &mut values)?;
                 for (value, &shown) in values.iter_mut().zip(&shown) {
                     if !shown || is_missing(band.numbers, retouch.nodata, *value) {
@@ -393,7 +405,10 @@ impl Repaint<'_> {
                         *target |= inside[index] && (!only_gaps || values[at(index)].is_nan());
                     }
                 }
-                let new = retouch.work_out(band, &mut values, around, step, &inside);
+                // The first band read is one of this file, for its pixels.
+                let copied = from.get((index + 1) * count..(index + 2) * count);
+                let copied = copied.unwrap_or_default();
+                let new = retouch.work_out(band, &mut values, copied, around, step, &inside);
                 let bytes = band.numbers.bytes();
                 let mut fitted = [0; 8];
                 for (index, value) in new.into_iter().enumerate() {

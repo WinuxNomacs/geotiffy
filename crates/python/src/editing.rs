@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Change, Crs, Cut, Description, Edit, NewMarking, Shape, Spot};
+use geotiffy_core::{Change, Crs, Cut, Description, Edit, Level, NewMarking, Shape, Spot};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
@@ -75,6 +76,7 @@ pub struct Edited {
     values: Vec<f64>,
     cut_off: u64,
     out_of_reach: u64,
+    shifted: Vec<f64>,
     new_nodata: Option<f64>,
     has_new_mask: bool,
 }
@@ -192,6 +194,65 @@ impl Editing {
         progress: Progress,
     ) -> PyResult<Edited> {
         self.edit(py, &place, Change::Smooth { radius }, progress)
+    }
+
+    fn level(&self, py: Python, place: Place, to: &str, progress: Progress) -> PyResult<Edited> {
+        let level = match to {
+            "plane" => Level::Plane,
+            "lowest" => Level::Lowest,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "the ground around is taken as \"plane\" or \"lowest\", not \"{to}\""
+                )));
+            }
+        };
+        self.edit(py, &place, Change::Level(level), progress)
+    }
+
+    fn copy_from(
+        &self,
+        py: Python,
+        place: Place,
+        file: PathBuf,
+        bands: Vec<usize>,
+        meets_edge: bool,
+        progress: Progress,
+    ) -> PyResult<Edited> {
+        let change = Change::CopyFrom {
+            file,
+            bands,
+            meets_edge,
+        };
+        self.edit(py, &place, change, progress)
+    }
+
+    fn fill_spikes(
+        &self,
+        py: Python,
+        place: Place,
+        within: f64,
+        by: f64,
+        progress: Progress,
+    ) -> PyResult<Edited> {
+        self.edit(py, &place, Change::Spikes { within, by }, progress)
+    }
+
+    /// Their columns and rows, row by row.
+    fn find_spikes(
+        &self,
+        py: Python,
+        place: Place,
+        within: f64,
+        by: f64,
+        progress: Progress,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        let spikes = self.open.with(py, |editing| {
+            let spot = place.spot()?;
+            job::run(progress, |on_progress| {
+                editing.spikes(&spot, &place.bands, within, by, on_progress)
+            })
+        })??;
+        Ok(spikes.places)
     }
 
     /// Returns whether anything is different.
@@ -325,6 +386,7 @@ impl Editing {
             values: edited.values,
             cut_off: edited.cut_off,
             out_of_reach: edited.out_of_reach,
+            shifted: edited.shifted,
             new_nodata: match edited.marking {
                 Some(NewMarking::Nodata(value)) => Some(value),
                 _ => None,

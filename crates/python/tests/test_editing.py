@@ -153,6 +153,27 @@ def test_pixels_are_worked_out_from_what_they_were(photo, hills, heights):
         smooth = edit.view().read()
         assert heights[120, 120] < smooth[120, 120] < 500 and smooth[120, 122] > heights[120, 122] + 1
         assert same(smooth[:100], heights[:100]) and smooth[120, 130] == pytest.approx(heights[120, 130])
+        edit.undo()
+        edit.undo()
+        # A building, levelled to the ground beside it: a plane through those pixels, or the lowest of them.
+        building = corners(110, 110, 120, 120)
+        edit.set(1000, outline=building)
+        rows, columns = np.mgrid[109:121, 109:121]
+        ring = np.ones((12, 12), bool)
+        ring[1:11, 1:11] = False
+        around = heights[109:121, 109:121][ring]
+        a, b, c = np.linalg.lstsq(
+            np.stack([np.ones(around.size), columns[ring] + 0.5, rows[ring] + 0.5], axis=1), around, rcond=None
+        )[0]
+        edited = edit.level(outline=building)
+        assert edited.pixels == 100
+        plane = a + b * (columns[1:11, 1:11] + 0.5) + c * (rows[1:11, 1:11] + 0.5)
+        assert np.allclose(edit.view().read()[110:120, 110:120], plane, atol=1e-3)
+        edit.undo()
+        edit.level("lowest", outline=building)
+        assert (edit.view().read()[110:120, 110:120] == around.min()).all()
+        with pytest.raises(ValueError, match='not "flat"'):
+            edit.level("flat", outline=building)  # type: ignore[arg-type]
         edit.close()
     with geotiffy.open(photo).edit() as edit:
         pixels = edit.view().read(None)
@@ -163,6 +184,99 @@ def test_pixels_are_worked_out_from_what_they_were(photo, hills, heights):
         edit.undo()
         edit.multiply((1, 0.5), everywhere=True, bands=(1, 2))
         assert np.abs(edit.view().read(2) - pixels[1] / 2).max() <= 0.5
+        edit.close()
+
+
+def test_pixels_are_copied_from_another_file_and_meet_the_heights_at_the_edge(hills, heights, tmp_path):
+    lower = tmp_path / "lower.tif"
+    with geotiffy.open(hills).edit() as edit:
+        edit.add(-2, everywhere=True)
+        edit.save_as(lower)
+    building = corners(110, 110, 120, 120)
+    with geotiffy.open(hills).edit() as edit:
+        edited = edit.copy_from(lower, outline=building)
+        assert (edited.pixels, edited.out_of_reach, edited.shifted) == (100, 0, [])
+        expected = heights.copy()
+        expected[110:120, 110:120] -= 2
+        assert np.allclose(edit.view().read(), expected, atol=1e-4, equal_nan=True)
+        edit.undo()
+        edited = edit.copy_from(str(lower), copy_bands=1, meet_edge=True, outline=building)
+        assert edited.shifted == [pytest.approx(2, abs=1e-4)]
+        assert np.allclose(edit.view().read(), heights, atol=1e-4, equal_nan=True)
+        with pytest.raises(geotiffy.Error, match="no band 2"):
+            edit.copy_from(lower, copy_bands=2, outline=building)
+        edit.undo()
+        # Its own offset counts: the copy meets heights 100 higher.
+        edit.describe(offset=100)
+        assert edit.copy_from(lower, meet_edge=True, outline=building).shifted == [pytest.approx(102, abs=1e-4)]
+        edit.close()
+
+
+def test_bands_are_copied_by_their_numbers_or_as_asked_and_classes_from_the_nearest_pixel(tmp_path):
+    place = {"crs": 32631, "bounds": (500000, 4982400, 500800, 4983000)}
+    pixels = np.random.default_rng(2).integers(10, 200, (3, 60, 80), "uint8")
+    own, other = tmp_path / "own.tif", tmp_path / "other.tif"
+    geotiffy.write(own, pixels, **place)
+    geotiffy.write(other, pixels[::-1].copy(), **place)
+    with geotiffy.open(own).edit() as edit:
+        edit.copy_from(other, everywhere=True)
+        assert same(edit.view().read(None), pixels[::-1])
+        edit.copy_from(other, copy_bands=(3, 2, 1), everywhere=True)
+        assert same(edit.view().read(None), pixels)
+        edit.close()
+    # A ramp on pixels of 7 m copied into classes: each takes the pixel of the ramp under its middle, as it is, rounded.
+    classes = np.where((ROWS[:60, :80] // 4 + COLUMNS[:60, :80] // 4) % 2 == 0, 10, 200).astype("uint8")
+    own, other = tmp_path / "classes.tif", tmp_path / "ramp.tif"
+    geotiffy.write(own, classes, **place)
+    west, _, _, north = place["bounds"]
+    ramp = (0.5 * COLUMNS[:60, :80] + 3.3 * ROWS[:60, :80]).astype("float32")
+    geotiffy.write(other, ramp, crs=32631, bounds=(west, north - 60 * 7, west + 80 * 7, north))
+    with geotiffy.open(own).edit() as edit:
+        edit.copy_from(other, everywhere=True)
+        copied = edit.view().read()
+        edit.close()
+    rows, columns = (ROWS[:60, :80] * 10 + 5) // 7, (COLUMNS[:60, :80] * 10 + 5) // 7
+    covered = (rows < 60) & (columns < 80)
+    nearest = ramp[np.minimum(rows, 59), np.minimum(columns, 79)]
+    assert same(copied[covered], np.floor(nearest[covered] + 0.5))
+    assert same(copied[~covered], classes[~covered])
+
+
+def test_spikes_are_found_and_filled_from_around_in_one_band(hills, heights, photo, tmp_path):
+    spiky = tmp_path / "spiky.tif"
+    with geotiffy.open(hills).edit() as edit:
+        edit.add(20, pixel=(150, 100))
+        edit.add(-30, pixel=(250, 150))
+        edit.save_as(spiky)
+    # Within 12 m lie the pixels up to one column and two rows away.
+    with geotiffy.open(spiky).edit() as edit:
+        assert edit.find_spikes(within=12, by=5, everywhere=True) == [(150, 100), (250, 150)]
+        assert edit.find_spikes(within=12, by=5, outline=corners(200, 100, 300, 200)) == [(250, 150)]
+        assert edit.find_spikes(within=12.0, by=25, everywhere=True) == [(250, 150)]
+        assert not edit.can_undo
+        edited = edit.fill_spikes(within=12, by=5, everywhere=True)
+        assert (edited.pixels, edited.out_of_reach) == (2, 0)
+        filled = edit.view().read()
+        # As far as filling reaches by itself.
+        edit.undo()
+        for pixel in [(150, 100), (250, 150)]:
+            edit.fill(distance=100, pixel=pixel)
+        assert same(edit.view().read(), filled)
+        assert np.allclose(filled, heights, atol=1, equal_nan=True)
+        with pytest.raises(TypeError, match="by is a number"):
+            edit.find_spikes(within=12, by="5", everywhere=True)
+        with pytest.raises(geotiffy.Error, match="above 0"):
+            edit.fill_spikes(within=12, by=0, everywhere=True)
+        # The height is in what the band means.
+        edit.undo()
+        edit.undo()
+        edit.describe(scale=2)
+        assert edit.find_spikes(within=12, by=30, everywhere=True) == [(150, 100), (250, 150)]
+        edit.close()
+    with geotiffy.open(photo).edit() as edit:
+        with pytest.raises(geotiffy.Error, match="one band at a time"):
+            edit.find_spikes(within=12, by=50, everywhere=True)
+        assert isinstance(edit.find_spikes(within=12, by=50, bands=2, everywhere=True), list)
         edit.close()
 
 

@@ -273,7 +273,8 @@ fn difference(
     Ok((median(&mut differences), seen))
 }
 
-fn median(values: &mut [f64]) -> f64 {
+/// Of an even count, the mean of the two in the middle. The values are reordered.
+pub(crate) fn median(values: &mut [f64]) -> f64 {
     let (count, middle) = (values.len(), values.len() / 2);
     let (lower, &mut at, _) = values.select_nth_unstable_by(middle, f64::total_cmp);
     match count % 2 {

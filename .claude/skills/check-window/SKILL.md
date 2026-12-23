@@ -53,7 +53,8 @@ empties the map (`new.png`), opens the project again (`project.png`, the hills a
 the data out of a drawn triangle, through which the grid shows (`edit-outline.png`), undoes that (`edit-undone.png`) and does it again, paints a
 light line across the hills with the brush while the map stays where it is (`edit-brush.png`), fills a drawn square from around it (`edit-filled.png`,
 whose fill shows a cross of seams, as GDAL's does without smoothing), fills it once more with "Smooth what is filled" (`edit-filled-smooth.png`, the
-seams are soft), saves it with the old file
+seams are soft), sets one pixel to 900 and finds it as a spike (`edit-spikes-found.png`: "1 pixel stands out", marked on the map), fills it
+from around (`edit-spikes-filled.png`: "1 spike filled", the mark gone), saves it with the old file
 kept (`edit-saved.png`), undoes it once more and closes the window, which then asks (`edit-question.png`). Expect "True" in all of its lines.
 
 `basemap.ps1` uses the network: it downloads some dozens of real tiles, as the user allowed for this, and keeps them in `$out\cache`, so keep
