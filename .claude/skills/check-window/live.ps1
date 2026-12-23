@@ -12,7 +12,7 @@ try {
   Press 'Add to the map'; Start-Sleep 4; [Shot]::Save($h,"$Out\live-slope.png")
   "live layer: $(& $has 'More for Slope of live'), worked out from: $(& $has 'Worked out from live')"
   Press 'More for live'; Press 'Edit'; Start-Sleep 1
-  Choose 'Change:' 'A drawn outline'; Click 800 450; Click 1200 450; Click 1200 750; [Shot]::Click($h,800,750); [Shot]::Click($h,800,750)
+  Choose 'Change:' 'A drawn outline'; Click 800 450; Click 1200 450; Click 1200 750; Click 800 750; [Shot]::Key($h,0x0D)
   Start-Sleep 1; Enter-Number 'Value:' '5000'; Press 'Change the pixels'; Start-Sleep 3; [Shot]::Save($h,"$Out\live-edited.png")
   Press 'Undo'; Start-Sleep 3; [Shot]::Save($h,"$Out\live-undone.png")
   Press 'More for Slope of live'; Press 'Make a file'; Start-Sleep 2; [Shot]::Save($h,"$Out\live-make.png")
