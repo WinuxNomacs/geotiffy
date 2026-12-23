@@ -112,6 +112,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.fill` | Values where there is no data, from those around |
 | `raster.terrain` | Slope, aspect, hillshade (lit from one side, or with `several_sides=True` from several), ruggedness, roughness, position, or the profile, plan or mean curvature. `over=30` fits a surface over 30 metres around each pixel, so that small bumps count for little |
 | `raster.around` | The mean, median, lowest, highest, range, spread (standard deviation) or most common value of the pixels `within` a distance in metres of each one, on the ground |
+| `raster.not_ground` | A mask of what stands on the ground, such as buildings and trees, with 1 there and no data elsewhere, after Pingel's SMRF: `window` is half the width of the widest building (18 m), `slope` the steepest ground in percent (15), `threshold` how far above it is still ground in metres (0.5), `scalar` how many times its slope is added to that (1.25), and `cell` the cells it is worked out on (1 m), as in PDAL's `filters.smrf`. Something wider than twice the window counts as ground: correct the mask, then `edit.fill(marked_by="mask.tif")` gives the bare ground |
 | `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF. `index_every=5` marks every fifth as an index line, and `shortest_ring=20` leaves out the rings shorter than 20 metres, which `left_out` of the result counts |
 | `raster.polygons` | A polygon around each group of pixels of one value, as GeoJSON, a Shapefile or a GeoPackage |
 | `raster.line_up` | A copy moved onto another survey of the same ground, with its heights brought onto those of ground that did not change |
@@ -259,6 +260,7 @@ with surface.edit() as edit:
 | `area=(west, south, east, north)` | Those that touch a rectangle |
 | `line=[(x, y), ...], brush=5` | Those at most 5 pixels from a line, or from one point |
 | `pixel=(column, row)` | One |
+| `marked_by="mask.tif"` | Those where the first band of another raster file has data other than 0, such as the mask of `raster.not_ground` |
 | `everywhere=True` | All |
 
 `crs` is the coordinate system of the corners, when it is not that of the file. `bands` limits an edit to some bands.

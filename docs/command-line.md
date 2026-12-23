@@ -14,7 +14,7 @@ geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator 
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
-geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --smooth-keeping-edges DEGREES [...] | --level plane|lowest | --copy-from FILE [--copy-bands ...] [--meet-edge] | --spikes HEIGHT --spikes-within METRES] [--polygons ...] [--nodata ...] ...
+geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --smooth-keeping-edges DEGREES [...] | --level plane|lowest | --copy-from FILE [--copy-bands ...] [--meet-edge] | --spikes HEIGHT --spikes-within METRES] [--polygons ... | --marked-by FILE | ...] [--nodata ...] ...
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -24,6 +24,7 @@ geotiffy reclassify map.tif new.tif --row FROM,TO,NEW ... | --table FILE [--othe
 geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the options of convert]
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
 geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
+geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--threshold METRES] [--scalar TIMES] [--cell METRES] [--band N] [--area ...] [--compression ...] [--overwrite] [--record]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -648,6 +649,7 @@ that would be the nodata value gets the one beside it; the command says how many
 | `--polygons FILE` | Pixels whose middle lies inside the polygons of a file, with `--polygons-layer`, as in [zones](#zones) |
 | `--area W,S,E,N` | Pixels that touch this area. `--area-crs EPSG` when it is in another system than the file |
 | `--pixel COLUMN,ROW` | One pixel, counted from 0 from the top left corner |
+| `--marked-by FILE` | Pixels where the first band of another raster file has data other than 0, brought onto these pixels from its nearest pixel, such as a mask that [not-ground](#not-ground) made |
 | `--everywhere` | All of them |
 
 `--bands 1,3` leaves the other bands as they are. Overviews in the file or beside it follow the pixels.
@@ -887,6 +889,45 @@ its own, on the ground. Pixels without data, and those beyond the edge, are left
 - `--band`: counted from 1, which is the default.
 
 Distances are metres on the ground, also for files in degrees or in Web Mercator.
+
+## not-ground
+
+Marks what stands on the ground, such as buildings and trees, and what lies below it, such as a wrong low point, in a new file of
+whole numbers of 8 bits: 1 there, and no data where the surface is ground. It follows Pingel's simple morphological filter (SMRF), as
+Pingel's own code and PDAL's `filters.smrf` do it:
+
+1. The lowest pixel in each cell of `--cell` metres (1 by default) gives a coarse surface, with its empty cells filled.
+2. That surface is opened (the lowest within a disk, then the highest of those) with disks whose radius grows by one cell up to
+   `--window` metres. A cell is marked when an opening lowers it by more than the ground could fall over the radius at `--slope`
+   percent. Low points are found the same way, on the surface turned over.
+3. The cells that are left, filled again, are the ground, with its slope.
+4. A pixel of the file is not ground when it lies more than `--threshold` metres above or below that ground (mixed bilinearly between
+   the middles of the cells), and `--scalar` times the slope of the ground more, since a small shift makes a large difference on a
+   slope.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--window METRES` | 18 | Half the width of the widest building or tree. What is wider, such as a large hall, is taken for ground |
+| `--slope PERCENT` | 15 | The steepest that the ground rises. Steeper ground, such as a bank, can be marked |
+| `--threshold METRES` | 0.5 | How far a pixel may lie above or below level ground and still be ground |
+| `--scalar TIMES` | 1.25 | How many times the slope of the ground is added to that |
+| `--cell METRES` | 1 | The cells of the coarse surface: the nearest whole number of pixels, at least one. Larger cells are needed for large files: the command says which |
+
+- The heights are converted to metres when the band says they are in feet. Distances are metres on the ground, also for files in
+  degrees. A file that does not say where it lies is refused.
+- The mask has the pixels of the file: `--crs`, `--pixel-size` and `--like` are refused, and so are numbers other than 8 bits.
+  `--area` and `--polygons` keep a part, as in `convert`.
+- When nothing stands out, the command says so and writes nothing.
+- It is a suggestion. Something wider than twice the window is ground; a roof on ground near the slope allowed can keep a corner; the
+  low edge of a tree's crown can stay ground. Correct the mask with `edit` (or the brush of the window), then fill the pixels that it
+  marks to get the bare ground:
+
+```
+geotiffy not-ground dsm.tif mask.tif
+geotiffy edit dsm.tif ground.tif --marked-by mask.tif --fill
+```
+
+`--band`: counted from 1, which is the default.
 
 ## colours
 

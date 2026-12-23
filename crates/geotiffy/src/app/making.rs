@@ -251,6 +251,7 @@ impl Order {
                 Task::Terrain { .. } => format!("Working out the terrain of {from}"),
                 Task::Colour(_) => format!("Colouring {from}"),
                 Task::Around { .. } => format!("Working out what lies around each pixel of {from}"),
+                Task::NotGround { .. } => format!("Finding what is not ground in {from}"),
             },
             Recipe::Contours { .. } => format!("Drawing contours of {from}"),
             Recipe::Polygons { .. } => format!("Drawing polygons of {from}"),
@@ -289,6 +290,7 @@ impl Order {
                 }),
                 Task::Colour(_) => after("colours"),
                 Task::Around { statistic, .. } => after(statistic.name()),
+                Task::NotGround { .. } => after("not-ground"),
             },
             Recipe::Contours { kind, .. } => {
                 format!("{stem}-contours.{}", kind.endings()[0])

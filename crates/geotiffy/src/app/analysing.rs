@@ -43,6 +43,7 @@ enum Tool {
     RemovePatches,
     Terrain,
     Around,
+    NotGround,
     Colours,
     Contours,
     Polygons,
@@ -51,7 +52,7 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 21] = [
+    const ALL: [Tool; 22] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Sections,
@@ -68,6 +69,7 @@ impl Tool {
         Tool::RemovePatches,
         Tool::Terrain,
         Tool::Around,
+        Tool::NotGround,
         Tool::Colours,
         Tool::Contours,
         Tool::Polygons,
@@ -93,6 +95,7 @@ impl Tool {
             | Tool::RemovePatches
             | Tool::Terrain
             | Tool::Around
+            | Tool::NotGround
             | Tool::Colours
             | Tool::Contours
             | Tool::Polygons
@@ -132,6 +135,7 @@ impl Tool {
             Tool::RemovePatches => "Remove small patches",
             Tool::Terrain => "Terrain",
             Tool::Around => "Around each pixel",
+            Tool::NotGround => "What is not ground",
             Tool::Colours => "Colours of the style",
             Tool::Contours => "Contours",
             Tool::Polygons => "Polygons",
@@ -625,6 +629,7 @@ impl Analysing {
             | Tool::RemovePatches
             | Tool::Terrain
             | Tool::Around
+            | Tool::NotGround
             | Tool::Contours
             | Tool::Polygons => {
                 self.choose_source(ui, rasters);
@@ -641,6 +646,9 @@ impl Analysing {
                     }
                     Tool::Terrain => self.computing.show_terrain(ui, chosen, around, actions),
                     Tool::Around => self.computing.show_around(ui, chosen, around, actions),
+                    Tool::NotGround => {
+                        (self.computing).show_not_ground(ui, chosen, around, actions);
+                    }
                     Tool::Contours => {
                         (self.computing).show_contours(ui, chosen, around, actions);
                     }

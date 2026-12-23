@@ -154,7 +154,7 @@ mod _engine {
     #[pymodule_export]
     use super::making::{
         around, build_overviews, calculate, change_areas, colours, contours, convert,
-        index_formula, join, line_up, live, polygons, reclassify, sieve, terrain,
+        index_formula, join, line_up, live, not_ground, polygons, reclassify, sieve, terrain,
     };
     #[pymodule_export]
     use super::measuring::{

@@ -78,6 +78,11 @@ try {
   Remove-Item "$Out\median.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'median'))){ throw 'no dialog to write the median with' }
   Start-Sleep -Seconds 3; "median.tif exists: $(Test-Path "$Out\median.tif")"; [Shot]::Save($h,"$Out\median.png")
+  # What stands on the ground: nothing on these smooth hills, so the window says so in a message and writes no mask.
+  Choose 'Tool:' 'What is not ground'; Start-Sleep 1; [Shot]::Save($h,"$Out\not-ground.png")
+  Remove-Item "$Out\mask.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'mask'))){ throw 'no dialog to write the mask with' }
+  Start-Sleep -Seconds 3; "mask.tif exists: $(Test-Path "$Out\mask.tif")"; [Shot]::Save($h,"$Out\mask.png")
   # The way of water from a place: the first click works out the flow, and the second keeps the way there, which becomes a
   # layer. The second goes a pixel aside: the window takes no click where the pointer has not moved since the last one.
   Choose 'Tool:' 'Water flow'; Choose 'Heights:' 'hills'; Click 1100 600; Start-Sleep -Milliseconds 100; Click 1101 600; Start-Sleep 6

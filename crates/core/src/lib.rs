@@ -30,6 +30,7 @@ mod fitted;
 mod flow;
 mod formula;
 mod gaps;
+mod ground;
 mod ground_pictures;
 mod identify;
 mod indices;
@@ -140,6 +141,7 @@ pub use flow::{
 };
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
+pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};
 pub use identify::{BandValue, Number, Pixel, number_text};
 pub use indices::{
     Candidate, Choice, Index, Made, Part, Read, Sign, check_reflectance, choose, index_formula,

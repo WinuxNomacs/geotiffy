@@ -41,17 +41,19 @@ enum Where {
     Outline,
     LayerPolygons,
     Polygons,
+    Marked,
     Brush,
     Everything,
 }
 
 impl Where {
-    const ALL: [Where; 7] = [
+    const ALL: [Where; 8] = [
         Where::Pixel,
         Where::Rectangle,
         Where::Outline,
         Where::LayerPolygons,
         Where::Polygons,
+        Where::Marked,
         Where::Brush,
         Where::Everything,
     ];
@@ -63,6 +65,7 @@ impl Where {
             Where::Outline => "A drawn outline",
             Where::LayerPolygons => "The polygons of a layer",
             Where::Polygons => "The polygons of a file",
+            Where::Marked => "The pixels another layer marks",
             Where::Brush => "A brush",
             Where::Everything => "Everything",
         }
@@ -240,6 +243,8 @@ pub struct Editor {
     level: Level,
     /// The layer copied from, and its band.
     copy: Pick,
+    /// The layer that marks the pixels that change.
+    marks: Pick,
     meets_edge: bool,
     /// Its file and the bands to copy, or what is missing.
     copying: Result<(PathBuf, Vec<usize>), &'static str>,
@@ -283,6 +288,7 @@ impl Editor {
             radius: 3,
             level: Level::Plane,
             copy: Pick::default(),
+            marks: Pick::default(),
             meets_edge: false,
             copying: Err("Choose a layer to copy from."),
             within: String::new(),
@@ -707,7 +713,7 @@ impl Editor {
             self.values = vec![(true, String::new()); bands.len()];
         }
         ui.strong("Pixels");
-        let spot = self.show_spot(ui, clicked, around, actions);
+        let spot = self.show_spot(ui, clicked, around, (rasters, layer), actions);
         let before = self.how;
         choice(ui, "They are:", self.how.name(), |ui| {
             for how in How::ALL {
@@ -945,6 +951,7 @@ impl Editor {
         ui: &mut Ui,
         clicked: Option<(usize, usize)>,
         (map, layers): (Option<&Crs>, &[PolygonLayer]),
+        (rasters, edited): (&[Candidate], LayerId),
         actions: &mut Vec<Action>,
     ) -> Result<Option<Spot>, &'static str> {
         let before = self.place;
@@ -982,6 +989,32 @@ impl Editor {
                 let polygons =
                     (self.polygons).show_layer(ui, PolygonsFor::Editing, layers, actions);
                 polygons.map(|_| None)
+            }
+            Where::Marked => {
+                if self.marks.chosen(rasters, Some(edited)).is_none() {
+                    return Err(
+                        "Open another raster layer that marks pixels, such as one made by \"What is not ground\" in the \
+                                panel Analyse.",
+                    );
+                }
+                (self.marks).choose_layer(ui, "Marked by:", rasters, Some(edited));
+                let other = (self.marks.chosen(rasters, Some(edited)))
+                    .ok_or("Choose the layer that marks the pixels.")?;
+                note(
+                    ui,
+                    "The pixels where the first band of that layer has data other than 0, brought onto these pixels.",
+                );
+                let file = &other.source.file;
+                if file.is_live() {
+                    Err("A live layer has no file to mark pixels with: export it first.")
+                } else if file.has_edits() {
+                    Err("That layer has edits that are not saved: save them first.")
+                } else if file.layer().is_some() {
+                    Err("That layer is one of several rasters in its file: export it first.")
+                } else {
+                    let file = file.path().to_owned();
+                    Ok(Some(Spot::Marked { file }))
+                }
             }
             Where::Polygons => {
                 let polygons = (self.polygons).show_file(ui, PolygonsFor::Editing, "", actions);

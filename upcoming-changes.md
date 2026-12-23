@@ -13,20 +13,19 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. From raw surface to clean ground: repairs, smoothing, slope over a distance.
-2. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
+1. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
    (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-3. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-4. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+2. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+3. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-5. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-6. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-7. Coming from QGIS: its styles and projects, raster attribute tables.
-8. The georeferencer.
-9. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+6. Coming from QGIS: its styles and projects, raster attribute tables.
+7. The georeferencer.
+8. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
    their layout, and how easy they are to use (the user, 2026-12-22).
-10. Other languages, once the text of the interface has settled.
-11. The review before the release, and 0.2.0.
+9. Other languages, once the text of the interface has settled.
+10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -56,10 +55,16 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Next: part 6, suggest what is not ground, on `clean-ground`, built alone. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
+
+- From raw surface to clean ground (2026-12-23, branch `clean-ground`, [plan and decisions](#planning-from-raw-surface-to-clean-ground)), in six
+  parts: terrain over a distance and curvature, statistics around each pixel, repairs in "Edit" (levelling, copying from another layer,
+  spikes), smoothing that keeps edges, index contours without tiny rings, and what is not ground (SMRF) with the pixels another layer marks.
+  Where the code and tests of each part are is in its "Results of part N" under the planning. Full suites before the last merge passed on
+  Windows (1303, Python 216) and in el9 (1300, Python 224).
 
 - Can I trust this surface, and hand it over (2026-12-22, branch `surface-trust`, [plan and decisions](#planning-can-i-trust-this-surface)):
   the check against surveyed points with its hints (EGM96 inside), the area of each value in each zone, sections across a line with a DXF,
@@ -628,6 +633,69 @@ Built on `clean-ground` and merged into `main`, 2026-12-23.
   the window now refuses 0 as well as text. The window check on Windows passed; its step that saves a picture now waits for the file,
   which took longer than its two seconds with all the layers that the earlier steps add.
 - **Suites** before the merge: Windows 1289 Rust and 215 Python (9 skipped), el9 1286 Rust and 223 Python, all passed.
+
+### Part 6: suggest what is not ground (draft, 2026-12-23)
+
+**Checked against sources** (read 2026-12-23): Pingel's own MATLAB code (github.com/thomaspingel/smrf-matlab, BSD-2-Clause: `smrf.m`,
+`progressiveFilter.m`) and PDAL's `filters.smrf` (`SMRFilter.cpp`, BSD, by Bradley Chambers) with its documentation. The paper (Pingel,
+Clarke and McBride 2013, ISPRS J. 77, 21-30) was not reachable; what it says is known only as PDAL's comments quote it. Both codes agree:
+
+1. The lowest surface on a grid of "cell" (1 m), its empty cells filled (PDAL: the mean of the 8 nearest; Pingel: `inpaint_nans`).
+2. Openings with a disk (PDAL uses a diamond, against its own comment) whose radius grows by one cell from 1 to `window / cell`; a cell
+   is marked when an opening lowers it by more than `slope * cell * radius` (slope as rise over run), at any step.
+3. Low outliers: the same on the surface turned upside down, with slope 5 and a window of one cell.
+4. The provisional ground: the surface without the marked cells, filled again, and its slope (rise over run).
+5. A place is not ground when it lies more than `threshold + scalar * slope of the ground` from that ground.
+
+Defaults (PDAL): cell 1 m, window 18 m, slope 0.15, threshold 0.5 m, scalar 1.25. Pingel's example: window 16, slope 0.2, threshold 0.45,
+scalar 1.2. Ours: steps 1 to 4 on the coarse grid (the lowest pixel of each cell, read through overviews or by window), step 5 at every
+pixel of the file, with the ground and its slope interpolated between cells (PDAL takes the nearest cell; the paper prefers a cubic
+spline, as PDAL quotes it). Weakness the sources name: a building wider than the window stays ground; Pingel's "net" cut is left out.
+
+**Decided by the user, 2026-12-23:** the tool gives a mask to correct (the answer: "A mask to correct (Recommended)"), and it is a
+tool in the panel "Analyse" ("A tool in Analyse (Recommended)"). So the design below stands.
+
+**Design:**
+- A tool "What is not ground" in the panel "Analyse", with "Widest building or tree: 18 m", "Ground slopes up to: 15 %" and "Higher
+  than the ground by: 0.5 m" (cell and scalar in "Area and pixels"). It writes a mask on the pixels of the file: 1 where it is not
+  ground, no data elsewhere. The mask becomes a layer, drawn in one colour over the surface.
+- The user corrects the mask with "Edit" on the mask layer: a brush that sets 1 adds, one that sets no data takes away.
+- "Edit" of the surface gets a new place, "The pixels another layer marks" (pixels where that layer has data other than 0, brought onto
+  these pixels), with which "Filled from around them" (reach up to 1000 pixels) gives the bare ground.
+- `geotiffy not-ground dsm.tif mask.tif [--window 18 --slope 0.15 --threshold 0.5]`, `geotiffy edit ... --where-marked mask.tif`, and
+  `raster.not_ground(...)` and `where=` of the edits in Python.
+- Tests: a synthetic slope with boxes (buildings), cones (trees) and a steep bank that must stay ground; against a second version written
+  plainly, and the boxes found within a pixel of their walls; tiles of any size giving the same.
+
+### Results of part 6: suggest what is not ground
+
+Built on `clean-ground` and merged into `main`, 2026-12-23.
+
+- **Engine:** `crates/core/src/ground.rs`: `GroundFilter` (window as PDAL's radius, slope as rise over run, threshold, scalar, cell),
+  `Provisional::of` (the lowest pixel of each cell, read a few rows at a time; filled; chained openings with exact disks, van Herk/Gil-Werman
+  along rows, threaded with `join_all`; low points on the surface turned over; the ground filled again and its slope), written aside as a
+  two-band GeoTIFF; then `Task::NotGround` in `task.rs` judges every pixel against it, mixed bilinearly, through `compute` (`WorkRule::NotGround`):
+  a mask of 8 bits, 1 or no data (0). Heights in feet are converted. Bounded: at most 25 million cells (the message names the cell size
+  that fits) and 200 steps. Refused: other pixels or numbers, a file that does not say where it lies, and an empty result ("nothing stands
+  out from the ground: allow less height above it"). `Spot::Marked { file }` in `edit.rs` chooses the pixels another file marks, kept as
+  runs along rows (`Chosen::Runs` in `retouch.rs`).
+- **Command line:** `geotiffy not-ground` (`--window`, `--slope` in percent, `--threshold`, `--scalar`, `--cell`, `--band`, and the area and
+  storage options of `convert`), and `edit --marked-by FILE`.
+- **Window:** "What is not ground" in the panel "Analyse" ("Widest building or tree" across, which is twice PDAL's window; "Ground slopes
+  up to"; "Higher than the ground by"; cells and what the slope adds under "Area, cells and storage"); the mask becomes a layer in one
+  colour. "The pixels another layer marks" in the panel "Edit", which refuses a live layer, one with unsaved edits, and one of several
+  rasters in a file.
+- **Python:** `raster.not_ground(path, window=18, slope=15, threshold=0.5, scalar=1.25, cell=1, band=1, **options)` and `marked_by=` of
+  the edits.
+- **Its tests:** `crates/core/tests/ground.rs` (buildings, a tree and a pit on rising, waving ground; feet; the window against a 50 m hall;
+  a pointed hill steeper than allowed; the refusals), unit tests in `ground.rs`, `crates/core/tests/editing/mod.rs`, `command_line.rs`,
+  `app/tests/analysing.rs` and `app/tests/editing.rs`, Python's `test_tools.py`. 25 breaks, all caught; the slope, the cell size and the
+  refusal of a mask with unsaved edits got their tests only when the breaks were planned. The window check on Windows passed, with a new
+  step that opens the tool (nothing stands out on the smooth sample hills, which it says).
+- **Found on the way:** the record said "wider than 18 m" for PDAL's window of 18, which is a radius: it now says 36 m, and the window asks
+  for the width across. The method keeps what is wider than twice the window as ground, and on ground near the slope allowed a roof can
+  keep a corner; the docs say so.
+- **Suites** before the merge: Windows 1303 Rust and 216 Python (9 skipped), el9 1300 Rust and 224 Python, all passed.
 
 ### What can go wrong (each gets a test)
 

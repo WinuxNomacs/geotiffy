@@ -1056,6 +1056,51 @@ fn a_pixel_can_be_copied_from_another_layer_and_meet_the_heights_around_it() {
 }
 
 #[test]
+fn the_pixels_another_layer_marks_are_filled_to_bare_ground() {
+    // Ground that rises 2 m in 100, a building 20 m square and 8 m high on it, and a mask of the building.
+    let building =
+        |column: usize, row: usize| (40..60).contains(&column) && (30..50).contains(&row);
+    let (folder, path) = file(|path| {
+        test_files::write_surface(path, (100, 80), 1.0, |column, row| {
+            0.02 * column as f32 + if building(column, row) { 8.0 } else { 0.0 }
+        });
+    });
+    let mut window = open_to_edit(&path);
+    choose(&mut window, "Change:", "The pixels another layer marks");
+    window.get_by_label_contains("Open another raster layer that marks pixels");
+    // It holds the file open.
+    drop(window);
+
+    let mask = folder.path().join("mask.tif");
+    test_files::write_surface(&mask, (100, 80), 1.0, |column, row| {
+        f32::from(u8::from(building(column, row)))
+    });
+    let mut window = open(&[&path, &mask]);
+    edit(&mut window, "map");
+    choose(&mut window, "Change:", "The pixels another layer marks");
+    window.get_by_label_contains("first band of that layer has data other than 0");
+    choose(&mut window, "They are:", "Filled from around them");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("400 pixels filled.");
+    press(&mut window, "Save");
+    let middle = held(&path, (50, 40));
+    assert!((middle - 1.0).abs() < 0.1, "{middle}");
+    // Those it does not mark stay as they were.
+    assert!((held(&path, (39, 40)) - 0.78).abs() < 1e-4);
+
+    // A mask with edits that are not saved does not mark pixels yet.
+    edit(&mut window, "mask");
+    choose(&mut window, "Change:", "The pixel that you click");
+    choose(&mut window, "They are:", "Set to a value");
+    // The middle of the building, which it marks.
+    change_pixel(&mut window, "0");
+    edit(&mut window, "map");
+    choose(&mut window, "Change:", "The pixels another layer marks");
+    window.get_by_label("That layer has edits that are not saved: save them first.");
+    assert!(!is_enabled(&window, "Change the pixels"));
+}
+
+#[test]
 fn spikes_are_marked_on_the_map_until_something_else_is_asked_and_then_filled() {
     let (_folder, path) = file(|path| test_files::write(path, "DEFLATE"));
     let mut window = open_to_edit(&path);

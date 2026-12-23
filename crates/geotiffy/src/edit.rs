@@ -174,9 +174,13 @@ struct Pixels {
         value_name = "EPSG",
         value_parser = epsg,
         requires = "area",
-        conflicts_with_all = ["polygons", "pixel", "everywhere"]
+        conflicts_with_all = ["polygons", "pixel", "everywhere", "marked_by"]
     )]
     area_crs: Option<u32>,
+    /// Change the pixels that the first band of this raster file marks, with data other than 0 where they lie, such as the
+    /// result of not-ground
+    #[arg(long, value_name = "FILE", group = "place")]
+    marked_by: Option<PathBuf>,
     /// Change one pixel, counted from 0 from the top left corner
     #[arg(long, value_name = "COLUMN,ROW", value_parser = pixel, group = "place")]
     pixel: Option<(usize, usize)>,
@@ -332,6 +336,8 @@ impl Pixels {
             }))
         } else if let Some((column, row)) = self.pixel {
             Some(Spot::Pixel { column, row })
+        } else if let Some(file) = &self.marked_by {
+            Some(Spot::Marked { file: file.clone() })
         } else {
             self.everywhere.then_some(Spot::Everywhere)
         };
@@ -342,7 +348,9 @@ impl Pixels {
                 change,
             })),
             (None, None) if self.bands.is_empty() => Ok(None),
-            (None, _) => wrong("say which pixels: --polygons, --area, --pixel or --everywhere"),
+            (None, _) => {
+                wrong("say which pixels: --polygons, --area, --pixel, --marked-by or --everywhere")
+            }
             (_, None) => wrong(
                 "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --smooth-keeping-edges, --level, --copy-from or --spikes",
             ),

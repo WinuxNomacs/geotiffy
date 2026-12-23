@@ -20,6 +20,8 @@ pub(crate) enum Chosen {
     Stroke { line: Vec<(f64, f64)>, radius: f64 },
     /// Those at these places of a grid `width` pixels wide, counted row by row, in order.
     Places { width: usize, places: Vec<u64> },
+    /// Those along rows, each as its row and the first column and the one after the last, in order.
+    Runs(Vec<(usize, usize, usize)>),
 }
 
 impl Chosen {
@@ -28,8 +30,25 @@ impl Chosen {
             Chosen::Outline(fill) => fill.inside(window),
             Chosen::Stroke { line, radius } => stroked(line, *radius, window),
             Chosen::Places { width, places } => crate::spikes::places_in(places, *width, window),
+            Chosen::Runs(runs) => in_runs(runs, window),
         }
     }
+}
+
+fn in_runs(runs: &[(usize, usize, usize)], window: Window) -> Vec<bool> {
+    let mut inside = vec![false; window.width * window.height];
+    let first = runs.partition_point(|run| run.0 < window.y);
+    for &(row, start, end) in &runs[first..] {
+        if row >= window.y + window.height {
+            break;
+        }
+        let (from, to) = (start.max(window.x), end.min(window.x + window.width));
+        let line = (row - window.y) * window.width;
+        for x in from..to {
+            inside[line + x - window.x] = true;
+        }
+    }
+    inside
 }
 
 /// Which pixels of the window have their middle near enough to the line, or that the line crosses, so that a thin brush leaves
