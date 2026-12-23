@@ -30,6 +30,9 @@ use crate::smooth::check_smoothing;
 /// The part of an edit that is looking for a value that no pixel has, when it has to.
 const LOOKING: f64 = 0.4;
 
+/// The part of filling spikes that is finding them.
+const FINDING: f64 = 0.5;
+
 /// Which pixels an edit changes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Spot {
@@ -89,6 +92,15 @@ pub enum Change {
         file: PathBuf,
         bands: Vec<usize>,
         meets_edge: bool,
+    },
+    /// Pixels that stand out from those around them, such as birds, a crane or noise in a surface, filled from the data around
+    /// as [`Change::Fill`] fills: those whose value lies more than `by` above or below the median of the pixels with data whose
+    /// middles lie within `within` metres on the ground. The circle has to be wider than the spikes, and narrower than what is
+    /// to stay: a building narrower than it stands out too. In one band, whose unit `by` is in. [`Editing::spikes`] finds them
+    /// without changing them.
+    Spikes {
+        within: f64,
+        by: f64,
     },
 }
 
@@ -153,6 +165,11 @@ impl Edit {
                 }
                 words
             }
+            Change::Spikes { within, by } => format!(
+                "spikes filled from the data around: those standing out by more than {} from the median within {} m",
+                number(*by),
+                number(*within)
+            ),
         };
         let spot = match &self.spot {
             Spot::Pixel { column, row } => format!("the pixel in column {column}, row {row}"),
@@ -391,9 +408,33 @@ impl Editing {
     pub fn edit(&mut self, edit: &Edit, on_progress: OnProgress) -> Result<Edited> {
         self.check_is_same()?;
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
-        let (window, chosen) = self.spot(&edit.spot, &reader.file)?;
+        let (mut window, mut chosen) = self.spot(&edit.spot, &reader.file)?;
         let bands = self.bands(&reader.file, &edit.bands)?;
         if let Some(mut retouch) = self.retouch(edit, window, &reader.file, &bands)? {
+            let mut start = 0.0;
+            if let Change::Spikes { within, by } = edit.change {
+                let found = self.find_spikes(
+                    &reader,
+                    window,
+                    chosen.as_ref(),
+                    &retouch,
+                    (within, by),
+                    &mut |part| on_progress(part * FINDING),
+                )?;
+                let width = self.pieces.levels[0].0;
+                window = crate::spikes::window_of(&found, width).ok_or_else(|| {
+                    Error::new(format!(
+                        "no pixel stands out by more than {} from the median within {} m",
+                        crate::identify::number_text(by),
+                        crate::identify::number_text(within)
+                    ))
+                })?;
+                chosen = Some(Chosen::Places {
+                    width,
+                    places: found,
+                });
+                start = FINDING;
+            }
             if let How::Level { level, .. } = retouch.how {
                 let planes =
                     self.ground_around(&reader, window, chosen.as_ref(), &retouch, level)?;
@@ -426,7 +467,7 @@ impl Editing {
                 window,
                 chosen.as_ref(),
                 copied,
-                on_progress,
+                &mut |part| on_progress(start + part * (1.0 - start)),
             )?;
             if edited.is_different {
                 let mut words = edit.words();
@@ -475,7 +516,8 @@ impl Editing {
             | Change::Multiply(_)
             | Change::Smooth { .. }
             | Change::Level(_)
-            | Change::CopyFrom { .. } => {
+            | Change::CopyFrom { .. }
+            | Change::Spikes { .. } => {
                 unreachable!("retouched above")
             }
             Change::NoData => {
@@ -548,7 +590,7 @@ impl Editing {
     }
 
     /// How the pixels get new values from their old ones, or `None` when they are simply set.
-    fn retouch(
+    pub(crate) fn retouch(
         &self,
         edit: &Edit,
         window: Window,
@@ -638,6 +680,28 @@ impl Editing {
                 How::Copy {
                     scales: Vec::new(),
                     shifts: Vec::new(),
+                }
+            }
+            Change::Spikes { .. } => {
+                if self.has_classes {
+                    return Err(Error::new(
+                        "the file holds classes, which have no heights to stand out",
+                    ));
+                }
+                if bands.len() != 1 {
+                    return Err(Error::new(format!(
+                        "spikes are looked for in one band at a time, not in {}: say which",
+                        bands.len()
+                    )));
+                }
+                let gaps = Gaps {
+                    reach: USUAL_REACH,
+                    mixes: true,
+                    smoothing: 0,
+                };
+                How::Fill {
+                    gaps,
+                    only_gaps: false,
                 }
             }
         };
@@ -1118,7 +1182,7 @@ impl Editing {
     }
 
     /// In the order in which they were asked for, which is that of the values.
-    fn bands(&self, file: &Raster, asked: &[usize]) -> Result<Vec<usize>> {
+    pub(crate) fn bands(&self, file: &Raster, asked: &[usize]) -> Result<Vec<usize>> {
         let bands = match asked.is_empty() {
             true => file.colours(),
             false => asked.to_vec(),
@@ -1245,7 +1309,7 @@ impl Editing {
     }
 
     /// The pixels that can change, and an outline if not all of them do.
-    fn spot(&self, spot: &Spot, file: &Raster) -> Result<(Window, Option<Chosen>)> {
+    pub(crate) fn spot(&self, spot: &Spot, file: &Raster) -> Result<(Window, Option<Chosen>)> {
         let size = self.pieces.levels[0];
         let cut = match spot {
             Spot::Everywhere => return Ok((whole(size), None)),
@@ -1336,7 +1400,6 @@ impl Editing {
     }
 }
 
-/// Whether coordinates change from one system to the other.
 /// What [`Editing::around_chosen`] hands the pixels around the chosen ones to, part by part.
 type TakeRing<'a> = dyn FnMut(Window, &[(usize, usize)], &[Vec<f64>]) -> Result<()> + 'a;
 
@@ -1400,6 +1463,7 @@ fn unit_scale(this: &str, other: &str) -> Result<f64> {
     }
 }
 
+/// Whether coordinates change from one system to the other.
 fn converts(from: Option<&Crs>, to: Option<&Crs>) -> Result<bool> {
     match (from, to) {
         (Some(from), Some(to)) => Ok(Conversion::between(from, to)?.is_some()),

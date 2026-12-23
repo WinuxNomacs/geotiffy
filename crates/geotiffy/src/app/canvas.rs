@@ -295,6 +295,18 @@ impl App {
             let colour = ui.visuals().selection.stroke.color;
             found.draw(&painter, (window, placing), chosen, colour);
         }
+        if self.panels_open[EDIT] {
+            // The spikes found in the panel "Edit".
+            let (colour, ring) = (
+                ui.visuals().selection.stroke.color,
+                egui::Stroke::new(1.5, egui::Color32::WHITE),
+            );
+            for point in self.editing.spikes_shown() {
+                if let Some(at) = placing.to_window(window, point) {
+                    painter.circle(at, 4.0, colour, ring);
+                }
+            }
+        }
         if let Some(place) = self.analysing.marked
             && let Some(at) = placing.to_window(window, place)
         {

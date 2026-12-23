@@ -95,7 +95,7 @@ struct Pixels {
     #[arg(
         long,
         value_name = "PIXELS",
-        conflicts_with_all = ["value", "no_data", "add", "multiply", "level", "copy_from"]
+        conflicts_with_all = ["value", "no_data", "add", "multiply", "level", "copy_from", "spikes"]
     )]
     smooth: Option<usize>,
     /// The pixels get heights from the ground around them: from the pixels with data beside them that are not chosen. For a
@@ -118,6 +118,19 @@ struct Pixels {
     /// so that a patch from another survey meets the heights at its edge
     #[arg(long, requires = "copy_from")]
     meet_edge: bool,
+    /// Fill from the data around the pixels that lie more than this above or below the median of those within
+    /// --spikes-within, in the unit of the band: birds, a crane or noise in a surface. In one band
+    #[arg(
+        long,
+        value_name = "HEIGHT",
+        group = "change",
+        requires = "spikes_within"
+    )]
+    spikes: Option<f64>,
+    /// How far around each pixel the median is taken, in metres on the ground: wider than the spikes, and narrower than what is
+    /// to stay, since a building narrower than that stands out too
+    #[arg(long, value_name = "METRES", requires = "spikes")]
+    spikes_within: Option<f64>,
     /// Change the pixels whose middle lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", group = "place")]
     polygons: Option<PathBuf>,
@@ -264,6 +277,8 @@ impl Pixels {
                 bands: self.copy_bands.clone(),
                 meets_edge: self.meet_edge,
             })
+        } else if let (Some(by), Some(within)) = (self.spikes, self.spikes_within) {
+            Some(Change::Spikes { within, by })
         } else if let Some(level) = self.level {
             Some(Change::Level(match level {
                 Levelling::Plane => Level::Plane,
@@ -299,7 +314,7 @@ impl Pixels {
             (None, None) if self.bands.is_empty() => Ok(None),
             (None, _) => wrong("say which pixels: --polygons, --area, --pixel or --everywhere"),
             (_, None) => wrong(
-                "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --level or --copy-from",
+                "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --level, --copy-from or --spikes",
             ),
         }
     }
@@ -455,6 +470,10 @@ fn about(change: &Change, edited: &Edited) -> String {
         Change::CopyFrom { .. } => match edited.pixels - edited.out_of_reach {
             1 => "1 pixel copied\n".to_owned(),
             count => format!("{count} pixels copied\n"),
+        },
+        Change::Spikes { .. } => match edited.pixels - edited.out_of_reach {
+            1 => "1 spike filled\n".to_owned(),
+            count => format!("{count} spikes filled\n"),
         },
     };
     if edited.out_of_reach > 0 {

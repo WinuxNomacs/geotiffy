@@ -17,6 +17,8 @@ pub(crate) enum Chosen {
     Outline(Fill),
     /// Those whose middle lies at most `radius` from a line, in columns and rows of the file.
     Stroke { line: Vec<(f64, f64)>, radius: f64 },
+    /// Those at these places of a grid `width` pixels wide, counted row by row, in order.
+    Places { width: usize, places: Vec<u64> },
 }
 
 impl Chosen {
@@ -24,6 +26,7 @@ impl Chosen {
         match self {
             Chosen::Outline(fill) => fill.inside(window),
             Chosen::Stroke { line, radius } => stroked(line, *radius, window),
+            Chosen::Places { width, places } => crate::spikes::places_in(places, *width, window),
         }
     }
 }

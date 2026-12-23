@@ -75,6 +75,7 @@ mod settings_place;
 mod sheets;
 mod shrink;
 mod smooth;
+mod spikes;
 mod statistics;
 mod stockpiles;
 mod style;
@@ -182,6 +183,7 @@ pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, Secti
 pub use settings_place::settings_file;
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
+pub use spikes::{MOST_SPIKES, Spikes};
 pub use statistics::{Statistics, Values};
 pub use stockpiles::{MOST_PICTURED, StockpileReport};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};

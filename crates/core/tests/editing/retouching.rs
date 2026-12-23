@@ -624,3 +624,191 @@ fn copying_brings_the_values_of_another_file_onto_the_chosen_pixels_and_can_meet
     assert!(refused.contains("give them the same unit"), "{refused}");
     assert!(!editing.can_undo());
 }
+
+/// The ground of [`write_building`], placed, with a spike, a pit, four spikes together across the edges of pieces, a bump too low
+/// to stand out, and a gap beside the spike.
+fn write_spiky(path: &Path) {
+    let values: Vec<f32> = (0..SIDE.0 * SIDE.1)
+        .map(|index| {
+            let (x, y) = (index % SIDE.0, index / SIDE.0);
+            let ground = 100.0 + 0.2 * x as f64 - 0.1 * y as f64;
+            match (x, y) {
+                (520, 400) | (479, 400) | (301, 200) => NODATA as f32,
+                (480..600, 300..540) => (ground + 30.0) as f32,
+                (300, 200) => (ground + 20.0) as f32,
+                (800, 500) => (ground - 15.0) as f32,
+                (511..513, 600..602) => (ground + 25.0) as f32,
+                (100, 100) => (ground + 3.0) as f32,
+                _ => ground as f32,
+            }
+        })
+        .collect();
+    test_files::write_numbers(path, SIDE, &values);
+    test_files::set_nodata(path, NODATA);
+    test_files::lie_at(path, 32631, &PLACED);
+}
+
+/// The pixels with data whose value lies more than `by` from the median of those with data within 2.5 pixels, by hand.
+fn spikes_by_hand(values: &[f64], by: f64) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    for y in 0..SIDE.1 {
+        for x in 0..SIDE.0 {
+            let value = values[y * SIDE.0 + x];
+            if value == NODATA {
+                continue;
+            }
+            let mut seen = Vec::new();
+            for dy in -2_isize..=2 {
+                for dx in -2_isize..=2 {
+                    let (column, row) = (x as isize + dx, y as isize + dy);
+                    if dx * dx + dy * dy > 6
+                        || !(0..SIDE.0 as isize).contains(&column)
+                        || !(0..SIDE.1 as isize).contains(&row)
+                    {
+                        continue;
+                    }
+                    let value = values[row as usize * SIDE.0 + column as usize];
+                    if value != NODATA {
+                        seen.push(value);
+                    }
+                }
+            }
+            seen.sort_by(f64::total_cmp);
+            let half = seen.len() / 2;
+            let median = match seen.len() % 2 {
+                1 => seen[half],
+                _ => (seen[half - 1] + seen[half]) / 2.0,
+            };
+            if (value - median).abs() > by {
+                found.push((x, y));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_fills_them() {
+    let (folder, path) = folder_with(write_spiky);
+    let mut editing = start(&path);
+    // One more, made by an edit, which is found as well.
+    let pixel = Spot::Pixel {
+        column: 700,
+        row: 100,
+    };
+    edit(&mut editing, &set(pixel, &[500.0]));
+    let before = unsaved(&editing, 1);
+    // The pixels are 10 m wide, so within 25 m lie those up to 2.5 pixels away.
+    let spikes = |editing: &Editing, spot: &Spot| {
+        let found = editing.spikes(spot, &[], 25.0, 5.0, &mut go_on).unwrap();
+        found.places
+    };
+    let expected = spikes_by_hand(&before, 5.0);
+    assert_eq!(spikes(&editing, &Spot::Everywhere), expected);
+    for place in [
+        (300, 200),
+        (800, 500),
+        (511, 600),
+        (512, 601),
+        (700, 100),
+        (480, 300),
+    ] {
+        assert!(expected.contains(&place), "{place:?}");
+    }
+    // The bump, the gap beside the spike, the edges of the building and its gap are not spikes.
+    for place in [
+        (100, 100),
+        (301, 200),
+        (480, 400),
+        (540, 300),
+        (520, 400),
+        (479, 400),
+    ] {
+        assert!(!expected.contains(&place), "{place:?}");
+    }
+    let (around, pixels) = rectangle(placed, (250, 150), (350, 250));
+    assert_eq!(spikes(&editing, &around), [(300, 200)]);
+    assert!(pixels.contains(&(300, 200)));
+    // Their middles, where the file lies.
+    let found = editing
+        .spikes(&around, &[1], 25.0, 5.0, &mut go_on)
+        .unwrap();
+    let [x, across, _, y, _, down] = PLACED;
+    assert_eq!(found.points, [(x + across * 300.5, y + down * 200.5)]);
+
+    let spiky = Change::Spikes {
+        within: 25.0,
+        by: 5.0,
+    };
+    let edited = edit(&mut editing, &change(Spot::Everywhere, spiky.clone()));
+    assert_eq!(
+        (edited.pixels, edited.out_of_reach),
+        (expected.len() as u64, 0)
+    );
+    let now = unsaved(&editing, 1);
+    let holed = folder.path().join("holed.tif");
+    test_files::write_numbers(
+        &holed,
+        SIDE,
+        &before.iter().map(|&value| value as f32).collect::<Vec<_>>(),
+    );
+    test_files::set_nodata(&holed, NODATA);
+    test_files::make_holes(&holed, &expected);
+    let filled = test_files::gdal_fill(&holed, 100.0);
+    let spiked: HashSet<_> = expected.iter().copied().collect();
+    for (index, (&now, &before)) in now.iter().zip(&before).enumerate() {
+        let (x, y) = (index % SIDE.0, index / SIDE.0);
+        match spiked.contains(&(x, y)) {
+            true => assert!(
+                (now - filled[index]).abs() < 1e-3,
+                "{x}, {y}: {now} {}",
+                filled[index]
+            ),
+            false => assert_eq!(now.to_bits(), before.to_bits(), "{x}, {y}"),
+        }
+    }
+    assert!(editing.undo());
+
+    for (spot, change, message) in [
+        (
+            Spot::Everywhere,
+            Change::Spikes {
+                within: 25.0,
+                by: 0.0,
+            },
+            "the height has to be a number above 0",
+        ),
+        (
+            Spot::Everywhere,
+            Change::Spikes {
+                within: 5.0,
+                by: 5.0,
+            },
+            "less than the side of a pixel",
+        ),
+        (
+            Spot::Pixel {
+                column: 10,
+                row: 10,
+            },
+            spiky.clone(),
+            "no pixel stands out by more than 5 from the median within 25 m",
+        ),
+    ] {
+        let refused = failure(&mut editing, &self::change(spot, change));
+        assert!(refused.contains(message), "{refused}");
+    }
+    assert!(editing.can_undo(), "only the value set by hand");
+    editing.undo();
+    assert!(!editing.can_undo());
+
+    let (_folder, classes) = folder_with(test_files::write_classes);
+    let refused = failure(
+        &mut start(&classes),
+        &change(Spot::Everywhere, spiky.clone()),
+    );
+    assert!(refused.contains("classes"), "{refused}");
+    let (_folder, wide) = folder_with(|path| write_wide(path, &[], 2));
+    let refused = failure(&mut start(&wide), &change(Spot::Everywhere, spiky));
+    assert!(refused.contains("one band at a time"), "{refused}");
+}

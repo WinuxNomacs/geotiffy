@@ -242,6 +242,39 @@ def test_bands_are_copied_by_their_numbers_or_as_asked_and_classes_from_the_near
     assert same(copied[~covered], classes[~covered])
 
 
+def test_spikes_are_found_and_filled_from_around_in_one_band(hills, heights, photo, tmp_path):
+    spiky = tmp_path / "spiky.tif"
+    with geotiffy.open(hills).edit() as edit:
+        edit.add(20, pixel=(150, 100))
+        edit.add(-30, pixel=(250, 150))
+        edit.save_as(spiky)
+    # Within 12 m lie the pixels up to one column and two rows away.
+    with geotiffy.open(spiky).edit() as edit:
+        assert edit.find_spikes(within=12, by=5, everywhere=True) == [(150, 100), (250, 150)]
+        assert edit.find_spikes(within=12, by=5, outline=corners(200, 100, 300, 200)) == [(250, 150)]
+        assert edit.find_spikes(within=12.0, by=25, everywhere=True) == [(250, 150)]
+        assert not edit.can_undo
+        edited = edit.fill_spikes(within=12, by=5, everywhere=True)
+        assert (edited.pixels, edited.out_of_reach) == (2, 0)
+        filled = edit.view().read()
+        # As far as filling reaches by itself.
+        edit.undo()
+        for pixel in [(150, 100), (250, 150)]:
+            edit.fill(distance=100, pixel=pixel)
+        assert same(edit.view().read(), filled)
+        assert np.allclose(filled, heights, atol=1, equal_nan=True)
+        with pytest.raises(TypeError, match="by is a number"):
+            edit.find_spikes(within=12, by="5", everywhere=True)
+        with pytest.raises(geotiffy.Error, match="above 0"):
+            edit.fill_spikes(within=12, by=0, everywhere=True)
+        edit.close()
+    with geotiffy.open(photo).edit() as edit:
+        with pytest.raises(geotiffy.Error, match="one band at a time"):
+            edit.find_spikes(within=12, by=50, everywhere=True)
+        assert isinstance(edit.find_spikes(within=12, by=50, bands=2, everywhere=True), list)
+        edit.close()
+
+
 def test_steps_are_undone_and_redone(hills, heights, tmp_path):
     with geotiffy.open(hills) as raster, raster.edit() as edit:
         assert not edit.undo() and not edit.redo()

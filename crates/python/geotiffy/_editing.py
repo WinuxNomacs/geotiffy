@@ -191,6 +191,24 @@ class Editing:
         numbers = [] if copy_bands is None else to_bands(copy_bands)
         return self._edit(self._engine.copy_from, "copy_from", where, to_path(file), numbers, bool(meet_edge))
 
+    def fill_spikes(self, *, within: float, by: float, **where: Unpack[Where]) -> Edited:
+        """Fills from the data around, as `fill` does, the pixels that stand out from those around them, such as birds, a crane
+        or noise in a surface: those that lie more than `by` above or below the median of the pixels with data within `within`.
+        In one band, and not in classes. `find_spikes` says which they are without changing them.
+
+        within: in metres on the ground. Wider than the spikes, and narrower than what is to stay: a building narrower than
+            that stands out too.
+        by: in the unit of the band.
+        """
+        amounts = to_amount(within, "within"), to_amount(by, "by")
+        return self._edit(self._engine.fill_spikes, "fill_spikes", where, *amounts)
+
+    def find_spikes(self, *, within: float, by: float, **where: Unpack[Where]) -> list[tuple[int, int]]:
+        """The pixels that `fill_spikes` would fill, without changing any: their columns and rows, counted from 0 at the top
+        left corner, row by row."""
+        place, progress = to_place("find_spikes", where)
+        return self._engine.find_spikes(place, to_amount(within, "within"), to_amount(by, "by"), progress)
+
     def describe(
         self,
         *,
@@ -385,6 +403,12 @@ def to_place(tool: str, where: Where) -> tuple[dict[str, Any], Progress | None]:
         "bands": numbers,
     }
     return place, given.get("progress")
+
+
+def to_amount(amount: float, what: str) -> float:
+    if isinstance(amount, bool) or not isinstance(amount, (int, float, np.integer, np.floating)):
+        raise TypeError(f"{what} is a number, and not {amount!r}")
+    return float(amount)
 
 
 def to_bands(bands: int | Iterable[int]) -> list[int]:

@@ -994,6 +994,38 @@ fn a_pixel_can_be_copied_from_another_layer_and_meet_the_heights_around_it() {
     assert!((held(&path, pixel) - own(pixel)).abs() < 1e-3);
 }
 
+#[test]
+fn spikes_are_marked_on_the_map_until_something_else_is_asked_and_then_filled() {
+    let (_folder, path) = file(|path| test_files::write(path, "DEFLATE"));
+    let mut window = open_to_edit(&path);
+    let pixel = change_pixel(&mut window, "500");
+    choose(&mut window, "Change:", "Everything");
+    choose(&mut window, "They are:", "Spikes filled from around");
+    window.get_by_label("Type how far around to look, in metres.");
+    write_in(&mut window, "Within:", "25");
+    write_in(&mut window, "Standing out by:", "far");
+    window.get_by_label("How far spikes stand out has to be a number.");
+    write_in(&mut window, "Standing out by:", "20");
+    press(&mut window, "Find them");
+    window.get_by_label("1 pixel stands out. It is marked on the map.");
+    let marks: Vec<(f64, f64)> = app(&mut window).editing.spikes_shown().collect();
+    let middle = (
+        500_000.0 + 10.0 * pixel.0 as f64 + 5.0,
+        4_983_000.0 - 10.0 * pixel.1 as f64 - 5.0,
+    );
+    assert!(
+        marks.len() == 1 && (marks[0].0 - middle.0).hypot(marks[0].1 - middle.1) < 1e-6,
+        "{marks:?}"
+    );
+    write_in(&mut window, "Standing out by:", "30");
+    assert_eq!(app(&mut window).editing.spikes_shown().count(), 0);
+    write_in(&mut window, "Standing out by:", "20");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 spike filled.");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - own(pixel)).abs() < 1.0);
+}
+
 /// Drags on the map with a button, from one place to another, in steps.
 fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
     window.run_steps(30);

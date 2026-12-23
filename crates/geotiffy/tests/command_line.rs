@@ -3785,6 +3785,29 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         "bump.tif", "low.tif", "--pixel", "50,50", "--level", "lowest",
     ]);
     assert_eq!(pixel("low.tif", 50, 50), before(49, 49));
+    // The same pixel found as a spike, and filled as filling from around fills it.
+    let printed = works(&[
+        "bump.tif",
+        "despiked.tif",
+        "--everywhere",
+        "--spikes",
+        "20",
+        "--spikes-within",
+        "25",
+    ]);
+    assert_eq!(printed, "1 spike filled\n");
+    works(&[
+        "bump.tif",
+        "refilled.tif",
+        "--pixel",
+        "50,50",
+        "--fill",
+        "--distance",
+        "100",
+    ]);
+    assert_eq!(pixel("despiked.tif", 50, 50), pixel("refilled.tif", 50, 50));
+    assert!((pixel("despiked.tif", 50, 50) - before(50, 50)).abs() < 1.0);
+    assert_eq!(pixel("despiked.tif", 51, 50), before(51, 50));
     // The pixel copied back from the file it came from, and the area from a copy that lies 1 lower, meeting the heights at its
     // edge.
     let printed = works(&[
@@ -3873,6 +3896,10 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         (
             &["sample.tif", "new.tif", "--everywhere", "--meet-edge"],
             "--copy-from",
+        ),
+        (
+            &["sample.tif", "new.tif", "--everywhere", "--spikes", "2"],
+            "--spikes-within",
         ),
         (
             &[

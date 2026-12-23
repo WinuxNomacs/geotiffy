@@ -9,6 +9,7 @@ use std::time::Duration;
 use eframe::egui;
 use geotiffy_core::{
     Change, Crs, Description, Edit, Edited, Editing, LayerId, NewMarking, Saving, Style,
+    convert_points,
 };
 
 use crate::app::files::LayerFile;
@@ -25,6 +26,8 @@ pub enum Step {
     /// Finds out what can be edited.
     Begin,
     Change(Edit),
+    /// Finds the pixels that an edit of [`Change::Spikes`] would fill, and changes none.
+    FindSpikes(Edit),
     /// Whether the pixels with the old nodata value get the new one.
     Describe(Box<Description>, bool),
     Undo,
@@ -48,6 +51,7 @@ impl Step {
         match self {
             Step::Begin => "Looking at the file",
             Step::Change(_) => "Changing the pixels",
+            Step::FindSpikes(_) => "Finding the spikes",
             Step::Describe(..) => "Changing what the file says",
             Step::Undo => "Taking the last edit back",
             Step::Redo => "Making the edit again",
@@ -93,7 +97,7 @@ pub struct Place {
 pub struct Working {
     pub doing: &'static str,
     pub saves: bool,
-    /// It only looks at the file.
+    /// It only looks at the file, and makes no step.
     pub begins: bool,
     pub progress: Progress,
     /// Something else still reads the file that is to be replaced.
@@ -123,6 +127,15 @@ pub enum Outcome {
     Changed(String),
     Saved(String),
     SavedAs(PathBuf),
+    Found(Found),
+}
+
+/// The pixels that stand out, as an edit found them.
+pub struct Found {
+    pub edit: Edit,
+    pub count: usize,
+    /// Their middles on the map.
+    pub points: Vec<(f64, f64)>,
 }
 
 impl Working {
@@ -143,7 +156,7 @@ impl Working {
         Working {
             doing: step.doing(),
             saves: step.saves(),
-            begins: matches!(step, Step::Begin),
+            begins: matches!(step, Step::Begin | Step::FindSpikes(_)),
             progress,
             is_waiting,
             is_asking,
@@ -191,7 +204,7 @@ fn take(mut editing: Box<Editing>, step: Step, place: &Place, shared: &Shared) -
     let back = match step {
         Step::Change(_) | Step::Describe(..) | Step::Redo => Some(Step::Undo),
         Step::Undo => Some(Step::Redo),
-        Step::Begin | Step::Save { .. } | Step::SaveAs { .. } => None,
+        Step::Begin | Step::FindSpikes(_) | Step::Save { .. } | Step::SaveAs { .. } => None,
     };
     // Whether the edits go to a new file, if they are saved.
     let saves_anew = step.saves().then_some(matches!(step, Step::SaveAs { .. }));
@@ -263,6 +276,7 @@ impl Work<'_> {
         let outcome = match step {
             Step::Begin => Ok(Outcome::Nothing),
             Step::Change(edit) => self.change(&edit),
+            Step::FindSpikes(edit) => self.find_spikes(edit),
             Step::Describe(description, change_pixels) => {
                 self.describe(*description, change_pixels)
             }
@@ -292,6 +306,28 @@ impl Work<'_> {
         Ok(Outcome::Changed(match edited.is_different {
             true => changed_text(edit, &edited),
             false => "The pixels were like that already, so nothing has changed.".into(),
+        }))
+    }
+
+    fn find_spikes(&mut self, edit: Edit) -> geotiffy_core::Result<Outcome> {
+        let Change::Spikes { within, by } = edit.change else {
+            unreachable!("only spikes are found")
+        };
+        let progress = &self.shared.progress;
+        let spikes = (self.editing).spikes(&edit.spot, &edit.bands, within, by, &mut |done| {
+            progress.report(done)
+        })?;
+        let mut points = spikes.points;
+        if let (Some(from), Some(to)) = (&self.editing.description().crs, &self.place.map) {
+            points = convert_points(from, to, &points)?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        Ok(Outcome::Found(Found {
+            edit,
+            count: spikes.places.len(),
+            points,
         }))
     }
 
@@ -386,6 +422,10 @@ pub fn changed_text(edit: &Edit, edited: &Edited) -> String {
         Change::CopyFrom { .. } => match edited.pixels - edited.out_of_reach {
             1 => "1 pixel copied.".to_owned(),
             copied => format!("{copied} pixels copied."),
+        },
+        Change::Spikes { .. } => match edited.pixels - edited.out_of_reach {
+            1 => "1 spike filled.".to_owned(),
+            filled => format!("{filled} spikes filled."),
         },
     };
     if edited.out_of_reach > 0 {
@@ -501,6 +541,14 @@ mod tests {
         assert_eq!(
             reported(copy, &[], None, (0, 200)),
             "1000 pixels copied. 200 have no data in the other layer, and stay as they were."
+        );
+        let spikes = Change::Spikes {
+            within: 5.0,
+            by: 2.0,
+        };
+        assert_eq!(
+            reported(spikes, &[], None, (0, 200)),
+            "1000 spikes filled. 200 had no data near enough, and stay as they were."
         );
     }
 }

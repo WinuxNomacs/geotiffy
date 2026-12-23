@@ -226,6 +226,35 @@ impl Editing {
         self.edit(py, &place, change, progress)
     }
 
+    fn fill_spikes(
+        &self,
+        py: Python,
+        place: Place,
+        within: f64,
+        by: f64,
+        progress: Progress,
+    ) -> PyResult<Edited> {
+        self.edit(py, &place, Change::Spikes { within, by }, progress)
+    }
+
+    /// Their columns and rows, row by row.
+    fn find_spikes(
+        &self,
+        py: Python,
+        place: Place,
+        within: f64,
+        by: f64,
+        progress: Progress,
+    ) -> PyResult<Vec<(usize, usize)>> {
+        let spikes = self.open.with(py, |editing| {
+            let spot = place.spot()?;
+            job::run(progress, |on_progress| {
+                editing.spikes(&spot, &place.bands, within, by, on_progress)
+            })
+        })??;
+        Ok(spikes.places)
+    }
+
     /// Returns whether anything is different.
     fn describe(
         &self,
