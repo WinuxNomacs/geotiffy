@@ -629,6 +629,36 @@ Built on `clean-ground` and merged into `main`, 2026-12-23.
   which took longer than its two seconds with all the layers that the earlier steps add.
 - **Suites** before the merge: Windows 1289 Rust and 215 Python (9 skipped), el9 1286 Rust and 223 Python, all passed.
 
+### Part 6: suggest what is not ground (draft, 2026-12-23)
+
+**Checked against sources** (read 2026-12-23): Pingel's own MATLAB code (github.com/thomaspingel/smrf-matlab, BSD-2-Clause: `smrf.m`,
+`progressiveFilter.m`) and PDAL's `filters.smrf` (`SMRFilter.cpp`, BSD, by Bradley Chambers) with its documentation. The paper (Pingel,
+Clarke and McBride 2013, ISPRS J. 77, 21-30) was not reachable; what it says is known only as PDAL's comments quote it. Both codes agree:
+
+1. The lowest surface on a grid of "cell" (1 m), its empty cells filled (PDAL: the mean of the 8 nearest; Pingel: `inpaint_nans`).
+2. Openings with a disk (PDAL uses a diamond, against its own comment) whose radius grows by one cell from 1 to `window / cell`; a cell
+   is marked when an opening lowers it by more than `slope * cell * radius` (slope as rise over run), at any step.
+3. Low outliers: the same on the surface turned upside down, with slope 5 and a window of one cell.
+4. The provisional ground: the surface without the marked cells, filled again, and its slope (rise over run).
+5. A place is not ground when it lies more than `threshold + scalar * slope of the ground` from that ground.
+
+Defaults (PDAL): cell 1 m, window 18 m, slope 0.15, threshold 0.5 m, scalar 1.25. Pingel's example: window 16, slope 0.2, threshold 0.45,
+scalar 1.2. Ours: steps 1 to 4 on the coarse grid (the lowest pixel of each cell, read through overviews or by window), step 5 at every
+pixel of the file, with the ground and its slope interpolated between cells (PDAL takes the nearest cell; the paper prefers a cubic
+spline, as PDAL quotes it). Weakness the sources name: a building wider than the window stays ground; Pingel's "net" cut is left out.
+
+**Proposed** (decisions for the user below):
+- A tool "What is not ground" in the panel "Analyse", with "Widest building or tree: 18 m", "Ground slopes up to: 15 %" and "Higher
+  than the ground by: 0.5 m" (cell and scalar in "Area and pixels"). It writes a mask on the pixels of the file: 1 where it is not
+  ground, no data elsewhere. The mask becomes a layer, drawn in one colour over the surface.
+- The user corrects the mask with "Edit" on the mask layer: a brush that sets 1 adds, one that sets no data takes away.
+- "Edit" of the surface gets a new place, "The pixels another layer marks" (pixels where that layer has data other than 0, brought onto
+  these pixels), with which "Filled from around them" (reach up to 1000 pixels) gives the bare ground.
+- `geotiffy not-ground dsm.tif mask.tif [--window 18 --slope 0.15 --threshold 0.5]`, `geotiffy edit ... --where-marked mask.tif`, and
+  `raster.not_ground(...)` and `where=` of the edits in Python.
+- Tests: a synthetic slope with boxes (buildings), cones (trees) and a steep bank that must stay ground; against a second version written
+  plainly, and the boxes found within a pixel of their walls; tiles of any size giving the same.
+
 ### What can go wrong (each gets a test)
 
 - A distance or radius smaller than a pixel, or larger than the bound: a plain message, never a crash.
