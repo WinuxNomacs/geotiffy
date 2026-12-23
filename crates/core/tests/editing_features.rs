@@ -181,6 +181,7 @@ fn a_layer_of_a_geopackage_is_saved_with_its_values_and_columns_and_the_other_la
 
     edit(&mut editing);
     assert!(editing.not_kept().unwrap().is_empty());
+    editing.can_save().unwrap();
     editing.save(&mut go_on()).unwrap();
 
     assert!(!editing.has_unsaved());
@@ -232,6 +233,33 @@ fn geojson_in_another_system_keeps_its_system_and_its_corners() {
     );
     let rows = texts(&[&[Some("a"), Some("1")], &[Some("B"), Some("2")]]);
     assert_eq!(table(&back), (names(&["name", "count"]), rows));
+}
+
+#[test]
+fn geojson_keeps_a_new_column_that_has_no_values_yet() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sites.geojson");
+    let features = [
+        point(1.0, 2.0, r#"{"name": "a"}"#),
+        point(3.0, 4.0, r#"{"name": "b"}"#),
+    ];
+    fs::write(&path, collection(&features)).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    for (name, holds) in [("note", Holds::Text), ("count", Holds::Whole)] {
+        let add = VectorEdit::AddColumn {
+            name: name.into(),
+            holds,
+        };
+        editing.edit(&add).unwrap();
+    }
+    editing.save(&mut go_on()).unwrap();
+
+    let rows = texts(&[&[Some("a"), None, None], &[Some("b"), None, None]]);
+    assert_eq!(
+        table(&read(&path)),
+        (names(&["name", "note", "count"]), rows)
+    );
 }
 
 #[test]
@@ -329,6 +357,11 @@ fn a_drawing_is_only_read() {
         "{refused}"
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), lines);
+    let said = editing.can_save().unwrap_err().to_string();
+    assert_eq!(
+        said,
+        "a DXF file is only read: save the features as a GeoPackage, GeoJSON or Shapefile"
+    );
 }
 
 #[test]

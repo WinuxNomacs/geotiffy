@@ -9,6 +9,7 @@ use eframe::egui::{
 use geotiffy_core::LayerId;
 
 use super::{Brush, Place, Step};
+use crate::app::feature_editing::FeatureStep;
 use crate::app::layers::Action;
 use crate::app::polygon_choice::polygon_layers;
 use crate::app::sources::candidates;
@@ -271,6 +272,7 @@ impl App {
         }
         // What has been edited meanwhile is asked about again.
         if !self.editing.is_saving()
+            && !self.is_saving_features()
             && let Some(leaving) = self.after_saving.take()
         {
             self.leave(leaving, context);
@@ -327,7 +329,7 @@ impl App {
             Leaving::Close | Leaving::New | Leaving::OpenProject => true,
         };
         (layers.filter(is_meant))
-            .filter(|layer| self.editing.is_at_risk(*layer))
+            .filter(|layer| self.editing.is_at_risk(*layer) || self.features_at_risk(*layer))
             .collect()
     }
 
@@ -344,6 +346,7 @@ impl App {
             Leaving::Remove(layer) => self.remove_chosen(layer),
             Leaving::Reload(layer) => {
                 self.give_up_edits(layer);
+                self.give_up_feature_edits(layer);
                 self.reload(layer, context);
             }
             // A project with changes is asked about first.
@@ -417,7 +420,8 @@ impl App {
                 names.join(", ")
             ),
         };
-        let can_save = layers.iter().all(|layer| self.editing.can_save(*layer));
+        let can_save = (layers.iter())
+            .all(|layer| self.editing.can_save(*layer) || self.can_save_features(*layer));
         let modal = egui::Modal::new(Id::unique("unsaved edits")).show(context, |ui| {
             ui.set_width(340.0);
             ui.add(egui::Label::new(text).wrap());
@@ -427,7 +431,7 @@ impl App {
                     let button = ui.add_enabled(is_possible, egui::Button::new(text));
                     button
                         .on_disabled_hover_text(
-                            "Not possible now: an edit is still being made, or the file is not a GeoTIFF file. \"Save as\" in the panel Edit writes a new one.",
+                            "Not possible now: an edit is still being made, or the file cannot hold them. \"Save as\" writes a new one.",
                         )
                         .clicked()
                 };
@@ -447,7 +451,10 @@ impl App {
         match modal.inner {
             Some(true) => {
                 for layer in layers {
-                    self.edit(layer, self.editing.saving_step(), context);
+                    match self.vectors.contains_key(&layer) {
+                        true => self.edit_features(layer, FeatureStep::Save, context),
+                        false => self.edit(layer, self.editing.saving_step(), context),
+                    }
                 }
                 (self.after_saving, self.question) = (Some(leaving), None);
             }

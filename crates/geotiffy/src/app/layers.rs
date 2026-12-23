@@ -11,6 +11,7 @@ use geotiffy_core::{
 
 use super::basemaps::{self, Basemaps};
 use super::editing::{Editor, Step};
+use super::feature_editing::FeatureStep;
 use super::jobs::Build;
 use super::making::Maker;
 use super::panels::name;
@@ -62,6 +63,12 @@ pub enum Action {
     ShowExport(LayerId),
     /// Opens the panel with the features of a vector layer as rows.
     ShowTable(LayerId),
+    /// Begins to edit the values and columns of the features of a vector layer, in the panel "Table".
+    StartEditingFeatures(LayerId),
+    /// Stops editing them, once nothing would be lost with it.
+    StopEditingFeatures(LayerId),
+    /// Changes the features of a vector layer, takes that back or saves it.
+    EditFeatures(LayerId, FeatureStep),
     /// Shows the selected features of a layer whole.
     ZoomToSelected(LayerId),
     /// Asks where to save the features of a layer as a new file: all, or only the selected ones.
@@ -214,6 +221,7 @@ impl Panel<'_> {
                         "Zoom to layer",
                         "Style",
                         "Table",
+                        "Edit",
                         "Save as",
                         "Move up",
                         "Move down",
@@ -227,7 +235,13 @@ impl Panel<'_> {
                         ("Style", any_file.map(Action::ShowStyle)),
                         ("Table", is_vector.then_some(Action::ShowTable(id))),
                         ("Analyse", file.map(Action::ShowAnalysis)),
-                        ("Edit", file.map(Action::ShowEditor)),
+                        (
+                            "Edit",
+                            match is_vector {
+                                true => Some(Action::StartEditingFeatures(id)),
+                                false => file.map(Action::ShowEditor),
+                            },
+                        ),
                         (export, file.map(Action::ShowExport)),
                         ("Move up", up),
                         ("Move down", down),
@@ -251,7 +265,7 @@ impl Panel<'_> {
                         if (text == "Find the file" && !is_missing) || (is_for_files && !has_file) {
                             continue;
                         }
-                        if text == "Edit" {
+                        if text == "Edit" && !is_vector {
                             ui.add_enabled_ui(!others.is_empty(), |ui| {
                                 ui.menu_button("Compare with", |ui| {
                                     for (other, name) in &others {
@@ -372,6 +386,9 @@ impl Panel<'_> {
                             ui,
                             "The file names no coordinate system. It is placed as if it had that of the map.",
                         );
+                    }
+                    if let Some(mark) = shown.edits.as_ref().and_then(|edits| edits.mark()) {
+                        note(ui, mark);
                     }
                     if let Some(problem) = &shown.style_problem {
                         warning(ui, &format!("Shown in its first look: {problem}"));

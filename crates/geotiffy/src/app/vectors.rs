@@ -32,6 +32,8 @@ pub struct VectorShown {
     pub selected: super::table::Selected,
     /// What is drawn around the selected features.
     pub outlined: Option<super::table::Outlined>,
+    /// The edits to the values and columns of the features, from "Edit" on. The features above are as they make them.
+    pub edits: Option<super::feature_editing::FeatureEdits>,
 }
 
 /// A style that was asked for, or `None` when no file was chosen.
@@ -267,6 +269,7 @@ impl App {
             left_out: None,
             selected: Default::default(),
             outlined: None,
+            edits: None,
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
@@ -306,6 +309,7 @@ impl App {
             shown.problem = None;
             // The file may hold other features now.
             shown.selected.clear();
+            shown.edits = None;
         }
         shown.placed = match is_placed_here {
             true => opened.placed.map(Arc::new),
@@ -568,7 +572,7 @@ impl App {
     }
 
     /// Places a vector layer on the map as it is now, from the features that are in memory.
-    fn place_vector_again(&mut self, layer: LayerId, context: &egui::Context) {
+    pub(super) fn place_vector_again(&mut self, layer: LayerId, context: &egui::Context) {
         // A file that is being read again is read once more, and placed on the map as it is now: placing alone would end
         // the reading without a word.
         let is_reloading = |job: &VectorJob| job.layer == layer && job.is_reload;

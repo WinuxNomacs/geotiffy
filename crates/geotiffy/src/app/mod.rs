@@ -10,6 +10,7 @@ mod computing;
 mod downloads;
 mod editing;
 mod exporting;
+mod feature_editing;
 mod file_layers;
 mod files;
 mod flowing;
@@ -621,6 +622,7 @@ impl App {
         self.show_about_file(&context);
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
+        actions.extend(self.feature_editing_key(&context));
         for action in actions {
             self.act(action, &context, frame);
         }
@@ -843,6 +845,7 @@ impl App {
         self.receive_saved_features(context);
         self.receive_overviews(context);
         self.receive_edits(context);
+        self.receive_feature_edits(context);
         self.receive_styles(context);
         self.receive_ranges(context);
         self.receive_made(context);
@@ -1533,6 +1536,9 @@ impl App {
             Action::ShowEditor(layer) => {
                 self.show_editor_of(layer);
             }
+            Action::StartEditingFeatures(layer) => self.start_editing_features(layer),
+            Action::StopEditingFeatures(layer) => self.stop_editing_features(layer),
+            Action::EditFeatures(layer, step) => self.edit_features(layer, step, context),
             Action::Edit(layer, step) => self.edit(layer, step, context),
             Action::SaveEditsAs(layer) => self.ask_where_to_save_edits(layer, context, frame),
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),

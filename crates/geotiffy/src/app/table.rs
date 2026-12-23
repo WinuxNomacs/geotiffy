@@ -5,11 +5,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Id, Rect, Sense, Ui, pos2, vec2};
-use geotiffy_core::{ColumnSummary, Entry, Expression, Features, LayerData, LayerId, Map};
+use geotiffy_core::{
+    ColumnSummary, Entry, Expression, Features, Holds, LayerData, LayerId, Map, VectorEdit,
+};
 
+use super::feature_editing::{FeatureEdits, FeatureStep};
 use super::identify::{Ring, shown};
 use super::jobs::{Job, Progress};
-use super::layers::{Action, warning};
+use super::layers::{Action, note, warning};
 use super::measuring::{Kind, Measuring};
 use super::panels::{name, name_field};
 use super::status::number_text;
@@ -196,6 +199,46 @@ pub struct Table {
     selecting: Option<(LayerId, Combine, Job<Picked>)>,
     /// The widths of the columns, for a layer as it was read.
     widths: Option<(WidthsOf, Vec<f32>)>,
+    /// The names of the columns, of the layer that sorting and the summary are for.
+    columns: Option<(LayerId, Vec<String>)>,
+    typing: Typing,
+}
+
+/// What is typed for the edits of the features.
+struct Typing {
+    /// The feature and the column of the cell being changed, and its text.
+    cell: Option<(usize, usize, String)>,
+    /// The new name of a column, in the menu of its title.
+    renaming: String,
+    new_column: String,
+    holds: Holds,
+    /// The column that "Calculate" puts values in, and the expression.
+    column: String,
+    formula: String,
+    only_selected: bool,
+}
+
+impl Typing {
+    fn new() -> Self {
+        Typing {
+            cell: None,
+            renaming: String::new(),
+            new_column: String::new(),
+            holds: Holds::Text,
+            column: String::new(),
+            formula: String::new(),
+            only_selected: false,
+        }
+    }
+}
+
+/// What a column holds, as the panel names it.
+fn kind_name(holds: Holds) -> &'static str {
+    match holds {
+        Holds::Text => "texts",
+        Holds::Whole => "whole numbers",
+        Holds::Number => "numbers",
+    }
 }
 
 impl Table {
@@ -214,6 +257,8 @@ impl Table {
             picking: None,
             selecting: None,
             widths: None,
+            columns: None,
+            typing: Typing::new(),
         }
     }
 
@@ -236,6 +281,7 @@ impl Table {
     }
 
     fn forget_choices(&mut self) {
+        self.typing = Typing::new();
         self.filter = None;
         self.sort = None;
         self.summarised = None;
@@ -284,6 +330,19 @@ impl Table {
             return;
         };
         let features = vector.features.clone();
+        // Sorting and the summary name a column by its place, which an edit may give another. The edited features come
+        // before the version of the layer changes, so the widths are measured again too.
+        let names: Vec<String> = (features.info().columns.iter())
+            .map(|column| column.name.clone())
+            .collect();
+        if self
+            .columns
+            .as_ref()
+            .is_some_and(|(known, before)| *known == layer && *before != names)
+        {
+            (self.sort, self.summarised, self.widths) = (None, None, None);
+        }
+        self.columns = Some((layer, names));
         let asked = Asked {
             layer,
             file: vector.version.file,
@@ -354,7 +413,18 @@ impl Table {
                 selected.clear();
             }
             ui.checkbox(&mut self.only_selected, "Only the selected");
+            if vector.edits.is_none()
+                && ui
+                    .button("Edit")
+                    .on_hover_text("Change the values and the columns of the features")
+                    .clicked()
+            {
+                actions.push(Action::StartEditingFeatures(layer));
+            }
         });
+        if let Some(edits) = &vector.edits {
+            self.show_editing(ui, layer, &features, (edits, &vector.selected), actions);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Pick on the map:");
             for (by, text, hint) in [
@@ -450,9 +520,11 @@ impl Table {
             false => 0.0,
         };
         let height = (ui.available_height() - summary_height).max(ROW * 3.0);
+        let editing = (vector.edits.as_ref()).map(|edits| (layer, edits.is_working()));
         ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
             let file = vector.version.file;
-            self.show_rows(ui, (&features, file), &rows, &mut vector.selected);
+            let selected = &mut vector.selected;
+            self.show_rows(ui, (&features, file), &rows, selected, (editing, actions));
         });
         if let (Some(summary), Some(column)) = (summary, self.summarised) {
             let name = features
@@ -570,6 +642,7 @@ impl Table {
         (features, file): (&Features, u64),
         rows: &[usize],
         selected: &mut Selected,
+        (editing, actions): (Option<(LayerId, bool)>, &mut Vec<Action>),
     ) {
         let info = features.info();
         let widths = self.widths(ui, (features, file), rows);
@@ -609,6 +682,19 @@ impl Table {
                             _ => (column, false),
                         });
                         self.summarised = Some(column);
+                    }
+                    if let Some((layer, is_working)) = editing {
+                        if response.secondary_clicked() {
+                            self.typing.renaming = described.name.clone();
+                        }
+                        let typing = &mut self.typing;
+                        response.context_menu(|ui| {
+                            let step = column_menu(ui, column, &mut typing.renaming, is_working);
+                            if let Some(step) = step {
+                                actions.push(Action::EditFeatures(layer, step));
+                                ui.close();
+                            }
+                        });
                     }
                     let painter = ui.painter().with_clip_rect(cell.shrink2(vec2(2.0, 0.0)));
                     if response.hovered() {
@@ -653,6 +739,15 @@ impl Table {
                             let (place, response) =
                                 ui.allocate_exact_size(vec2(whole, ROW), Sense::click());
                             name(&response, &format!("Feature {}", row + 1));
+                            if let Some((_, false)) = editing
+                                && response.double_clicked()
+                                && let Some(pointer) = response.interact_pointer_pos()
+                                && let Some(column) =
+                                    column_at(&widths, pointer.x - place.left() - NUMBERS)
+                            {
+                                let text = typed_text(features, row, column);
+                                self.typing.cell = Some((row, column, text));
+                            }
                             if response.clicked() {
                                 match click_modifiers(ui).command {
                                     true => selected.toggle(row),
@@ -660,7 +755,8 @@ impl Table {
                                 }
                             }
                             let is_selected = selected.rows().contains(&row);
-                            let painter = ui.painter();
+                            // A field may be put in a cell meanwhile.
+                            let painter = ui.painter().clone();
                             if is_selected {
                                 painter.rect_filled(place, 0.0, chosen);
                             } else if index % 2 == 1 {
@@ -683,6 +779,28 @@ impl Table {
                                 let cell =
                                     Rect::from_min_size(pos2(left, place.top()), vec2(width, ROW));
                                 left += width;
+                                if let Some((layer, _)) = editing
+                                    && let Some((typed_row, typed_column, text)) =
+                                        &mut self.typing.cell
+                                    && (*typed_row, *typed_column) == (row, column)
+                                {
+                                    match type_in_cell(ui, cell, text) {
+                                        Some(true) => {
+                                            let value = std::mem::take(text);
+                                            let set = VectorEdit::Set {
+                                                feature: row,
+                                                column,
+                                                value,
+                                            };
+                                            let step = FeatureStep::Edit(set);
+                                            actions.push(Action::EditFeatures(layer, step));
+                                            self.typing.cell = None;
+                                        }
+                                        Some(false) => self.typing.cell = None,
+                                        None => {}
+                                    }
+                                    continue;
+                                }
                                 let Some((text, is_number)) = entry_text(features, row, column)
                                 else {
                                     continue;
@@ -733,6 +851,213 @@ impl Table {
             .collect();
         self.widths = Some((key, widths.clone()));
         widths
+    }
+
+    /// What edits the features: undo, redo and save, a new column, and values worked out by an expression.
+    fn show_editing(
+        &mut self,
+        ui: &mut Ui,
+        layer: LayerId,
+        features: &Features,
+        (edits, selected): (&FeatureEdits, &Selected),
+        actions: &mut Vec<Action>,
+    ) {
+        let step = |step| Action::EditFeatures(layer, step);
+        let is_working = edits.is_working();
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Editing:");
+            let undo = ui
+                .add_enabled(edits.can_undo(), egui::Button::new("Undo"))
+                .on_hover_text("Take the last edit back (Ctrl+Z)");
+            if undo.clicked() {
+                actions.push(step(FeatureStep::Undo));
+            }
+            let redo = ui
+                .add_enabled(edits.can_redo(), egui::Button::new("Redo"))
+                .on_hover_text("Make the edit again that was taken back (Ctrl+Y)");
+            if redo.clicked() {
+                actions.push(step(FeatureStep::Redo));
+            }
+            let save = ui.add_enabled(edits.can_save(), egui::Button::new("Save"));
+            let save = match edits.why_not_into_file() {
+                Some(why) => save.on_disabled_hover_text(format!(
+                    "{why}. \"Save as\" in the menu of the layer writes a new file."
+                )),
+                None => save
+                    .on_hover_text("Write the edits into the file (Ctrl+S)")
+                    .on_disabled_hover_text("Nothing to save yet, or an edit is still being made."),
+            };
+            if save.clicked() {
+                actions.push(step(FeatureStep::Save));
+            }
+            let done = ui
+                .add_enabled(
+                    !edits.is_at_risk() || edits.is_lost(),
+                    egui::Button::new("Done"),
+                )
+                .on_hover_text("Stop editing")
+                .on_disabled_hover_text("Save the edits, or take them back, first.");
+            if done.clicked() {
+                actions.push(Action::StopEditingFeatures(layer));
+            }
+            if is_working {
+                ui.spinner();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let typing = &mut self.typing;
+            let field = egui::TextEdit::singleline(&mut typing.new_column)
+                .hint_text("name")
+                .desired_width(120.0);
+            let field = ui.add(field);
+            name_field(&field, "Name of the new column", &typing.new_column);
+            let label = ui.label("of");
+            egui::ComboBox::from_id_salt("table new column")
+                .selected_text(kind_name(typing.holds))
+                .show_ui(ui, |ui| {
+                    for holds in [Holds::Text, Holds::Whole, Holds::Number] {
+                        ui.selectable_value(&mut typing.holds, holds, kind_name(holds));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            let name = typing.new_column.trim().to_owned();
+            let add = ui
+                .add_enabled(
+                    !name.is_empty() && !is_working,
+                    egui::Button::new("Add column"),
+                )
+                .on_hover_text("Add an empty column");
+            if add.clicked() {
+                let holds = typing.holds;
+                actions.push(step(FeatureStep::Edit(VectorEdit::AddColumn {
+                    name,
+                    holds,
+                })));
+                typing.new_column.clear();
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let typing = &mut self.typing;
+            let column = egui::TextEdit::singleline(&mut typing.column)
+                .hint_text("column")
+                .desired_width(90.0);
+            let column = ui.add(column).on_hover_text(
+                "The column that gets the values. A new one is added, of the kind that the expression gives",
+            );
+            name_field(&column, "Column to calculate", &typing.column);
+            ui.label("=");
+            let formula = egui::TextEdit::singleline(&mut typing.formula)
+                .hint_text("height * 0.3048")
+                .desired_width(200.0);
+            let formula = ui.add(formula).on_hover_text(
+                "An expression over the columns, as the one that selects takes them",
+            );
+            name_field(&formula, "Expression to calculate", &typing.formula);
+            let can_choose = !selected.is_empty();
+            ui.add_enabled(
+                can_choose,
+                egui::Checkbox::new(&mut typing.only_selected, "For the selected only"),
+            );
+            let only_selected = typing.only_selected && can_choose;
+            let (name, text) = (typing.column.trim(), typing.formula.trim());
+            let is_typed = !name.is_empty() && !text.is_empty();
+            let calculate = ui
+                .add_enabled(is_typed && !is_working, egui::Button::new("Calculate"))
+                .on_hover_text(match only_selected {
+                    true => "Put what the expression gives in the column, for the selected features",
+                    false => "Put what the expression gives in the column, for every feature",
+                });
+            if calculate.clicked() {
+                let among = only_selected.then(|| selected.rows().iter().copied().collect());
+                let edit = VectorEdit::Calculate {
+                    column: name.to_owned(),
+                    expression: text.to_owned(),
+                    among,
+                };
+                actions.push(step(FeatureStep::Edit(edit)));
+            }
+        });
+        match &edits.said {
+            Some(Ok(said)) => note(ui, said),
+            Some(Err(problem)) => warning(ui, problem),
+            None if features.is_empty() => {}
+            None => {
+                ui.weak("Double-click a cell to change it, or right-click the name of a column.");
+            }
+        }
+    }
+}
+
+/// The menu of the title of a column while its features are edited: another name, or none of it.
+fn column_menu(
+    ui: &mut Ui,
+    column: usize,
+    renaming: &mut String,
+    is_working: bool,
+) -> Option<FeatureStep> {
+    let mut step = None;
+    ui.add_enabled_ui(!is_working, |ui| {
+        ui.horizontal(|ui| {
+            let field = egui::TextEdit::singleline(renaming).desired_width(140.0);
+            let field = ui.add(field);
+            name_field(&field, "New name of the column", renaming);
+            let entered =
+                field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            let name = renaming.trim().to_owned();
+            let rename = ui.add_enabled(!name.is_empty(), egui::Button::new("Rename"));
+            if !name.is_empty() && (rename.clicked() || entered) {
+                step = Some(FeatureStep::Edit(VectorEdit::RenameColumn { column, name }));
+            }
+        });
+        if ui
+            .button("Remove")
+            .on_hover_text("Take the column away")
+            .clicked()
+        {
+            step = Some(FeatureStep::Edit(VectorEdit::RemoveColumn { column }));
+        }
+    });
+    step
+}
+
+/// The column at so many points from the left of the first one.
+fn column_at(widths: &[f32], x: f32) -> Option<usize> {
+    let mut left = 0.0;
+    for (column, width) in widths.iter().enumerate() {
+        if (left..left + width).contains(&x) {
+            return Some(column);
+        }
+        left += width;
+    }
+    None
+}
+
+/// A field over a cell to type its new value in. `Some(true)` once it is entered, `Some(false)` when it is given up.
+fn type_in_cell(ui: &mut Ui, cell: Rect, text: &mut String) -> Option<bool> {
+    let field = egui::TextEdit::singleline(text).margin(vec2(2.0, 0.0));
+    let field = ui.put(cell, field);
+    name_field(&field, "Value of the cell", text);
+    if !field.has_focus() && !field.lost_focus() {
+        field.request_focus();
+    }
+    let keys = |key| ui.input(|input| input.key_pressed(key));
+    if keys(egui::Key::Escape) {
+        return Some(false);
+    }
+    if field.lost_focus() {
+        return Some(keys(egui::Key::Enter));
+    }
+    None
+}
+
+/// What a feature has in a column, as it is typed to change it.
+fn typed_text(features: &Features, row: usize, column: usize) -> String {
+    match features.entry(row, column) {
+        Some(Entry::Text(text)) => text.to_owned(),
+        Some(Entry::Whole(number)) => number.to_string(),
+        Some(Entry::Number(number)) => number.to_string(),
+        None => String::new(),
     }
 }
 

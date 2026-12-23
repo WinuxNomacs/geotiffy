@@ -82,6 +82,11 @@ impl VectorEditing {
         Ok(lost)
     }
 
+    /// Whether the edits can be saved into the file, and if not, why.
+    pub fn can_save(&self) -> Result<()> {
+        self.saved_as().map(drop)
+    }
+
     /// Writes the edits into the file the features were read from. When it fails or is stopped, the file is as it was.
     pub fn save(&mut self, on_progress: OnProgress) -> Result<()> {
         let path = self.first().info.path.clone();
@@ -278,8 +283,16 @@ impl VectorEditing {
                 }
             }
         }
+        // GeoJSON leaves out what a feature has never been given, so a new column without values would be gone: it is
+        // given empty values.
+        let is_geojson = file == LineFile::GeoJson;
+        let writes = |row: usize, column: usize| {
+            self.differs(origins, row, Some(column))
+                || (is_geojson && origins[column].is_none() && now.entry(row, column).is_none())
+        };
+        let columns = 0..now.info.columns.len();
         let changed: Vec<usize> = (0..now.len())
-            .filter(|&row| self.differs(origins, row, None))
+            .filter(|&row| columns.clone().any(|column| writes(row, column)))
             .collect();
         for (count, &row) in changed.iter().enumerate() {
             if count % BETWEEN_REPORTS == 0 {
@@ -294,9 +307,7 @@ impl VectorEditing {
                 )));
             };
             // A value not changed is left as the file has it: a date or a list is read as a text.
-            for column in (0..now.info.columns.len())
-                .filter(|&column| self.differs(origins, row, Some(column)))
-            {
+            for column in columns.clone().filter(|&column| writes(row, column)) {
                 match now.entry(row, column) {
                     None => feature.set_field_null(column)?,
                     Some(Entry::Text(text)) => feature.set_field_string(column, text)?,

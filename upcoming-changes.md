@@ -589,7 +589,13 @@ Progress (on `vector-editing-2`):
   returns a `VectorEditing`: `calculate` (with `where` or `rows`), `set`, `add_column`, `remove_column`, `rename_column`, undo and redo,
   `columns`, `features` and `select` as edited, `save` (with `NotKept` warnings first; the `Vector` tells of the new file afterwards, and
   a table without a header is read with its place columns where they moved), `save_as` and `with`, which warns of unsaved edits.
-- **Next:** the window ("Edit" in the menu of a vector layer, and the panel "Table").
+- **Built and tested, 2026-12-23: the window** (`crates/geotiffy/src/app/feature_editing.rs`, the panel "Table" in `app/table.rs`; 2 tests
+  in `app/tests/table.rs`, seen to fail on eight breaks). "Edit" in the menu of a vector layer opens the panel "Table" with a row "Editing:"
+  ("Undo", "Redo", "Save", "Done", "Add column", "Calculate" for the selected or all); a double-click on a cell changes it, a right click on a
+  column's name renames or removes it. Each step runs in the background; the map shows the features as edited. Ctrl+Z, Ctrl+Y and Ctrl+S,
+  the mark of unsaved edits in the panel "Layers", and the questions before removing the layer or closing work as for rasters. A GeoJSON now
+  keeps a new column that has no values yet (GDAL leaves a field out of a feature that was never given it), with a test.
+- **Next:** the documents (README, CHANGELOG) and the check of the real window.
 
 ### What can go wrong (each gets a test)
 
