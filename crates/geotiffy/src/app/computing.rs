@@ -4,9 +4,9 @@
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Candidate as Signs, Channel, Choice, Colours, Formula, Index, Levels, Light, LineFile, LiveOf,
-    Numbers, Part, Patches, Polygonize, Ramp, Reclassification, Row, Rule, Statistic, Style, Task,
-    Terrain, UniqueValues, choose,
+    Candidate as Signs, Channel, Choice, Colours, ContourLines, ContourOptions, Formula, Index,
+    Levels, Light, LineFile, LiveOf, Numbers, Part, Patches, Polygonize, Ramp, Reclassification,
+    Row, Rule, Statistic, Style, Task, Terrain, UniqueValues, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -138,6 +138,9 @@ pub struct Computing {
     interval: String,
     base: String,
     heights: String,
+    /// Whether every fifth contour is marked as an index line, and the length in metres, as typed, of the shortest ring kept.
+    marks_index: bool,
+    shortest_ring: String,
     lines: LineFile,
     /// The size in pixels below which polygons are left out. Empty keeps all.
     leave_out: String,
@@ -182,6 +185,8 @@ impl Computing {
             interval: String::new(),
             base: String::new(),
             heights: String::new(),
+            marks_index: false,
+            shortest_ring: String::new(),
             lines: LineFile::GeoJson,
             leave_out: String::new(),
             areas: LineFile::GeoPackage,
@@ -902,6 +907,19 @@ impl Computing {
             let hint = "In the units of the values, with spaces or semicolons between them";
             field(ui, "Heights:", &mut self.heights, "100 250 500", hint);
         }
+        ui.checkbox(&mut self.marks_index, "Mark every fifth line")
+            .on_hover_text(
+                "As an index line, counted from the height that has a line or from the lowest typed: on the layer INDEX of \
+                 a drawing, and with 1 in the column \"index\" of the other files",
+            );
+        let hint = "Lines that end where they begin and are shorter than this, in metres on the ground, are left out: specks";
+        field(
+            ui,
+            "Leave out rings shorter than:",
+            &mut self.shortest_ring,
+            "keep all",
+            hint,
+        );
         choice(ui, "File:", lines_text(self.lines), |ui| {
             for kind in LineFile::ALL {
                 ui.selectable_value(&mut self.lines, kind, lines_text(kind));
@@ -933,11 +951,15 @@ impl Computing {
                 self.show_start_over(ui);
             });
         ui.separator();
-        match self.levels(usual) {
-            Ok(levels) => {
+        match self
+            .levels(usual)
+            .and_then(|levels| Ok((levels, self.marking()?)))
+        {
+            Ok((levels, marking)) => {
                 let recipe = Recipe::Contours {
                     band,
                     levels,
+                    marking,
                     kind: self.lines,
                 };
                 (self.making).ask(recipe, vec![raster.source.clone()], around);
@@ -1225,6 +1247,27 @@ impl Computing {
             text => number(text)?,
         };
         Ok(Levels::Every { interval, base })
+    }
+
+    /// Which contours are marked and left out, or why what is typed says none.
+    fn marking(&self) -> Result<ContourOptions, String> {
+        let shortest_ring = match self.shortest_ring.trim() {
+            "" => None,
+            text => match text.parse::<f64>() {
+                Ok(length) if length.is_finite() && length > 0.0 => Some(length),
+                _ => {
+                    return Err(
+                        "The length of the shortest ring has to be a number of metres above 0."
+                            .into(),
+                    );
+                }
+            },
+        };
+        Ok(ContourOptions {
+            // The lines that the style "Contour lines" draws heavier.
+            index_every: self.marks_index.then_some(ContourLines::HEAVIER as usize),
+            shortest_ring,
+        })
     }
 
     /// Asks for what comes of one layer, or says why that cannot be done.

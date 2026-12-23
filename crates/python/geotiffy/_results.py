@@ -473,6 +473,8 @@ class Contours:
     lines: int
     lowest: float
     highest: float
+    left_out: int = 0
+    """The rings shorter than the shortest to keep."""
 
 
 @dataclass(frozen=True)
