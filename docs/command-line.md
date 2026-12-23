@@ -14,7 +14,7 @@ geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator 
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
-geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --level plane|lowest] [--polygons ...] [--nodata ...] ...
+geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --level plane|lowest | --copy-from FILE [--copy-bands ...] [--meet-edge]] [--polygons ...] [--nodata ...] ...
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -635,9 +635,10 @@ worked out from the old ones:
 | `--add VALUE` | What they mean plus this, one value for all bands or one for each (`--add=-0.35`, `--add 10,0,0`) |
 | `--multiply FACTOR` | What they mean times this, in the same way |
 | `--level plane\|lowest` | Heights from the ground around them: from the pixels with data beside them, at a side or a corner, that are not chosen. `plane` takes the plane closest to those, by least squares, and `lowest` the lowest of them, level. For a building on a slope, where `--fill` falls short. Classes are refused, and so is `--everywhere`, which leaves nothing around; pixels around that lie on one line, as along the edge of the file, give no plane |
+| `--copy-from FILE` | What the pixels of another raster file mean where these lie: mixed bilinearly onto them, or from its nearest pixel for classes, and converted to the unit of the band when both files say theirs (m and ft, say). Band by band by their numbers, or as `--copy-bands 2` (one for all) or `--copy-bands 3,2,1` (one for each) says. Pixels that it has no data for stay as they were, and the command says how many. `--meet-edge` adds the median of how much higher the pixels around the chosen ones are than the other file there, so that a patch from another survey meets the heights at its edge, and says how much that was; classes and `--everywhere` are refused with it |
 | `--smooth PIXELS` | The mean of the pixels with data at most this many pixels away, from 1 to 50, the nearer counting more (a bell curve whose standard deviation is half that). Pixels around those chosen count but stay. Classes and palettes are refused: sieve is for them |
 
-Pixels without data stay so, except with `--fill`. Values that the file cannot hold are cut off at its lowest or highest, and a value
+Pixels without data stay so, except with `--fill` and `--copy-from`. Values that the file cannot hold are cut off at its lowest or highest, and a value
 that would be the nodata value gets the one beside it; the command says how many were cut off. Which pixels:
 
 | Option | Changes |

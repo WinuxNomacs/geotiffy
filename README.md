@@ -261,7 +261,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
   a brush paints, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
   surface; "Smooth what is filled" evens out the seams in large areas), levelled to the ground around them (a plane through it, or its
-  lowest, for a building on a slope), raised or lowered, multiplied, or smoothed. It also corrects what the file says about itself: its coordinate system, the value for no data, the names and
+  lowest, for a building on a slope), copied from another layer (a patch from another survey, which can meet the heights at its
+  edge), raised or lowered, multiplied, or smoothed. It also corrects what the file says about itself: its coordinate system, the value for no data, the names and
   units of its bands, and its metadata. The map and every tool show the edits at once, and the file changes only with "Save" (Ctrl+S).
   "Undo" (Ctrl+Z) takes back any edit until the layer is closed, also after saving. "Keep the old file" leaves the old one beside the new.
 - Old coordinate systems, such as NAD27, OSGB36 or ED50, are converted with the official correction grids of the USA, Canada,

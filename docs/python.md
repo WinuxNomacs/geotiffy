@@ -265,7 +265,9 @@ with surface.edit() as edit:
 
 **What they get** is said by `set`, `add`, `multiply`, `fill` (values from the data around, so that an object is gone), `smooth` and
 `level` (heights from the ground beside the pixels, for a building on a slope: `level(outline=house)` takes the plane closest to it,
-and `level("lowest", outline=house)` its lowest pixel). Each returns how many pixels it changed, and what it could not do.
+and `level("lowest", outline=house)` its lowest pixel) and `copy_from` (what another file holds where the pixels lie, in their unit:
+`copy_from("survey.tif", outline=patch, meet_edge=True)` raises or lowers it to meet the heights around the patch, and `shifted` says by
+how much). Each returns how many pixels it changed, and what it could not do.
 
 `edit.describe` changes what the file says about itself:
 

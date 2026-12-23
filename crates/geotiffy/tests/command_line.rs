@@ -3797,6 +3797,21 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
     ]);
     assert_eq!(printed, "1 pixel copied\n");
     assert_eq!(pixel("back.tif", 50, 50), before(50, 50));
+    // The west of the file with holes has none.
+    let printed = works(&[
+        "sample.tif",
+        "half.tif",
+        "--everywhere",
+        "--copy-from",
+        "holes.tif",
+    ]);
+    assert_eq!(
+        printed,
+        format!(
+            "{} pixels copied\n{left} have no data in the other file, and stay as they were\n",
+            300 * 200 - left
+        )
+    );
     works(&["sample.tif", "lower.tif", "--everywhere", "--add=-1"]);
     let printed = works(&["sample.tif", "met.tif", area, "--copy-from", "lower.tif"]);
     assert_eq!(printed, "6 pixels copied\n");

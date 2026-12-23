@@ -223,6 +223,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Levelled to the ground around:** in the panel "Edit", "They are:" "Levelled to the ground around" gives the chosen pixels the plane
   through the pixels beside them, or their lowest, which removes a building from a surface on a slope where filling from around falls
   short. `geotiffy edit ... --level plane|lowest`, and `edit.level()` in Python.
+- **Copied from another layer:** in the panel "Edit", "Copied from another layer" gives the chosen pixels what another layer holds
+  there, in their unit, such as a patch from another survey; "Meet the heights at the edge" raises or lowers it by the median
+  difference around the patch. Pixels that the other layer has no data for stay as they were. `geotiffy edit ... --copy-from FILE
+  [--copy-bands ...] [--meet-edge]`, and `edit.copy_from()` in Python.
 
 ## 0.1.0 - 2026-12-16
 

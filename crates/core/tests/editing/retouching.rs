@@ -499,8 +499,14 @@ fn levelling_gives_the_chosen_pixels_the_plane_or_the_lowest_of_the_ground_aroun
 /// Where [`placed`] puts the pixels, in UTM zone 31 north.
 const PLACED: [f64; 6] = [500_000.0, 10.0, 0.0, 4_983_000.0, 0.0, -10.0];
 
-/// The ground of [`write_building`] 5 m lower, in feet, as another survey of part of it: it starts 10 pixels left of the
-/// building and 10 above it, ends 10 pixels short of its right side and 10 below it, and has a gap of its own.
+/// How much higher than 5 m below the ground [`write_survey_in_feet`] lies, so that the differences around the building have
+/// a median that only the right pixels give.
+fn wobble(x: usize, y: usize) -> f64 {
+    [-1.0, 0.0, 1.0][(x + y) % 3]
+}
+
+/// The ground of [`write_building`] 5 m lower and wobbling, in feet, as another survey of part of it: it starts 10 pixels left
+/// of the building and 10 above it, ends 10 pixels short of its right side and 10 below it, and has a gap of its own.
 fn write_survey_in_feet(path: &Path) {
     let (corner, size) = ((470, 290), (120, 260));
     let values: Vec<f32> = (0..size.0 * size.1)
@@ -508,7 +514,9 @@ fn write_survey_in_feet(path: &Path) {
             let (x, y) = (corner.0 + index % size.0, corner.1 + index / size.0);
             match (x, y) {
                 (500, 350) => NODATA as f32,
-                _ => ((100.0 + 0.2 * x as f64 - 0.1 * y as f64 - 5.0) / 0.3048) as f32,
+                _ => {
+                    ((100.0 + 0.2 * x as f64 - 0.1 * y as f64 - 5.0 + wobble(x, y)) / 0.3048) as f32
+                }
             }
         })
         .collect();
@@ -567,7 +575,7 @@ fn copying_brings_the_values_of_another_file_onto_the_chosen_pixels_and_can_meet
             let (x, y) = (index % SIDE.0, index / SIDE.0);
             if building.contains(&(x, y)) && x < 590 && (x, y) != (500, 350) {
                 // The gap of the building gets data too.
-                let expected = ground(x, y) - lower;
+                let expected = ground(x, y) - lower + wobble(x, y);
                 assert!(
                     (now - expected).abs() < 1e-3,
                     "{meets_edge} at {x}, {y}: {now}"

@@ -205,7 +205,41 @@ def test_pixels_are_copied_from_another_file_and_meet_the_heights_at_the_edge(hi
         assert np.allclose(edit.view().read(), heights, atol=1e-4, equal_nan=True)
         with pytest.raises(geotiffy.Error, match="no band 2"):
             edit.copy_from(lower, copy_bands=2, outline=building)
+        edit.undo()
+        # Its own offset counts: the copy meets heights 100 higher.
+        edit.describe(offset=100)
+        assert edit.copy_from(lower, meet_edge=True, outline=building).shifted == [pytest.approx(102, abs=1e-4)]
         edit.close()
+
+
+def test_bands_are_copied_by_their_numbers_or_as_asked_and_classes_from_the_nearest_pixel(tmp_path):
+    place = {"crs": 32631, "bounds": (500000, 4982400, 500800, 4983000)}
+    pixels = np.random.default_rng(2).integers(10, 200, (3, 60, 80), "uint8")
+    own, other = tmp_path / "own.tif", tmp_path / "other.tif"
+    geotiffy.write(own, pixels, **place)
+    geotiffy.write(other, pixels[::-1].copy(), **place)
+    with geotiffy.open(own).edit() as edit:
+        edit.copy_from(other, everywhere=True)
+        assert same(edit.view().read(None), pixels[::-1])
+        edit.copy_from(other, copy_bands=(3, 2, 1), everywhere=True)
+        assert same(edit.view().read(None), pixels)
+        edit.close()
+    # A ramp on pixels of 7 m copied into classes: each takes the pixel of the ramp under its middle, as it is, rounded.
+    classes = np.where((ROWS[:60, :80] // 4 + COLUMNS[:60, :80] // 4) % 2 == 0, 10, 200).astype("uint8")
+    own, other = tmp_path / "classes.tif", tmp_path / "ramp.tif"
+    geotiffy.write(own, classes, **place)
+    west, _, _, north = place["bounds"]
+    ramp = (0.5 * COLUMNS[:60, :80] + 3.3 * ROWS[:60, :80]).astype("float32")
+    geotiffy.write(other, ramp, crs=32631, bounds=(west, north - 60 * 7, west + 80 * 7, north))
+    with geotiffy.open(own).edit() as edit:
+        edit.copy_from(other, everywhere=True)
+        copied = edit.view().read()
+        edit.close()
+    rows, columns = (ROWS[:60, :80] * 10 + 5) // 7, (COLUMNS[:60, :80] * 10 + 5) // 7
+    covered = (rows < 60) & (columns < 80)
+    nearest = ramp[np.minimum(rows, 59), np.minimum(columns, 79)]
+    assert same(copied[covered], np.floor(nearest[covered] + 0.5))
+    assert same(copied[~covered], classes[~covered])
 
 
 def test_steps_are_undone_and_redone(hills, heights, tmp_path):
