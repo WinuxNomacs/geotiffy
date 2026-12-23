@@ -5279,3 +5279,67 @@ fn a_statistic_around_each_pixel_is_made_from_the_command_line() {
     assert_eq!(code, Some(2));
     assert!(errors.contains("--within"), "{errors}");
 }
+
+#[test]
+fn what_is_not_ground_is_marked_and_filled_from_the_command_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let done = (Some(0), String::new());
+    // Ground that rises 2 m in 100, and on it a building 20 m square and 8 m high.
+    let building =
+        |column: usize, row: usize| (40..60).contains(&column) && (30..50).contains(&row);
+    let site = at("site.tif");
+    test_files::write_surface(Path::new(&site), (100, 80), 1.0, |column, row| {
+        0.02 * column as f32 + if building(column, row) { 8.0 } else { 0.0 }
+    });
+    let mask = at("mask.tif");
+    assert_eq!(run(&["not-ground", &site, &mask]), done);
+    let stats = |file: &str| run_json(&["stats", file, "--json"])["bands"][0].clone();
+    let marked = stats(&mask);
+    assert_eq!(
+        (&marked["lowest"], &marked["highest"]),
+        (&json!(1.0), &json!(1.0))
+    );
+    let pixels = marked["pixels_with_data"].as_u64().unwrap();
+    assert!((380..=400).contains(&pixels), "{pixels} pixels marked");
+
+    let bare = at("bare.tif");
+    assert_eq!(
+        run(&["edit", &site, &bare, "--marked-by", &mask, "--fill"]),
+        done
+    );
+    let highest = stats(&bare)["highest"].as_f64().unwrap();
+    assert!(highest < 2.1, "the highest is {highest} m");
+
+    let (code, errors) = run(&["not-ground", &site, &at("no.tif"), "--slope", "0"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("the slope of the ground"), "{errors}");
+    let nothing = at("nothing.tif");
+    test_files::write_surface(Path::new(&nothing), (100, 80), 1.0, |_, _| 0.0);
+    let (code, errors) = run(&[
+        "edit",
+        &site,
+        &at("no.tif"),
+        "--marked-by",
+        &nothing,
+        "--fill",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("marks none of the pixels"), "{errors}");
+    let (code, errors) = run(&[
+        "edit",
+        &site,
+        &at("no.tif"),
+        "--marked-by",
+        &mask,
+        "--everywhere",
+        "--fill",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--marked-by"), "{errors}");
+}

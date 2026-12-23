@@ -271,7 +271,8 @@ fn lowest_in_cells(
             let cells = &mut lowest[(y / high) * size.0..][..size.0];
             for (x, &value) in row.iter().enumerate() {
                 let cell = &mut cells[x / wide];
-                if value.is_finite() && !(value * unit >= *cell) {
+                // An empty cell is NaN.
+                if value.is_finite() && (cell.is_nan() || value * unit < *cell) {
                     *cell = value * unit;
                 }
             }
