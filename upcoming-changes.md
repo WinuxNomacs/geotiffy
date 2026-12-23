@@ -437,7 +437,7 @@ becomes the message "the operation failed on feature N", never a crash.
   metres that GeoJSON turns into degrees.
 - **Writers of our own for KML, KMZ, GPX and CSV** (the user, 2026-12-23). They keep everything of the original file that the edit did not
   change: a KML's styles, folders, overlays and elements our reader passes over stay as they were, and only the features changed are
-  written anew; a KMZ keeps its pictures. GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
+  written anew; a KMZ keeps its pictures and every other file in it, such as a DJI mission's WPML (see "Open decisions"). GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
   extensions, and a CSV holds points only: what does not fit is said before saving.
 - **Selection** lives with the layer in the window, drawn over the map and in 3D. Every tool takes "Only the selected features" when there are
   some; the command line takes `--where <expression>`, and Python a list of rows or the expression.
@@ -4958,6 +4958,10 @@ QGIS is GPL-2.0 and this program is MIT or Apache-2.0: follow its behaviour, but
   - **For WebODM the better way** is a plugin that runs Geotiffy on the server, beside the files, through the Python SDK: WebODM's plugins can bring Python
     packages, pages and background jobs. The browser then only shows pictures and sends what was drawn. So the SDK should need no window, draw any part
     of a map to a picture, and make every edit that the window makes.
+- DJI WPML in KMZ files, for better editing and writing of KMZ, and with it route planning for drone flights (the user, 2026-12-23, for
+  later): to be reviewed, and the route planning mirrored from the open-source web mission planner the user owns (which project, and its
+  licence, to be given when it is planned). Not placed yet. Until then the KMZ writer of the vector phase keeps every file of a KMZ that it
+  does not change, such as the `wpmz` folder of a DJI mission (from training knowledge, to be checked), so that no mission is lost on saving.
 - WebP, LZMA and JPEG XL compression, each of which needs one more library (after the first release: JPEG XL and WebP files
   are marked "Later" in the feature list).
 
