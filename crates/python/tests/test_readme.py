@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 26, **addresses)
+        script = run_examples("docs/python.md", 27, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -164,6 +164,9 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "openstreetmap © OpenStreetMap contributors None" in printed and "100%" in printed
     assert "0 ('polygons',) {'field': 'south'} None" in printed
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
+    assert "['nr', 'checked', 'label'] True" in printed and "Column(name='label', kind='text')" in printed
+    survey = (folder / "survey.csv").read_text().splitlines()
+    assert survey[:2] == ["nr;x;y;z;checked;label", "1;391500,5;5817500;61,5;yes;point 1"]
     assert "photo 256 256 4" in printed
     # The survey lies about as far below the surface as the geoid lies above the ellipsoid in Berlin.
     assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM96)" in printed

@@ -374,8 +374,8 @@ both = geotiffy.Project([geotiffy.Layer("site.gpkg", layer="roads"), geotiffy.La
 - Tables of a GeoPackage that have no shapes are not listed.
 - The style of a layer is kept beside the file under the name of the layer (`site.gpkg.roads.style.json`), also when the file has
   only that one.
-- A GeoPackage is only read: nothing is written into it or beside it. While another program has not finished writing its changes
-  to it, it is refused.
+- Only `edit`, below, writes into a GeoPackage, and nothing is written beside it. While another program has not finished writing its
+  changes to it, it is refused.
 
 A GeoPackage holds rasters too, each with a name. `rasters` lists them without reading their pixels, and `open` and `Layer` take
 the name of one:
@@ -498,6 +498,34 @@ points.save_picture("points.png", 500, style=geotiffy.VectorStyle("#e6194b", poi
 - A table never names a coordinate system: `crs` says what its numbers are in, which a picture with a basemap needs.
 - In a project it is a layer with the same options: `geotiffy.Layer("survey.csv", columns=("x", "y"), crs=25833)`. The project file
   keeps how the table is read, with the names of the header, so that the layer still finds its columns when the table gets more.
+
+`edit` changes the values and the columns of the features, step by step, with undo, and `save` writes them into the file, in its own
+format:
+
+```python
+with points.edit() as edit:
+    edit.add_column("checked")
+    edit.set(0, "checked", "yes")
+    edit.calculate("label", "'point ' || nr", where="nr <> 3")
+    print([column.name for column in edit.columns], edit.can_undo)
+    edit.save()
+print(points.columns[-1])
+```
+
+- `calculate(column, expression, where=..., rows=[...])` puts in a column what an expression gives, for all features or some; a
+  column that is not there is added, of the kind the expression gives. `set(feature, column, value)` puts one value, `None` for
+  none. `add_column(name, kind)` takes "text", "whole number" or "number"; `remove_column` and `rename_column` take the name.
+  Each returns a `VectorEdited`: how many features `changed`, how many numbers were `rounded` into a column of whole numbers, and
+  whether anything `is_different`.
+- `undo`, `redo`, `can_undo`, `can_redo` and `has_unsaved` work as for rasters, and `columns`, `features` and `select` tell the
+  features as they are with the edits so far.
+- `save` writes into the file itself: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX or table of points anew,
+  with all of its text that the edits do not touch, and in a KMZ every other file in it. The new version is read back and compared,
+  and then takes the place of the file in one step. What the file will not keep is a `geotiffy.NotKept` warning first, such as the
+  names that a Shapefile cuts short, or a file not in UTF-8 that is saved in UTF-8. A file that something else changed since `edit`
+  read it is refused, and so is DXF, which is only read. The vector that the edits started from tells of the new file afterwards.
+- `save_as("checked.gpkg")` writes them into a new GeoPackage, GeoJSON or Shapefile instead, and returns it opened.
+- At the end of `with`, edits that were not saved are given up, with a `geotiffy.UnsavedEdits` warning.
 
 ## Projects
 

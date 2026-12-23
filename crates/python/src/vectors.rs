@@ -90,7 +90,7 @@ type ToldLayer = (String, &'static str, Option<u64>, Option<Described>);
 
 /// The features of a file, kept to be asked what lies at a place.
 #[pyclass(frozen, module = "geotiffy._engine")]
-pub struct Placed(PlacedFeatures);
+pub struct Placed(pub PlacedFeatures);
 
 /// Reads a file of points, lines and polygons whole, and keeps it.
 #[pyfunction]
@@ -125,27 +125,12 @@ impl Placed {
     /// its lowest and highest corner, and its shapes as GeoJSON has them.
     #[pyo3(signature = (rows=None))]
     fn features<'py>(&self, py: Python<'py>, rows: Option<Vec<usize>>) -> PyResult<Vec<Told<'py>>> {
-        let features = self.0.features();
-        let rows = checked(features, rows)?;
-        let rows: Box<dyn Iterator<Item = usize>> = match rows {
-            Some(rows) => Box::new(rows.into_iter()),
-            None => Box::new(0..features.len()),
-        };
-        rows.map(|feature| told(py, features, feature)).collect()
+        told_all(py, self.0.features(), rows)
     }
 
     /// The features for which an expression is true, in their order.
     fn select(&self, py: Python, expression: &str) -> PyResult<Vec<usize>> {
-        let wrong = |error: String| PyValueError::new_err(error);
-        let expression = Expression::parse(expression)
-            .map_err(|mistake| wrong(format!("the expression is wrong {mistake}")))?;
-        let features = self.0.features();
-        py.detach(|| {
-            features.select(&expression, None, &mut |_| {
-                std::ops::ControlFlow::Continue(())
-            })
-        })
-        .map_err(|error| wrong(error.to_string()))
+        select(py, self.0.features(), expression)
     }
 
     /// What a file of the kind that `file` ends in would not keep of the features, or of those of `rows`.
@@ -156,10 +141,7 @@ impl Placed {
         file: PathBuf,
         rows: Option<Vec<usize>>,
     ) -> PyResult<Vec<String>> {
-        let features = self.0.features();
-        let rows = checked(features, rows)?;
-        py.detach(|| features.not_kept(LineFile::named(&file)?, rows.as_deref()))
-            .map_err(failed)
+        not_kept(py, self.0.features(), file, rows)
     }
 
     /// Writes the features, or those of `rows` in that order, into a new file, and returns how many there are.
@@ -173,20 +155,75 @@ impl Placed {
         overwrite: bool,
         progress: Option<Py<PyAny>>,
     ) -> PyResult<usize> {
-        let features = self.0.features();
-        let rows = checked(features, rows)?;
-        py.detach(|| {
-            job::run(progress, |on_progress| {
-                features.save(
-                    &file,
-                    layer.as_deref(),
-                    rows.as_deref(),
-                    overwrite,
-                    on_progress,
-                )
-            })
-        })
+        save(
+            py,
+            self.0.features(),
+            file,
+            layer,
+            rows,
+            overwrite,
+            progress,
+        )
     }
+}
+
+pub fn told_all<'py>(
+    py: Python<'py>,
+    features: &Features,
+    rows: Option<Vec<usize>>,
+) -> PyResult<Vec<Told<'py>>> {
+    let rows = checked(features, rows)?;
+    let rows: Box<dyn Iterator<Item = usize>> = match rows {
+        Some(rows) => Box::new(rows.into_iter()),
+        None => Box::new(0..features.len()),
+    };
+    rows.map(|feature| told(py, features, feature)).collect()
+}
+
+pub fn select(py: Python, features: &Features, expression: &str) -> PyResult<Vec<usize>> {
+    let wrong = |error: String| PyValueError::new_err(error);
+    let expression = Expression::parse(expression)
+        .map_err(|mistake| wrong(format!("the expression is wrong {mistake}")))?;
+    py.detach(|| {
+        features.select(&expression, None, &mut |_| {
+            std::ops::ControlFlow::Continue(())
+        })
+    })
+    .map_err(|error| wrong(error.to_string()))
+}
+
+pub fn not_kept(
+    py: Python,
+    features: &Features,
+    file: PathBuf,
+    rows: Option<Vec<usize>>,
+) -> PyResult<Vec<String>> {
+    let rows = checked(features, rows)?;
+    py.detach(|| features.not_kept(LineFile::named(&file)?, rows.as_deref()))
+        .map_err(failed)
+}
+
+pub fn save(
+    py: Python,
+    features: &Features,
+    file: PathBuf,
+    layer: Option<String>,
+    rows: Option<Vec<usize>>,
+    overwrite: bool,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<usize> {
+    let rows = checked(features, rows)?;
+    py.detach(|| {
+        job::run(progress, |on_progress| {
+            features.save(
+                &file,
+                layer.as_deref(),
+                rows.as_deref(),
+                overwrite,
+                on_progress,
+            )
+        })
+    })
 }
 
 /// Rows that are features, or an error that says which is not.
@@ -308,7 +345,7 @@ fn geometry<'py>(
     })
 }
 
-type Told<'py> = (
+pub type Told<'py> = (
     usize,
     Vec<&'static str>,
     Bound<'py, PyDict>,

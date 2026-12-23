@@ -16,6 +16,7 @@ from ._basics import Bounds, Path, to_path
 from ._crs import AnyCrs, Crs, to_crs
 from ._looks import Basemap, VectorStyle
 from ._projects import Layer, Project, to_table
+from ._vector_editing import VectorEditing
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,18 @@ class Vector:
         written = layer if layer is not None else self.layer if self.layer is not None else None
         return Vector(file, layer=written if os.fspath(file).lower().endswith(".gpkg") else None)
 
+    def edit(self) -> VectorEditing:
+        """Starts edits to the values and columns of the features, which can be undone, and are written into the file by
+        `save`, in its own format. The file is read again for them, as it is now.
+
+            with geotiffy.open_vector("buildings.gpkg").edit() as edit:
+                edit.calculate("height", "height * 0.3048")
+                edit.add_column("note")
+                edit.set(0, "note", "checked")
+                edit.save()
+        """
+        return VectorEditing(self)
+
     @property
     def __geo_interface__(self) -> dict[str, Any]:
         """All the features as a GeoJSON FeatureCollection, for Shapely and GeoPandas
@@ -242,6 +255,14 @@ class Vector:
         if self._placed is None:
             self._placed = _engine.place_vector(self.path, self._table(), self.layer)
         return self._placed
+
+    def _refresh(self, table: tuple[str, str, bool, list[tuple[Any, Any]]] | None) -> None:
+        """Says what the file holds after it was saved, read as `table` says when it is a table."""
+        if table is not None:
+            self.separator, self.decimal, self.header, columns = table
+            self.place_columns = tuple(number if name is None else name for name, number in columns)
+        fresh = Vector(self.path, self._table(), self._assumed, self.layer)
+        self.__dict__.update(fresh.__dict__)
 
     def _alone(self, style: VectorStyle | None, basemap: Basemap | str | None) -> Project:
         """A map of this file, and of what lies under it."""
@@ -271,8 +292,8 @@ def open_vector(path: Path, layer: str | None = None) -> Vector:
 
     layer: the name of the layer, for a file that holds several: `geotiffy.layers` lists them. Each folder of a KML with
         places is a layer, named by its folders from the top ("Survey - Control points"); a GPX file has "waypoints",
-        "routes", "tracks" and "track_points". One with a single layer needs no name. These files are only read, and
-        nothing is written into them or beside them."""
+        "routes", "tracks" and "track_points". One with a single layer needs no name. Nothing is written into the file
+        or beside it, but by `Vector.edit`."""
     if layer is not None and not isinstance(layer, str):
         raise TypeError(f"a layer is named by a text, and not by {layer!r}")
     return Vector(path, layer=layer)

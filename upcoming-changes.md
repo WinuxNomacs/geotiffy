@@ -584,7 +584,12 @@ Progress (on `vector-editing-2`):
   four breaks). `edit` takes `--set` (with `--where`), `--add-column`, `--remove-column` and `--rename` for a file of features, made in
   that order, into the file itself with `--in-place` or into a new GeoPackage, GeoJSON or Shapefile; with options for rasters it is
   refused. Documented in `docs/command-line.md` ("edit", "Features").
-- **Next:** Python (`Vector.edit()`).
+- **Built and tested, 2026-12-23: Python** (`crates/python/src/vector_editing.rs`, `geotiffy/_vector_editing.py`; 4 tests in
+  `test_vector_editing.py`, seen to fail on seven breaks, and an example in `docs/python.md`). `Vector.edit()` reads the file again and
+  returns a `VectorEditing`: `calculate` (with `where` or `rows`), `set`, `add_column`, `remove_column`, `rename_column`, undo and redo,
+  `columns`, `features` and `select` as edited, `save` (with `NotKept` warnings first; the `Vector` tells of the new file afterwards, and
+  a table without a header is read with its place columns where they moved), `save_as` and `with`, which warns of unsaved edits.
+- **Next:** the window ("Edit" in the menu of a vector layer, and the panel "Table").
 
 ### What can go wrong (each gets a test)
 

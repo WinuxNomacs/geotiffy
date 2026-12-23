@@ -10,6 +10,7 @@ mod measuring;
 mod options;
 mod projects;
 mod raster;
+mod vector_editing;
 mod vectors;
 mod writing;
 
@@ -169,6 +170,8 @@ mod _engine {
     };
     #[pymodule_export]
     use super::raster::Raster;
+    #[pymodule_export]
+    use super::vector_editing::VectorEdits;
     #[pymodule_export]
     use super::vectors::{
         Placed, kept_vector_style, load_vector_style, place_vector, raster_layers,
