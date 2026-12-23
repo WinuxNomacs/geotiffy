@@ -11,7 +11,7 @@ from . import _engine
 from ._basics import Path, Progress, tell, to_corners, to_count, to_path, to_whole
 from ._crs import AnyCrs, definition
 from ._options import Changes, wanted
-from ._raster import Raster, Terrain, to_source
+from ._raster import Raster, Terrain, to_over, to_source
 from ._results import Section, Sections, SectionVolumes, arrays
 
 Index: TypeAlias = Literal["ndvi", "ndre", "ndwi", "savi", "evi", "vari", "exg", "gli"]
@@ -183,7 +183,7 @@ def live_formula(formula: str, sources: Iterable[Raster | Path] | Mapping[str, R
         sources = to_list(sources)
     files = to_named(sources)
     given = sources.values() if isinstance(sources, Mapping) else sources
-    return Raster._of_live(_engine.live(formula, None, 1, False, (315.0, 45.0, 1.0, False), files), given)
+    return Raster._of_live(_engine.live(formula, None, 1, False, (315.0, 45.0, 1.0, False), None, files), given)
 
 
 def live_terrain(
@@ -196,16 +196,20 @@ def live_terrain(
     several_sides: bool = False,
     height: float | None = None,
     exaggeration: float | None = None,
+    over: float | None = None,
 ) -> Raster:
     """A raster with the shape of the ground worked out as it is read, from the heights in a band of another, as by
-    `Raster.terrain`, without a file of its own. Read at a smaller size, it is worked out on larger pixels, where slopes look
-    gentler. Shades keep their fractions, which a file of them rounds. It keeps the file open as `live_formula` does.
+    `Raster.terrain`, without a file of its own. Read at a smaller size, it is worked out on larger pixels: from the eight
+    around them, slopes look gentler; `over` a distance, they look the same until the pixels are larger than the distance.
+    Shades keep their fractions, which a file of them rounds. It keeps the file open as `live_formula` does.
     """
     from ._projects import to_light
 
     light = to_light(what, percent, direction, several_sides, height, exaggeration)
+    distance = to_over(what, over)
     sources = [(to_name(source), to_source(source))]
-    return Raster._of_live(_engine.live(None, what, operator.index(band), bool(percent), light, sources), [source])
+    engine = _engine.live(None, what, operator.index(band), bool(percent), light, distance, sources)
+    return Raster._of_live(engine, [source])
 
 
 def to_named(

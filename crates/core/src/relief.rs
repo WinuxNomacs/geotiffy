@@ -206,6 +206,11 @@ impl Ground {
         }
     }
 
+    /// How many rows the raster has.
+    pub(crate) fn rows(&self) -> usize {
+        self.rows
+    }
+
     fn scale(&self, row: f64) -> Scale {
         let last = self.scales.len() - 1;
         let place = (row / self.rows as f64).clamp(0.0, 1.0) * last as f64;
@@ -241,6 +246,27 @@ impl Steps {
             (to_right * d - to_below * b) / size,
             (to_below * a - to_right * c) / size,
         )
+    }
+
+    /// How fast the rise to the east and to the north changes, for each metre to the east, to the north, and to the north for
+    /// the rise to the east, from how fast the rise to the next square changes: to the right with each square to the right,
+    /// down with each square down, and to the right with each square down.
+    pub(crate) fn bends(&self, (across, down, both): (f64, f64, f64)) -> (f64, f64, f64) {
+        let ((a, b), (c, d)) = (self.right, self.below);
+        let size = a * d - b * c;
+        // From metres to the east and north back to squares: each row says how many squares one metre is.
+        let back = [[d / size, -c / size], [-b / size, a / size]];
+        let bends = [[across, both], [both, down]];
+        let turned = |i: usize, j: usize| {
+            let mut sum = 0.0;
+            for k in 0..2 {
+                for l in 0..2 {
+                    sum += back[k][i] * bends[k][l] * back[l][j];
+                }
+            }
+            sum
+        };
+        (turned(0, 0), turned(1, 1), turned(0, 1))
     }
 
     /// How long the steps to the right and down are, in metres.

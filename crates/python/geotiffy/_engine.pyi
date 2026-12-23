@@ -200,6 +200,7 @@ def live(
     band: int,
     in_percent: bool,
     light: tuple[float, float, float, bool],
+    over: float | None,
     sources: list[tuple[str, _Source]],
 ) -> Raster: ...
 def reclassify(
@@ -226,6 +227,7 @@ def terrain(
     result: str,
     in_percent: bool,
     light: tuple[float, float, float, bool],
+    over: float | None,
     band: int,
     options: _Options,
     progress: _Progress | None,

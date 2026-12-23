@@ -37,6 +37,11 @@ pub struct Surveying {
     /// For hillshade: how many times higher the ground is made than it is. 1 by default
     #[arg(long, value_name = "TIMES")]
     exaggeration: Option<f64>,
+    /// Fit a surface to the heights this many metres on each side of a pixel, and work out what it says, so that bumps
+    /// smaller than that count for little. For slope, aspect, hillshade and the curvatures. Without it, a pixel and the eight
+    /// around it count
+    #[arg(long, value_name = "METRES")]
+    over: Option<f64>,
     /// The band to take, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
@@ -58,6 +63,12 @@ enum What {
     Roughness,
     /// How much higher a pixel lies than the mean of those around it
     Position,
+    /// How the ground bends along the way it falls, in 1/m: above 0 where it is convex, below 0 where it is concave
+    ProfileCurvature,
+    /// How the contour line bends, in 1/m: above 0 on a spur, below 0 in a valley
+    PlanCurvature,
+    /// The mean of how the ground bends in every direction, in 1/m: above 0 on a hilltop, below 0 in a hollow
+    MeanCurvature,
 }
 
 #[derive(Args)]
@@ -138,12 +149,22 @@ pub fn survey(arguments: &Surveying) -> Result<(), Box<dyn Error>> {
         What::Ruggedness => Terrain::Ruggedness,
         What::Roughness => Terrain::Roughness,
         What::Position => Terrain::Position,
+        What::ProfileCurvature => Terrain::ProfileCurvature,
+        What::PlanCurvature => Terrain::PlanCurvature,
+        What::MeanCurvature => Terrain::MeanCurvature,
     };
-    let band = arguments.band;
+    if arguments.over.is_some() && !terrain.can_be_over_a_distance() {
+        wrong("--over is for slope, aspect, hillshade and the curvatures");
+    }
+    let (band, over) = (arguments.band, arguments.over);
     let sources = slice::from_ref(&arguments.source);
     let (result, changes) = (&arguments.result, &arguments.changes);
     run(
-        &Task::Terrain { band, terrain },
+        &Task::Terrain {
+            band,
+            terrain,
+            over,
+        },
         sources,
         result,
         changes,

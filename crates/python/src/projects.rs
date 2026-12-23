@@ -127,6 +127,8 @@ struct Live {
     percent: bool,
     /// Of a hillshade, as `terrain` takes it.
     light: Option<Lighting>,
+    /// The distance in metres over which a surface is fitted to the heights, on each side of a pixel.
+    over: Option<f64>,
     sources: Vec<(String, usize)>,
 }
 
@@ -143,6 +145,7 @@ impl Live {
                 Ok(Recipe::Terrain {
                     band: self.band,
                     terrain,
+                    over: self.over,
                 })
             }
             _ => Err(Error::new_err(
@@ -152,11 +155,17 @@ impl Live {
     }
 
     fn of(recipe: &Recipe, sources: &[(String, usize)]) -> Live {
-        let (formula, terrain, band, percent, light) = match recipe {
-            Recipe::Formula(formula) => (Some(formula.text().to_owned()), None, 1, false, None),
-            Recipe::Terrain { band, terrain } => {
+        let (formula, terrain, band, percent, light, over) = match recipe {
+            Recipe::Formula(formula) => {
+                (Some(formula.text().to_owned()), None, 1, false, None, None)
+            }
+            Recipe::Terrain {
+                band,
+                terrain,
+                over,
+            } => {
                 let (what, percent, light) = words_of(*terrain);
-                (None, Some(what.to_owned()), *band, percent, light)
+                (None, Some(what.to_owned()), *band, percent, light, *over)
             }
         };
         Live {
@@ -165,6 +174,7 @@ impl Live {
             band,
             percent,
             light,
+            over,
             sources: sources.to_vec(),
         }
     }

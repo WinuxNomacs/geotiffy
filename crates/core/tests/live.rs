@@ -192,6 +192,10 @@ fn a_source_on_other_pixels_is_brought_onto_those_of_the_first_as_gdalwarp_does(
 
 /// What `terrain` writes for the first band of a file, as it stores it.
 fn made(terrain: Terrain, file: &Path) -> Vec<f64> {
+    made_over(terrain, None, file)
+}
+
+fn made_over(terrain: Terrain, over: Option<f64>, file: &Path) -> Vec<f64> {
     let folder = tempfile::tempdir().unwrap();
     let result = folder.path().join("made.tif");
     let source = Raster::open(file).unwrap();
@@ -199,7 +203,11 @@ fn made(terrain: Terrain, file: &Path) -> Vec<f64> {
         name: "A",
         raster: &source,
     }];
-    let task = Task::Terrain { band: 1, terrain };
+    let task = Task::Terrain {
+        band: 1,
+        terrain,
+        over,
+    };
     compute(&task, &named, &result, &Default::default(), &mut |_| {
         ControlFlow::Continue(())
     })
@@ -235,7 +243,15 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
         Terrain::Roughness,
         Terrain::Position,
     ] {
-        let live = Live::new(&Recipe::Terrain { band: 1, terrain }, &named).unwrap();
+        let live = Live::new(
+            &Recipe::Terrain {
+                band: 1,
+                terrain,
+                over: None,
+            },
+            &named,
+        )
+        .unwrap();
         let raster = live.open().unwrap();
         let values = raster.read(1, whole(&raster), WIDTH, HEIGHT).unwrap();
         let expected = made(terrain, &heights);
@@ -281,6 +297,7 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
         &Recipe::Terrain {
             band: 1,
             terrain: slope,
+            over: None,
         },
         &named_in_degrees,
     )
@@ -303,6 +320,7 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
         &Recipe::Terrain {
             band: 1,
             terrain: slope,
+            over: None,
         },
         &named,
     )
@@ -311,23 +329,7 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
     let (width, height) = (WIDTH / 2, HEIGHT / 2);
     let halved = raster.read(1, whole(&raster), width, height).unwrap();
     let coarse = folder.path().join("coarse.tif");
-    {
-        let read = source.read(1, whole(&source), width, height).unwrap();
-        let driver = gdal::DriverManager::get_driver_by_name("GTiff").unwrap();
-        let mut file = driver
-            .create_with_band_type::<f32, _>(&coarse, width, height, 1)
-            .unwrap();
-        file.set_spatial_ref(&gdal::spatial_ref::SpatialRef::from_epsg(32631).unwrap())
-            .unwrap();
-        file.set_geo_transform(&[CORNER.0, 20.0, 0.0, CORNER.1, 0.0, -20.0])
-            .unwrap();
-        let mut band = file.rasterband(1).unwrap();
-        band.set_no_data_value(source.info().bands[0].nodata)
-            .unwrap();
-        let read: Vec<f32> = read.into_iter().map(|value| value as f32).collect();
-        let mut buffer = gdal::raster::Buffer::new((width, height), read);
-        band.write((0, 0), (width, height), &mut buffer).unwrap();
-    }
+    write_halved(&source, &coarse);
     let expected = made(slope, &coarse);
     for (index, (&value, &expected)) in halved.iter().zip(&expected).enumerate() {
         let close = (value - expected).abs() <= 1e-4 * expected.abs().max(1.0);
@@ -352,5 +354,99 @@ fn live_terrain_is_what_terrain_writes_and_zoomed_out_that_of_the_heights_read_s
                 "thirds {column}, {row}: {value}, {expected}"
             );
         }
+    }
+}
+
+/// Writes the heights of a file of the size of the hills as the halved level of a live layer reads them, with pixels of 20 m.
+fn write_halved(source: &Raster, coarse: &Path) {
+    let (width, height) = (WIDTH / 2, HEIGHT / 2);
+    let read = source.read(1, whole(source), width, height).unwrap();
+    let driver = gdal::DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut file = driver
+        .create_with_band_type::<f32, _>(coarse, width, height, 1)
+        .unwrap();
+    file.set_spatial_ref(&gdal::spatial_ref::SpatialRef::from_epsg(32631).unwrap())
+        .unwrap();
+    file.set_geo_transform(&[CORNER.0, 20.0, 0.0, CORNER.1, 0.0, -20.0])
+        .unwrap();
+    let mut band = file.rasterband(1).unwrap();
+    band.set_no_data_value(source.info().bands[0].nodata)
+        .unwrap();
+    let read: Vec<f32> = read.into_iter().map(|value| value as f32).collect();
+    let mut buffer = gdal::raster::Buffer::new((width, height), read);
+    band.write((0, 0), (width, height), &mut buffer).unwrap();
+}
+
+/// Over a distance, the function reads the heights around what it is asked for itself, as far as the fit reaches. Zoomed out,
+/// it fits the heights of the level over the same distance, which takes fewer of its larger pixels.
+#[test]
+fn live_terrain_over_a_distance_is_what_terrain_writes_and_zoomed_out_fits_the_same_distance() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("heights.tif");
+    test_files::write_hills(&heights, 32631, CORNER, (10.0, -10.0));
+    test_files::make_holes(&heights, &[(40, 40)]);
+    let source = Raster::open(&heights).unwrap();
+    let named = [Named {
+        name: "heights",
+        raster: &source,
+    }];
+    let part = Window {
+        x: 37,
+        y: 52,
+        width: 40,
+        height: 30,
+    };
+    let over = Some(60.0);
+    let coarse = folder.path().join("coarse.tif");
+    write_halved(&source, &coarse);
+    for terrain in [
+        Terrain::Slope { in_percent: false },
+        Terrain::Aspect,
+        Terrain::Hillshade(Light::USUAL),
+        Terrain::ProfileCurvature,
+        Terrain::PlanCurvature,
+        Terrain::MeanCurvature,
+    ] {
+        let recipe = Recipe::Terrain {
+            band: 1,
+            terrain,
+            over,
+        };
+        let live = Live::new(&recipe, &named).unwrap();
+        let raster = live.open().unwrap();
+        let hillshade = matches!(terrain, Terrain::Hillshade(_));
+        let compare = |values: &[f64], expected: &[f64], what: &str| {
+            for (index, (&value, &expected)) in values.iter().zip(expected).enumerate() {
+                // The file of a hillshade has no data where it is 0, and keeps whole numbers.
+                let expected = if hillshade && expected == 0.0 {
+                    f64::NAN
+                } else {
+                    expected
+                };
+                let close = (value - expected).abs() <= 1e-4 * expected.abs().max(1e-3);
+                let close = close || hillshade && (value - expected).abs() <= 0.5;
+                assert!(
+                    close || same(value, expected),
+                    "{what} {terrain:?} {index}: {value}, {expected}"
+                );
+            }
+        };
+        let values = raster.read(1, whole(&raster), WIDTH, HEIGHT).unwrap();
+        compare(&values, &made_over(terrain, over, &heights), "whole");
+        let alone = raster.read(1, part, part.width, part.height).unwrap();
+        for row in 0..part.height {
+            for column in 0..part.width {
+                let whole_index = (part.y + row) * WIDTH + part.x + column;
+                let (one, other) = (alone[row * part.width + column], values[whole_index]);
+                assert!(
+                    same(one, other),
+                    "{terrain:?} {column}, {row}: {one}, {other}"
+                );
+            }
+        }
+        let halved = raster
+            .read(1, whole(&raster), WIDTH / 2, HEIGHT / 2)
+            .unwrap();
+        compare(&halved, &made_over(terrain, over, &coarse), "halved");
     }
 }

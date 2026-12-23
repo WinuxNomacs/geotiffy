@@ -125,6 +125,8 @@ pub struct Computing {
     smallest: String,
     with_corners: bool,
     terrain: Terrain,
+    /// In metres, as typed. Empty takes the eight pixels around.
+    over: String,
     /// Kept while something else than the hillshade is chosen.
     light: Light,
     /// Whether contours are at equal distances, and not at the heights that are typed.
@@ -168,6 +170,7 @@ impl Computing {
             smallest: "10".into(),
             with_corners: false,
             terrain: Terrain::Slope { in_percent: false },
+            over: String::new(),
             light: Light::USUAL,
             has_equal_steps: true,
             interval: String::new(),
@@ -691,6 +694,9 @@ impl Computing {
             Terrain::Ruggedness,
             Terrain::Roughness,
             Terrain::Position,
+            Terrain::ProfileCurvature,
+            Terrain::PlanCurvature,
+            Terrain::MeanCurvature,
         ];
         choice(ui, "Find:", terrain_text(self.terrain).0, |ui| {
             for terrain in all {
@@ -709,33 +715,72 @@ impl Computing {
             }
             _ => {}
         }
+        let can_be_over = self.terrain.can_be_over_a_distance();
+        if can_be_over {
+            let hint = "In metres on each side of a pixel: a surface is fitted to the heights within it, so that bumps \
+                        smaller than that count for little. Empty takes a pixel and the eight around it";
+            field(
+                ui,
+                "Over a distance of:",
+                &mut self.over,
+                "the eight around",
+                hint,
+            );
+        }
+        let over = match self.over.trim() {
+            _ if !can_be_over => Ok(None),
+            "" => Ok(None),
+            text => (text.parse::<f64>().ok())
+                .filter(|over| over.is_finite() && *over > 0.0)
+                .map(Some)
+                .ok_or_else(|| "The distance has to be a number of metres above 0.".to_owned()),
+        };
         let needs_distances = matches!(
             self.terrain,
-            Terrain::Slope { .. } | Terrain::Aspect | Terrain::Hillshade(_)
-        );
+            Terrain::Slope { .. }
+                | Terrain::Aspect
+                | Terrain::Hillshade(_)
+                | Terrain::ProfileCurvature
+                | Terrain::PlanCurvature
+                | Terrain::MeanCurvature
+        ) || over.as_ref().is_ok_and(Option::is_some);
         if needs_distances && raster.info.crs.is_none() {
             let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
             note(ui, text);
         }
         self.show_result(ui);
         if self.is_live {
-            note(
-                ui,
-                "Worked out while the map is drawn, and again when the layer is edited. Zoomed out, it is worked out on \
-                 larger pixels, where slopes look gentler.",
-            );
-            let terrain = self.terrain;
-            let live = LiveOf {
-                recipe: geotiffy_core::Recipe::Terrain { band, terrain },
-                sources: vec![(raster.name.to_owned(), raster.layer())],
+            let text = match over {
+                Ok(Some(_)) => {
+                    "Worked out while the map is drawn, and again when the layer is edited. Zoomed out, it looks the \
+                     same until the pixels are larger than the distance."
+                }
+                _ => {
+                    "Worked out while the map is drawn, and again when the layer is edited. Zoomed out, it is worked \
+                     out on larger pixels, where slopes look gentler."
+                }
             };
+            note(ui, text);
+            let terrain = self.terrain;
+            let live = over.clone().map(|over| LiveOf {
+                recipe: geotiffy_core::Recipe::Terrain {
+                    band,
+                    terrain,
+                    over,
+                },
+                sources: vec![(raster.name.to_owned(), raster.layer())],
+            });
             let name = format!("{} of {}", terrain_text(terrain).0, raster.name);
-            return self.show_live_end(ui, Ok(live), name, None, actions);
+            return self.show_live_end(ui, live, name, None, actions);
         }
         self.making.begin(("terrain", Some(raster.layer())), 0);
         self.show_new_file(ui, raster, around, "What suits", None, actions);
         let terrain = self.terrain;
-        let task = Ok(Task::Terrain { band, terrain });
+        let task = over.map(|over| Task::Terrain {
+            band,
+            terrain,
+            over,
+        });
         self.use_one(ui, raster, around, task);
         self.show_end(ui, actions);
     }
@@ -1253,6 +1298,20 @@ fn terrain_text(terrain: Terrain) -> (&'static str, &'static str) {
         Terrain::Position => (
             "Position",
             "How much higher a pixel lies than the mean of those around it. Negative in valleys.",
+        ),
+        Terrain::ProfileCurvature => (
+            "Profile curvature",
+            "How the ground bends along the way it falls, in 1/m: above 0 where it is convex, as over the brow of a hill, \
+             below 0 where it is concave, as at the foot of a slope.",
+        ),
+        Terrain::PlanCurvature => (
+            "Plan curvature",
+            "How the contour lines bend, in 1/m: above 0 on a spur, where water spreads out, below 0 in a valley, where \
+             it gathers.",
+        ),
+        Terrain::MeanCurvature => (
+            "Mean curvature",
+            "How the ground bends in every direction, on the mean, in 1/m: above 0 on a hilltop, below 0 in a hollow.",
         ),
     }
 }

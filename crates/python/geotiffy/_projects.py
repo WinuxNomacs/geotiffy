@@ -16,7 +16,7 @@ from . import _engine
 from ._basics import Bounds, Path, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
-from ._raster import Raster, Terrain, to_pixels, to_sides
+from ._raster import Raster, Terrain, to_over, to_pixels, to_sides
 
 
 class Layer:
@@ -56,6 +56,7 @@ class Layer:
         several_sides: bool = False,
         height: float | None = None,
         exaggeration: float | None = None,
+        over: float | None = None,
         shade: Layer | None = None,
         strength: float | None = None,
     ) -> None:
@@ -77,8 +78,9 @@ class Layer:
         formula: in place of a file, a formula as for `geotiffy.calculate`, worked out on the pixels of the first layer that it
             reads. Where one of the values is missing, the result is missing too.
         terrain: in place of a file, what the heights in a `band` of a layer say about the shape of the ground, as for
-            `Raster.terrain`, with its `percent`, `direction`, `several_sides`, `height` and `exaggeration`. Zoomed out, it is
-            worked out on larger pixels, where slopes look gentler.
+            `Raster.terrain`, with its `percent`, `direction`, `several_sides`, `height`, `exaggeration` and `over`. Zoomed
+            out, it is worked out on larger pixels: from the eight around them, slopes look gentler; `over` a distance, they
+            look the same until the pixels are larger than the distance.
         of: the layers of the same project that a formula or a terrain is worked out from, rasters or live layers themselves,
             as their files are on the disk when the picture is drawn. A terrain takes one; a formula a list, where A is the
             first, or a dictionary that gives each a name, and it uses all of them.
@@ -122,6 +124,9 @@ class Layer:
             raise ValueError("strength is how much a shade lights and darkens the colours, and there is no shade")
         if percent and terrain != "slope":
             raise ValueError('percent belongs to "slope"')
+        if over is not None and terrain is None:
+            raise ValueError("over belongs to a terrain")
+        self.over = None if terrain is None else to_over(terrain, over)
         self._sources: list[tuple[str, Layer]] = [] if of is None else to_sources(of, formula is not None)
         self.formula = formula
         self.terrain = terrain
@@ -201,7 +206,7 @@ class Layer:
 
     def _usual_name(self) -> str:
         if self.terrain is not None:
-            return f"{self.terrain.capitalize()} of {self._sources[0][1].name}"
+            return f"{self.terrain.replace('-', ' ').capitalize()} of {self._sources[0][1].name}"
         if self.formula is not None:
             return self.formula if len(self.formula) <= 40 else "Calculated"
         return self._basemap.name if self._basemap is not None else PurePath(self._file or "").stem
@@ -233,6 +238,7 @@ class Layer:
                 "band": operator.index(band),
                 "percent": bool(percent),
                 "light": None if self.terrain is None else self._terrain_light(),
+                "over": self.over,
                 "sources": places,
             }
         shade = None
@@ -485,6 +491,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
             several_sides=several_sides,
             height=height if is_hillshade else None,
             exaggeration=exaggeration if is_hillshade else None,
+            over=live["over"],
         )._named([name for name, _ in live["sources"]])
     if about["vector"] is not None:
         style = VectorStyle._of(about["vector"])
