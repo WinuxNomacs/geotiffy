@@ -104,7 +104,9 @@ pub use change::{
 };
 pub use classes::{Class, Classes, MOST_CLASSES, MOST_VALUES, Split, UniqueValue, UniqueValues};
 pub use comparing::{BandComparison, Comparison, Differences, LargestDifference};
-pub use contours::{Contours, Levels, MOST_LEVELS, preview_contours, write_contours};
+pub use contours::{
+    ContourOptions, Contours, Levels, MOST_LEVELS, preview_contours, write_contours,
+};
 pub use convert::{
     Compression, ConvertOptions, Fit, Layout, Like, Outlook, Resampling, convert, join, preview,
     preview_joined,

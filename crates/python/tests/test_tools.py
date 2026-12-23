@@ -556,6 +556,32 @@ def test_contours_lie_at_the_heights_that_were_asked_for(hills, tmp_path):
         raster.contours(tmp_path / "no.dxf", 100, compression="zstd")
 
 
+def test_contours_can_mark_index_lines_and_leave_out_small_rings(tmp_path):
+    # A slope from 0 to 39 metres, with a spike of a single pixel of a metre, which rings of at most 5.1 metres go round.
+    pixels = np.tile(np.arange(40, dtype="float32"), (20, 1))
+    pixels[10, 5] = 100
+    path = tmp_path / "spike.tif"
+    geotiffy.write(path, pixels, crs=32631, bounds=(500000, 5400000, 500040, 5400020))
+    raster = geotiffy.open(path)
+
+    def read(name):
+        return json.loads((tmp_path / name).read_text(encoding="utf8"))["features"]
+
+    every = raster.contours(tmp_path / "every.geojson", 10)
+    assert every.left_out == 0 and all("index" not in line["properties"] for line in read("every.geojson"))
+    marked = raster.contours(tmp_path / "marked.geojson", 10, index_every=2, shortest_ring=6)
+    assert marked == geotiffy.Contours(3, 10, 30, every.lines - 3)
+    marks = sorted((line["properties"]["ELEV"], line["properties"]["index"]) for line in read("marked.geojson"))
+    assert marks == [(10, 0), (20, 1), (30, 0)]
+    with pytest.raises(ValueError, match="from 1"):
+        raster.contours(tmp_path / "no.geojson", 10, index_every=0)
+    with pytest.raises(TypeError, match="shortest_ring is a number"):
+        raster.contours(tmp_path / "no.geojson", 10, shortest_ring="far")
+    with pytest.raises(geotiffy.Error, match="metres above 0"):
+        raster.contours(tmp_path / "no.geojson", 10, shortest_ring=0)
+    assert not (tmp_path / "no.geojson").exists()
+
+
 def test_overviews_are_used_at_once_and_replaced_only_when_told(tmp_path):
     path = tmp_path / "large.tif"
     geotiffy.write(path, np.tile(np.arange(1500, dtype="uint16"), (1100, 1)))

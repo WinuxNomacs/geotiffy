@@ -679,6 +679,52 @@ fn contours_are_written_to_a_file_of_lines_and_counted() {
 }
 
 #[test]
+fn contours_can_mark_every_fifth_line_and_leave_out_small_rings() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Contours");
+    wait(&mut window, "what will be made", is_quiet);
+    write_in(&mut window, "Every:", "10");
+    write_in(&mut window, "From:", "0");
+    choose(&mut window, "File:", "GeoPackage");
+    let all = folder.path().join("all.gpkg");
+    make(&mut window, Maker::Analysis, &all);
+    let every = test_files::read_lines(&all).0;
+    assert!(every.iter().all(|line| line.index.is_none()));
+    wait(&mut window, "the layer", is_quiet);
+
+    tick(&mut window, "Mark every fifth line");
+    for wrong in ["x", "0"] {
+        write_in(&mut window, "Leave out rings shorter than:", wrong);
+        window
+            .get_by_label("The length of the shortest ring has to be a number of metres above 0.");
+        assert!(!can_write(&window), "{wrong}");
+    }
+    write_in(&mut window, "Leave out rings shorter than:", "400");
+    let kept = folder.path().join("kept.gpkg");
+    make(&mut window, Maker::Analysis, &kept);
+    let lines = test_files::read_lines(&kept).0;
+    assert!(lines.len() < every.len());
+    for line in &lines {
+        let height = line.height.unwrap();
+        assert_eq!(
+            line.index,
+            Some(i64::from(height % 50.0 == 0.0)),
+            "{height}"
+        );
+    }
+    assert!(lines.iter().any(|line| line.index == Some(1)));
+    let heights = lines.iter().map(|line| line.height.unwrap() as i64);
+    let (lowest, highest) = (heights.clone().min().unwrap(), heights.max().unwrap());
+    window.get_by_label(&format!(
+        "Wrote {} lines from {lowest} to {highest} to {}. {} rings were shorter than the shortest to keep, and left out.",
+        lines.len(),
+        kept.display(),
+        every.len() - lines.len()
+    ));
+}
+
+#[test]
 fn polygons_are_written_around_values_and_become_a_layer() {
     let folder = tempfile::tempdir().unwrap();
     // Two halves, and a speck of one pixel.

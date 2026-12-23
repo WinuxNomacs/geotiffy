@@ -421,6 +421,7 @@ pub struct Drawn {
     highest: f64,
     /// The drawing is in degrees, and nothing in it says so.
     has_lost_degrees: bool,
+    left_out: usize,
     note: Option<String>,
 }
 
@@ -435,6 +436,8 @@ pub fn contours(
     interval: Option<f64>,
     base: f64,
     at: Vec<f64>,
+    index_every: Option<usize>,
+    shortest_ring: Option<f64>,
     options: Options,
     progress: Progress,
 ) -> PyResult<Drawn> {
@@ -442,11 +445,23 @@ pub fn contours(
         Some(interval) => Levels::Every { interval, base },
         None => Levels::At(at),
     };
+    let marking = geotiffy_core::ContourOptions {
+        index_every,
+        shortest_ring,
+    };
     raster.open.with(py, |open| {
         let options = options.read()?;
         let drawn = job::run(progress, |on_progress| {
             let source = &open.raster;
-            geotiffy_core::write_contours(source, band, &levels, &result, &options, on_progress)
+            geotiffy_core::write_contours(
+                source,
+                band,
+                &levels,
+                &marking,
+                &result,
+                &options,
+                on_progress,
+            )
         })?;
         let outlook = (options.crs.as_ref())
             .map(|_| geotiffy_core::preview_contours(&open.raster, band, &options));
@@ -455,6 +470,7 @@ pub fn contours(
             lowest: drawn.lowest,
             highest: drawn.highest,
             has_lost_degrees: drawn.has_lost_degrees,
+            left_out: drawn.left_out,
             note: outlook.and_then(note),
         })
     })?

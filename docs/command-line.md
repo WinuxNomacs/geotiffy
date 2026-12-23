@@ -25,7 +25,7 @@ geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the opt
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
 geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
-geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
+geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
@@ -910,12 +910,18 @@ Draws lines along which a band has the same height. The ending of the result say
 
 - `--interval`: the height from one line to the next. `--base` is a height that has a line, from which the others are counted (0).
 - `--at`: lines at these heights alone, with commas between them.
+- `--index-every`: every so many lines is an index line, counted from `--base` or from the lowest of `--at`: `--index-every 5` marks
+  every fifth, as maps draw them heavier. In DXF they are in the layer `INDEX` and the others in `CONTOURS`; the other files have a
+  column `index`, which is 1 for an index line and 0 for another.
+- `--shortest-ring`: lines that end where they begin and are shorter than this, in metres on the ground, are left out: the specks
+  that noise and small bumps make. Lines that run to the edge of the data stay, however short. The program notes how many were left
+  out, and it is an error when that leaves no line.
 - `--band`: counted from 1, which is the default.
 - `--area`, `--area-crs`, `--polygons`, `--crs`, `--pixel-size` and `--resampling` work as in `convert`. A larger pixel size gives
   smoother and fewer lines.
 - `--overwrite` replaces a result that exists, with all files of a Shapefile.
 
-Each line has its height in the field `ELEV` (not in DXF, where the lines are in the layer `CONTOURS`), and as the third coordinate
+Each line has its height in the field `ELEV` (not in DXF, where the lines are in the layer `CONTOURS`, or `INDEX`), and as the third coordinate
 of its points. Heights are those at the middle of each pixel, so lines end half a pixel before the edge of the data. More than
 10,000 heights are an error, and so is a result without a line. The program notes it when a drawing is in degrees.
 

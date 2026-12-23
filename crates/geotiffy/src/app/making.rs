@@ -9,11 +9,12 @@ use crate::lineup::{describe, heights_text};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, ChangedAreas, Changing, ColourBy, Contours, ConvertOptions, Crs, Flow, FlowFiles,
-    Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook, Polygonize,
-    Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape, Style, Task, Terrain, VectorStyle,
-    compute, convert, height_ratio, join, line_up, preview, preview_computed, preview_contours,
-    preview_joined, preview_polygons, write_change_areas, write_contours, write_polygons,
+    Area, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions, Crs, Flow,
+    FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook,
+    Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape, Style, Task, Terrain,
+    VectorStyle, compute, convert, height_ratio, join, line_up, preview, preview_computed,
+    preview_contours, preview_joined, preview_polygons, write_change_areas, write_contours,
+    write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -54,6 +55,7 @@ pub enum Recipe {
     Contours {
         band: usize,
         levels: Levels,
+        marking: ContourOptions,
         kind: LineFile,
     },
     /// Polygons and not a raster.
@@ -371,15 +373,28 @@ impl Order {
                     let files = named(names, &sources);
                     compute(task, &files, result, options, on_progress)
                 }
-                Recipe::Contours { band, levels, .. } => {
+                Recipe::Contours {
+                    band,
+                    levels,
+                    marking,
+                    ..
+                } => {
                     let source = &sources[0];
                     // As the engine draws them: in the system asked for, or else in that of the raster.
                     let crs = (options.crs.clone()).or_else(|| source.info().crs.clone());
-                    return write_contours(source, *band, levels, result, options, on_progress)
-                        .map(|contours| {
-                            let told = drawn_text(result, &contours);
-                            Made::Drawn(result.to_owned(), told, crs, None)
-                        });
+                    return write_contours(
+                        source,
+                        *band,
+                        levels,
+                        marking,
+                        result,
+                        options,
+                        on_progress,
+                    )
+                    .map(|contours| {
+                        let told = drawn_text(result, &contours);
+                        Made::Drawn(result.to_owned(), told, crs, None)
+                    });
                 }
                 Recipe::Polygons { band, how, .. } => {
                     let source = &sources[0];
@@ -939,7 +954,15 @@ fn drawn_text(file: &Path, contours: &Contours) -> String {
         true => " The drawing is in degrees, which nothing in a DXF file says.",
         false => "",
     };
-    format!("Wrote {lines} {heights} to {}.{lost}", file.display())
+    let left_out = match contours.left_out {
+        0 => String::new(),
+        1 => " 1 ring was shorter than the shortest to keep, and left out.".to_owned(),
+        count => format!(" {count} rings were shorter than the shortest to keep, and left out."),
+    };
+    format!(
+        "Wrote {lines} {heights} to {}.{lost}{left_out}",
+        file.display()
+    )
 }
 
 fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {

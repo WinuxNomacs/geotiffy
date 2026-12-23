@@ -268,6 +268,8 @@ def contours(
     interval: float | None,
     base: float,
     at: list[float],
+    index_every: int | None,
+    shortest_ring: float | None,
     options: _Options,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...

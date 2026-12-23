@@ -37,7 +37,7 @@ from ._basics import (
     to_window,
 )
 from ._crs import AnyCrs, Crs, definition
-from ._editing import Editing
+from ._editing import Editing, to_amount
 from ._flow import FlowField
 from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Compression, Layout, Place, storing, wanted
@@ -534,6 +534,8 @@ class Raster:
         base: float = 0.0,
         at: Iterable[float] | None = None,
         band: int = 1,
+        index_every: int | None = None,
+        shortest_ring: float | None = None,
         **options: Unpack[Place],
     ) -> Contours:
         """Draws lines of equal height into a new file: GeoJSON (.geojson), a Shapefile (.shp), a GeoPackage
@@ -542,6 +544,9 @@ class Raster:
         interval: the height from one line to the next.
         base: a height that has a line, from which the others are counted.
         at: lines at these heights alone, in place of an interval.
+        index_every: every so many lines is an index line, counted from `base` or from the lowest of `at`: on the layer INDEX
+            of a drawing, and with 1 in the column "index" of the other files, which the others have 0 in.
+        shortest_ring: lines that end where they begin and are shorter than this, in metres on the ground, are left out.
         options: see `Place`. A larger `pixel_size` gives smoother and fewer lines.
         """
         if (interval is None) == (at is None):
@@ -550,14 +555,17 @@ class Raster:
         step = None if interval is None else float(interval)
         heights = [float(it) for it in at or ()]
         number = self._one(band)
-        drawn = _engine.contours(self._engine, to_path(path), number, step, float(base), heights, request, progress)
+        every = None if index_every is None else to_count(index_every)
+        shortest = None if shortest_ring is None else to_amount(shortest_ring, "shortest_ring")
+        arguments = (step, float(base), heights, every, shortest, request, progress)
+        drawn = _engine.contours(self._engine, to_path(path), number, *arguments)
         if drawn["has_lost_degrees"]:
             message = (
                 "the drawing is in degrees, which nothing in a DXF file says: crs= chooses another coordinate system"
             )
             warnings.warn(message, UserWarning, stacklevel=2)
         tell(drawn["note"])
-        return Contours(drawn["lines"], drawn["lowest"], drawn["highest"])
+        return Contours(drawn["lines"], drawn["lowest"], drawn["highest"], drawn["left_out"])
 
     def polygons(
         self,

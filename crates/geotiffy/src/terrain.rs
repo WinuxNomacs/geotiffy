@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::slice;
 
 use clap::{Args, ValueEnum};
-use geotiffy_core::{Levels, Light, Raster, Task, Terrain, preview_contours, write_contours};
+use geotiffy_core::{
+    ContourOptions, Levels, Light, Raster, Task, Terrain, preview_contours, write_contours,
+};
 
 use crate::compute::run;
 use crate::convert::{Changes, Place, warn_about, wrong};
@@ -114,6 +116,13 @@ pub struct Contouring {
     /// The band to take, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
+    /// Every so many lines is an index line, counted from --base or from the lowest of --at: on the layer INDEX of a DXF
+    /// drawing, and with 1 in the column "index" of the other files
+    #[arg(long, value_name = "COUNT")]
+    index_every: Option<usize>,
+    /// Leave out the lines that end where they begin and are shorter than this, in metres on the ground: specks
+    #[arg(long, value_name = "METRES")]
+    shortest_ring: Option<f64>,
     #[command(flatten)]
     place: Place,
     /// Replace the result if it exists
@@ -200,11 +209,28 @@ pub fn contour(arguments: &Contouring) -> Result<(), Box<dyn Error>> {
     };
     let source = Raster::open(&arguments.source)?;
     let (band, result) = (arguments.band, &arguments.result);
+    let marking = ContourOptions {
+        index_every: arguments.index_every,
+        shortest_ring: arguments.shortest_ring,
+    };
     let mut progress = Progress::new("Drawing contours");
-    let contours = write_contours(&source, band, &levels, result, &options, &mut |done| {
-        progress.update(done)
-    })?;
+    let contours = write_contours(
+        &source,
+        band,
+        &levels,
+        &marking,
+        result,
+        &options,
+        &mut |done| progress.update(done),
+    )?;
     drop(progress);
+    match contours.left_out {
+        0 => {}
+        1 => note("1 ring shorter than --shortest-ring was left out"),
+        count => note(format!(
+            "{count} rings shorter than --shortest-ring were left out"
+        )),
+    }
     if contours.has_lost_degrees {
         note(
             "the drawing is in degrees, which nothing in a DXF file says. With --crs it is in the units of another coordinate system",

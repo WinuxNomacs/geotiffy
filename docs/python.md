@@ -112,7 +112,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 | `raster.fill` | Values where there is no data, from those around |
 | `raster.terrain` | Slope, aspect, hillshade (lit from one side, or with `several_sides=True` from several), ruggedness, roughness, position, or the profile, plan or mean curvature. `over=30` fits a surface over 30 metres around each pixel, so that small bumps count for little |
 | `raster.around` | The mean, median, lowest, highest, range, spread (standard deviation) or most common value of the pixels `within` a distance in metres of each one, on the ground |
-| `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF |
+| `raster.contours` | Lines of equal height, as GeoJSON, a Shapefile, a GeoPackage or DXF. `index_every=5` marks every fifth as an index line, and `shortest_ring=20` leaves out the rings shorter than 20 metres, which `left_out` of the result counts |
 | `raster.polygons` | A polygon around each group of pixels of one value, as GeoJSON, a Shapefile or a GeoPackage |
 | `raster.line_up` | A copy moved onto another survey of the same ground, with its heights brought onto those of ground that did not change |
 | `raster.change_areas` | A polygon around each patch of cut and each of fill since an earlier survey, numbered by volume, with the totals of `cut_and_fill` and the list of areas |

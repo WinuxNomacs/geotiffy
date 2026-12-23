@@ -1484,6 +1484,8 @@ pub struct Line {
     pub height: Option<f64>,
     /// In the field `Layer`, which drawings have.
     pub layer: Option<String>,
+    /// In the field `index`: 1 for an index line, 0 for another, when lines are marked.
+    pub index: Option<i64>,
     pub points: Vec<(f64, f64, f64)>,
 }
 
@@ -1512,6 +1514,7 @@ pub fn read_lines(path: &Path) -> (Vec<Line>, Option<i32>) {
         Line {
             height: text("ELEV").map(|height| height.parse().unwrap()),
             layer: text("Layer"),
+            index: text("index").map(|index| index.parse().unwrap()),
             points,
         }
     });
