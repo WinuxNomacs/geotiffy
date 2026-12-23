@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, waiting for the user's decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -386,6 +386,125 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: vector layers, editing and analysis
+
+Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
+the libraries. The list of features, with what is in this phase, is [docs/qgis-vector-features.md](docs/qgis-vector-features.md). Branch
+`vector-editing`.
+
+### What the code has today
+
+- **Read only.** `Features` (`crates/core/src/features.rs`) holds a whole layer in memory in columns of its own: corners, a height per corner
+  (NaN for none), rings, shapes of three kinds (multi-shapes are flattened as they are read), typed columns (text, whole, number), within
+  `MOST_BYTES` and `MOST_MEMORY` (1 GiB each). It has no way to change a feature; `PlacedFeatures` keeps them in the map's system with its own
+  index of boxes.
+- **Writing** is `LineFile::write_features` (`lines.rs`), made for the lines and polygons of tools (contours, polygons, streams, cut and fill):
+  one kind of shape, values given as numbers or fixed texts, GeoJSON always in degrees (RFC 7946), DXF by a writer of our own. No code writes
+  a `Features`.
+- **No geometry library.** Point in polygon (`PlacedFeatures::touches`), the scanline fill (`cut::Fill`), planar and geodesic area and length
+  (`ruler.rs`, GDAL), ear clipping (`triangles.rs`), crossing segments (`sections.rs`). `geo-types` 0.7.21 is in the lock only through `gdal`.
+- **Window:** a vector layer has "Zoom to layer", "Style", "Move up", "Move down", "Reload" and "Remove from the map"; the panels "Analyse",
+  "Edit" and "Export" take rasters only. Shapes are drawn with `Measuring` (`app/measuring.rs`): a click adds a corner, a double-click or
+  Enter ends, Backspace takes the last one back; corners cannot be dragged, and nothing snaps.
+- **Python** reads a vector's columns and the features at a place (`Vector.at`), with no coordinates and no writing.
+
+### Libraries, checked 2026-12-23
+
+From crates.io, GitHub and the RustSec database (all fetched that day):
+
+| Crate | Latest | Upkeep | Note |
+|---|---|---|---|
+| `geo` | 0.34.0, 2026-11-30 | 4 releases in a year, about 20 people with commits, issues answered | Rust 1.90 at least (ours: 1.95). Open crashes: `relate` and `interior_point` on -0.0 (#1663, #1578), `voronoi_edges` (#1558), overflow in `contains` (#921) |
+| `i_overlay` 9.4.0 (in `geo`) | 2026-12-20 | One author writes 94% of it, 5 major versions in 2026, answers within days | No open crash; XOR of two equal regions is not empty (#110). Its old advisory (RUSTSEC-2025-0165) is for `i_tree` below 0.10; it takes 0.20 |
+| `rstar` 0.14.0 (in `geo`) | 2026-11-01 | Several maintainers, answered | The R-tree for nearest and within |
+| `spade` 2.15.1 (in `geo` by default) | 2026-03-24 | One maintainer, no answer to any of 14 issues since 2026-09, 4 open crashes | `geo` needs it for `MakeValid`, Voronoi and Delaunay |
+| `clipper2-rust` 2.0.4 | 2026-12-17 | One main author, answers in days | BSL-1.0, the fallback for boolean operations |
+
+GDAL's own Delaunay triangulation (`GDALTriangulationCreateDelaunay`, through the qhull inside GDAL) is in our build: tried on 2026-12-23,
+5 points gave the 4 triangles expected. With it, `geo` can do without `spade` (and without `earcut`, which our ear clipping replaces).
+Since `geo` crashes on -0.0 in places, every shape is cleaned of -0.0 before it goes to `geo`, and each call of it is run so that a panic
+becomes the message "the operation failed on feature N", never a crash.
+
+### Design
+
+- **A layer that changes.** `Features` gets a way to change: a feature is replaced, added or removed whole, with its values, and a column is
+  added, removed or renamed. Each change is a step of undo (the old and the new feature), kept in memory as the layer is. The layer is
+  checked against the limits after each change, so an edit can never make a layer that could not be opened again.
+- **One writer of layers** for GeoPackage, GeoJSON and Shapefile, which the tools' writer becomes: every kind of shape (several kinds in a
+  GeoPackage; one per Shapefile, which then asks how to split), every column, heights kept, read back and compared before it takes its
+  place. What a format cannot hold is said before saving: names of Shapefile columns longer than 10 letters, texts over 254 bytes, a layer in
+  metres that GeoJSON turns into degrees.
+- **Selection** lives with the layer in the window, drawn over the map and in 3D. Every tool takes "Only the selected features" when there are
+  some; the command line takes `--where <expression>`, and Python a list of rows or the expression.
+- **Expressions over columns** with a reader of our own beside that of the raster calculator: numbers, texts in quotes, comparisons, `and`,
+  `or`, `not`, `+ - * /`, `length`, `area`, `x`, `y`, `height`, and functions such as `round` and `lower`. Selecting, filtering the table and
+  calculating a column share it.
+- **The panel "Table"** below the map, beside "Chart": the features of the layer chosen in "Layers", sorted by a click on a column, filtered by
+  an expression, a click on a row selects and Ctrl+click adds; with editing on, a cell is changed in place; the statistics of a column below.
+  Only the rows on screen are made, so a million features scroll as fast as ten.
+- **Editing in the window.** "Edit" in the menu of a vector layer starts it (the panel "Edit" then shows the tools for features: add, move
+  corners, move, copy, delete, merge), saving and undo as for rasters: "Save" asks before what the format cannot hold, and the questions before
+  closing know of it. Corners are dragged; a click on an edge adds one, Delete removes the one under the pointer. Snapping to corners and edges
+  of the layers shown, within 10 pixels of the screen, on unless turned off. In 3D, a corner is moved over the ground and takes the height of
+  the ground, or of the layer named in "Heights from:", or keeps its own.
+- **The tools** go in the panel "Analyse", which then shows the tools that fit the layer chosen: those for vector layers when it is one, and
+  those that make rasters from features (interpolation, heatmap, line density, rasterize, distance). Each writes a new file that becomes a
+  layer, as the raster tools do. The list "Tool:" is grouped under headings; where everything goes for good is the review of the interface
+  (phase 8).
+- **Heights.** `geo` is flat. A tool keeps the heights of the corners it keeps (simplify, clip of a line, reproject), gives new corners on an
+  edge the height between its ends (densify, intersections of lines), and leaves the rest without (buffer, hulls, union). "Heights of a raster
+  onto the corners" gives any layer heights again.
+- **Rasters from points** are made tile by tile for a raster of any size: inverse distance with the nearest points from the R-tree (a
+  radius, a number of points, a power), triangles (TIN) from GDAL's Delaunay, a heatmap with a quartic kernel (as QGIS's default, from
+  training knowledge, to be checked) and a weight column, line density by length within a radius. Distance to cells through
+  `GDALComputeProximity`; distance to features rasterizes them first. The pixel size, extent and system come from a raster named with
+  `--like` or are typed.
+- **Command line:** one command per tool, as for rasters (`select`, `buffer`, `dissolve`, `clip`, `interpolate`, `heatmap`, `rasterize`,
+  `proximity`, ...), with `--where`, and `edit` taking vector files for values and columns. **Python:** a `Vector` gives its features with
+  their coordinates, as dicts with `__geo_interface__` so that Shapely and GeoPandas read them (from training knowledge, to be checked),
+  changes them, saves, and has a method for each tool.
+- **3D** (kept in mind since 2026-12-19): the selection and the shape being edited are drawn over the ground; corners moved in 3D take heights
+  as above. Results of tools are layers like any other, so 3D shows them without more work.
+
+### Parts (proposed order)
+
+1. **The table and selection:** the writer of layers, "Save as", the panel "Table" (read only), selecting by click, rectangle, polygon and
+   expression, zoom to and save the selection; `select` and `--where`; Python's features with coordinates.
+2. **Editing values and columns:** a layer that changes, with undo and saving; editing in the table, calculating a column, new layers.
+3. **Editing shapes:** adding, moving corners, moving, copying, deleting and merging features, snapping, in 2D and in 3D.
+4. **Shapes from shapes,** with `geo`: buffer, dissolve, hulls, centroids and a point on each surface, simplify, densify, check and fix,
+   polygons and lines, parts to features, reproject and merge layers.
+5. **Overlay and location:** clip, intersection, union, difference, symmetrical difference, points where lines cross, select and join by
+   location, count points and sum lengths in polygons, distance to the nearest, join by a column.
+6. **Triangles and interpolation:** Delaunay and Voronoi layers, interpolation by triangles and by inverse distance.
+7. **Densities and distance:** heatmap, line density, rasterize, distance to cells and to features.
+8. **Rasters into features:** values of a raster at points and statistics in polygons as new columns, heights of a raster onto corners.
+
+Each part comes in the window, the command line and Python, with its tests, the documents and the check of the real window.
+
+### Open decisions (for the user)
+
+- The list of features and the order of the parts.
+- How layers of formats we cannot write (KML, KMZ, GPX, DXF, CSV) are edited.
+- How an edited GeoPackage is saved.
+- `spade`: kept out, with GDAL's triangles in its place, or used.
+
+### What can go wrong (each gets a test)
+
+| What | What happens |
+|---|---|
+| A shape `geo` panics on (-0.0, a hole wound like its outline, a line of one point) | A message naming the feature, no crash |
+| Saving is stopped or fails halfway | The file is as it was |
+| A Shapefile with mixed kinds of shape, long column names or long texts | Said before saving, nothing lost without asking |
+| A layer in metres saved as GeoJSON | Turned into degrees, and said so |
+| An edit that would pass a limit of the layer | Refused with the limit named |
+| Undo after saving | Goes back past the save, as for rasters, and the layer counts as changed |
+| A GeoPackage with rasters and other layers beside the one edited | They are as they were |
+| Points that all lie on one line, or fewer than three, for triangles | A message, no raster |
+| Interpolation of a raster larger than memory | Made tile by tile, with the same values at tile edges as in one piece |
+| A table of a million features | Scrolls without waiting |
+| Snapping across layers in other coordinate systems | Snaps to where the corner is drawn |
 
 ## Planning: from raw surface to clean ground
 
@@ -2567,7 +2686,7 @@ height matches the file's. Heights are read as the nearest pixel today, which ma
 
 ## Later: vector layers, editing and analysis
 
-Researched on 2026-12-20 for the planning pass (GDAL's source at v3.13.4, the QGIS 3.44 manual, crates.io and GitHub, the LGPL-2.1). Not planned yet.
+Researched on 2026-12-20 for the planning pass (GDAL's source at v3.13.4, the QGIS 3.44 manual, crates.io and GitHub, the LGPL-2.1). Being planned: see [the planning](#planning-vector-layers-editing-and-analysis).
 
 **What QGIS offers** (its manual, 3.44): overlay (clip, intersection, union, difference, symmetrical difference, line intersections, split with
 lines), geometry (buffer, dissolve, convex and concave hull, centroids, simplify, densify, polygons to lines and back, fix and check geometries,
