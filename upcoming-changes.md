@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, waiting for the user's decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Next: part 1, the table and selection. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -435,6 +435,10 @@ becomes the message "the operation failed on feature N", never a crash.
   GeoPackage; one per Shapefile, which then asks how to split), every column, heights kept, read back and compared before it takes its
   place. What a format cannot hold is said before saving: names of Shapefile columns longer than 10 letters, texts over 254 bytes, a layer in
   metres that GeoJSON turns into degrees.
+- **Writers of our own for KML, KMZ, GPX and CSV** (the user, 2026-12-23). They keep everything of the original file that the edit did not
+  change: a KML's styles, folders, overlays and elements our reader passes over stay as they were, and only the features changed are
+  written anew; a KMZ keeps its pictures. GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
+  extensions, and a CSV holds points only: what does not fit is said before saving.
 - **Selection** lives with the layer in the window, drawn over the map and in 3D. Every tool takes "Only the selected features" when there are
   some; the command line takes `--where <expression>`, and Python a list of rows or the expression.
 - **Expressions over columns** with a reader of our own beside that of the raster calculator: numbers, texts in quotes, comparisons, `and`,
@@ -471,7 +475,8 @@ becomes the message "the operation failed on feature N", never a crash.
 
 1. **The table and selection:** the writer of layers, "Save as", the panel "Table" (read only), selecting by click, rectangle, polygon and
    expression, zoom to and save the selection; `select` and `--where`; Python's features with coordinates.
-2. **Editing values and columns:** a layer that changes, with undo and saving; editing in the table, calculating a column, new layers.
+2. **Editing values and columns:** a layer that changes, with undo and saving, back into each format the layer came from (the writers of
+   KML, KMZ, GPX and CSV); editing in the table, calculating a column, new layers.
 3. **Editing shapes:** adding, moving corners, moving, copying, deleting and merging features, snapping, in 2D and in 3D.
 4. **Shapes from shapes,** with `geo`: buffer, dissolve, hulls, centroids and a point on each surface, simplify, densify, check and fix,
    polygons and lines, parts to features, reproject and merge layers.
@@ -483,12 +488,15 @@ becomes the message "the operation failed on feature N", never a crash.
 
 Each part comes in the window, the command line and Python, with its tests, the documents and the check of the real window.
 
-### Open decisions (for the user)
+### Decided by the user, 2026-12-23
 
-- The list of features and the order of the parts.
-- How layers of formats we cannot write (KML, KMZ, GPX, DXF, CSV) are edited.
-- How an edited GeoPackage is saved.
-- `spade`: kept out, with GDAL's triangles in its place, or used.
+- **The list and the order** are left to Claude, for the best outcome. The order stays as drafted: the table and selection bring the writer
+  of layers that every later part needs, and the rasters from features come last, since they only add tools.
+- **An edited layer of KML, KMZ, GPX or CSV is written back in its own format,** with writers of our own. DXF stays read only: an edited DXF
+  layer is saved as a GeoPackage, GeoJSON or Shapefile.
+- **An edited GeoPackage is saved as a new copy,** read back and checked, then swapped in, as the rule for edits says; slow only for large files.
+- **`spade` stays out.** `geo` comes without its default features; GDAL's triangles serve TIN, Delaunay and Voronoi, and shapes are fixed with
+  `i_overlay`, to be tried in part 4.
 
 ### What can go wrong (each gets a test)
 
@@ -505,6 +513,8 @@ Each part comes in the window, the command line and Python, with its tests, the 
 | Interpolation of a raster larger than memory | Made tile by tile, with the same values at tile edges as in one piece |
 | A table of a million features | Scrolls without waiting |
 | Snapping across layers in other coordinate systems | Snaps to where the corner is drawn |
+| A KML or KMZ with styles, folders, overlays and elements we do not read, edited and saved | All of them are as they were, and only the changed features differ |
+| A GPX or CSV edited with a column or shape it cannot hold | Said before saving |
 
 ## Planning: from raw surface to clean ground
 

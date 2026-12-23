@@ -1,6 +1,6 @@
 # QGIS vector features: what Geotiffy will cover
 
-**Drafted 2026-12-23, for the user to agree.** Viewing vector layers is built (see "Done: vector layers, viewing" in
+**Drafted 2026-12-23; the user left the list and the order of the parts to Claude, for the best outcome (2026-12-23).** Viewing vector layers is built (see "Done: vector layers, viewing" in
 [upcoming-changes.md](../upcoming-changes.md)); this list is for editing and analysis.
 
 - **Now:** in the phase "Vector layers: editing and analysis", so in the next release.
@@ -85,7 +85,7 @@ not checked again row by row. Small variants share a row. Plugins are not counte
 | Reproject, merge layers | Now | Ours | |
 | Regular grid, random points in polygons, points along lines | Later | Ours | Not placed |
 | Split a layer by a column | Later | Ours | Not placed |
-| Write KML, GPX and CSV | Later | Ours | "More formats", unless the decision on formats brings it here |
+| Write KML, KMZ, GPX and CSV | Now | Ours | An edited layer is saved back in its own format (the user, 2026-12-23). DXF stays read only |
 | Web feature services (WFS) | Later | GDAL | "Remote files" |
 
 ## 7. Rasters from vectors, and back
