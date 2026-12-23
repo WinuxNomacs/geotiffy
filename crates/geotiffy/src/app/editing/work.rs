@@ -383,12 +383,22 @@ pub fn changed_text(edit: &Edit, edited: &Edited) -> String {
         Change::Multiply(values) => format!("{count} multiplied by {}.", list(values)),
         Change::Smooth { .. } => format!("{count} smoothed."),
         Change::Level(_) => format!("{count} levelled."),
+        Change::CopyFrom { .. } => match edited.pixels - edited.out_of_reach {
+            1 => "1 pixel copied.".to_owned(),
+            copied => format!("{copied} pixels copied."),
+        },
     };
     if edited.out_of_reach > 0 {
-        text += &format!(
-            " {} had no data near enough, and stay as they were.",
-            edited.out_of_reach
-        );
+        let why = match edit.change {
+            Change::CopyFrom { .. } => "have no data in the other layer",
+            _ => "had no data near enough",
+        };
+        text += &format!(" {} {why}, and stay as they were.", edited.out_of_reach);
+    }
+    for &shift in &edited.shifted {
+        let how = if shift < 0.0 { "Lowered" } else { "Raised" };
+        let by = number_text(shift.abs());
+        text += &format!(" {how} by {by} to meet the heights at the edge.");
     }
     if edited.cut_off > 0 {
         text += &format!(
@@ -441,6 +451,7 @@ mod tests {
                 marking,
                 cut_off,
                 out_of_reach,
+                shifted: Vec::new(),
             };
             changed_text(&edit, &edited)
         };
@@ -481,6 +492,15 @@ mod tests {
         assert_eq!(
             text(Change::Smooth { radius: 3 }, &[], None),
             "1200 pixels smoothed."
+        );
+        let copy = Change::CopyFrom {
+            file: "survey.tif".into(),
+            bands: Vec::new(),
+            meets_edge: true,
+        };
+        assert_eq!(
+            reported(copy, &[], None, (0, 200)),
+            "1000 pixels copied. 200 have no data in the other layer, and stay as they were."
         );
     }
 }

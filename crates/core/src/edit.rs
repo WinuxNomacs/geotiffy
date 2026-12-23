@@ -80,6 +80,16 @@ pub enum Change {
     /// Heights from the ground around the pixels: from the pixels with data that are not chosen and touch a chosen one, at a side
     /// or a corner. For a building on a slope, where filling from around falls short. Pixels without data stay so.
     Level(Level),
+    /// What the pixels of another raster file mean where these lie, converted to the unit of each band when both say theirs:
+    /// band `bands[i]` of it for the i-th band that changes, one band for all, or, when `bands` is empty, the band of the same
+    /// number. Classes take the nearest pixel of it, other values are mixed bilinearly. Pixels that it has no data for stay as
+    /// they were, and pixels without data get it. `meets_edge` adds to each band the median of how much more the pixels around
+    /// the chosen ones mean than the other file does there, for a patch from another survey.
+    CopyFrom {
+        file: PathBuf,
+        bands: Vec<usize>,
+        meets_edge: bool,
+    },
 }
 
 /// How [`Change::Level`] takes the ground around.
@@ -127,6 +137,22 @@ impl Edit {
             Change::Level(Level::Lowest) => {
                 "levelled at the lowest of the ground around".to_owned()
             }
+            Change::CopyFrom {
+                file,
+                bands,
+                meets_edge,
+            } => {
+                let mut words = format!("copied from {}", crate::made_by::name_of(file));
+                match bands.as_slice() {
+                    [] => {}
+                    [band] => words += &format!(", its band {band}"),
+                    bands => words += &format!(", its bands {}", numbers_of(bands)),
+                }
+                if *meets_edge {
+                    words += ", meeting the heights at the edge";
+                }
+                words
+            }
         };
         let spot = match &self.spot {
             Spot::Pixel { column, row } => format!("the pixel in column {column}, row {row}"),
@@ -140,17 +166,15 @@ impl Edit {
         let bands = match self.bands.as_slice() {
             [] => String::new(),
             [band] => format!(", band {band}"),
-            bands => format!(
-                ", bands {}",
-                bands
-                    .iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            bands => format!(", bands {}", numbers_of(bands)),
         };
         format!("{change}: {spot}{bands}")
     }
+}
+
+fn numbers_of(bands: &[usize]) -> String {
+    let numbers: Vec<String> = bands.iter().map(usize::to_string).collect();
+    numbers.join(", ")
 }
 
 /// What an edit did.
@@ -166,8 +190,11 @@ pub struct Edited {
     pub marking: Option<NewMarking>,
     /// Values worked out that the file could not hold, which became the lowest or highest that it can.
     pub cut_off: u64,
-    /// Pixels to be filled that had no data near enough, which stay as they were.
+    /// Pixels to be filled that had no data near enough, or to be copied that the other file has no data for, which stay as
+    /// they were.
     pub out_of_reach: u64,
+    /// For a copy that meets the heights at the edge, what was added to each band. Empty otherwise.
+    pub shifted: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -372,10 +399,44 @@ impl Editing {
                     self.ground_around(&reader, window, chosen.as_ref(), &retouch, level)?;
                 retouch.how = How::Level { level, planes };
             }
-            let (edited, changed, about) =
-                self.retouch_pixels(&retouch, reader, window, chosen.as_ref(), on_progress)?;
+            let (own, other);
+            let mut copying = None;
+            if let Change::CopyFrom {
+                file,
+                bands: from,
+                meets_edge,
+            } = &edit.change
+            {
+                other = Raster::open(file)?;
+                own = self.open()?;
+                let (plan, scales) = self.copying(&own, &other, &retouch, from)?;
+                let copied = plan.computed.as_ref().expect("they are always computed");
+                let shifts = match meets_edge {
+                    true => (self.edge_shifts(&reader, window, chosen.as_ref(), &retouch))
+                        .copied(copied, &scales)?,
+                    false => vec![0.0; scales.len()],
+                };
+                retouch.how = How::Copy { scales, shifts };
+                copying = Some(plan);
+            }
+            let copied = copying.as_ref().and_then(|plan| plan.computed.as_ref());
+            let (edited, changed, about) = self.retouch_pixels(
+                &retouch,
+                reader,
+                window,
+                chosen.as_ref(),
+                copied,
+                on_progress,
+            )?;
             if edited.is_different {
-                self.add(changed, about, edit.words());
+                let mut words = edit.words();
+                if !edited.shifted.is_empty() {
+                    let shifts: Vec<String> = (edited.shifted.iter())
+                        .map(|&shift| crate::identify::number_text(shift))
+                        .collect();
+                    words += &format!(" (plus {})", shifts.join(", "));
+                }
+                self.add(changed, about, words);
             }
             return Ok(edited);
         }
@@ -413,7 +474,8 @@ impl Editing {
             | Change::Add(_)
             | Change::Multiply(_)
             | Change::Smooth { .. }
-            | Change::Level(_) => {
+            | Change::Level(_)
+            | Change::CopyFrom { .. } => {
                 unreachable!("retouched above")
             }
             Change::NoData => {
@@ -481,6 +543,7 @@ impl Editing {
             marking,
             cut_off: 0,
             out_of_reach: 0,
+            shifted: Vec::new(),
         })
     }
 
@@ -561,6 +624,22 @@ impl Editing {
                     planes: Vec::new(),
                 }
             }
+            &Change::CopyFrom { meets_edge, .. } => {
+                if meets_edge && self.has_classes {
+                    return Err(Error::new(
+                        "the file holds classes, which have no heights to meet",
+                    ));
+                }
+                if meets_edge && edit.spot == Spot::Everywhere {
+                    return Err(Error::new(
+                        "meeting the heights takes the pixels around the chosen ones, and every pixel is chosen",
+                    ));
+                }
+                How::Copy {
+                    scales: Vec::new(),
+                    shifts: Vec::new(),
+                }
+            }
         };
         let description = &self.about().description;
         let mut changed = Vec::new();
@@ -597,16 +676,17 @@ impl Editing {
         }))
     }
 
-    /// For each band that changes, the plane through the ground around the chosen pixels, or the level of its lowest pixel: the
-    /// value that each band stores at column `x` and row `y` (their middles at 0.5) is `a + b x + c y`.
-    fn ground_around(
+    /// Goes over the pixels around the chosen ones: those that are not chosen and touch a chosen one at a side or a corner.
+    /// `take` gets each part of the window grown by one that holds some, those pixels in it, and for each band that changes what
+    /// it stores in the part, not a number where there is no data or the pixel is hidden.
+    fn around_chosen(
         &self,
         reader: &Reader,
         window: Window,
         chosen: Option<&Chosen>,
         retouch: &Retouch,
-        level: Level,
-    ) -> Result<Vec<[f64; 3]>> {
+        take: &mut dyn FnMut(Window, &[(usize, usize)], &[Vec<f64>]) -> Result<()>,
+    ) -> Result<()> {
         let size = self.pieces.levels[0];
         let is_chosen = |part: Window| match chosen {
             Some(chosen) => chosen.inside(part),
@@ -634,14 +714,8 @@ impl Editing {
         if self.about().has_mask {
             hiding.push(Layer::Mask);
         }
-        // Coordinates from the middle of the window, so that the sums stay small.
-        let middle = (
-            window.x as f64 + window.width as f64 / 2.0,
-            window.y as f64 + window.height as f64 / 2.0,
-        );
-        // For each band: the count, the sums of x, y, z, xx, xy, yy, xz and yz, and the lowest.
-        let mut sums = vec![([0.0; 9], f64::INFINITY); retouch.bands.len()];
-        let (mut raw, mut values, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        let mut bands = vec![Vec::new(); retouch.bands.len()];
+        let (mut raw, mut other) = (Vec::new(), Vec::new());
         for step in Retouch::steps(grown(window, 1)) {
             // Whether each pixel of the step has a chosen one beside it, which the step grown by one tells.
             let outer = grown(step, 1);
@@ -675,12 +749,41 @@ impl Editing {
                     *shown &= *value > 0.0;
                 }
             }
-            for (band, (sums, lowest)) in retouch.bands.iter().zip(&mut sums) {
-                reader.values(Layer::Band(band.band), 0, step, &mut raw, &mut values)?;
-                for &(x, y) in &ring {
-                    let index = (y - step.y) * step.width + x - step.x;
-                    let z = values[index];
-                    if !shown[index] || z.is_nan() || is_missing(band.numbers, retouch.nodata, z) {
+            for (band, values) in retouch.bands.iter().zip(&mut bands) {
+                reader.values(Layer::Band(band.band), 0, step, &mut raw, values)?;
+                for (value, &shown) in values.iter_mut().zip(&shown) {
+                    if !shown || is_missing(band.numbers, retouch.nodata, *value) {
+                        *value = f64::NAN;
+                    }
+                }
+            }
+            take(step, &ring, &bands)?;
+        }
+        Ok(())
+    }
+
+    /// For each band that changes, the plane through the ground around the chosen pixels, or the level of its lowest pixel: the
+    /// value that each band stores at column `x` and row `y` (their middles at 0.5) is `a + b x + c y`.
+    fn ground_around(
+        &self,
+        reader: &Reader,
+        window: Window,
+        chosen: Option<&Chosen>,
+        retouch: &Retouch,
+        level: Level,
+    ) -> Result<Vec<[f64; 3]>> {
+        // Coordinates from the middle of the window, so that the sums stay small.
+        let middle = (
+            window.x as f64 + window.width as f64 / 2.0,
+            window.y as f64 + window.height as f64 / 2.0,
+        );
+        // For each band: the count, the sums of x, y, z, xx, xy, yy, xz and yz, and the lowest.
+        let mut sums = vec![([0.0; 9], f64::INFINITY); retouch.bands.len()];
+        self.around_chosen(reader, window, chosen, retouch, &mut |step, ring, bands| {
+            for (values, (sums, lowest)) in bands.iter().zip(&mut sums) {
+                for &(x, y) in ring {
+                    let z = values[(y - step.y) * step.width + x - step.x];
+                    if z.is_nan() {
                         continue;
                     }
                     let (u, v) = (x as f64 + 0.5 - middle.0, y as f64 + 0.5 - middle.1);
@@ -693,7 +796,8 @@ impl Editing {
                     *lowest = lowest.min(z);
                 }
             }
-        }
+            Ok(())
+        })?;
         let mut planes = Vec::new();
         for ([n, su, sv, sz, uu, uv, vv, uz, vz], lowest) in sums {
             if n == 0.0 {
@@ -733,6 +837,79 @@ impl Editing {
         Ok(planes)
     }
 
+    /// How the bands of another file are read on the pixels of this one, for those that change, and what turns the unit of each
+    /// into that of the band.
+    fn copying<'a>(
+        &self,
+        own: &'a Raster,
+        other: &'a Raster,
+        retouch: &Retouch,
+        asked: &[usize],
+    ) -> Result<(crate::convert::Plan<'a>, Vec<f64>)> {
+        let changed = &retouch.bands;
+        let count = other.info().bands.len();
+        let from: Vec<usize> = match asked.len() {
+            0 => changed.iter().map(|band| band.band).collect(),
+            1 => vec![asked[0]; changed.len()],
+            given if given == changed.len() => asked.to_vec(),
+            given => {
+                return Err(Error::new(format!(
+                    "{given} bands of the other file are given for {} bands",
+                    changed.len()
+                )));
+            }
+        };
+        let mut scales = Vec::new();
+        for (band, &from) in changed.iter().zip(&from) {
+            if from == 0 || from > count {
+                return Err(Error::new(match (asked.is_empty(), count) {
+                    (true, 1) => {
+                        "the other file has 1 band, so say which of its bands to copy".to_owned()
+                    }
+                    (true, _) => format!(
+                        "the other file has {count} bands, so say which of its bands to copy"
+                    ),
+                    (false, 1) => format!("the other file has 1 band, and no band {from}"),
+                    (false, _) => format!("the other file has {count} bands, and no band {from}"),
+                }));
+            }
+            if other.hiding_band() == Some(from) {
+                return Err(Error::new(format!(
+                    "band {from} of the other file says how opaque its pixels are, so it holds no values to copy"
+                )));
+            }
+            let theirs = other.number_band(from)?;
+            let ours = &self.about().description.bands[band.band - 1].unit;
+            scales.push(unit_scale(
+                ours,
+                theirs.unit.as_deref().unwrap_or_default(),
+            )?);
+        }
+        let mut bands = vec![(own, changed[0].band)];
+        bands.extend(from.iter().map(|&band| (other, band)));
+        let has_classes = self.has_classes
+            || other.seems_classified()
+            || (other.info().bands.iter()).any(|band| band.palette.is_some());
+        Ok((crate::task::values_together(&bands, has_classes)?, scales))
+    }
+
+    /// What is around the chosen pixels, for meeting another file there.
+    fn edge_shifts<'a>(
+        &'a self,
+        reader: &'a Reader,
+        window: Window,
+        chosen: Option<&'a Chosen>,
+        retouch: &'a Retouch,
+    ) -> Edge<'a> {
+        Edge {
+            editing: self,
+            reader,
+            window,
+            chosen,
+            retouch,
+        }
+    }
+
     /// Returns what changed and what the file then says about itself, too.
     fn retouch_pixels(
         &self,
@@ -740,6 +917,7 @@ impl Editing {
         reader: Reader,
         window: Window,
         chosen: Option<&Chosen>,
+        copied: Option<&crate::compute::Computed>,
         on_progress: OnProgress,
     ) -> Result<(Edited, Changed, About)> {
         let about = self.about().clone();
@@ -759,6 +937,7 @@ impl Editing {
                 chosen,
                 retouch,
                 hiding: &hiding,
+                copied,
                 pixels: &mut pixels,
                 counts: &mut counts,
             },
@@ -771,6 +950,7 @@ impl Editing {
             return Err(Error::new(match retouch.how {
                 How::Fill { .. } if counts.targets == 0 => "the pixels have no gaps to fill",
                 How::Fill { .. } => "no data lies near enough to the pixels to fill them",
+                How::Copy { .. } => "the other file has no data where the pixels are",
                 _ => "the pixels hold no data",
             }));
         }
@@ -784,6 +964,12 @@ impl Editing {
             marking: None,
             cut_off: counts.cut_off,
             out_of_reach: counts.out_of_reach,
+            shifted: match &retouch.how {
+                How::Copy { shifts, .. } if shifts.iter().any(|&shift| shift != 0.0) => {
+                    shifts.clone()
+                }
+                _ => Vec::new(),
+            },
         };
         Ok((edited, changed, about))
     }
@@ -1151,6 +1337,66 @@ impl Editing {
 }
 
 /// Whether coordinates change from one system to the other.
+/// The pixels around those chosen, to meet the heights of another file there.
+struct Edge<'a> {
+    editing: &'a Editing,
+    reader: &'a Reader<'a>,
+    window: Window,
+    chosen: Option<&'a Chosen>,
+    retouch: &'a Retouch,
+}
+
+impl Edge<'_> {
+    /// For each band that changes, the median of how much more its pixels around the chosen ones mean than those of the other
+    /// file, `copied` after one band of this file, do there, times `scales`.
+    fn copied(self, copied: &crate::compute::Computed, scales: &[f64]) -> Result<Vec<f64>> {
+        let retouch = self.retouch;
+        let mut differences = vec![Vec::new(); retouch.bands.len()];
+        let mut theirs = Vec::new();
+        let take = &mut |step: Window, ring: &[(usize, usize)], bands: &[Vec<f64>]| {
+            copied.values_in(step, &mut theirs)?;
+            let count = step.width * step.height;
+            let all = retouch.bands.iter().zip(&mut differences).zip(bands);
+            for (index, ((band, differences), values)) in all.enumerate() {
+                let theirs = &theirs[(index + 1) * count..][..count];
+                for &(x, y) in ring {
+                    let at = (y - step.y) * step.width + x - step.x;
+                    let (own, other) = (values[at], theirs[at]);
+                    if own.is_finite() && other.is_finite() {
+                        differences.push(own * band.scale + band.offset - other * scales[index]);
+                    }
+                }
+            }
+            Ok(())
+        };
+        (self.editing).around_chosen(self.reader, self.window, self.chosen, retouch, take)?;
+        (differences.into_iter())
+            .map(|mut differences| match differences.is_empty() {
+                true => Err(Error::new(
+                    "no pixel around the chosen ones has data in both files, so their heights cannot meet",
+                )),
+                false => Ok(crate::lineup::median(&mut differences)),
+            })
+            .collect()
+    }
+}
+
+/// What turns values in the other unit into this one: 1 when either says none or they are the same.
+fn unit_scale(this: &str, other: &str) -> Result<f64> {
+    let (this, other) = (this.trim(), other.trim());
+    if this.is_empty() || other.is_empty() || this.eq_ignore_ascii_case(other) {
+        return Ok(1.0);
+    }
+    match (crate::relief::metres(this), crate::relief::metres(other)) {
+        (Some(this), Some(other)) => Ok(other / this),
+        _ => Err(Error::new(format!(
+            "its values are in \"{}\" and those of the other file in \"{}\": give them the same unit first",
+            crate::error::printable(this),
+            crate::error::printable(other)
+        ))),
+    }
+}
+
 fn converts(from: Option<&Crs>, to: Option<&Crs>) -> Result<bool> {
     match (from, to) {
         (Some(from), Some(to)) => Ok(Conversion::between(from, to)?.is_some()),

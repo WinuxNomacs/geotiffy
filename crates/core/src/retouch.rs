@@ -1,5 +1,5 @@
-//! Edits that work out new values from those the pixels have: filling from around, raising or lowering, multiplying and
-//! smoothing. And which pixels a brush stroke covers.
+//! Edits that work out new values from those the pixels have, or from another file: filling from around, raising or lowering,
+//! multiplying, smoothing, levelling and copying. And which pixels a brush stroke covers.
 
 use crate::cut::Fill;
 use crate::gaps::Gaps;
@@ -116,6 +116,9 @@ pub(crate) enum How {
         level: crate::edit::Level,
         planes: Vec<[f64; 3]>,
     },
+    /// What another file's pixels mean there, times the scale and plus the shift of each band, in the order of
+    /// [`Retouch::bands`]: the scale turns its unit into that of the band, the shift meets the heights at the edge.
+    Copy { scales: Vec<f64>, shifts: Vec<f64> },
 }
 
 /// A band that changes.
@@ -154,8 +157,13 @@ impl Retouch {
         match self.how {
             How::Fill { gaps, .. } => gaps.margin(),
             How::Smooth { radius } => radius,
-            How::Add | How::Multiply | How::Level { .. } => 0,
+            How::Add | How::Multiply | How::Level { .. } | How::Copy { .. } => 0,
         }
+    }
+
+    /// Whether pixels without data, or hidden ones, can get some, and so are shown.
+    pub(crate) fn gives_data(&self) -> bool {
+        matches!(self.how, How::Fill { .. } | How::Copy { .. })
     }
 
     /// The parts of `part` that are worked out at once, so that the memory used stays bounded.
@@ -175,11 +183,13 @@ impl Retouch {
     }
 
     /// The new values of one band in `part`, in the order of its pixels, as the band stores them before they are fitted.
-    /// `values` holds the pixels of `around`, with those without data not a number. `None` for a pixel that stays as it was.
+    /// `values` holds the pixels of `around`, with those without data not a number, and `copied` what the other file's pixels
+    /// mean there when they are copied. `None` for a pixel that stays as it was.
     pub(crate) fn work_out(
         &self,
         band: &Band,
         values: &mut [f64],
+        copied: &[f64],
         around: Window,
         part: Window,
         inside: &[bool],
@@ -195,6 +205,10 @@ impl Retouch {
         let (scale, offset, amount) = (band.scale, band.offset, band.amount);
         let changed =
             |index: usize, value: f64| (inside[index] && !value.is_nan()).then_some(value);
+        let place = || {
+            let place = (self.bands.iter()).position(|other| other.band == band.band);
+            place.expect("the band is one of those that change")
+        };
         match self.how {
             How::Add => (0..inside.len())
                 .map(|index| changed(index, values[at(index)]).map(|value| value + amount / scale))
@@ -205,9 +219,21 @@ impl Retouch {
                     Some(((value * scale + offset) * amount - offset) / scale)
                 })
                 .collect(),
+            How::Copy {
+                ref scales,
+                ref shifts,
+            } => {
+                let (times, plus) = (scales[place()], shifts[place()]);
+                (0..inside.len())
+                    .map(|index| {
+                        let value = copied[at(index)];
+                        (inside[index] && value.is_finite())
+                            .then(|| (value * times + plus - offset) / scale)
+                    })
+                    .collect()
+            }
             How::Level { ref planes, .. } => {
-                let place = (self.bands.iter()).position(|other| other.band == band.band);
-                let [a, b, c] = planes[place.expect("the band is one of those that change")];
+                let [a, b, c] = planes[place()];
                 (0..inside.len())
                     .map(|index| {
                         changed(index, values[at(index)])?;

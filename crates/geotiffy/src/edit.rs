@@ -95,13 +95,29 @@ struct Pixels {
     #[arg(
         long,
         value_name = "PIXELS",
-        conflicts_with_all = ["value", "no_data", "add", "multiply", "level"]
+        conflicts_with_all = ["value", "no_data", "add", "multiply", "level", "copy_from"]
     )]
     smooth: Option<usize>,
     /// The pixels get heights from the ground around them: from the pixels with data beside them that are not chosen. For a
     /// building on a slope. Pixels without data stay so
     #[arg(long, value_enum, value_name = "HOW", group = "change")]
     level: Option<Levelling>,
+    /// The pixels get the values of another raster file where they lie, converted to their unit when both say theirs. Pixels that
+    /// it has no data for stay as they were
+    #[arg(long, value_name = "FILE", group = "change")]
+    copy_from: Option<PathBuf>,
+    /// The bands of that file to copy: one for all, or one for each band that changes. By default those of the same numbers
+    #[arg(
+        long,
+        value_name = "1,2,3",
+        value_delimiter = ',',
+        requires = "copy_from"
+    )]
+    copy_bands: Vec<usize>,
+    /// Add to the copied values the median of how much higher the pixels around the chosen ones are than the other file there,
+    /// so that a patch from another survey meets the heights at its edge
+    #[arg(long, requires = "copy_from")]
+    meet_edge: bool,
     /// Change the pixels whose middle lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", group = "place")]
     polygons: Option<PathBuf>,
@@ -242,6 +258,12 @@ impl Pixels {
             Some(Change::Add(self.add.clone()))
         } else if !self.multiply.is_empty() {
             Some(Change::Multiply(self.multiply.clone()))
+        } else if let Some(file) = &self.copy_from {
+            Some(Change::CopyFrom {
+                file: file.clone(),
+                bands: self.copy_bands.clone(),
+                meets_edge: self.meet_edge,
+            })
         } else if let Some(level) = self.level {
             Some(Change::Level(match level {
                 Levelling::Plane => Level::Plane,
@@ -277,7 +299,7 @@ impl Pixels {
             (None, None) if self.bands.is_empty() => Ok(None),
             (None, _) => wrong("say which pixels: --polygons, --area, --pixel or --everywhere"),
             (_, None) => wrong(
-                "say what the pixels get: --value, --no-data, --fill, --add, --multiply or --smooth",
+                "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --level or --copy-from",
             ),
         }
     }
@@ -430,12 +452,22 @@ fn about(change: &Change, edited: &Edited) -> String {
         Change::Multiply(values) => format!("{count} multiplied by {}\n", list(values)),
         Change::Smooth { .. } => format!("{count} smoothed\n"),
         Change::Level(_) => format!("{count} levelled\n"),
+        Change::CopyFrom { .. } => match edited.pixels - edited.out_of_reach {
+            1 => "1 pixel copied\n".to_owned(),
+            count => format!("{count} pixels copied\n"),
+        },
     };
     if edited.out_of_reach > 0 {
-        text += &format!(
-            "{} had no data near enough, and stay as they were\n",
-            edited.out_of_reach
-        );
+        let why = match change {
+            Change::CopyFrom { .. } => "have no data in the other file",
+            _ => "had no data near enough",
+        };
+        text += &format!("{} {why}, and stay as they were\n", edited.out_of_reach);
+    }
+    for shift in &edited.shifted {
+        let how = if *shift < 0.0 { "lowered" } else { "raised" };
+        let by = geotiffy_core::number_text(shift.abs());
+        text += &format!("{how} by {by} to meet the heights at the edge\n");
     }
     if edited.cut_off > 0 {
         text += &format!(

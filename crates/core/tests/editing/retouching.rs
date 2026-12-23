@@ -1,4 +1,4 @@
-//! Filling from around, raising, multiplying, smoothing, and the strokes of a brush.
+//! Filling from around, raising, multiplying, smoothing, levelling, copying from another file, and the strokes of a brush.
 
 use std::collections::HashSet;
 
@@ -494,4 +494,125 @@ fn levelling_gives_the_chosen_pixels_the_plane_or_the_lowest_of_the_ground_aroun
         assert!(refused.contains(message), "{refused}");
     }
     edit(&mut editing, &change(row, Change::Level(Level::Lowest)));
+}
+
+/// Where [`placed`] puts the pixels, in UTM zone 31 north.
+const PLACED: [f64; 6] = [500_000.0, 10.0, 0.0, 4_983_000.0, 0.0, -10.0];
+
+/// The ground of [`write_building`] 5 m lower, in feet, as another survey of part of it: it starts 10 pixels left of the
+/// building and 10 above it, ends 10 pixels short of its right side and 10 below it, and has a gap of its own.
+fn write_survey_in_feet(path: &Path) {
+    let (corner, size) = ((470, 290), (120, 260));
+    let values: Vec<f32> = (0..size.0 * size.1)
+        .map(|index| {
+            let (x, y) = (corner.0 + index % size.0, corner.1 + index / size.0);
+            match (x, y) {
+                (500, 350) => NODATA as f32,
+                _ => ((100.0 + 0.2 * x as f64 - 0.1 * y as f64 - 5.0) / 0.3048) as f32,
+            }
+        })
+        .collect();
+    test_files::write_numbers(path, size, &values);
+    test_files::set_nodata(path, NODATA);
+    let [x, across, _, y, _, down] = PLACED;
+    let moved = [
+        x + across * corner.0 as f64,
+        across,
+        0.0,
+        y + down * corner.1 as f64,
+        0.0,
+        down,
+    ];
+    test_files::lie_at(path, 32631, &moved);
+    test_files::measure_in(path, "ft");
+}
+
+#[test]
+fn copying_brings_the_values_of_another_file_onto_the_chosen_pixels_and_can_meet_the_heights_at_the_edge()
+ {
+    let (folder, path) = folder_with(|path| {
+        write_building(path);
+        test_files::lie_at(path, 32631, &PLACED);
+        test_files::measure_in(path, "m");
+    });
+    let survey = folder.path().join("survey.tif");
+    write_survey_in_feet(&survey);
+    let before = saved(&path, 1);
+    let ground = |x: usize, y: usize| 100.0 + 0.2 * x as f64 - 0.1 * y as f64;
+    let (spot, pixels) = rectangle(placed, (480, 300), (600, 540));
+    let building: HashSet<_> = pixels.into_iter().collect();
+    let copy = |meets_edge| Change::CopyFrom {
+        file: survey.clone(),
+        bands: Vec::new(),
+        meets_edge,
+    };
+    // Its last ten columns, and the gap of the survey.
+    let uncovered = 10 * 240 + 1;
+    for (meets_edge, lower) in [(false, 5.0), (true, 0.0)] {
+        let mut editing = start(&path);
+        let edited = edit(&mut editing, &change(spot.clone(), copy(meets_edge)));
+        assert_eq!(edited.pixels, building.len() as u64);
+        assert_eq!(edited.out_of_reach, uncovered);
+        match meets_edge {
+            // Only the pixels around the building that the survey covers count, and the gap beside it does not.
+            true => assert!(
+                (edited.shifted[0] - 5.0).abs() < 1e-3,
+                "{:?}",
+                edited.shifted
+            ),
+            false => assert!(edited.shifted.is_empty(), "{:?}", edited.shifted),
+        }
+        let now = unsaved(&editing, 1);
+        for (index, (&now, &before)) in now.iter().zip(&before).enumerate() {
+            let (x, y) = (index % SIDE.0, index / SIDE.0);
+            if building.contains(&(x, y)) && x < 590 && (x, y) != (500, 350) {
+                // The gap of the building gets data too.
+                let expected = ground(x, y) - lower;
+                assert!(
+                    (now - expected).abs() < 1e-3,
+                    "{meets_edge} at {x}, {y}: {now}"
+                );
+            } else {
+                assert_eq!(now.to_bits(), before.to_bits(), "{meets_edge} at {x}, {y}");
+            }
+        }
+    }
+
+    let mut editing = start(&path);
+    let far = Spot::Pixel {
+        column: 1000,
+        row: 650,
+    };
+    for (edit, message) in [
+        (
+            change(Spot::Everywhere, copy(true)),
+            "every pixel is chosen",
+        ),
+        (
+            change(far.clone(), copy(false)),
+            "the other file has no data where the pixels are",
+        ),
+        (
+            change(far, copy(true)),
+            "no pixel around the chosen ones has data in both files",
+        ),
+        (
+            change(
+                spot.clone(),
+                Change::CopyFrom {
+                    file: survey.clone(),
+                    bands: vec![2],
+                    meets_edge: false,
+                },
+            ),
+            "has 1 band, and no band 2",
+        ),
+    ] {
+        let refused = failure(&mut editing, &edit);
+        assert!(refused.contains(message), "{refused}");
+    }
+    test_files::measure_in(&survey, "%");
+    let refused = failure(&mut editing, &change(spot, copy(false)));
+    assert!(refused.contains("give them the same unit"), "{refused}");
+    assert!(!editing.can_undo());
 }

@@ -3785,6 +3785,46 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         "bump.tif", "low.tif", "--pixel", "50,50", "--level", "lowest",
     ]);
     assert_eq!(pixel("low.tif", 50, 50), before(49, 49));
+    // The pixel copied back from the file it came from, and the area from a copy that lies 1 lower, meeting the heights at its
+    // edge.
+    let printed = works(&[
+        "bump.tif",
+        "back.tif",
+        "--pixel",
+        "50,50",
+        "--copy-from",
+        "sample.tif",
+    ]);
+    assert_eq!(printed, "1 pixel copied\n");
+    assert_eq!(pixel("back.tif", 50, 50), before(50, 50));
+    works(&["sample.tif", "lower.tif", "--everywhere", "--add=-1"]);
+    let printed = works(&["sample.tif", "met.tif", area, "--copy-from", "lower.tif"]);
+    assert_eq!(printed, "6 pixels copied\n");
+    assert!((pixel("met.tif", 11, 9) - (before(11, 9) - 1.0)).abs() < 1e-3);
+    let printed = works(&[
+        "sample.tif",
+        "met.tif",
+        "--overwrite",
+        area,
+        "--copy-from",
+        "lower.tif",
+        "--meet-edge",
+    ]);
+    assert!(
+        printed.starts_with("6 pixels copied\nraised by 1"),
+        "{printed}"
+    );
+    assert!((pixel("met.tif", 11, 9) - before(11, 9)).abs() < 1e-3);
+    let (code, _, errors) = edit(&[
+        "sample.tif",
+        "two.tif",
+        area,
+        "--copy-from",
+        "lower.tif",
+        "--copy-bands",
+        "2",
+    ]);
+    assert!(code == Some(1) && errors.contains("no band 2"), "{errors}");
 
     // What 8 bits cannot hold.
     test_files::write_bytes(&path, (64, 64, 1), (0.0, 0.0), 1.0, |x, y, _| (x + y) as u8);
@@ -3814,6 +3854,10 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         (
             &["sample.tif", "new.tif", "--everywhere", "--smooth", "51"],
             "from 1 to 50",
+        ),
+        (
+            &["sample.tif", "new.tif", "--everywhere", "--meet-edge"],
+            "--copy-from",
         ),
         (
             &[
