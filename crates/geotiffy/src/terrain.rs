@@ -227,7 +227,7 @@ pub fn contour(arguments: &Contouring) -> Result<(), Box<dyn Error>> {
     match contours.left_out {
         0 => {}
         1 => note("1 ring shorter than --shortest-ring was left out"),
-        count => note(&format!(
+        count => note(format!(
             "{count} rings shorter than --shortest-ring were left out"
         )),
     }

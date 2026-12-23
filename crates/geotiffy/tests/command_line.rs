@@ -2376,12 +2376,46 @@ fn terrain_colours_and_contours_make_what_they_say() {
         Some(0)
     );
     assert_eq!(heights("lines.shp").0, [20.0]);
+    // Every second line from the base, which is -10, is an index line.
+    let marked = [&steps[..], &["--index-every", "2"]].concat();
+    assert_eq!(contours("index.gpkg", &marked), done);
+    let (lines, _) = test_files::read_lines(Path::new(&at("index.gpkg")));
+    let mut index: Vec<(i64, i64)> = (lines.iter())
+        .map(|line| (line.height.unwrap() as i64, line.index.unwrap()))
+        .collect();
+    index.sort();
+    index.dedup();
+    let every_second = [(-60, 0), (-10, 1), (40, 0), (90, 1), (140, 0)];
+    assert_eq!(index, every_second);
+    assert!(
+        test_files::read_lines(Path::new(&at("lines.gpkg"))).0[0]
+            .index
+            .is_none()
+    );
+    let dense = ["--interval", "2"];
+    assert_eq!(contours("dense.shp", &dense), done);
+    let all = test_files::read_lines(Path::new(&at("dense.shp"))).0.len();
+    let (code, errors) = contours(
+        "kept.shp",
+        &[&dense[..], &["--shortest-ring", "400"]].concat(),
+    );
+    assert_eq!(code, Some(0), "{errors}");
+    let kept = test_files::read_lines(Path::new(&at("kept.shp"))).0.len();
+    let left_out = format!(
+        "{} rings shorter than --shortest-ring were left out",
+        all - kept
+    );
+    assert!(kept < all && errors.contains(&left_out), "{errors}");
+    for wrong in [&["--index-every", "0"][..], &["--shortest-ring", "0"]] {
+        let (code, errors) = contours("no.shp", &[&steps[..], wrong].concat());
+        assert_eq!(code, Some(1), "{wrong:?}: {errors}");
+    }
     // One way to say it, and only one.
     for wrong in [&[][..], &["--interval", "5", "--at", "20"]] {
         assert_eq!(contours("no.dxf", wrong).0, Some(2), "{wrong:?}");
     }
     assert_eq!(contours("no.kml", &["--at", "20"]).0, Some(1));
-    for name in ["no.tif", "no.dxf", "no.kml"] {
+    for name in ["no.tif", "no.dxf", "no.kml", "no.shp"] {
         assert!(!Path::new(&at(name)).exists());
     }
 }
