@@ -37,8 +37,8 @@ const LOW_SLOPE: f64 = 5.0;
 /// How to tell the ground from what stands on it. Lengths and heights in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GroundFilter {
-    /// The widest that something standing on the ground can be, such as a building: the radius of the largest disk. What is wider
-    /// is taken for ground.
+    /// Half the width of the widest thing that stands on the ground, such as a building: the radius of the largest disk, as
+    /// PDAL's `filters.smrf` takes it. What is wider is taken for ground.
     pub window: f64,
     /// The steepest that the ground rises, as rise over run.
     pub slope: f64,
@@ -98,7 +98,7 @@ impl GroundFilter {
     pub(crate) fn words(&self) -> String {
         format!(
             "wider than {} m is ground, which slopes up to {} %, {} m above it and {} times its slope, on cells of {} m",
-            number_text(self.window),
+            number_text(2.0 * self.window),
             number_text(self.slope * 100.0),
             number_text(self.threshold),
             number_text(self.scalar),

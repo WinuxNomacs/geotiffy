@@ -16,11 +16,12 @@ pub struct Arguments {
     source: PathBuf,
     /// The file to write, ending in .tif or .tiff: 1 where it is not ground, and no data where it is
     result: PathBuf,
-    /// The widest that a building or a tree can be, in metres from its middle to its edge. What is wider is taken for ground
+    /// Half the width of the widest building or tree, in metres, as PDAL's filters.smrf takes it. What is wider is taken for
+    /// ground
     #[arg(long, value_name = "METRES", default_value_t = GroundFilter::default().window)]
     window: f64,
     /// The steepest that the ground rises, in percent
-    #[arg(long, value_name = "PERCENT", default_value_t = GroundFilter::default().slope * 100.0)]
+    #[arg(long, value_name = "PERCENT", default_value_t = (GroundFilter::default().slope * 1e4).round() / 100.0)]
     slope: f64,
     /// How far above or below the ground a pixel may lie on level ground and still be ground, in metres
     #[arg(long, value_name = "METRES", default_value_t = GroundFilter::default().threshold)]

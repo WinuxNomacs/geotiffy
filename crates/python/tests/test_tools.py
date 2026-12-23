@@ -853,7 +853,7 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
     raster.not_ground(tmp_path / "other.tif", window=30, slope=30, threshold=3, scalar=0.5, cell=2, record=True)
     made = geotiffy.open(tmp_path / "other.tif").made_by
     assert made is not None and made.tool == "not-ground"
-    said = "wider than 30 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m"
+    said = "wider than 60 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m"
     assert made.settings["Not ground"] == said
     for wrong, error, message in [
         (lambda: raster.not_ground(tmp_path / "no.tif", threshold=10), geotiffy.Error, "nothing stands out"),

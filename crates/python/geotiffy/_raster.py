@@ -533,7 +533,8 @@ class Raster:
         on the pixels of the band, after Pingel's simple morphological filter (SMRF). Other pixels have no data. Correct the mask
         where it is wrong, then `Editing.fill` with `marked_by` gives the bare ground.
 
-        window: the widest building or tree, in metres. What is wider, such as a large hall, is taken for ground.
+        window: half the width of the widest building or tree, in metres, as PDAL's `filters.smrf` takes it. What is wider, such
+            as a large hall, is taken for ground.
         slope: the steepest that the ground rises, in percent.
         threshold: how far a pixel may lie above or below the ground and still be ground, in metres, on level ground.
         scalar: so many times the slope of the ground is added to that.

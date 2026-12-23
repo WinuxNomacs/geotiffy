@@ -784,7 +784,7 @@ fn what_is_not_ground_is_marked_in_a_new_layer_of_one_colour() {
         "the widest thing on the ground has to be a number of metres above 0",
     );
     assert!(!can_write(&window));
-    write_in(&mut window, "Widest building or tree:", "18");
+    write_in(&mut window, "Widest building or tree:", "36");
     wait(&mut window, "what will be made", is_quiet);
     let order = app(&mut window).order_for(Maker::Analysis).unwrap();
     assert_eq!(order.suggested_name(), "map-not-ground.tif");
@@ -810,7 +810,7 @@ fn what_is_not_ground_is_marked_in_a_new_layer_of_one_colour() {
     wait(&mut window, "the new file", is_quiet);
     let raster = geotiffy_core::Raster::open(&other).unwrap();
     let record = raster.made_by().unwrap().text();
-    let said = "wider than 18 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m";
+    let said = "wider than 36 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m";
     assert!(record.contains(said), "{record}");
 
     // Nothing is 10 m above the ground.

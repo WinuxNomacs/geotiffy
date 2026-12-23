@@ -874,8 +874,8 @@ impl Computing {
     ) {
         let Chosen { raster, band } = chosen;
         let usual = GroundFilter::default();
-        let hint = "In metres. Anything wider, such as a large hall, is taken for ground";
-        let empty = format!("{} m", usual.window);
+        let hint = "In metres across. Anything wider, such as a large hall, is taken for ground";
+        let empty = format!("{} m", 2.0 * usual.window);
         field(
             ui,
             "Widest building or tree:",
@@ -946,7 +946,9 @@ impl Computing {
         };
         let percent = read(&self.steepest, "The slope of the ground")?;
         Ok(GroundFilter {
-            window: read(&self.widest, "The widest building or tree")?.unwrap_or(usual.window),
+            // The engine takes half the width.
+            window: read(&self.widest, "The widest building or tree")?
+                .map_or(usual.window, |widest| widest / 2.0),
             slope: percent.map_or(usual.slope, |percent| percent / 100.0),
             threshold: read(&self.above, "The height above the ground")?.unwrap_or(usual.threshold),
             scalar: read(&self.slope_adds, "What the slope adds")?.unwrap_or(usual.scalar),
