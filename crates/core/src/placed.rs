@@ -83,7 +83,7 @@ impl Area {
         }
     }
 
-    pub(crate) fn around(points: impl Iterator<Item = (f64, f64)>) -> Option<Area> {
+    pub fn around(points: impl Iterator<Item = (f64, f64)>) -> Option<Area> {
         points
             .filter(is_real)
             .map(|(x, y)| Area {

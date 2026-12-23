@@ -66,6 +66,18 @@ impl Measuring {
         }
     }
 
+    /// The corners of a rectangle or an outline, once it is finished and has an inside.
+    pub fn outline(&self) -> Option<Vec<(f64, f64)>> {
+        match (self.kind, &self.places[..]) {
+            _ if !self.is_finished => None,
+            (Kind::Rectangle, &[one, other]) => {
+                Some(vec![one, (other.0, one.1), other, (one.0, other.1)])
+            }
+            (Kind::Area, places) if places.len() > 2 => Some(places.to_vec()),
+            _ => None,
+        }
+    }
+
     pub fn crosses_itself(&self) -> bool {
         self.kind == Kind::Area && crosses_itself(&self.places)
     }

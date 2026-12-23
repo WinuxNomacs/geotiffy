@@ -63,7 +63,7 @@ pub struct FoundFeature {
 }
 
 /// A part of a feature to draw around.
-struct Ring {
+pub struct Ring {
     kind: ShapeKind,
     corners: Vec<(f64, f64)>,
     /// The least and the greatest of its coordinates, to leave it out when the window shows another place.
@@ -179,39 +179,11 @@ impl Identified {
         is_shown: impl Fn(LayerId) -> bool,
     ) {
         let strokes = [(4.0, Color32::from_black_alpha(170)), (1.8, Color32::WHITE)];
-        for (width, colour) in strokes {
-            let found = self.features.iter().filter(|found| is_shown(found.layer));
-            for ring in found
-                .flat_map(|found| &found.features)
-                .flat_map(|it| &it.rings)
-            {
-                let seen = window.expand(20.0);
-                // On the flat map, north is up, so that the least of the map is at the bottom.
-                if let Placing::Flat(view) = placing {
-                    let (left_bottom, right_top) = (
-                        view.to_window(window, ring.from),
-                        view.to_window(window, ring.to),
-                    );
-                    if !seen.intersects(Rect::from_two_pos(left_bottom, right_top)) {
-                        continue;
-                    }
-                }
-                match ring.kind {
-                    ShapeKind::Points => {
-                        let points = (ring.corners.iter())
-                            .filter_map(|&place| placing.to_window(window, place));
-                        for at in points.filter(|at| seen.contains(*at)) {
-                            painter.circle_stroke(at, 9.0, Stroke::new(width, colour));
-                        }
-                    }
-                    _ => {
-                        for piece in placing.path(window, &ring.corners) {
-                            painter.add(egui::Shape::line(piece, Stroke::new(width, colour)));
-                        }
-                    }
-                }
-            }
-        }
+        let found = self.features.iter().filter(|found| is_shown(found.layer));
+        let rings: Vec<&Ring> = (found.flat_map(|found| &found.features))
+            .flat_map(|it| &it.rings)
+            .collect();
+        draw_rings(painter, (window, placing), &rings, strokes);
         let Some(at) = placing.to_window(window, self.place) else {
             return;
         };
@@ -384,7 +356,7 @@ fn find(layers: &[AskedFeatures], place: (f64, f64)) -> Vec<FoundIn> {
 
 /// A text of a file as it is shown: on one line, without what steers a terminal or a screen, and not longer than
 /// [`LONGEST_TEXT`].
-fn shown(text: &str) -> String {
+pub fn shown(text: &str) -> String {
     let clean = |it: char| if it.is_control() { ' ' } else { it };
     let mut shown: String = text.chars().take(LONGEST_TEXT).map(clean).collect();
     if text.chars().nth(LONGEST_TEXT).is_some() {
@@ -393,8 +365,53 @@ fn shown(text: &str) -> String {
     shown
 }
 
+/// Draws around parts of features, in each stroke, the wider first. Those out of sight are passed over.
+pub fn draw_rings(
+    painter: &Painter,
+    (window, placing): (Rect, &Placing),
+    rings: &[&Ring],
+    strokes: [(f32, Color32); 2],
+) {
+    let seen = window.expand(20.0);
+    for (width, colour) in strokes {
+        for ring in rings {
+            // On the flat map, north is up, so that the least of the map is at the bottom.
+            if let Placing::Flat(view) = placing {
+                let (left_bottom, right_top) = (
+                    view.to_window(window, ring.from),
+                    view.to_window(window, ring.to),
+                );
+                if !seen.intersects(Rect::from_two_pos(left_bottom, right_top)) {
+                    continue;
+                }
+            }
+            match ring.kind {
+                ShapeKind::Points => {
+                    let points =
+                        (ring.corners.iter()).filter_map(|&place| placing.to_window(window, place));
+                    for at in points.filter(|at| seen.contains(*at)) {
+                        painter.circle_stroke(at, 9.0, Stroke::new(width, colour));
+                    }
+                }
+                _ => {
+                    for piece in placing.path(window, &ring.corners) {
+                        painter.add(egui::Shape::line(piece, Stroke::new(width, colour)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Ring {
+    /// How many corners it has.
+    pub fn len(&self) -> usize {
+        self.corners.len()
+    }
+}
+
 /// The parts of a feature to draw around: of very many, and of very long ones, evenly chosen ones.
-fn rings(placed: &PlacedFeatures, feature: usize) -> Vec<Ring> {
+pub fn rings(placed: &PlacedFeatures, feature: usize) -> Vec<Ring> {
     let every = placed.rings(feature).count().div_ceil(MOST_RINGS).max(1);
     let kept = || placed.rings(feature).step_by(every);
     let corners: usize = kept().map(|(_, ring)| ring.len()).sum();

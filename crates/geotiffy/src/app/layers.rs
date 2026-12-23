@@ -60,6 +60,12 @@ pub enum Action {
     SaveEditsAs(LayerId),
     /// Opens the panel to make a new file from a layer.
     ShowExport(LayerId),
+    /// Opens the panel with the features of a vector layer as rows.
+    ShowTable(LayerId),
+    /// Shows the selected features of a layer whole.
+    ZoomToSelected(LayerId),
+    /// Asks where to save the features of a layer as a new file: all, or only the selected ones.
+    SaveFeatures(LayerId, bool),
     /// Writes the file that a panel describes.
     Write(Maker),
     /// Adds a layer to the map that is worked out from others while it is drawn, with its name and the style that suits it.
@@ -207,6 +213,8 @@ impl Panel<'_> {
                     let for_vectors = [
                         "Zoom to layer",
                         "Style",
+                        "Table",
+                        "Save as",
                         "Move up",
                         "Move down",
                         "Reload",
@@ -217,6 +225,7 @@ impl Panel<'_> {
                         ("Zoom to layer", any_file.map(Action::ZoomTo)),
                         ("Actual size", file.map(Action::ActualSize)),
                         ("Style", any_file.map(Action::ShowStyle)),
+                        ("Table", is_vector.then_some(Action::ShowTable(id))),
                         ("Analyse", file.map(Action::ShowAnalysis)),
                         ("Edit", file.map(Action::ShowEditor)),
                         (export, file.map(Action::ShowExport)),
@@ -226,6 +235,10 @@ impl Panel<'_> {
                         (
                             "About this file",
                             file.filter(|_| !is_live).map(Action::AboutFile),
+                        ),
+                        (
+                            "Save as",
+                            is_vector.then_some(Action::SaveFeatures(id, false)),
                         ),
                         ("Reload", any_file.map(Action::Reload)),
                         ("Remove from the map", Some(Action::Remove(id))),

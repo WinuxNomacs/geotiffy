@@ -35,6 +35,7 @@ mod reader;
 mod saving;
 mod scene3d;
 mod sectioning;
+mod selection;
 mod settings;
 mod settings_page;
 #[cfg(any(windows, target_os = "macos"))]
@@ -44,6 +45,7 @@ mod status;
 mod styling;
 mod summing;
 mod surveying;
+mod table;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -327,6 +329,10 @@ struct App {
     scene_card: Option<scene3d::OnCard>,
     /// The 3D view, in place of the map.
     scene: Option<scene3d::Scene>,
+    /// The panel "Table", with what is chosen in it.
+    table: table::Table,
+    /// Features being saved as a new file.
+    saving_features: Option<selection::SavingFeatures>,
 }
 
 /// Finds out where to write, in the thread that does the work: the user chooses, or a test.
@@ -357,7 +363,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 7;
+const PANELS: usize = 8;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -366,6 +372,7 @@ const EXPORT: usize = 3;
 const ANALYSE: usize = 4;
 const CHART: usize = 5;
 const EDIT: usize = 6;
+const TABLE: usize = 7;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -496,6 +503,7 @@ impl App {
                 Panel::closed("Analyse"),
                 Panel::for_chart("Chart"),
                 Panel::closed("Edit"),
+                Panel::for_chart("Table"),
             ],
             panels_open: [false; PANELS],
             styling: Styling::default(),
@@ -535,6 +543,8 @@ impl App {
             fetching_looks: Vec::new(),
             scene_card: None,
             scene: None,
+            table: table::Table::new(),
+            saving_features: None,
         }
     }
 
@@ -573,6 +583,9 @@ impl App {
         if !self.panels_open[EDIT] {
             self.editing.stop_drawing();
         }
+        if !self.panels_open[TABLE] {
+            self.table.picking = None;
+        }
         panels[LAYERS].submenu.1 = self.basemap_choices();
         panels::show_docked(ui, &mut panels, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
@@ -599,6 +612,7 @@ impl App {
         }
         self.ask_before_leaving(&context);
         self.ask_about_project(&context);
+        self.ask_about_saving_features(&context);
         self.show_table_dialog(&context);
         self.show_layers_dialog(&context);
         self.show_polygon_layers_dialog(&context);
@@ -682,6 +696,14 @@ impl App {
                 return;
             }
             EDIT => return self.show_editor(ui, actions),
+            TABLE => {
+                let was_picking = self.table.is_picking();
+                (self.table).show(ui, &self.map, &mut self.vectors, actions);
+                if !was_picking && self.table.is_picking() {
+                    self.stop_drawing_but(Some(TABLE));
+                }
+                return;
+            }
             CHART => {
                 let rasters = candidates(&self.map, &self.shown);
                 return self.analysing.show_chart(ui, &rasters);
@@ -818,6 +840,7 @@ impl App {
         self.receive_reloaded(context);
         self.receive_live(context);
         self.receive_vector_jobs(context);
+        self.receive_saved_features(context);
         self.receive_overviews(context);
         self.receive_edits(context);
         self.receive_styles(context);
@@ -1494,6 +1517,14 @@ impl App {
             Action::ShowStyle(layer) => {
                 self.styling.layer = Some(layer);
                 self.panels[STYLE].is_open = true;
+            }
+            Action::ShowTable(layer) => {
+                self.table.choose(layer);
+                self.panels[TABLE].is_open = true;
+            }
+            Action::ZoomToSelected(layer) => self.zoom_to_selected(layer),
+            Action::SaveFeatures(layer, only_selected) => {
+                self.ask_where_to_save_features(layer, only_selected, context, frame);
             }
             Action::ShowExport(layer) => {
                 self.exporting.choose(layer);
@@ -2729,6 +2760,9 @@ impl App {
             if writing.is_writing.load(Ordering::Relaxed) {
                 writing.job.wait(Duration::from_secs(5));
             }
+        }
+        if let Some(saving) = self.saving_features.take() {
+            saving.finish();
         }
         if let Some(build) = self.building.take() {
             build.job.wait(Duration::from_secs(5));

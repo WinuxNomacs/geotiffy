@@ -29,6 +29,7 @@ mod scene3d;
 mod settings;
 mod shading;
 mod styling;
+mod table;
 mod tables;
 mod vectors;
 
@@ -105,6 +106,9 @@ fn is_quiet(app: &App) -> bool {
         && app.editing.is_idle()
         && app.exporting.making.is_idle()
         && app.analysing.is_idle()
+        && app.table.is_idle()
+        // A question about what a file does not keep waits for an answer.
+        && app.saving_features.as_ref().is_none_or(|saving| saving.is_asking_user())
         && !app.identified.as_ref().is_some_and(Identified::is_waiting)
         && app.loading_project.is_none()
         && app.project_layers.is_empty()
