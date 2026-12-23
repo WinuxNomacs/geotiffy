@@ -1087,6 +1087,17 @@ fn the_pixels_another_layer_marks_are_filled_to_bare_ground() {
     assert!((middle - 1.0).abs() < 0.1, "{middle}");
     // Those it does not mark stay as they were.
     assert!((held(&path, (39, 40)) - 0.78).abs() < 1e-4);
+
+    // A mask with edits that are not saved does not mark pixels yet.
+    edit(&mut window, "mask");
+    choose(&mut window, "Change:", "The pixel that you click");
+    choose(&mut window, "They are:", "Set to a value");
+    // The middle of the building, which it marks.
+    change_pixel(&mut window, "0");
+    edit(&mut window, "map");
+    choose(&mut window, "Change:", "The pixels another layer marks");
+    window.get_by_label("That layer has edits that are not saved: save them first.");
+    assert!(!is_enabled(&window, "Change the pixels"));
 }
 
 #[test]

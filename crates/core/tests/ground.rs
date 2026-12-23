@@ -192,6 +192,35 @@ fn heights_in_feet_give_the_same() {
     assert_eq!(in_metres, in_feet);
 }
 
+/// A pointed hill of ground whose sides fall 50 %: each opening, with a disk one cell wider than the one before, lowers its top by
+/// half a cell more, which is more than 15 % of the radius up to three cells, so its top is marked. With 60 % allowed it is ground,
+/// and nothing stands out.
+#[test]
+fn ground_steeper_than_the_slope_allowed_is_marked() {
+    let (_folder, at) = folder();
+    let file = at("hill.tif");
+    let size = (120, 120);
+    test_files::write_heights(&file, size, CORNER, PIXEL, |x, y| {
+        let distance = (x as f64 - 60.0).hypot(y as f64 - 60.0) * PIXEL;
+        (20.0 - 0.5 * distance) as f32
+    });
+    let plain = ConvertOptions::default();
+    let (_one, steep) = attempt(&file, GroundFilter::default(), &plain).unwrap();
+    let steep = marked(&steep);
+    assert!(steep[60 * size.0 + 60]);
+    // Far down the sides it is ground.
+    assert!(!steep[60 * size.0 + 5] && !steep[5 * size.0 + 60]);
+    let allowed = GroundFilter {
+        slope: 0.6,
+        ..Default::default()
+    };
+    let error = attempt(&file, allowed, &plain).err().unwrap();
+    assert!(
+        error.contains("nothing stands out from the ground"),
+        "{error}"
+    );
+}
+
 /// A building of 50 by 50 m: wider than a window of 18 m on each side, so it is taken for ground, and found with one of 30 m.
 #[test]
 fn the_window_says_how_wide_what_stands_on_the_ground_can_be() {
@@ -281,6 +310,15 @@ fn what_cannot_be_worked_out_is_refused() {
                 ..usual
             },
             "more than 200 cells",
+        ),
+        // Larger cells make it fewer, and the level site has nothing on it.
+        (
+            GroundFilter {
+                window: 500.0,
+                cell: 3.0,
+                ..usual
+            },
+            "nothing stands out",
         ),
     ] {
         let error = refused(&file, filter, &plain);
