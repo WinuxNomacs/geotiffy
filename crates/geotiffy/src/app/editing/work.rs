@@ -382,6 +382,7 @@ pub fn changed_text(edit: &Edit, edited: &Edited) -> String {
         Change::Add(values) => format!("{count} with {} added.", list(values)),
         Change::Multiply(values) => format!("{count} multiplied by {}.", list(values)),
         Change::Smooth { .. } => format!("{count} smoothed."),
+        Change::Level(_) => format!("{count} levelled."),
     };
     if edited.out_of_reach > 0 {
         text += &format!(

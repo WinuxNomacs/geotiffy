@@ -12,7 +12,7 @@ use std::time::Duration;
 use eframe::egui::{self, Key, Modifiers, Ui};
 
 use super::canvas::shortcut;
-use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, RasterInfo, Saving, Spot};
+use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, Level, RasterInfo, Saving, Spot};
 
 use super::jobs::Opened;
 use super::layers::{Action, PolygonsFor, note, warning};
@@ -79,13 +79,15 @@ enum How {
     Raise,
     Multiply,
     Smooth,
+    Level,
 }
 
 impl How {
-    const ALL: [How; 6] = [
+    const ALL: [How; 7] = [
         How::Value,
         How::NoData,
         How::Fill,
+        How::Level,
         How::Raise,
         How::Multiply,
         How::Smooth,
@@ -99,6 +101,7 @@ impl How {
             How::Raise => "Raised or lowered",
             How::Multiply => "Multiplied",
             How::Smooth => "Smoothed",
+            How::Level => "Levelled to the ground around",
         }
     }
 
@@ -117,7 +120,7 @@ impl How {
                 "Multiply by:",
                 "What a click on the map shows is multiplied by it",
             )),
-            How::NoData | How::Fill | How::Smooth => None,
+            How::NoData | How::Fill | How::Smooth | How::Level => None,
         }
     }
 }
@@ -209,6 +212,8 @@ pub struct Editor {
     smoothing: (bool, usize),
     /// Of smoothing, in pixels.
     radius: usize,
+    /// How levelling takes the ground around.
+    level: Level,
     /// The width of the brush, in pixels of the file.
     size: f64,
     brush: Option<Brush>,
@@ -238,6 +243,7 @@ impl Editor {
             distance: String::new(),
             smoothing: (false, USUAL_SMOOTHING),
             radius: 3,
+            level: Level::Plane,
             size: 10.0,
             brush: None,
             stroke: Vec::new(),
@@ -719,6 +725,22 @@ impl Editor {
                 let hint = "Each pixel gets the mean of those with data this near, the nearer counting more";
                 radius_of_smoothing(ui, &mut self.radius, hint);
             }
+            How::Level => {
+                let text = |level: Level| match level {
+                    Level::Plane => "A plane through the pixels around",
+                    Level::Lowest => "The lowest of the pixels around",
+                };
+                choice(ui, "Level:", text(self.level), |ui| {
+                    for level in [Level::Plane, Level::Lowest] {
+                        ui.selectable_value(&mut self.level, level, text(level));
+                    }
+                });
+                note(
+                    ui,
+                    "The pixels get heights from those beside them that are not chosen, such as the ground around a building \
+                     on a slope. Pixels without data stay so.",
+                );
+            }
             How::Value | How::NoData | How::Raise | How::Multiply => {}
         }
     }
@@ -841,6 +863,7 @@ impl Editor {
         let numbers: Vec<usize> = changed.iter().map(|(band, _)| *band).collect();
         let change = match self.how {
             How::NoData => Change::NoData,
+            How::Level => Change::Level(self.level),
             How::Smooth => Change::Smooth {
                 radius: self.radius,
             },

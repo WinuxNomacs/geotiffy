@@ -3762,6 +3762,29 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
     assert_eq!(printed, "1 pixel smoothed\n");
     // The values rise evenly, so their mean is that of the middle.
     assert!((pixel("smooth.tif", 50, 50) - before(50, 50)).abs() < 1e-3);
+    // A pixel that stands out, levelled to the plane of those around it, or to the lowest of them, at its top left.
+    works(&[
+        "sample.tif",
+        "bump.tif",
+        "--pixel",
+        "50,50",
+        "--value",
+        "500",
+    ]);
+    let printed = works(&[
+        "bump.tif",
+        "plane.tif",
+        "--pixel",
+        "50,50",
+        "--level",
+        "plane",
+    ]);
+    assert_eq!(printed, "1 pixel levelled\n");
+    assert!((pixel("plane.tif", 50, 50) - before(50, 50)).abs() < 1e-3);
+    works(&[
+        "bump.tif", "low.tif", "--pixel", "50,50", "--level", "lowest",
+    ]);
+    assert_eq!(pixel("low.tif", 50, 50), before(49, 49));
 
     // What 8 bits cannot hold.
     test_files::write_bytes(&path, (64, 64, 1), (0.0, 0.0), 1.0, |x, y, _| (x + y) as u8);

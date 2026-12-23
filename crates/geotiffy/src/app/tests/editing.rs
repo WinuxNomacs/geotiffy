@@ -896,7 +896,7 @@ fn drawing_for_an_edit_ends_other_tools_and_ends_with_the_panel() {
 }
 
 #[test]
-fn pixels_can_be_raised_multiplied_smoothed_and_filled_from_the_panel() {
+fn pixels_can_be_raised_multiplied_smoothed_levelled_and_filled_from_the_panel() {
     let (_folder, path) = file(|path| test_files::write(path, "DEFLATE"));
     let holes = [(20, 30), (21, 30), (250, 150)];
     test_files::make_holes(&path, &holes);
@@ -921,6 +921,14 @@ fn pixels_can_be_raised_multiplied_smoothed_and_filled_from_the_panel() {
     press(&mut window, "Change the pixels");
     window.get_by_label("1 pixel smoothed.");
     assert!(window.query_by_label(&doubled.to_string()).is_none());
+    // The values rise evenly, so the plane through those around the pixel gives it its own value back.
+    choose(&mut window, "They are:", "Levelled to the ground around");
+    press(&mut window, "Change the pixels");
+    window.get_by_label("1 pixel levelled.");
+    window.get_by_label(&own(pixel).to_string());
+    choose(&mut window, "Level:", "The lowest of the pixels around");
+    press(&mut window, "Change the pixels");
+    window.get_by_label(&own((pixel.0 - 1, pixel.1 - 1)).to_string());
 
     choose(&mut window, "They are:", "Filled from around them");
     choose(&mut window, "Change:", "Everything");

@@ -263,8 +263,9 @@ with surface.edit() as edit:
 
 `crs` is the coordinate system of the corners, when it is not that of the file. `bands` limits an edit to some bands.
 
-**What they get** is said by `set`, `add`, `multiply`, `fill` (values from the data around, so that an object is gone) and `smooth`.
-Each returns how many pixels it changed, and what it could not do.
+**What they get** is said by `set`, `add`, `multiply`, `fill` (values from the data around, so that an object is gone), `smooth` and
+`level` (heights from the ground beside the pixels, for a building on a slope: `level(outline=house)` takes the plane closest to it,
+and `level("lowest", outline=house)` its lowest pixel). Each returns how many pixels it changed, and what it could not do.
 
 `edit.describe` changes what the file says about itself:
 

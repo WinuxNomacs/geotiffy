@@ -2,10 +2,10 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Area, Change, Crs, Cut, Description, Edit, Edited, Editing, NewMarking, Raster, Saving, Shape,
-    Spot,
+    Area, Change, Crs, Cut, Description, Edit, Edited, Editing, Level, NewMarking, Raster, Saving,
+    Shape, Spot,
 };
 
 use crate::convert::{Numeric, epsg, polygons, wrong};
@@ -95,9 +95,13 @@ struct Pixels {
     #[arg(
         long,
         value_name = "PIXELS",
-        conflicts_with_all = ["value", "no_data", "add", "multiply"]
+        conflicts_with_all = ["value", "no_data", "add", "multiply", "level"]
     )]
     smooth: Option<usize>,
+    /// The pixels get heights from the ground around them: from the pixels with data beside them that are not chosen. For a
+    /// building on a slope. Pixels without data stay so
+    #[arg(long, value_enum, value_name = "HOW", group = "change")]
+    level: Option<Levelling>,
     /// Change the pixels whose middle lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", group = "place")]
     polygons: Option<PathBuf>,
@@ -202,6 +206,14 @@ impl<T: FromStr> FromStr for ForBand<T> {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum Levelling {
+    /// To the plane closest to the pixels around, by least squares
+    Plane,
+    /// Level, at the lowest of them
+    Lowest,
+}
+
 fn pixel(text: &str) -> Result<(usize, usize), String> {
     (text.split_once(','))
         .and_then(|(column, row)| Some((column.trim().parse().ok()?, row.trim().parse().ok()?)))
@@ -230,6 +242,11 @@ impl Pixels {
             Some(Change::Add(self.add.clone()))
         } else if !self.multiply.is_empty() {
             Some(Change::Multiply(self.multiply.clone()))
+        } else if let Some(level) = self.level {
+            Some(Change::Level(match level {
+                Levelling::Plane => Level::Plane,
+                Levelling::Lowest => Level::Lowest,
+            }))
         } else {
             (self.smooth).map(|radius| Change::Smooth { radius })
         };
@@ -412,6 +429,7 @@ fn about(change: &Change, edited: &Edited) -> String {
         Change::Add(values) => format!("{count} with {} added\n", list(values)),
         Change::Multiply(values) => format!("{count} multiplied by {}\n", list(values)),
         Change::Smooth { .. } => format!("{count} smoothed\n"),
+        Change::Level(_) => format!("{count} levelled\n"),
     };
     if edited.out_of_reach > 0 {
         text += &format!(

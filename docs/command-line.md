@@ -14,7 +14,7 @@ geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator 
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
-geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ...] [--polygons ...] [--nodata ...] ...
+geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --level plane|lowest] [--polygons ...] [--nodata ...] ...
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -634,6 +634,7 @@ worked out from the old ones:
 | `--fill` | Values from the data around them, as `fill` gives them: the mean of the nearest in each of four quarters, the nearer counting more, or the nearest value for classes and palettes. All the chosen pixels change, so that an object drawn around is gone; `--only-gaps` fills only those without data, and with `--everywhere` that is always so. `--distance` is how far the data may lie, from 1 to 1000 pixels: by default far enough to reach the middle of the chosen pixels, or 100 for gaps. Pixels with no data near enough stay as they were, and the command says how many. With `--smooth PIXELS` beside it, what was filled is then smoothed, and nothing else |
 | `--add VALUE` | What they mean plus this, one value for all bands or one for each (`--add=-0.35`, `--add 10,0,0`) |
 | `--multiply FACTOR` | What they mean times this, in the same way |
+| `--level plane\|lowest` | Heights from the ground around them: from the pixels with data beside them, at a side or a corner, that are not chosen. `plane` takes the plane closest to those, by least squares, and `lowest` the lowest of them, level. For a building on a slope, where `--fill` falls short. Classes are refused, and so is `--everywhere`, which leaves nothing around; pixels around that lie on one line, as along the edge of the file, give no plane |
 | `--smooth PIXELS` | The mean of the pixels with data at most this many pixels away, from 1 to 50, the nearer counting more (a bell curve whose standard deviation is half that). Pixels around those chosen count but stay. Classes and palettes are refused: sieve is for them |
 
 Pixels without data stay so, except with `--fill`. Values that the file cannot hold are cut off at its lowest or highest, and a value

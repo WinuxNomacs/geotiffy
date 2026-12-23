@@ -10,7 +10,7 @@ import weakref
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, Unpack
 
 import numpy as np
 
@@ -159,6 +159,15 @@ class Editing:
         Pixels without data stay so. Classes are refused.
         """
         return self._edit(self._engine.smooth, "smooth", where, to_count(radius))
+
+    def level(self, to: Literal["plane", "lowest"] = "plane", **where: Unpack[Where]) -> Edited:
+        """Gives the pixels heights from the ground around them: from the pixels with data beside them, at a side or a corner,
+        that are not chosen. For a building on a slope, where filling from around falls short. Pixels without data stay so,
+        and classes are refused.
+
+        to: "plane" for the plane closest to the pixels around, by least squares; "lowest" to level them at the lowest of those.
+        """
+        return self._edit(self._engine.level, "level", where, to)
 
     def describe(
         self,

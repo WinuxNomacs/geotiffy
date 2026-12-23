@@ -220,6 +220,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   files and distances of up to 100 pixels. A file of classes takes the most common value, which cleans specks out of it. In the window
   it is the tool "Around each pixel" in "Analyse", also as a live layer; in Python `raster.around`, `geotiffy.live_around` and
   `geotiffy.Layer(around=...)`. A project with such a live layer is version 6.
+- **Levelled to the ground around:** in the panel "Edit", "They are:" "Levelled to the ground around" gives the chosen pixels the plane
+  through the pixels beside them, or their lowest, which removes a building from a surface on a slope where filling from around falls
+  short. `geotiffy edit ... --level plane|lowest`, and `edit.level()` in Python.
 
 ## 0.1.0 - 2026-12-16
 

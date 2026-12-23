@@ -153,6 +153,27 @@ def test_pixels_are_worked_out_from_what_they_were(photo, hills, heights):
         smooth = edit.view().read()
         assert heights[120, 120] < smooth[120, 120] < 500 and smooth[120, 122] > heights[120, 122] + 1
         assert same(smooth[:100], heights[:100]) and smooth[120, 130] == pytest.approx(heights[120, 130])
+        edit.undo()
+        edit.undo()
+        # A building, levelled to the ground beside it: a plane through those pixels, or the lowest of them.
+        building = corners(110, 110, 120, 120)
+        edit.set(1000, outline=building)
+        rows, columns = np.mgrid[109:121, 109:121]
+        ring = np.ones((12, 12), bool)
+        ring[1:11, 1:11] = False
+        around = heights[109:121, 109:121][ring]
+        a, b, c = np.linalg.lstsq(
+            np.stack([np.ones(around.size), columns[ring] + 0.5, rows[ring] + 0.5], axis=1), around, rcond=None
+        )[0]
+        edited = edit.level(outline=building)
+        assert edited.pixels == 100
+        plane = a + b * (columns[1:11, 1:11] + 0.5) + c * (rows[1:11, 1:11] + 0.5)
+        assert np.allclose(edit.view().read()[110:120, 110:120], plane, atol=1e-3)
+        edit.undo()
+        edit.level("lowest", outline=building)
+        assert (edit.view().read()[110:120, 110:120] == around.min()).all()
+        with pytest.raises(ValueError, match='not "flat"'):
+            edit.level("flat", outline=building)  # type: ignore[arg-type]
         edit.close()
     with geotiffy.open(photo).edit() as edit:
         pixels = edit.view().read(None)

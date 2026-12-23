@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Change, Crs, Cut, Description, Edit, NewMarking, Shape, Spot};
+use geotiffy_core::{Change, Crs, Cut, Description, Edit, Level, NewMarking, Shape, Spot};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::crs::read;
@@ -192,6 +193,19 @@ impl Editing {
         progress: Progress,
     ) -> PyResult<Edited> {
         self.edit(py, &place, Change::Smooth { radius }, progress)
+    }
+
+    fn level(&self, py: Python, place: Place, to: &str, progress: Progress) -> PyResult<Edited> {
+        let level = match to {
+            "plane" => Level::Plane,
+            "lowest" => Level::Lowest,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "the ground around is taken as \"plane\" or \"lowest\", not \"{to}\""
+                )));
+            }
+        };
+        self.edit(py, &place, Change::Level(level), progress)
     }
 
     /// Returns whether anything is different.
