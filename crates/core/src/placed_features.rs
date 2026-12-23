@@ -413,6 +413,49 @@ impl PlacedFeatures {
         }
     }
 
+    /// The features with a part inside an outline drawn on the map, or crossing it, as a rectangle or a polygon drawn over them
+    /// picks them. In their order in the file. An outline of fewer than three corners, or one with a corner that is no place,
+    /// picks nothing.
+    pub fn touching(&self, outline: &[(f64, f64)]) -> Vec<usize> {
+        let is_whole = outline.iter().all(|&corner| is_a_place(corner));
+        let (true, Some(around)) = (is_whole, Area::around(outline.iter().copied())) else {
+            return Vec::new();
+        };
+        let mut outline = outline.to_vec();
+        if outline.first() != outline.last() {
+            outline.push(outline[0]);
+        }
+        if outline.len() < 4 {
+            return Vec::new();
+        }
+        let features = &*self.features;
+        // The shapes come in their order, so a feature's come together.
+        let mut picked: Vec<usize> = (self.found(&around).into_iter())
+            .filter(|&shape| self.meets(shape, &outline))
+            .map(|shape| features.ends.partition_point(|&end| end as usize <= shape))
+            .collect();
+        picked.dedup();
+        picked
+    }
+
+    /// Whether a shape has a part inside a closed outline, crosses it, or holds it.
+    fn meets(&self, shape: usize, outline: &[(f64, f64)]) -> bool {
+        let kind = self.features.shapes[shape].0;
+        for ring in self.rings_of(shape) {
+            if ring.iter().any(|&corner| is_inside(outline, corner)) {
+                return true;
+            }
+            let crosses = |pair: &[(f64, f64)]| {
+                (outline.windows(2))
+                    .any(|side| segments_meet((pair[0], pair[1]), (side[0], side[1])))
+            };
+            if kind != ShapeKind::Points && ring.windows(2).any(crosses) {
+                return true;
+            }
+        }
+        kind == ShapeKind::Polygon && self.touches(shape, outline[0], Reach::all(0.0)) == Some(0)
+    }
+
     /// Whether a shape lies at a place, and in which of the passes of [`Self::draw`] what lies there is drawn: 0 for
     /// the inside of a polygon, 1 for a line or an outline, 2 for a point.
     fn touches(&self, shape: usize, at: (f64, f64), reach: Reach) -> Option<u8> {
@@ -987,6 +1030,42 @@ pub(crate) fn cut(
     (start <= end).then(|| (at(start), at(end)))
 }
 
+/// Whether a place lies inside a closed outline: a line from it to the east crosses the outline an odd number of times.
+fn is_inside(outline: &[(f64, f64)], at: (f64, f64)) -> bool {
+    let mut is_inside = false;
+    for side in outline.windows(2) {
+        let (from, to) = (side[0], side[1]);
+        if (from.1 > at.1) != (to.1 > at.1)
+            && at.0 < from.0 + (at.1 - from.1) / (to.1 - from.1) * (to.0 - from.0)
+        {
+            is_inside = !is_inside;
+        }
+    }
+    is_inside
+}
+
+/// Whether two pieces of line cross or touch.
+fn segments_meet(one: ((f64, f64), (f64, f64)), other: ((f64, f64), (f64, f64))) -> bool {
+    // Which side of a piece a place is on: positive to the left.
+    let side = |(from, to): ((f64, f64), (f64, f64)), at: (f64, f64)| {
+        (to.0 - from.0) * (at.1 - from.1) - (to.1 - from.1) * (at.0 - from.0)
+    };
+    let (a, b) = (side(other, one.0), side(other, one.1));
+    let (c, d) = (side(one, other.0), side(one, other.1));
+    if a * b < 0.0 && c * d < 0.0 {
+        return true;
+    }
+    // A place on the line of the other piece touches it when it lies between its ends.
+    let on = |(from, to): ((f64, f64), (f64, f64)), at: (f64, f64)| {
+        (from.0.min(to.0)..=from.0.max(to.0)).contains(&at.0)
+            && (from.1.min(to.1)..=from.1.max(to.1)).contains(&at.1)
+    };
+    (a == 0.0 && on(other, one.0))
+        || (b == 0.0 && on(other, one.1))
+        || (c == 0.0 && on(one, other.0))
+        || (d == 0.0 && on(one, other.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1414,6 +1493,44 @@ mod tests {
             .collect();
         assert_eq!(kinds, [(ShapeKind::Polygon, 5); 3]);
         assert_eq!(features.rings(9).count(), 0);
+    }
+
+    #[test]
+    fn an_outline_picks_the_features_inside_it_across_it_and_around_it() {
+        let square = |west: f64, south: f64, side: f64| {
+            let (east, north) = (west + side, south + side);
+            vec![
+                (west, south),
+                (east, south),
+                (east, north),
+                (west, north),
+                (west, south),
+            ]
+        };
+        let features = placed(&[
+            // A large field around the outline, with no corner inside it.
+            vec![(ShapeKind::Polygon, vec![square(0.0, 0.0, 100.0)])],
+            // A line straight across it, with its ends outside.
+            vec![(ShapeKind::Line, vec![vec![(10.0, 50.0), (90.0, 50.0)]])],
+            // A point inside, and a point far away.
+            vec![(ShapeKind::Points, vec![vec![(45.0, 45.0)]])],
+            vec![(ShapeKind::Points, vec![vec![(5.0, 5.0)]])],
+            // A field beside it, and a line that ends on its edge.
+            vec![(ShapeKind::Polygon, vec![square(70.0, 70.0, 5.0)])],
+            vec![(ShapeKind::Line, vec![vec![(40.0, 20.0), (40.0, 40.0)]])],
+        ]);
+        // Open: the first corner closes it.
+        let outline = [(40.0, 40.0), (60.0, 40.0), (60.0, 60.0), (40.0, 60.0)];
+        assert_eq!(features.touching(&outline), [0, 1, 2, 5]);
+        // Only the large field holds this one.
+        assert_eq!(features.touching(&square(20.0, 20.0, 2.0)), [0]);
+        assert_eq!(features.touching(&square(4.0, 4.0, 2.0)), [0, 3]);
+        assert_eq!(features.touching(&square(200.0, 200.0, 2.0)), [0_usize; 0]);
+        assert_eq!(features.touching(&[(0.0, 0.0), (1.0, 1.0)]), [0_usize; 0]);
+        assert_eq!(
+            features.touching(&[(f64::NAN, 0.0), (1.0, 1.0), (0.0, 1.0)]),
+            [0_usize; 0]
+        );
     }
 
     #[test]

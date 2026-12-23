@@ -24,6 +24,15 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In Python, `geotiffy.open_vector` says what such a file holds, draws it and tells what lies at a place (`fields.at(x, y)`), and
   `geotiffy.Layer("areas.geojson")` puts it on the map of a project, with a `geotiffy.VectorStyle` for its look: colour, sizes, the shape of
   points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
+- **The table of a vector layer, and selecting features:** "Table" in the menu of a vector layer opens the panel "Table" below the map, a
+  row for each feature, sorted by a click on a column and summed up below. An expression over the columns (`field = 'south' and $area >
+  1000`, with `like`, `in`, `is null`, arithmetic and functions) selects features or filters the rows; a click on a row, a click on the map,
+  a rectangle or a polygon selects them too, replacing, adding or taking out. The selected features are drawn around on the map and in 3D,
+  zoomed to, and saved as a GeoPackage, GeoJSON or Shapefile that becomes a layer, and "Save as" saves a whole layer. What the format does
+  not keep is said before. `geotiffy select fields.geojson south.gpkg --where "..."` counts or saves the features for which an expression is
+  true. In Python, `Vector.features()` gives the features with their shapes as GeoJSON (`__geo_interface__`, which Shapely reads),
+  `Vector.select(where)` the rows for an expression, and `Vector.save("south.gpkg", where=...)` writes them, warning with `NotKept` of what
+  the format loses.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

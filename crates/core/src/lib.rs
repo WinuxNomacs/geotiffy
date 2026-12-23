@@ -22,6 +22,7 @@ mod edges;
 mod edit;
 mod engine;
 mod error;
+mod expression;
 mod feature_colours;
 mod features;
 mod features_3d;
@@ -121,13 +122,14 @@ pub use edges::{MOST_ROUNDS, WIDEST_KEEPING_EDGES};
 pub use edit::{Change, Edit, Edited, Editing, Level, NewMarking, Spot};
 pub use engine::{engine_version, proj_version};
 pub use error::{Error, Result};
+pub use expression::{Bound, Expression, Kind, Value};
 pub use feature_colours::{
     ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
 };
 pub use features::{
-    Column, DecimalMark, Entry, FeatureShape, Features, FileLayer, FileLook, Holds, PointTable,
-    Separator, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample,
-    VectorInfo,
+    Column, ColumnSummary, DecimalMark, Entry, FeatureShape, Features, FileLayer, FileLook,
+    GeometryKind, Holds, MOST_COMMON, NumberSummary, PointTable, Separator, ShapeKind, TableColumn,
+    TableGuess, TableLayout, TableReading, TableSample, VectorInfo,
 };
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,

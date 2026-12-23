@@ -1,0 +1,258 @@
+//! The panel "Table", and selecting features in it and on the map.
+
+use super::*;
+use crate::app::table::{Combine, PickBy, Picking};
+
+/// Four fields and a well, in the panel "Table". In the order of the file: south, north, east, South, well.
+fn open_fields() -> (TempDir, PathBuf, Window) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("fields.geojson");
+    write_fields(
+        &path,
+        &[
+            ("south", 0.0, 10.0, 5.0),
+            ("north", 0.0, 0.0, 5.0),
+            ("east", 10.0, 0.0, 5.0),
+            ("South", 10.0, 10.0, 5.0),
+        ],
+    );
+    let mut window = open(&[&path]);
+    click(&mut window, "More for fields");
+    click(&mut window, "Table");
+    wait(&mut window, "the rows", is_quiet);
+    // The map has become lower.
+    click(&mut window, "Zoom to all");
+    (folder, path, window)
+}
+
+fn rows(window: &mut Window) -> Vec<usize> {
+    app(window).table.rows().unwrap().to_vec()
+}
+
+fn selected(window: &mut Window) -> Vec<usize> {
+    let app = app(window);
+    let layer = app.table.layer.unwrap();
+    app.vectors[&layer]
+        .selected
+        .rows()
+        .iter()
+        .copied()
+        .collect()
+}
+
+/// Clicks with Ctrl held, once the row is in sight.
+fn ctrl_click(window: &mut Window, label: &str) {
+    window.get_by_label(label).scroll_to_me();
+    window.run_steps(4);
+    window
+        .get_by_label(label)
+        .click_modifiers(Modifiers::COMMAND);
+    window.run_steps(4);
+}
+
+/// Clicks on the map at a place of it.
+fn click_at(window: &mut Window, place: (f64, f64)) {
+    window.run_steps(30);
+    let app_now = app(window);
+    let at = app_now.view.unwrap().to_window(app_now.canvas, place);
+    window.hover_at(at);
+    window.step();
+    window.drag_at(at);
+    window.step();
+    window.drop_at(at);
+    window.run_steps(2);
+}
+
+/// The middle of the square of `write_fields` at a column and a row, of a side of 5 pixels.
+fn middle(column: f64, row: f64) -> (f64, f64) {
+    (
+        500_000.0 + (column + 2.5) * 10.0,
+        4_983_000.0 - (row + 2.5) * 10.0,
+    )
+}
+
+#[test]
+fn the_table_sorts_the_features_by_a_column_and_sums_it_up() {
+    let (_folder, _path, mut window) = open_fields();
+    assert_eq!(rows(&mut window), [0, 1, 2, 3, 4]);
+    click(&mut window, "Sort by field");
+    wait(&mut window, "the sorted rows", is_quiet);
+    // Whatever their case, and "South" before "south" when that is all that differs.
+    assert_eq!(rows(&mut window), [2, 1, 3, 0, 4]);
+    let summary = app(&mut window).table.summary().unwrap().clone();
+    assert_eq!(
+        (summary.filled, summary.empty, summary.different),
+        (5, 0, 5)
+    );
+    click(&mut window, "Sort by field");
+    wait(&mut window, "the sorted rows", is_quiet);
+    assert_eq!(rows(&mut window), [4, 0, 3, 1, 2]);
+}
+
+#[test]
+fn a_click_on_a_row_selects_it_and_ctrl_adds_or_takes_out() {
+    let (_folder, _path, mut window) = open_fields();
+    click(&mut window, "Feature 2");
+    assert_eq!(selected(&mut window), [1]);
+    click(&mut window, "Feature 4");
+    assert_eq!(selected(&mut window), [3]);
+    ctrl_click(&mut window, "Feature 1");
+    assert_eq!(selected(&mut window), [0, 3]);
+    ctrl_click(&mut window, "Feature 4");
+    assert_eq!(selected(&mut window), [0]);
+    click(&mut window, "Invert");
+    assert_eq!(selected(&mut window), [1, 2, 3, 4]);
+    click(&mut window, "Only the selected");
+    wait(&mut window, "the selected rows", is_quiet);
+    assert_eq!(rows(&mut window), [1, 2, 3, 4]);
+    click(&mut window, "Clear");
+    wait(&mut window, "the selected rows", is_quiet);
+    assert_eq!(rows(&mut window), [0_usize; 0]);
+}
+
+#[test]
+fn an_expression_selects_features_and_filters_the_rows() {
+    let (_folder, _path, mut window) = open_fields();
+    // Enter selects.
+    write_in(&mut window, "Expression", "field ilike 'south'");
+    assert_eq!(selected(&mut window), [0, 3]);
+    app(&mut window).table.combine = Combine::Add;
+    write_in(&mut window, "Expression", "field = 'well'");
+    assert_eq!(selected(&mut window), [0, 3, 4]);
+    app(&mut window).table.combine = Combine::Remove;
+    write_in(&mut window, "Expression", "$area > 0");
+    assert_eq!(selected(&mut window), [4]);
+
+    app(&mut window).table.expression = "field in ('north', 'east')".into();
+    click(&mut window, "Filter");
+    wait(&mut window, "the filtered rows", is_quiet);
+    assert_eq!(rows(&mut window), [1, 2]);
+    click(&mut window, "Show all");
+    wait(&mut window, "all the rows", is_quiet);
+    assert_eq!(rows(&mut window), [0, 1, 2, 3, 4]);
+
+    // A column that is not there is told, and nothing changes.
+    write_in(&mut window, "Expression", "fields = 'north'");
+    assert_eq!(selected(&mut window), [4]);
+    let problem = app(&mut window).table.problem().unwrap().to_owned();
+    assert!(
+        problem.starts_with("There is no column \"fields\""),
+        "{problem}"
+    );
+}
+
+#[test]
+fn features_are_picked_on_the_map_by_a_click_a_rectangle_and_a_polygon() {
+    let (_folder, _path, mut window) = open_fields();
+    click(&mut window, "Pick on the map: Click");
+    assert!(app(&mut window).table.is_picking());
+    click_at(&mut window, middle(10.0, 0.0));
+    assert_eq!(selected(&mut window), [2]);
+    // A click between the features clears the selection, as it replaces it.
+    click_at(&mut window, middle(5.0, 5.0));
+    assert_eq!(selected(&mut window), [0_usize; 0]);
+    // Nothing is told about the place while features are picked.
+    assert!(app(&mut window).identified.is_none());
+
+    click(&mut window, "Pick on the map: Rectangle");
+    // Across north and east, above the well.
+    click_at(&mut window, (500_020.0, 4_982_955.0));
+    // Below the buttons over the top of the map.
+    click_at(&mut window, (500_120.0, 4_982_975.0));
+    assert_eq!(selected(&mut window), [1, 2]);
+
+    app(&mut window).table.combine = Combine::Add;
+    click(&mut window, "Pick on the map: Polygon");
+    // Over the two southern fields, within sight.
+    for corner in [
+        (500_010.0, 4_982_860.0),
+        (500_140.0, 4_982_860.0),
+        (500_075.0, 4_982_890.0),
+    ] {
+        click_at(&mut window, corner);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(4);
+    assert_eq!(selected(&mut window), [0, 1, 2, 3]);
+
+    // Measuring ends picking.
+    click(&mut window, "Measure length");
+    assert!(!app(&mut window).table.is_picking());
+}
+
+#[test]
+fn zooming_to_the_selected_features_shows_them_whole() {
+    let (_folder, _path, mut window) = open_fields();
+    write_in(&mut window, "Expression", "field = 'east'");
+    click(&mut window, "Zoom to them");
+    let app = app(&mut window);
+    let view = app.view.unwrap();
+    let (x, y) = view.centre;
+    let (east, north) = middle(10.0, 0.0);
+    assert!((x - east).abs() < 1.0 && (y - north).abs() < 1.0, "{x} {y}");
+    // The square of 50 m fills most of the map.
+    assert!(view.scale * f64::from(app.canvas.width().min(app.canvas.height())) < 100.0);
+}
+
+#[test]
+fn the_selected_features_are_saved_as_a_new_layer_once_what_is_lost_is_agreed_to() {
+    let (folder, path, mut window) = open_fields();
+    write_in(&mut window, "Expression", "field ilike 'south'");
+    let context = window.ctx.clone();
+    let layer = app(&mut window).table.layer.unwrap();
+
+    // GeoJSON holds degrees, which is asked about.
+    let result = folder.path().join("south.geojson");
+    let chosen = result.clone();
+    app(&mut window).save_features(layer, true, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the question", is_quiet);
+    click(&mut window, "Cancel");
+    wait(&mut window, "nothing", is_quiet);
+    assert!(!result.exists());
+
+    let chosen = result.clone();
+    app(&mut window).save_features(layer, true, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the question", is_quiet);
+    click(&mut window, "Save all the same");
+    wait(&mut window, "the new layer", is_quiet);
+    assert_eq!(layers(&mut window).len(), 2);
+    let app_now = app(&mut window);
+    let saved = (app_now.vectors.values()).find(|shown| shown.features.info().path == result);
+    assert_eq!(saved.unwrap().features.len(), 2);
+    assert!(app_now.messages.is_empty(), "{:?}", app_now.messages);
+
+    // A Shapefile holds one kind of shape, and the file of a layer is never replaced.
+    let chosen = folder.path().join("all.shp");
+    app(&mut window).save_features(layer, false, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the refusal", is_quiet);
+    let chosen = path.clone();
+    app(&mut window).save_features(layer, false, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the refusal", is_quiet);
+    let messages = app(&mut window).messages.clone();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(
+        messages[0].contains("a Shapefile holds one kind of shape"),
+        "{messages:?}"
+    );
+    assert!(
+        messages[1].contains("the map shows this file"),
+        "{messages:?}"
+    );
+    assert!(!folder.path().join("all.shp").exists());
+
+    // A GeoPackage keeps it all, so nothing is asked.
+    let result = folder.path().join("all.gpkg");
+    let chosen = result.clone();
+    app(&mut window).save_features(layer, false, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the new layer", is_quiet);
+    assert_eq!(layers(&mut window).len(), 3);
+    assert!(result.exists());
+}
+
+#[test]
+fn picking_ends_when_the_panel_closes() {
+    let (_folder, _path, mut window) = open_fields();
+    app(&mut window).table.picking = Some(Picking::new(PickBy::Rectangle));
+    click(&mut window, "Close the panel Table");
+    assert!(!app(&mut window).table.is_picking());
+}

@@ -19,8 +19,13 @@ use crate::job::{OnProgress, report};
 use crate::new_file::SHAPEFILE;
 use crate::placed::Area;
 
+mod columns;
 mod markup;
 mod points;
+mod writing;
+
+pub use columns::{ColumnSummary, MOST_COMMON, NumberSummary};
+pub use writing::GeometryKind;
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 

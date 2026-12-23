@@ -39,6 +39,7 @@ mod polygons;
 mod projects;
 mod reading;
 mod relief;
+mod saving_features;
 mod scene;
 mod sections;
 mod shading;

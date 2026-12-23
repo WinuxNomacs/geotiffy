@@ -458,6 +458,26 @@ for feature in fields.at(393250.0, 5817250.0, reach=2):
     print(feature.index, feature.shapes, feature.values, feature.heights)
 ```
 
+`features` gives all of them, or those for which an expression over the columns is true, each with its shapes as GeoJSON has
+them (`feature.geometry`). `select` gives only their numbers, and `save` writes them into a new GeoPackage, GeoJSON or Shapefile and
+opens it:
+
+```python
+south = fields.features("field = 'south' and $area > 1000")
+print(south[0].geometry["type"], south[0].values)
+large = fields.save("large.gpkg", where="$area > 1000")
+```
+
+- An expression is what the command `select` takes ([the command line](command-line.md#expressions) lists all it can hold):
+  columns by their names, texts in single quotes, `and`, `or`, `like`, `in`, `is null`, and `$area`, `$length`, `$x` and `$y` for the
+  shapes. A mistake in it is a `ValueError` that names the character where it is.
+- `save(path, where=..., rows=[...], layer=..., overwrite=True)` writes every kind of shape, every column and the heights, reads the new
+  file back and compares it before it takes its name. What the new file does not keep is a `geotiffy.NotKept` warning, such as the
+  names that a Shapefile cuts short; what it cannot hold at all, as a Shapefile with points and polygons together, is a
+  `geotiffy.Error`.
+- A feature and a vector have `__geo_interface__`, so `shapely.geometry.shape(feature)` takes a feature (tried with Shapely 2.2.0),
+  and GeoPandas' `GeoDataFrame.from_features(vector)` should take a vector (not tried).
+
 `open_points` reads a table of text (`.csv`, `.txt`) as points, one for each row, with the other columns as the columns of the points.
 The result is the same kind of object, so it is drawn and asked in the same way:
 

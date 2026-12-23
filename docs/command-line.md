@@ -28,6 +28,7 @@ geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
+geotiffy select buildings.gpkg [roofs.gpkg] [--where EXPRESSION] [--layer NAME] [--as-layer NAME] [--columns ...] [--overwrite] [--json]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
@@ -984,6 +985,72 @@ in [contours](#contours); the layer of a GeoPackage is `polygons`.
 - `--overwrite` replaces a result that exists, with all files of a Shapefile.
 
 GDAL draws the polygons, which takes memory for each of the pieces they are put together from: more than 80 million is an error.
+
+## select
+
+Picks the features of a file of points, lines or polygons by an [expression](#expressions) over their columns, and counts them, or
+saves them into a new file: a GeoPackage, GeoJSON or a Shapefile, by its ending. Without `--where`, it takes all of them, which saves a
+file in another format.
+
+```
+geotiffy select buildings.gpkg --where "kind = 'roof' and height > 6"
+geotiffy select buildings.gpkg roofs.shp --where "kind = 'roof'"
+geotiffy select tracks.gpx tracks.gpkg
+```
+
+- `--where EXPRESSION`: which features to take. Only those for which it is true are taken: where a column it names is empty, it is
+  neither true nor false, and the feature is left out.
+- `--layer NAME`: the layer to read, of a GeoPackage, KML, KMZ or GPX file that holds several.
+- `--as-layer NAME`: the name of the layer written, when it is not to be that of the layer read (or of the file, for one without
+  layers).
+- `--columns`, `--separator` and `--decimal`: how a table of points (.csv, .txt) is read, as in [info](#info).
+- `--overwrite` replaces a result that exists, with all files of a Shapefile. The file read is never replaced.
+
+Every kind of shape, every column and the heights are written, and the new file is read back and compared before it takes its name.
+What the new file does not keep is said on stderr before it is written, one note each: a Shapefile names columns with at most 10
+letters and holds texts of at most 254 bytes; GeoJSON holds longitudes and latitudes of WGS 84 (RFC 7946), so other corners are
+turned into them; corners without a height among others that have one are written at 0; the colours and widths of a KML, and its
+heights above the ground, are not kept. A Shapefile holds one kind of shape, so features of several kinds are refused, as is GeoJSON
+for features without a coordinate system.
+
+`--json` prints:
+
+| Name | What it holds |
+|---|---|
+| `file` | The file read |
+| `features` | How many features it has |
+| `selected` | How many were taken |
+| `result` | The file written, or `null` |
+| `not_kept` | The notes on what the new file does not keep, as texts |
+
+### Expressions
+
+`--where` takes an expression such as `height > 10 and kind = 'roof'`. The panel "Table" in the window takes the same.
+
+| Part | Meaning |
+|---|---|
+| `height`, `"roof height"` | A column, bare or in double quotes. The case of its letters need not match, unless two columns differ only by it |
+| `'roof'`, `'it''s'` | A text, in single quotes; two of them stand for one inside it |
+| `12`, `-0.5`, `1e3` | A number |
+| `true`, `false`, `null` | Values; `null` is an empty entry |
+| `=` `<>` `<` `<=` `>` `>=` | Comparisons, also `==` and `!=`. Texts compare by their letters |
+| `and` `or` `not` | Join comparisons |
+| `+` `-` `*` `/` `%` | Arithmetic; `%` is the remainder |
+| <code>&#124;&#124;</code> | Joins texts and numbers into a text |
+| `kind like 'R%'`, `ilike` | `%` stands for any letters, `_` for one; `ilike` in any case |
+| `kind in ('roof', 'shed')` | One of a list; `not in` none of it |
+| `height is null`, `is not null` | Whether a feature has an entry |
+| `$area`, `$perimeter`, `$length` | Of polygons and lines, in square metres and metres on the ellipsoid of the earth, or in the units of the file when it says no coordinate system |
+| `$x`, `$y` | Of a feature that is a single point |
+| `abs` `floor` `ceil` `sqrt` `round(x)` `round(x, places)` `min` `max` | Functions of numbers |
+| `lower` `upper` `trim` `length` | Functions of a text; `length` counts its letters |
+| `coalesce(a, b, ...)` | The first that is not empty |
+| `if(condition, then, else)` | The second when the first is true, else the third |
+
+An empty entry makes empty whatever it has part in, as in SQL: `height > 10` is neither true nor false for a feature without a
+height. `and` is false when one side is false and `or` true when one side is true, whatever the other is. Division by zero is empty
+too. Parts that cannot work together are an error before any feature is looked at, such as a text compared with a number, which names
+the character where it is.
 
 ## lineup
 

@@ -70,6 +70,7 @@ geotiffy site.kmz                      # the folders of a KML or KMZ, its pictur
 geotiffy info elevation.tif            # size, bands, coordinate system and position
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
+geotiffy select buildings.gpkg roofs.gpkg --where "kind = 'roof' and height > 6"   # the features for which it is true, counted or saved
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
@@ -181,6 +182,16 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
   labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
   relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
+- "Table" in the "..." menu of a vector layer opens the panel "Table" below the map, with a row for each feature. A click on the title of a
+  column sorts by it, and a second click from the end; the line below sums the column up: how many features have an entry, how many
+  different ones, the lowest, highest, mean, median and sum of numbers, the most common texts. An expression such as
+  `field = 'south' and $area > 1000` ([the language](docs/command-line.md#expressions)) selects features, or with "Filter" leaves only
+  their rows. A click on a row selects it, Ctrl+click adds it or takes it out. "Pick on the map:" selects with a click, in a rectangle or
+  in a polygon; the features picked replace the selection, are added to it or are taken out of it, and Ctrl adds and Shift takes out
+  for one pick. The selected features are drawn around in yellow, on the map and in 3D. "Zoom to them" shows them whole, "Invert" and
+  "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
+  that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
+  a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
@@ -344,6 +355,9 @@ with geotiffy.open("surface.tif") as surface:
 geotiffy.calculate("A - B", ["surface.tif", "ground.tif"], "difference.tif")
 geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 ```
+
+Vector files open with `geotiffy.open_vector`: their features come with their shapes, which Shapely reads (`__geo_interface__`), are
+selected by an expression and saved as a GeoPackage, GeoJSON or Shapefile.
 
 Edits can be undone, and the file stays as it is until they are saved. Projects are those of the window:
 

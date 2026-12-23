@@ -29,6 +29,9 @@ pub struct VectorShown {
     pub first: VectorStyle,
     /// The features that its tiles leave out, by their number: those that the 3D view shows at their heights.
     pub left_out: Option<Arc<Vec<bool>>>,
+    pub selected: super::table::Selected,
+    /// What is drawn around the selected features.
+    pub outlined: Option<super::table::Outlined>,
 }
 
 /// A style that was asked for, or `None` when no file was chosen.
@@ -262,6 +265,8 @@ impl App {
             style_problem,
             first,
             left_out: None,
+            selected: Default::default(),
+            outlined: None,
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
@@ -299,6 +304,8 @@ impl App {
         shown.features = opened.features;
         if is_read {
             shown.problem = None;
+            // The file may hold other features now.
+            shown.selected.clear();
         }
         shown.placed = match is_placed_here {
             true => opened.placed.map(Arc::new),

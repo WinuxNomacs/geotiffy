@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+import warnings
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,9 +27,15 @@ class Column:
     """What it holds: "text", "whole number" or "number"."""
 
 
+class NotKept(UserWarning):
+    """`Vector.save` wrote a file that does not keep all of the features: a Shapefile cuts long names short, GeoJSON turns
+    corners into longitudes and latitudes, and no file but a KML keeps a KML's colours. The message says what."""
+
+
 @dataclass(frozen=True)
 class Feature:
-    """One of the features of a file, as `Vector.at` tells it."""
+    """One of the features of a file, as `Vector.features` and `Vector.at` tell it. It has `__geo_interface__`, so Shapely's
+    `shape(feature)` and GeoPandas take it."""
 
     index: int
     """Which one it is in the file, counted from 0."""
@@ -38,6 +45,13 @@ class Feature:
     """What each column holds for it: a text or a number, or `None` when the file does not say."""
     heights: tuple[float, float] | None
     """Its lowest and highest corner, when the file gives it heights."""
+    geometry: dict[str, Any] | None = field(default=None, hash=False, compare=False)
+    """Its shapes as GeoJSON has them, in the coordinates of the file: `{"type": "Polygon", "coordinates": [...]}`, each
+    corner `(x, y)` or `(x, y, height)`. `None` for a feature without a place."""
+
+    @property
+    def __geo_interface__(self) -> dict[str, Any]:
+        return {"type": "Feature", "id": self.index, "geometry": self.geometry, "properties": self.values}
 
 
 class Vector:
@@ -153,13 +167,81 @@ class Vector:
         reach = float(reach)
         if not 0 <= reach < float("inf"):
             raise ValueError(f"a reach is 0 or more, and not {reach}")
-        if self._placed is None:
-            self._placed = _engine.place_vector(self.path, self._table(), self.layer)
-        told = self._placed.at(float(x), float(y), reach)
-        return [Feature(index, tuple(shapes), values, heights) for index, shapes, values, heights in told]
+        return [to_feature(told) for told in self._read().at(float(x), float(y), reach)]
+
+    def features(self, where: str | None = None) -> list[Feature]:
+        """The features, with their shapes and what their columns hold, in their order, or those for which an expression
+        is true.
+
+        for road in geotiffy.open_vector("roads.gpkg").features("kind = 'track'"):
+            print(road.values["name"], road.geometry["type"])
+
+        where: an expression over the columns, such as `"height > 10 and kind = 'roof'"`, as the command `select` takes it:
+            columns by their names, texts in single quotes, and `$area`, `$length`, `$x` and `$y` for the shapes.
+            docs/command-line.md lists all it can hold. A feature for which it is neither true nor false, since a column it
+            names is empty there, is left out. A mistake in it is a `ValueError` that names the character where it is.
+
+        The first call reads the file again and keeps its features, as `at` does."""
+        rows = None if where is None else self.select(where)
+        return [to_feature(told) for told in self._read().features(rows)]
+
+    def select(self, where: str) -> list[int]:
+        """The numbers of the features, counted from 0, for which an expression is true, as `features` takes it."""
+        if not isinstance(where, str):
+            raise TypeError(f"an expression is a text, and not {where!r}")
+        return self._read().select(where)
+
+    def save(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> Vector:
+        """Writes the features into a new GeoPackage, GeoJSON or Shapefile, by the ending of its name, with every kind of
+        shape, every column and the heights, and returns it opened. The new file is read back and compared before it takes
+        its name; this file is never replaced. What the new file does not keep is a `NotKept` warning, one for each thing.
+
+        roofs = buildings.save("roofs.gpkg", where="kind = 'roof'")
+
+        where: only the features for which this expression is true, as `features` takes it.
+        rows: only these features, by their numbers, in this order. Not with `where`.
+        layer: the name of the layer written, when it is not to be that of this one, or that of the file.
+        overwrite: replace a file that is there, with all files of a Shapefile.
+        progress: a function that is told how much is done, from 0 to 1.
+
+        A Shapefile holds one kind of shape, and GeoJSON only features whose coordinate system is known: what cannot be
+        written is a `geotiffy.Error`. The features are those the first call of `features`, `select`, `at` or `save` read."""
+        if where is not None and rows is not None:
+            raise ValueError("save takes the features of where or of rows, not both")
+        if layer is not None and not isinstance(layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+        chosen = self.select(where) if where is not None else None if rows is None else [int(row) for row in rows]
+        placed = self._read()
+        file = to_path(path)
+        for note in placed.not_kept(file, chosen):
+            warnings.warn(f"{os.fspath(file)}: {note}", NotKept, stacklevel=2)
+        placed.save(file, layer, chosen, overwrite, progress)
+        written = layer if layer is not None else self.layer if self.layer is not None else None
+        return Vector(file, layer=written if os.fspath(file).lower().endswith(".gpkg") else None)
+
+    @property
+    def __geo_interface__(self) -> dict[str, Any]:
+        """All the features as a GeoJSON FeatureCollection, for Shapely and GeoPandas
+        (`geopandas.GeoDataFrame.from_features(vector)`)."""
+        return {"type": "FeatureCollection", "features": [feature.__geo_interface__ for feature in self.features()]}
 
     def __repr__(self) -> str:
         return f"<geotiffy.Vector {self.path!r}: {self.format}, {self.feature_count} features, {self.crs}>"
+
+    def _read(self) -> _engine.Placed:
+        """The features, read once."""
+        if self._placed is None:
+            self._placed = _engine.place_vector(self.path, self._table(), self.layer)
+        return self._placed
 
     def _alone(self, style: VectorStyle | None, basemap: Basemap | str | None) -> Project:
         """A map of this file, and of what lies under it."""
@@ -174,6 +256,13 @@ class Vector:
     def _table(self) -> dict[str, Any] | None:
         """How its table was read, for the engine to read it so again."""
         return to_table(self.place_columns, self.separator, self.decimal, self.header)
+
+
+def to_feature(
+    told: tuple[int, list[str], dict[str, Any], tuple[float, float] | None, dict[str, Any] | None],
+) -> Feature:
+    index, shapes, values, heights, geometry = told
+    return Feature(index, tuple(shapes), values, heights, geometry)
 
 
 def open_vector(path: Path, layer: str | None = None) -> Vector:

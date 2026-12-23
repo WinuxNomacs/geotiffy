@@ -11,7 +11,7 @@ use super::about::About;
 use super::measuring::{Kind, Measuring};
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
-use super::{ANALYSE, App, EDIT, EXPORT, Leaving, background, labels, measuring};
+use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
@@ -173,6 +173,8 @@ impl App {
             if !map.dragged() {
                 self.use_escape(context, has_keys);
             }
+        } else if self.panels_open[TABLE] && self.table.is_picking() {
+            self.pick(ui, map, window, placing, has_keys);
         } else if let Some(measuring) = &mut self.measuring {
             if map.hovered() {
                 context.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -249,6 +251,7 @@ impl App {
             };
             identified.draw(&painter, window, placing, is_shown);
         }
+        self.draw_selected(&painter, window, placing);
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
         self.measured = (self.measuring.as_ref().zip(ruler))
             .map(|(measuring, ruler)| measuring.measured(ruler, self.pointer));
@@ -755,6 +758,7 @@ impl App {
             || self.exporting.making.writing.is_some()
             || self.analysing.computing.making.writing.is_some()
             || self.editing.is_saving()
+            || (self.saving_features.as_ref()).is_some_and(|saving| saving.is_writing())
             || self.saving_project.is_some()
             || self.loading_project.is_some()
         {

@@ -97,7 +97,7 @@ impl LineFile {
     }
 
     /// By the ending of its name.
-    pub(crate) fn named(result: &Path) -> Result<Self> {
+    pub fn named(result: &Path) -> Result<Self> {
         let ending = result.extension().unwrap_or_default().to_ascii_lowercase();
         let mut all = LineFile::ALL.into_iter();
         all.find(|file| file.endings().iter().any(|known| ending == *known))
@@ -112,7 +112,7 @@ impl LineFile {
         }
     }
 
-    fn driver(self) -> &'static str {
+    pub(crate) fn driver(self) -> &'static str {
         match self {
             LineFile::GeoJson => "GeoJSON",
             LineFile::Shapefile => "ESRI Shapefile",
@@ -206,7 +206,10 @@ impl LineFile {
     }
 
     /// The system of the file, and how to get there from `crs`.
-    fn systems(self, crs: Option<&Crs>) -> Result<(Option<SpatialRef>, Option<Conversion>)> {
+    pub(crate) fn systems(
+        self,
+        crs: Option<&Crs>,
+    ) -> Result<(Option<SpatialRef>, Option<Conversion>)> {
         Ok(match (self, crs) {
             // The standard allows no other system (RFC 7946).
             (LineFile::GeoJson, Some(crs)) => {
@@ -224,7 +227,7 @@ impl LineFile {
     }
 
     /// GDAL gives a Shapefile this ending in small letters, whatever was asked for.
-    fn written(self, file: &Path) -> std::path::PathBuf {
+    pub(crate) fn written(self, file: &Path) -> std::path::PathBuf {
         match self {
             LineFile::Shapefile => file.with_extension("shp"),
             _ => file.to_owned(),

@@ -174,6 +174,9 @@ impl App {
         if panel != Some(EDIT) {
             self.editing.stop_drawing();
         }
+        if panel != Some(crate::app::TABLE) {
+            self.table.picking = None;
+        }
     }
 
     pub(in crate::app) fn edit(&mut self, layer: LayerId, step: Step, context: &egui::Context) {
