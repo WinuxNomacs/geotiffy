@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -24,8 +25,10 @@ use crate::job::{OnProgress, report};
 
 mod gpx;
 mod kml;
+mod rewriting;
 
 pub(crate) use kml::Overlay;
+pub(super) use rewriting::{not_kept, rewrite};
 
 /// How deep elements may be nested. KML nests folders in folders, but never nearly so deep.
 pub(crate) const MOST_DEPTH: usize = 100;
@@ -85,6 +88,8 @@ pub(super) struct Place {
     pub(super) values: Vec<(String, String)>,
     /// How the file says that it looks.
     pub(super) look: Option<FileLook>,
+    /// Where it is in the text, when that is asked for.
+    pub(super) spots: Option<Spots>,
 }
 
 impl Place {
@@ -95,6 +100,105 @@ impl Place {
             return;
         }
         self.values.push((column.to_owned(), text.to_owned()));
+    }
+}
+
+/// Where a value of a feature is in the text, so that it can be written anew.
+#[derive(Debug, Clone)]
+pub(super) struct Spot {
+    /// The element whose text it is.
+    pub(super) element: Range<usize>,
+    /// Its text, between its tags: `None` when it has no end tag, as `<name/>`.
+    pub(super) content: Option<Range<usize>>,
+    /// What goes when the value goes: the element, or the `Data` that it is in.
+    pub(super) holder: Range<usize>,
+    /// Whether it holds more than white space.
+    pub(super) has_text: bool,
+}
+
+/// An element: where its tags are, and the elements right in it, each by its local name and where it begins.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Element {
+    pub(super) start: Range<usize>,
+    /// `None` when it has no end tag.
+    pub(super) end: Option<Range<usize>>,
+    pub(super) children: Vec<(String, usize)>,
+}
+
+/// Where a feature and its values are in the text.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Spots {
+    pub(super) feature: Element,
+    /// The element in it that holds values of any name: KML's `ExtendedData`, GPX's `extensions`.
+    pub(super) bag: Option<Element>,
+    /// By the name of the column: the first element with text, or else the first one.
+    pub(super) values: Vec<(String, Spot)>,
+}
+
+impl Spots {
+    pub(super) fn new(start: Range<usize>) -> Self {
+        Spots {
+            feature: Element {
+                start,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn value(&mut self, column: &str, spot: Spot) {
+        match self.values.iter_mut().find(|(name, _)| name == column) {
+            Some((_, known)) if !known.has_text && spot.has_text => *known = spot,
+            Some(_) => {}
+            None => self.values.push((column.to_owned(), spot)),
+        }
+    }
+
+    /// An element in the feature begins, `depth` below it.
+    pub(super) fn child(&mut self, depth: usize, name: &[u8], start: &Range<usize>, bag: &[u8]) {
+        let name = String::from_utf8_lossy(name).into_owned();
+        match depth {
+            1 => {
+                if name.as_bytes() == bag && self.bag.is_none() {
+                    self.bag = Some(Element {
+                        start: start.clone(),
+                        ..Default::default()
+                    });
+                }
+                self.feature.children.push((name, start.start));
+            }
+            // The caller knows that it is in the bag.
+            2 => {
+                if let Some(bag) = &mut self.bag {
+                    bag.children.push((name, start.start));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The tags of an element: its start tag, and its end tag unless it has none, as `<name/>`.
+#[derive(Debug, Clone)]
+pub(super) struct Tags {
+    pub(super) start: Range<usize>,
+    pub(super) end: Option<Range<usize>>,
+}
+
+impl Tags {
+    pub(super) fn whole(&self) -> Range<usize> {
+        let end = self.end.as_ref().map_or(self.start.end, |it| it.end);
+        self.start.start..end
+    }
+
+    /// Where the value of a leaf is.
+    pub(super) fn spot(&self, text: &str) -> Spot {
+        Spot {
+            element: self.whole(),
+            content: (self.end.as_ref()).map(|end| self.start.end..end.start),
+            holder: self.whole(),
+            has_text: !text.trim().is_empty(),
+        }
     }
 }
 
@@ -111,6 +215,8 @@ pub(super) struct Collector {
     wanted: Option<usize>,
     counted: Vec<Counted>,
     building: Option<Building>,
+    /// Where the features of the layer that is wanted are, when that is asked for instead of the features.
+    spotted: Option<Vec<Spots>>,
 }
 
 impl Collector {
@@ -119,7 +225,13 @@ impl Collector {
             wanted,
             counted: Vec::new(),
             building: wanted.map(|_| Building::new()),
+            spotted: None,
         }
+    }
+
+    /// Whether the places of the features in the text are asked for.
+    pub(super) fn spots(&self) -> bool {
+        self.spotted.is_some()
     }
 
     /// Whether the features of this layer are kept. Only then do they need to be read whole.
@@ -143,6 +255,11 @@ impl Collector {
             *has |= is;
         }
         match (self.wanted == Some(layer), place, &mut self.building) {
+            (true, Some(place), _) if self.spotted.is_some() => {
+                let spotted = self.spotted.get_or_insert_default();
+                spotted.push(place.spots.unwrap_or_default());
+                Ok(())
+            }
             (true, Some(place), Some(building)) => building.add(place),
             _ => Ok(()),
         }
@@ -247,30 +364,7 @@ pub(super) fn open(
     let (text, file_size) = text_of(path, markup)?;
     let all = 2 * text.len().max(1);
     let first = pass(markup, &text, path, None, None, on_progress, 0, all)?;
-    let layers: Vec<(usize, &str)> = first.layers().collect();
-    let names = || listing(layers.iter().map(|(_, name)| *name), layers.len());
-    let (index, name) = match named {
-        _ if layers.is_empty() => return Err(Error::new(NO_SHAPES)),
-        Some(name) => match layers.iter().find(|(_, it)| *it == name) {
-            Some(&found) => found,
-            None => {
-                return Err(Error::new(format!(
-                    "it has no layer {}: it has {}",
-                    printable(name),
-                    names()
-                )));
-            }
-        },
-        None if layers.len() > 1 => {
-            return Err(Error::new(format!(
-                "it has {} layers, of which one has to be named: {}",
-                layers.len(),
-                names()
-            )));
-        }
-        None => layers[0],
-    };
-    let name = name.to_owned();
+    let (index, name) = wanted(&first, named)?;
     let second = pass(
         markup,
         &text,
@@ -308,6 +402,64 @@ pub(super) fn open(
     let features = building.finish(info)?;
     report(on_progress, 1, 1)?;
     Ok(features)
+}
+
+/// The layer of a file that is wanted, by its name, or without a name the only one: its place among those of a pass, and its
+/// name.
+fn wanted(pass: &Pass, named: Option<&str>) -> Result<(usize, String)> {
+    let layers: Vec<(usize, &str)> = pass.layers().collect();
+    let names = || listing(layers.iter().map(|(_, name)| *name), layers.len());
+    let (index, name) = match named {
+        _ if layers.is_empty() => return Err(Error::new(NO_SHAPES)),
+        Some(name) => match layers.iter().find(|(_, it)| *it == name) {
+            Some(&found) => found,
+            None => {
+                return Err(Error::new(format!(
+                    "it has no layer {}: it has {}",
+                    printable(name),
+                    names()
+                )));
+            }
+        },
+        None if layers.len() > 1 => {
+            return Err(Error::new(format!(
+                "it has {} layers, of which one has to be named: {}",
+                layers.len(),
+                names()
+            )));
+        }
+        None => layers[0],
+    };
+    Ok((index, name.to_owned()))
+}
+
+/// Where each feature of a layer is in the text, and its values, in the order of the features.
+pub(super) fn spots(
+    text: &str,
+    path: &Path,
+    markup: Markup,
+    named: Option<&str>,
+) -> Result<Vec<Spots>> {
+    let mut go_on = |_| std::ops::ControlFlow::Continue(());
+    let first = pass(markup, text, path, None, None, &mut go_on, 0, 1)?;
+    let (index, _) = wanted(&first, named)?;
+    let mut collector = Collector::new(Some(index));
+    collector.building = None;
+    collector.spotted = Some(Vec::new());
+    let progress = Progress {
+        on_progress: &mut go_on,
+        done: 0,
+        all: 1,
+    };
+    match markup {
+        Markup::Gpx => {
+            gpx::read(text, &mut collector, progress)?;
+        }
+        Markup::Kml | Markup::Kmz => {
+            kml::read(text, "", &mut collector, Some(&first.styles), progress)?;
+        }
+    }
+    Ok(collector.spotted.unwrap_or_default())
 }
 
 /// One pass over the text, which reports its progress from `done` on, of `all`. The places of a KML take their looks from
@@ -362,6 +514,12 @@ pub(super) struct Progress<'a> {
 
 /// The text of a file, and the size of the file. For a KMZ, the KML in it.
 fn text_of(path: &Path, markup: Markup) -> Result<(String, u64)> {
+    let (bytes, file_size) = bytes_of(path, markup)?;
+    Ok((decoded(bytes)?, file_size))
+}
+
+/// The bytes of the text of a file, and the size of the file. For a KMZ, those of the KML in it.
+pub(super) fn bytes_of(path: &Path, markup: Markup) -> Result<(Vec<u8>, u64)> {
     let cannot = |error: std::io::Error| Error::new(error.to_string());
     let about = fs::metadata(path).map_err(cannot)?;
     if !about.is_file() {
@@ -380,7 +538,26 @@ fn text_of(path: &Path, markup: Markup) -> Result<(String, u64)> {
             fs::read(path).map_err(cannot)?
         }
     };
-    Ok((decoded(bytes)?, file_size))
+    Ok((bytes, file_size))
+}
+
+/// What a text is written in, when it is not UTF-8: as the file names it, or "UTF-16".
+pub(super) fn not_utf8(bytes: &[u8]) -> Option<String> {
+    match bytes {
+        [0xEF, 0xBB, 0xBF, ..] => None,
+        [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..] => Some("UTF-16".to_owned()),
+        _ => match declared_encoding(bytes).as_deref() {
+            None | Some("utf-8" | "utf8" | "us-ascii" | "ascii") => None,
+            Some(_) => {
+                let start = &bytes[..bytes.len().min(1024)];
+                let original = String::from_utf8_lossy(start);
+                let lower = original.to_ascii_lowercase();
+                let name = declared_encoding(bytes)?;
+                let at = lower.find(&name)?;
+                Some(original[at..at + name.len()].to_owned())
+            }
+        },
+    }
 }
 
 /// The text of bytes in the encoding that the file says it has. UTF-8 when it says none.
@@ -391,7 +568,7 @@ pub(super) fn decoded(bytes: Vec<u8>) -> Result<String> {
         [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
         _ => match declared_encoding(&bytes).as_deref() {
             None | Some("utf-8" | "utf8" | "us-ascii" | "ascii") => utf8(bytes)?,
-            Some("iso-8859-1" | "iso8859-1" | "latin1" | "latin-1" | "windows-1252" | "cp1252") => {
+            Some(LATIN_1 | "iso8859-1" | "latin1" | "latin-1" | "windows-1252" | "cp1252") => {
                 bytes.into_iter().map(windows_1252).collect()
             }
             Some(other) => {
@@ -405,6 +582,8 @@ pub(super) fn decoded(bytes: Vec<u8>) -> Result<String> {
     Ok(text)
 }
 
+const LATIN_1: &str = "iso-8859-1";
+
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes).map_err(|not| {
         Error::new(format!(
@@ -415,7 +594,7 @@ fn utf8(bytes: Vec<u8>) -> Result<String> {
 }
 
 /// The encoding that the declaration at the start of a file names, in small letters.
-fn declared_encoding(bytes: &[u8]) -> Option<String> {
+pub(super) fn declared_encoding(bytes: &[u8]) -> Option<String> {
     let start = &bytes[..bytes.len().min(1024)];
     let declaration = start.strip_prefix(b"<?xml")?;
     let end = declaration.windows(2).position(|pair| pair == b"?>")?;
@@ -454,6 +633,12 @@ pub(crate) fn inside_zip(path: &Path) -> Result<String> {
 
 /// The KML in a KMZ: `doc.kml`, or else the first file at its top whose name ends in `.kml`.
 fn zipped(path: &Path) -> Result<Vec<u8>> {
+    let (archive, main) = main_of_zip(path)?;
+    read_whole(&format!("{archive}/{main}"), MOST_BYTES)
+}
+
+/// The name by which GDAL reads inside a KMZ, and the name of the KML in it.
+pub(super) fn main_of_zip(path: &Path) -> Result<(String, String)> {
     engine::start();
     let archive = inside_zip(path)?;
     engine::forget_error();
@@ -474,7 +659,7 @@ fn zipped(path: &Path) -> Result<Vec<u8>> {
         .find(|name| name.eq_ignore_ascii_case("doc.kml")))
     .or_else(|| names.iter().find(|name| is_kml(name)))
     .ok_or_else(|| Error::new("it holds no KML at its top, as a KMZ does"))?;
-    read_whole(&format!("{archive}/{main}"), MOST_BYTES)
+    Ok((archive.clone(), (*main).to_owned()))
 }
 
 /// Reads a file that GDAL can reach, such as one in a zip, and stops at `most` bytes, whatever the zip says about its size:
@@ -516,11 +701,17 @@ pub(crate) fn read_whole(name: &str, most: u64) -> Result<Vec<u8>> {
 
 /// Hears of the elements of a file, one after the other.
 pub(super) trait Handler<'a> {
-    /// An element begins. `path` holds the local names of those it is in, and its own last.
-    fn start(&mut self, path: &[&'a [u8]], element: &BytesStart<'a>) -> Result<()>;
+    /// An element begins, with its start tag at `tag` in the text. `path` holds the local names of those it is in, and its
+    /// own last.
+    fn start(
+        &mut self,
+        path: &[&'a [u8]],
+        element: &BytesStart<'a>,
+        tag: &Range<usize>,
+    ) -> Result<()>;
 
     /// An element ends, with its text after the last element in it: all of its text when it has none, which `is_leaf` says.
-    fn end(&mut self, path: &[&'a [u8]], text: &str, is_leaf: bool) -> Result<()>;
+    fn end(&mut self, path: &[&'a [u8]], text: &str, is_leaf: bool, tags: &Tags) -> Result<()>;
 }
 
 /// Goes through the elements of a text whose first element has the local name `root`, which names the kind of file.
@@ -532,8 +723,8 @@ pub(super) fn walk<'a>(
 ) -> Result<()> {
     let mut reader = Reader::from_str(text);
     let mut path: Vec<&'a [u8]> = Vec::new();
-    // Where the text of each open element begins in `gathered`, and whether it has elements in it.
-    let mut open: Vec<(usize, bool)> = Vec::new();
+    // Where the text of each open element begins in `gathered`, whether it has elements in it, and its start tag.
+    let mut open: Vec<(usize, bool, Range<usize>)> = Vec::new();
     let mut gathered = String::new();
     let mut has_root = false;
     let mut count = 0_usize;
@@ -553,10 +744,14 @@ pub(super) fn walk<'a>(
             Event::Start(element) => (element, false),
             Event::Empty(element) => (element, true),
             Event::End(_) => {
-                let Some((start, has_inner)) = open.pop() else {
+                let Some((start, has_inner, tag)) = open.pop() else {
                     return Err(Error::new("it ends an element that it did not begin"));
                 };
-                handler.end(&path, &gathered[start..], !has_inner)?;
+                let tags = Tags {
+                    start: tag,
+                    end: Some(at as usize..reader.buffer_position() as usize),
+                };
+                handler.end(&path, &gathered[start..], !has_inner, &tags)?;
                 gathered.truncate(start);
                 path.pop();
                 continue;
@@ -613,7 +808,7 @@ pub(super) fn walk<'a>(
             )));
         }
         // What the element it is in held before it is not kept: only the text of elements with none in them is read.
-        if let Some((start, has_inner)) = open.last_mut() {
+        if let Some((start, has_inner, _)) = open.last_mut() {
             gathered.truncate(*start);
             *has_inner = true;
         }
@@ -632,13 +827,18 @@ pub(super) fn walk<'a>(
             has_root = true;
         }
         path.push(local);
-        handler.start(&path, &element)?;
+        let tag = at as usize..reader.buffer_position() as usize;
+        handler.start(&path, &element, &tag)?;
         match is_empty {
             true => {
-                handler.end(&path, "", true)?;
+                let tags = Tags {
+                    start: tag,
+                    end: None,
+                };
+                handler.end(&path, "", true, &tags)?;
                 path.pop();
             }
-            false => open.push((gathered.len(), false)),
+            false => open.push((gathered.len(), false, tag)),
         }
     }
 }
@@ -767,6 +967,7 @@ impl Building {
             above_ground,
             values,
             look,
+            spots: _,
         } = place;
         let look = match look {
             None => NO_LOOK,

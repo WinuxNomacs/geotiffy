@@ -10,7 +10,10 @@ use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
 use super::editing::modified;
 use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT};
-use super::{Entry, Features, Holds, VectorEditing, refuse_unwritten_changes, size_with_others};
+use super::{
+    Entry, Features, Holds, Markup, VectorEditing, markup, refuse_unwritten_changes,
+    size_with_others,
+};
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::job::{OnProgress, report};
@@ -27,10 +30,24 @@ const BETWEEN_REPORTS: usize = 1024;
 /// fewer digits than they have.
 const CLOSE: f64 = 1e-9;
 
+/// How the edits are saved into a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saving {
+    /// Through GDAL.
+    Gdal(LineFile),
+    /// By a writer of our own, which changes only the values in the text.
+    Markup(Markup),
+}
+
 impl VectorEditing {
     /// What saving into the file would not keep, each said in a sentence. An error when the file cannot be saved into.
     pub fn not_kept(&self) -> Result<Vec<String>> {
-        let file = self.saved_as()?;
+        let file = match self.saved_as()? {
+            Saving::Gdal(file) => file,
+            Saving::Markup(_) => {
+                return markup::not_kept(self.first(), self.features(), &self.origins());
+            }
+        };
         let now = self.features();
         let mut lost = Vec::new();
         if file == LineFile::Shapefile {
@@ -70,12 +87,16 @@ impl VectorEditing {
     }
 
     /// The kind of file that the edits are saved into.
-    fn saved_as(&self) -> Result<LineFile> {
+    fn saved_as(&self) -> Result<Saving> {
         let instead = "save the features as a GeoPackage, GeoJSON or Shapefile";
-        match self.first().info.format {
-            "GeoPackage" => Ok(LineFile::GeoPackage),
-            "GeoJSON" => Ok(LineFile::GeoJson),
-            "Shapefile" => Ok(LineFile::Shapefile),
+        let first = self.first();
+        match first.info.format {
+            "GeoPackage" => Ok(Saving::Gdal(LineFile::GeoPackage)),
+            "GeoJSON" => Ok(Saving::Gdal(LineFile::GeoJson)),
+            "Shapefile" => Ok(Saving::Gdal(LineFile::Shapefile)),
+            "KML" | "KMZ" | "GPX" => (Markup::of(&first.info.path))
+                .map(Saving::Markup)
+                .ok_or_else(|| Error::new("its name does not end in .kml, .kmz or .gpx")),
             "DXF" => Err(Error::new(format!("a DXF file is only read: {instead}"))),
             "memory" => Err(Error::new(format!(
                 "the features were not read from a file: {instead}"
@@ -87,7 +108,7 @@ impl VectorEditing {
     }
 
     fn write(&self, on_progress: OnProgress) -> Result<()> {
-        let file = self.saved_as()?;
+        let saving = self.saved_as()?;
         let first = self.first();
         let path = first.info.path.as_path();
         if size_with_others(path) != first.info.file_size || modified(path) != self.modified {
@@ -95,6 +116,19 @@ impl VectorEditing {
                 "something else changed it since it was read: open it again, and edit that",
             ));
         }
+        let file = match saving {
+            Saving::Gdal(file) => file,
+            Saving::Markup(_) => {
+                report(on_progress, 0, 1)?;
+                let new = NewFile::create_with(path, &[], &[], true)?;
+                new.copy_from(path)?;
+                let origins = self.origins();
+                markup::rewrite(first, self.features(), &origins, new.path())?;
+                report(on_progress, 1, 2)?;
+                self.compare_by_name(new.path())?;
+                return new.finish();
+            }
+        };
         if file == LineFile::GeoPackage {
             refuse_unwritten_changes(path)?;
         }
@@ -103,6 +137,50 @@ impl VectorEditing {
         self.update(file, new.path(), on_progress)?;
         self.compare(file, new.path())?;
         new.finish()
+    }
+
+    /// Reads the copy back, and checks that it holds the features as they are now, with each value in the column of its
+    /// name: a file that keeps no columns of its own puts them in the order it meets them, and of the kind their values are.
+    /// Columns without values are not kept.
+    fn compare_by_name(&self, copy: &Path) -> Result<()> {
+        let now = self.features();
+        let back = Features::open_layer(copy, now.info.layer.as_deref(), &mut |_| {
+            ControlFlow::Continue(())
+        })
+        .map_err(|error| error.context("the saved file cannot be read back"))?;
+        let shown = |features: &Features, row: usize, column: usize| {
+            let entry = features.entry(row, column).map(markup_text);
+            entry.filter(|text| !text.is_empty())
+        };
+        let with_values = |features: &Features| -> Vec<(String, usize)> {
+            (0..features.info.columns.len())
+                .filter(|&column| {
+                    (0..features.len()).any(|row| shown(features, row, column).is_some())
+                })
+                .map(|column| (features.info.columns[column].name.clone(), column))
+                .collect()
+        };
+        let mut ours = with_values(now);
+        let mut theirs = with_values(&back);
+        ours.sort();
+        theirs.sort();
+        let same_columns = ours.len() == theirs.len()
+            && ours
+                .iter()
+                .zip(&theirs)
+                .all(|(one, other)| one.0 == other.0);
+        let same_values = same_columns
+            && (ours.iter().zip(&theirs)).all(|(&(_, one), &(_, other))| {
+                (0..now.len()).all(|row| shown(now, row, one) == shown(&back, row, other))
+            });
+        let same_corners =
+            back.len() == now.len() && *back.ends == *now.ends && *back.corners == *now.corners;
+        match same_corners && same_values {
+            true => Ok(()),
+            false => Err(Error::new(
+                "the saved file does not hold the features as they are: it is not kept",
+            )),
+        }
     }
 
     /// Changes the columns and the features of a copy of the file.
@@ -158,7 +236,8 @@ impl VectorEditing {
             let found = fid.and_then(|fid| layer.feature(fid as u64));
             let Some(mut feature) = found else {
                 return Err(Error::new(format!(
-                    "the file has no feature {row} any more"
+                    "the file has no feature {} any more",
+                    row + 1
                 )));
             };
             // A value not changed is left as the file has it: a date or a list is read as a text.
@@ -239,6 +318,15 @@ impl VectorEditing {
                 "the saved file does not hold the features as they are: it is not kept",
             )),
         }
+    }
+}
+
+/// A value as a file of text holds it, and reads it back: without white space around it.
+fn markup_text(entry: Entry) -> String {
+    match entry {
+        Entry::Text(text) => text.trim().to_owned(),
+        Entry::Whole(value) => value.to_string(),
+        Entry::Number(value) => value.to_string(),
     }
 }
 

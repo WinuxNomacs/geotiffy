@@ -365,3 +365,255 @@ fn saving_stopped_halfway_leaves_the_file_as_it_was() {
     editing.save(&mut go_on()).unwrap();
     assert_eq!(table(&read(&path)).1[4999], texts(&[&[Some("5000")]])[0]);
 }
+
+// --- KML, KMZ and GPX ---
+
+const KML: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>survey</name>
+    <Style id="red"><LineStyle><color>ff0000ff</color></LineStyle></Style>
+    <!-- kept as it is -->
+    <Folder>
+      <name>sites</name>
+      <Placemark id="a">
+        <name>first</name>
+        <description><![CDATA[<b>bold</b>]]></description>
+        <styleUrl>#red</styleUrl>
+        <ExtendedData>
+          <Data name="count"><value>1</value></Data>
+          <Data name="depth"><value>1.5</value></Data>
+        </ExtendedData>
+        <Point><coordinates>1,2</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>second</name>
+        <ExtendedData>
+          <SchemaData schemaUrl="#s"><SimpleData name="count">2</SimpleData></SchemaData>
+        </ExtendedData>
+        <Point><coordinates>3,4</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <Point><coordinates>5,6</coordinates></Point>
+      </Placemark>
+    </Folder>
+  </Document>
+</kml>
+"##;
+
+/// A name changed and a description cleared, a value in a `SimpleData` changed, a column removed, and a new one with a name
+/// for a place that had neither.
+fn edit_kml(editing: &mut VectorEditing) {
+    let edits = [
+        set(0, 0, "First & best"),
+        set(0, 1, ""),
+        set(1, 2, "20"),
+        VectorEdit::RemoveColumn { column: 3 },
+        VectorEdit::AddColumn {
+            name: "note".into(),
+            holds: Holds::Text,
+        },
+        set(2, 3, "new"),
+        set(2, 0, "third"),
+    ];
+    for edit in &edits {
+        editing.edit(edit).unwrap();
+    }
+}
+
+fn edited_kml() -> String {
+    KML.replace("<name>first</name>", "<name>First &amp; best</name>")
+        .replace("\n        <description><![CDATA[<b>bold</b>]]></description>", "")
+        .replace("\n          <Data name=\"depth\"><value>1.5</value></Data>", "")
+        .replace(">2</SimpleData>", ">20</SimpleData>")
+        .replace(
+            "      <Placemark>\n        <Point><coordinates>5,6",
+            "      <Placemark>\n        <name>third</name>\n        <ExtendedData><Data name=\"note\"><value>new</value></Data></ExtendedData>\n        <Point><coordinates>5,6",
+        )
+}
+
+#[test]
+fn a_kml_keeps_everything_but_the_values_that_changed() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("survey.kml");
+    fs::write(&path, KML).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+    assert_eq!(
+        table(editing.features()).0,
+        names(&["name", "description", "count", "depth"])
+    );
+
+    edit_kml(&mut editing);
+    assert_eq!(
+        editing.not_kept().unwrap(),
+        ["a KML keeps no column without values: \"description\" is not kept"]
+    );
+    editing.save(&mut go_on()).unwrap();
+
+    assert_eq!(fs::read_to_string(&path).unwrap(), edited_kml());
+    let back = read(&path);
+    let rows = texts(&[
+        &[Some("First & best"), Some("1"), None],
+        &[Some("second"), Some("20"), None],
+        &[Some("third"), None, Some("new")],
+    ]);
+    assert_eq!(table(&back), (names(&["name", "count", "note"]), rows));
+}
+
+#[test]
+fn a_renamed_column_of_a_kml_is_written_under_its_new_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("survey.kml");
+    fs::write(&path, KML).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    let rename = VectorEdit::RenameColumn {
+        column: 2,
+        name: "total".into(),
+    };
+    editing.edit(&rename).unwrap();
+    editing.save(&mut go_on()).unwrap();
+
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("\"count\""), "{text}");
+    let kept = text.contains("<Data name=\"depth\"><value>1.5</value></Data>\n          <Data name=\"total\"><value>1</value></Data>");
+    assert!(kept, "{text}");
+    assert!(
+        text.contains("<SchemaData schemaUrl=\"#s\"></SchemaData>"),
+        "{text}"
+    );
+    let (columns, rows) = table(&read(&path));
+    assert_eq!(columns, names(&["name", "description", "depth", "total"]));
+    let totals: Vec<_> = rows.iter().map(|row| row[3].clone()).collect();
+    assert_eq!(totals, [Some("1".into()), Some("2".into()), None]);
+}
+
+#[test]
+fn a_kmz_keeps_every_other_file_in_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("survey.kmz");
+    let picture: Vec<u8> = (0..=255).collect();
+    let mission = b"<?xml version=\"1.0\"?>\n<wpml:mission/>\n";
+    test_files::write_zip(
+        &path,
+        &[
+            ("doc.kml", KML.as_bytes()),
+            ("files/icon.png", &picture),
+            ("wpmz/waylines.wpml", mission),
+        ],
+    );
+    let mut editing = VectorEditing::new(&read(&path));
+
+    edit_kml(&mut editing);
+    editing.save(&mut go_on()).unwrap();
+
+    let files = test_files::read_zip(&path);
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["doc.kml", "files/icon.png", "wpmz/waylines.wpml"]);
+    assert_eq!(String::from_utf8(files[0].1.clone()).unwrap(), edited_kml());
+    assert_eq!(files[1].1, picture);
+    assert_eq!(files[2].1, mission);
+    assert_eq!(table(&read(&path)).1[2][0].as_deref(), Some("third"));
+}
+
+#[test]
+fn a_kml_in_another_encoding_is_saved_in_utf8_and_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("old.kml");
+    let text = KML
+        .replace("UTF-8", "windows-1252")
+        .replace("<name>second</name>", "<name>caf\u{e9}</name>");
+    let bytes: Vec<u8> = text.chars().map(|letter| letter as u8).collect();
+    fs::write(&path, bytes).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    editing.edit(&set(0, 0, "na\u{ef}ve")).unwrap();
+    assert_eq!(
+        editing.not_kept().unwrap(),
+        ["it is written in windows-1252, and is saved in UTF-8"]
+    );
+    editing.save(&mut go_on()).unwrap();
+
+    let written = fs::read_to_string(&path).unwrap();
+    let expected = text
+        .replace("windows-1252", "UTF-8")
+        .replace("first", "na\u{ef}ve");
+    assert_eq!(written, expected);
+}
+
+const GPX: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>trip</name></metadata>
+  <wpt lat="45.5" lon="6.25">
+    <ele>1200</ele>
+    <name>hut</name>
+    <sym>Lodge</sym>
+  </wpt>
+  <wpt lat="45.75" lon="6.5"/>
+  <trk><name>walk</name><trkseg><trkpt lat="45.5" lon="6.25"/><trkpt lat="45.6" lon="6.3"/></trkseg></trk>
+</gpx>
+"#;
+
+#[test]
+fn a_gpx_file_gets_each_value_where_its_schema_puts_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("trip.gpx");
+    fs::write(&path, GPX).unwrap();
+    let mut editing = VectorEditing::new(&read_layer(&path, "waypoints"));
+    let add = |name: &str| VectorEdit::AddColumn {
+        name: name.into(),
+        holds: Holds::Text,
+    };
+
+    for edit in [
+        set(1, 0, "spring"),
+        add("cmt"),
+        set(0, 2, "warm"),
+        add("guide"),
+        set(0, 3, "Ann"),
+    ] {
+        editing.edit(&edit).unwrap();
+    }
+    editing.save(&mut go_on()).unwrap();
+
+    let expected = GPX
+        .replace(
+            "    <sym>Lodge</sym>\n",
+            "    <cmt>warm</cmt>\n    <sym>Lodge</sym>\n    <extensions><guide>Ann</guide></extensions>\n",
+        )
+        .replace(
+            r#"<wpt lat="45.75" lon="6.5"/>"#,
+            r#"<wpt lat="45.75" lon="6.5"><name>spring</name></wpt>"#,
+        );
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    let back = read_layer(&path, "waypoints");
+    assert_eq!(corners(&back), [(6.25, 45.5), (6.5, 45.75)]);
+    for name in ["my note", "ele"] {
+        editing.edit(&add(name)).unwrap();
+        editing.edit(&set(0, 4, "x")).unwrap();
+        let refused = editing.not_kept().unwrap_err().to_string();
+        assert!(
+            refused.starts_with(&format!("a GPX file cannot have a column \"{name}\"")),
+            "{refused}"
+        );
+        assert!(editing.undo() && editing.undo());
+    }
+}
+
+#[test]
+fn the_track_and_segment_of_a_track_point_cannot_change() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("trip.gpx");
+    fs::write(&path, GPX).unwrap();
+    let mut editing = VectorEditing::new(&read_layer(&path, "track_points"));
+    assert_eq!(table(editing.features()).0, names(&["track", "segment"]));
+
+    editing.edit(&set(1, 1, "2")).unwrap();
+    let refused = editing.save(&mut go_on()).unwrap_err().to_string();
+
+    assert!(
+        refused.ends_with("the column \"segment\" of track points says where each is in its track, and the file does not hold it: it cannot change"),
+        "{refused}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), GPX);
+}

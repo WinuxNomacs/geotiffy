@@ -566,7 +566,16 @@ Progress (on `vector-editing-2`):
   on a break of the code it covers. Columns carry ids that never change while edited, so a step undone after a save still finds its column
   in the file. Only the values that changed are written, so a date or a list read as a text stays as the file has it. Saving checks the
   file's size and time against those when it was read (or last saved), and refuses if they differ.
-- **Next:** KML, KMZ and GPX writers of our own; then CSV.
+- **Built and tested, 2026-12-23: KML, KMZ and GPX** (`features/markup/rewriting.rs`; 6 more tests in `editing_features.rs`, each seen to
+  fail on a break). The readers now note where each value of a feature is in the text (`Spots` in `markup.rs`), and saving copies the text
+  with only the changed values written anew: replaced in place, taken out with their line, or added where the schema puts them (KML's
+  `name` and `description`, GPX's own elements in their order; other columns as `Data` in `ExtendedData`, or in GPX's `extensions`). A
+  KMZ is written anew by GDAL with every other file in it unpacked and packed again, the same bytes. A file not in UTF-8 is saved in UTF-8,
+  its declaration changed, and `not_kept` says so; it also says which columns without values a KML or GPX cannot keep. Refused: a GPX
+  column whose name is not an element's name, or that of one of GPX's own elements (`ele`, `link`, ...), and changes to `track` and
+  `segment` of track points, which the file does not hold. Read back, the columns are compared by name, since such a file has no order or
+  kind of its own for them.
+- **Next:** CSV; then the command line.
 
 ### What can go wrong (each gets a test)
 
