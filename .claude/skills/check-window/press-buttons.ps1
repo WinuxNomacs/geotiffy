@@ -74,6 +74,10 @@ try {
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }
   Start-Sleep -Seconds 3; "shade.tif exists: $(Test-Path "$Out\shade.tif")"; [Shot]::Save($h,"$Out\shade.png")
+  Choose 'Tool:' 'Around each pixel'; Choose 'Find:' 'Median'; Enter-Number 'Within:' '30'; Start-Sleep 1; [Shot]::Save($h,"$Out\around.png")
+  Remove-Item "$Out\median.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'median'))){ throw 'no dialog to write the median with' }
+  Start-Sleep -Seconds 3; "median.tif exists: $(Test-Path "$Out\median.tif")"; [Shot]::Save($h,"$Out\median.png")
   # The way of water from a place: the first click works out the flow, and the second keeps the way there, which becomes a
   # layer. The second goes a pixel aside: the window takes no click where the pointer has not moved since the last one.
   Choose 'Tool:' 'Water flow'; Choose 'Heights:' 'hills'; Click 1100 600; Start-Sleep -Milliseconds 100; Click 1101 600; Start-Sleep 6
