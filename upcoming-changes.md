@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Next is part 2, statistics around each pixel. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is built on `clean-ground` ([results](#results-of-part-2-statistics-around-each-pixel)): its breaks, timing, window check and full suites come before the merge. Then part 3, repairs in "Edit". macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -422,7 +422,7 @@ Each part works in the window, the command line and Python, from one engine, by 
    profile curvature (along the fall), plan curvature (across it) and total curvature. Live layers work in metres, so a live slope over 30 m
    looks the same zoomed in and out. `geotiffy terrain --over 30`, Python's `over=`. Tests against surfaces whose slope and curvature are
    known (a plane, a sphere, a paraboloid), and against today's results when the distance is one pixel.
-2. **Statistics around each pixel.** A new tool "Around each pixel" in the panel "Analyse": within a circle in metres, the mean (a blur),
+2. **Statistics around each pixel.** Built (see [Results of part 2](#results-of-part-2-statistics-around-each-pixel)). A new tool "Around each pixel" in the panel "Analyse": within a circle in metres, the mean (a blur),
    median, lowest, highest, range or spread of the pixels with data; the most common value for classes. A file or a live layer,
    `geotiffy around`, Python's `raster.around`. The radius is bounded in pixels (a number set by timing it), and the median uses a running
    histogram so that a wide circle stays fast. Tests against a direct count for each pixel.
@@ -473,6 +473,34 @@ Built and tested on `clean-ground`, 2026-12-22 (commits "Terrain over a distance
   and top and bottom rows; a quadratic found exactly; Evans's square), `tests/terrain.rs` (a sphere, also on pixels turned 30 degrees and
   8 by 5 m; a hollow; a plane fitted best in a large file worked out in pieces; gaps; refused distances), `tests/live.rs`,
   `tests/projects.rs`, `tests/made_by.rs`, `command_line.rs`, `app/tests/live.rs` and Python's `test_tools.py`.
+
+### Results of part 2: statistics around each pixel
+
+Built on `clean-ground`, 2026-12-22 (commits "Statistics around each pixel: the engine, ...", "The command geotiffy around" and "The tool
+\"Around each pixel\" in the window").
+
+- **What counts:** the pixels whose middles lie within the distance on the ground, a circle there; for oblong or turned pixels an ellipse
+  in the grid (from `Steps::gram`), worked out again for each row where the pixels change size, as in degrees. Pixels without data and
+  those beyond the edge are left out, and a pixel without data stays without. At most 100 pixels on each side (`FARTHEST_AROUND`), and at
+  least the side of a pixel; the messages say how far it may go.
+- **The statistics:** mean, median (of an even count, the mean of the two in the middle), lowest, highest, range, spread (the standard
+  deviation over the count, not the count less one) and the most common value (the lowest of those that tie), only for whole numbers with
+  no scale or offset. A file of classes (a palette, or few whole numbers) refuses the others, which mix values.
+- **Engine:** `crates/core/src/around.rs`. Mean and spread from sums along each row, so each pixel costs the rows of its circle; lowest and
+  highest by van Herk's and Gil and Werman's runs, a few steps a pixel whatever the width; the median and the most common value from a
+  tree of ranks (Fenwick's, with a tree of the most held for the mode) that slides along each row, which stands in for the running
+  histogram of the design and works for fractions too. The mean and spread of a piece read alone can differ from the whole in the last
+  digits (1e-12 relative), since the sums start where the piece does. Live layers work each level out within the same distance in metres;
+  only level 0 is checked against the bounds. MostCommon keeps the band's numbers; the others write Float32, or Float64 where the band has
+  more digits.
+- **Everywhere:** `geotiffy around mean|median|lowest|highest|range|spread|most-common ... --within METRES`; the tool "Around each pixel" in
+  the panel "Analyse", with "Find:" and "Within:", as a file or a live layer ("Median of map"); Python's `raster.around`,
+  `geotiffy.live_around` and `Layer(around=..., within=...)`. Projects keep it as `"around"` and `"within"` (version 6), and `--record` keeps
+  "Statistic" and "Within".
+- **Tests:** `around.rs` (each statistic against a list of the values around each pixel, with gaps and edges; rows and columns of a part
+  the same as in the whole; the circle of pixel middles, also oblong and turned), `tests/around.rs` (a large file against a direct count,
+  classes, refused distances), `tests/live.rs`, `tests/projects.rs`, `tests/made_by.rs`, `command_line.rs`, `app/tests/live.rs` and
+  Python's `test_tools.py`.
 
 ### What can go wrong (each gets a test)
 

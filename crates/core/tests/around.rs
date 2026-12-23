@@ -62,7 +62,7 @@ fn values(raster: &Raster) -> Vec<f64> {
 }
 
 /// Each statistic of a file larger than the pieces it is worked out in is that of a list of the values of the pixels whose
-/// middles lie within the distance, on the ground, where a metre of the map is 0.9996 m.
+/// middles lie within the distance, on the ground, where 0.9996 m of the map is a metre.
 #[test]
 fn each_statistic_of_a_large_file_is_that_of_the_pixels_within_the_distance_on_the_ground() {
     let (_folder, at) = folder();

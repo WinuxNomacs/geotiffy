@@ -774,5 +774,79 @@ mod tests {
         let wide = circle((2.0, 0.0), (0.0, -1.0), 2.0);
         assert_eq!(wide.spans, vec![(0, 0), (0, 0), (-1, 1), (0, 0), (0, 0)]);
         assert_eq!(circle((1.0, 0.0), (0.0, -1.0), 1.0).reach(), 1);
+
+        // On a sheared grid, whose rows lean, the ellipse leans with them.
+        let (right, below, within) = ((6.0, 2.5), (3.0, -4.0), 20.0);
+        let sheared = circle(right, below, within);
+        let (rr, rb, bb) = Steps::new(right, below).gram();
+        for v in -12_isize..=12 {
+            for u in -12_isize..=12 {
+                let (across, down) = (u as f64, v as f64);
+                let is_within = across * across * rr + 2.0 * across * down * rb + down * down * bb
+                    <= within * within;
+                let row = v + sheared.down as isize;
+                let span = usize::try_from(row)
+                    .ok()
+                    .and_then(|row| sheared.spans.get(row));
+                let is_held = span.is_some_and(|&(from, to)| (from..=to).contains(&u));
+                assert_eq!(is_held, is_within, "{u}, {v}");
+            }
+        }
+    }
+
+    /// In degrees, a pixel is narrower on the ground the farther north it lies, so rows have circles of their own.
+    #[test]
+    fn rows_whose_circles_differ_are_each_worked_out_with_their_own() {
+        let mut crs = gdal::spatial_ref::SpatialRef::from_epsg(4326).unwrap();
+        crs.set_axis_mapping_strategy(gdal::spatial_ref::AxisMappingStrategy::TraditionalGisOrder);
+        let (width, height) = (40, 400);
+        // From 80 degrees north to 70, where a pixel is about 480 and 950 m wide, and 2.8 km high.
+        let transform = [10.0, 0.025, 0.0, 80.0, 0.0, -0.025];
+        let values: Vec<f64> = (0..width * height)
+            .map(|index| match index % 19 {
+                5 => f64::NAN,
+                _ => ((index * 37) % 13) as f64,
+            })
+            .collect();
+        let whole = Window {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        for statistic in [Statistic::Mean, Statistic::Median, Statistic::Range] {
+            let neighbourhood = Neighbourhood {
+                statistic,
+                within: 5000.0,
+                ground: Ground::under(Some(&crs), transform, (width, height)),
+            };
+            let mut found = vec![0.0; width * height];
+            neighbourhood.run_from(&values, (width, height), 0.0, whole, 0, &mut found);
+            let mut circles: Vec<Circle> = Vec::new();
+            for y in 0..height {
+                let circle = neighbourhood.circle_at(y as f64 + 0.5);
+                assert!(neighbourhood.reach() >= circle.reach(), "row {y}");
+                if !circles.contains(&circle) {
+                    circles.push(circle.clone());
+                }
+                let expected = &mut |row: usize, x: usize, value: f64| {
+                    let at = found[row * width + x];
+                    assert!(
+                        (at.is_nan() && value.is_nan()) || (at - value).abs() < 1e-9,
+                        "{statistic:?} at {x}, {row}: {at} {value}"
+                    );
+                };
+                around_rows(
+                    &values,
+                    width,
+                    y..y + 1,
+                    0..width,
+                    &circle,
+                    statistic,
+                    expected,
+                );
+            }
+            assert!(circles.len() >= 4, "{}", circles.len());
+        }
     }
 }
