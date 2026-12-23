@@ -263,7 +263,9 @@ with surface.edit() as edit:
 
 `crs` is the coordinate system of the corners, when it is not that of the file. `bands` limits an edit to some bands.
 
-**What they get** is said by `set`, `add`, `multiply`, `fill` (values from the data around, so that an object is gone), `smooth` and
+**What they get** is said by `set`, `add`, `multiply`, `fill` (values from the data around, so that an object is gone), `smooth`,
+`smooth_keeping_edges` (noise goes and the edges of roofs, walls and kerbs stay sharp: `smooth_keeping_edges(15, rounds=10,
+everywhere=True)` keeps those where the surface turns by more than 15 degrees, and `at_most` limits how much a height may change) and
 `level` (heights from the ground beside the pixels, for a building on a slope: `level(outline=house)` takes the plane closest to it,
 and `level("lowest", outline=house)` its lowest pixel) and `copy_from` (what another file holds where the pixels lie, in their unit:
 `copy_from("survey.tif", outline=patch, meet_edge=True)` raises or lowers it to meet the heights around the patch, and `shifted` says by
