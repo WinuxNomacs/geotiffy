@@ -13,6 +13,7 @@ use crate::convert::{
 use crate::crs::Conversion;
 use crate::error::{Error, Result};
 use crate::formula::{Formula, Named};
+use crate::ground::{GroundFilter, Judging, Provisional};
 use crate::identify::number_text;
 use crate::job::OnProgress;
 use crate::made_by::{Setting as Said, name_of};
@@ -54,6 +55,9 @@ pub enum Task {
         statistic: Statistic,
         within: f64,
     },
+    /// 1 where a band of one file stands above the ground, as buildings and trees do, and no data elsewhere: on the pixels of the
+    /// file, which it has to say where they lie.
+    NotGround { band: usize, filter: GroundFilter },
 }
 
 impl Task {
@@ -62,7 +66,10 @@ impl Task {
             Task::Calculate(_) => "calculate",
             Task::Reclassify { .. } => "reclassify",
             Task::RemovePatches { .. } => "remove small patches into",
-            Task::Terrain { .. } | Task::Colour(_) | Task::Around { .. } => "make",
+            Task::Terrain { .. }
+            | Task::Colour(_)
+            | Task::Around { .. }
+            | Task::NotGround { .. } => "make",
         }
     }
 }
@@ -77,6 +84,7 @@ impl Task {
             Task::Terrain { .. } => "terrain",
             Task::Colour(_) => "colours",
             Task::Around { .. } => "around",
+            Task::NotGround { .. } => "not-ground",
         }
     }
 
@@ -158,6 +166,10 @@ impl Task {
                 said("Statistic", statistic.words().to_owned()),
                 said("Within", format!("{} m", number_text(within))),
             ],
+            Task::NotGround {
+                band: number,
+                filter,
+            } => vec![band(number), said("Not ground", filter.words())],
         }
     }
 }
@@ -185,6 +197,30 @@ pub fn compute(
         .chain(options.made_from.iter().map(PathBuf::as_path))
         .collect();
     write_new(&sources, result, options.overwrite, |new| {
+        if let &Task::NotGround { band, filter } = task {
+            let [file] = files else {
+                return Err(Error::new("it takes one file"));
+            };
+            check_own_pixels(options)?;
+            let source = file.raster;
+            let ground =
+                Provisional::of(source, band, &filter, &mut |done| on_progress(done * 0.5))?;
+            let aside = new.path().with_file_name("geotiffy-ground");
+            ground.write(source, &aside)?;
+            let coarse = Raster::open(&aside)?;
+            let judging = Judging {
+                threshold: filter.threshold,
+                scalar: filter.scalar,
+                unit: ground.unit,
+            };
+            let mut plan = judged(source, band, &coarse, judging, options)?;
+            if options.record {
+                let recording = options.recording(task.tool(), &[source]);
+                plan.record(recording.with_first(task.settings(files)));
+            }
+            plan.check_room(new, options.compression)?;
+            return plan.write(new, options, &mut |done| on_progress(0.5 + done * 0.5));
+        }
         let mut plan = planned(task, files, options)?;
         if options.record {
             let rasters: Vec<&Raster> = files.iter().map(|file| file.raster).collect();
@@ -378,7 +414,83 @@ pub(crate) fn planned<'a>(
             let inputs = [Input { source, band }];
             working.plan(&inputs, sheets(&inputs), options)
         }
+        Task::NotGround { band, filter } => {
+            // What it would make; `compute` works out the ground first.
+            let source = only()?;
+            source.number_band(*band)?;
+            filter.check()?;
+            check_own_pixels(options)?;
+            if source.transform().is_none() {
+                return Err(Error::new(
+                    "the file does not say where it lies, so nothing in it is a length on the ground",
+                ));
+            }
+            let working = Working {
+                numbers: Numbers::UInt8,
+                has_classes: true,
+                can_make_gaps: true,
+                unit: String::new(),
+                rule: WorkRule::Same,
+            };
+            let inputs = [Input {
+                source,
+                band: *band,
+            }];
+            working.plan(&inputs, sheets(&inputs), options)
+        }
     }
+}
+
+/// What stands above the ground is found on the pixels of the file, and only the area kept may differ.
+fn check_own_pixels(options: &ConvertOptions) -> Result<()> {
+    if options.wanted_crs().is_some() || options.pixel_size.is_some() || options.like.is_some() {
+        return Err(Error::new(
+            "what is not ground is found on the pixels of the file: they cannot be other ones",
+        ));
+    }
+    if options
+        .numbers
+        .is_some_and(|numbers| numbers != Numbers::UInt8)
+    {
+        return Err(Error::new(
+            "what is not ground is marked with 1, a whole number of 8 bits",
+        ));
+    }
+    Ok(())
+}
+
+/// Each pixel of a band against the ground worked out on cells, which `coarse` holds as heights and slopes, brought onto the
+/// pixels of the band between the middles of the cells.
+fn judged<'a>(
+    source: &'a Raster,
+    band: usize,
+    coarse: &'a Raster,
+    judging: Judging,
+    options: &ConvertOptions,
+) -> Result<Plan<'a>> {
+    let working = Working {
+        numbers: Numbers::UInt8,
+        has_classes: true,
+        can_make_gaps: true,
+        unit: String::new(),
+        rule: WorkRule::NotGround(judging),
+    };
+    let inputs = [
+        Input { source, band },
+        Input {
+            source: coarse,
+            band: 1,
+        },
+        Input {
+            source: coarse,
+            band: 2,
+        },
+    ];
+    let options = ConvertOptions {
+        resampling: Some(Resampling::Bilinear),
+        ..options.clone()
+    };
+    working.plan_on(&inputs, sheets(&inputs), &options, true)
 }
 
 /// How to read what the values of a band stand for. Of the options, those count that say where the pixels lie.
@@ -572,13 +684,15 @@ impl Working {
                 ..
             })
         );
+        // Only 1 is a result.
+        let marks = matches!(self.rule, WorkRule::NotGround(_));
         let marking = if !numbers.is_whole() {
             Marking::Nodata(f64::NAN)
         } else if !has_gaps {
             Marking::None
         } else if gives_colours && !is_jpeg {
             Marking::Opacity
-        } else if shades && !is_jpeg {
+        } else if (shades || marks) && !is_jpeg {
             // The darkest shadow is 1.
             Marking::Nodata(0.0)
         } else {
@@ -609,7 +723,10 @@ impl Working {
                     neighbourhood.ground = ground;
                     neighbourhood.check()?;
                 }
-                WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => {}
+                WorkRule::Formula(_)
+                | WorkRule::Table(_)
+                | WorkRule::NotGround(_)
+                | WorkRule::Same => {}
             }
         }
         Ok(Plan {

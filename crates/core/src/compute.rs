@@ -22,6 +22,7 @@ use crate::engine;
 use crate::error::{Error, Result};
 use crate::formula::Program;
 use crate::gaps::Gaps;
+use crate::ground::Judging;
 use crate::job::{OnProgress, report};
 use crate::made_by::Recording;
 use crate::numbers::Numbers;
@@ -118,6 +119,8 @@ pub(crate) enum WorkRule {
     Table(Lookup),
     Terrain(Survey),
     Around(Neighbourhood),
+    /// From the band, then the heights and slopes of the ground there.
+    NotGround(Judging),
     /// Gives red, green, blue and then the opacity. The others give one band.
     Colours(Box<Colouring>),
     /// The bands that are read, as they are, on the pixels of the first one.
@@ -137,7 +140,9 @@ impl Work {
     /// How many pixels around one have a say in its value.
     fn reach(&self) -> usize {
         match &self.rule {
-            WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => 0,
+            WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::NotGround(_) | WorkRule::Same => {
+                0
+            }
             WorkRule::Terrain(survey) => survey.reach(),
             WorkRule::Around(neighbourhood) => neighbourhood.reach(),
             WorkRule::Colours(colouring) => colouring.reach(),
@@ -193,6 +198,17 @@ impl Work {
                             }
                             WorkRule::Around(neighbourhood) => {
                                 neighbourhood.run(values, around, inner, index * rows, worked);
+                            }
+                            WorkRule::NotGround(judging) => {
+                                let start = index * share;
+                                for (offset, worked) in worked.iter_mut().enumerate() {
+                                    let at = start + offset;
+                                    *worked = judging.judge(
+                                        values[at],
+                                        values[count + at],
+                                        values[2 * count + at],
+                                    );
+                                }
                             }
                             WorkRule::Colours(_) | WorkRule::Same => unreachable!("done above"),
                         }));
