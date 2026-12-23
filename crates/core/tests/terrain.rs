@@ -675,6 +675,87 @@ fn a_sphere_has_the_slope_and_the_curvatures_of_a_sphere() {
     }
 }
 
+/// Pixels that are longer than wide, and turned from north, bend the same sphere: the curvatures are those of the ground,
+/// whichever way the rows run.
+#[test]
+fn a_sphere_on_turned_oblong_pixels_has_the_curvatures_of_a_sphere() {
+    let (_folder, at) = folder();
+    let file = at("turned-sphere.tif");
+    let (radius, (width, height)) = (5000.0_f64, (161, 241));
+    let (sin, cos) = 30_f64.to_radians().sin_cos();
+    // Each column 8 m on, each row 5 m on, both turned 30 degrees anticlockwise.
+    let transform = [
+        500_000.0,
+        8.0 * cos,
+        5.0 * sin,
+        4_000_000.0,
+        8.0 * sin,
+        -5.0 * cos,
+    ];
+    let place = |column: usize, row: usize| {
+        let (column, row) = (column as f64 + 0.5, row as f64 + 0.5);
+        (
+            transform[0] + column * transform[1] + row * transform[2],
+            transform[3] + column * transform[4] + row * transform[5],
+        )
+    };
+    let top = place(width / 2, height / 2);
+    let from_top = |column: usize, row: usize| {
+        let (east, north) = place(column, row);
+        (east - top.0, north - top.1)
+    };
+    test_files::write_surface(&file, (width, height), 1.0, |column, row| {
+        let (east, north) = from_top(column, row);
+        ((radius * radius - east * east - north * north).sqrt() - 4900.0) as f32
+    });
+    let mut dataset = gdal::Dataset::open_ex(
+        &file,
+        gdal::DatasetOptions {
+            open_flags: gdal::GdalOpenFlags::GDAL_OF_UPDATE,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    dataset.set_geo_transform(&transform).unwrap();
+    dataset.close().unwrap();
+    for over in [None, Some(100.0)] {
+        let aspect = find_over(Terrain::Aspect, over, &file);
+        let profile = find_over(Terrain::ProfileCurvature, over, &file);
+        let plan = find_over(Terrain::PlanCurvature, over, &file);
+        let mean = find_over(Terrain::MeanCurvature, over, &file);
+        let mut checked = 0;
+        for row in 0..height {
+            for column in 0..width {
+                let (east, north) = from_top(column, row);
+                let away = east.hypot(north);
+                if !(150.0..=450.0).contains(&away) {
+                    continue;
+                }
+                let index = row * width + column;
+                let close = |found: f64, expected: f64, what: &str| {
+                    let off = (found - expected).abs() / expected;
+                    assert!(
+                        off <= 0.02,
+                        "{what} over {over:?} at {column}, {row}: {found}, {expected}"
+                    );
+                };
+                close(profile[index], radius.recip(), "profile");
+                close(plan[index], away.recip(), "plan");
+                close(mean[index], radius.recip(), "mean");
+                // The ground falls away from the top.
+                let downhill = east.atan2(north).to_degrees();
+                assert!(
+                    turn_between(aspect[index], downhill) < 0.5,
+                    "aspect over {over:?} at {column}, {row}: {}, {downhill}",
+                    aspect[index]
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
+    }
+}
+
 /// A hollow is a sphere turned over, and bends the other way.
 #[test]
 fn a_hollow_bends_below_zero_and_a_plane_not_at_all() {

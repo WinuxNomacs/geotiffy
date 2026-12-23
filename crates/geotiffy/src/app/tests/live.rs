@@ -170,6 +170,44 @@ fn live_terrain_follows_the_edits_of_its_layer_also_through_another_live_layer()
     assert_eq!(values_of(&mut window, 0)[beside], steep);
 }
 
+/// Over a distance, a curvature is written to a file and drawn as a live layer alike, and differs from one of the eight
+/// around each pixel.
+#[test]
+fn a_terrain_over_a_distance_is_the_same_in_its_file_and_as_a_live_layer() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    choose(&mut window, "Find:", "Ruggedness");
+    assert_eq!(window.query_all_by_label("Over a distance of:").count(), 0);
+    choose(&mut window, "Find:", "Mean curvature");
+    let near = folder.path().join("near.tif");
+    choose(&mut window, "Result:", "A file");
+    make(&mut window, Maker::Analysis, &near);
+    write_in(&mut window, "Over a distance of:", "-3");
+    window.get_by_label("The distance has to be a number of metres above 0.");
+    write_in(&mut window, "Over a distance of:", "40");
+    wait(&mut window, "what will be made", is_quiet);
+    let far = folder.path().join("far.tif");
+    make(&mut window, Maker::Analysis, &far);
+    add_live(&mut window);
+    assert_eq!(layers(&mut window)[0], "Mean curvature of map");
+    let (near, far, live) = (stored(&near), stored(&far), values_of(&mut window, 0));
+    let alike = |one: f64, other: f64| {
+        (one.is_nan() && other.is_nan()) || (one - other).abs() <= 1e-5 * one.abs().max(1e-6)
+    };
+    assert!(
+        far.iter()
+            .zip(&live)
+            .all(|(&one, &other)| alike(one, other))
+    );
+    assert!(
+        !far.iter()
+            .zip(&near)
+            .all(|(&one, &other)| alike(one, other))
+    );
+}
+
 #[test]
 fn a_live_layer_whose_source_is_removed_is_not_shown_and_says_why() {
     let (_folder, path) = hills();

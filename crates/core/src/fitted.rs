@@ -356,6 +356,30 @@ mod tests {
     }
 
     #[test]
+    fn a_fit_of_columns_away_from_the_sides_is_cut_by_the_top_and_bottom_as_well() {
+        // Without gaps and away from the sides, only the top and bottom rows cut a window.
+        let (width, height) = (25, 19);
+        let values: Vec<f64> = (0..width * height)
+            .map(|index| 50.0 + ((index * 53) % 97) as f64 / 3.0)
+            .collect();
+        let reach = Reach { across: 4, down: 3 };
+        let columns = reach.across..width - reach.across;
+        let mut fits = Vec::new();
+        fit_rows(
+            &values,
+            width,
+            0..height,
+            columns,
+            reach,
+            &mut |y, x, fit| fits.push((x, y, fit)),
+        );
+        assert_eq!(fits.len(), (width - 2 * reach.across) * height);
+        for (x, y, fit) in fits {
+            close(fit, one_by_one(&values, width, x, y, reach), (x, y));
+        }
+    }
+
+    #[test]
     fn a_quadratic_surface_is_found_as_it_is() {
         let (width, height) = (31, 27);
         let surface =
