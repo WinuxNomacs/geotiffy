@@ -411,6 +411,7 @@ def test_features_come_with_their_shapes_as_geojson_has_them(tmp_path):
     assert features[1].geometry["type"] == "Polygon"
     assert features[1].geometry["coordinates"][1] == [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 1.0)]
     assert features[2].geometry == {"type": "MultiPoint", "coordinates": [(5.0, 5.0, 1.5), (6.0, 6.0, 2.5)]}
+    assert features[3].geometry["type"] == "GeometryCollection"
     assert [part["type"] for part in features[3].geometry["geometries"]] == ["Point", "LineString"]
     assert features[4].geometry is None
     assert features[0].__geo_interface__ == {
