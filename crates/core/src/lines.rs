@@ -97,7 +97,7 @@ impl LineFile {
     }
 
     /// By the ending of its name.
-    pub(crate) fn named(result: &Path) -> Result<Self> {
+    pub fn named(result: &Path) -> Result<Self> {
         let ending = result.extension().unwrap_or_default().to_ascii_lowercase();
         let mut all = LineFile::ALL.into_iter();
         all.find(|file| file.endings().iter().any(|known| ending == *known))

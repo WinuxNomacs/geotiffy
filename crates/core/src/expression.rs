@@ -225,7 +225,8 @@ impl Expression {
                     }
                 };
                 return Err(Error::new(format!(
-                    "there is no column \"{}\": {known}",
+                    "there is no column \"{}\": {known}. A text goes in single quotes, as '{}'",
+                    printable(name),
                     printable(name)
                 )));
             };
@@ -1449,7 +1450,7 @@ mod tests {
         );
         assert_eq!(
             wrong("height > 1"),
-            "there is no column \"height\": the columns are \"name\", \"count\", \"size\""
+            "there is no column \"height\": the columns are \"name\", \"count\", \"size\". A text goes in single quotes, as 'height'"
         );
         assert_eq!(
             wrong("name + 1"),

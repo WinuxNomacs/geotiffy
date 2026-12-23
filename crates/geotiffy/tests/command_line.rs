@@ -5343,3 +5343,79 @@ fn what_is_not_ground_is_marked_and_filled_from_the_command_line() {
     assert_eq!(code, Some(2));
     assert!(errors.contains("--marked-by"), "{errors}");
 }
+
+#[test]
+fn features_picked_by_an_expression_are_counted_and_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), printed, errors)
+    };
+    let source = at("buildings.geojson");
+    let feature = |x: u32, kind: &str, height: u32| {
+        format!(
+            r#"{{"type": "Feature", "geometry": {{"type": "Point", "coordinates": [{x}, 45]}}, "properties": {{"kind": "{kind}", "height": {height}}}}}"#
+        )
+    };
+    let all = [
+        feature(1, "roof", 12),
+        feature(2, "tree", 8),
+        feature(3, "roof", 5),
+    ];
+    std::fs::write(
+        &source,
+        format!(
+            r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+            all.join(",")
+        ),
+    )
+    .unwrap();
+
+    let counted = run(&["select", &source, "--where", "kind = 'roof' and height > 6"]);
+    assert_eq!(
+        counted,
+        (Some(0), "1 feature of 3\n".to_owned(), String::new())
+    );
+
+    let roofs = at("roofs.shp");
+    let saved = run_json(&[
+        "select",
+        &source,
+        &roofs,
+        "--where",
+        "kind = 'roof'",
+        "--json",
+    ]);
+    assert_eq!(
+        (&saved["features"], &saved["selected"], &saved["not_kept"]),
+        (&json!(3), &json!(2), &json!([]))
+    );
+    let info = run_json(&["info", &roofs, "--json"]);
+    assert_eq!(info["features"], json!(2));
+
+    let (code, _, errors) = run(&["select", &source, "--where", "kind = roof"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("A text goes in single quotes, as 'roof'"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["select", &source, "--where", "height >"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--where is wrong at character 9"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["select", &source, &at("drawing.dxf")]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("must end in .gpkg, .geojson or .shp"),
+        "{errors}"
+    );
+    // Never over the file read, and never over another without being asked.
+    assert_eq!(run(&["select", &source, &source, "--overwrite"]).0, Some(1));
+    assert_eq!(run(&["select", &source, &roofs]).0, Some(1));
+    assert_eq!(run(&["select", &source, "--overwrite"]).0, Some(2));
+}

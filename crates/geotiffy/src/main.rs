@@ -19,6 +19,7 @@ mod profile;
 mod progress;
 mod sample;
 mod sections;
+mod select;
 mod stats;
 mod table;
 mod terrain;
@@ -124,6 +125,9 @@ enum Command {
     Contours(terrain::Contouring),
     /// Draw a polygon around each group of pixels of one value that touch, into a GeoJSON file, a Shapefile or a GeoPackage
     Polygons(compute::Polygonizing),
+    /// Save the features of a file that an expression picks, such as "height > 10", or all of them, into a GeoPackage, a
+    /// GeoJSON file or a Shapefile; or count them
+    Select(select::Arguments),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
         file: PathBuf,
@@ -179,6 +183,7 @@ fn main() -> ExitCode {
         Some(Command::Colours(arguments)) => terrain::colour(&arguments),
         Some(Command::Contours(arguments)) => terrain::contour(&arguments),
         Some(Command::Polygons(arguments)) => compute::polygonize(&arguments),
+        Some(Command::Select(arguments)) => select::run(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::View { file }) => view(file),
