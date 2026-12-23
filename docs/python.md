@@ -267,7 +267,9 @@ with surface.edit() as edit:
 `level` (heights from the ground beside the pixels, for a building on a slope: `level(outline=house)` takes the plane closest to it,
 and `level("lowest", outline=house)` its lowest pixel) and `copy_from` (what another file holds where the pixels lie, in their unit:
 `copy_from("survey.tif", outline=patch, meet_edge=True)` raises or lowers it to meet the heights around the patch, and `shifted` says by
-how much). Each returns how many pixels it changed, and what it could not do.
+how much) and `fill_spikes` (pixels that stand out from those around them, such as birds or a crane: `fill_spikes(within=5, by=2,
+everywhere=True)` fills those more than 2 above or below the median within 5 m, and `find_spikes` with the same arguments says which
+they are, as columns and rows, without changing them). Each returns how many pixels it changed, and what it could not do.
 
 `edit.describe` changes what the file says about itself:
 

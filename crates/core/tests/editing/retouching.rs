@@ -733,6 +733,9 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
     }
     let (around, pixels) = rectangle(placed, (250, 150), (350, 250));
     assert_eq!(spikes(&editing, &around), [(300, 200)]);
+    // Its window holds the spike, which lies outside the triangle.
+    let triangle = placed(&[(250.0, 150.0), (350.0, 150.0), (250.0, 250.0)]);
+    assert!(spikes(&editing, &triangle).is_empty());
     assert!(pixels.contains(&(300, 200)));
     // Their middles, where the file lies.
     let found = editing

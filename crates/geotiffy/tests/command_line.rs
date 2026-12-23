@@ -3808,6 +3808,25 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
     assert_eq!(pixel("despiked.tif", 50, 50), pixel("refilled.tif", 50, 50));
     assert!((pixel("despiked.tif", 50, 50) - before(50, 50)).abs() < 1.0);
     assert_eq!(pixel("despiked.tif", 51, 50), before(51, 50));
+    works(&[
+        "bump.tif",
+        "bumps.tif",
+        "--pixel",
+        "100,100",
+        "--value",
+        "900",
+    ]);
+    let printed = works(&[
+        "bumps.tif",
+        "despiked.tif",
+        "--overwrite",
+        "--everywhere",
+        "--spikes",
+        "300",
+        "--spikes-within",
+        "25",
+    ]);
+    assert_eq!(printed, "2 spikes filled\n");
     // The pixel copied back from the file it came from, and the area from a copy that lies 1 lower, meeting the heights at its
     // edge.
     let printed = works(&[

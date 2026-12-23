@@ -227,6 +227,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   there, in their unit, such as a patch from another survey; "Meet the heights at the edge" raises or lowers it by the median
   difference around the patch. Pixels that the other layer has no data for stay as they were. `geotiffy edit ... --copy-from FILE
   [--copy-bands ...] [--meet-edge]`, and `edit.copy_from()` in Python.
+- **Spikes filled from around:** in the panel "Edit", "Spikes filled from around" fills the pixels that lie more than a height above or
+  below the median of those within a distance, such as birds, a crane or noise in a surface; "Find them" marks them on the map first.
+  `geotiffy edit ... --spikes HEIGHT --spikes-within METRES`, and `edit.fill_spikes()` and `edit.find_spikes()` in Python.
 
 ## 0.1.0 - 2026-12-16
 

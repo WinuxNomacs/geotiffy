@@ -1027,6 +1027,17 @@ fn spikes_are_marked_on_the_map_until_something_else_is_asked_and_then_filled() 
     assert!((held(&path, pixel) - own(pixel)).abs() < 1.0);
 }
 
+#[test]
+fn spikes_are_found_in_one_band() {
+    let (_folder, path) = file(test_files::write_satellite);
+    let mut window = open_to_edit(&path);
+    choose(&mut window, "Change:", "Everything");
+    choose(&mut window, "They are:", "Spikes filled from around");
+    write_in(&mut window, "Within:", "25");
+    write_in(&mut window, "Standing out by:", "10");
+    window.get_by_label("Spikes are found in one band: choose one.");
+}
+
 /// Drags on the map with a button, from one place to another, in steps.
 fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
     window.run_steps(30);
