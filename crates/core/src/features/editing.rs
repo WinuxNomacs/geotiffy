@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use super::{Column, Entries, Features, Holds, MOST_COLUMNS, MOST_MEMORY, MOST_SHARED, Shared};
 use crate::error::{Error, Result, printable};
@@ -61,6 +62,14 @@ pub struct VectorEditing {
     at: usize,
     /// How many of the steps the file holds. `None` when it holds steps that were undone and then replaced.
     saved_at: Option<usize>,
+    /// What each column is called while it is edited, whatever its name and place. They are never given again.
+    ids: Vec<u32>,
+    /// Those of the columns of `first`.
+    first_ids: Vec<u32>,
+    /// The one a new column gets.
+    next_id: u32,
+    /// When the file was last changed, as it was when editing began or it was last saved.
+    pub(super) modified: Option<SystemTime>,
 }
 
 enum Step {
@@ -80,18 +89,31 @@ enum Step {
 struct Layout {
     columns: Vec<Column>,
     entries: Vec<Shared<Entries>>,
+    ids: Vec<u32>,
 }
 
 impl VectorEditing {
     /// Starts to edit features. They stay as they are: the edits change a copy.
     pub fn new(features: &Features) -> Self {
+        // There are at most MOST_COLUMNS.
+        let columns = features.info.columns.len() as u32;
         VectorEditing {
             first: features.clone(),
             now: features.clone(),
             steps: Vec::new(),
             at: 0,
             saved_at: Some(0),
+            ids: (0..columns).collect(),
+            first_ids: (0..columns).collect(),
+            next_id: columns,
+            modified: modified(&features.info.path),
         }
+    }
+
+    /// For each column, which column of the features as they were read (or last saved) it was, if any.
+    pub(super) fn origins(&self) -> Vec<Option<usize>> {
+        let first = |id: &u32| self.first_ids.iter().position(|it| it == id);
+        self.ids.iter().map(first).collect()
     }
 
     /// The features with the edits. A copy of them costs little.
@@ -118,8 +140,14 @@ impl VectorEditing {
     }
 
     /// From now on the file holds the features as they are.
-    pub(crate) fn saved(&mut self) {
+    pub(super) fn saved(&mut self) {
         self.saved_at = Some(self.at);
+        self.first = self.now.clone();
+        self.first_ids = self.ids.clone();
+        self.modified = modified(&self.now.info.path);
+        let file_size = super::size_with_others(&self.now.info.path);
+        self.first.info.file_size = file_size;
+        self.now.info.file_size = file_size;
     }
 
     /// Takes the last edit back. Returns whether there was one.
@@ -128,11 +156,17 @@ impl VectorEditing {
             return false;
         }
         self.at -= 1;
-        match &self.steps[self.at] {
+        let layout = match &self.steps[self.at] {
             Step::Values {
                 column, rows, old, ..
-            } => put(&mut self.now.entries[*column], rows, old),
-            Step::Columns { before, .. } => self.now.lay_out(before.clone()),
+            } => {
+                put(&mut self.now.entries[*column], rows, old);
+                None
+            }
+            Step::Columns { before, .. } => Some(before.clone()),
+        };
+        if let Some(layout) = layout {
+            self.lay_out(layout);
         }
         true
     }
@@ -142,11 +176,17 @@ impl VectorEditing {
         if !self.can_redo() {
             return false;
         }
-        match &self.steps[self.at] {
+        let layout = match &self.steps[self.at] {
             Step::Values {
                 column, rows, new, ..
-            } => put(&mut self.now.entries[*column], rows, new),
-            Step::Columns { after, .. } => self.now.lay_out(after.clone()),
+            } => {
+                put(&mut self.now.entries[*column], rows, new);
+                None
+            }
+            Step::Columns { after, .. } => Some(after.clone()),
+        };
+        if let Some(layout) = layout {
+            self.lay_out(layout);
         }
         self.at += 1;
         true
@@ -168,7 +208,7 @@ impl VectorEditing {
             VectorEdit::AddColumn { name, holds } => {
                 self.check_name(name, None)?;
                 self.check_memory(self.now.len() * Entries::per_row(*holds))?;
-                let mut after = self.now.layout();
+                let mut after = self.layout();
                 (after.columns).push(Column {
                     name: name.clone(),
                     holds: *holds,
@@ -176,20 +216,22 @@ impl VectorEditing {
                 after
                     .entries
                     .push(Entries::empty(*holds, self.now.len()).into());
+                after.ids.push(self.next_id);
                 (Some(self.columns_step(after)), VectorEdited::default())
             }
             VectorEdit::RemoveColumn { column } => {
                 self.check_column(*column)?;
-                let mut after = self.now.layout();
+                let mut after = self.layout();
                 after.columns.remove(*column);
                 after.entries.remove(*column);
+                after.ids.remove(*column);
                 (Some(self.columns_step(after)), VectorEdited::default())
             }
             VectorEdit::RenameColumn { column, name } => {
                 self.check_column(*column)?;
                 let is_same = self.now.info.columns[*column].name == *name;
                 self.check_name(name, Some(*column))?;
-                let mut after = self.now.layout();
+                let mut after = self.layout();
                 after.columns[*column].name = name.clone();
                 (
                     (!is_same).then(|| self.columns_step(after)),
@@ -204,7 +246,7 @@ impl VectorEditing {
             Step::Values {
                 column, rows, new, ..
             } => put(&mut self.now.entries[*column], rows, new),
-            Step::Columns { after, .. } => self.now.lay_out(after.clone()),
+            Step::Columns { after, .. } => self.lay_out(after.clone()),
         }
         self.steps.truncate(self.at);
         if self.saved_at.is_some_and(|saved| saved > self.at) {
@@ -275,12 +317,13 @@ impl VectorEditing {
             let mut entries = Entries::empty(holds, features.len());
             put(&mut entries, &as_rows(&rows), &values);
             self.check_memory(entries.memory())?;
-            let mut after = self.now.layout();
+            let mut after = self.layout();
             after.columns.push(Column {
                 name: name.to_owned(),
                 holds,
             });
             after.entries.push(entries.into());
+            after.ids.push(self.next_id);
             let changed = (0..features.len())
                 .filter(|&row| !after.entries.last().is_some_and(|it| it.is_empty_at(row)))
                 .count();
@@ -384,7 +427,7 @@ impl VectorEditing {
 
     fn columns_step(&self, after: Layout) -> Step {
         Step::Columns {
-            before: self.now.layout(),
+            before: self.layout(),
             after,
         }
     }
@@ -443,21 +486,33 @@ impl VectorEditing {
     }
 }
 
-impl Features {
+impl VectorEditing {
     fn layout(&self) -> Layout {
         Layout {
-            columns: self.info.columns.clone(),
-            entries: self.entries.clone(),
+            columns: self.now.info.columns.clone(),
+            entries: self.now.entries.clone(),
+            ids: self.ids.clone(),
         }
     }
 
     fn lay_out(&mut self, layout: Layout) {
-        let before: usize = self.entries.iter().map(|it| it.memory()).sum();
+        let now = &mut self.now;
+        let before: usize = now.entries.iter().map(|it| it.memory()).sum();
         let after: usize = layout.entries.iter().map(|it| it.memory()).sum();
-        self.memory = (self.memory + after).saturating_sub(before);
-        self.info.columns = layout.columns;
-        self.entries = layout.entries;
+        now.memory = (now.memory + after).saturating_sub(before);
+        now.info.columns = layout.columns;
+        now.entries = layout.entries;
+        let last = layout.ids.iter().max().map_or(0, |id| id + 1);
+        self.next_id = self.next_id.max(last);
+        self.ids = layout.ids;
     }
+}
+
+/// When a file was last changed, if the system says.
+pub(super) fn modified(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|about| about.modified())
+        .ok()
 }
 
 /// Texts made while calculating, each kept once while there are not too many.

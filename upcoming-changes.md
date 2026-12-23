@@ -557,6 +557,17 @@ On branch `vector-editing-2`. "New layers" moves to part 3: an empty layer is of
 Steps, each committed when tested: the shared `Features` and FIDs; `VectorEditing`; saving through GDAL; KML, KMZ and GPX; CSV; the command
 line; Python; the window; the documents and the check of the real window.
 
+Progress (on `vector-editing-2`):
+
+- **Built and tested, 2026-12-23:** the shared `Features` and FIDs (`Shared` in `features.rs`); `VectorEditing` (`features/editing.rs`, 7
+  unit tests); saving through GDAL into a GeoPackage, GeoJSON or Shapefile (`features/updating.rs`, `NewFile::copy_from`; 6 tests in
+  `crates/core/tests/editing_features.rs`: a GeoPackage with another layer, undo after saving and saving again, GeoJSON in UTM, a
+  Shapefile with the files beside it and what it cuts short, a file changed outside, DXF refused, stopped halfway). Each test was seen to fail
+  on a break of the code it covers. Columns carry ids that never change while edited, so a step undone after a save still finds its column
+  in the file. Only the values that changed are written, so a date or a list read as a text stays as the file has it. Saving checks the
+  file's size and time against those when it was read (or last saved), and refuses if they differ.
+- **Next:** KML, KMZ and GPX writers of our own; then CSV.
+
 ### What can go wrong (each gets a test)
 
 | What | What happens |

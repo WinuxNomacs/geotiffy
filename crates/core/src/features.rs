@@ -23,6 +23,7 @@ mod columns;
 mod editing;
 mod markup;
 mod points;
+mod updating;
 mod writing;
 
 pub use columns::{ColumnSummary, MOST_COMMON, NumberSummary};

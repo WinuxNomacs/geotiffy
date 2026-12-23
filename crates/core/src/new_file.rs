@@ -99,6 +99,22 @@ impl NewFile {
         &self.unfinished
     }
 
+    /// Copies a file and all that belongs to it to where the new one is written, to be changed there. What is beside the old
+    /// file stays beside the new one.
+    pub(crate) fn copy_from(&self, source: &Path) -> Result<()> {
+        let of = |file: &Path| {
+            iter::once(file.to_owned())
+                .chain(beside(file, self.others))
+                .chain(companions(file))
+        };
+        for (from, to) in of(source).zip(of(&self.unfinished)) {
+            if from.exists() {
+                fs::copy(&from, &to).map_err(cannot)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The bytes free on the disk, if the system says.
     pub(crate) fn free_space(&self) -> Option<u64> {
         let folder = CString::new(self.folder.path().to_str()?).ok()?;

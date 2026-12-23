@@ -15,6 +15,7 @@ mod datums;
 mod drawing;
 mod drone_survey;
 mod editing;
+mod editing_features;
 mod exporting;
 mod features;
 mod finishing;
