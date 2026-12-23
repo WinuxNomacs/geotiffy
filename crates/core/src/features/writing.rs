@@ -23,9 +23,9 @@ const SHAPEFILE_TEXT: usize = 254;
 /// How many features are written between two reports of progress.
 const BETWEEN_REPORTS: usize = 4096;
 
-/// What a feature's shapes become in a file.
+/// How the shapes of a feature go together, as GeoJSON and GDAL name them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Written {
+pub enum GeometryKind {
     None,
     Point,
     MultiPoint,
@@ -62,8 +62,8 @@ impl Features {
                 Some(_) => {}
             },
             LineFile::Shapefile => {
-                let kinds = (rows().map(|feature| self.written(feature)))
-                    .filter(|written| *written != Written::None)
+                let kinds = (rows().map(|feature| self.geometry_kind(feature)))
+                    .filter(|written| *written != GeometryKind::None)
                     .map(base_kind)
                     .fold(Vec::new(), |mut kinds, kind| {
                         if !kinds.contains(&kind) {
@@ -71,7 +71,7 @@ impl Features {
                         }
                         kinds
                     });
-                if kinds.len() > 1 || kinds.contains(&Written::Collection) {
+                if kinds.len() > 1 || kinds.contains(&GeometryKind::Collection) {
                     return Err(Error::new(
                         "a Shapefile holds one kind of shape, and these features have points, lines or polygons together: save each kind on its own, or choose a GeoPackage",
                     ));
@@ -121,7 +121,7 @@ impl Features {
             }
             let flat = rows()
                 .filter(|&feature| {
-                    self.written(feature) != Written::None && !self.has_height(feature)
+                    self.geometry_kind(feature) != GeometryKind::None && !self.has_height(feature)
                 })
                 .count();
             if file == LineFile::Shapefile
@@ -304,31 +304,31 @@ impl Features {
         engine::failure().map_or(Ok(count), Err)
     }
 
-    /// The kind of shape a layer of these features has: one kind, or any ([`Written::Collection`]). When some are several
+    /// The kind of shape a layer of these features has: one kind, or any ([`GeometryKind::Collection`]). When some are several
     /// of a kind, all are.
-    fn layer_kind(&self, among: Option<&[usize]>) -> Written {
-        let mut kinds = (rows(self, among).map(|feature| self.written(feature)))
-            .filter(|written| *written != Written::None);
+    fn layer_kind(&self, among: Option<&[usize]>) -> GeometryKind {
+        let mut kinds = (rows(self, among).map(|feature| self.geometry_kind(feature)))
+            .filter(|written| *written != GeometryKind::None);
         let Some(first) = kinds.next() else {
-            return Written::None;
+            return GeometryKind::None;
         };
         let kind = kinds.try_fold(first, |kind, next| match (kind, next) {
             (kind, next) if kind == next => Some(kind),
             (kind, next) if base_kind(kind) == base_kind(next) => Some(multi(base_kind(kind))),
             _ => None,
         });
-        kind.unwrap_or(Written::Collection)
+        kind.unwrap_or(GeometryKind::Collection)
     }
 
-    /// What the shapes of a feature become.
-    fn written(&self, feature: usize) -> Written {
+    /// How the shapes of a feature go together: none, one or several of a kind, or of several kinds.
+    pub fn geometry_kind(&self, feature: usize) -> GeometryKind {
         let (first, end) = between(&self.ends, feature, |&end| end);
         let mut kinds = (first..end).map(|shape| (self.shapes[shape].0, shape));
         let Some((kind, shape)) = kinds.next() else {
-            return Written::None;
+            return GeometryKind::None;
         };
         if kinds.any(|(other, _)| other != kind) {
-            return Written::Collection;
+            return GeometryKind::Collection;
         }
         let several = end - first > 1;
         match kind {
@@ -336,14 +336,14 @@ impl Features {
                 let (first_ring, end_ring) = between(&self.shapes, shape, |shape| shape.1);
                 let corners = self.corners_of(feature);
                 match several || end_ring - first_ring > 1 || corners.1 - corners.0 > 1 {
-                    true => Written::MultiPoint,
-                    false => Written::Point,
+                    true => GeometryKind::MultiPoint,
+                    false => GeometryKind::Point,
                 }
             }
-            ShapeKind::Line if several => Written::MultiLine,
-            ShapeKind::Line => Written::Line,
-            ShapeKind::Polygon if several => Written::MultiPolygon,
-            ShapeKind::Polygon => Written::Polygon,
+            ShapeKind::Line if several => GeometryKind::MultiLine,
+            ShapeKind::Line => GeometryKind::Line,
+            ShapeKind::Polygon if several => GeometryKind::MultiPolygon,
+            ShapeKind::Polygon => GeometryKind::Polygon,
         }
     }
 
@@ -384,11 +384,11 @@ impl Features {
     fn geometry(
         &self,
         feature: usize,
-        layer: Written,
+        layer: GeometryKind,
         with_heights: bool,
     ) -> Result<Option<Geometry>> {
-        let written = match self.written(feature) {
-            Written::None => return Ok(None),
+        let written = match self.geometry_kind(feature) {
+            GeometryKind::None => return Ok(None),
             one if layer == multi(one) => layer,
             written => written,
         };
@@ -422,7 +422,7 @@ impl Features {
                         }
                     }
                     // Among shapes of other kinds, several points stay one shape.
-                    if written == Written::Collection && points.len() > 1 {
+                    if written == GeometryKind::Collection && points.len() > 1 {
                         let mut several = Geometry::empty(flat(OGRwkbGeometryType::wkbMultiPoint))?;
                         for point in points {
                             several.add_geometry(point)?;
@@ -452,13 +452,15 @@ impl Features {
             }
         }
         let holder = match written {
-            Written::Point | Written::Line | Written::Polygon => {
+            GeometryKind::Point | GeometryKind::Line | GeometryKind::Polygon => {
                 return Ok(parts.pop());
             }
-            Written::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
-            Written::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
-            Written::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
-            Written::Collection | Written::None => OGRwkbGeometryType::wkbGeometryCollection,
+            GeometryKind::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
+            GeometryKind::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
+            GeometryKind::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
+            GeometryKind::Collection | GeometryKind::None => {
+                OGRwkbGeometryType::wkbGeometryCollection
+            }
         };
         let mut all = Geometry::empty(flat(holder))?;
         for part in parts {
@@ -479,15 +481,15 @@ fn rows<'a>(
     }
 }
 
-fn ogr_kind(kind: Written, has_heights: bool) -> OGRwkbGeometryType::Type {
+fn ogr_kind(kind: GeometryKind, has_heights: bool) -> OGRwkbGeometryType::Type {
     let flat = match kind {
-        Written::Point => OGRwkbGeometryType::wkbPoint,
-        Written::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
-        Written::Line => OGRwkbGeometryType::wkbLineString,
-        Written::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
-        Written::Polygon => OGRwkbGeometryType::wkbPolygon,
-        Written::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
-        Written::None | Written::Collection => OGRwkbGeometryType::wkbUnknown,
+        GeometryKind::Point => OGRwkbGeometryType::wkbPoint,
+        GeometryKind::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
+        GeometryKind::Line => OGRwkbGeometryType::wkbLineString,
+        GeometryKind::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
+        GeometryKind::Polygon => OGRwkbGeometryType::wkbPolygon,
+        GeometryKind::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
+        GeometryKind::None | GeometryKind::Collection => OGRwkbGeometryType::wkbUnknown,
     };
     match has_heights {
         true => gdal::vector::geometry_type_set_z(flat),
@@ -496,20 +498,20 @@ fn ogr_kind(kind: Written, has_heights: bool) -> OGRwkbGeometryType::Type {
 }
 
 /// A point, a line or a polygon, whether one or several.
-fn base_kind(written: Written) -> Written {
+fn base_kind(written: GeometryKind) -> GeometryKind {
     match written {
-        Written::MultiPoint => Written::Point,
-        Written::MultiLine => Written::Line,
-        Written::MultiPolygon => Written::Polygon,
+        GeometryKind::MultiPoint => GeometryKind::Point,
+        GeometryKind::MultiLine => GeometryKind::Line,
+        GeometryKind::MultiPolygon => GeometryKind::Polygon,
         other => other,
     }
 }
 
-fn multi(kind: Written) -> Written {
+fn multi(kind: GeometryKind) -> GeometryKind {
     match kind {
-        Written::Point => Written::MultiPoint,
-        Written::Line => Written::MultiLine,
-        Written::Polygon => Written::MultiPolygon,
+        GeometryKind::Point => GeometryKind::MultiPoint,
+        GeometryKind::Line => GeometryKind::MultiLine,
+        GeometryKind::Polygon => GeometryKind::MultiPolygon,
         other => other,
     }
 }

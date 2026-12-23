@@ -75,7 +75,7 @@ from ._tools import (
     sections,
     stack,
 )
-from ._vector import Column, Feature, FileLayer, Vector, layers, open_points, open_vector
+from ._vector import Column, Feature, FileLayer, NotKept, Vector, layers, open_points, open_vector
 from ._writing import NewRaster, create, write
 
 __all__ = [
@@ -117,6 +117,7 @@ __all__ = [
     "LossySave",
     "MadeBy",
     "NewRaster",
+    "NotKept",
     "Pixel",
     "Place",
     "Polygonized",

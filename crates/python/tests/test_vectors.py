@@ -385,3 +385,79 @@ def test_a_picture_of_a_file_names_it_when_it_holds_nothing_to_draw(tmp_path):
     assert (nothing.feature_count, nothing.without_place, nothing.bounds) == (1, 1, None)
     with pytest.raises(geotiffy.Error, match=r"empty\.geojson: it holds no points, lines or polygons"):
         nothing.picture(100)
+
+
+def test_features_come_with_their_shapes_as_geojson_has_them(tmp_path):
+    path = tmp_path / "all.geojson"
+    line = {"type": "LineString", "coordinates": [[0, 1], [2, 3]]}
+    holed = {"type": "Polygon", "coordinates": [[[0, 0], [4, 0], [4, 4], [0, 0]], [[1, 1], [2, 1], [2, 2], [1, 1]]]}
+    several = {"type": "MultiPoint", "coordinates": [[5, 5, 1.5], [6, 6, 2.5]]}
+    mixed = {
+        "type": "GeometryCollection",
+        "geometries": [
+            {"type": "Point", "coordinates": [7, 7]},
+            {"type": "LineString", "coordinates": [[7, 7], [8, 8]]},
+        ],
+    }
+    path.write_text(
+        collection(
+            (line, {"name": "road"}), (holed, {"name": "field"}), (several, {}), (mixed, {}), (None, {"name": "x"})
+        )
+    )
+    features = geotiffy.open_vector(path).features()
+
+    assert [feature.index for feature in features] == [0, 1, 2, 3, 4]
+    assert features[0].geometry == {"type": "LineString", "coordinates": [(0.0, 1.0), (2.0, 3.0)]}
+    assert features[1].geometry["type"] == "Polygon"
+    assert features[1].geometry["coordinates"][1] == [(1.0, 1.0), (2.0, 1.0), (2.0, 2.0), (1.0, 1.0)]
+    assert features[2].geometry == {"type": "MultiPoint", "coordinates": [(5.0, 5.0, 1.5), (6.0, 6.0, 2.5)]}
+    assert [part["type"] for part in features[3].geometry["geometries"]] == ["Point", "LineString"]
+    assert features[4].geometry is None
+    assert features[0].__geo_interface__ == {
+        "type": "Feature",
+        "id": 0,
+        "geometry": features[0].geometry,
+        "properties": {"name": "road"},
+    }
+    whole = geotiffy.open_vector(path).__geo_interface__
+    assert whole["type"] == "FeatureCollection"
+    assert [feature["properties"].get("name") for feature in whole["features"]] == ["road", "field", None, None, "x"]
+
+
+def test_features_are_picked_by_an_expression_and_saved(field, tmp_path):
+    fields = geotiffy.open_vector(field)
+    assert fields.select("trees > 10") == [0]
+    assert [feature.values["name"] for feature in fields.features("name like 'W%'")] == ["Well"]
+    assert fields.select("trees > 100 or name is null") == []
+    with pytest.raises(ValueError, match=r"the expression is wrong at character 8: expected a value, not the end"):
+        fields.select("trees >")
+    with pytest.raises(ValueError, match=r"there is no column \"height\""):
+        fields.select("height > 1")
+    with pytest.raises(TypeError, match="a text"):
+        fields.select(3)
+
+    north = fields.save(tmp_path / "north.gpkg", where="trees = 12")
+    assert (north.format, north.feature_count, north.with_polygons) == ("GeoPackage", 1, 1)
+    assert north.features()[0].values == {"name": "North", "trees": 12, "yield": 3.5}
+    both = fields.save(tmp_path / "both.gpkg", rows=[1, 0], layer="both")
+    assert both.layer == "both"
+    assert [feature.values["name"] for feature in both.features()] == ["Well", "North"]
+    with pytest.raises(geotiffy.Error, match="exists"):
+        fields.save(tmp_path / "both.gpkg")
+    with pytest.raises(geotiffy.Error, match="a Shapefile holds one kind of shape"):
+        fields.save(tmp_path / "mixed.shp")
+    with pytest.raises(ValueError, match="there is no feature 2"):
+        fields.save(tmp_path / "none.gpkg", rows=[2])
+    with pytest.raises(ValueError, match="not both"):
+        fields.save(tmp_path / "none.gpkg", rows=[0], where="trees > 1")
+
+
+def test_what_a_file_does_not_keep_is_a_warning(tmp_path):
+    path = tmp_path / "names.geojson"
+    path.write_text(collection((square(0, 0, 1, 1), {"a_very_long_name": "x"})))
+    names = geotiffy.open_vector(path)
+
+    with pytest.warns(geotiffy.NotKept, match=r"names\.shp: a Shapefile names columns with at most 10 letters"):
+        saved = names.save(tmp_path / "names.shp")
+
+    assert [column.name for column in saved.columns] == ["a_very_lon"]

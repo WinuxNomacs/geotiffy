@@ -25,6 +25,7 @@ mod points;
 mod writing;
 
 pub use columns::{ColumnSummary, MOST_COMMON, NumberSummary};
+pub use writing::GeometryKind;
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 
