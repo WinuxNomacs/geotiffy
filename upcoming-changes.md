@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "From raw surface to clean ground", with the user: drafted ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Next is part 1, terrain over a distance. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -389,6 +389,12 @@ curvature" and "Blur and other neighbourhood filters" of [the feature list](docs
 holds noise, spikes, buildings and trees; this phase repairs it, smooths it without losing its edges, and measures its shape over a
 chosen distance. On branch `clean-ground`.
 
+### Decided by the user, 2026-12-22
+
+- Smoothing that keeps edges goes in the panel "Edit" (the answer: In "Edit" (Recommended)), a choice of how the pixels change, next to
+  "Smoothed", with undo and for any area, "Everything" included (`geotiffy edit` on the command line).
+- Suggesting what is not ground is in this phase: "Last part of this phase (Recommended)", built alone after parts 1 to 5.
+
 ### What the code has today
 
 Read on 2026-12-22.
@@ -429,12 +435,13 @@ Each part works in the window, the command line and Python, from one engine, by 
    `geotiffy edit --level`, `--copy-from`, `--spikes`, and the same in Python's edits.
 4. **Smoothing that keeps edges** (Sun and others, 2007, as Lindsay's tool does it: from training knowledge, to be checked against the
    paper): the normals of the surface are smoothed where they differ by less than an angle, then the heights follow them, round after round.
-   Ours stops each pixel at "Change heights by at most: ... m" in total, where ArcGIS limits each round. Where it goes: the user's decision.
+   Ours stops each pixel at "Change heights by at most: ... m" in total, where ArcGIS limits each round. In the panel "Edit" (the user's
+   decision): "Smoothed, keeping edges", with "Edges sharper than: ...°", for any "where"; `geotiffy edit --smooth-keeping-edges`, Python.
 5. **Index contours without tiny rings.** "Every fifth line on its own layer" in the tool "Contours" (DXF layer `INDEX`, and a column
    `index` in the other formats) and "Leave out rings shorter than: ... m". `geotiffy contours --index-every 5 --shortest-ring 20`, Python.
 6. **Suggest what is not ground** (L): a simple morphological filter (Pingel and others, 2013: from training knowledge, to be checked) on
    the surface gives a mask of what stands above the ground: buildings, trees, machines. The user corrects it with the brush, and "Filled
-   from around them" then gives the bare ground. Whether it is part of this phase: the user's decision.
+   from around them" then gives the bare ground. The last part of this phase, built alone (the user's decision).
 
 **Left for the review of the interface (Up next, 9):** grouping the list "Tool:", which grows to 21 with part 2.
 
