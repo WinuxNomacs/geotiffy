@@ -96,7 +96,7 @@ enum Command {
     /// Make a new GeoTIFF file from another: stored in another way, or with another area, grid, bands or numbers
     Convert(convert::Arguments),
     /// Change pixels, or what a file says about itself, in a new GeoTIFF file or in the file itself
-    Edit(edit::Arguments),
+    Edit(Box<edit::Arguments>),
     /// Merge files into one GeoTIFF file. Later ones lie over earlier ones
     Merge(convert::Joined),
     /// Make the bands of several files the bands of one GeoTIFF file

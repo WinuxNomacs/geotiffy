@@ -11,6 +11,7 @@ use crate::convert::touched;
 use crate::crs::{Conversion, Crs};
 use crate::cut::{Cut, Fill, Shape};
 use crate::description::{Description, control_points, same_nodata};
+use crate::edges::KeepingEdges;
 use crate::error::{Error, Result};
 use crate::gaps::{FARTHEST, Gaps, USUAL_REACH};
 use crate::identify::shortest;
@@ -22,6 +23,7 @@ use crate::parts::Parts;
 use crate::pieces::{Changed, Layer, Pieces, Reader, with_layer};
 use crate::placed::Affine;
 use crate::raster::{Raster, Window};
+use crate::relief::Ground;
 use crate::repaint::{Repaint, Rule, is_missing};
 use crate::retouch::{Band, Chosen, Counts, How, Retouch};
 use crate::saving::is_jpeg;
@@ -79,6 +81,17 @@ pub enum Change {
     /// standard deviation is half the radius. Pixels without data stay so. From 1 to [`SMOOTHEST`](crate::SMOOTHEST).
     Smooth {
         radius: usize,
+    },
+    /// Smoothed so that edges stay sharp, such as those of roofs, walls and kerbs, as Sun and others (2007) smooth a mesh: the
+    /// way the surface faces at each pixel is smoothed among the pixels at most `within` columns and rows away that face ways
+    /// less than `edges` degrees apart, and the heights then follow it, in so many `rounds`, each pixel from its eight
+    /// neighbours. A height changes by at most `at_most`, in what the band means, when it is given. Pixels without data stay so.
+    /// The unit of each band has to be one of length, or none, which counts as metres.
+    SmoothKeepingEdges {
+        edges: f64,
+        within: usize,
+        rounds: usize,
+        at_most: Option<f64>,
     },
     /// Heights from the ground around the pixels: from the pixels with data that are not chosen and touch a chosen one, at a side
     /// or a corner. For a building on a slope, where filling from around falls short. Pixels without data stay so.
@@ -143,6 +156,21 @@ impl Edit {
             Change::Add(values) => format!("{} added", numbers(values)),
             Change::Multiply(values) => format!("multiplied by {}", numbers(values)),
             Change::Smooth { radius } => format!("smoothed, {radius} pixels around"),
+            Change::SmoothKeepingEdges {
+                edges,
+                within,
+                rounds,
+                at_most,
+            } => {
+                let mut words = format!(
+                    "smoothed keeping edges sharper than {}°, {within} pixels around, in {rounds} rounds",
+                    number(*edges)
+                );
+                if let Some(at_most) = at_most {
+                    words += &format!(", changing heights by at most {}", number(*at_most));
+                }
+                words
+            }
             Change::Level(Level::Plane) => {
                 "levelled to a plane through the ground around".to_owned()
             }
@@ -515,6 +543,7 @@ impl Editing {
             | Change::Add(_)
             | Change::Multiply(_)
             | Change::Smooth { .. }
+            | Change::SmoothKeepingEdges { .. }
             | Change::Level(_)
             | Change::CopyFrom { .. }
             | Change::Spikes { .. } => {
@@ -598,7 +627,7 @@ impl Editing {
         bands: &[usize],
     ) -> Result<Option<Retouch>> {
         let mut amounts = &[0.0][..];
-        let how = match &edit.change {
+        let mut how = match &edit.change {
             Change::Values(_) | Change::NoData => return Ok(None),
             &Change::Fill {
                 distance,
@@ -649,6 +678,25 @@ impl Editing {
             &Change::Smooth { radius } => {
                 check_smoothing(radius, self.has_classes)?;
                 How::Smooth { radius }
+            }
+            &Change::SmoothKeepingEdges {
+                edges,
+                within,
+                rounds,
+                at_most,
+            } => {
+                crate::edges::check(edges, within, rounds, at_most, self.has_classes)?;
+                let keeping = KeepingEdges {
+                    least_cosine: edges.to_radians().cos(),
+                    within,
+                    rounds,
+                    ground: Ground::of(file),
+                };
+                How::KeepEdges {
+                    keeping,
+                    metres: Vec::new(),
+                    at_most: at_most.unwrap_or(f64::INFINITY),
+                }
             }
             &Change::Level(level) => {
                 if self.has_classes {
@@ -732,6 +780,14 @@ impl Editing {
                 offset: said.offset,
                 amount: amounts[index.min(amounts.len() - 1)],
             });
+        }
+        if let How::KeepEdges { metres, .. } = &mut how {
+            for &band in bands {
+                let unit = &description.bands[band - 1].unit;
+                let length = crate::relief::metres_of(Some(unit))
+                    .map_err(|error| Error::new(format!("band {band}: {error}")))?;
+                metres.push(length);
+            }
         }
         Ok(Some(Retouch {
             how,

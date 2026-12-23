@@ -380,6 +380,24 @@ impl Repaint<'_> {
                     wiped.push((y - around.y) * around.width + x - around.x);
                 }
             }
+            // Which pixels of the margin smoothing changes too, round after round, since the chosen pixels depend on them.
+            let mut moving = Vec::new();
+            if let How::KeepEdges { .. } = retouch.how {
+                moving = vec![false; around.width * around.height];
+                if let Some(shared) = around.overlap(window) {
+                    let inside = match chosen {
+                        Some(chosen) => chosen.inside(shared),
+                        None => vec![true; shared.width * shared.height],
+                    };
+                    for (index, &inside) in inside.iter().enumerate() {
+                        let (x, y) = (
+                            shared.x + index % shared.width,
+                            shared.y + index / shared.width,
+                        );
+                        moving[(y - around.y) * around.width + x - around.x] = inside;
+                    }
+                }
+            }
             // Those that get a value, and those that were to get one.
             let mut got = vec![false; step.width * step.height];
             let mut targets = vec![false; step.width * step.height];
@@ -408,7 +426,8 @@ impl Repaint<'_> {
                 // The first band read is one of this file, for its pixels.
                 let copied = from.get((index + 1) * count..(index + 2) * count);
                 let copied = copied.unwrap_or_default();
-                let new = retouch.work_out(band, &mut values, copied, around, step, &inside);
+                let new =
+                    retouch.work_out(band, &mut values, copied, &moving, around, step, &inside);
                 let bytes = band.numbers.bytes();
                 let mut fitted = [0; 8];
                 for (index, value) in new.into_iter().enumerate() {

@@ -283,6 +283,14 @@ impl Steps {
         (a * a + b * b, a * c + b * d, c * c + d * d)
     }
 
+    /// How far so many squares to the right and down lie, in metres to the east and to the north.
+    pub(crate) fn on_ground(&self, (columns, rows): (f64, f64)) -> (f64, f64) {
+        (
+            columns * self.right.0 + rows * self.below.0,
+            columns * self.right.1 + rows * self.below.1,
+        )
+    }
+
     /// How long the steps to the right and down are, in metres.
     pub(crate) fn lengths(&self) -> (f64, f64) {
         (
