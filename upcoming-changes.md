@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is being built on `clean-ground` ([results so far](#results-of-part-4-smoothing-that-keeps-edges)): the engine and `geotiffy edit --smooth-keeping-edges` are done and tested; the panel "Edit", Python and the docs are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Next: part 5, index contours without tiny rings, on `clean-ground`. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -434,7 +434,8 @@ Each part works in the window, the command line and Python, from one engine, by 
    - "Spikes filled from around": pixels that stand more than "Higher or lower than the ground around by: ... m" above or below the
      median within "... m" are found in the chosen area, shown on the map with their count before anything changes, then filled.
    `geotiffy edit --level`, `--copy-from`, `--spikes`, and the same in Python's edits.
-4. **Smoothing that keeps edges** (Sun and others, 2007, as Lindsay's tool does it: from training knowledge, to be checked against the
+4. **Smoothing that keeps edges**. Built (see [Results of part 4](#results-of-part-4-smoothing-that-keeps-edges), which say where it
+   differs: squares between four pixels as the faces, and two more settings). (Sun and others, 2007, as Lindsay's tool does it: from training knowledge, to be checked against the
    paper): the normals of the surface are smoothed where they differ by less than an angle, then the heights follow them, round after round.
    Ours stops each pixel at "Change heights by at most: ... m" in total, where ArcGIS limits each round. In the panel "Edit" (the user's
    decision): "Smoothed, keeping edges", with "Edges sharper than: ...°", for any "where"; `geotiffy edit --smooth-keeping-edges`, Python.
@@ -568,7 +569,7 @@ Built on `clean-ground` and merged into `main`, 2026-12-22.
 
 ### Results of part 4: smoothing that keeps edges
 
-Being built on `clean-ground`, 2026-12-22.
+Built on `clean-ground` and merged into `main`, 2026-12-23.
 
 - **Checked against a source** (read 2026-12-22): John Lindsay's FeaturePreservingSmoothing in WhiteboxTools (MIT licence). It gives
   each pixel a way it faces from Horn's slope, mixes those within an 11 x 11 square with weights `(cos - cos edge)²` where they lie
@@ -588,10 +589,20 @@ Being built on `clean-ground`, 2026-12-22.
 - **`geotiffy edit --smooth-keeping-edges DEGREES`**, with `--keeping-edges-within PIXELS` (5), `--keeping-edges-rounds COUNT` (5)
   and `--keeping-edges-at-most HEIGHT`. The defaults are ours: Lindsay's 11 x 11 square, and more rounds than his three, since ours
   move each pixel less in a round.
-- **Its tests so far:** `tests/editing/retouching.rs` (against the whole file worked out at once by a second version written plainly,
-  across the 1024 columns of a step and pieces, with gaps, a chosen area and everything with a limit; a noisy roof on 0.5 m pixels
+- **In the window:** "Smoothed, keeping edges" in "They are:" of the panel "Edit", with "Edges sharper than:" (15 at first), "Over:"
+  (5 pixels), "Rounds:" (5) and "Change heights by at most:" (empty: no limit). **Python:** `edit.smooth_keeping_edges(edges, within=5,
+  rounds=5, at_most=None, ...)`.
+- **Its tests:** `tests/editing/retouching.rs` (against the whole file worked out at once by a second version written plainly,
+  across the 1024 columns of a step and pieces, with gaps, a triangle chosen and everything with a limit; a noisy roof on 0.5 m pixels
   whose noise falls to under a third while the pixels beside its edge stay within 10 cm, where plain smoothing moves them more than
-  50 cm; the same ground in feet; the refusals), `command_line.rs` (a plane stays as it is, a bump moves by the limit).
+  50 cm; the same ground in feet; the refusals), `command_line.rs` (a plane stays as it is, a bump moves by the limit, each option
+  changes the result), `app/tests/editing.rs` (the panel gives what the engine gives, the limit, what is missing or wrong), Python's
+  `test_editing.py` (the ground turned with its pixels of 10 by 5 m gives the same turned, so both steps on the ground count; the
+  limit in what a band with a scale means). 29 breaks, all caught; three were missed first and led to the triangle (a rectangle leaves
+  no unchosen pixel in its window) and to the runs of the command without a limit, which had hidden its rounds and reach. Not tested:
+  the words of the record, as for the other edits, and files in degrees, where the steps differ from row to row.
+- **Suites** before the merge: Windows 1285 Rust and 214 Python (9 skipped), el9 1282 Rust and 222 Python, all passed. The window
+  check on Windows passed, with a new step in `edit.ps1`; it showed the placeholder "as much as it takes" cut off, now "no limit".
 
 ### What can go wrong (each gets a test)
 
