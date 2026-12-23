@@ -139,6 +139,11 @@ impl VectorEditing {
         self.saved_at != Some(self.at)
     }
 
+    /// From now on the table is read so, since columns before those of the place went.
+    pub(super) fn read_as(&mut self, table: super::TableLayout) {
+        self.now.info.table = Some(table);
+    }
+
     /// From now on the file holds the features as they are.
     pub(super) fn saved(&mut self) {
         self.saved_at = Some(self.at);

@@ -6,7 +6,10 @@ use std::path::Path;
 
 use gdal::vector::{Feature, FieldDefn, Geometry, LayerAccess, LayerOptions, OGRFieldType};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
-use geotiffy_core::{Entry, Features, Holds, VectorEdit, VectorEditing};
+use geotiffy_core::{
+    DecimalMark, Entry, Features, Holds, PointTable, Separator, TableLayout, VectorEdit,
+    VectorEditing,
+};
 
 fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
     |_| ControlFlow::Continue(())
@@ -616,4 +619,128 @@ fn the_track_and_segment_of_a_track_point_cannot_change() {
         "{refused}"
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), GPX);
+}
+
+// --- Tables ---
+
+const TABLE: &str = "id;x;y;name;depth\r\n1;6,25;45,5;hut;1,5\r\n\r\n2;6,5;45,75;\"spring; cold\";2\r\nno place;;;lost;\r\n3; 6,75 ;46;\"lake\";3,25\r\n";
+
+fn table_layout() -> TableLayout {
+    TableLayout {
+        separator: Separator::Semicolon,
+        decimal: DecimalMark::Comma,
+        has_header: true,
+        east: 1,
+        north: 2,
+        height: None,
+    }
+}
+
+fn read_table(path: &Path, layout: &TableLayout) -> Features {
+    let table = PointTable::read(path).unwrap();
+    table.features(layout, &mut go_on()).unwrap()
+}
+
+#[test]
+fn a_table_keeps_every_row_that_did_not_change_as_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("points.csv");
+    fs::write(&path, TABLE).unwrap();
+    let mut editing = VectorEditing::new(&read_table(&path, &table_layout()));
+    assert_eq!(table(editing.features()).0, names(&["id", "name", "depth"]));
+
+    editing.edit(&set(1, 1, "spring, warm")).unwrap();
+    editing
+        .edit(&calculate("depth", "depth * 2", Some(vec![0])))
+        .unwrap();
+    assert!(editing.not_kept().unwrap().is_empty());
+    editing.save(&mut go_on()).unwrap();
+
+    let expected = TABLE
+        .replace(
+            "2;6,5;45,75;\"spring; cold\";2",
+            "2;6,5;45,75;spring, warm;2",
+        )
+        .replace("hut;1,5", "hut;3");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+}
+
+#[test]
+fn columns_that_go_or_come_change_every_row_and_move_the_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("points.csv");
+    fs::write(&path, TABLE).unwrap();
+    let mut editing = VectorEditing::new(&read_table(&path, &table_layout()));
+
+    for edit in [
+        VectorEdit::RemoveColumn { column: 0 },
+        VectorEdit::RenameColumn {
+            column: 0,
+            name: "label".into(),
+        },
+        VectorEdit::AddColumn {
+            name: "note".into(),
+            holds: Holds::Text,
+        },
+        set(2, 2, "new; and \"quoted\""),
+    ] {
+        editing.edit(&edit).unwrap();
+    }
+    editing.save(&mut go_on()).unwrap();
+
+    let expected = "x;y;label;depth;note\r\n6,25;45,5;hut;1,5\r\n\r\n6,5;45,75;\"spring; cold\";2\r\n;;lost\r\n6,75;46;lake;3,25;\"new; and \"\"quoted\"\"\"\r\n";
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    let moved = TableLayout {
+        east: 0,
+        north: 1,
+        ..table_layout()
+    };
+    assert_eq!(editing.features().info().table, Some(moved.clone()));
+    // Saved again, as it is read now.
+    editing.edit(&set(0, 0, "Hut")).unwrap();
+    editing.save(&mut go_on()).unwrap();
+    let back = read_table(&path, &moved);
+    assert_eq!(
+        table(&back).1[0],
+        texts(&[&[Some("Hut"), Some("1.5"), None]])[0]
+    );
+    assert_eq!(corners(&back), [(6.25, 45.5), (6.5, 45.75), (6.75, 46.0)]);
+}
+
+#[test]
+fn a_table_without_a_header_or_in_another_encoding_says_what_it_does_not_keep() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("old.txt");
+    let text = "6.25,45.5,caf\u{e9}\n6.5,45.75,lake\n";
+    let bytes: Vec<u8> = text.chars().map(|letter| letter as u8).collect();
+    fs::write(&path, bytes).unwrap();
+    let layout = TableLayout {
+        separator: Separator::Comma,
+        decimal: DecimalMark::Point,
+        has_header: false,
+        east: 0,
+        north: 1,
+        height: None,
+    };
+    let mut editing = VectorEditing::new(&read_table(&path, &layout));
+
+    let rename = VectorEdit::RenameColumn {
+        column: 0,
+        name: "place".into(),
+    };
+    editing.edit(&rename).unwrap();
+    editing.edit(&set(1, 0, "lac")).unwrap();
+    assert_eq!(
+        editing.not_kept().unwrap(),
+        [
+            "it is written in Windows-1252, and is saved in UTF-8",
+            "a table without a header keeps no names of columns: \"place\" is not kept"
+        ]
+    );
+    editing.save(&mut go_on()).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "6.25,45.5,caf\u{e9}\n6.5,45.75,lac\n"
+    );
 }

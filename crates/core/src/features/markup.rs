@@ -398,6 +398,7 @@ pub(super) fn open(
         corners: 0,
         heights: None,
         columns: Vec::new(),
+        table: None,
     };
     let features = building.finish(info)?;
     report(on_progress, 1, 1)?;

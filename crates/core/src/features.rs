@@ -23,6 +23,7 @@ mod columns;
 mod editing;
 mod markup;
 mod points;
+mod table_writing;
 mod updating;
 mod writing;
 
@@ -112,6 +113,8 @@ pub struct VectorInfo {
     /// The lowest and the highest, when there are any.
     pub heights: Option<(f64, f64)>,
     pub columns: Vec<Column>,
+    /// How a table of text was read as points. `None` for other files.
+    pub table: Option<TableLayout>,
 }
 
 /// One of the layers of points, lines and polygons that a file holds.
@@ -723,6 +726,7 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
                 corners: 0,
                 heights: None,
                 columns,
+                table: None,
             },
             corners: Shared::default(),
             heights: Shared::default(),
@@ -898,6 +902,7 @@ impl Reading {
                     corners: 0,
                     heights: None,
                     columns: Vec::new(),
+                    table: None,
                 },
                 corners: Shared::default(),
                 heights: Shared::default(),

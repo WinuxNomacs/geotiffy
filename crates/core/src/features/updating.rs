@@ -11,8 +11,8 @@ use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use super::editing::modified;
 use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT};
 use super::{
-    Entry, Features, Holds, Markup, VectorEditing, markup, refuse_unwritten_changes,
-    size_with_others,
+    Entry, Features, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
+    refuse_unwritten_changes, size_with_others, table_writing,
 };
 use crate::engine;
 use crate::error::{Error, Result, printable};
@@ -37,6 +37,8 @@ enum Saving {
     Gdal(LineFile),
     /// By a writer of our own, which changes only the values in the text.
     Markup(Markup),
+    /// By a writer of our own, which changes only the rows that change.
+    Table,
 }
 
 impl VectorEditing {
@@ -46,6 +48,9 @@ impl VectorEditing {
             Saving::Gdal(file) => file,
             Saving::Markup(_) => {
                 return markup::not_kept(self.first(), self.features(), &self.origins());
+            }
+            Saving::Table => {
+                return table_writing::not_kept(self.first(), self.features(), &self.origins());
             }
         };
         let now = self.features();
@@ -80,8 +85,11 @@ impl VectorEditing {
     /// Writes the edits into the file the features were read from. When it fails or is stopped, the file is as it was.
     pub fn save(&mut self, on_progress: OnProgress) -> Result<()> {
         let path = self.first().info.path.clone();
-        self.write(on_progress)
+        let table = (self.write(on_progress))
             .map_err(|error| error.context(format_args!("cannot save {}", path.display())))?;
+        if let Some(table) = table {
+            self.read_as(table);
+        }
         self.saved();
         Ok(())
     }
@@ -97,6 +105,7 @@ impl VectorEditing {
             "KML" | "KMZ" | "GPX" => (Markup::of(&first.info.path))
                 .map(Saving::Markup)
                 .ok_or_else(|| Error::new("its name does not end in .kml, .kmz or .gpx")),
+            "CSV" => Ok(Saving::Table),
             "DXF" => Err(Error::new(format!("a DXF file is only read: {instead}"))),
             "memory" => Err(Error::new(format!(
                 "the features were not read from a file: {instead}"
@@ -107,7 +116,8 @@ impl VectorEditing {
         }
     }
 
-    fn write(&self, on_progress: OnProgress) -> Result<()> {
+    /// Writes the edits, and says how a table is read now.
+    fn write(&self, on_progress: OnProgress) -> Result<Option<TableLayout>> {
         let saving = self.saved_as()?;
         let first = self.first();
         let path = first.info.path.as_path();
@@ -126,7 +136,17 @@ impl VectorEditing {
                 markup::rewrite(first, self.features(), &origins, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_by_name(new.path())?;
-                return new.finish();
+                return new.finish().map(|_| None);
+            }
+            Saving::Table => {
+                report(on_progress, 0, 1)?;
+                let new = NewFile::create_with(path, &[], &[], true)?;
+                new.copy_from(path)?;
+                let origins = self.origins();
+                let table = table_writing::rewrite(first, self.features(), &origins, new.path())?;
+                report(on_progress, 1, 2)?;
+                self.compare_table(new.path(), &table)?;
+                return new.finish().map(|_| Some(table));
             }
         };
         if file == LineFile::GeoPackage {
@@ -136,7 +156,40 @@ impl VectorEditing {
         new.copy_from(path)?;
         self.update(file, new.path(), on_progress)?;
         self.compare(file, new.path())?;
-        new.finish()
+        new.finish().map(|_| None)
+    }
+
+    /// Reads the copy of a table back as it is read now, and checks that it holds the features as they are, with their
+    /// names when it has a header.
+    fn compare_table(&self, copy: &Path, layout: &TableLayout) -> Result<()> {
+        let now = self.features();
+        let back = PointTable::read(copy)
+            .and_then(|table| table.features(layout, &mut |_| ControlFlow::Continue(())))
+            .map_err(|error| error.context("the saved file cannot be read back"))?;
+        let columns = 0..now.info.columns.len();
+        let same_columns = back.info.columns.len() == now.info.columns.len()
+            && (!layout.has_header
+                || (back.info.columns.iter().zip(&now.info.columns))
+                    .all(|(one, other)| one.name == other.name));
+        let same_values = same_columns
+            && (0..now.len()).all(|row| {
+                columns.clone().all(|column| {
+                    back.entry(row, column).map(markup_text)
+                        == now.entry(row, column).map(markup_text)
+                })
+            });
+        let same_places = back.len() == now.len()
+            && *back.corners == *now.corners
+            && back.heights.len() == now.heights.len()
+            && (back.heights.iter().zip(now.heights.iter()))
+                .all(|(one, other)| one == other || (one.is_nan() && other.is_nan()))
+            && back.info.left_out == now.info.left_out;
+        match same_places && same_values {
+            true => Ok(()),
+            false => Err(Error::new(
+                "the saved file does not hold the features as they are: it is not kept",
+            )),
+        }
     }
 
     /// Reads the copy back, and checks that it holds the features as they are now, with each value in the column of its

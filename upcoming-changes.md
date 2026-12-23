@@ -575,7 +575,12 @@ Progress (on `vector-editing-2`):
   column whose name is not an element's name, or that of one of GPX's own elements (`ele`, `link`, ...), and changes to `track` and
   `segment` of track points, which the file does not hold. Read back, the columns are compared by name, since such a file has no order or
   kind of its own for them.
-- **Next:** CSV; then the command line.
+- **Built and tested, 2026-12-23: CSV and TXT** (`features/table_writing.rs`; 3 more tests, each seen to fail on a break). Features read
+  from a table now keep how it was read (`VectorInfo::table`). Rows that did not change, empty lines and rows without a place are copied
+  as they are; a changed row is written anew with the file's separator, quotes where a field needs them, and its decimal mark. A column
+  that goes or comes changes every row and the header; the columns of the place then move, and the editing reads the table so from then
+  on. `not_kept` says when a table without a header loses the names of columns, and when a file not in UTF-8 is saved in UTF-8.
+- **Next:** the command line (`edit` for vector files).
 
 ### What can go wrong (each gets a test)
 
