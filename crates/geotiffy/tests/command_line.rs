@@ -4989,3 +4989,44 @@ fn terrain_over_a_distance_and_curvatures_are_made_from_the_command_line() {
         "{errors}"
     );
 }
+
+#[test]
+fn a_statistic_around_each_pixel_is_made_from_the_command_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let done = (Some(0), String::new());
+    // Each pixel holds its column, and within 5.5 m of one are those above, below and on each side of it, but not those
+    // on its corners.
+    let ramp = at("ramp.tif");
+    test_files::write_surface(Path::new(&ramp), (40, 30), 5.0, |column, _| column as f32);
+    let range = at("range.tif");
+    let made = ["around", "range", &ramp, &range, "--within", "5.5"];
+    assert_eq!(run(&made), done);
+    let stats = run_json(&["stats", &range, "--json"]);
+    let band = &stats["bands"][0];
+    assert_eq!(
+        (&band["lowest"], &band["highest"]),
+        (&json!(1.0), &json!(2.0))
+    );
+    let unit = |file: &str| run_json(&["info", file, "--json"])["bands"][0]["unit"].clone();
+    assert_eq!(unit(&range), unit(&ramp));
+
+    let (code, errors) = run(&[
+        "around",
+        "most-common",
+        &ramp,
+        &at("no.tif"),
+        "--within",
+        "5",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("bands of whole numbers"), "{errors}");
+    let (code, errors) = run(&["around", "mean", &ramp, &at("no.tif")]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--within"), "{errors}");
+}
