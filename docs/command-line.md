@@ -22,7 +22,7 @@ geotiffy calculate "A - B" surface.tif ground.tif new.tif [the options of conver
 geotiffy index ndvi|ndre|ndwi|savi|evi|vari|exg|gli bands.tif ... new.tif [--band PART=BAND ...] [--reflectance FACTOR] [the options of convert]
 geotiffy reclassify map.tif new.tif --row FROM,TO,NEW ... | --table FILE [--others ...] [--band N] [the options of convert]
 geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the options of convert]
-geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position ground.tif new.tif [the options of convert]
+geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -826,7 +826,8 @@ as with `merge`.
 
 ## terrain
 
-Works out the shape of the ground from the heights in a band: each pixel from its own height and those of the eight around it.
+Works out the shape of the ground from the heights in a band: each pixel from its own height and those of the eight around it, or
+`--over` a distance.
 
 | | Result |
 |---|---|
@@ -836,11 +837,21 @@ Works out the shape of the ground from the heights in a band: each pixel from it
 | `ruggedness` | How much the heights around a pixel differ from its own: the root of the sum of the squares (Riley, 1999) |
 | `roughness` | The highest of the nine heights, less the lowest |
 | `position` | How much higher a pixel lies than the mean of those around it. Negative in hollows |
+| `profile-curvature` | How the ground bends along the way it falls, in 1/m: above 0 where it is convex, as over the brow of a hill, and below 0 where it is concave, as at the foot of a slope. 0 on level ground |
+| `plan-curvature` | How the contour lines bend, in 1/m: above 0 on a ridge, where they bend round the hill, and below 0 in a valley. 0 on level ground |
+| `mean-curvature` | How the ground bends in every direction on the mean, in 1/m: above 0 on a hill and below 0 in a hollow |
 
 - `--direction`, `--height` and `--exaggeration` are for `hillshade`: where the light comes from (315, the top left), how high it
   stands above the horizon (45 degrees), and how many times higher the ground is made (1).
 - `--several-sides`, for `hillshade` in place of `--direction`: light from 225, 270, 315 and 360 degrees at once, each as strong as a
   slope faces it, as GDAL's `-multidirectional` (Mark, 1992).
+- `--over METRES`, for all but `ruggedness`, `roughness` and `position`: a surface is fitted by least squares to the heights of a
+  square that reaches this far on each side of a pixel, as in Esri's Surface Parameters, so that bumps smaller than that count for
+  little. The distance is rounded up to whole pixels, at least one, and at most 100: a longer one is an error that says how far it may
+  go, and so is one shorter than a pixel. Pixels without data, and those beyond the edge, are left out of the fit, and a pixel with
+  less than a quarter of its square is left without data.
+- Without `--over`, the curvatures come from a surface fitted to the pixel and the eight around it (Evans, 1979), and slope, aspect
+  and hillshade from Horn's formula, as GDAL works them out.
 - `--band`: counted from 1, which is the default.
 
 Distances are metres on the ground, also for files in degrees or in Web Mercator. Heights count in the [unit](#units) that the band
@@ -1116,6 +1127,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   A terrain, as in [`terrain`](#terrain), reads the heights in a `band` (from 1) of one layer, with `"percent": true` for a slope in
   percent, and the `light` of a hillshade:
   `"live": { "terrain": "hillshade", "band": 1, "light": { "direction": 315, "height": 30, "exaggeration": 1, "several_sides": true }, "sources": [{ "layer": 3, "name": "Hills" }] }`.
+  `"over": 30` fits it over that many metres, as `--over` does; zoomed out, it keeps the distance until the pixels are larger.
   `layer` counts the project's layers from the top, from 1. Each source is a raster or another live layer, used by the formula, and
   none is the layer itself, also through others; at most 16 live layers lie between a layer and a file. The pixels are those of the
   first source that the formula uses. A project that breaks one of these is an error that names the layer.
@@ -1130,7 +1142,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   heights, from `distance` metres away, `heading` degrees clockwise from north, and `tilt` degrees from straight down (at most about 83).
   `exaggeration` (0.1 to 20) raises the heights, and `light` lights the ground as a relief. The window opens such a project in 3D;
   `picture` draws its map from above.
-- A project with a 3D view is version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- A project with a live terrain over a distance, or a live curvature, is version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

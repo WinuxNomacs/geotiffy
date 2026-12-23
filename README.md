@@ -96,7 +96,7 @@ geotiffy calculate "A - B" surface.tif ground.tif height.tif
 geotiffy index ndvi drone.tif greenness.tif           # or ndre, ndwi, savi, evi, vari, exg, gli
 geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nodata
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
-geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position
+geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position, *-curvature
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
@@ -251,7 +251,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and
   satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
   answer in the style of the layer. The result gets colours that suit it.
-- "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, and how rough it is. "Contours" draws
+- "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, how rough it is, and how it bends (profile,
+  plan and mean curvature), from the eight pixels around each or over a distance, so that small bumps count for little. "Contours" draws
   lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD. "Polygons" draws a polygon around each
   patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small ones. "Colours of the
   style" writes a layer as it looks on the map, in full resolution.

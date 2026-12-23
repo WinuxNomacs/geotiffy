@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Next is part 1, terrain over a distance. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Next is part 2, statistics around each pixel. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -415,7 +415,8 @@ Read on 2026-12-22.
 
 Each part works in the window, the command line and Python, from one engine, by tiles with a margin, so a file of any size works.
 
-1. **Terrain over a distance, and curvature.** "Over a distance of: ... m" in the tool "Terrain" (empty: the eight around, as today). A
+1. **Terrain over a distance, and curvature.** Built (see [Results of part 1](#results-of-part-1-terrain-over-a-distance-and-curvature),
+   which say where it differs from this design: a square, not a circle, and mean curvature, not total). "Over a distance of: ... m" in the tool "Terrain" (empty: the eight around, as today). A
    quadratic surface is fitted by least squares to the heights within that circle (Evans and Young; Wood, 1996: from training knowledge,
    to be checked against their papers and Esri's Surface Parameters when built), and slope, aspect and hillshade come from it. New kinds:
    profile curvature (along the fall), plan curvature (across it) and total curvature. Live layers work in metres, so a live slope over 30 m
@@ -447,6 +448,31 @@ Each part works in the window, the command line and Python, from one engine, by 
 
 **3D:** every result is a raster or a vector layer, which the 3D view already drapes; the spikes found in part 3 are drawn over the ground
 as other marks are. Nothing is built twice.
+
+### Results of part 1: terrain over a distance, and curvature
+
+Built and tested on `clean-ground`, 2026-12-22 (commits "Terrain over a distance, and curvature" and the tests after it).
+
+- **Checked against the sources** (read 2026-12-22): Esri's Surface Parameters and Curvature pages, and the source of GRASS's
+  `r.slope.aspect` and `r.param.scale` (GPL: only their formulas were used, as mathematics). Esri fits over a square window, the distance
+  rounded up to whole cells; GRASS's window is square too. So ours is a **square** reaching `ceil(distance / pixel)` columns and rows on each
+  side (each counted on its own, for oblong pixels), at most 100 (`FARTHEST_FIT`), not the circle of the design.
+- **Curvatures:** profile (along the fall), plan (of the contour lines) and **mean**, in 1/m, above 0 where convex, as Esri and GRASS sign
+  them; no single definition of "total curvature" was found in the sources read, so it is the mean curvature of the surface. Profile and
+  plan are 0 where the ground is level (a gradient below 0.001, as in GRASS). Without a distance, the curvatures come from Evans's fit of the
+  3x3 square, in closed form; slope, aspect and hillshade stay Horn's, as GDAL.
+- **Engine:** `crates/core/src/fitted.rs` (the fit: sums across each row, then down, so a window costs its width plus its height; a
+  precomputed inverse for whole windows, elimination otherwise; a pixel with under a quarter of its window, or without data, has none);
+  `terrain.rs` (`Survey::over`, its checks and messages, the formulas); `relief.rs` (`Steps::bends`, turning the bends from pixels to the
+  ground, for turned and oblong pixels). Live layers fit each level over the same distance in metres, so zoomed out they look the same
+  until the pixels are larger than the distance. Projects with such a live layer are version 6.
+- **Everywhere:** `geotiffy terrain ... --over METRES` and the words `profile-curvature`, `plan-curvature`, `mean-curvature`; in the
+  window, "Over a distance of:" in "Terrain" (shown for the kinds that take it) and the three curvatures in "Find:"; Python's `over=` in
+  `raster.terrain`, `live_terrain` and `Layer`. `--record` keeps "Over a distance of".
+- **Tests** (each seen to fail when its code was broken on purpose): `fitted.rs` (against a fit of each pixel by itself, with gaps, edges,
+  and top and bottom rows; a quadratic found exactly; Evans's square), `tests/terrain.rs` (a sphere, also on pixels turned 30 degrees and
+  8 by 5 m; a hollow; a plane fitted best in a large file worked out in pieces; gaps; refused distances), `tests/live.rs`,
+  `tests/projects.rs`, `tests/made_by.rs`, `command_line.rs`, `app/tests/live.rs` and Python's `test_tools.py`.
 
 ### What can go wrong (each gets a test)
 
