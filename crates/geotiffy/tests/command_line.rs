@@ -3785,13 +3785,13 @@ fn edit_fills_raises_multiplies_and_smooths_and_says_what_did_not_fit() {
         "bump.tif", "low.tif", "--pixel", "50,50", "--level", "lowest",
     ]);
     assert_eq!(pixel("low.tif", 50, 50), before(49, 49));
-    // The same pixel found as a spike, and filled as filling from around fills it.
+    // The same pixel found as a spike, and filled as filling from around fills it. Within 300 m, the corners would stand out.
     let printed = works(&[
         "bump.tif",
         "despiked.tif",
         "--everywhere",
         "--spikes",
-        "20",
+        "300",
         "--spikes-within",
         "25",
     ]);

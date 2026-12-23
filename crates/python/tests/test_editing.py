@@ -267,6 +267,11 @@ def test_spikes_are_found_and_filled_from_around_in_one_band(hills, heights, pho
             edit.find_spikes(within=12, by="5", everywhere=True)
         with pytest.raises(geotiffy.Error, match="above 0"):
             edit.fill_spikes(within=12, by=0, everywhere=True)
+        # The height is in what the band means.
+        edit.undo()
+        edit.undo()
+        edit.describe(scale=2)
+        assert edit.find_spikes(within=12, by=30, everywhere=True) == [(150, 100), (250, 150)]
         edit.close()
     with geotiffy.open(photo).edit() as edit:
         with pytest.raises(geotiffy.Error, match="one band at a time"):

@@ -626,7 +626,7 @@ fn copying_brings_the_values_of_another_file_onto_the_chosen_pixels_and_can_meet
 }
 
 /// The ground of [`write_building`], placed, with a spike, a pit, four spikes together across the edges of pieces, a bump too low
-/// to stand out, and a gap beside the spike.
+/// to stand out, a gap beside the spike, a wall that ends where the engine works out the first 1024 columns, and a spike beyond.
 fn write_spiky(path: &Path) {
     let values: Vec<f32> = (0..SIDE.0 * SIDE.1)
         .map(|index| {
@@ -639,6 +639,8 @@ fn write_spiky(path: &Path) {
                 (800, 500) => (ground - 15.0) as f32,
                 (511..513, 600..602) => (ground + 25.0) as f32,
                 (100, 100) => (ground + 3.0) as f32,
+                (1014..1024, 380..420) => (ground + 30.0) as f32,
+                (1050, 100) => (ground + 20.0) as f32,
                 _ => ground as f32,
             }
         })
@@ -705,6 +707,7 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
     };
     let expected = spikes_by_hand(&before, 5.0);
     assert_eq!(spikes(&editing, &Spot::Everywhere), expected);
+    // A corner of the wall needs the pixels beyond those columns to stand out.
     for place in [
         (300, 200),
         (800, 500),
@@ -712,6 +715,8 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
         (512, 601),
         (700, 100),
         (480, 300),
+        (1023, 380),
+        (1050, 100),
     ] {
         assert!(expected.contains(&place), "{place:?}");
     }
@@ -811,4 +816,18 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
     let (_folder, wide) = folder_with(|path| write_wide(path, &[], 2));
     let refused = failure(&mut start(&wide), &change(Spot::Everywhere, spiky));
     assert!(refused.contains("one band at a time"), "{refused}");
+
+    // Hidden pixels are not spikes, and do not count around others.
+    let masked = folder.path().join("masked.tif");
+    write_spiky(&masked);
+    test_files::hide_left_half(&masked, false);
+    let mut shown = saved(&masked, 1);
+    for (index, value) in shown.iter_mut().enumerate() {
+        if index % SIDE.0 < SIDE.0 / 2 {
+            *value = NODATA;
+        }
+    }
+    let expected = spikes_by_hand(&shown, 5.0);
+    assert!(!expected.contains(&(300, 200)) && expected.contains(&(800, 500)));
+    assert_eq!(spikes(&start(&masked), &Spot::Everywhere), expected);
 }
