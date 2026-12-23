@@ -296,6 +296,8 @@ fn what_cannot_be_worked_out_is_refused() {
         ..Default::default()
     };
     assert!(refused(&file, usual, &wider).contains("whole number of 8 bits"));
+    // The site is level.
+    assert!(refused(&file, usual, &plain).contains("nothing stands out from the ground"));
     assert!(refused(&unplaced, usual, &plain).contains("does not say where it lies"));
     assert!(refused(&empty, usual, &plain).contains("no data"));
     let error = refused(&large, usual, &plain);

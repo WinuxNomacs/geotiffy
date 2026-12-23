@@ -1,12 +1,13 @@
 //! The tools of the panel "Analyse" that compute a new file: formulas, tables of new values, the removal of small patches, the
-//! shape of the ground, statistics around each pixel, colours, contours, polygons, lining up, and where water runs.
+//! shape of the ground, statistics around each pixel, what is not ground, colours, contours, polygons, lining up, and where
+//! water runs.
 
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Candidate as Signs, Channel, Choice, Colours, ContourLines, ContourOptions, Formula, Index,
-    Levels, Light, LineFile, LiveOf, Numbers, Part, Patches, Polygonize, Ramp, Reclassification,
-    Row, Rule, Statistic, Style, Task, Terrain, UniqueValues, choose,
+    Candidate as Signs, Channel, Choice, Colours, ContourLines, ContourOptions, Formula,
+    GroundFilter, Index, Levels, Light, LineFile, LiveOf, Numbers, Part, Patches, Polygonize, Ramp,
+    Reclassification, Row, Rule, Statistic, Style, Task, Terrain, UniqueValues, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -133,6 +134,13 @@ pub struct Computing {
     statistic: Statistic,
     /// In metres, as typed.
     within: String,
+    /// What "What is not ground" is told, as typed: the widest building or tree and the height above the ground in metres, the
+    /// steepest ground in percent, the cells in metres and what the slope adds. Empty takes the usual one.
+    widest: String,
+    steepest: String,
+    above: String,
+    cell: String,
+    slope_adds: String,
     /// Whether contours are at equal distances, and not at the heights that are typed.
     has_equal_steps: bool,
     interval: String,
@@ -181,6 +189,11 @@ impl Computing {
             light: Light::USUAL,
             statistic: Statistic::Median,
             within: String::new(),
+            widest: String::new(),
+            steepest: String::new(),
+            above: String::new(),
+            cell: String::new(),
+            slope_adds: String::new(),
             has_equal_steps: true,
             interval: String::new(),
             base: String::new(),
@@ -850,6 +863,95 @@ impl Computing {
         });
         self.use_one(ui, raster, around, task);
         self.show_end(ui, actions);
+    }
+
+    pub fn show_not_ground(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        let Chosen { raster, band } = chosen;
+        let usual = GroundFilter::default();
+        let hint = "In metres. Anything wider, such as a large hall, is taken for ground";
+        let empty = format!("{} m", usual.window);
+        field(
+            ui,
+            "Widest building or tree:",
+            &mut self.widest,
+            &empty,
+            hint,
+        );
+        let hint = "In percent, where 100 percent is as steep as 45 degrees. What rises more steeply stands on the ground";
+        let empty = format!("{} %", (usual.slope * 1e4).round() / 100.0);
+        field(ui, "Ground slopes up to:", &mut self.steepest, &empty, hint);
+        let hint = "In metres. What lies this much or less above or below the ground is ground, and more on slopes";
+        let empty = format!("{} m", usual.threshold);
+        field(
+            ui,
+            "Higher than the ground by:",
+            &mut self.above,
+            &empty,
+            hint,
+        );
+        note(
+            ui,
+            "Marks with 1 what stands on the ground, such as buildings and trees, after Pingel's SMRF. Correct the mask in the panel \
+             Edit, then fill the pixels it marks in the surface to get the bare ground.",
+        );
+        if raster.info.crs.is_none() {
+            let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
+            note(ui, text);
+        }
+        self.making.begin(("not-ground", Some(raster.layer())), 0);
+        self.making.look = Some(Style::from(Colours::Values(UniqueValues::new(1))));
+        ui.separator();
+        egui::CollapsingHeader::new("Area, cells and storage")
+            .id_salt("the new file")
+            .show(ui, |ui| {
+                let model = Model {
+                    name: raster.name,
+                    info: raster.info,
+                };
+                self.making.show_area(ui, model, around, actions);
+                note(ui, "The mask has the pixels of the file.");
+                let hint = "The ground is worked out on cells of this many metres, from the lowest pixel in each";
+                let empty = format!("{} m", usual.cell);
+                field(ui, "Cells of:", &mut self.cell, &empty, hint);
+                let hint = "So many times the slope of the ground is added to the height above it, since a small shift \
+                            gives a large difference on a slope";
+                let empty = usual.scalar.to_string();
+                field(ui, "The slope adds:", &mut self.slope_adds, &empty, hint);
+                self.making.show_storage(ui);
+                self.show_start_over(ui);
+            });
+        ui.separator();
+        let task = self
+            .ground_filter()
+            .map(|filter| Task::NotGround { band, filter });
+        self.use_one(ui, raster, around, task);
+        self.show_end(ui, actions);
+    }
+
+    /// What is typed for "What is not ground", or why it is not a number. The engine says what is out of range.
+    fn ground_filter(&self) -> Result<GroundFilter, String> {
+        let usual = GroundFilter::default();
+        let read = |text: &str, what: &str| match text.trim() {
+            "" => Ok(None),
+            text => (text.parse::<f64>().ok())
+                .filter(|it| it.is_finite())
+                .map(Some)
+                .ok_or_else(|| format!("{what} has to be a number.")),
+        };
+        let percent = read(&self.steepest, "The slope of the ground")?;
+        Ok(GroundFilter {
+            window: read(&self.widest, "The widest building or tree")?.unwrap_or(usual.window),
+            slope: percent.map_or(usual.slope, |percent| percent / 100.0),
+            threshold: read(&self.above, "The height above the ground")?.unwrap_or(usual.threshold),
+            scalar: read(&self.slope_adds, "What the slope adds")?.unwrap_or(usual.scalar),
+            cell: read(&self.cell, "The size of the cells")?.unwrap_or(usual.cell),
+        })
     }
 
     pub fn show_colours(

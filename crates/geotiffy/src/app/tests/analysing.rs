@@ -764,6 +764,67 @@ fn polygons_are_written_around_values_and_become_a_layer() {
 }
 
 #[test]
+fn what_is_not_ground_is_marked_in_a_new_layer_of_one_colour() {
+    // Ground that rises 2 m in 100, and on it a building 20 m square and 8 m high.
+    let building =
+        |column: usize, row: usize| (40..60).contains(&column) && (30..50).contains(&row);
+    let (folder, path) = file(|path| {
+        test_files::write_surface(path, (100, 80), 1.0, |column, row| {
+            0.02 * column as f32 + if building(column, row) { 8.0 } else { 0.0 }
+        });
+    });
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "What is not ground");
+    write_in(&mut window, "Widest building or tree:", "wide");
+    window.get_by_label("The widest building or tree has to be a number.");
+    assert!(!can_write(&window));
+    write_in(&mut window, "Widest building or tree:", "0");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains(
+        "the widest thing on the ground has to be a number of metres above 0",
+    );
+    assert!(!can_write(&window));
+    write_in(&mut window, "Widest building or tree:", "18");
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-not-ground.tif");
+    let mask = folder.path().join("mask.tif");
+    make(&mut window, Maker::Analysis, &mask);
+    let marked = stored(&mask).iter().filter(|&&value| value == 1.0).count();
+    assert!((380..=400).contains(&marked), "{marked} pixels marked");
+    assert_eq!(layers(&mut window), ["mask", "map"]);
+    assert!(matches!(style(&mut window, 0).colours, Colours::Values(_)));
+
+    // Each setting reaches the engine, as the record of the file says.
+    write_in(&mut window, "Ground slopes up to:", "30");
+    write_in(&mut window, "Higher than the ground by:", "3");
+    click(&mut window, "Area, cells and storage");
+    write_in(&mut window, "Cells of:", "2");
+    write_in(&mut window, "The slope adds:", "0.5");
+    let mut order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    order.record = true;
+    let other = folder.path().join("other.tif");
+    let result = other.clone();
+    let context = window.ctx.clone();
+    app(&mut window).write(Maker::Analysis, order, &context, move || Ok(Some(result)));
+    wait(&mut window, "the new file", is_quiet);
+    let raster = geotiffy_core::Raster::open(&other).unwrap();
+    let record = raster.made_by().unwrap().text();
+    let said = "wider than 18 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m";
+    assert!(record.contains(said), "{record}");
+
+    // Nothing is 10 m above the ground.
+    write_in(&mut window, "Higher than the ground by:", "10");
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    let none = folder.path().join("none.tif");
+    let result = none.clone();
+    app(&mut window).write(Maker::Analysis, order, &context, move || Ok(Some(result)));
+    wait(&mut window, "the new file", is_quiet);
+    assert!(!none.exists());
+    window.get_by_label_contains("nothing stands out from the ground: allow less height above it");
+}
+
+#[test]
 fn a_survey_is_lined_up_with_another_and_its_heights_brought_onto_unchanged_ground() {
     let folder = tempfile::tempdir().unwrap();
     // From 30 to 270 metres east and north of the corner of the mounds.

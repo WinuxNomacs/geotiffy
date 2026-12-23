@@ -758,8 +758,13 @@ impl Computed<'_> {
                 self.numbers.name(),
             )));
         }
-        if !has_data && self.work.is_some() {
-            return Err(Error::new("no pixel of the result has a value"));
+        if !has_data && let Some(work) = &self.work {
+            return Err(Error::new(match work.rule {
+                WorkRule::NotGround(_) => {
+                    "nothing stands out from the ground: allow less height above it"
+                }
+                _ => "no pixel of the result has a value",
+            }));
         }
         if !has_data && self.fill.is_some() {
             return Err(Error::new("the area to keep holds no data"));
