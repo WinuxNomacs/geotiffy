@@ -421,10 +421,10 @@ pub(crate) fn around_rows(
                 Statistic::Median => read[order[rank]],
                 _ => distinct[rank],
             };
-            let mut tree = Counts::new(match statistic {
-                Statistic::Median => order.len(),
-                _ => distinct.len(),
-            });
+            let mut tree = match statistic {
+                Statistic::Median => Counts::new(order.len(), false),
+                _ => Counts::new(distinct.len(), true),
+            };
             let mut held: Vec<usize> = Vec::new();
             for y in rows {
                 for at in held.drain(..) {
@@ -547,18 +547,19 @@ fn runs(
 struct Counts {
     /// Fenwick's tree, from 1.
     sums: Vec<i64>,
-    /// For the most common value: the most of each node of a tree over the ranks, with the leaves from `leaves` on.
+    /// For the most common value: the most of each node of a tree over the ranks, with the leaves from `leaves` on. Empty for
+    /// the median, which needs only the sums.
     most: Vec<i64>,
     leaves: usize,
     total: i64,
 }
 
 impl Counts {
-    fn new(ranks: usize) -> Counts {
+    fn new(ranks: usize, keeps_most: bool) -> Counts {
         let leaves = ranks.max(1).next_power_of_two();
         Counts {
             sums: vec![0; ranks + 1],
-            most: vec![0; 2 * leaves],
+            most: vec![0; if keeps_most { 2 * leaves } else { 0 }],
             leaves,
             total: 0,
         }
@@ -570,6 +571,9 @@ impl Counts {
         while at < self.sums.len() {
             self.sums[at] += change;
             at += at & at.wrapping_neg();
+        }
+        if self.most.is_empty() {
+            return;
         }
         let mut node = self.leaves + rank;
         self.most[node] += change;

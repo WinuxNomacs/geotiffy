@@ -493,6 +493,11 @@ Built on `clean-ground`, 2026-12-22 (commits "Statistics around each pixel: the 
   digits (1e-12 relative), since the sums start where the piece does. Live layers work each level out within the same distance in metres;
   only level 0 is checked against the bounds. MostCommon keeps the band's numbers; the others write Float32, or Float64 where the band has
   more digits.
+- **Timing** (2026-12-22, this Windows machine, 20 threads, the window check's sample of 2200 x 1500 pixels of 10 m, the program built
+  optimised; idle desktop apps only): within 1000 m, 100 pixels on each side, the median takes 4.9 s (20.1 s before the median stopped
+  keeping the tree of the most held, which only the most common value needs), the mean 0.7 s, the spread 0.7 s, the range 1.5 s, and the
+  most common value of 22 classes 1.8 s; the median within 500 m 1.9 s. So 100 pixels stays the bound: a drone surface of 20,000 x 20,000
+  pixels would take about 10 minutes for the widest median (scaled from this, not measured).
 - **Everywhere:** `geotiffy around mean|median|lowest|highest|range|spread|most-common ... --within METRES`; the tool "Around each pixel" in
   the panel "Analyse", with "Find:" and "Within:", as a file or a live layer ("Median of map"); Python's `raster.around`,
   `geotiffy.live_around` and `Layer(around=..., within=...)`. Projects keep it as `"around"` and `"within"` (version 6), and `--record` keeps
