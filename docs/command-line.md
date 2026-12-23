@@ -23,6 +23,7 @@ geotiffy index ndvi|ndre|ndwi|savi|evi|vari|exg|gli bands.tif ... new.tif [--ban
 geotiffy reclassify map.tif new.tif --row FROM,TO,NEW ... | --table FILE [--others ...] [--band N] [the options of convert]
 geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the options of convert]
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
+geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -858,6 +859,31 @@ Distances are metres on the ground, also for files in degrees or in Web Mercator
 names. The outermost pixels, and those beside gaps, get values too: the ground is taken to go on there
 as it does on the other side.
 
+## around
+
+Works out a statistic of the pixels around each one, in a band, into a new file: those whose middles lie `--within` a distance of
+its own, on the ground. Pixels without data, and those beyond the edge, are left out, and a pixel without data stays without.
+
+| | Result |
+|---|---|
+| `mean` | The mean of the values |
+| `median` | The middle one, or the mean of the two in the middle: single wrong values count for nothing |
+| `lowest` | The lowest value |
+| `highest` | The highest value |
+| `range` | The highest less the lowest |
+| `spread` | The standard deviation, over the count of the values |
+| `most-common` | The value that most pixels have, the lowest of those that tie. Only for whole numbers, such as classes |
+
+- `--within METRES`: at least the side of a pixel, and at most as far as 100 pixels on each side; a distance beyond either is an error
+  that says how far it may go. Where pixels are longer than they are wide, or the grid is turned, the pixels that count lie in an
+  ellipse of the grid, which is a circle on the ground.
+- A band of classes, which has a palette or few whole numbers, takes only `most-common`: the others mix its values.
+- `most-common` keeps the numbers of the band, and the others write fractions, 32 bits, or 64 where the band has more digits than those
+  hold. The unit stays that of the band.
+- `--band`: counted from 1, which is the default.
+
+Distances are metres on the ground, also for files in degrees or in Web Mercator.
+
 ## colours
 
 Writes a file as it looks on the map, in red, green and blue, with every pixel it has. `--style` names a style that the window has
@@ -1128,6 +1154,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   percent, and the `light` of a hillshade:
   `"live": { "terrain": "hillshade", "band": 1, "light": { "direction": 315, "height": 30, "exaggeration": 1, "several_sides": true }, "sources": [{ "layer": 3, "name": "Hills" }] }`.
   `"over": 30` fits it over that many metres, as `--over` does; zoomed out, it keeps the distance until the pixels are larger.
+  A statistic, as in [`around`](#around), reads a `band` of one layer, and `within` is its distance:
+  `"live": { "around": "median", "band": 1, "within": 25, "sources": [{ "layer": 2, "name": "Hills" }] }`.
   `layer` counts the project's layers from the top, from 1. Each source is a raster or another live layer, used by the formula, and
   none is the layer itself, also through others; at most 16 live layers lie between a layer and a file. The pixels are those of the
   first source that the formula uses. A project that breaks one of these is an error that names the layer.
@@ -1142,7 +1170,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   heights, from `distance` metres away, `heading` degrees clockwise from north, and `tilt` degrees from straight down (at most about 83).
   `exaggeration` (0.1 to 20) raises the heights, and `light` lights the ground as a relief. The window opens such a project in 3D;
   `picture` draws its map from above.
-- A project with a live terrain over a distance, or a live curvature, is version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- A project with a live terrain over a distance, a live curvature or a live statistic around each pixel is version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

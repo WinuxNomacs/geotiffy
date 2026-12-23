@@ -215,6 +215,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   the mean: above 0 where it is convex. In the window they are in "Find:" of "Terrain", with "Over a distance of:", also for a live
   layer, which keeps the distance when zoomed out. In Python it is `over=` of `raster.terrain`, `geotiffy.live_terrain` and
   `geotiffy.Layer`. A project with such a live layer is version 6, which earlier versions of Geotiffy cannot open.
+- **Statistics around each pixel:** `geotiffy around median ground.tif smooth.tif --within 5` gives each pixel the median of those
+  within 5 metres of it on the ground, and `mean`, `lowest`, `highest`, `range`, `spread` and `most-common` the others, also for large
+  files and distances of up to 100 pixels. A file of classes takes the most common value, which cleans specks out of it. In the window
+  it is the tool "Around each pixel" in "Analyse", also as a live layer; in Python `raster.around`, `geotiffy.live_around` and
+  `geotiffy.Layer(around=...)`. A project with such a live layer is version 6.
 
 ## 0.1.0 - 2026-12-16
 

@@ -1,12 +1,12 @@
 //! The tools of the panel "Analyse" that compute a new file: formulas, tables of new values, the removal of small patches, the
-//! shape of the ground, colours, contours, polygons, lining up, and where water runs.
+//! shape of the ground, statistics around each pixel, colours, contours, polygons, lining up, and where water runs.
 
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Candidate as Signs, Channel, Choice, Colours, Formula, Index, Levels, Light, LineFile, LiveOf,
-    Numbers, Part, Patches, Polygonize, Ramp, Reclassification, Row, Rule, Style, Task, Terrain,
-    UniqueValues, choose,
+    Numbers, Part, Patches, Polygonize, Ramp, Reclassification, Row, Rule, Statistic, Style, Task,
+    Terrain, UniqueValues, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -129,6 +129,10 @@ pub struct Computing {
     over: String,
     /// Kept while something else than the hillshade is chosen.
     light: Light,
+    /// What "Around each pixel" works out.
+    statistic: Statistic,
+    /// In metres, as typed.
+    within: String,
     /// Whether contours are at equal distances, and not at the heights that are typed.
     has_equal_steps: bool,
     interval: String,
@@ -172,6 +176,8 @@ impl Computing {
             terrain: Terrain::Slope { in_percent: false },
             over: String::new(),
             light: Light::USUAL,
+            statistic: Statistic::Median,
+            within: String::new(),
             has_equal_steps: true,
             interval: String::new(),
             base: String::new(),
@@ -785,6 +791,62 @@ impl Computing {
         self.show_end(ui, actions);
     }
 
+    pub fn show_around(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        let Chosen { raster, band } = chosen;
+        choice(ui, "Find:", statistic_text(self.statistic).0, |ui| {
+            for statistic in Statistic::ALL {
+                let name = statistic_text(statistic).0;
+                ui.selectable_value(&mut self.statistic, statistic, name);
+            }
+        });
+        note(ui, statistic_text(self.statistic).1);
+        let hint = "The pixels whose middles lie this many metres or less from that of a pixel, on the ground, count \
+                    for it. Those without data are left out, and a pixel without data stays without";
+        field(ui, "Within:", &mut self.within, "metres", hint);
+        let within = match self.within.trim() {
+            "" => Err("Type how many metres around each pixel count.".to_owned()),
+            text => (text.parse::<f64>().ok())
+                .filter(|within| within.is_finite() && *within > 0.0)
+                .ok_or_else(|| "The distance has to be a number of metres above 0.".to_owned()),
+        };
+        if raster.info.crs.is_none() {
+            let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
+            note(ui, text);
+        }
+        self.show_result(ui);
+        let statistic = self.statistic;
+        if self.is_live {
+            let text = "Worked out while the map is drawn, and again when the layer is edited. Zoomed out, it looks the \
+                        same until the pixels are larger than the distance.";
+            note(ui, text);
+            let live = within.clone().map(|within| LiveOf {
+                recipe: geotiffy_core::Recipe::Around {
+                    band,
+                    statistic,
+                    within,
+                },
+                sources: vec![(raster.name.to_owned(), raster.layer())],
+            });
+            let name = format!("{} of {}", statistic_text(statistic).0, raster.name);
+            return self.show_live_end(ui, live, name, None, actions);
+        }
+        self.making.begin(("around", Some(raster.layer())), 0);
+        self.show_new_file(ui, raster, around, "What suits", None, actions);
+        let task = within.map(|within| Task::Around {
+            band,
+            statistic,
+            within,
+        });
+        self.use_one(ui, raster, around, task);
+        self.show_end(ui, actions);
+    }
+
     pub fn show_colours(
         &mut self,
         ui: &mut Ui,
@@ -1312,6 +1374,33 @@ fn terrain_text(terrain: Terrain) -> (&'static str, &'static str) {
         Terrain::MeanCurvature => (
             "Mean curvature",
             "How the ground bends in every direction, on the mean, in 1/m: above 0 on a hilltop, below 0 in a hollow.",
+        ),
+    }
+}
+
+/// What it is called, and what it says.
+fn statistic_text(statistic: Statistic) -> (&'static str, &'static str) {
+    match statistic {
+        Statistic::Mean => ("Mean", "The mean of the values around each pixel."),
+        Statistic::Median => (
+            "Median",
+            "The middle one of the values around each pixel, or the mean of the two in the middle. Single wrong values \
+             count for nothing.",
+        ),
+        Statistic::Lowest => ("Lowest", "The lowest of the values around each pixel."),
+        Statistic::Highest => ("Highest", "The highest of the values around each pixel."),
+        Statistic::Range => (
+            "Range",
+            "The highest of the values around each pixel, less the lowest.",
+        ),
+        Statistic::Spread => (
+            "Spread",
+            "The standard deviation of the values around each pixel: how far they lie from their mean.",
+        ),
+        Statistic::MostCommon => (
+            "Most common value",
+            "The value that most pixels around each one have, the lowest of those that tie. For whole numbers, such \
+             as classes.",
         ),
     }
 }
