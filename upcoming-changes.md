@@ -512,7 +512,17 @@ Built and tested, on `vector-editing`:
 - The command `select` with `--where` (`crates/geotiffy/src/select.rs`, test in `tests/command_line.rs`, guide with the expressions in
   `docs/command-line.md`).
 
-Next: Python (features with coordinates, `select`, `save`), then the window: selecting on the map, the panel "Table", "Save as".
+- Python (`crates/python/src/vectors.rs`, `_vector.py`, tests in `tests/test_vectors.py`): `Vector.features()` with their shapes as
+  GeoJSON and `__geo_interface__` (Shapely 2.2.0 read them in a throwaway environment; GeoPandas not tried), `Vector.select`, `Vector.save`
+  with the warning `NotKept`.
+- The window (`app/table.rs`, `app/selection.rs`, tests in `app/tests/table.rs`): the panel "Table" below the map (rows drawn only in
+  sight, sorting and the summary of a column, "Filter" and "Select" by an expression, a click and Ctrl+click on rows, "Invert", "Clear",
+  "Only the selected"), picking on the map by a click, a rectangle or a polygon (`PlacedFeatures::touching` in the core), the selected
+  features drawn around in yellow on the map and in 3D (the first 200,000 corners of them), "Zoom to them", "Save them as", and "Table"
+  and "Save as" in the menu of a vector layer. Saving asks before what the format does not keep, and never replaces a file the map shows.
+
+Next: the real window (`features-table.ps1` of the skill check-window), each new test seen to fail once, the full suites on Windows and
+in el9, then the merge.
 
 ### What can go wrong (each gets a test)
 

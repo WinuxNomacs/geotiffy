@@ -166,6 +166,12 @@ well when the map shows it, "path" turned along one side of the path, each in bl
 its columns under "Results" (`vector-clicked.png`). Expect "style file exists: True". `check-windows.ps1` with the same file then shows it
 in the saved colours, with its labels.
 
+`features-table.ps1` takes the same file (delete its style first, or the fields keep the colours of `vectors.ps1`): it opens the panel
+"Table" below the map (`table.png`: five rows, kind and trees), sorts by "trees" (`table-sorted.png`, a triangle after the title and the
+summary below), selects the second row (`table-row.png`: that row highlighted and its feature drawn around in yellow), picks in a
+rectangle on the map (`table-rectangle.png`), selects `kind = 'wood'` (`table-expression.png`: the two woods), shows only those
+(`table-only.png`) and saves them through the dialog (`table-saved.png`, a new layer "woods" on top). Expect "woods.gpkg exists: True".
+
 `polygon-layers.ps1` uses those fields as the polygons of a layer. The program opens one file from the command line, so make a project of
 the fields over the hills with the Python of `crates/python/.venv`:
 `geotiffy.Project([geotiffy.Layer(fields), geotiffy.Layer(hills)]).save(f"{out}/two.geotiffy")`, and give it as `-File`. It chooses "The
