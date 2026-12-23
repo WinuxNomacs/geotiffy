@@ -13,7 +13,10 @@ use std::time::Duration;
 use eframe::egui::{self, Key, Modifiers, Ui};
 
 use super::canvas::shortcut;
-use geotiffy_core::{Change, Crs, Cut, Edit, Editing, LayerId, Level, RasterInfo, Saving, Spot};
+use geotiffy_core::{
+    Change, Crs, Cut, Edit, Editing, LayerId, Level, MOST_ROUNDS, RasterInfo, Saving, Spot,
+    WIDEST_KEEPING_EDGES,
+};
 
 use super::jobs::Opened;
 use super::layers::{Action, PolygonsFor, note, warning};
@@ -83,13 +86,14 @@ enum How {
     Raise,
     Multiply,
     Smooth,
+    KeepEdges,
     Level,
     Copy,
     Spikes,
 }
 
 impl How {
-    const ALL: [How; 9] = [
+    const ALL: [How; 10] = [
         How::Value,
         How::NoData,
         How::Fill,
@@ -99,6 +103,7 @@ impl How {
         How::Raise,
         How::Multiply,
         How::Smooth,
+        How::KeepEdges,
     ];
 
     fn name(self) -> &'static str {
@@ -109,6 +114,7 @@ impl How {
             How::Raise => "Raised or lowered",
             How::Multiply => "Multiplied",
             How::Smooth => "Smoothed",
+            How::KeepEdges => "Smoothed, keeping edges",
             How::Level => "Levelled to the ground around",
             How::Copy => "Copied from another layer",
             How::Spikes => "Spikes filled from around",
@@ -130,7 +136,13 @@ impl How {
                 "Multiply by:",
                 "What a click on the map shows is multiplied by it",
             )),
-            How::NoData | How::Fill | How::Smooth | How::Level | How::Copy | How::Spikes => None,
+            How::NoData
+            | How::Fill
+            | How::Smooth
+            | How::KeepEdges
+            | How::Level
+            | How::Copy
+            | How::Spikes => None,
         }
     }
 }
@@ -234,6 +246,12 @@ pub struct Editor {
     /// For spikes: how far around the median is taken, in metres, and how far they stand out from it.
     within: String,
     by: String,
+    /// For smoothing that keeps edges: their angle in degrees, how far around in pixels, the rounds, and the most a height may
+    /// change.
+    edges: String,
+    keeping_within: usize,
+    rounds: usize,
+    at_most: String,
     /// The width of the brush, in pixels of the file.
     size: f64,
     brush: Option<Brush>,
@@ -269,6 +287,10 @@ impl Editor {
             copying: Err("Choose a layer to copy from."),
             within: String::new(),
             by: String::new(),
+            edges: "15".to_owned(),
+            keeping_within: 5,
+            rounds: 5,
+            at_most: String::new(),
             size: 10.0,
             brush: None,
             stroke: Vec::new(),
@@ -797,6 +819,46 @@ impl Editor {
                 let hint = "Each pixel gets the mean of those with data this near, the nearer counting more";
                 radius_of_smoothing(ui, &mut self.radius, hint);
             }
+            How::KeepEdges => {
+                let hint = "Where the surface turns by more than this, as at the edge of a roof, a wall or a kerb, it stays \
+                            sharp: from more than 0 to 90 degrees";
+                field(ui, "Edges sharper than:", &mut self.edges, "degrees", hint);
+                let count = |ui: &mut Ui,
+                             label: &str,
+                             value: &mut usize,
+                             most: usize,
+                             suffix: &str,
+                             hint: &str| {
+                    steady(ui, label, |ui| {
+                        let name = ui.label(label);
+                        let drag = egui::DragValue::new(value).range(1..=most).suffix(suffix);
+                        ui.add(drag).labelled_by(name.id).on_hover_text(hint);
+                    });
+                };
+                let hint = "How far around the way the surface faces is smoothed";
+                count(
+                    ui,
+                    "Over:",
+                    &mut self.keeping_within,
+                    WIDEST_KEEPING_EDGES,
+                    " pixels",
+                    hint,
+                );
+                let hint = "In how many rounds the heights follow it: the more, the smoother";
+                count(ui, "Rounds:", &mut self.rounds, MOST_ROUNDS, "", hint);
+                let hint = "The most that a height may change, in the unit of the band";
+                field(
+                    ui,
+                    "Change heights by at most:",
+                    &mut self.at_most,
+                    "as much as it takes",
+                    hint,
+                );
+                note(
+                    ui,
+                    "Noise goes, and the edges of roofs, walls and kerbs stay sharp. Pixels without data stay so.",
+                );
+            }
             How::Level => {
                 let text = |level: Level| match level {
                     Level::Plane => "A plane through the pixels around",
@@ -1006,6 +1068,26 @@ impl Editor {
             How::Smooth => Change::Smooth {
                 radius: self.radius,
             },
+            How::KeepEdges => {
+                let edges = match self.edges.trim() {
+                    "" => return Err("Type the angle of the edges to keep."),
+                    text => (text.parse().ok())
+                        .ok_or("The angle of the edges has to be a number of degrees.")?,
+                };
+                let at_most = match self.at_most.trim() {
+                    "" => None,
+                    text => Some(
+                        (text.parse().ok())
+                            .ok_or("The most that a height may change has to be a number.")?,
+                    ),
+                };
+                Change::SmoothKeepingEdges {
+                    edges,
+                    within: self.keeping_within,
+                    rounds: self.rounds,
+                    at_most,
+                }
+            }
             How::Spikes => {
                 if numbers.len() != 1 {
                     return Err("Spikes are found in one band: choose one.");
