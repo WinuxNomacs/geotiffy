@@ -851,7 +851,7 @@ impl Editor {
                     ui,
                     "Change heights by at most:",
                     &mut self.at_most,
-                    "as much as it takes",
+                    "no limit",
                     hint,
                 );
                 note(
