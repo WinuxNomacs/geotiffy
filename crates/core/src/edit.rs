@@ -16,6 +16,7 @@ use crate::error::{Error, Result};
 use crate::gaps::{FARTHEST, Gaps, USUAL_REACH};
 use crate::identify::shortest;
 use crate::job::{OnProgress, report};
+use crate::made_by::name_of;
 use crate::new_file::{COMPANIONS, with_suffix};
 use crate::numbers::Numbers;
 use crate::overlay::{EditedView, Shown};
@@ -52,6 +53,11 @@ pub enum Spot {
         line: Vec<(f64, f64)>,
         crs: Option<Crs>,
         radius: f64,
+    },
+    /// Those that the first band of another raster file marks, with data other than 0 where they lie: its nearest pixel to the
+    /// middle of each. Such as a mask of what is not ground.
+    Marked {
+        file: PathBuf,
     },
     Everywhere,
 }
@@ -182,7 +188,7 @@ impl Edit {
                 bands,
                 meets_edge,
             } => {
-                let mut words = format!("copied from {}", crate::made_by::name_of(file));
+                let mut words = format!("copied from {}", name_of(file));
                 match bands.as_slice() {
                     [] => {}
                     [band] => words += &format!(", its band {band}"),
@@ -206,6 +212,7 @@ impl Edit {
                 crate::cut::Shape::Polygons(_) => "pixels in polygons".to_owned(),
             },
             Spot::Stroke { .. } => "pixels along a stroke".to_owned(),
+            Spot::Marked { file } => format!("the pixels that {} marks", name_of(file)),
             Spot::Everywhere => "every pixel".to_owned(),
         };
         let bands = match self.bands.as_slice() {
@@ -1382,6 +1389,7 @@ impl Editing {
                 return Ok((pixel, None));
             }
             Spot::Inside(cut) => cut,
+            Spot::Marked { file: marks } => return marked(file, marks),
             Spot::Stroke { line, crs, radius } => {
                 let is_real = |value: &f64| value.is_finite();
                 let points = line.iter().flat_map(|point| [point.0, point.1]);
@@ -1454,6 +1462,55 @@ impl Editing {
         });
         Ok((window, fill))
     }
+}
+
+/// The pixels of `file` that the first band of the file `marks` marks, read a few rows at a time, and the window around them.
+fn marked(file: &Raster, marks: &Path) -> Result<(Window, Option<Chosen>)> {
+    let other = Raster::open(marks)?;
+    other.number_band(1)?;
+    let plan = crate::task::values_together(&[(file, 1), (&other, 1)], true)?;
+    let values = plan.computed.as_ref().expect("they are always computed");
+    let width = plan.window.width;
+    let mut runs = Vec::new();
+    let mut y = 0;
+    values.rows(
+        &mut |_| std::ops::ControlFlow::Continue(()),
+        &mut |values, count| {
+            let pixels = width * count;
+            for row in values[pixels..2 * pixels].chunks_exact(width) {
+                let mut start = None;
+                for (x, &value) in row.iter().chain([&0.0]).enumerate() {
+                    let is_marked = value.is_finite() && value != 0.0;
+                    match (is_marked, start) {
+                        (true, None) => start = Some(x),
+                        (false, Some(first)) => {
+                            runs.push((y, first, x));
+                            start = None;
+                        }
+                        _ => {}
+                    }
+                }
+                y += 1;
+            }
+            Ok(())
+        },
+    )?;
+    if runs.is_empty() {
+        return Err(Error::new(format!(
+            "{} marks none of the pixels",
+            name_of(marks)
+        )));
+    }
+    let west = runs.iter().map(|run| run.1).min().unwrap_or_default();
+    let east = runs.iter().map(|run| run.2).max().unwrap_or_default();
+    let (north, south) = (runs[0].0, runs[runs.len() - 1].0 + 1);
+    let window = Window {
+        x: west,
+        y: north,
+        width: east - west,
+        height: south - north,
+    };
+    Ok((window, Some(Chosen::Runs(runs))))
 }
 
 /// What [`Editing::around_chosen`] hands the pixels around the chosen ones to, part by part.

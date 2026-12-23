@@ -526,6 +526,43 @@ fn an_edit_changes_the_pixels_whose_middle_is_inside_and_no_others() {
     assert!(unsaved(&editing, 1) == expected);
 }
 
+/// A mask with pixels twice as large as those of the file: each of its pixels marks four.
+#[test]
+fn the_pixels_that_another_file_marks_are_chosen() {
+    let (folder, path) = heights();
+    let mask = folder.path().join("mask.tif");
+    let marks = |x: usize, y: usize| match (x, y) {
+        (10..20, 5..10) | (100, 50) | (149, 60..62) => 1.0,
+        // No data, and 0, mark nothing.
+        (0..5, _) => f32::NAN,
+        _ => 0.0,
+    };
+    test_files::write_heights(&mask, (150, 100), (500_000.0, 4_983_000.0), 20.0, marks);
+    let mut editing = start(&path);
+    let spot = Spot::Marked { file: mask.clone() };
+    let edited = edit(&mut editing, &set(spot, &[7.0]));
+    assert_eq!(edited.pixels, 10 * 5 * 4 + 4 + 2 * 2 * 2);
+    let expected: Vec<f64> = (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .map(|(x, y)| match marks(x / 2, y / 2) == 1.0 {
+            true => 7.0,
+            false => f64::from(value(x, y)),
+        })
+        .collect();
+    assert!(unsaved(&editing, 1) == expected);
+
+    let nothing = folder.path().join("nothing.tif");
+    test_files::write_heights(
+        &nothing,
+        (150, 100),
+        (500_000.0, 4_983_000.0),
+        20.0,
+        |_, _| 0.0,
+    );
+    let error = failure(&mut editing, &set(Spot::Marked { file: nothing }, &[7.0]));
+    assert_eq!(error, "nothing.tif marks none of the pixels");
+}
+
 #[test]
 fn an_outline_in_another_coordinate_system_is_converted() {
     let (_folder, path) = heights();
