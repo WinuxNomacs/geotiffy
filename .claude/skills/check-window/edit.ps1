@@ -8,7 +8,7 @@ try {
   Start-Sleep -Seconds 2
   Press 'More for edited'; Press 'Edit'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit.png")
   Click 900 600; Enter-Number 'Value:' '400'; Press 'Change the pixels'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-pixel.png")
-  Choose 'Change:' 'A drawn outline'; Click 800 450; Click 1200 450; Click 1200 750; [Shot]::Click($h,800,750); [Shot]::Click($h,800,750); Start-Sleep 1
+  Choose 'Change:' 'A drawn outline'; Click 800 450; Click 1200 450; Click 1200 750; Click 800 750; [Shot]::Key($h,0x0D); Start-Sleep 1
   Choose 'They are:' 'Set to no data'; Press 'Change the pixels'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-outline.png")
   Press 'Undo'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-undone.png"); Press 'Redo'; Start-Sleep 1
   Choose 'Change:' 'A brush'; Choose 'They are:' 'Set to a value'; Enter-Number 'Value:' '400'
