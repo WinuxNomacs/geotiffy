@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "From raw surface to clean ground", with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "From raw surface to clean ground", with the user: drafted ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -381,6 +381,74 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: from raw surface to clean ground
+
+Drafted 2026-12-22 from theme 4 of [docs/arcgis-features.md](docs/arcgis-features.md) and the rows "Ground filter and smoothing", "Total
+curvature" and "Blur and other neighbourhood filters" of [the feature list](docs/qgis-raster-features.md). The surface of a drone survey
+holds noise, spikes, buildings and trees; this phase repairs it, smooths it without losing its edges, and measures its shape over a
+chosen distance. On branch `clean-ground`.
+
+### What the code has today
+
+Read on 2026-12-22.
+
+- **Terrain** (`crates/core/src/terrain.rs`): slope, aspect, hillshade, ruggedness, roughness and position, each from a pixel and the
+  eight around it only, as a file or a live layer (the tool "Terrain" in the panel "Analyse", `geotiffy terrain`, Python). No curvature.
+- **Edit** (`crates/core/src/retouch.rs`, `app/editing.rs`): where (the pixel clicked, a drawn rectangle or outline, the polygons of a
+  layer or a file, a brush, everything) and how (set to a value, to no data, filled from around them up to 100 pixels away
+  (`gaps.rs`), raised or lowered, multiplied, smoothed with a bell curve of at most 50 pixels (`smooth.rs`)), with undo.
+  Filling from around falls short for a large building, and on a slope.
+- **Contours** (`contours.rs`, `lines.rs`): every line on one DXF layer, `CONTOURS`; rings are kept however short. The style "Contour
+  lines" already draws every fifth line heavier.
+- **Nothing yet** for spikes, copying from another layer, smoothing that keeps edges, statistics around each pixel, or telling ground
+  from what stands on it. `warp_level` in `live.rs` already brings a file onto the pixels of another, which copying needs.
+- The list "Tool:" of the panel "Analyse" has 20 tools.
+
+### Design, in six parts
+
+Each part works in the window, the command line and Python, from one engine, by tiles with a margin, so a file of any size works.
+
+1. **Terrain over a distance, and curvature.** "Over a distance of: ... m" in the tool "Terrain" (empty: the eight around, as today). A
+   quadratic surface is fitted by least squares to the heights within that circle (Evans and Young; Wood, 1996: from training knowledge,
+   to be checked against their papers and Esri's Surface Parameters when built), and slope, aspect and hillshade come from it. New kinds:
+   profile curvature (along the fall), plan curvature (across it) and total curvature. Live layers work in metres, so a live slope over 30 m
+   looks the same zoomed in and out. `geotiffy terrain --over 30`, Python's `over=`. Tests against surfaces whose slope and curvature are
+   known (a plane, a sphere, a paraboloid), and against today's results when the distance is one pixel.
+2. **Statistics around each pixel.** A new tool "Around each pixel" in the panel "Analyse": within a circle in metres, the mean (a blur),
+   median, lowest, highest, range or spread of the pixels with data; the most common value for classes. A file or a live layer,
+   `geotiffy around`, Python's `raster.around`. The radius is bounded in pixels (a number set by timing it), and the median uses a running
+   histogram so that a wide circle stays fast. Tests against a direct count for each pixel.
+3. **Repairs in "Edit"**, each with undo, for any "where":
+   - "Levelled to the ground around": a plane fitted to the pixels just outside the chosen ones, or level at the lowest of them, for a
+     building on a slope where filling from around falls short.
+   - "Copied from another layer": the values of another raster layer, brought onto these pixels, with "Meet the heights at the edge"
+     (adds the median difference along the edge, for a patch from another survey).
+   - "Spikes filled from around": pixels that stand more than "Higher or lower than the ground around by: ... m" above or below the
+     median within "... m" are found in the chosen area, shown on the map with their count before anything changes, then filled.
+   `geotiffy edit --level`, `--copy-from`, `--spikes`, and the same in Python's edits.
+4. **Smoothing that keeps edges** (Sun and others, 2007, as Lindsay's tool does it: from training knowledge, to be checked against the
+   paper): the normals of the surface are smoothed where they differ by less than an angle, then the heights follow them, round after round.
+   Ours stops each pixel at "Change heights by at most: ... m" in total, where ArcGIS limits each round. Where it goes: the user's decision.
+5. **Index contours without tiny rings.** "Every fifth line on its own layer" in the tool "Contours" (DXF layer `INDEX`, and a column
+   `index` in the other formats) and "Leave out rings shorter than: ... m". `geotiffy contours --index-every 5 --shortest-ring 20`, Python.
+6. **Suggest what is not ground** (L): a simple morphological filter (Pingel and others, 2013: from training knowledge, to be checked) on
+   the surface gives a mask of what stands above the ground: buildings, trees, machines. The user corrects it with the brush, and "Filled
+   from around them" then gives the bare ground. Whether it is part of this phase: the user's decision.
+
+**Left for the review of the interface (Up next, 9):** grouping the list "Tool:", which grows to 21 with part 2.
+
+**3D:** every result is a raster or a vector layer, which the 3D view already drapes; the spikes found in part 3 are drawn over the ground
+as other marks are. Nothing is built twice.
+
+### What can go wrong (each gets a test)
+
+- A distance or radius smaller than a pixel, or larger than the bound: a plain message, never a crash.
+- The edge of the file and pixels without data inside the circle: they do not count, and a pixel with too few around has none.
+- Tiles: the result is the same for any tile size (checked against a whole-layer version, as for water flow).
+- Pixels that are not square, and a file in degrees: distances in metres on the ground, row by row, as `Ground` does for slope today.
+- Copying from a layer that does not cover the chosen pixels: those keep their values, and the panel says how many.
+- A file of classes: smoothing, levelling and statistics that mix values refuse it, as smoothing does today; "most common" works.
 
 ## Planning: can I trust this surface
 
