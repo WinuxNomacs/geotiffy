@@ -64,7 +64,7 @@ impl Features {
     pub fn summary(&self, column: usize, among: Option<&[usize]>) -> ColumnSummary {
         let count = among.map_or(self.len(), <[usize]>::len);
         let row = |index: usize| among.map_or(index, |among| among[index]);
-        let (counts, numbers) = match &self.entries[column] {
+        let (counts, numbers) = match &*self.entries[column] {
             Entries::Text(all) => {
                 let mut counts: HashMap<&Arc<str>, usize> = HashMap::new();
                 for index in 0..count {

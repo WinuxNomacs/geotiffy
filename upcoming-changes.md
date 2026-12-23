@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Next: part 2, editing values and columns. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Next: part 3, editing shapes. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -528,6 +528,76 @@ Built and tested, on `vector-editing`:
 
 Done and merged on 2026-12-23. Full suites before the merge passed on Windows (1339, Python 219) and in el9 (1336, Python 227); clippy, fmt,
 ruff, mypy and cargo deny are clean.
+
+### Plan of part 2: editing values and columns (2026-12-23)
+
+On branch `vector-editing-2`. "New layers" moves to part 3: an empty layer is of no use until shapes can be drawn into it.
+
+- **Features that are cheap to copy.** The corners, rings, shapes and each column are shared (`Arc`), so the window and the editing each hold
+  their own `Features`, and a change copies only the column it touches. Layers read through GDAL keep the number GDAL gives each feature
+  (its FID), so saving can find it again.
+- **`VectorEditing` in the core**, as `Editing` is for rasters: set a value in some features, calculate a column from an expression (into a
+  column there, or a new one whose kind the expression gives; a number into a column of whole numbers is rounded, and said so), add, remove and
+  rename a column. Each is a step of undo that keeps only the old values it replaced. Limits are checked before a change. It refuses to save
+  when the file changed outside since editing began.
+- **Saving back in its own format,** always into a new file first, checked, then swapped in:
+  - GeoPackage, GeoJSON and Shapefile: a copy of the file (with all of its parts) is changed through GDAL, feature by feature by its FID, and
+    column by column; then read back and compared. Other layers of a GeoPackage and everything GDAL does not touch stay as they were.
+  - KML, KMZ and GPX: a writer of our own copies the text of the file and writes anew only the values that changed, in the elements they
+    came from (`name`, `description`, `Data`, `SimpleData`, GPX's own fields and its extensions); a new column becomes `Data` in KML and an
+    extension in GPX. A KMZ keeps every other file in it as it was. A file not in UTF-8 is written in UTF-8, which is said before saving.
+  - CSV: rows that did not change are copied as they are; the others are written with the file's separator, quotes and decimal mark.
+  - DXF is read only: "Save as" instead.
+- **Command line:** `edit` takes a vector file: `--set column=expression` (with `--where`), `--add-column name:text|whole|number`,
+  `--remove-column`, `--rename old=new`. **Python:** `Vector.edit()`, with the same, undo and `save`.
+- **Window:** "Edit" in the menu of a vector layer starts editing in the panel "Table": a double-click on a cell changes it, a column's name
+  has "Rename" and "Remove" on a right click, and the panel has "Add column", "Calculate" (an expression into a column, for the selected
+  features or all), "Undo", "Redo" and "Save". Ctrl+Z, closing and the questions before closing work as for rasters.
+
+Steps, each committed when tested: the shared `Features` and FIDs; `VectorEditing`; saving through GDAL; KML, KMZ and GPX; CSV; the command
+line; Python; the window; the documents and the check of the real window.
+
+Progress (on `vector-editing-2`):
+
+- **Built and tested, 2026-12-23:** the shared `Features` and FIDs (`Shared` in `features.rs`); `VectorEditing` (`features/editing.rs`, 7
+  unit tests); saving through GDAL into a GeoPackage, GeoJSON or Shapefile (`features/updating.rs`, `NewFile::copy_from`; 6 tests in
+  `crates/core/tests/editing_features.rs`: a GeoPackage with another layer, undo after saving and saving again, GeoJSON in UTM, a
+  Shapefile with the files beside it and what it cuts short, a file changed outside, DXF refused, stopped halfway). Each test was seen to fail
+  on a break of the code it covers. Columns carry ids that never change while edited, so a step undone after a save still finds its column
+  in the file. Only the values that changed are written, so a date or a list read as a text stays as the file has it. Saving checks the
+  file's size and time against those when it was read (or last saved), and refuses if they differ.
+- **Built and tested, 2026-12-23: KML, KMZ and GPX** (`features/markup/rewriting.rs`; 6 more tests in `editing_features.rs`, each seen to
+  fail on a break). The readers now note where each value of a feature is in the text (`Spots` in `markup.rs`), and saving copies the text
+  with only the changed values written anew: replaced in place, taken out with their line, or added where the schema puts them (KML's
+  `name` and `description`, GPX's own elements in their order; other columns as `Data` in `ExtendedData`, or in GPX's `extensions`). A
+  KMZ is written anew by GDAL with every other file in it unpacked and packed again, the same bytes. A file not in UTF-8 is saved in UTF-8,
+  its declaration changed, and `not_kept` says so; it also says which columns without values a KML or GPX cannot keep. Refused: a GPX
+  column whose name is not an element's name, or that of one of GPX's own elements (`ele`, `link`, ...), and changes to `track` and
+  `segment` of track points, which the file does not hold. Read back, the columns are compared by name, since such a file has no order or
+  kind of its own for them.
+- **Built and tested, 2026-12-23: CSV and TXT** (`features/table_writing.rs`; 3 more tests, each seen to fail on a break). Features read
+  from a table now keep how it was read (`VectorInfo::table`). Rows that did not change, empty lines and rows without a place are copied
+  as they are; a changed row is written anew with the file's separator, quotes where a field needs them, and its decimal mark. A column
+  that goes or comes changes every row and the header; the columns of the place then move, and the editing reads the table so from then
+  on. `not_kept` says when a table without a header loses the names of columns, and when a file not in UTF-8 is saved in UTF-8.
+- **Built and tested, 2026-12-23: the command line** (`crates/geotiffy/src/edit_features.rs`; a test in `command_line.rs`, seen to fail on
+  four breaks). `edit` takes `--set` (with `--where`), `--add-column`, `--remove-column` and `--rename` for a file of features, made in
+  that order, into the file itself with `--in-place` or into a new GeoPackage, GeoJSON or Shapefile; with options for rasters it is
+  refused. Documented in `docs/command-line.md` ("edit", "Features").
+- **Built and tested, 2026-12-23: Python** (`crates/python/src/vector_editing.rs`, `geotiffy/_vector_editing.py`; 4 tests in
+  `test_vector_editing.py`, seen to fail on seven breaks, and an example in `docs/python.md`). `Vector.edit()` reads the file again and
+  returns a `VectorEditing`: `calculate` (with `where` or `rows`), `set`, `add_column`, `remove_column`, `rename_column`, undo and redo,
+  `columns`, `features` and `select` as edited, `save` (with `NotKept` warnings first; the `Vector` tells of the new file afterwards, and
+  a table without a header is read with its place columns where they moved), `save_as` and `with`, which warns of unsaved edits.
+- **Built and tested, 2026-12-23: the window** (`crates/geotiffy/src/app/feature_editing.rs`, the panel "Table" in `app/table.rs`; 2 tests
+  in `app/tests/table.rs`, seen to fail on eight breaks). "Edit" in the menu of a vector layer opens the panel "Table" with a row "Editing:"
+  ("Undo", "Redo", "Save", "Done", "Add column", "Calculate" for the selected or all); a double-click on a cell changes it, a right click on a
+  column's name renames or removes it. Each step runs in the background; the map shows the features as edited. Ctrl+Z, Ctrl+Y and Ctrl+S,
+  the mark of unsaved edits in the panel "Layers", and the questions before removing the layer or closing work as for rasters. A GeoJSON now
+  keeps a new column that has no values yet (GDAL leaves a field out of a feature that was never given it), with a test.
+- **Done, 2026-12-23:** the documents (README, CHANGELOG, `docs/command-line.md`) and the check of the real window (`features-editing.ps1` in
+  the skill `check-window`: adds and calculates columns, undoes, changes a cell by a double-click, and saves). Windows: 1365 Rust tests and
+  223 Python tests pass; Linux (el9): 1362 and 231. clippy, fmt, ruff, mypy and cargo deny are clean. Merged into `main`.
 
 ### What can go wrong (each gets a test)
 

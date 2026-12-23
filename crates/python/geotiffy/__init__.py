@@ -76,6 +76,7 @@ from ._tools import (
     stack,
 )
 from ._vector import Column, Feature, FileLayer, NotKept, Vector, layers, open_points, open_vector
+from ._vector_editing import VectorEdited, VectorEditing
 from ._writing import NewRaster, create, write
 
 __all__ = [
@@ -135,6 +136,8 @@ __all__ = [
     "UnsavedEdits",
     "ValueCounts",
     "Vector",
+    "VectorEdited",
+    "VectorEditing",
     "VectorStyle",
     "Viewshed",
     "Volume",

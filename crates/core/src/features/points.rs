@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::{
     Column, Entries, Features, Holds, MOST_BYTES, MOST_COLUMNS, MOST_SHARED, Reading, ShapeKind,
-    VectorInfo, is_a_place,
+    Shared, VectorInfo, is_a_place,
 };
 use crate::error::{Error, Result, printable};
 use crate::job::{OnProgress, report};
@@ -168,7 +168,9 @@ impl TableGuess {
 pub struct PointTable {
     path: PathBuf,
     file_size: u64,
-    text: String,
+    pub(super) text: String,
+    /// What the file is written in, when it is not UTF-8.
+    pub(super) written_in: Option<&'static str>,
 }
 
 impl PointTable {
@@ -529,7 +531,12 @@ impl PointTable {
         })
     }
 
-    fn points(&self, layout: &TableLayout, on_progress: OnProgress) -> Result<Features> {
+    /// The names in its header when it has one, as the layout says, how many columns it has, and which of them are the
+    /// columns of its features: all but those of the place.
+    pub(super) fn shape(
+        &self,
+        layout: &TableLayout,
+    ) -> Result<(Option<Vec<String>>, usize, Vec<usize>)> {
         let guess = self.guess(Some(layout.separator), Some(layout.decimal));
         // The names are those of the first row when the layout says so, whatever the guess makes of it.
         let header = match layout.has_header {
@@ -558,6 +565,11 @@ impl PointTable {
         let kept: Vec<usize> = (0..count)
             .filter(|it| !places.contains(&Some(*it)))
             .collect();
+        Ok((header, count, kept))
+    }
+
+    fn points(&self, layout: &TableLayout, on_progress: OnProgress) -> Result<Features> {
+        let (header, _, kept) = self.shape(layout)?;
         let total = self.text.len();
         report(on_progress, 0, 1)?;
 
@@ -614,7 +626,9 @@ impl PointTable {
             kinds: [0; 3],
             without_place: 0,
             found: Features {
-                entries: columns.iter().map(|it| Entries::new(it.holds)).collect(),
+                entries: (columns.iter())
+                    .map(|it| Entries::new(it.holds).into())
+                    .collect(),
                 info: VectorInfo {
                     path: self.path.clone(),
                     layer: None,
@@ -634,17 +648,19 @@ impl PointTable {
                     corners: 0,
                     heights: None,
                     columns,
+                    table: Some(layout.clone()),
                 },
-                corners: Vec::new(),
-                heights: Vec::new(),
-                above_ground: Vec::new(),
-                rings: Vec::new(),
-                shapes: Vec::new(),
-                ends: Vec::new(),
+                corners: Shared::default(),
+                heights: Shared::default(),
+                above_ground: Shared::default(),
+                rings: Shared::default(),
+                shapes: Shared::default(),
+                ends: Shared::default(),
+                fids: Shared::default(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
                 looks: Vec::new(),
-                look_of: Vec::new(),
+                look_of: Shared::default(),
             },
         };
         let (mut left_out, mut first_left_out) = (0, None);
@@ -681,7 +697,7 @@ impl PointTable {
             for (index, &column) in kept.iter().enumerate() {
                 let field = fields.get(column).filter(|field| !field.is_empty());
                 let mut text_size = 0;
-                match &mut reading.found.entries[index] {
+                match &mut *reading.found.entries[index] {
                     Entries::Whole(all) => all.push(field.and_then(|it| it.parse().ok())),
                     Entries::Number(all) => {
                         all.push(field.and_then(|it| number(it, layout.decimal)))
@@ -775,12 +791,15 @@ fn read(path: &Path) -> Result<PointTable> {
         )));
     }
     let bytes = fs::read(&path).map_err(cannot)?;
-    let text = match bytes.as_slice() {
-        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
-        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+    let (text, written_in) = match bytes.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => (utf16(rest, u16::from_le_bytes), Some("UTF-16")),
+        [0xFE, 0xFF, rest @ ..] => (utf16(rest, u16::from_be_bytes), Some("UTF-16")),
         _ => match String::from_utf8(bytes) {
-            Ok(text) => text,
-            Err(not) => not.into_bytes().into_iter().map(windows_1252).collect(),
+            Ok(text) => (text, None),
+            Err(not) => (
+                not.into_bytes().into_iter().map(windows_1252).collect(),
+                Some("Windows-1252"),
+            ),
         },
     };
     if text.contains('\0') {
@@ -790,6 +809,7 @@ fn read(path: &Path) -> Result<PointTable> {
         path,
         file_size,
         text,
+        written_in,
     })
 }
 
@@ -853,29 +873,32 @@ pub(super) fn kind(field: &str, decimal: DecimalMark) -> Holds {
 }
 
 /// The rows of a table, one after the other. Empty lines are no rows.
-struct Rows<'a> {
-    text: &'a str,
+pub(super) struct Rows<'a> {
+    pub(super) text: &'a str,
     separator: Separator,
     /// Where the next row begins, in bytes.
     at: usize,
     /// The line that the next row begins in, counted from 1.
     line: usize,
+    /// Where the last row is in the text, without the end of its line.
+    pub(super) row: std::ops::Range<usize>,
 }
 
 impl<'a> Rows<'a> {
-    fn new(text: &'a str, separator: Separator) -> Self {
+    pub(super) fn new(text: &'a str, separator: Separator) -> Self {
         Rows {
             // A mark that some programs put in front of UTF-8.
             text: text.strip_prefix('\u{feff}').unwrap_or(text),
             separator,
             at: 0,
             line: 1,
+            row: 0..0,
         }
     }
 
     /// Puts the fields of the next row into `fields`, without the spaces around them and without the quotes that hold
     /// them together. Says in which line the row began, or `None` at the end.
-    fn next(&mut self, fields: &mut Vec<Cow<'a, str>>) -> Option<usize> {
+    pub(super) fn next(&mut self, fields: &mut Vec<Cow<'a, str>>) -> Option<usize> {
         let bytes = self.text.as_bytes();
         let between = match self.separator {
             Separator::Comma => Some(b','),
@@ -960,6 +983,7 @@ impl<'a> Rows<'a> {
                     Some(_) => {}
                 }
             }
+            self.row = self.at..at;
             // The end of the line: one of the two signs, or both.
             if bytes.get(at) == Some(&b'\r') {
                 at += 1;

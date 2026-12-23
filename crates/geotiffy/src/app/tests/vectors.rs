@@ -59,12 +59,16 @@ fn a_vector_file_alone_is_shown_whole_with_its_description() {
     assert!((all.west, all.north) == (3.005, 44.995), "{all:?}");
     assert!(is_within(&all, &view), "{view:?}");
 
-    // Nothing that works on pixels is offered.
+    // Nothing that works on pixels is offered. "Edit" edits the values and columns of the features.
     click(&mut window, "More for areas");
-    for missing in ["Export", "Edit", "Analyse"] {
+    for missing in ["Export", "Analyse"] {
         assert!(window.query_by_label(missing).is_none(), "{missing}");
     }
     window.get_by_label("Zoom to layer");
+    click(&mut window, "Edit");
+    let app = super::app(&mut window);
+    assert!(app.vectors[&layer].edits.is_some());
+    assert!(app.panels[crate::app::TABLE].is_open);
 }
 
 #[test]

@@ -275,13 +275,13 @@ impl PlacedFeatures {
             _ => None,
         };
         let corners = conversion.map(|conversion| {
-            let mut all = features.corners.clone();
+            let mut all = features.corners.to_vec();
             for part in all.chunks_mut(CONVERTED_AT_ONCE) {
                 conversion.convert(part);
             }
             all
         });
-        let on_map = corners.as_deref().unwrap_or(&features.corners);
+        let on_map = corners.as_deref().unwrap_or(&features.corners[..]);
 
         let mut boxes = Vec::new();
         let mut order = Vec::new();

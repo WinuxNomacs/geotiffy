@@ -833,7 +833,9 @@ impl App {
 
     fn saved_text(&self, file: &Path) -> String {
         let edited: Vec<&str> = (self.map.layers().iter())
-            .filter(|layer| self.editing.is_at_risk(layer.id()))
+            .filter(|layer| {
+                self.editing.is_at_risk(layer.id()) || self.features_at_risk(layer.id())
+            })
             .map(|layer| layer.name.as_str())
             .collect();
         let saved = format!("Saved the project {}.", file.display());

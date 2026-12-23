@@ -256,3 +256,149 @@ fn picking_ends_when_the_panel_closes() {
     click(&mut window, "Close the panel Table");
     assert!(!app(&mut window).table.is_picking());
 }
+
+/// The names of the columns of the layer of the table, as the window shows them now.
+fn column_names(window: &mut Window) -> Vec<String> {
+    let app = app(window);
+    let layer = app.table.layer.unwrap();
+    let columns = &app.vectors[&layer].features.info().columns;
+    columns.iter().map(|column| column.name.clone()).collect()
+}
+
+fn entries(window: &mut Window, column: usize) -> Vec<Option<String>> {
+    let app = app(window);
+    let features = &app.vectors[&app.table.layer.unwrap()].features;
+    (0..features.len())
+        .map(|row| {
+            features.entry(row, column).map(|entry| match entry {
+                geotiffy_core::Entry::Text(text) => text.to_owned(),
+                geotiffy_core::Entry::Whole(number) => number.to_string(),
+                geotiffy_core::Entry::Number(number) => number.to_string(),
+            })
+        })
+        .collect()
+}
+
+fn said(window: &mut Window) -> Option<Result<String, String>> {
+    let app = app(window);
+    let layer = app.table.layer.unwrap();
+    app.vectors[&layer].edits.as_ref()?.said.clone()
+}
+
+/// A double-click on the first cell of a row, after a pause that keeps it from joining an earlier click.
+fn double_click_first_cell(window: &mut Window, row: &str) {
+    window.run_steps(30);
+    let place = window.get_by_label(row).rect();
+    let at = pos2(place.left() + 60.0, place.center().y);
+    window.hover_at(at);
+    window.step();
+    for _ in 0..2 {
+        window.drag_at(at);
+        window.drop_at(at);
+        window.step();
+    }
+    window.run_steps(2);
+}
+
+#[test]
+fn the_features_are_edited_in_the_table_and_saved_into_their_file() {
+    let (_folder, path, mut window) = open_fields();
+    click(&mut window, "Edit");
+    assert!(!is_enabled(&window, "Undo") && !is_enabled(&window, "Save"));
+
+    write_in(&mut window, "Name of the new column", "note");
+    click(&mut window, "Add column");
+    wait(&mut window, "the new column", is_quiet);
+    assert_eq!(column_names(&mut window), ["field", "note"]);
+    write_in(&mut window, "Column to calculate", "letters");
+    write_in(&mut window, "Expression to calculate", "length(field)");
+    click(&mut window, "Calculate");
+    wait(&mut window, "the calculated column", is_quiet);
+    assert_eq!(column_names(&mut window), ["field", "note", "letters"]);
+    let letters = ["5", "5", "4", "5", "4"].map(|it| Some(it.to_owned()));
+    assert_eq!(entries(&mut window, 2), letters);
+    assert_eq!(
+        said(&mut window),
+        Some(Ok("5 features set in \"letters\".".into()))
+    );
+
+    double_click_first_cell(&mut window, "Feature 2");
+    write_in(&mut window, "Value of the cell", "west");
+    assert_eq!(entries(&mut window, 0)[1].as_deref(), Some("west"));
+    window.get_by_label("Sort by note").click_secondary();
+    window.run_steps(4);
+    write_in(&mut window, "New name of the column", "remark");
+    assert_eq!(column_names(&mut window), ["field", "remark", "letters"]);
+    window.get_by_label("Sort by letters").click_secondary();
+    window.run_steps(4);
+    click(&mut window, "Remove");
+    wait(&mut window, "the column gone", is_quiet);
+    assert_eq!(column_names(&mut window), ["field", "remark"]);
+
+    // Ctrl+Z takes it back, and "Redo" makes it again.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    wait(&mut window, "the column back", is_quiet);
+    assert_eq!(column_names(&mut window), ["field", "remark", "letters"]);
+    click(&mut window, "Redo");
+    wait(&mut window, "the column gone again", is_quiet);
+    assert_eq!(column_names(&mut window), ["field", "remark"]);
+    window.get_by_label("Edited, and not saved yet.");
+    assert!(!is_enabled(&window, "Done"));
+
+    click(&mut window, "Save");
+    wait(&mut window, "the saved file", is_quiet);
+    let text = fs::read_to_string(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let properties: Vec<&serde_json::Value> = (saved["features"].as_array().unwrap().iter())
+        .map(|feature| &feature["properties"])
+        .collect();
+    assert_eq!(properties[1]["field"], "west");
+    assert!(
+        properties
+            .iter()
+            .all(|it| it["remark"].is_null() && it.get("letters").is_none())
+    );
+    let message = said(&mut window).unwrap().unwrap();
+    assert!(
+        message.starts_with("Saved ") && message.ends_with("fields.geojson."),
+        "{message}"
+    );
+    assert!(
+        window
+            .query_by_label("Edited, and not saved yet.")
+            .is_none()
+    );
+    // The edits can still be taken back, and saved again.
+    assert!(is_enabled(&window, "Undo") && !is_enabled(&window, "Save"));
+    click(&mut window, "Done");
+    assert!(
+        app(&mut window)
+            .vectors
+            .values()
+            .all(|shown| shown.edits.is_none())
+    );
+}
+
+#[test]
+fn removing_a_layer_with_edits_of_its_features_asks_to_save_them_first() {
+    let (_folder, path, mut window) = open_fields();
+    let before = fs::read_to_string(&path).unwrap();
+    click(&mut window, "Edit");
+    write_in(&mut window, "Column to calculate", "field");
+    write_in(&mut window, "Expression to calculate", "upper(field)");
+    click(&mut window, "Calculate");
+    wait(&mut window, "the calculated column", is_quiet);
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+    click(&mut window, "More for fields");
+    click(&mut window, "Remove from the map");
+    window.get_by_label("The layer fields has edits that are not saved.");
+    click(&mut window, "Save the edits");
+    wait(&mut window, "the saved file", is_quiet);
+    window.run_steps(4);
+
+    assert!(layers(&mut window).is_empty());
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["features"][1]["properties"]["field"], "NORTH");
+}

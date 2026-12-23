@@ -6,6 +6,7 @@ mod compute;
 mod console;
 mod convert;
 mod edit;
+mod edit_features;
 mod flow;
 mod info;
 mod interrupt;

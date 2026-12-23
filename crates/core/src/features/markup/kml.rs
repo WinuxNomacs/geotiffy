@@ -1,10 +1,13 @@
 //! The places of a KML file. Each folder that holds places is a layer, and so are the places outside of any folder.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use quick_xml::events::BytesStart;
 
-use super::{Collector, Handler, Place, Progress, Ring, attribute, corners, numeral, walk};
+use super::{
+    Collector, Handler, Place, Progress, Ring, Spot, Spots, Tags, attribute, corners, numeral, walk,
+};
 use crate::error::Result;
 use crate::features::{FileLook, MOST_LAYERS, ShapeKind};
 use crate::placed_features::VectorStyle;
@@ -160,6 +163,8 @@ struct Shaping {
     rings: Vec<Ring>,
     /// Whether some of its corners were not numbers, which makes it none.
     is_broken: bool,
+    /// Where its `altitudeMode` is, when that is asked for.
+    mode_spot: Option<Spot>,
 }
 
 /// A `Placemark` that is being read.
@@ -174,6 +179,12 @@ struct Reading {
     style_url: Option<String>,
     /// A style of its own, over the one that it names.
     style: Option<Written>,
+    /// How deep the `Placemark` is.
+    depth: usize,
+    /// Where it is in the text, when that is asked for.
+    spots: Option<Spots>,
+    /// Where the `Data` or `SimpleData` that is being read begins.
+    data_at: usize,
 }
 
 struct Kml<'c> {
@@ -310,6 +321,9 @@ impl Kml<'_> {
         if let Some(mode) = &shaping.mode {
             reading.place.value("altitudeMode", mode);
         }
+        if let (Some(spots), Some(spot)) = (&mut reading.spots, shaping.mode_spot.clone()) {
+            spots.value("altitudeMode", spot);
+        }
         if shaping.is_broken || !reading.is_wanted {
             return;
         }
@@ -355,7 +369,12 @@ impl Kml<'_> {
 }
 
 impl<'a> Handler<'a> for Kml<'_> {
-    fn start(&mut self, path: &[&'a [u8]], element: &BytesStart<'a>) -> Result<()> {
+    fn start(
+        &mut self,
+        path: &[&'a [u8]],
+        element: &BytesStart<'a>,
+        tag: &Range<usize>,
+    ) -> Result<()> {
         let name = path[path.len() - 1];
         match name {
             b"Document" | b"Folder" => {
@@ -371,16 +390,21 @@ impl<'a> Handler<'a> for Kml<'_> {
             b"Placemark" if self.reading.is_none() => {
                 let container = self.open.last().copied().unwrap_or(0);
                 let layer = self.layer_of(container);
+                let is_wanted = self.collector.wants(layer);
                 self.reading = Some(Reading {
                     layer,
-                    is_wanted: self.collector.wants(layer),
+                    is_wanted,
                     kinds: [false; 3],
                     place: Place::default(),
                     shaping: Vec::new(),
                     data: None,
                     style_url: None,
                     style: None,
+                    depth: path.len(),
+                    spots: (is_wanted && self.collector.spots()).then(|| Spots::new(tag.clone())),
+                    data_at: 0,
                 });
+                return Ok(());
             }
             b"NetworkLink" => self.links += 1,
             b"Style" => {
@@ -404,6 +428,13 @@ impl<'a> Handler<'a> for Kml<'_> {
         let Some(reading) = &mut self.reading else {
             return Ok(());
         };
+        if let Some(spots) = &mut reading.spots {
+            let depth = path.len() - reading.depth;
+            let is_in_bag = depth != 2 || path[reading.depth] == b"ExtendedData";
+            if is_in_bag {
+                spots.child(depth, name, tag, b"ExtendedData");
+            }
+        }
         if is_shape(name, path) {
             let kind = match name {
                 b"Point" | b"Model" => ShapeKind::Points,
@@ -417,15 +448,17 @@ impl<'a> Handler<'a> for Kml<'_> {
                 outline: None,
                 rings: Vec::new(),
                 is_broken: false,
+                mode_spot: None,
             });
         }
         if matches!(name, b"Data" | b"SimpleData") {
             reading.data = attribute(element, b"name");
+            reading.data_at = tag.start;
         }
         Ok(())
     }
 
-    fn end(&mut self, path: &[&'a [u8]], text: &str, _: bool) -> Result<()> {
+    fn end(&mut self, path: &[&'a [u8]], text: &str, _: bool, tags: &Tags) -> Result<()> {
         let name = path[path.len() - 1];
         let parent: &[u8] = path.len().checked_sub(2).map_or(b"", |at| path[at]);
         match name {
@@ -440,8 +473,16 @@ impl<'a> Handler<'a> for Kml<'_> {
             b"Document" | b"Folder" if self.open.len() > 1 => {
                 self.open.pop();
             }
-            b"Placemark" => {
-                if let Some(reading) = self.reading.take() {
+            b"Placemark"
+                if self
+                    .reading
+                    .as_ref()
+                    .is_some_and(|it| it.depth == path.len()) =>
+            {
+                if let Some(mut reading) = self.reading.take() {
+                    if let Some(spots) = &mut reading.spots {
+                        spots.feature.end = tags.end.clone();
+                    }
                     let place = reading.is_wanted.then(|| {
                         let styles = self.known.unwrap_or(&self.styles);
                         let named = reading
@@ -459,6 +500,7 @@ impl<'a> Handler<'a> for Kml<'_> {
                         };
                         Place {
                             look: written.map(|it| it.look()),
+                            spots: reading.spots,
                             ..reading.place
                         }
                     });
@@ -564,32 +606,67 @@ impl<'a> Handler<'a> for Kml<'_> {
             return Ok(());
         };
         let place = &mut reading.place;
+        let is_own = path.len() == reading.depth + 1;
+        let column = match (name, parent) {
+            (b"name", b"Placemark") if is_own => Some("name"),
+            (b"description", b"Placemark") if is_own => Some("description"),
+            (b"when", b"TimeStamp") => Some("time"),
+            (b"begin", b"TimeSpan") => Some("begin"),
+            (b"end", b"TimeSpan") => Some("end"),
+            _ => None,
+        };
+        if let Some(column) = column {
+            place.value(column, text);
+            if let Some(spots) = &mut reading.spots {
+                spots.value(column, tags.spot(text));
+            }
+            return Ok(());
+        }
+        if name == b"ExtendedData"
+            && is_own
+            && let Some(bag) = reading.spots.as_mut().and_then(|it| it.bag.as_mut())
+            && bag.start == tags.start
+        {
+            bag.end = tags.end.clone();
+        }
         match (name, parent) {
-            (b"name" | b"description", b"Placemark") => place.value(
-                if name == b"name" {
-                    "name"
-                } else {
-                    "description"
-                },
-                text,
-            ),
-            (b"when", b"TimeStamp") => place.value("time", text),
-            (b"begin", b"TimeSpan") => place.value("begin", text),
-            (b"end", b"TimeSpan") => place.value("end", text),
             (b"styleUrl", b"Placemark") => reading.style_url = Some(text.to_owned()),
             (b"value", b"Data") => {
                 if let Some(data) = &reading.data {
                     place.value(data, text);
+                    if let Some(spots) = &mut reading.spots {
+                        // The rest of the `Data` is known at its end.
+                        let spot = Spot {
+                            holder: reading.data_at..tags.whole().end,
+                            ..tags.spot(text)
+                        };
+                        spots.value(data, spot);
+                    }
                 }
+            }
+            (b"Data", _) => {
+                if let (Some(data), Some(spots)) = (&reading.data, &mut reading.spots)
+                    && let Some((_, spot)) = spots.values.iter_mut().find(|(name, _)| name == data)
+                    && spot.holder.start == reading.data_at
+                {
+                    spot.holder.end = tags.whole().end;
+                }
+                reading.data = None;
             }
             (b"SimpleData", _) => {
                 if let Some(data) = reading.data.take() {
                     place.value(&data, text);
+                    if let Some(spots) = &mut reading.spots {
+                        spots.value(&data, tags.spot(text));
+                    }
                 }
             }
             (b"altitudeMode", _) if is_shape(parent, &path[..path.len() - 1]) => {
                 if let Some(shaping) = reading.shaping.last_mut() {
                     shaping.mode = Some(text.trim().to_owned());
+                    if reading.spots.is_some() {
+                        shaping.mode_spot = Some(tags.spot(text));
+                    }
                 }
             }
             (b"coordinates", _) if reading.is_wanted => {

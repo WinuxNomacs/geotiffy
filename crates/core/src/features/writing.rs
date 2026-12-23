@@ -15,10 +15,10 @@ use crate::lines::{LineFile, in_transaction};
 use crate::new_file::NewFile;
 
 /// How long the name of a column of a Shapefile can be, in bytes.
-const SHAPEFILE_NAME: usize = 10;
+pub(super) const SHAPEFILE_NAME: usize = 10;
 
 /// How long a text of a Shapefile can be, in bytes.
-const SHAPEFILE_TEXT: usize = 254;
+pub(super) const SHAPEFILE_TEXT: usize = 254;
 
 /// How many features are written between two reports of progress.
 const BETWEEN_REPORTS: usize = 4096;
@@ -88,7 +88,7 @@ impl Features {
                 }
                 let mut cut = 0;
                 for entries in &self.entries {
-                    if let Entries::Text(all) = entries {
+                    if let Entries::Text(all) = &**entries {
                         cut += rows()
                             .filter(|&feature| {
                                 all[feature].as_ref().is_some_and(|text| text.len() > SHAPEFILE_TEXT)
@@ -265,7 +265,7 @@ impl Features {
             }
             let mut written = Feature::new(layer.defn())?;
             for (column, entries) in self.entries.iter().enumerate() {
-                match entries {
+                match &**entries {
                     Entries::Text(all) => {
                         if let Some(text) = &all[feature] {
                             written.set_field_string(column, text)?;

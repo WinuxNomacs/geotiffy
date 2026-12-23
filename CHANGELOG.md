@@ -33,6 +33,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   true. In Python, `Vector.features()` gives the features with their shapes as GeoJSON (`__geo_interface__`, which Shapely reads),
   `Vector.select(where)` the rows for an expression, and `Vector.save("south.gpkg", where=...)` writes them, warning with `NotKept` of what
   the format loses.
+- **Editing features:** "Edit" in the menu of a vector layer changes the values and columns of its features in the panel "Table": a cell by
+  a double-click, a column calculated from an expression for all features or the selected ones, columns added, renamed and removed, with
+  undo and redo. Saving writes into the file itself, in its own format: GeoPackage, GeoJSON and Shapefile through GDAL, and KML, KMZ, GPX,
+  CSV and TXT by Geotiffy, which keeps all of the text that the edits do not touch. The new version is checked before it takes the file's
+  place, and a file changed outside since it was read is refused. A DXF file is only read. `geotiffy edit buildings.gpkg --in-place --set
+  "height=height * 0.3048"` does the same on the command line (`--where`, `--add-column`, `--remove-column`, `--rename`), and
+  `Vector.edit()` in Python.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

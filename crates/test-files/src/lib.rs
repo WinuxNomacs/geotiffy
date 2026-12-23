@@ -1708,6 +1708,50 @@ pub fn write_zip(path: &Path, files: &[(&str, &[u8])]) {
     write_zip_saying(path, &files);
 }
 
+/// The files of a zip, each by its name and with its bytes, in the order of its directory. Reads only what zips without
+/// zip64 hold, stored or packed with deflate, as a test needs.
+pub fn read_zip(path: &Path) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read;
+    let zip = std::fs::read(path).unwrap();
+    let number = |at: usize, bytes: usize| {
+        (0..bytes).fold(0_usize, |value, index| {
+            value | (zip[at + index] as usize) << (8 * index)
+        })
+    };
+    let end = (0..=zip.len() - 22)
+        .rev()
+        .find(|&at| number(at, 4) == 0x0605_4b50)
+        .expect("the end of the directory of a zip");
+    let (count, mut at) = (number(end + 10, 2), number(end + 16, 4));
+    let mut files = Vec::new();
+    for _ in 0..count {
+        assert_eq!(number(at, 4), 0x0201_4b50, "a file in the directory");
+        let (method, packed, size) = (number(at + 10, 2), number(at + 20, 4), number(at + 24, 4));
+        let (name_length, extra, comment) =
+            (number(at + 28, 2), number(at + 30, 2), number(at + 32, 2));
+        let header = number(at + 42, 4);
+        let name = String::from_utf8(zip[at + 46..at + 46 + name_length].to_vec()).unwrap();
+        at += 46 + name_length + extra + comment;
+        assert_eq!(number(header, 4), 0x0403_4b50, "the header of {name}");
+        let data = header + 30 + number(header + 26, 2) + number(header + 28, 2);
+        let data = &zip[data..data + packed];
+        let bytes = match method {
+            0 => data.to_vec(),
+            8 => {
+                let mut bytes = Vec::new();
+                flate2::read::DeflateDecoder::new(data)
+                    .read_to_end(&mut bytes)
+                    .unwrap();
+                bytes
+            }
+            other => panic!("{name} is packed by method {other}"),
+        };
+        assert_eq!(bytes.len(), size, "the size of {name}");
+        files.push((name, bytes));
+    }
+    files
+}
+
 /// Writes a zip whose files can say that they unpack to another size than they do: `Some` is the size each says.
 pub fn write_zip_saying(path: &Path, files: &[(&str, &[u8], Option<u32>)]) {
     use std::io::Write;
