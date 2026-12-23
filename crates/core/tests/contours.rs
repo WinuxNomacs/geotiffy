@@ -733,14 +733,15 @@ fn every_fifth_line_is_an_index_line_counted_from_the_base() {
     let (_folder, at) = folder();
     let file = at("hills.tif");
     write_hills(&file);
-    let levels = every(5.0, 2.0);
+    // A base of more than half the interval, so that a count from 0 would differ.
+    let levels = every(5.0, 3.0);
     let fifth = ContourOptions {
         index_every: Some(5),
         ..Default::default()
     };
     let (_, unmarked) = marked(&file, &levels, ContourOptions::default(), "plain.shp");
     assert!(unmarked.iter().all(|line| line.index.is_none()));
-    let is_index = |height: f64| ((height - 2.0) / 5.0).round().rem_euclid(5.0) == 0.0;
+    let is_index = |height: f64| ((height - 3.0) / 5.0).round().rem_euclid(5.0) == 0.0;
     for name in ["lines.shp", "lines.gpkg", "lines.geojson"] {
         let (_, lines) = marked(&file, &levels, fifth, name);
         assert_eq!(lines.len(), unmarked.len(), "{name}");

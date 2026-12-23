@@ -694,9 +694,12 @@ fn contours_can_mark_every_fifth_line_and_leave_out_small_rings() {
     wait(&mut window, "the layer", is_quiet);
 
     tick(&mut window, "Mark every fifth line");
-    write_in(&mut window, "Leave out rings shorter than:", "x");
-    window.get_by_label("The length of the shortest ring has to be a number of metres above 0.");
-    assert!(!can_write(&window));
+    for wrong in ["x", "0"] {
+        write_in(&mut window, "Leave out rings shorter than:", wrong);
+        window
+            .get_by_label("The length of the shortest ring has to be a number of metres above 0.");
+        assert!(!can_write(&window), "{wrong}");
+    }
     write_in(&mut window, "Leave out rings shorter than:", "400");
     let kept = folder.path().join("kept.gpkg");
     make(&mut window, Maker::Analysis, &kept);
