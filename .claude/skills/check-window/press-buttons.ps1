@@ -104,7 +104,9 @@ try {
   Remove-Item "$Out\saved.png" -ErrorAction SilentlyContinue
   Press 'File'; [Shot]::Save($h,"$Out\file-menu.png"); Press 'Save picture'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save the map as a picture', (Join-Path (Resolve-Path $Out) 'saved'))){ throw 'no dialog to save with' }
-  Start-Sleep -Seconds 2; "saved.png exists: $(Test-Path "$Out\saved.png")"; [Shot]::Save($h,"$Out\saved-message.png")
+  # With many layers on the map, the picture takes longer than a moment to draw.
+  for($i = 0; $i -lt 30 -and -not (Test-Path "$Out\saved.png"); $i++){ Start-Sleep 1 }
+  Start-Sleep -Seconds 1; "saved.png exists: $(Test-Path "$Out\saved.png")"; [Shot]::Save($h,"$Out\saved-message.png")
   Remove-Item "$Out\hills.geotiffy" -ErrorAction SilentlyContinue
   Press 'File'; Press 'Save project'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save the project', (Join-Path (Resolve-Path $Out) 'hills'))){ throw 'no dialog to save a project with' }
