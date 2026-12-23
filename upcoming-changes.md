@@ -56,7 +56,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Next: part 4, smoothing that keeps edges, on `clean-ground`. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is being built on `clean-ground` ([results so far](#results-of-part-4-smoothing-that-keeps-edges)): the engine and `geotiffy edit --smooth-keeping-edges` are done and tested; the panel "Edit", Python and the docs are next. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -565,6 +565,33 @@ Built on `clean-ground` and merged into `main`, 2026-12-22.
   the marks to the map's coordinate system when it differs from the file's.
 - **Suites** before the merge: Windows 1281 Rust and 213 Python (9 skipped), el9 1278 Rust and 221 Python, all passed. The window check
   on Windows passed, with new steps in `edit.ps1` that find a spike, mark it and fill it.
+
+### Results of part 4: smoothing that keeps edges
+
+Being built on `clean-ground`, 2026-12-22.
+
+- **Checked against a source** (read 2026-12-22): John Lindsay's FeaturePreservingSmoothing in WhiteboxTools (MIT licence). It gives
+  each pixel a way it faces from Horn's slope, mixes those within an 11 x 11 square with weights `(cos - cos edge)²` where they lie
+  less than the angle apart, then moves each pixel to the mean of its eight neighbours' planes, three times in place, going back to
+  its first height when it would move more than the limit. Its defaults differ between its description and its code (15 or 8
+  degrees, 0.5 or no limit). Sun and others (2007) is still known only from training knowledge.
+- **Ours differs**, since a test of a noisy roof showed Horn's way spans a step: the two pixels beside a 3 m step both face the way
+  of a wall and meet halfway, which halved the step there. Ours takes the squares between four pixel middles as the faces, as a
+  mesh has them: a wall is a square of its own, so a clean step stays, and each pixel moves only along the ways of the squares at
+  its corners (a wall barely moves it). Each round starts from the heights of the round before, so pieces of any size give the
+  same; a height that would move more than the limit stops at it.
+- **Engine:** `crates/core/src/edges.rs`, `Change::SmoothKeepingEdges { edges, within, rounds, at_most }`: angle from more than 0 to
+  90 degrees, 1 to 10 squares on each side (`WIDEST_KEEPING_EDGES`), 1 to 100 rounds (`MOST_ROUNDS`), the limit in what the band
+  means. Distances on the ground as slope takes them, heights in the band's unit (one of length, or none for metres; another is
+  refused). Pixels without data stay so; classes are refused. The margin is the rounds plus the squares plus one, and the chosen
+  pixels in the margin move too, since those of the piece depend on them.
+- **`geotiffy edit --smooth-keeping-edges DEGREES`**, with `--keeping-edges-within PIXELS` (5), `--keeping-edges-rounds COUNT` (5)
+  and `--keeping-edges-at-most HEIGHT`. The defaults are ours: Lindsay's 11 x 11 square, and more rounds than his three, since ours
+  move each pixel less in a round.
+- **Its tests so far:** `tests/editing/retouching.rs` (against the whole file worked out at once by a second version written plainly,
+  across the 1024 columns of a step and pieces, with gaps, a chosen area and everything with a limit; a noisy roof on 0.5 m pixels
+  whose noise falls to under a third while the pixels beside its edge stay within 10 cm, where plain smoothing moves them more than
+  50 cm; the same ground in feet; the refusals), `command_line.rs` (a plane stays as it is, a bump moves by the limit).
 
 ### What can go wrong (each gets a test)
 
