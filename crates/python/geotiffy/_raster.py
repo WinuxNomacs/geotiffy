@@ -517,6 +517,39 @@ class Raster:
         distance = to_within(within)
         tell(_engine.around(self._engine, what, to_path(path), distance, self._one(band), request, progress))
 
+    def not_ground(
+        self,
+        path: Path,
+        *,
+        window: float = 18.0,
+        slope: float = 15.0,
+        threshold: float = 0.5,
+        scalar: float = 1.25,
+        cell: float = 1.0,
+        band: int = 1,
+        **options: Unpack[Changes],
+    ) -> None:
+        """Makes a new file that marks with 1 what stands above the ground, such as buildings and trees, and what lies below it,
+        on the pixels of the band, after Pingel's simple morphological filter (SMRF). Other pixels have no data. Correct the mask
+        where it is wrong, then `Editing.fill` with `marked_by` gives the bare ground.
+
+        window: the widest building or tree, in metres. What is wider, such as a large hall, is taken for ground.
+        slope: the steepest that the ground rises, in percent.
+        threshold: how far a pixel may lie above or below the ground and still be ground, in metres, on level ground.
+        scalar: so many times the slope of the ground is added to that.
+        cell: the ground is worked out on cells of this many metres, from the lowest pixel in each.
+        options: see `Changes`. The coordinate system and the pixels are those of the file, and the numbers whole of 8 bits.
+        """
+        request, progress = wanted("not_ground", options)
+        settings = (
+            to_amount(window, "window"),
+            to_amount(slope, "slope"),
+            to_amount(threshold, "threshold"),
+            to_amount(scalar, "scalar"),
+            to_amount(cell, "cell"),
+        )
+        tell(_engine.not_ground(self._engine, to_path(path), *settings, self._one(band), request, progress))
+
     def colours(self, path: Path, style: Style | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file that holds it as it looks on the map, in red, green and blue, with every pixel that it has.
 

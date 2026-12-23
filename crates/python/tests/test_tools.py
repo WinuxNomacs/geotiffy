@@ -829,6 +829,52 @@ def test_terrain_over_a_distance_and_curvatures_are_the_same_in_a_file_live_and_
     assert not (tmp_path / "no.tif").exists()
 
 
+def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
+    # Ground that rises 2 m in 100, and on it a building 20 m square and 8 m high.
+    columns = np.mgrid[0:80, 0:100][1]
+    ground = (0.02 * columns).astype("float32")
+    site = ground.copy()
+    site[30:50, 40:60] += 8
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 80, WEST + 100, NORTH)}
+    geotiffy.write(tmp_path / "site.tif", site, **place)
+    raster = geotiffy.open(tmp_path / "site.tif")
+    raster.not_ground(tmp_path / "mask.tif")
+    mask = geotiffy.open(tmp_path / "mask.tif").read()
+    assert 380 <= np.count_nonzero(mask == 1) <= 400
+    assert np.count_nonzero(mask[30:50, 40:60] == 1) >= 380
+    with raster.edit() as edit:
+        edited = edit.fill(marked_by=tmp_path / "mask.tif")
+        assert 380 <= edited.pixels <= 400
+        # Filled from around, the nearer counting more, which is near the plane but not on it.
+        assert np.abs(edit.view().read() - ground).max() < 0.2
+        edit.close()
+
+    # Every setting reaches the engine.
+    raster.not_ground(tmp_path / "other.tif", window=30, slope=30, threshold=3, scalar=0.5, cell=2, record=True)
+    made = geotiffy.open(tmp_path / "other.tif").made_by
+    assert made is not None and made.tool == "not-ground"
+    said = "wider than 30 m is ground, which slopes up to 30 %, 3 m above it and 0.5 times its slope, on cells of 2 m"
+    assert made.settings["Not ground"] == said
+    for wrong, error, message in [
+        (lambda: raster.not_ground(tmp_path / "no.tif", threshold=10), geotiffy.Error, "nothing stands out"),
+        (lambda: raster.not_ground(tmp_path / "no.tif", slope=0), geotiffy.Error, "slope of the ground"),
+        (lambda: raster.not_ground(tmp_path / "no.tif", window=0), geotiffy.Error, "widest thing on the ground"),
+        (
+            lambda: raster.not_ground(tmp_path / "no.tif", scalar=-1),
+            geotiffy.Error,
+            "what the slope of the ground adds",
+        ),
+        (lambda: raster.not_ground(tmp_path / "no.tif", cell=0), geotiffy.Error, "cells have to be"),
+        (lambda: raster.not_ground(tmp_path / "no.tif", window=True), TypeError, "window is a number"),
+        (lambda: raster.not_ground(tmp_path / "no.tif", band=2), ValueError, "no band 2"),
+        (lambda: raster.not_ground(tmp_path / "no.tif", crs=4326), geotiffy.Error, "on the pixels of the file"),
+        (lambda: raster.edit().fill(marked_by=tmp_path / "site.tif", everywhere=True), ValueError, "marked_by"),
+    ]:
+        with pytest.raises(error, match=message):
+            wrong()
+    assert not (tmp_path / "no.tif").exists()
+
+
 def test_a_statistic_around_each_pixel_is_the_same_in_a_file_live_and_in_a_project(hills, heights, tmp_path):
     raster = geotiffy.open(hills)
     # On pixels 10 m wide and 5 m high, 12 m take one column on each side and two rows above and below, but not both.

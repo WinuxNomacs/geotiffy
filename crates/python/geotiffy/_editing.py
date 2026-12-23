@@ -43,7 +43,7 @@ class LossySave(UserWarning):
 
 
 class Where(TypedDict, total=False):
-    """Which pixels an edit changes. One of the first six has to be given.
+    """Which pixels an edit changes. One of the first seven has to be given.
 
     polygons: a file with polygons, or a vector that `geotiffy.open_vector` read from one: GeoJSON, a Shapefile, a GeoPackage,
         KML or KMZ. The pixels whose middle lies inside its polygons. Points and lines beside them are left out, with a
@@ -53,6 +53,8 @@ class Where(TypedDict, total=False):
     line: the corners of a line that a brush follows, or one point. The pixels whose middle lies at most `brush` pixels from
         it, which is the radius of the brush.
     pixel: the column and row of one pixel.
+    marked_by: a raster file. The pixels where its first band has data other than 0, brought onto these pixels, such as those
+        that `Raster.not_ground` marks.
     everywhere: True for all pixels.
     crs: the coordinate system of the outline, the area or the line. Without it, that of the file.
     bands: those to change, counted from 1. Without it, all but the one that says how opaque pixels are.
@@ -65,6 +67,7 @@ class Where(TypedDict, total=False):
     line: Iterable[tuple[float, float]] | None
     brush: float | None
     pixel: tuple[int, int] | None
+    marked_by: Path | None
     everywhere: bool
     crs: AnyCrs | None
     bands: int | Iterable[int] | None
@@ -402,13 +405,13 @@ def to_place(tool: str, where: Where) -> tuple[dict[str, Any], Progress | None]:
     for name in given:
         if name not in Where.__annotations__:
             raise TypeError(f"{tool}() got an unexpected keyword argument '{name}'")
-    polygons, outline, area, line, pixel = (
-        given.get(name) for name in ("polygons", "outline", "area", "line", "pixel")
+    polygons, outline, area, line, pixel, marked_by = (
+        given.get(name) for name in ("polygons", "outline", "area", "line", "pixel", "marked_by")
     )
     everywhere, crs, brush = given.get("everywhere", False), given.get("crs"), given.get("brush")
-    places = [it is not None for it in (polygons, outline, area, line, pixel)] + [bool(everywhere)]
+    places = [it is not None for it in (polygons, outline, area, line, pixel, marked_by)] + [bool(everywhere)]
     if places.count(True) != 1:
-        raise ValueError("say which pixels: one of polygons, outline, area, line, pixel and everywhere=True")
+        raise ValueError("say which pixels: one of polygons, outline, area, line, pixel, marked_by and everywhere=True")
     if (brush is None) != (line is None):
         raise ValueError("a line and a brush, whose radius is in pixels, belong together")
     if crs is not None and outline is None and area is None and line is None:
@@ -422,6 +425,7 @@ def to_place(tool: str, where: Where) -> tuple[dict[str, Any], Progress | None]:
         "line": None if line is None else to_corners(line, 1),
         "brush": 0.0 if brush is None else float(brush),
         "pixel": None if pixel is None else tuple(to_whole(pixel, 2, "a pixel")),
+        "marked_by": None if marked_by is None else to_path(marked_by),
         "crs": definition(crs),
         "bands": numbers,
     }

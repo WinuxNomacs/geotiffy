@@ -260,6 +260,18 @@ def around(
     options: _Options,
     progress: _Progress | None,
 ) -> str | None: ...
+def not_ground(
+    raster: Raster,
+    result: str,
+    window: float,
+    slope: float,
+    threshold: float,
+    scalar: float,
+    cell: float,
+    band: int,
+    options: _Options,
+    progress: _Progress | None,
+) -> str | None: ...
 def colours(raster: Raster, result: str, look: _Look, options: _Options, progress: _Progress | None) -> str | None: ...
 def contours(
     raster: Raster,

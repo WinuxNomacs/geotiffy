@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    ConvertOptions, FillGaps, Formula, Index, Joining, Levels, Light, Live, Named, Outlook, Part,
-    Patches, Recipe, Reclassification, Row, Statistic, Task, Terrain,
+    ConvertOptions, FillGaps, Formula, GroundFilter, Index, Joining, Levels, Light, Live, Named,
+    Outlook, Part, Patches, Recipe, Reclassification, Row, Statistic, Task, Terrain,
     index_formula as formula_of_index,
 };
 use pyo3::exceptions::PyValueError;
@@ -333,6 +333,33 @@ pub fn around(
             within,
         })
     };
+    compute_one(py, raster, task, &result, options, progress)
+}
+
+/// `slope` is in percent.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn not_ground(
+    py: Python,
+    raster: &Raster,
+    result: PathBuf,
+    window: f64,
+    slope: f64,
+    threshold: f64,
+    scalar: f64,
+    cell: f64,
+    band: usize,
+    options: Options,
+    progress: Progress,
+) -> PyResult<Option<String>> {
+    let filter = GroundFilter {
+        window,
+        slope: slope / 100.0,
+        threshold,
+        scalar,
+        cell,
+    };
+    let task = |_: &Opened| Ok(Task::NotGround { band, filter });
     compute_one(py, raster, task, &result, options, progress)
 }
 

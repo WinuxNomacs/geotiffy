@@ -38,6 +38,8 @@ pub struct Place {
     /// The radius of the brush that follows the line, in pixels.
     brush: f64,
     pixel: Option<(usize, usize)>,
+    /// A raster file whose first band marks the pixels with data other than 0.
+    marked_by: Option<PathBuf>,
     /// That of the area, the outline or the line.
     crs: Option<String>,
     /// Empty for all but the one that says how opaque pixels are.
@@ -62,6 +64,8 @@ impl Place {
             }
         } else if let Some((column, row)) = self.pixel {
             Spot::Pixel { column, row }
+        } else if let Some(file) = &self.marked_by {
+            Spot::Marked { file: file.clone() }
         } else {
             Spot::Everywhere
         })
