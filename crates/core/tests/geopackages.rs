@@ -673,7 +673,15 @@ fn contours_become_the_only_layer_of_a_new_geopackage_which_replaces_an_old_one_
             ..Default::default()
         };
         let mut go_on = |_| ControlFlow::Continue(());
-        write_contours(&source, 1, &levels, &result, &options, &mut go_on)
+        write_contours(
+            &source,
+            1,
+            &levels,
+            &Default::default(),
+            &result,
+            &options,
+            &mut go_on,
+        )
     };
     let names = |layers: Vec<geotiffy_core::FileLayer>| -> Vec<String> {
         layers.into_iter().map(|layer| layer.name).collect()
@@ -865,9 +873,15 @@ fn a_raster_of_a_geopackage_is_a_source_as_any_other_and_is_never_changed() {
         ..Default::default()
     };
     let levels = Levels::At(vec![20.0]);
-    let refused = write_contours(&packed, 1, &levels, &site, &options, &mut |_| {
-        ControlFlow::Continue(())
-    });
+    let refused = write_contours(
+        &packed,
+        1,
+        &levels,
+        &Default::default(),
+        &site,
+        &options,
+        &mut |_| ControlFlow::Continue(()),
+    );
     let message = refused.unwrap_err().to_string();
     assert!(message.contains("it is the file being read"), "{message}");
 

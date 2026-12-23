@@ -6,8 +6,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Contours, ConvertOptions, Crs, Cut, Levels, Raster, Resampling, Shape, convert_points,
-    preview_contours, write_contours,
+    Area, ContourOptions, Contours, ConvertOptions, Crs, Cut, Levels, Raster, Resampling, Shape,
+    convert_points, preview_contours, write_contours,
 };
 use tempfile::TempDir;
 use test_files::{HEIGHT, Line, WIDTH};
@@ -40,10 +40,20 @@ fn attempt(
     name: &str,
     options: &ConvertOptions,
 ) -> Result<(TempDir, Contours, Vec<String>), String> {
+    attempt_marking(file, levels, &ContourOptions::default(), name, options)
+}
+
+fn attempt_marking(
+    file: &Path,
+    levels: &Levels,
+    marking: &ContourOptions,
+    name: &str,
+    options: &ConvertOptions,
+) -> Result<(TempDir, Contours, Vec<String>), String> {
     let folder = tempfile::tempdir().unwrap();
     let source = Raster::open(file).unwrap();
     let result = folder.path().join(name);
-    let outcome = write_contours(&source, 1, levels, &result, options, &mut go_on);
+    let outcome = write_contours(&source, 1, levels, marking, &result, options, &mut go_on);
     let mut names: Vec<_> = fs::read_dir(folder.path())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -62,6 +72,28 @@ fn convert(from: u32, to: u32, points: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let [from, to] = [from, to].map(|code| Crs::from_epsg(code).unwrap());
     let points = convert_points(&from, &to, points).unwrap();
     points.into_iter().map(Option::unwrap).collect()
+}
+
+/// The lines of a file that [`attempt_marking`] writes, with what it says it wrote.
+fn marked(
+    file: &Path,
+    levels: &Levels,
+    marking: ContourOptions,
+    name: &str,
+) -> (Contours, Vec<Line>) {
+    let plain = ConvertOptions::default();
+    let (folder, contours, _) = attempt_marking(file, levels, &marking, name, &plain).unwrap();
+    let (lines, _) = test_files::read_lines(&folder.path().join(name));
+    assert_eq!(lines.len(), contours.lines);
+    (contours, lines)
+}
+
+/// How long a line of [`write_hills`] is, in metres of the map.
+fn length(line: &Line) -> f64 {
+    let points = line.points.windows(2);
+    points
+        .map(|pair| (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1))
+        .sum()
 }
 
 /// Where the lines lie, in pixels from the top left corner of [`write_hills`].
@@ -601,6 +633,7 @@ fn lines_never_replace_the_file_with_the_polygons_they_are_cut_to() {
         &source,
         1,
         &every(10.0, 0.0),
+        &Default::default(),
         &polygons,
         &options,
         &mut go_on,
@@ -623,6 +656,7 @@ fn drawing_can_be_stopped_between_two_parts_that_are_read() {
             &source,
             1,
             levels,
+            &Default::default(),
             &at(name),
             &Default::default(),
             &mut |_| {
@@ -660,19 +694,203 @@ fn old_files_stay_until_new_ones_are_complete() {
         &source,
         1,
         &levels,
+        &Default::default(),
         &result,
         &Default::default(),
         &mut go_on,
     );
     assert!(error.unwrap_err().to_string().contains("exists already"));
-    let stopped = write_contours(&source, 1, &levels, &result, &may, &mut |_| {
-        ControlFlow::Break(())
-    });
+    let stopped = write_contours(
+        &source,
+        1,
+        &levels,
+        &Default::default(),
+        &result,
+        &may,
+        &mut |_| ControlFlow::Break(()),
+    );
     assert!(stopped.unwrap_err().is_cancelled());
     for ending in ["shp", "dbf"] {
         assert_eq!(fs::read(result.with_extension(ending)).unwrap(), b"old");
     }
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 3);
-    write_contours(&source, 1, &levels, &result, &may, &mut go_on).unwrap();
+    write_contours(
+        &source,
+        1,
+        &levels,
+        &Default::default(),
+        &result,
+        &may,
+        &mut go_on,
+    )
+    .unwrap();
     assert!(test_files::read_lines(&result).0.len() > 5);
+}
+
+/// The heights go from below 0 to above it, so an index line is counted from the base on both sides of it.
+#[test]
+fn every_fifth_line_is_an_index_line_counted_from_the_base() {
+    let (_folder, at) = folder();
+    let file = at("hills.tif");
+    write_hills(&file);
+    let levels = every(5.0, 2.0);
+    let fifth = ContourOptions {
+        index_every: Some(5),
+        ..Default::default()
+    };
+    let (_, unmarked) = marked(&file, &levels, ContourOptions::default(), "plain.shp");
+    assert!(unmarked.iter().all(|line| line.index.is_none()));
+    let is_index = |height: f64| ((height - 2.0) / 5.0).round().rem_euclid(5.0) == 0.0;
+    for name in ["lines.shp", "lines.gpkg", "lines.geojson"] {
+        let (_, lines) = marked(&file, &levels, fifth, name);
+        assert_eq!(lines.len(), unmarked.len(), "{name}");
+        let mut seen = HashSet::new();
+        for line in &lines {
+            let height = line.height.unwrap();
+            assert_eq!(
+                line.index,
+                Some(i64::from(is_index(height))),
+                "{name}: {height}"
+            );
+            seen.insert((line.index, height < 0.0));
+        }
+        assert_eq!(seen.len(), 4, "{name}: {seen:?}");
+    }
+    let (_, drawn) = marked(&file, &levels, fifth, "lines.dxf");
+    let mut layers = HashSet::new();
+    for line in &drawn {
+        let height = line.points[0].2;
+        let layer = if is_index(height) {
+            "INDEX"
+        } else {
+            "CONTOURS"
+        };
+        assert_eq!(line.layer.as_deref(), Some(layer), "{height}");
+        layers.insert(layer);
+    }
+    assert_eq!(layers.len(), 2);
+
+    // Heights given one by one are counted from the lowest, in order, whatever order they come in.
+    let given = Levels::At(vec![30.0, 0.0, 10.0, 40.0, 20.0, 10.0]);
+    let second = ContourOptions {
+        index_every: Some(2),
+        ..Default::default()
+    };
+    let (_, lines) = marked(&file, &given, second, "given.gpkg");
+    let mut heights = HashSet::new();
+    for line in &lines {
+        let height = line.height.unwrap();
+        let expected = [0.0, 20.0, 40.0].contains(&height);
+        assert_eq!(line.index, Some(i64::from(expected)), "{height}");
+        heights.insert(height as i64);
+    }
+    assert_eq!(heights, HashSet::from([0, 10, 20, 30, 40]));
+}
+
+#[test]
+fn rings_shorter_than_the_shortest_are_left_out_and_other_lines_kept() {
+    let (_folder, at) = folder();
+    let file = at("hills.tif");
+    write_hills(&file);
+    let levels = every(2.0, 0.0);
+    let (all, lines) = marked(&file, &levels, ContourOptions::default(), "all.shp");
+    assert_eq!(all.left_out, 0);
+    let mut rings: Vec<f64> = lines
+        .iter()
+        .filter(|line| is_ring(line))
+        .map(length)
+        .collect();
+    rings.sort_by(f64::total_cmp);
+    let open = lines.len() - rings.len();
+    assert!(open > 10 && rings.len() > 10, "{open} {}", rings.len());
+    // A length that no ring comes within a hundredth of, since metres on the ground are not quite those of the map.
+    let shortest = (rings.windows(2))
+        .filter(|pair| pair[1] > pair[0] * 1.02)
+        .map(|pair| (pair[0] + pair[1]) / 2.0)
+        .find(|&middle| rings.iter().filter(|&&ring| ring < middle).count() >= 20)
+        .unwrap();
+    let shorter = rings.iter().filter(|&&ring| ring < shortest).count();
+    assert!(shorter < rings.len());
+    let leaving = ContourOptions {
+        shortest_ring: Some(shortest),
+        ..Default::default()
+    };
+    for name in ["kept.shp", "kept.dxf"] {
+        let (kept, lines) = marked(&file, &levels, leaving, name);
+        assert_eq!(
+            (kept.lines, kept.left_out),
+            (all.lines - shorter, shorter),
+            "{name}"
+        );
+        let left: Vec<f64> = lines
+            .iter()
+            .filter(|line| is_ring(line))
+            .map(length)
+            .collect();
+        assert!(left.iter().all(|&ring| ring > shortest), "{name}");
+        assert_eq!(lines.len() - left.len(), open, "{name}");
+    }
+
+    // Lines that do not end where they begin stay however short.
+    let every_ring = ContourOptions {
+        shortest_ring: Some(1e9),
+        ..Default::default()
+    };
+    let (kept, lines) = marked(&file, &levels, every_ring, "open.shp");
+    assert_eq!((kept.lines, kept.left_out), (open, rings.len()));
+    assert!(lines.iter().all(|line| !is_ring(line)));
+    let marking_both = ContourOptions {
+        index_every: Some(5),
+        shortest_ring: Some(shortest),
+    };
+    let (both, lines) = marked(&file, &levels, marking_both, "both.gpkg");
+    assert_eq!(both.left_out, shorter);
+    assert!(lines.iter().any(|line| line.index == Some(1)));
+}
+
+#[test]
+fn rings_and_index_lines_that_cannot_be_are_refused() {
+    let (_folder, at) = folder();
+    let (file, bump) = (at("hills.tif"), at("bump.tif"));
+    write_hills(&file);
+    // Unplaced, so a pixel counts as a metre: one ring round the middle, two pixels long and a bit.
+    let mut values = [0.0_f32; 25];
+    values[12] = 10.0;
+    test_files::write_numbers(&bump, (5, 5), &values);
+    let plain = ConvertOptions::default();
+    let refusal = |file: &Path, marking: ContourOptions| match attempt_marking(
+        file,
+        &every(5.0, 0.0),
+        &marking,
+        "lines.shp",
+        &plain,
+    ) {
+        Ok(_) => panic!("{marking:?} is not refused"),
+        Err(error) => error,
+    };
+    let index = |every| ContourOptions {
+        index_every: Some(every),
+        ..Default::default()
+    };
+    let ring = |shortest| ContourOptions {
+        shortest_ring: Some(shortest),
+        ..Default::default()
+    };
+    assert!(refusal(&file, index(0)).contains("a whole number from 1"));
+    for shortest in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let error = refusal(&file, ring(shortest));
+        assert!(
+            error.contains("a number of metres above 0"),
+            "{shortest}: {error}"
+        );
+    }
+    let (_, lines) = marked(&bump, &every(5.0, 0.0), ring(2.8), "bump.shp");
+    assert!(lines.len() == 1 && is_ring(&lines[0]));
+    let error = refusal(&bump, ring(2.9));
+    assert!(
+        error.contains("every line is a ring shorter than 2.9 m"),
+        "{error}"
+    );
+    let (_, lines) = marked(&bump, &every(5.0, 0.0), index(1), "every.shp");
+    assert_eq!(lines[0].index, Some(1));
 }

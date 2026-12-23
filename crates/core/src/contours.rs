@@ -15,6 +15,7 @@ use crate::lines::{Draw, LineFile};
 use crate::new_file::NewFile;
 use crate::placed::Affine;
 use crate::raster::Raster;
+use crate::relief::Ground;
 use crate::task::values_of;
 
 /// More than this many are a mistake in the distance between them, or a surface with a value that should count as no data.
@@ -41,6 +42,16 @@ pub enum Levels {
     At(Vec<f64>),
 }
 
+/// Which lines [`write_contours`] marks, and which it leaves out.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ContourOptions {
+    /// Every so many lines is an index line, counted from the base, or from the lowest of the heights given: on the layer
+    /// `INDEX` of a drawing, and with 1 in the column `index` of the other files, which the others have 0 in.
+    pub index_every: Option<usize>,
+    /// Lines that end where they begin and are shorter than this, in metres on the ground, are left out: they are specks.
+    pub shortest_ring: Option<f64>,
+}
+
 /// What [`write_contours`] has written.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Contours {
@@ -49,6 +60,8 @@ pub struct Contours {
     pub highest: f64,
     /// The file is a drawing without a coordinate system, so nothing in it says that its units are degrees.
     pub has_lost_degrees: bool,
+    /// The rings left out, since they were shorter than [`ContourOptions::shortest_ring`].
+    pub left_out: usize,
 }
 
 /// What [`write_contours`] would draw its lines on. Reads none or few of the pixels.
@@ -65,12 +78,25 @@ pub fn write_contours(
     source: &Raster,
     band: usize,
     levels: &Levels,
+    marking: &ContourOptions,
     result: &Path,
     options: &ConvertOptions,
     on_progress: OnProgress,
 ) -> Result<Contours> {
     let write = || {
         let levels = Ladder::new(levels)?;
+        if marking.index_every == Some(0) {
+            return Err(Error::new(
+                "index lines come every so many lines: a whole number from 1",
+            ));
+        }
+        if let Some(shortest) = marking.shortest_ring
+            && !(shortest.is_finite() && shortest > 0.0)
+        {
+            return Err(Error::new(
+                "the length of the shortest ring has to be a number of metres above 0",
+            ));
+        }
         let file = LineFile::named(result)?;
         let others = options.made_from.iter().map(PathBuf::as_path);
         let sources: Vec<&Path> = iter::once(source.info().path.as_path())
@@ -92,6 +118,10 @@ pub fn write_contours(
         let values = plan.computed.as_ref().expect("they are always computed");
         let crs = options.crs.as_ref().or(source.info().crs.as_ref());
         let transform = Affine(plan.transform.unwrap_or(Affine::UNPLACED.0));
+        let reference = crs.and_then(|crs| crs.reference().ok());
+        let size = (plan.window.width, plan.window.height);
+        let ground = Ground::under(reference.as_ref(), transform.0, size);
+        let mut left_out = 0;
         let mut reached = (f64::INFINITY, f64::NEG_INFINITY);
         let mut drawn = (f64::INFINITY, f64::NEG_INFINITY);
         // Many rows are read at once, and the lines in them can take minutes. So whether to stop is asked in between, too.
@@ -100,7 +130,8 @@ pub fn write_contours(
             ControlFlow::Continue(()) => Ok(()),
             ControlFlow::Break(()) => Err(Error::cancelled()),
         };
-        let lines = file.write(new.path(), crs, &look, |draw| {
+        let marks = marking.index_every.is_some();
+        let lines = file.write(new.path(), crs, marks, &look, |draw| {
             let mut points = Vec::new();
             let mut since = 0;
             let mut place = |height: f64, line: &[(f64, f64)]| {
@@ -109,10 +140,19 @@ pub fn write_contours(
                     since = 0;
                     look()?;
                 }
+                if let Some(shortest) = marking.shortest_ring
+                    && line.first() == line.last()
+                    && length(&ground, line) < shortest
+                {
+                    left_out += 1;
+                    return Ok(());
+                }
                 drawn = (drawn.0.min(height), drawn.1.max(height));
                 points.clear();
                 points.extend(line.iter().map(|&point| transform.apply(point)));
-                draw(height, &points)
+                let is_index =
+                    (marking.index_every).is_some_and(|every| levels.is_index(height, every));
+                draw(height, is_index, &points)
             };
             let mut tracer = Tracer::new(&levels, plan.window.width, &mut place);
             let mut note = |part: f64| {
@@ -134,6 +174,12 @@ pub fn write_contours(
             })?;
             tracer.finish()
         })?;
+        if lines == 0 && left_out > 0 {
+            return Err(Error::new(format!(
+                "every line is a ring shorter than {} m",
+                crate::identify::number_text(marking.shortest_ring.unwrap_or_default())
+            )));
+        }
         if lines == 0 {
             return Err(Error::new(match reached.0 <= reached.1 {
                 true => format!(
@@ -150,6 +196,7 @@ pub fn write_contours(
             highest: drawn.1,
             has_lost_degrees: file == LineFile::Dxf
                 && crs.is_some_and(|crs| crs.reference().is_ok_and(|crs| crs.is_geographic())),
+            left_out,
         })
     };
     write().map_err(|error| {
@@ -172,6 +219,18 @@ pub(crate) fn trace(levels: &Levels, values: &[f64], width: usize, draw: Draw) -
         tracer.add(row)?;
     }
     tracer.finish()
+}
+
+/// How long a line is on the ground, in metres, from its points in columns and rows.
+fn length(ground: &Ground, line: &[(f64, f64)]) -> f64 {
+    let mut length = 0.0;
+    for pair in line.windows(2) {
+        let [(x, y), (next_x, next_y)] = [pair[0], pair[1]];
+        let steps = ground.steps((y + next_y) / 2.0, (1.0, 1.0));
+        let (east, north) = steps.on_ground((next_x - x, next_y - y));
+        length += east.hypot(north);
+    }
+    length
 }
 
 /// Levels that have been checked. They are counted, and the number of one says how high it is.
@@ -224,6 +283,15 @@ impl Ladder {
             )));
         }
         Ok(())
+    }
+
+    /// Whether a line at this height, which is one of the levels, is an index line.
+    fn is_index(&self, height: f64, every: usize) -> bool {
+        let number = match &self.0 {
+            Levels::Every { interval, base } => ((height - base) / interval).round() as i64,
+            Levels::At(heights) => heights.partition_point(|&other| other < height) as i64,
+        };
+        number.rem_euclid(every as i64) == 0
     }
 
     fn height(&self, number: i64) -> f64 {

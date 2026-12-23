@@ -24,6 +24,10 @@ pub(crate) const VALUE: &str = "DN";
 
 /// The layer of the lines in a drawing.
 const DXF_LAYER: &str = "CONTOURS";
+/// The layer of its index lines, when they are marked.
+const DXF_INDEX_LAYER: &str = "INDEX";
+/// The column that says whether a line is an index line, when they are marked: 1 or 0.
+const INDEX: &str = "index";
 
 /// The number of the first line in a drawing. GDAL gives out those from 0x20000 on to what else a drawing consists of.
 const FIRST_HANDLE: u32 = 0x100000;
@@ -39,6 +43,9 @@ pub enum LineFile {
 
 /// Takes the height of a line and its points. A line that ends where it begins has that point twice.
 pub(crate) type Draw<'a> = &'a mut dyn FnMut(f64, &[(f64, f64)]) -> Result<()>;
+
+/// The same, and whether the line is an index line.
+pub(crate) type DrawMarked<'a> = &'a mut dyn FnMut(f64, bool, &[(f64, f64)]) -> Result<()>;
 
 /// Takes what a polygon holds in each column, and the polygon.
 pub(crate) type Fill<'a> = &'a mut dyn FnMut(&[Field], Geometry) -> Result<()>;
@@ -115,13 +122,15 @@ impl LineFile {
     }
 
     /// Writes the lines that `draw_all` draws, whose points have coordinates of `crs`, and reads them back. Returns how many
-    /// there are. Without any, the file is not complete. `look` fails when the work is to stop.
+    /// there are. Without any, the file is not complete. `look` fails when the work is to stop. With `marks`, index lines go
+    /// on a layer of their own in a drawing, and the other files get a column that says which they are.
     pub(crate) fn write(
         self,
         file: &Path,
         crs: Option<&Crs>,
+        marks: bool,
         look: &dyn Fn() -> Result<()>,
-        draw_all: impl FnOnce(Draw) -> Result<()>,
+        draw_all: impl FnOnce(DrawMarked) -> Result<()>,
     ) -> Result<usize> {
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
@@ -134,17 +143,27 @@ impl LineFile {
                     false => 9,
                 };
                 let units = drawing_units(crs);
-                draw_dxf(file, crs, units, decimals, &[DXF_LAYER], |drawn| {
-                    draw_all(&mut |height, points| {
+                let layers: &[&str] = match marks {
+                    true => &[DXF_LAYER, DXF_INDEX_LAYER],
+                    false => &[DXF_LAYER],
+                };
+                draw_dxf(file, crs, units, decimals, layers, |drawn| {
+                    draw_all(&mut |height, is_index, points| {
                         drawn(Drawn::Line {
-                            layer: DXF_LAYER,
+                            layer: if is_index { DXF_INDEX_LAYER } else { DXF_LAYER },
                             height,
                             points,
                         })
                     })
                 })?
             }
-            _ => self.draw(&written, reference.as_ref(), conversion.as_ref(), draw_all)?,
+            _ => self.draw(
+                &written,
+                reference.as_ref(),
+                conversion.as_ref(),
+                marks,
+                draw_all,
+            )?,
         };
         self.read_back(file, &written, count, look)
     }
@@ -299,7 +318,8 @@ impl LineFile {
         file: &Path,
         crs: Option<&SpatialRef>,
         conversion: Option<&Conversion>,
-        draw_all: impl FnOnce(Draw) -> Result<()>,
+        marks: bool,
+        draw_all: impl FnOnce(DrawMarked) -> Result<()>,
     ) -> Result<usize> {
         engine::forget_error();
         let mut dataset = DriverManager::get_driver_by_name(self.driver())?
@@ -315,9 +335,16 @@ impl LineFile {
         })?;
         FieldDefn::new(HEIGHT, OGRFieldType::OFTReal)?.add_to_layer(&layer)?;
         let field = layer.defn().field_index(HEIGHT)?;
+        let index = match marks {
+            true => {
+                FieldDefn::new(INDEX, OGRFieldType::OFTInteger)?.add_to_layer(&layer)?;
+                Some(layer.defn().field_index(INDEX)?)
+            }
+            false => None,
+        };
         let mut count = 0;
         let mut converted = Vec::new();
-        draw_all(&mut |height, points| {
+        draw_all(&mut |height, is_index, points| {
             converted.clear();
             converted.extend_from_slice(points);
             if let Some(conversion) = conversion {
@@ -336,6 +363,9 @@ impl LineFile {
             }
             let mut feature = Feature::new(layer.defn())?;
             feature.set_field_double(field, height)?;
+            if let Some(index) = index {
+                feature.set_field_integer(index, i32::from(is_index))?;
+            }
             feature.set_geometry(line)?;
             let written = feature.create(&layer);
             written.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;

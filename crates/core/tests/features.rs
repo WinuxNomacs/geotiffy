@@ -167,7 +167,15 @@ fn contours_can_be_read_back_from_every_kind_of_file() {
         };
         let options = ConvertOptions::default();
         let go_on = &mut |_| ControlFlow::Continue(());
-        let written = write_contours(&raster, 1, &levels, &path, &options, go_on);
+        let written = write_contours(
+            &raster,
+            1,
+            &levels,
+            &Default::default(),
+            &path,
+            &options,
+            go_on,
+        );
         let written = written.unwrap().lines;
         let features = read(&path).unwrap();
         let info = features.info();
