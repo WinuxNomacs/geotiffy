@@ -604,7 +604,7 @@ struct Reader<'a> {
 type Read<T> = std::result::Result<T, Mistake>;
 
 impl Mistake {
-    fn new(text: &str, place: Range<usize>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(text: &str, place: Range<usize>, message: impl Into<String>) -> Self {
         Mistake {
             letter: text[..place.start].chars().count() + 1,
             place,
