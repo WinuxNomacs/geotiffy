@@ -232,7 +232,9 @@ impl Features {
         let mut dataset = DriverManager::get_driver_by_name(file.driver())?
             .create_with_band_type::<u8, _>(path, 0, 0, 0)
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
-        let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
+        // The corners are already turned into longitudes and latitudes. Without GEOS, GDAL's cutting at the date line drops
+        // several points among shapes of other kinds, and splits lines but not polygons.
+        let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9", "WRAPDATELINE=NO"];
         let has_heights = rows(self, among).any(|feature| self.has_height(feature));
         let kind = self.layer_kind(among);
         let layer = dataset.create_layer(LayerOptions {

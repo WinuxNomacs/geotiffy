@@ -172,6 +172,26 @@ fn some_of_the_features_are_saved_in_the_order_given() {
 }
 
 #[test]
+fn geojson_keeps_every_kind_of_shape_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let features = write(folder.path(), "all.geojson", &all_kinds());
+    let result = folder.path().join("again.geojson");
+
+    let count = features
+        .save(&result, None, None, false, &mut go_on())
+        .unwrap();
+
+    assert_eq!(count, 5);
+    let back = read(&result);
+    let all = [0, 1, 2, 3, 4];
+    assert_eq!(entries(&back, &all), entries(&features, &all));
+    assert_eq!(
+        either_way(described(&back, &all)),
+        either_way(described(&features, &all))
+    );
+}
+
+#[test]
 fn a_shapefile_takes_one_kind_of_shape_and_says_what_it_cuts_short() {
     let folder = tempfile::tempdir().unwrap();
     let long = "x".repeat(300);
@@ -311,7 +331,10 @@ fn a_drawing_keeps_no_columns_and_the_file_read_is_never_replaced() {
     let own = folder.path().join("all.geojson");
     let before = fs::read(&own).unwrap();
 
-    assert!(features.save(&own, None, None, true, &mut go_on()).is_err());
+    let refused = features.save(&own, None, None, true, &mut go_on());
+
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.ends_with("it is the file being read"), "{refused}");
 
     assert_eq!(fs::read(&own).unwrap(), before);
 }
