@@ -269,6 +269,20 @@ impl Steps {
         (turned(0, 0), turned(1, 1), turned(0, 1))
     }
 
+    /// Steps of so many metres to the east and to the north.
+    #[cfg(test)]
+    pub(crate) fn new(right: (f64, f64), below: (f64, f64)) -> Steps {
+        Steps { right, below }
+    }
+
+    /// The steps to the right and down times themselves and each other, in square metres: how far a pixel lies from another
+    /// so many columns and rows away is the root of columns² times the first, twice columns times rows times the second, and
+    /// rows² times the third.
+    pub(crate) fn gram(&self) -> (f64, f64, f64) {
+        let ((a, b), (c, d)) = (self.right, self.below);
+        (a * a + b * b, a * c + b * d, c * c + d * d)
+    }
+
     /// How long the steps to the right and down are, in metres.
     pub(crate) fn lengths(&self) -> (f64, f64) {
         (

@@ -4,7 +4,9 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use gdal::Dataset;
-use geotiffy_core::{Formula, Light, Live, Named, Raster, Recipe, Task, Terrain, Window, compute};
+use geotiffy_core::{
+    Formula, Light, Live, Named, Raster, Recipe, Statistic, Task, Terrain, Window, compute,
+};
 use test_files::{HEIGHT, WIDTH, hill};
 
 const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
@@ -196,6 +198,16 @@ fn made(terrain: Terrain, file: &Path) -> Vec<f64> {
 }
 
 fn made_over(terrain: Terrain, over: Option<f64>, file: &Path) -> Vec<f64> {
+    let task = Task::Terrain {
+        band: 1,
+        terrain,
+        over,
+    };
+    made_by(&task, file)
+}
+
+/// What the task writes into a file, read back.
+fn made_by(task: &Task, file: &Path) -> Vec<f64> {
     let folder = tempfile::tempdir().unwrap();
     let result = folder.path().join("made.tif");
     let source = Raster::open(file).unwrap();
@@ -203,12 +215,7 @@ fn made_over(terrain: Terrain, over: Option<f64>, file: &Path) -> Vec<f64> {
         name: "A",
         raster: &source,
     }];
-    let task = Task::Terrain {
-        band: 1,
-        terrain,
-        over,
-    };
-    compute(&task, &named, &result, &Default::default(), &mut |_| {
+    compute(task, &named, &result, &Default::default(), &mut |_| {
         ControlFlow::Continue(())
     })
     .unwrap();
@@ -449,4 +456,116 @@ fn live_terrain_over_a_distance_is_what_terrain_writes_and_zoomed_out_fits_the_s
             .unwrap();
         compare(&halved, &made_over(terrain, over, &coarse), "halved");
     }
+}
+
+/// A statistic around each pixel reads the values around what it is asked for itself, as far as the circle reaches, and is what
+/// `around` writes. Zoomed out, it takes the pixels of the level within the same distance, which are fewer and larger.
+#[test]
+fn a_live_statistic_around_each_pixel_is_what_around_writes_and_zoomed_out_takes_the_same_distance()
+{
+    let folder = tempfile::tempdir().unwrap();
+    let heights = folder.path().join("heights.tif");
+    test_files::write_hills(&heights, 32631, CORNER, (10.0, -10.0));
+    test_files::make_holes(&heights, &[(40, 40)]);
+    let source = Raster::open(&heights).unwrap();
+    let named = [Named {
+        name: "heights",
+        raster: &source,
+    }];
+    let part = Window {
+        x: 37,
+        y: 52,
+        width: 40,
+        height: 30,
+    };
+    let coarse = folder.path().join("coarse.tif");
+    write_halved(&source, &coarse);
+    let close = |values: &[f64], expected: &[f64], what: &str| {
+        for (index, (&value, &expected)) in values.iter().zip(expected).enumerate() {
+            let is_close = (value - expected).abs() <= 1e-4 * expected.abs().max(1e-3);
+            assert!(
+                is_close || same(value, expected),
+                "{what} {index}: {value}, {expected}"
+            );
+        }
+    };
+    for statistic in [
+        Statistic::Mean,
+        Statistic::Median,
+        Statistic::Lowest,
+        Statistic::Highest,
+        Statistic::Range,
+        Statistic::Spread,
+    ] {
+        let (band, within) = (1, 45.0);
+        let task = Task::Around {
+            band,
+            statistic,
+            within,
+        };
+        let recipe = Recipe::Around {
+            band,
+            statistic,
+            within,
+        };
+        let live = Live::new(&recipe, &named).unwrap();
+        let raster = live.open().unwrap();
+        let values = raster.read(1, whole(&raster), WIDTH, HEIGHT).unwrap();
+        close(
+            &values,
+            &made_by(&task, &heights),
+            &format!("whole {statistic:?}"),
+        );
+        let alone = raster.read(1, part, part.width, part.height).unwrap();
+        for row in 0..part.height {
+            for column in 0..part.width {
+                let whole_index = (part.y + row) * WIDTH + part.x + column;
+                let (one, other) = (alone[row * part.width + column], values[whole_index]);
+                // Sums along the rows start where what is read does, which shows in the last digits.
+                assert!(
+                    same(one, other) || (one - other).abs() <= 1e-12 * other.abs(),
+                    "{statistic:?} {column}, {row}: {one}, {other}"
+                );
+            }
+        }
+        let halved = raster
+            .read(1, whole(&raster), WIDTH / 2, HEIGHT / 2)
+            .unwrap();
+        close(
+            &halved,
+            &made_by(&task, &coarse),
+            &format!("halved {statistic:?}"),
+        );
+    }
+
+    // Classes take their most common value, and nothing that mixes them.
+    let classes = folder.path().join("classes.tif");
+    test_files::write_codes(&classes, 60, 40);
+    let source = Raster::open(&classes).unwrap();
+    let named = [Named {
+        name: "classes",
+        raster: &source,
+    }];
+    let (band, within) = (1, 25.0);
+    let recipe = Recipe::Around {
+        band,
+        statistic: Statistic::MostCommon,
+        within,
+    };
+    let live = Live::new(&recipe, &named).unwrap();
+    let raster = live.open().unwrap();
+    let task = Task::Around {
+        band,
+        statistic: Statistic::MostCommon,
+        within,
+    };
+    let values = raster.read(1, whole(&raster), 60, 40).unwrap();
+    assert_eq!(values, made_by(&task, &classes));
+    let mixed = Recipe::Around {
+        band,
+        statistic: Statistic::Mean,
+        within,
+    };
+    let refused = Live::new(&mixed, &named).err().unwrap().to_string();
+    assert!(refused.contains("cannot be mixed"), "{refused}");
 }

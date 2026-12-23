@@ -13,6 +13,7 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DriverManager, Metadata};
 use gdal_sys::{CPLErr, GDALDataType, GDALRWFlag};
 
+use crate::around::Neighbourhood;
 use crate::colouring::Colouring;
 use crate::convert::{Fit, check_blocks, same_place};
 use crate::crs::are_same;
@@ -116,6 +117,7 @@ pub(crate) enum WorkRule {
     Formula(Program),
     Table(Lookup),
     Terrain(Survey),
+    Around(Neighbourhood),
     /// Gives red, green, blue and then the opacity. The others give one band.
     Colours(Box<Colouring>),
     /// The bands that are read, as they are, on the pixels of the first one.
@@ -137,6 +139,7 @@ impl Work {
         match &self.rule {
             WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => 0,
             WorkRule::Terrain(survey) => survey.reach(),
+            WorkRule::Around(neighbourhood) => neighbourhood.reach(),
             WorkRule::Colours(colouring) => colouring.reach(),
         }
     }
@@ -187,6 +190,9 @@ impl Work {
                             }
                             WorkRule::Terrain(survey) => {
                                 survey.run(values, around, inner, index * rows, worked);
+                            }
+                            WorkRule::Around(neighbourhood) => {
+                                neighbourhood.run(values, around, inner, index * rows, worked);
                             }
                             WorkRule::Colours(_) | WorkRule::Same => unreachable!("done above"),
                         }));

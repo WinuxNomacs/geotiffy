@@ -88,6 +88,7 @@ Terrain: TypeAlias = Literal[
     "plan-curvature",
     "mean-curvature",
 ]
+Statistic: TypeAlias = Literal["mean", "median", "lowest", "highest", "range", "spread", "most-common"]
 Base: TypeAlias = Literal["plane", "lowest", "mean"]
 Rows: TypeAlias = (
     Mapping[float, float | None]
@@ -501,6 +502,20 @@ class Raster:
         result = to_path(path)
         distance = to_over(what, over)
         tell(_engine.terrain(self._engine, what, result, percent, light, distance, self._one(band), request, progress))
+
+    def around(self, what: Statistic, path: Path, *, within: float, band: int = 1, **options: Unpack[Changes]) -> None:
+        """Makes a new file with a statistic of the values in a band within a distance of each pixel.
+
+        what: "mean"; "median"; "lowest"; "highest"; "range", the highest less the lowest; "spread", the standard deviation;
+            or "most-common", the value that most pixels have, the lowest of those that tie. Classes take only
+            "most-common", which is for whole numbers.
+        within: in metres on the ground. The pixels whose middles lie as far from that of a pixel count, up to 100 pixels on
+            each side; those without data, and beyond the edge, do not. A pixel without data stays without.
+        options: see `Changes`.
+        """
+        request, progress = wanted("around", options)
+        distance = to_within(within)
+        tell(_engine.around(self._engine, what, to_path(path), distance, self._one(band), request, progress))
 
     def colours(self, path: Path, style: Style | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file that holds it as it looks on the map, in red, green and blue, with every pixel that it has.
@@ -1317,6 +1332,13 @@ def to_over(terrain: str, over: float | None) -> float | None:
     if isinstance(over, bool) or not isinstance(over, (int, float)):
         raise TypeError(f"over is a distance in metres, and not {over!r}")
     return float(over)
+
+
+def to_within(within: float) -> float:
+    """The distance within which the pixels around one count."""
+    if isinstance(within, bool) or not isinstance(within, (int, float)):
+        raise TypeError(f"within is a distance in metres, and not {within!r}")
+    return float(within)
 
 
 def to_pixels(width: int, height: int, pixels: bytes) -> npt.NDArray[np.uint8]:

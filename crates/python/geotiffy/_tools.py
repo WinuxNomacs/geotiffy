@@ -11,7 +11,7 @@ from . import _engine
 from ._basics import Path, Progress, tell, to_corners, to_count, to_path, to_whole
 from ._crs import AnyCrs, definition
 from ._options import Changes, wanted
-from ._raster import Raster, Terrain, to_over, to_source
+from ._raster import Raster, Statistic, Terrain, to_over, to_source, to_within
 from ._results import Section, Sections, SectionVolumes, arrays
 
 Index: TypeAlias = Literal["ndvi", "ndre", "ndwi", "savi", "evi", "vari", "exg", "gli"]
@@ -183,7 +183,8 @@ def live_formula(formula: str, sources: Iterable[Raster | Path] | Mapping[str, R
         sources = to_list(sources)
     files = to_named(sources)
     given = sources.values() if isinstance(sources, Mapping) else sources
-    return Raster._of_live(_engine.live(formula, None, 1, False, (315.0, 45.0, 1.0, False), None, files), given)
+    light = (315.0, 45.0, 1.0, False)
+    return Raster._of_live(_engine.live(formula, None, 1, False, light, None, None, files), given)
 
 
 def live_terrain(
@@ -208,7 +209,18 @@ def live_terrain(
     light = to_light(what, percent, direction, several_sides, height, exaggeration)
     distance = to_over(what, over)
     sources = [(to_name(source), to_source(source))]
-    engine = _engine.live(None, what, operator.index(band), bool(percent), light, distance, sources)
+    engine = _engine.live(None, what, operator.index(band), bool(percent), light, distance, None, sources)
+    return Raster._of_live(engine, [source])
+
+
+def live_around(what: Statistic, source: Raster | Path, *, within: float, band: int = 1) -> Raster:
+    """A raster with a statistic of the values in a band of another within a distance of each pixel, worked out as it is
+    read, as by `Raster.around`, without a file of its own. Read at a smaller size, it is worked out on larger pixels, within
+    the same distance. It keeps the file open as `live_formula` does.
+    """
+    sources = [(to_name(source), to_source(source))]
+    around = (str(what), to_within(within))
+    engine = _engine.live(None, None, operator.index(band), False, (315.0, 45.0, 1.0, False), None, around, sources)
     return Raster._of_live(engine, [source])
 
 

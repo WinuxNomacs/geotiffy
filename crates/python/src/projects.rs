@@ -12,7 +12,7 @@ use pyo3::types::PyDict;
 
 use crate::crs::{Described, describe, read};
 use crate::looks::{Look, Service, Shown, web};
-use crate::making::{Lighting, light_of, lighting_of, terrain_of, words_of};
+use crate::making::{Lighting, light_of, lighting_of, statistic_of, terrain_of, words_of};
 use crate::raster::{Corners, Size, area_of};
 use crate::{Error, failed, job};
 
@@ -129,17 +129,25 @@ struct Live {
     light: Option<Lighting>,
     /// The distance in metres over which a surface is fitted to the heights, on each side of a pixel.
     over: Option<f64>,
+    /// A statistic of the pixels around each one, as `around` names it, and the distance within which they count.
+    around: Option<String>,
+    within: Option<f64>,
     sources: Vec<(String, usize)>,
 }
 
 impl Live {
     fn recipe(&self) -> PyResult<Recipe> {
-        match (&self.formula, &self.terrain) {
-            (Some(text), None) => {
+        match (&self.formula, &self.terrain, &self.around) {
+            (None, None, Some(what)) => Ok(Recipe::Around {
+                band: self.band,
+                statistic: statistic_of(what)?,
+                within: (self.within).ok_or_else(|| Error::new_err("a statistic needs within"))?,
+            }),
+            (Some(text), None, None) => {
                 let formula = Formula::parse(text).map_err(|mistake| failed(mistake.into()))?;
                 Ok(Recipe::Formula(formula))
             }
-            (None, Some(what)) => {
+            (None, Some(what), None) => {
                 let light = self.light.unwrap_or((315.0, 45.0, 1.0, false));
                 let terrain = terrain_of(what, self.percent, light)?;
                 Ok(Recipe::Terrain {
@@ -149,34 +157,44 @@ impl Live {
                 })
             }
             _ => Err(Error::new_err(
-                "a live layer is worked out either by a formula or as a terrain",
+                "a live layer is worked out by a formula, as a terrain or as a statistic around each pixel",
             )),
         }
     }
 
     fn of(recipe: &Recipe, sources: &[(String, usize)]) -> Live {
-        let (formula, terrain, band, percent, light, over) = match recipe {
-            Recipe::Formula(formula) => {
-                (Some(formula.text().to_owned()), None, 1, false, None, None)
-            }
+        let mut live = Live {
+            formula: None,
+            terrain: None,
+            band: 1,
+            percent: false,
+            light: None,
+            over: None,
+            around: None,
+            within: None,
+            sources: sources.to_vec(),
+        };
+        match recipe {
+            Recipe::Formula(formula) => live.formula = Some(formula.text().to_owned()),
             Recipe::Terrain {
                 band,
                 terrain,
                 over,
             } => {
                 let (what, percent, light) = words_of(*terrain);
-                (None, Some(what.to_owned()), *band, percent, light, *over)
+                (live.terrain, live.band, live.percent) = (Some(what.to_owned()), *band, percent);
+                (live.light, live.over) = (light, *over);
             }
-        };
-        Live {
-            formula,
-            terrain,
-            band,
-            percent,
-            light,
-            over,
-            sources: sources.to_vec(),
+            Recipe::Around {
+                band,
+                statistic,
+                within,
+            } => {
+                (live.around, live.band) = (Some(statistic.name().to_owned()), *band);
+                live.within = Some(*within);
+            }
         }
+        live
     }
 }
 

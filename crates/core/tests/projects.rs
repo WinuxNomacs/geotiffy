@@ -6,7 +6,7 @@ use geotiffy_core::{
     Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d, Key,
     LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape,
     Project, ProjectLayer, ProjectScene, Quantity, Raise, Ramp, Raster, Recipe, Separator, Service,
-    Shade, Split, Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web,
+    Shade, Split, Statistic, Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web,
     convert_points, draw_map,
 };
 use tempfile::TempDir;
@@ -1726,4 +1726,62 @@ fn terrain_over_a_distance_and_curvature_are_kept_and_only_then_programs_before_
         error.ends_with("layer 1 has a formula with the settings of a terrain"),
         "{error}"
     );
+}
+
+#[test]
+fn a_statistic_around_each_pixel_is_kept_and_programs_before_it_refuse_the_project() {
+    let (folder, file, project) = with_live();
+    let mut other = project.clone();
+    let LayerContent::Live { recipe, .. } = &mut other.layers[1].content else {
+        panic!()
+    };
+    *recipe = Recipe::Around {
+        band: 1,
+        statistic: Statistic::Median,
+        within: 25.0,
+    };
+    other.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 6);
+    let live = &document["layers"][1]["live"];
+    assert_eq!(
+        (&live["around"], &live["within"], &live["band"]),
+        (&"median".into(), &25.0.into(), &1.into())
+    );
+    assert_eq!(Project::load(&file).unwrap(), other);
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["layers"][1]["live"]);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    for (change, message) in [
+        (
+            &(|live: &mut serde_json::Value| live["within"] = 0.0.into())
+                as &dyn Fn(&mut serde_json::Value),
+            "has a distance that is not above 0",
+        ),
+        (
+            &|live: &mut serde_json::Value| live["around"] = "mode".into(),
+            "has a statistic that this version of Geotiffy does not know",
+        ),
+        (
+            &|live: &mut serde_json::Value| live["within"] = serde_json::Value::Null,
+            "has a statistic without its distance",
+        ),
+        (
+            &|live: &mut serde_json::Value| live["over"] = 30.0.into(),
+            "has a statistic with the settings of a terrain",
+        ),
+        (
+            &|live: &mut serde_json::Value| live["terrain"] = "slope".into(),
+            "is worked out neither by a formula nor as a terrain",
+        ),
+    ] {
+        let error = refused(change);
+        assert!(error.ends_with(&format!("layer 2 {message}")), "{error}");
+    }
 }

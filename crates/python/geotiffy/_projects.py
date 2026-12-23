@@ -16,7 +16,7 @@ from . import _engine
 from ._basics import Bounds, Path, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
-from ._raster import Raster, Terrain, to_over, to_pixels, to_sides
+from ._raster import Raster, Statistic, Terrain, to_over, to_pixels, to_sides, to_within
 
 
 class Layer:
@@ -57,6 +57,8 @@ class Layer:
         height: float | None = None,
         exaggeration: float | None = None,
         over: float | None = None,
+        around: Statistic | None = None,
+        within: float | None = None,
         shade: Layer | None = None,
         strength: float | None = None,
     ) -> None:
@@ -81,9 +83,11 @@ class Layer:
             `Raster.terrain`, with its `percent`, `direction`, `several_sides`, `height`, `exaggeration` and `over`. Zoomed
             out, it is worked out on larger pixels: from the eight around them, slopes look gentler; `over` a distance, they
             look the same until the pixels are larger than the distance.
-        of: the layers of the same project that a formula or a terrain is worked out from, rasters or live layers themselves,
-            as their files are on the disk when the picture is drawn. A terrain takes one; a formula a list, where A is the
-            first, or a dictionary that gives each a name, and it uses all of them.
+        around: in place of a file, a statistic of the values in a `band` of a layer `within` so many metres of each pixel, as
+            for `Raster.around`. Zoomed out, it is worked out on larger pixels, within the same distance.
+        of: the layers of the same project that a formula, a terrain or a statistic is worked out from, rasters or live layers
+            themselves, as their files are on the disk when the picture is drawn. A terrain and a statistic take one; a
+            formula a list, where A is the first, or a dictionary that gives each a name, and it uses all of them.
         shade: another raster or live layer of the same project, also a hidden one, whose heights in its `band` light and
             darken the colours of this raster, as a hillshade laid over them would, in the light of its `direction`,
             `several_sides`, `height` and `exaggeration`. Where the heights have no data or do not reach, the colours stay as
@@ -91,9 +95,12 @@ class Layer:
         strength: how much a shade lights and darkens the colours, from 0 to 1, where 1 is as much as a hillshade.
             Without it, 0.6, so that shadows do not hide what is shaded.
         """
-        live = formula is not None or terrain is not None
-        if formula is not None and terrain is not None:
-            raise ValueError("a live layer is worked out either by a formula or as a terrain")
+        ways = [way for way in (formula, terrain, around) if way is not None]
+        live = bool(ways)
+        if len(ways) > 1:
+            raise ValueError(
+                "a live layer is worked out either by a formula or as a terrain, or as a statistic around each pixel"
+            )
         if live and (file is not None or basemap is not None):
             raise ValueError("a live layer has no file of its own, and is not a basemap")
         if live and (crs, columns, separator, decimal, header, layer) != (None, None, None, None, None, None):
@@ -101,9 +108,27 @@ class Layer:
         if live and isinstance(style, VectorStyle):
             raise ValueError("a live layer is a raster, which has a Style and not a VectorStyle")
         if live != (of is not None):
-            raise ValueError("of is what a formula or a terrain is worked out from, and both need it")
+            raise ValueError("of is what a formula, a terrain or a statistic is worked out from, and both need it")
+        if (
+            around is not None
+            and shade is None
+            and (percent, direction, several_sides, height, exaggeration)
+            != (
+                False,
+                None,
+                False,
+                None,
+                None,
+            )
+        ):
+            raise ValueError(
+                "percent, direction, several_sides, height and exaggeration belong to a terrain or a shade"
+            )
+        if (within is None) != (around is None):
+            raise ValueError("within is the distance of a statistic around each pixel, and both need the other")
         if (
             terrain is None
+            and around is None
             and shade is None
             and (percent, direction, several_sides, height, exaggeration, band)
             != (
@@ -130,6 +155,8 @@ class Layer:
         self._sources: list[tuple[str, Layer]] = [] if of is None else to_sources(of, formula is not None)
         self.formula = formula
         self.terrain = terrain
+        self.around = around
+        self.within = None if within is None else to_within(within)
         self._settings = (band, percent, direction, several_sides, height, exaggeration)
         self.shade = shade
         self.strength = 0.6 if strength is None else strength
@@ -181,6 +208,8 @@ class Layer:
             shows = f"formula={self.formula!r}"
         elif self.terrain is not None:
             shows = f"terrain={self.terrain!r}"
+        elif self.around is not None:
+            shows = f"around={self.around!r}"
         else:
             shows = repr(self.file) if self.basemap is None else f"basemap={self.basemap.name!r}"
         hidden = "" if self.visible else ", visible=False"
@@ -207,6 +236,9 @@ class Layer:
     def _usual_name(self) -> str:
         if self.terrain is not None:
             return f"{self.terrain.replace('-', ' ').capitalize()} of {self._sources[0][1].name}"
+        if self.around is not None:
+            what = "most common value" if self.around == "most-common" else self.around
+            return f"{what.capitalize()} of {self._sources[0][1].name}"
         if self.formula is not None:
             return self.formula if len(self.formula) <= 40 else "Calculated"
         return self._basemap.name if self._basemap is not None else PurePath(self._file or "").stem
@@ -222,7 +254,7 @@ class Layer:
         def place_of(wanted: Layer) -> int | None:
             return next((place for place, layer in enumerate(layers) if layer is wanted), None)
 
-        if self.formula is not None or self.terrain is not None:
+        if self.formula is not None or self.terrain is not None or self.around is not None:
             band, percent = self._settings[:2]
             places = []
             for name, source in self._sources:
@@ -239,6 +271,8 @@ class Layer:
                 "percent": bool(percent),
                 "light": None if self.terrain is None else self._terrain_light(),
                 "over": self.over,
+                "around": self.around,
+                "within": self.within,
                 "sources": places,
             }
         shade = None
@@ -492,6 +526,8 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
             height=height if is_hillshade else None,
             exaggeration=exaggeration if is_hillshade else None,
             over=live["over"],
+            around=live["around"],
+            within=live["within"],
         )._named([name for name, _ in live["sources"]])
     if about["vector"] is not None:
         style = VectorStyle._of(about["vector"])

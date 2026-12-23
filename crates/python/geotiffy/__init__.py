@@ -64,7 +64,17 @@ from ._results import (
     Zone,
     ZoneValue,
 )
-from ._tools import calculate, index, index_formula, live_formula, live_terrain, merge, sections, stack
+from ._tools import (
+    calculate,
+    index,
+    index_formula,
+    live_around,
+    live_formula,
+    live_terrain,
+    merge,
+    sections,
+    stack,
+)
 from ._vector import Column, Feature, FileLayer, Vector, layers, open_points, open_vector
 from ._writing import NewRaster, create, write
 
@@ -142,6 +152,7 @@ __all__ = [
     "index_formula",
     "layers",
     "licences",
+    "live_around",
     "live_formula",
     "live_terrain",
     "merge",
