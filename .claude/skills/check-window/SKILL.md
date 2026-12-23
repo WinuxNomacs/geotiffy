@@ -45,7 +45,7 @@ many (`contours.png`, `drawn.png`), shows the tool "Polygons" (`polygons.png`), 
 saves a picture from the menu "File" (`file-menu.png`, `saved.png`, see-through around the hills), saves the map as a project,
 empties the map (`new.png`), opens the project again (`project.png`, the hills as they were), shows "About Geotiffy" with the icon (`about.png`, `licences.png`) and opens the file dialog. Expect "style file exists: True", "roots.tif exists: True",
 "lines.dxf exists: True", "areas.gpkg exists: False" (the heights are fractions, which "Polygons" refuses: `refused.png` says so), "changes.gpkg exists: True", "shade.tif exists: True", "drained.tif exists: True", "streams.gpkg exists: True",
-"style saved elsewhere: True", "exported.tif exists: True", "way.gpkg exists: True", "saved.png exists: True", "hills.geotiffy exists: True" and
+"style saved elsewhere: True", "exported.tif exists: True", "way.gpkg exists: True", "saved.png exists: True", "hills.geotiffy exists: True", "about closed: True" and
 "dialog: Open files", and "Results" floating at the end (`after.png`).
 
 `edit.ps1` edits a copy of the hills, `edited.tif`, in the panel "Edit" (`edit.png`): it gives one pixel the value 400 (`edit-pixel.png`), takes

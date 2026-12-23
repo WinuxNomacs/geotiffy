@@ -110,7 +110,11 @@ try {
   if(-not [Shot]::SaveAs('Open files', (Join-Path (Resolve-Path $Out) 'hills.geotiffy'))){ throw 'no dialog to open a project with' }
   Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\project.png")
   Press 'Actual size'; [Shot]::Save($h,"$Out\actual.png")
+  # The messages of the steps before have buttons "Close" too, which would be pressed in place of that of the dialog.
+  $close=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Close')
+  for($i=0;$i -lt 20;$i++){ $e=$w.FindFirst($T::Descendants,$close); if(-not $e){break}; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300 }
   Press 'File'; Press 'About Geotiffy'; [Shot]::Save($h,"$Out\about.png"); Press 'Licences'; [Shot]::Save($h,"$Out\licences.png"); Press 'Close'
+  "about closed: $(-not $w.FindFirst($T::Descendants,$close))"
   Press 'Move the panel Results'; [Shot]::Save($h,"$Out\menu.png"); Press 'Float'; [Shot]::Save($h,"$Out\float.png")
   Press 'File'; Press 'Open'; Start-Sleep -Seconds 2
   $c=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Open files')
