@@ -67,6 +67,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.
 - `crates/core/tests`: one program for all files (`main.rs` names them), since each program has GDAL in it and takes seconds to link and start.
+  Its name is `engine`: run it alone with `--test engine`.
 - `docs/command-line.md`: the commands. Scripts depend on its JSON names and exit codes, so change them with care.
 - `docs/python.md`: the guide to the Python package. A test runs its examples, and those of the README and of `crates/python/README.md`
   (only those whose fence starts at the first column, and it counts them: an example inside a list is not run),
@@ -75,7 +76,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 - `crates/gdal-src`: builds the official releases of GDAL and PROJ, with datum grids and a newer libpng inside, and replaces the
   crates.io package of that name. To update one, change its version and checksum in `downloads.rs`. `border.rs` changes two grids and
   PROJ's database: after an update of PROJ the build stops once and prints a new checksum for it, and check whether it still needs `reopen_after_fork`. After an update of GDAL, check whether it still needs
-  `renew_png`, `repair_readers`, `refuse_named_files`, `repair_threads` and `repair_lerc` in `build.rs`.
+  `renew_png`, `repair_readers`, `refuse_named_files`, `repair_threads` and `repair_lerc` in `build.rs`. GDAL is built without GEOS, so
+  its operations that need GEOS fail or quietly drop shapes (GeoJSON's cutting at the date line did): do them in the engine, with `geo`.
 - `crates/python`: the Python package, with PyO3 and maturin. It only translates between Python and the engine.
 - `THIRD-PARTY.txt`: the notices of everything built in, which every copy of the program carries (`licences.rs` in the core). The lists in
   `crates/xtask/src/notices.rs` name what is not written in Rust.
