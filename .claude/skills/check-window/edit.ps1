@@ -1,4 +1,4 @@
-# Changes pixels in the real window (a value, no data in an outline, a brush stroke, a fill, and spikes found and filled), takes that back, saves it, and closes
+# Changes pixels in the real window (a value, no data in an outline, a brush stroke, a fill, spikes found and filled, and smoothing that keeps edges), takes that back, saves it, and closes
 # the window with an edit that is not saved. Works on a copy of the file in $Out. Captures each step. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 $copy=Join-Path (Resolve-Path $Out) 'edited.tif'; Copy-Item $File $copy -Force; $File=$copy
@@ -20,6 +20,7 @@ try {
   Choose 'Change:' 'Everything'; Choose 'They are:' 'Spikes filled from around'; Enter-Number 'Within:' '30'; Enter-Number 'Standing out by:' '50'
   Press 'Find them'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-found.png")
   Press 'Change the pixels'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-filled.png")
+  Choose 'They are:' 'Smoothed, keeping edges'; Start-Sleep 1; Press 'Change the pixels'; Start-Sleep 4; [Shot]::Save($h,"$Out\edit-kept-edges.png")
   "file untouched before saving: $((& $hash) -eq $before)"
   Press 'Keep the old file'; Press 'Save'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\edit-saved.png")
   "file changed by saving: $((& $hash) -ne $before), old file kept: $(Test-Path "$Out\edited.old.tif")"

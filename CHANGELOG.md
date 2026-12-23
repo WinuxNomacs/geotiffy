@@ -230,6 +230,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Spikes filled from around:** in the panel "Edit", "Spikes filled from around" fills the pixels that lie more than a height above or
   below the median of those within a distance, such as birds, a crane or noise in a surface; "Find them" marks them on the map first.
   `geotiffy edit ... --spikes HEIGHT --spikes-within METRES`, and `edit.fill_spikes()` and `edit.find_spikes()` in Python.
+- **Smoothed, keeping edges:** in the panel "Edit", "Smoothed, keeping edges" takes noise out of a surface and leaves the edges of
+  roofs, walls and kerbs sharp, with "Edges sharper than", "Over", "Rounds" and "Change heights by at most". `geotiffy edit ...
+  --smooth-keeping-edges DEGREES`, and `edit.smooth_keeping_edges()` in Python.
 
 ## 0.1.0 - 2026-12-16
 

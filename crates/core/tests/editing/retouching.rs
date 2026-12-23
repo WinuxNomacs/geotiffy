@@ -834,3 +834,330 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
     assert!(!expected.contains(&(300, 200)) && expected.contains(&(800, 500)));
     assert_eq!(spikes(&start(&masked), &Spot::Everywhere), expected);
 }
+
+/// Up to half a unit up or down, as noise in a surface.
+fn noise(x: usize, y: usize) -> f64 {
+    ((x * 7919 + y * 104_729) % 1000) as f64 / 1000.0 - 0.5
+}
+
+/// A sloping ground with noise and a roof 3 high, which ends where the engine works out the first 1024 columns and crosses
+/// pieces, with a gap on it and one beside it. Pixels of 1 m, no position.
+fn write_roof(path: &Path) {
+    let values: Vec<f32> = (0..SIDE.0 * SIDE.1)
+        .map(|index| {
+            let (x, y) = (index % SIDE.0, index / SIDE.0);
+            let ground = 0.05 * x as f64 + 0.03 * y as f64 + 0.1 * noise(x, y);
+            match (x, y) {
+                (1000, 250) | (1080, 260) => NODATA as f32,
+                (990..1024, 230..300) => (ground + 3.0) as f32,
+                _ => ground as f32,
+            }
+        })
+        .collect();
+    test_files::write_numbers(path, SIDE, &values);
+    test_files::set_nodata(path, NODATA);
+}
+
+/// Smoothing that keeps edges, worked out for the whole of a grid of pixels of 1 m at once, for the pixels that `moving` says:
+/// the squares between four pixels, the ways they face mixed, and each pixel moved towards the planes of its four.
+fn kept_by_hand(
+    values: &[f64],
+    moving: &dyn Fn(usize, usize) -> bool,
+    (edges, within, rounds, at_most): (f64, usize, usize, f64),
+) -> Vec<f64> {
+    let (width, height) = SIDE;
+    let (columns, rows) = (width - 1, height - 1);
+    let values: Vec<f64> = (values.iter())
+        .map(|&value| if value == NODATA { f64::NAN } else { value })
+        .collect();
+    let dot =
+        |one: [f64; 3], other: [f64; 3]| (0..3).map(|axis| one[axis] * other[axis]).sum::<f64>();
+    let least = edges.to_radians().cos();
+    let corners = |heights: &[f64], square: usize| {
+        let (x, y) = (square % columns, square / columns);
+        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| heights[(y + dy) * width + x + dx])
+    };
+    let facing: Vec<Option<[f64; 3]>> = (0..columns * rows)
+        .map(|square| {
+            let [a, b, c, d] = corners(&values, square);
+            if [a, b, c, d].iter().any(|value| value.is_nan()) {
+                return None;
+            }
+            let (across, along) = ((b - a + d - c) / 2.0, (c - a + d - b) / 2.0);
+            let length = (across * across + along * along + 1.0).sqrt();
+            Some([-across / length, -along / length, 1.0 / length])
+        })
+        .collect();
+    let smooth: Vec<Option<[f64; 3]>> = (0..columns * rows)
+        .map(|square| {
+            let (x, y) = (square % columns, square / columns);
+            let faces = facing[square]?;
+            let mut sum = [0.0; 3];
+            for other_y in y.saturating_sub(within)..(y + within + 1).min(rows) {
+                for other_x in x.saturating_sub(within)..(x + within + 1).min(columns) {
+                    let Some(way) = facing[other_y * columns + other_x] else {
+                        continue;
+                    };
+                    let cosine = dot(faces, way);
+                    if cosine > least {
+                        for axis in 0..3 {
+                            sum[axis] += way[axis] * (cosine - least).powi(2);
+                        }
+                    }
+                }
+            }
+            let length = dot(sum, sum).sqrt();
+            Some(sum.map(|it| it / length))
+        })
+        .collect();
+    let mut heights = values.clone();
+    for _ in 0..rounds {
+        let before = heights.clone();
+        for (index, height) in heights.iter_mut().enumerate() {
+            let (x, y) = (index % width, index / width);
+            if values[index].is_nan() || !moving(x, y) {
+                continue;
+            }
+            let (mut sum, mut count) = (0.0, 0.0);
+            for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+                let (column, row) = (x as isize + dx, y as isize + dy);
+                if !(0..columns as isize).contains(&column) || !(0..rows as isize).contains(&row) {
+                    continue;
+                }
+                let square = row as usize * columns + column as usize;
+                let Some(way) = smooth[square] else { continue };
+                let middle = corners(&before, square).iter().sum::<f64>() / 4.0;
+                let to_middle = [
+                    column as f64 + 0.5 - x as f64,
+                    row as f64 + 0.5 - y as f64,
+                    middle - before[index],
+                ];
+                sum += way[2] * dot(way, to_middle);
+                count += 1.0;
+            }
+            if count > 0.0 {
+                let first = values[index];
+                *height = (before[index] + sum / count).clamp(first - at_most, first + at_most);
+            }
+        }
+    }
+    heights
+}
+
+fn keeping_edges(edges: f64, within: usize, rounds: usize, at_most: Option<f64>) -> Change {
+    Change::SmoothKeepingEdges {
+        edges,
+        within,
+        rounds,
+        at_most,
+    }
+}
+
+#[test]
+fn smoothing_that_keeps_edges_is_the_same_as_working_out_the_whole_file_at_once() {
+    let (_folder, path) = folder_with(write_roof);
+    let before = saved(&path, 1);
+    let mut editing = start(&path);
+    // A triangle, so that pixels in its window are not chosen, and stay, also where the chosen ones depend on them.
+    let spot = outline(&[(960.0, 200.0), (1070.0, 200.0), (960.0, 320.0)]);
+    let pixels: HashSet<(usize, usize)> = (200..320)
+        .flat_map(|y| (960..1070).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            (x as f64 + 0.5 - 960.0) * 120.0 + (y as f64 + 0.5 - 200.0) * 110.0 <= 13_200.0
+        })
+        .collect();
+    edit(&mut editing, &change(spot, keeping_edges(20.0, 3, 4, None)));
+    let now = unsaved(&editing, 1);
+    let moving = |x, y| pixels.contains(&(x, y));
+    let expected = kept_by_hand(&before, &moving, (20.0, 3, 4, f64::INFINITY));
+    let mut changed = 0;
+    for (index, (&now, &before)) in now.iter().zip(&before).enumerate() {
+        let (x, y) = (index % SIDE.0, index / SIDE.0);
+        match moving(x, y) && before != NODATA {
+            true => {
+                let wanted = expected[index];
+                assert!((now - wanted).abs() < 1e-3, "{x}, {y}: {now} {wanted}");
+                changed += usize::from((now - before).abs() > 1e-3);
+            }
+            false => assert_eq!(now.to_bits(), before.to_bits(), "{x}, {y}"),
+        }
+    }
+    assert!(changed > pixels.len() / 2, "{changed}");
+    assert!(editing.undo());
+
+    // Everything, each height kept within 0.02 of what it was.
+    edit(
+        &mut editing,
+        &change(Spot::Everywhere, keeping_edges(15.0, 2, 3, Some(0.02))),
+    );
+    let now = unsaved(&editing, 1);
+    let expected = kept_by_hand(&before, &|_, _| true, (15.0, 2, 3, 0.02));
+    for (index, (&now, &before)) in now.iter().zip(&before).enumerate() {
+        let (x, y) = (index % SIDE.0, index / SIDE.0);
+        match before == NODATA {
+            true => assert_eq!(now, NODATA, "{x}, {y}"),
+            false => {
+                let wanted = expected[index];
+                assert!((now - wanted).abs() < 1e-4, "{x}, {y}: {now} {wanted}");
+                assert!(
+                    (now - before).abs() <= 0.02 + 1e-4,
+                    "{x}, {y}: {now} {before}"
+                );
+            }
+        }
+    }
+}
+
+/// A drone survey of 0.5 m pixels: a sloping ground with 5 cm of noise, and a roof 3 m higher from column 100 and row 50 to
+/// column 200 and row 150.
+fn write_noisy_roof(path: &Path) {
+    test_files::write_heights(path, (300, 200), (500_000.0, 4_983_000.0), 0.5, |x, y| {
+        let roof = if (100..200).contains(&x) && (50..150).contains(&y) {
+            3.0
+        } else {
+            0.0
+        };
+        (10.0 + 0.02 * x as f64 + 0.01 * y as f64 + roof + 0.1 * noise(x, y)) as f32
+    });
+}
+
+/// How far the heights of the ground lie from the plane under them, as a standard deviation, away from the roof.
+fn noise_left(heights: &[f64]) -> f64 {
+    let mut squares = Vec::new();
+    for y in 10..190 {
+        for x in (10..290).filter(|&x| !(90..210).contains(&x)) {
+            let plane = 10.0 + 0.02 * x as f64 + 0.01 * y as f64;
+            squares.push((heights[y * 300 + x] - plane).powi(2));
+        }
+    }
+    (squares.iter().sum::<f64>() / squares.len() as f64).sqrt()
+}
+
+#[test]
+fn smoothing_that_keeps_edges_takes_the_noise_away_and_leaves_the_edge_of_a_roof_sharp() {
+    let (_folder, path) = folder_with(write_noisy_roof);
+    let before = saved(&path, 1);
+    let mut editing = start(&path);
+    edit(
+        &mut editing,
+        &change(Spot::Everywhere, keeping_edges(20.0, 5, 5, None)),
+    );
+    let kept = unsaved(&editing, 1);
+    assert!(editing.undo());
+    edit(
+        &mut editing,
+        &change(Spot::Everywhere, Change::Smooth { radius: 5 }),
+    );
+    let smoothed = unsaved(&editing, 1);
+    let (noisy, quiet) = (noise_left(&before), noise_left(&kept));
+    assert!(quiet < noisy / 3.0, "{noisy} {quiet}");
+    // On each side of the edge of the roof, the height is that of the ground or of the roof. Plain smoothing blurs them.
+    for (x, roof) in [(98, 0.0), (99, 0.0), (100, 3.0), (101, 3.0)] {
+        let index = 100 * 300 + x;
+        let plane = 10.0 + 0.02 * x as f64 + 0.01 * 100.0 + roof;
+        assert!(
+            (kept[index] - plane).abs() < 0.1,
+            "{x}: {} {plane}",
+            kept[index]
+        );
+        assert!(
+            (smoothed[index] - plane).abs() > 0.5,
+            "{x}: {} {plane}",
+            smoothed[index]
+        );
+    }
+}
+
+#[test]
+fn smoothing_that_keeps_edges_works_in_the_unit_of_the_band_and_refuses_what_it_cannot_do() {
+    let (folder, path) = folder_with(write_roof);
+    let in_metres = {
+        let mut editing = start(&path);
+        edit(
+            &mut editing,
+            &change(Spot::Everywhere, keeping_edges(20.0, 3, 3, Some(0.04))),
+        );
+        unsaved(&editing, 1)
+    };
+    // The same ground in feet, and the limit too.
+    let feet = folder.path().join("feet.tif");
+    let values: Vec<f32> = (saved(&path, 1).iter())
+        .map(|&value| {
+            if value == NODATA {
+                NODATA as f32
+            } else {
+                (value / 0.3048) as f32
+            }
+        })
+        .collect();
+    test_files::write_numbers(&feet, SIDE, &values);
+    test_files::set_nodata(&feet, NODATA);
+    test_files::measure_in_feet(&feet);
+    let mut editing = start(&feet);
+    edit(
+        &mut editing,
+        &change(
+            Spot::Everywhere,
+            keeping_edges(20.0, 3, 3, Some(0.04 / 0.3048)),
+        ),
+    );
+    let in_feet = unsaved(&editing, 1);
+    for (index, (&metres, &feet)) in in_metres.iter().zip(&in_feet).enumerate() {
+        if metres != NODATA {
+            assert!(
+                (feet * 0.3048 - metres).abs() < 1e-3,
+                "{index}: {feet} {metres}"
+            );
+        }
+    }
+    assert!(editing.undo());
+
+    for (change, message) in [
+        (
+            keeping_edges(0.0, 3, 3, None),
+            "from more than 0 to 90 degrees",
+        ),
+        (
+            keeping_edges(91.0, 3, 3, None),
+            "from more than 0 to 90 degrees",
+        ),
+        (
+            keeping_edges(f64::NAN, 3, 3, None),
+            "from more than 0 to 90 degrees",
+        ),
+        (keeping_edges(20.0, 0, 3, None), "goes from 1 to 10 pixels"),
+        (keeping_edges(20.0, 11, 3, None), "goes from 1 to 10 pixels"),
+        (
+            keeping_edges(20.0, 3, 0, None),
+            "the rounds go from 1 to 100",
+        ),
+        (
+            keeping_edges(20.0, 3, 101, None),
+            "the rounds go from 1 to 100",
+        ),
+        (keeping_edges(20.0, 3, 3, Some(0.0)), "a number above 0"),
+        (
+            keeping_edges(20.0, 3, 3, Some(f64::INFINITY)),
+            "a number above 0",
+        ),
+    ] {
+        let refused = failure(&mut editing, &self::change(Spot::Everywhere, change));
+        assert!(refused.contains(message), "{refused}");
+    }
+    test_files::measure_in(&feet, "%");
+    let refused = failure(
+        &mut start(&feet),
+        &change(Spot::Everywhere, keeping_edges(20.0, 3, 3, None)),
+    );
+    assert!(
+        refused.contains("band 1: its values are in \"%\""),
+        "{refused}"
+    );
+    let (_folder, classes) = folder_with(test_files::write_classes);
+    let refused = failure(
+        &mut start(&classes),
+        &change(Spot::Everywhere, keeping_edges(20.0, 3, 3, None)),
+    );
+    assert!(refused.contains("classes"), "{refused}");
+    assert!(!editing.can_undo());
+}

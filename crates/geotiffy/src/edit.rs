@@ -95,7 +95,7 @@ struct Pixels {
     #[arg(
         long,
         value_name = "PIXELS",
-        conflicts_with_all = ["value", "no_data", "add", "multiply", "level", "copy_from", "spikes"]
+        conflicts_with_all = ["value", "no_data", "add", "multiply", "level", "copy_from", "spikes", "smooth_keeping_edges"]
     )]
     smooth: Option<usize>,
     /// The pixels get heights from the ground around them: from the pixels with data beside them that are not chosen. For a
@@ -131,6 +131,29 @@ struct Pixels {
     /// to stay, since a building narrower than that stands out too
     #[arg(long, value_name = "METRES", requires = "spikes")]
     spikes_within: Option<f64>,
+    /// Smooth the pixels, keeping the edges sharper than this angle, such as those of roofs, walls and kerbs: the way the surface
+    /// faces is smoothed where it turns by less, and the heights follow it. From more than 0 to 90 degrees
+    #[arg(long, value_name = "DEGREES", group = "change")]
+    smooth_keeping_edges: Option<f64>,
+    /// How far around the way the surface faces is smoothed, from 1 to 10 pixels
+    #[arg(
+        long,
+        value_name = "PIXELS",
+        default_value_t = 5,
+        requires = "smooth_keeping_edges"
+    )]
+    keeping_edges_within: usize,
+    /// In how many rounds the heights follow it, from 1 to 100: the more, the smoother
+    #[arg(
+        long,
+        value_name = "COUNT",
+        default_value_t = 5,
+        requires = "smooth_keeping_edges"
+    )]
+    keeping_edges_rounds: usize,
+    /// The most that a height may change, in the unit of the band. By default as much as it takes
+    #[arg(long, value_name = "HEIGHT", requires = "smooth_keeping_edges")]
+    keeping_edges_at_most: Option<f64>,
     /// Change the pixels whose middle lies inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE", group = "place")]
     polygons: Option<PathBuf>,
@@ -279,6 +302,13 @@ impl Pixels {
             })
         } else if let (Some(by), Some(within)) = (self.spikes, self.spikes_within) {
             Some(Change::Spikes { within, by })
+        } else if let Some(edges) = self.smooth_keeping_edges {
+            Some(Change::SmoothKeepingEdges {
+                edges,
+                within: self.keeping_edges_within,
+                rounds: self.keeping_edges_rounds,
+                at_most: self.keeping_edges_at_most,
+            })
         } else if let Some(level) = self.level {
             Some(Change::Level(match level {
                 Levelling::Plane => Level::Plane,
@@ -314,7 +344,7 @@ impl Pixels {
             (None, None) if self.bands.is_empty() => Ok(None),
             (None, _) => wrong("say which pixels: --polygons, --area, --pixel or --everywhere"),
             (_, None) => wrong(
-                "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --level, --copy-from or --spikes",
+                "say what the pixels get: --value, --no-data, --fill, --add, --multiply, --smooth, --smooth-keeping-edges, --level, --copy-from or --spikes",
             ),
         }
     }
@@ -465,7 +495,7 @@ fn about(change: &Change, edited: &Edited) -> String {
         },
         Change::Add(values) => format!("{count} with {} added\n", list(values)),
         Change::Multiply(values) => format!("{count} multiplied by {}\n", list(values)),
-        Change::Smooth { .. } => format!("{count} smoothed\n"),
+        Change::Smooth { .. } | Change::SmoothKeepingEdges { .. } => format!("{count} smoothed\n"),
         Change::Level(_) => format!("{count} levelled\n"),
         Change::CopyFrom { .. } => match edited.pixels - edited.out_of_reach {
             1 => "1 pixel copied\n".to_owned(),

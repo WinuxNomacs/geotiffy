@@ -1,7 +1,8 @@
 //! Edits that work out new values from those the pixels have, or from another file: filling from around, raising or lowering,
-//! multiplying, smoothing, levelling and copying. And which pixels a brush stroke covers.
+//! multiplying, smoothing, smoothing that keeps edges, levelling and copying. And which pixels a brush stroke covers.
 
 use crate::cut::Fill;
+use crate::edges::KeepingEdges;
 use crate::gaps::Gaps;
 use crate::numbers::Numbers;
 use crate::raster::Window;
@@ -114,6 +115,13 @@ pub(crate) enum How {
     Multiply,
     /// A weighted mean of the pixels with data within the radius.
     Smooth { radius: usize },
+    /// Smoothed so that edges stay: `metres` says how long the unit of each band is, in the order of [`Retouch::bands`], and
+    /// `at_most` how much a height may change, in what the band means.
+    KeepEdges {
+        keeping: KeepingEdges,
+        metres: Vec<f64>,
+        at_most: f64,
+    },
     /// The ground around: for each band, in the order of [`Retouch::bands`], `a + b x + c y` at the middle of each pixel.
     Level {
         level: crate::edit::Level,
@@ -160,6 +168,7 @@ impl Retouch {
         match self.how {
             How::Fill { gaps, .. } => gaps.margin(),
             How::Smooth { radius } => radius,
+            How::KeepEdges { ref keeping, .. } => keeping.margin(),
             How::Add | How::Multiply | How::Level { .. } | How::Copy { .. } => 0,
         }
     }
@@ -186,13 +195,16 @@ impl Retouch {
     }
 
     /// The new values of one band in `part`, in the order of its pixels, as the band stores them before they are fitted.
-    /// `values` holds the pixels of `around`, with those without data not a number, and `copied` what the other file's pixels
-    /// mean there when they are copied. `None` for a pixel that stays as it was.
+    /// `values` holds the pixels of `around`, with those without data not a number, `copied` what the other file's pixels
+    /// mean there when they are copied, and `moving` which of them may change when smoothing keeps edges. `None` for a pixel
+    /// that stays as it was.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn work_out(
         &self,
         band: &Band,
         values: &mut [f64],
         copied: &[f64],
+        moving: &[bool],
         around: Window,
         part: Window,
         inside: &[bool],
@@ -247,6 +259,17 @@ impl Retouch {
             }
             How::Smooth { radius } => {
                 let smooth = smoothed(values, around.width, within, radius);
+                (0..inside.len())
+                    .map(|index| changed(index, values[at(index)]).map(|_| smooth[index]))
+                    .collect()
+            }
+            How::KeepEdges {
+                ref keeping,
+                ref metres,
+                at_most,
+            } => {
+                let (unit, limit) = (scale * metres[place()], at_most / scale.abs());
+                let smooth = keeping.smoothed(values, moving, around, part, unit, limit);
                 (0..inside.len())
                     .map(|index| changed(index, values[at(index)]).map(|_| smooth[index]))
                     .collect()

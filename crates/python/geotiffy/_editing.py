@@ -163,6 +163,29 @@ class Editing:
         """
         return self._edit(self._engine.smooth, "smooth", where, to_count(radius))
 
+    def smooth_keeping_edges(
+        self,
+        edges: float,
+        *,
+        within: int = 5,
+        rounds: int = 5,
+        at_most: float | None = None,
+        **where: Unpack[Where],
+    ) -> Edited:
+        """Smooths the pixels so that the edges sharper than `edges` degrees stay sharp, such as those of roofs, walls and kerbs,
+        as Sun and others (2007) smooth a mesh: the way the surface faces is smoothed among the squares between four pixels that
+        face ways less than that apart, and the heights then follow it. Pixels without data stay so. Classes are refused, and a
+        band whose unit is not one of length.
+
+        edges: from more than 0 to 90.
+        within: how far around the way the surface faces is smoothed, from 1 to 10 pixels.
+        rounds: in how many rounds the heights follow it, from 1 to 100: the more, the smoother.
+        at_most: the most that a height may change, in the unit of the band. By default as much as it takes.
+        """
+        limit = None if at_most is None else to_amount(at_most, "at_most")
+        amounts = to_amount(edges, "edges"), to_count(within), to_count(rounds), limit
+        return self._edit(self._engine.smooth_keeping_edges, "smooth_keeping_edges", where, *amounts)
+
     def level(self, to: Literal["plane", "lowest"] = "plane", **where: Unpack[Where]) -> Edited:
         """Gives the pixels heights from the ground around them: from the pixels with data beside them, at a side or a corner,
         that are not chosen. For a building on a slope, where filling from around falls short. Pixels without data stay so,

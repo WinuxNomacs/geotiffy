@@ -1,6 +1,9 @@
 //! The panel "Edit", and what the window does so that no edit is lost.
 
+use std::ops::ControlFlow;
+
 use eframe::egui::{Vec2, ViewportEvent, ViewportId};
+use geotiffy_core::{Change, Edit, Editing, Spot};
 
 use super::*;
 use crate::app::editing::Step;
@@ -970,6 +973,64 @@ fn pixels_can_be_raised_multiplied_smoothed_levelled_and_filled_from_the_panel()
         held(&path, pixel),
         stored(&path)[pixel.1 * test_files::WIDTH + pixel.0]
     );
+}
+
+#[test]
+fn everything_can_be_smoothed_keeping_edges_as_the_engine_does_it_and_within_a_limit() {
+    let (folder, path) = file(|path| test_files::write(path, "DEFLATE"));
+    let mut window = open_to_edit(&path);
+    let pixel = click_pixel(&mut window, 0.0, 0.0);
+    choose(&mut window, "They are:", "Raised or lowered");
+    write_in(&mut window, "Add:", "0.3");
+    press(&mut window, "Change the pixels");
+    press(&mut window, "Save");
+    let bumped = held(&path, pixel);
+    // The engine smooths a copy as the panel is to.
+    let copy = folder.path().join("copy.tif");
+    fs::copy(&path, &copy).unwrap();
+    let mut editing = Editing::new(&geotiffy_core::Raster::open(&copy).unwrap()).unwrap();
+    let change = Change::SmoothKeepingEdges {
+        edges: 20.0,
+        within: 2,
+        rounds: 3,
+        at_most: None,
+    };
+    let edit = Edit {
+        spot: Spot::Everywhere,
+        bands: Vec::new(),
+        change,
+    };
+    editing
+        .edit(&edit, &mut |_| ControlFlow::Continue(()))
+        .unwrap();
+    let saving = editing
+        .prepare_save(false, &mut |_| ControlFlow::Continue(()))
+        .unwrap();
+    editing.finish_save(saving, false).unwrap();
+
+    choose(&mut window, "Change:", "Everything");
+    choose(&mut window, "They are:", "Smoothed, keeping edges");
+    write_in(&mut window, "Edges sharper than:", " ");
+    window.get_by_label("Type the angle of the edges to keep.");
+    write_in(&mut window, "Edges sharper than:", "steep");
+    window.get_by_label("The angle of the edges has to be a number of degrees.");
+    write_in(&mut window, "Edges sharper than:", "20");
+    write_in(&mut window, "Change heights by at most:", "a little");
+    window.get_by_label("The most that a height may change has to be a number.");
+    write_in(&mut window, "Change heights by at most:", " ");
+    type_number(&mut window, "Over:", "2");
+    type_number(&mut window, "Rounds:", "3");
+    press(&mut window, "Change the pixels");
+    let count = test_files::WIDTH * test_files::HEIGHT;
+    window.get_by_label(&format!("{count} pixels smoothed."));
+    press(&mut window, "Save");
+    assert_eq!(stored(&path), stored(&copy));
+    assert!(held(&path, pixel) < bumped - 0.1);
+    press(&mut window, "Undo");
+    write_in(&mut window, "Change heights by at most:", "0.1");
+    press(&mut window, "Change the pixels");
+    press(&mut window, "Save");
+    assert!((held(&path, pixel) - (bumped - 0.1)).abs() < 1e-4);
 }
 
 #[test]
