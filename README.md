@@ -71,6 +71,7 @@ geotiffy info elevation.tif            # size, bands, coordinate system and posi
 geotiffy info points.geojson           # points, lines, polygons and their columns, also of a Shapefile or DXF
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
 geotiffy select buildings.gpkg roofs.gpkg --where "kind = 'roof' and height > 6"   # the features for which it is true, counted or saved
+geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048" --where "height > 0"   # values and columns of features; --add-column, --rename
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
@@ -147,8 +148,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - A GeoPackage (`.gpkg`) holds several layers and rasters. One that holds a single thing opens at once; with more, the dialog "Layers of a GeoPackage"
   lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name, the rasters below the
   points, lines and polygons. A raster of a GeoPackage is a layer as any raster, for every tool but "Edit": to change one, export it to a
-  GeoTIFF file first. Each keeps its own style beside the file (`site.gpkg.roads.style.json`). A GeoPackage is only read, and nothing is written into it or beside it: "Contours" writes a new one. While
-  another program has not finished writing its changes to it, it is refused: close it there first.
+  GeoTIFF file first. Each keeps its own style beside the file (`site.gpkg.roads.style.json`). Only "Edit" of a vector layer, below, writes into a GeoPackage, and nothing is written beside it but
+  styles: "Contours" writes a new one. While another program has not finished writing its changes to it, it is refused: close it there first.
   Its rasters are read by their names on the command line too (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
   and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
 - KML, KMZ and GPX files are read as a GeoPackage is: each folder of places of a KML is a layer ("Survey - Wells"), and so are the
@@ -192,6 +193,13 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
   that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
   a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
+- "Edit" in the "..." menu of a vector layer edits its features in the panel "Table": a double-click on a cell changes it, a right click on
+  the title of a column renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
+  what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
+  "Redo" (Ctrl+Z, Ctrl+Y) and "Save" (Ctrl+S) work as for rasters, and so do the questions before edits are lost. Saving writes into the
+  file itself, in its own format: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX, CSV or TXT file with all of its
+  text that the edits do not touch, and every other file of a KMZ, kept. The new version is written beside it, read back and compared, then
+  takes its place; a file that changed outside since it was read is refused. A DXF file is only read: "Save as" writes the edits to a new file.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
@@ -357,7 +365,8 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 ```
 
 Vector files open with `geotiffy.open_vector`: their features come with their shapes, which Shapely reads (`__geo_interface__`), are
-selected by an expression and saved as a GeoPackage, GeoJSON or Shapefile.
+selected by an expression and saved as a GeoPackage, GeoJSON or Shapefile. `Vector.edit()` changes their values and columns, with undo,
+and saves them into the file itself, as the window does.
 
 Edits can be undone, and the file stays as it is until they are saved. Projects are those of the window:
 

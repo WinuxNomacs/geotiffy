@@ -114,7 +114,7 @@ A GeoPackage (`.gpkg`) holds several layers and rasters, each with a name. Witho
 - `--layer NAME`: describes that layer with the fields of the table before, or that raster with those of the first table. A name
   that is not there ends with exit code 1 and lists those that are.
 
-Tables of a GeoPackage that have no shapes are not listed. A GeoPackage is only ever read, and nothing is written into it or beside it.
+Tables of a GeoPackage that have no shapes are not listed. Only `edit` of its features ([Features](#features)) writes into a GeoPackage, and nothing is written beside it.
 Its rasters have tiles that are PNG, JPEG or TIFF pictures: one with WebP pictures is listed, and not read.
 
 `info`, [`stats`](#stats), [`convert`](#convert) and [`picture`](#picture) take `--layer NAME` for a raster of a GeoPackage. The other
