@@ -98,6 +98,7 @@ geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nod
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position, *-curvature
 geotiffy around median ground.tif smooth.tif --within 5   # or mean, lowest, highest, range, spread, most-common
+geotiffy not-ground dsm.tif mask.tif                   # marks buildings and trees with 1; then: edit dsm.tif ground.tif --marked-by mask.tif --fill
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
@@ -255,12 +256,14 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, how rough it is, and how it bends (profile,
   plan and mean curvature), from the eight pixels around each or over a distance, so that small bumps count for little. "Around each
   pixel" finds the mean, median, lowest, highest, range, spread or most common value of the pixels within a distance on the ground.
+  "What is not ground" suggests what stands on a surface, such as buildings and trees, as a mask in one colour (after Pingel's SMRF), to
+  correct with "Edit" and then to fill in the surface for the bare ground.
   "Contours" draws lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD, can mark every fifth
   as an index line, and can leave out the tiny rings that noise makes. "Polygons" draws a
   polygon around each patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small
   ones. "Colours of the style" writes a layer as it looks on the map, in full resolution.
 - "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
-  a brush paints, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
+  a brush paints, or that another layer marks, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
   surface; "Smooth what is filled" evens out the seams in large areas), levelled to the ground around them (a plane through it, or its
   lowest, for a building on a slope), copied from another layer (a patch from another survey, which can meet the heights at its
   edge), rid of spikes (birds, a crane or noise, found by the median around each pixel and marked on the map first), raised or lowered,

@@ -237,6 +237,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   drawing and with 1 in the column `index` of the other files, and leave out the rings shorter than a length on the ground, which noise
   and small bumps make. `geotiffy contours ... --index-every 5 --shortest-ring 20`, and `index_every=` and `shortest_ring=` of
   `raster.contours` in Python, whose result counts the rings left out in `left_out`.
+- **What is not ground:** a tool in "Analyse" suggests what stands on a surface, such as buildings and trees, and what lies below it, after
+  Pingel's simple morphological filter (SMRF) with PDAL's defaults. It writes a mask with 1 there, drawn in one colour, to correct with "Edit".
+  "Edit" then changes "The pixels another layer marks": "Filled from around them" gives the bare ground. Something wider than the widest
+  building allowed counts as ground. `geotiffy not-ground dsm.tif mask.tif` and `geotiffy edit dsm.tif ground.tif --marked-by mask.tif
+  --fill`, and `raster.not_ground` and `marked_by=` of the edits in Python.
 
 ## 0.1.0 - 2026-12-16
 
