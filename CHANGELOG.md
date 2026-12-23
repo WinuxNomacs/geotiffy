@@ -233,6 +233,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Smoothed, keeping edges:** in the panel "Edit", "Smoothed, keeping edges" takes noise out of a surface and leaves the edges of
   roofs, walls and kerbs sharp, with "Edges sharper than", "Over", "Rounds" and "Change heights by at most". `geotiffy edit ...
   --smooth-keeping-edges DEGREES`, and `edit.smooth_keeping_edges()` in Python.
+- **Index contours, without tiny rings:** "Contours" in "Analyse" can mark every fifth line as an index line, on the layer `INDEX` of a
+  drawing and with 1 in the column `index` of the other files, and leave out the rings shorter than a length on the ground, which noise
+  and small bumps make. `geotiffy contours ... --index-every 5 --shortest-ring 20`, and `index_every=` and `shortest_ring=` of
+  `raster.contours` in Python, whose result counts the rings left out in `left_out`.
 
 ## 0.1.0 - 2026-12-16
 
