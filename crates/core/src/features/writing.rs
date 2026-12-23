@@ -88,7 +88,7 @@ impl Features {
                 }
                 let mut cut = 0;
                 for entries in &self.entries {
-                    if let Entries::Text(all) = entries {
+                    if let Entries::Text(all) = &**entries {
                         cut += rows()
                             .filter(|&feature| {
                                 all[feature].as_ref().is_some_and(|text| text.len() > SHAPEFILE_TEXT)
@@ -265,7 +265,7 @@ impl Features {
             }
             let mut written = Feature::new(layer.defn())?;
             for (column, entries) in self.entries.iter().enumerate() {
-                match entries {
+                match &**entries {
                     Entries::Text(all) => {
                         if let Some(text) = &all[feature] {
                             written.set_field_string(column, text)?;

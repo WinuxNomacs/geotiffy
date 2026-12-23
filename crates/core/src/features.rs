@@ -20,11 +20,13 @@ use crate::new_file::SHAPEFILE;
 use crate::placed::Area;
 
 mod columns;
+mod editing;
 mod markup;
 mod points;
 mod writing;
 
 pub use columns::{ColumnSummary, MOST_COMMON, NumberSummary};
+pub use editing::{VectorEdit, VectorEdited, VectorEditing};
 pub use writing::GeometryKind;
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
@@ -161,32 +163,64 @@ pub struct FeatureShape<'a> {
     rings: (usize, usize),
 }
 
-/// The features of a file. They keep the coordinates of the file.
-#[derive(Debug)]
+/// The features of a file. They keep the coordinates of the file. A copy shares what it does not change, so it costs little.
+#[derive(Debug, Clone)]
 pub struct Features {
     info: VectorInfo,
-    pub(crate) corners: Vec<(f64, f64)>,
+    pub(crate) corners: Shared<Vec<(f64, f64)>>,
     /// One for each corner, or none at all. NaN for a corner without a height.
-    heights: Vec<f64>,
+    heights: Shared<Vec<f64>>,
     /// Heights above the ground, as a KML says with `relativeToGround`, which only the 3D view counts: elsewhere they are
     /// none. One for each corner, or none at all, NaN for a corner without one.
-    above_ground: Vec<f64>,
+    above_ground: Shared<Vec<f64>>,
     /// Where each run of corners ends.
-    pub(crate) rings: Vec<u32>,
+    pub(crate) rings: Shared<Vec<u32>>,
     /// What each shape is, and where its rings end.
-    pub(crate) shapes: Vec<(ShapeKind, u32)>,
+    pub(crate) shapes: Shared<Vec<(ShapeKind, u32)>>,
     /// Where the shapes of each feature end.
-    pub(crate) ends: Vec<u32>,
+    pub(crate) ends: Shared<Vec<u32>>,
     /// In the order of the columns.
-    entries: Vec<Entries>,
+    entries: Vec<Shared<Entries>>,
+    /// The number GDAL gives each feature, by which it finds it again, for a file read through GDAL. Empty for others.
+    fids: Shared<Vec<i64>>,
     /// What all of it takes, in bytes, as it was counted while reading.
     memory: usize,
     /// The lowest and the highest corner of each feature, NaN without one, once somebody has asked for them.
-    feature_heights: OnceLock<Vec<(f64, f64)>>,
+    feature_heights: OnceLock<Arc<Vec<(f64, f64)>>>,
     /// The looks that the file gives its features, each once.
     looks: Vec<FileLook>,
     /// For each feature, its look in `looks`, or [`NO_LOOK`]. Empty when the file gives none.
-    look_of: Vec<u32>,
+    look_of: Shared<Vec<u32>>,
+}
+
+/// A part of features that their copies share, until one of them changes it: then that one gets a copy of its own.
+#[derive(Debug, Default)]
+pub(crate) struct Shared<T>(Arc<T>);
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Shared(Arc::clone(&self.0))
+    }
+}
+
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl<T> From<T> for Shared<T> {
+    fn from(value: T) -> Self {
+        Shared(Arc::new(value))
+    }
 }
 
 /// A feature without a look of its own.
@@ -220,7 +254,7 @@ impl Default for FileLook {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Entries {
     Text(Vec<Option<Arc<str>>>),
     Whole(Vec<Option<i64>>),
@@ -348,7 +382,8 @@ impl Features {
                 (f64::min(low, height), f64::max(high, height))
             })
         };
-        let all = (self.feature_heights).get_or_init(|| (0..self.len()).map(of).collect());
+        let all =
+            (self.feature_heights).get_or_init(|| Arc::new((0..self.len()).map(of).collect()));
         all.get(feature).copied().filter(|(low, _)| !low.is_nan())
     }
 
@@ -377,7 +412,7 @@ impl Features {
 
     /// What a feature has in a column, both counted from 0. `None` when the file does not say.
     pub fn entry(&self, feature: usize, column: usize) -> Option<Entry<'_>> {
-        match &self.entries[column] {
+        match &*self.entries[column] {
             Entries::Text(all) => all[feature].as_deref().map(Entry::Text),
             Entries::Whole(all) => all[feature].map(Entry::Whole),
             Entries::Number(all) => all[feature].map(Entry::Number),
@@ -385,6 +420,11 @@ impl Features {
     }
 
     /// The look that the file gives a feature. `None` when it gives none.
+    /// The number GDAL gives a feature in its file, by which it is found again. `None` for a file not read through GDAL.
+    pub(crate) fn fid(&self, feature: usize) -> Option<i64> {
+        self.fids.get(feature).copied()
+    }
+
     pub fn look(&self, feature: usize) -> Option<&FileLook> {
         let index = *self.look_of.get(feature)?;
         self.looks.get(index as usize)
@@ -660,7 +700,9 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
         kinds: [0; 3],
         without_place: 0,
         found: Features {
-            entries: columns.iter().map(|it| Entries::new(it.holds)).collect(),
+            entries: (columns.iter())
+                .map(|it| Entries::new(it.holds).into())
+                .collect(),
             info: VectorInfo {
                 path: path.to_owned(),
                 layer: layer_name,
@@ -681,16 +723,17 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
                 heights: None,
                 columns,
             },
-            corners: Vec::new(),
-            heights: Vec::new(),
-            above_ground: Vec::new(),
-            rings: Vec::new(),
-            shapes: Vec::new(),
-            ends: Vec::new(),
+            corners: Shared::default(),
+            heights: Shared::default(),
+            above_ground: Shared::default(),
+            rings: Shared::default(),
+            shapes: Shared::default(),
+            ends: Shared::default(),
+            fids: Shared::default(),
             memory: 0,
             feature_heights: OnceLock::new(),
             looks: Vec::new(),
-            look_of: Vec::new(),
+            look_of: Shared::default(),
         },
     };
     let expected = layer.try_feature_count().unwrap_or(0) as usize;
@@ -729,9 +772,9 @@ impl Features {
             column("size", Holds::Number),
         ];
         self.entries = vec![
-            Entries::Text(rows.iter().map(|row| row.0.map(Arc::from)).collect()),
-            Entries::Whole(rows.iter().map(|row| row.1).collect()),
-            Entries::Number(rows.iter().map(|row| row.2).collect()),
+            Entries::Text(rows.iter().map(|row| row.0.map(Arc::from)).collect()).into(),
+            Entries::Whole(rows.iter().map(|row| row.1).collect()).into(),
+            Entries::Number(rows.iter().map(|row| row.2).collect()).into(),
         ];
     }
 
@@ -741,7 +784,10 @@ impl Features {
 
     /// Gives each corner a height, by its number.
     pub(crate) fn set_heights_for_tests(&mut self, height: impl Fn(usize) -> f64) {
-        self.heights = (0..self.corners.len()).map(height).collect();
+        self.heights = (0..self.corners.len())
+            .map(height)
+            .collect::<Vec<_>>()
+            .into();
         self.feature_heights = OnceLock::new();
     }
 
@@ -749,15 +795,17 @@ impl Features {
     pub(crate) fn set_looks_for_tests(&mut self, looks: &[Option<FileLook>]) {
         self.looks = looks.iter().flatten().copied().collect();
         let mut next = 0;
-        self.look_of = (looks.iter())
-            .map(|look| match look {
-                Some(_) => {
-                    next += 1;
-                    next - 1
-                }
-                None => NO_LOOK,
-            })
-            .collect();
+        self.look_of = Shared::from(
+            (looks.iter())
+                .map(|look| match look {
+                    Some(_) => {
+                        next += 1;
+                        next - 1
+                    }
+                    None => NO_LOOK,
+                })
+                .collect::<Vec<_>>(),
+        );
         self.info.styled = next as usize;
     }
 
@@ -850,17 +898,18 @@ impl Reading {
                     heights: None,
                     columns: Vec::new(),
                 },
-                corners: Vec::new(),
-                heights: Vec::new(),
-                above_ground: Vec::new(),
-                rings: Vec::new(),
-                shapes: Vec::new(),
-                ends: Vec::new(),
+                corners: Shared::default(),
+                heights: Shared::default(),
+                above_ground: Shared::default(),
+                rings: Shared::default(),
+                shapes: Shared::default(),
+                ends: Shared::default(),
                 entries: Vec::new(),
+                fids: Shared::default(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
                 looks: Vec::new(),
-                look_of: Vec::new(),
+                look_of: Shared::default(),
             },
             shared: Vec::new(),
             memory: 0,
@@ -870,6 +919,10 @@ impl Reading {
     }
 
     fn add(&mut self, feature: &gdal::vector::Feature) -> Result<()> {
+        // SAFETY: the feature is GDAL's, and alive while it is read.
+        let fid = unsafe { gdal_sys::OGR_F_GetFID(feature.c_feature()) };
+        self.found.fids.push(fid);
+        self.memory += size_of::<i64>();
         let first = self.found.shapes.len();
         // Not `Feature::geometry`, which panics for one that has none.
         if let Ok(geometry) = feature.geometry_by_index(0)
@@ -885,7 +938,7 @@ impl Reading {
             unsafe {
                 let (feature, field) = (feature.c_feature(), column as c_int);
                 let is_there = gdal_sys::OGR_F_IsFieldSetAndNotNull(feature, field) != 0;
-                match &mut self.found.entries[column] {
+                match &mut *self.found.entries[column] {
                     Entries::Whole(all) => all.push(
                         is_there.then(|| gdal_sys::OGR_F_GetFieldAsInteger64(feature, field)),
                     ),

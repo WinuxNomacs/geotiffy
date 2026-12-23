@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::{
     Column, Entries, Features, Holds, MOST_BYTES, MOST_COLUMNS, MOST_SHARED, Reading, ShapeKind,
-    VectorInfo, is_a_place,
+    Shared, VectorInfo, is_a_place,
 };
 use crate::error::{Error, Result, printable};
 use crate::job::{OnProgress, report};
@@ -614,7 +614,9 @@ impl PointTable {
             kinds: [0; 3],
             without_place: 0,
             found: Features {
-                entries: columns.iter().map(|it| Entries::new(it.holds)).collect(),
+                entries: (columns.iter())
+                    .map(|it| Entries::new(it.holds).into())
+                    .collect(),
                 info: VectorInfo {
                     path: self.path.clone(),
                     layer: None,
@@ -635,16 +637,17 @@ impl PointTable {
                     heights: None,
                     columns,
                 },
-                corners: Vec::new(),
-                heights: Vec::new(),
-                above_ground: Vec::new(),
-                rings: Vec::new(),
-                shapes: Vec::new(),
-                ends: Vec::new(),
+                corners: Shared::default(),
+                heights: Shared::default(),
+                above_ground: Shared::default(),
+                rings: Shared::default(),
+                shapes: Shared::default(),
+                ends: Shared::default(),
+                fids: Shared::default(),
                 memory: 0,
                 feature_heights: OnceLock::new(),
                 looks: Vec::new(),
-                look_of: Vec::new(),
+                look_of: Shared::default(),
             },
         };
         let (mut left_out, mut first_left_out) = (0, None);
@@ -681,7 +684,7 @@ impl PointTable {
             for (index, &column) in kept.iter().enumerate() {
                 let field = fields.get(column).filter(|field| !field.is_empty());
                 let mut text_size = 0;
-                match &mut reading.found.entries[index] {
+                match &mut *reading.found.entries[index] {
                     Entries::Whole(all) => all.push(field.and_then(|it| it.parse().ok())),
                     Entries::Number(all) => {
                         all.push(field.and_then(|it| number(it, layout.decimal)))

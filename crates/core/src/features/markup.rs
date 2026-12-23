@@ -14,8 +14,8 @@ use quick_xml::{Reader, XmlVersion};
 use super::points::{kind, number, utf16, windows_1252};
 use super::{
     Column, DecimalMark, Entries, Features, FileLayer, FileLook, Holds, MOST_BYTES, MOST_COLUMNS,
-    MOST_LAYERS, MOST_MEMORY, MOST_SHARED, NO_LOOK, NO_SHAPES, Reading, ShapeKind, VectorInfo,
-    listing, too_much,
+    MOST_LAYERS, MOST_MEMORY, MOST_SHARED, NO_LOOK, NO_SHAPES, Reading, ShapeKind, Shared,
+    VectorInfo, listing, too_much,
 };
 use crate::crs::Crs;
 use crate::engine;
@@ -877,10 +877,10 @@ impl Building {
             styled,
             ..info
         };
-        reading.found.entries = entries;
+        reading.found.entries = entries.into_iter().map(Shared::from).collect();
         if styled > 0 {
             reading.found.looks = self.looks;
-            reading.found.look_of = self.look_of;
+            reading.found.look_of = self.look_of.into();
         }
         Ok(reading.finish())
     }
