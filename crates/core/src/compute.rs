@@ -136,7 +136,7 @@ impl Work {
     fn reach(&self) -> usize {
         match &self.rule {
             WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => 0,
-            WorkRule::Terrain(_) => 1,
+            WorkRule::Terrain(survey) => survey.reach(),
             WorkRule::Colours(colouring) => colouring.reach(),
         }
     }

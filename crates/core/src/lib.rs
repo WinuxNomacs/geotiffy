@@ -24,6 +24,7 @@ mod feature_colours;
 mod features;
 mod features_3d;
 mod finish;
+mod fitted;
 mod flow;
 mod formula;
 mod gaps;
@@ -125,6 +126,7 @@ pub use features_3d::{
     Shapes3d,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
+pub use fitted::FARTHEST_FIT;
 pub use flow::{
     Downhill, FLOWS_OUT, Flow, FlowField, FlowFiles, Hollow, MOST_SNAP, MOST_STREAMS, MaskGrid,
     NO_DIRECTION, STREAM_COLUMNS, Watershed,

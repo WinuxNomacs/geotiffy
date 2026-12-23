@@ -209,6 +209,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   "Made by", and its JSON has `made_by`. It is off unless asked. In Python it is `record=True` and `raster.made_by`; in the window,
   "Record how files are made" on the new page "Settings" in the menu "File", and "About this file" in the "..." menu of a layer shows it.
   A file made without it does not carry the record of the file it was made from, and an edit saved without it takes the record out.
+- **Terrain over a distance, and curvature:** `geotiffy terrain slope ground.tif slope.tif --over 30` fits a surface to the heights
+  30 metres around each pixel, so that the bumps of a drone survey count for little, for slope, aspect, hillshade and the curvatures.
+  `profile-curvature`, `plan-curvature` and `mean-curvature` say in 1/m how the ground bends along the way it falls, across it and on
+  the mean: above 0 where it is convex. In the window they are in "Find:" of "Terrain", with "Over a distance of:", also for a live
+  layer, which keeps the distance when zoomed out. In Python it is `over=` of `raster.terrain`, `geotiffy.live_terrain` and
+  `geotiffy.Layer`. A project with such a live layer is version 6, which earlier versions of Geotiffy cannot open.
 
 ## 0.1.0 - 2026-12-16
 

@@ -77,7 +77,17 @@ from ._results import (
     arrays,
 )
 
-Terrain: TypeAlias = Literal["slope", "aspect", "hillshade", "ruggedness", "roughness", "position"]
+Terrain: TypeAlias = Literal[
+    "slope",
+    "aspect",
+    "hillshade",
+    "ruggedness",
+    "roughness",
+    "position",
+    "profile-curvature",
+    "plan-curvature",
+    "mean-curvature",
+]
 Base: TypeAlias = Literal["plane", "lowest", "mean"]
 Rows: TypeAlias = (
     Mapping[float, float | None]
@@ -453,6 +463,7 @@ class Raster:
         several_sides: bool = False,
         height: float | None = None,
         exaggeration: float | None = None,
+        over: float | None = None,
         band: int = 1,
         **options: Unpack[Changes],
     ) -> None:
@@ -461,7 +472,13 @@ class Raster:
         what: "slope", how steep it is in degrees, or in `percent`; "aspect", the direction in which it falls, in degrees
             clockwise from the top of the map; "hillshade", light and shadow from 1 to 255; "ruggedness", how much the heights
             around a pixel differ from its own (Riley, 1999); "roughness", the highest of the nine heights less the lowest; or
-            "position", how much higher a pixel lies than the mean of those around it.
+            "position", how much higher a pixel lies than the mean of those around it; "profile-curvature", how the ground
+            bends along the way it falls; "plan-curvature", how the contour lines bend; or "mean-curvature", how it bends in
+            every direction on the mean. Curvatures are in 1/m, above 0 where the ground is convex and below 0 where it is
+            concave.
+        over: in metres, for all but "ruggedness", "roughness" and "position". A surface is fitted to the heights this far on
+            each side of a pixel, at most 100 pixels, so that bumps smaller than that count for little. Without it, a pixel
+            and the eight around it count.
         direction, height, exaggeration: for "hillshade". Where the light comes from (315 degrees, the top left), how high it
             stands above the horizon (45 degrees), and how many times higher the ground is made (1).
         several_sides: for "hillshade", in place of `direction`. Light from the southwest round to the north at once, each
@@ -482,7 +499,8 @@ class Raster:
         )
         request, progress = wanted("terrain", options)
         result = to_path(path)
-        tell(_engine.terrain(self._engine, what, result, percent, light, self._one(band), request, progress))
+        distance = to_over(what, over)
+        tell(_engine.terrain(self._engine, what, result, percent, light, distance, self._one(band), request, progress))
 
     def colours(self, path: Path, style: Style | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file that holds it as it looks on the map, in red, green and blue, with every pixel that it has.
@@ -1288,6 +1306,17 @@ def to_sides(size: int | tuple[int, int]) -> int | tuple[int, int]:
     if min(sides if isinstance(sides, tuple) else (sides,)) < 1:
         raise ValueError("a picture has at least one pixel")
     return sides
+
+
+def to_over(terrain: str, over: float | None) -> float | None:
+    """The distance over which a terrain is fitted, which some have not."""
+    if over is None:
+        return None
+    if terrain in ("ruggedness", "roughness", "position"):
+        raise ValueError('over is for all terrains but "ruggedness", "roughness" and "position"')
+    if isinstance(over, bool) or not isinstance(over, (int, float)):
+        raise TypeError(f"over is a distance in metres, and not {over!r}")
+    return float(over)
 
 
 def to_pixels(width: int, height: int, pixels: bytes) -> npt.NDArray[np.uint8]:

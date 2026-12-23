@@ -37,8 +37,13 @@ pub enum Task {
     },
     /// Small patches in a band of one file take the value around them.
     RemovePatches { band: usize, patches: Patches },
-    /// What the heights in a band of one file say about the shape of the ground.
-    Terrain { band: usize, terrain: Terrain },
+    /// What the heights in a band of one file say about the shape of the ground, from those of each pixel and the eight
+    /// around it, or from a surface fitted to the heights `over` so many metres on each side.
+    Terrain {
+        band: usize,
+        terrain: Terrain,
+        over: Option<f64>,
+    },
     /// Red, green and blue as a style shows one file, with the opacity where not all is opaque. The ranges of the style must
     /// have been found.
     Colour(Box<Style>),
@@ -120,10 +125,18 @@ impl Task {
                     .to_owned(),
                 ),
             ],
-            Task::Terrain {
+            &Task::Terrain {
                 band: number,
                 terrain,
-            } => vec![band(number), said("Measure", terrain.words())],
+                over,
+            } => {
+                let mut said_of = vec![band(&number), said("Measure", terrain.words())];
+                if let Some(over) = over {
+                    let over = format!("{} m", crate::identify::number_text(over));
+                    said_of.push(said("Over a distance of", over));
+                }
+                said_of
+            }
             Task::Colour(_) => vec![said(
                 "Colours",
                 "as the style of the layer shows them".to_owned(),
@@ -256,28 +269,35 @@ pub(crate) fn planned<'a>(
             }
             Ok(plan)
         }
-        &Task::Terrain { band, terrain } => {
+        &Task::Terrain {
+            band,
+            terrain,
+            over,
+        } => {
             let source = only()?;
             let about = source.number_band(band)?;
             if !terrain.is_possible() {
                 return Err(Error::new("no light can come from there"));
             }
             let unit = about.unit.clone().unwrap_or_default();
+            let survey = Survey {
+                terrain,
+                ground: Ground::of(source),
+                unit: match terrain.needs_metres() {
+                    true => metres_of(Some(&unit))?,
+                    // The same in every unit.
+                    false => 1.0,
+                },
+                over,
+            };
+            survey.check()?;
             let working = Working {
                 numbers: terrain.numbers(),
                 has_classes: false,
-                can_make_gaps: terrain == Terrain::Aspect,
+                // Where too few heights around a pixel have data for a fit.
+                can_make_gaps: terrain == Terrain::Aspect || over.is_some(),
                 unit: terrain.unit(&unit),
-                rule: WorkRule::Terrain(Survey {
-                    terrain,
-                    ground: Ground::of(source),
-                    unit: match terrain {
-                        Terrain::Slope { .. } | Terrain::Hillshade(_) => metres_of(Some(&unit))?,
-                        // The same in every unit.
-                        Terrain::Aspect => 1.0,
-                        Terrain::Ruggedness | Terrain::Roughness | Terrain::Position => 1.0,
-                    },
-                }),
+                rule: WorkRule::Terrain(survey),
             };
             let inputs = [Input { source, band }];
             working.plan(&inputs, sheets(&inputs), options)
@@ -537,7 +557,10 @@ impl Working {
             // The pixels are no longer those of the file.
             let ground = Ground::under(crs.as_ref(), grid.transform, grid.size);
             match &mut rule {
-                WorkRule::Terrain(survey) => survey.ground = ground,
+                WorkRule::Terrain(survey) => {
+                    survey.ground = ground;
+                    survey.check()?;
+                }
                 WorkRule::Colours(colouring) => colouring.ground = ground,
                 WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => {}
             }

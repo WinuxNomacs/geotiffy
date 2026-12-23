@@ -136,7 +136,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 6.into()),
+            changed(&|it| it["geotiffy_project"] = 7.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -1213,7 +1213,11 @@ fn live_layer(name: &str, recipe: Recipe, sources: &[(&str, usize)]) -> ProjectL
 }
 
 fn terrain(terrain: Terrain) -> Recipe {
-    Recipe::Terrain { band: 1, terrain }
+    Recipe::Terrain {
+        band: 1,
+        terrain,
+        over: None,
+    }
 }
 
 fn formula(text: &str) -> Recipe {
@@ -1271,6 +1275,7 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         *recipe = Recipe::Terrain {
             band: 1,
             terrain: kind,
+            over: None,
         };
         other.save(&file, true).unwrap();
         assert_eq!(Project::load(&file).unwrap(), other, "{kind:?}");
@@ -1650,4 +1655,75 @@ fn a_project_keeps_the_shading_of_its_layers_and_draws_it_also_from_hidden_heigh
     .picture;
     assert_eq!(picture.rgba, expected.rgba);
     assert_ne!(picture.rgba, unshaded.drawing.picture.rgba);
+}
+
+#[test]
+fn terrain_over_a_distance_and_curvature_are_kept_and_only_then_programs_before_them_refuse_the_project()
+ {
+    let (folder, file, project) = with_live();
+    let with = |recipe: Recipe| {
+        let mut other = project.clone();
+        let LayerContent::Live { recipe: kept, .. } = &mut other.layers[1].content else {
+            panic!()
+        };
+        *kept = recipe;
+        other
+    };
+    let slope = Terrain::Slope { in_percent: true };
+    for (recipe, version) in [
+        (
+            Recipe::Terrain {
+                band: 1,
+                terrain: slope,
+                over: Some(30.0),
+            },
+            6,
+        ),
+        (terrain(Terrain::MeanCurvature), 6),
+        (terrain(Terrain::ProfileCurvature), 6),
+        (terrain(Terrain::PlanCurvature), 6),
+        (terrain(slope), 4),
+    ] {
+        let other = with(recipe.clone());
+        other.save(&file, true).unwrap();
+        let document: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(document["geotiffy_project"], version, "{recipe:?}");
+        assert_eq!(Project::load(&file).unwrap(), other, "{recipe:?}");
+    }
+
+    let over = with(Recipe::Terrain {
+        band: 1,
+        terrain: slope,
+        over: Some(30.0),
+    });
+    over.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["layers"][1]["live"]["over"], 30.0);
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["layers"]);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    let error = refused(&|layers| layers[1]["live"]["over"] = (-5.0).into());
+    assert!(
+        error.ends_with("layer 2 has a distance that is not above 0"),
+        "{error}"
+    );
+    let error = refused(&|layers| {
+        layers[1]["live"]["terrain"] = "roughness".into();
+        layers[1]["live"]["percent"] = false.into();
+    });
+    assert!(
+        error.ends_with("layer 2 has a distance for a terrain that has none"),
+        "{error}"
+    );
+    let error = refused(&|layers| layers[0]["live"]["over"] = 30.0.into());
+    assert!(
+        error.ends_with("layer 1 has a formula with the settings of a terrain"),
+        "{error}"
+    );
 }

@@ -37,9 +37,15 @@ pub enum Recipe {
     /// Over bands of any number of rasters, on the pixels of the first one that it names. A pixel without data in one of
     /// them has none, as in `calculate`.
     Formula(Formula),
-    /// What the heights in a band of the first raster, counted from 1, say about the shape of the ground, as in `terrain`.
-    /// Zoomed out, it is worked out on the pixels of the level read, so slopes look gentler.
-    Terrain { band: usize, terrain: Terrain },
+    /// What the heights in a band of the first raster, counted from 1, say about the shape of the ground, as in `terrain`,
+    /// with a surface fitted `over` so many metres on each side of a pixel or from the eight around it. Zoomed out, it is
+    /// worked out on the pixels of the level read: from the eight around them, slopes look gentler; over a distance, they
+    /// look the same until the pixels are larger than the distance.
+    Terrain {
+        band: usize,
+        terrain: Terrain,
+        over: Option<f64>,
+    },
 }
 
 /// A raster that is computed while it is read, from rasters that stay as they are. Its files, and what computes it, last as
@@ -80,11 +86,15 @@ impl Live {
             levels,
         } = match recipe {
             Recipe::Formula(formula) => formula_levels(formula, files, folder.path())?,
-            &Recipe::Terrain { band, terrain } => {
+            &Recipe::Terrain {
+                band,
+                terrain,
+                over,
+            } => {
                 let [file, ..] = files else {
                     return Err(Error::new("it takes one raster"));
                 };
-                terrain_levels(file, band, terrain, folder.path())?
+                terrain_levels(file, band, terrain, over, folder.path())?
             }
         };
         let mut overviews = String::new();
@@ -229,24 +239,55 @@ fn formula_levels(formula: &Formula, files: &[Named], folder: &Path) -> Result<L
     })
 }
 
-fn terrain_levels(file: &Named, band: usize, terrain: Terrain, folder: &Path) -> Result<Levels> {
+fn terrain_levels(
+    file: &Named,
+    band: usize,
+    terrain: Terrain,
+    over: Option<f64>,
+    folder: &Path,
+) -> Result<Levels> {
     let raster = file.raster;
     let about = raster.number_band(band)?;
     if !terrain.is_possible() {
         return Err(Error::new("no light can come from there"));
     }
-    let unit = match terrain {
-        Terrain::Slope { .. } | Terrain::Hillshade(_) => metres_of(about.unit.as_deref())?,
-        Terrain::Aspect | Terrain::Ruggedness | Terrain::Roughness | Terrain::Position => 1.0,
+    let unit = match terrain.needs_metres() {
+        true => metres_of(about.unit.as_deref())?,
+        false => 1.0,
     };
     let kept = folder.join("source-0.vrt");
     keep(raster, &kept).map_err(|error| error.context(file.name))?;
     let grid = Grid::of(raster);
     let crs = raster.dataset().spatial_ref().ok();
+    let srs = raster.dataset().projection();
     let mut levels = Vec::new();
-    for size in grid.levels() {
+    for (level, size) in grid.levels().into_iter().enumerate() {
         let across = grid.size.0 as f64 / size.0 as f64;
         let down = grid.size.1 as f64 / size.1 as f64;
+        let survey = Survey {
+            terrain,
+            ground: Ground::under(crs.as_ref(), grid.transform_of(size), size),
+            unit,
+            over,
+        };
+        if over.is_some() {
+            if level == 0 {
+                // On coarser levels, a distance less than a pixel fits the eight around it.
+                survey.check()?;
+            }
+            // The function reads the heights around what it works out from a file of their own.
+            let whole = [0.0, 0.0, grid.size.0 as f64, grid.size.1 as f64];
+            let to = [0.0, 0.0, size.0 as f64, size.1 as f64];
+            let source = source(&kept, band, about.conversion, whole, to)?;
+            let band = format!(
+                "<VRTRasterBand dataType='Float64' band='1'><NoDataValue>nan</NoDataValue>{source}</VRTRasterBand>"
+            );
+            let heights = folder.join(format!("heights-{level}.vrt"));
+            std::fs::write(&heights, grid.dataset(size, &srs, &band)).map_err(written)?;
+            let work = Work::Fitted { survey, heights };
+            levels.push((size, source, Arc::new(Registered::new(work))));
+            continue;
+        }
         let mut sources = String::new();
         // Each pixel with the one above it to the left first, row by row, by one pixel of the level.
         for shift_down in -1_i32..=1 {
@@ -264,11 +305,6 @@ fn terrain_levels(file: &Named, band: usize, terrain: Terrain, folder: &Path) ->
                 sources += &source(&kept, band, about.conversion, from, to)?;
             }
         }
-        let survey = Survey {
-            terrain,
-            ground: Ground::under(crs.as_ref(), grid.transform_of(size), size),
-            unit,
-        };
         levels.push((
             size,
             sources,
@@ -276,7 +312,7 @@ fn terrain_levels(file: &Named, band: usize, terrain: Terrain, folder: &Path) ->
         ));
     }
     Ok(Levels {
-        srs: raster.dataset().projection(),
+        srs,
         grid,
         numbers: "Float32",
         function: TERRAIN,
@@ -444,6 +480,11 @@ const TERRAIN: &str = "geotiffy_terrain";
 enum Work {
     Formula(Program),
     Terrain(Survey),
+    /// Over a distance, from the heights of the level in the file named, read with as many pixels around as the fit reaches.
+    Fitted {
+        survey: Survey,
+        heights: PathBuf,
+    },
 }
 
 /// What the functions work out, under numbers that the VRT files name.
@@ -462,14 +503,19 @@ impl Registered {
                 (
                     TERRAIN,
                     Some(run_terrain),
-                    c"<PixelFunctionArgumentsList><Argument type='builtin' value='yoff'/></PixelFunctionArgumentsList>",
+                    c"<PixelFunctionArgumentsList><Argument type='builtin' value='xoff'/>\
+                      <Argument type='builtin' value='yoff'/></PixelFunctionArgumentsList>",
                 ),
             ];
             for (name, function, wanted) in functions {
                 let name = CString::new(name).expect("no nul");
                 // SAFETY: GDAL copies the texts, and the functions live as long as the program.
                 let done = unsafe {
-                    gdal_sys::GDALAddDerivedBandPixelFuncWithArgs(name.as_ptr(), function, wanted.as_ptr())
+                    gdal_sys::GDALAddDerivedBandPixelFuncWithArgs(
+                        name.as_ptr(),
+                        function,
+                        wanted.as_ptr(),
+                    )
                 };
                 assert_eq!(done, CPLErr::CE_None, "GDAL takes a pixel function");
             }
@@ -517,7 +563,8 @@ unsafe extern "C" fn run_formula(
     unsafe { call.answer() }
 }
 
-/// What GDAL calls to compute terrain: the nine sources are the heights shifted by one pixel each way.
+/// What GDAL calls to compute terrain: the nine sources are the heights shifted by one pixel each way, or over a distance one
+/// source of them, which only says where the pixels lie.
 unsafe extern "C" fn run_terrain(
     sources: *mut *mut c_void,
     count: c_int,
@@ -589,13 +636,15 @@ impl Call {
     ///
     /// As for [`Call::answer`].
     unsafe fn work_out(&self) -> std::result::Result<(), String> {
-        let (mut number, mut top) = (None, 0.0);
+        let (mut number, mut left, mut top) = (None, 0.0, 0.0);
         let mut at = self.arguments;
         // SAFETY: GDAL gives a list of strings that ends with a null pointer, or none.
         while !at.is_null() && !unsafe { *at }.is_null() {
             let item = unsafe { CStr::from_ptr(*at) }.to_str().unwrap_or_default();
             if let Some(found) = item.strip_prefix("work=") {
                 number = found.parse::<u64>().ok();
+            } else if let Some(found) = item.strip_prefix("xoff=") {
+                left = found.parse::<f64>().unwrap_or_default();
             } else if let Some(found) = item.strip_prefix("yoff=") {
                 top = found.parse::<f64>().unwrap_or_default();
             }
@@ -610,6 +659,7 @@ impl Call {
         let wanted = match &*work {
             Work::Formula(program) => program.inputs.len(),
             Work::Terrain(_) => 9,
+            Work::Fitted { .. } => 1,
         };
         if self.count as usize != wanted || self.types.0 != GDALDataType::GDT_Float64 {
             return Err("the file does not match what it works out".into());
@@ -649,6 +699,28 @@ impl Call {
                     0,
                     &mut result,
                 );
+            }
+            Work::Fitted { survey, heights } => {
+                let reach = survey.reach();
+                let (left, top) = (left as usize, top as usize);
+                let dataset = gdal::Dataset::open(heights).map_err(|error| error.to_string())?;
+                let (all_across, all_down) = dataset.raster_size();
+                let (x, y) = (left.saturating_sub(reach), top.saturating_sub(reach));
+                let read = (
+                    (left + width + reach).min(all_across) - x,
+                    (top + height + reach).min(all_down) - y,
+                );
+                let band = dataset.rasterband(1).map_err(|error| error.to_string())?;
+                let around = band
+                    .read_as::<f64>((x as isize, y as isize), read, read, None)
+                    .map_err(|error| error.to_string())?;
+                let inner = crate::raster::Window {
+                    x: left - x,
+                    y: top - y,
+                    width,
+                    height,
+                };
+                survey.run_from(around.data(), read, y as f64, inner, 0, &mut result);
             }
         }
         let (out_type, (pixel_space, line_space)) = (self.types.1, self.spaces);

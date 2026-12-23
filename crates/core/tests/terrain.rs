@@ -14,7 +14,7 @@ use test_files::{HEIGHT, Hiding, WIDTH};
 
 const CORNER: (f64, f64) = (500_000.0, 4_983_000.0);
 
-const ALL: [Terrain; 7] = [
+const ALL: [Terrain; 10] = [
     Terrain::Slope { in_percent: false },
     Terrain::Slope { in_percent: true },
     Terrain::Aspect,
@@ -22,6 +22,9 @@ const ALL: [Terrain; 7] = [
     Terrain::Ruggedness,
     Terrain::Roughness,
     Terrain::Position,
+    Terrain::ProfileCurvature,
+    Terrain::PlanCurvature,
+    Terrain::MeanCurvature,
 ];
 
 fn go_on(_: f64) -> ControlFlow<()> {
@@ -62,7 +65,16 @@ fn attempt(
 }
 
 fn make(terrain: Terrain, file: &Path, options: &ConvertOptions) -> (TempDir, Raster) {
-    attempt(&Task::Terrain { band: 1, terrain }, file, options).unwrap()
+    attempt(
+        &Task::Terrain {
+            band: 1,
+            terrain,
+            over: None,
+        },
+        file,
+        options,
+    )
+    .unwrap()
 }
 
 /// The pixels of a band as they are stored, also where none is seen.
@@ -83,6 +95,15 @@ fn values(raster: &Raster) -> Vec<f64> {
         .zip(test_files::visible(&raster.info().path))
         .map(|(value, is_visible)| if is_visible { value } else { f64::NAN })
         .collect()
+}
+
+fn find_over(terrain: Terrain, over: Option<f64>, file: &Path) -> Vec<f64> {
+    let task = Task::Terrain {
+        band: 1,
+        terrain,
+        over,
+    };
+    values(&attempt(&task, file, &Default::default()).unwrap().1)
 }
 
 fn find(terrain: Terrain, file: &Path) -> Vec<f64> {
@@ -192,7 +213,11 @@ fn the_edges_of_the_data_are_no_cliffs() {
             }
             Terrain::Ruggedness => (2.0 * (9.0 + 16.0 + 49.0 + 1.0_f64)).sqrt(),
             Terrain::Roughness => 14.0,
-            Terrain::Position => 0.0,
+            // A plane bends nowhere.
+            Terrain::Position
+            | Terrain::ProfileCurvature
+            | Terrain::PlanCurvature
+            | Terrain::MeanCurvature => 0.0,
         };
         let tolerance = match terrain {
             Terrain::Hillshade(_) => 0.5,
@@ -248,11 +273,18 @@ fn heights_count_as_what_the_file_measures_them_in() {
     test_files::measure_in(&strange, "cubits");
     for terrain in ALL {
         let outcome = attempt(
-            &Task::Terrain { band: 1, terrain },
+            &Task::Terrain {
+                band: 1,
+                terrain,
+                over: None,
+            },
             &strange,
             &Default::default(),
         );
-        let needs_length = matches!(terrain, Terrain::Slope { .. } | Terrain::Hillshade(_));
+        let needs_length = !matches!(
+            terrain,
+            Terrain::Aspect | Terrain::Ruggedness | Terrain::Roughness | Terrain::Position
+        );
         match outcome {
             Ok(_) => assert!(!needs_length, "{terrain:?}"),
             Err(error) => assert!(needs_length && error.contains("cubits"), "{error}"),
@@ -265,7 +297,10 @@ fn heights_count_as_what_the_file_measures_them_in() {
             made.info().bands[0].unit.clone().unwrap_or_default()
         })
         .collect();
-    assert_eq!(units, ["°", "%", "°", "", "ft", "ft", "ft"]);
+    assert_eq!(
+        units,
+        ["°", "%", "°", "", "ft", "ft", "ft", "1/m", "1/m", "1/m"]
+    );
 }
 
 #[test]
@@ -393,9 +428,29 @@ fn what_cannot_be_is_refused() {
         ..Light::USUAL
     });
     let (band, terrain) = (2, Terrain::Roughness);
-    assert!(refusal(&Task::Terrain { band, terrain }, &usual).contains("band 2"));
+    assert!(
+        refusal(
+            &Task::Terrain {
+                band,
+                terrain,
+                over: None
+            },
+            &usual
+        )
+        .contains("band 2")
+    );
     let (band, terrain) = (1, below);
-    assert!(refusal(&Task::Terrain { band, terrain }, &usual).contains("light"));
+    assert!(
+        refusal(
+            &Task::Terrain {
+                band,
+                terrain,
+                over: None
+            },
+            &usual
+        )
+        .contains("light")
+    );
     let grey = |band| Task::Colour(Box::new(Style::grey(Channel::new(band, Rule::Extremes))));
     assert!(refusal(&grey(3), &usual).contains("band 3"));
     for options in [
@@ -559,4 +614,269 @@ fn colours_can_be_stored_in_any_way() {
     for band in 1..=4 {
         assert_eq!(stored(&made, band), stored(&plain, band));
     }
+}
+
+/// A sphere bends as much in every direction, by 1 over its radius, and its contour lines are circles around its top.
+#[test]
+fn a_sphere_has_the_slope_and_the_curvatures_of_a_sphere() {
+    let (_folder, at) = folder();
+    let file = at("sphere.tif");
+    let (radius, pixel, side) = (5000.0_f64, 10.0, 201);
+    let middle = (side / 2) as f64;
+    let from_top = |column: usize, row: usize| {
+        let (east, south) = (
+            (column as f64 - middle) * pixel,
+            (row as f64 - middle) * pixel,
+        );
+        east.hypot(south)
+    };
+    // Less a height, so that 32 bits keep the heights fine enough.
+    test_files::write_surface(&file, (side, side), pixel, |column, row| {
+        ((radius * radius - from_top(column, row).powi(2)).sqrt() - 4000.0) as f32
+    });
+    for over in [None, Some(100.0)] {
+        let tolerance = match over {
+            None => 0.02,
+            Some(_) => 0.005,
+        };
+        let slope = find_over(Terrain::Slope { in_percent: false }, over, &file);
+        let aspect = find_over(Terrain::Aspect, over, &file);
+        let profile = find_over(Terrain::ProfileCurvature, over, &file);
+        let plan = find_over(Terrain::PlanCurvature, over, &file);
+        let mean = find_over(Terrain::MeanCurvature, over, &file);
+        let mut checked = 0;
+        for row in 0..side {
+            for column in 0..side {
+                let away = from_top(column, row);
+                if !(200.0..=800.0).contains(&away) {
+                    continue;
+                }
+                let index = row * side + column;
+                let close = |found: f64, expected: f64, what: &str| {
+                    let off = (found - expected).abs() / expected;
+                    assert!(
+                        off <= tolerance,
+                        "{what} over {over:?} at {column}, {row}: {found}, {expected}"
+                    );
+                };
+                close(slope[index], (away / radius).asin().to_degrees(), "slope");
+                close(profile[index], radius.recip(), "profile");
+                close(plan[index], away.recip(), "plan");
+                close(mean[index], radius.recip(), "mean");
+                checked += 1;
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
+        // The ground falls away from the top: east of it to the east, north of it to the north.
+        let east_of_top = (side / 2) * side + side / 2 + 40;
+        let north_of_top = (side / 2 - 40) * side + side / 2;
+        assert!(turn_between(aspect[east_of_top], 90.0) < 0.01, "{over:?}");
+        assert!(turn_between(aspect[north_of_top], 0.0) < 0.01, "{over:?}");
+    }
+}
+
+/// Pixels that are longer than wide, and turned from north, bend the same sphere: the curvatures are those of the ground,
+/// whichever way the rows run.
+#[test]
+fn a_sphere_on_turned_oblong_pixels_has_the_curvatures_of_a_sphere() {
+    let (_folder, at) = folder();
+    let file = at("turned-sphere.tif");
+    let (radius, (width, height)) = (5000.0_f64, (161, 241));
+    let (sin, cos) = 30_f64.to_radians().sin_cos();
+    // Each column 8 m on, each row 5 m on, both turned 30 degrees anticlockwise.
+    let transform = [
+        500_000.0,
+        8.0 * cos,
+        5.0 * sin,
+        4_000_000.0,
+        8.0 * sin,
+        -5.0 * cos,
+    ];
+    let place = |column: usize, row: usize| {
+        let (column, row) = (column as f64 + 0.5, row as f64 + 0.5);
+        (
+            transform[0] + column * transform[1] + row * transform[2],
+            transform[3] + column * transform[4] + row * transform[5],
+        )
+    };
+    let top = place(width / 2, height / 2);
+    let from_top = |column: usize, row: usize| {
+        let (east, north) = place(column, row);
+        (east - top.0, north - top.1)
+    };
+    test_files::write_surface(&file, (width, height), 1.0, |column, row| {
+        let (east, north) = from_top(column, row);
+        ((radius * radius - east * east - north * north).sqrt() - 4900.0) as f32
+    });
+    let mut dataset = gdal::Dataset::open_ex(
+        &file,
+        gdal::DatasetOptions {
+            open_flags: gdal::GdalOpenFlags::GDAL_OF_UPDATE,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    dataset.set_geo_transform(&transform).unwrap();
+    dataset.close().unwrap();
+    for over in [None, Some(100.0)] {
+        let aspect = find_over(Terrain::Aspect, over, &file);
+        let profile = find_over(Terrain::ProfileCurvature, over, &file);
+        let plan = find_over(Terrain::PlanCurvature, over, &file);
+        let mean = find_over(Terrain::MeanCurvature, over, &file);
+        let mut checked = 0;
+        for row in 0..height {
+            for column in 0..width {
+                let (east, north) = from_top(column, row);
+                let away = east.hypot(north);
+                if !(150.0..=450.0).contains(&away) {
+                    continue;
+                }
+                let index = row * width + column;
+                let close = |found: f64, expected: f64, what: &str| {
+                    let off = (found - expected).abs() / expected;
+                    assert!(
+                        off <= 0.02,
+                        "{what} over {over:?} at {column}, {row}: {found}, {expected}"
+                    );
+                };
+                close(profile[index], radius.recip(), "profile");
+                close(plan[index], away.recip(), "plan");
+                close(mean[index], radius.recip(), "mean");
+                // The ground falls away from the top.
+                let downhill = east.atan2(north).to_degrees();
+                assert!(
+                    turn_between(aspect[index], downhill) < 0.5,
+                    "aspect over {over:?} at {column}, {row}: {}, {downhill}",
+                    aspect[index]
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 10_000, "{checked}");
+    }
+}
+
+/// A hollow is a sphere turned over, and bends the other way.
+#[test]
+fn a_hollow_bends_below_zero_and_a_plane_not_at_all() {
+    let (_folder, at) = folder();
+    let file = at("hollow.tif");
+    let (radius, side) = (2000.0_f64, 101);
+    let middle = (side / 2) as f64;
+    test_files::write_surface(&file, (side, side), 5.0, |column, row| {
+        let away = ((column as f64 - middle) * 5.0).hypot((row as f64 - middle) * 5.0);
+        (radius - (radius * radius - away * away).sqrt()) as f32
+    });
+    let away_from_bottom = (side / 2) * side + side / 2 + 20;
+    for terrain in [
+        Terrain::ProfileCurvature,
+        Terrain::PlanCurvature,
+        Terrain::MeanCurvature,
+    ] {
+        let found = find_over(terrain, Some(25.0), &file)[away_from_bottom];
+        assert!(found < 0.0, "{terrain:?}: {found}");
+    }
+}
+
+/// Over a distance, each pixel has the slope of the plane that fits the heights of its window best, which for a whole window
+/// comes from the sums of the heights times how far they lie to the right and down. A file worked out in pieces shows no seams.
+#[test]
+fn a_slope_over_a_distance_is_that_of_the_plane_that_fits_best_also_in_a_large_file() {
+    let (_folder, at) = folder();
+    let file = at("large.tif");
+    let (width, height, reach) = (2500, 700, 3);
+    let surface = |column: usize, row: usize| {
+        let (x, y) = (column as f64, row as f64);
+        // Bumps of their own at every pixel, so that a window that misses some shows.
+        let bump = ((column * 7919 + row * 104_729) % 1009) as f64 / 1009.0;
+        (100.0 + 30.0 * (x / 37.0).sin() + 20.0 * (y / 53.0).cos() + bump) as f32
+    };
+    test_files::write_surface(&file, (width, height), 2.0, surface);
+    let found = find_over(Terrain::Slope { in_percent: true }, Some(6.0), &file);
+    let side = (2 * reach + 1) as f64;
+    let squares: f64 = (1..=reach).map(|step| 2.0 * (step * step) as f64).sum();
+    let expected = |column: usize, row: usize| {
+        let (mut right, mut down) = (0.0, 0.0);
+        for v in 0..=2 * reach {
+            for u in 0..=2 * reach {
+                let height = f64::from(surface(column + u - reach, row + v - reach));
+                right += height * (u as f64 - reach as f64);
+                down += height * (v as f64 - reach as f64);
+            }
+        }
+        // At the middle of a zone of UTM, a metre of the map is 0.9996 on the ground.
+        let rise = |sum: f64| sum / (side * squares) / (2.0 / 0.9996);
+        rise(right).hypot(rise(down)) * 100.0
+    };
+    let check = |column: usize, row: usize| {
+        let (value, expected) = (found[row * width + column], expected(column, row));
+        let off = (value - expected).abs() / expected;
+        assert!(off <= 1e-5, "{column}, {row}: {value}, {expected}");
+    };
+    for row in reach..height - reach {
+        for column in [reach, 1023, 1024, 1025, width / 2, width - reach - 1] {
+            check(column, row);
+        }
+    }
+    for row in (reach..height - reach).step_by(37) {
+        for column in reach..width - reach {
+            check(column, row);
+        }
+    }
+}
+
+/// A pixel without data has none, and those around it have a slope from the others. At the edge of the file there are fewer.
+#[test]
+fn a_slope_over_a_distance_leaves_out_what_has_no_data() {
+    let (_folder, at) = folder();
+    let file = at("tilted.tif");
+    let (width, height) = (60, 40);
+    test_files::write_surface(&file, (width, height), 1.0, |column, row| {
+        match (column, row) {
+            (20..=22, 15..=17) => f32::NAN,
+            _ => 0.5 * column as f32,
+        }
+    });
+    let found = find_over(Terrain::Slope { in_percent: true }, Some(4.0), &file);
+    for (index, &value) in found.iter().enumerate() {
+        let (column, row) = (index % width, index / width);
+        match (column, row) {
+            (20..=22, 15..=17) => assert!(value.is_nan(), "{column}, {row}"),
+            _ => assert!(
+                (value - 50.0 * 0.9996).abs() < 1e-3,
+                "{column}, {row}: {value}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_distance_that_cannot_be_fitted_is_refused() {
+    let (_folder, at) = folder();
+    let file = at("tilted.tif");
+    test_files::write_surface(&file, (50, 50), 2.0, |column, _| column as f32);
+    let refusal = |terrain: Terrain, over: f64| {
+        let task = Task::Terrain {
+            band: 1,
+            terrain,
+            over: Some(over),
+        };
+        match attempt(&task, &file, &Default::default()) {
+            Ok(_) => panic!("over {over} m is not refused"),
+            Err(error) => error,
+        }
+    };
+    let slope = Terrain::Slope { in_percent: false };
+    let small = refusal(slope, 1.5);
+    assert!(
+        small.contains("less than the side of a pixel, 2 m"),
+        "{small}"
+    );
+    assert!(refusal(slope, 0.0).contains("above 0"));
+    let far = refusal(slope, 250.0);
+    assert!(
+        far.contains("125 pixels") && far.contains("at most 200 m"),
+        "{far}"
+    );
+    assert!(refusal(Terrain::Roughness, 10.0).contains("only slope"));
 }

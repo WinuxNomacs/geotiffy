@@ -40,8 +40,9 @@ pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
-/// layers, and 4 without a 3D view.
-const VERSION: u32 = 5;
+/// layers, 4 without a 3D view, and 5 without curvature or terrain over a distance.
+const VERSION: u32 = 6;
+const VERSION_WITHOUT_FITS: u32 = 5;
 const VERSION_WITHOUT_SCENE: u32 = 4;
 const VERSION_WITHOUT_LIVE: u32 = 3;
 const VERSION_WITHOUT_VECTORS: u32 = 2;
@@ -671,11 +672,16 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if scene.is_some()
+            geotiffy_project: if self.layers.iter().any(|layer| {
+                matches!(&layer.content, LayerContent::Live { recipe: Recipe::Terrain { terrain, over, .. }, .. }
+                    if over.is_some() || !terrain.can_be_drawn_by_version_5())
+            }) {
+                VERSION
+            } else if scene.is_some()
                 || self.layers.iter().any(|layer| {
                     matches!(&layer.content, LayerContent::Vector { style, .. } if style.in_3d != In3d::AtHeights)
                 }) {
-                VERSION
+                VERSION_WITHOUT_FITS
             } else if has(|content| matches!(content, LayerContent::Live { .. }))
                 || self.layers.iter().any(|layer| layer.shade.is_some())
             {
@@ -1149,7 +1155,17 @@ fn live_mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
                     Ok(_) => {}
                 }
             }
-            Recipe::Terrain { band, terrain } => {
+            Recipe::Terrain {
+                band,
+                terrain,
+                over,
+            } => {
+                if over.is_some_and(|over| !(over.is_finite() && over > 0.0)) {
+                    return Some((place, "has a distance that is not above 0".into()));
+                }
+                if over.is_some() && !terrain.can_be_over_a_distance() {
+                    return Some((place, "has a distance for a terrain that has none".into()));
+                }
                 if sources.len() != 1 {
                     return Some((
                         place,
@@ -1502,6 +1518,9 @@ struct LiveEntry {
     /// Of a hillshade, as in a style file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     light: Option<Lamp>,
+    /// The distance in metres over which a surface is fitted to the heights, on each side of a pixel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    over: Option<f64>,
     sources: Vec<SourceEntry>,
 }
 
@@ -1527,6 +1546,7 @@ impl LiveEntry {
             band: None,
             percent: false,
             light: None,
+            over: None,
             sources: (sources.iter())
                 .map(|(name, place)| SourceEntry {
                     layer: place + 1,
@@ -1536,8 +1556,13 @@ impl LiveEntry {
         };
         match recipe {
             Recipe::Formula(formula) => entry.formula = Some(formula.text().to_owned()),
-            Recipe::Terrain { band, terrain } => {
+            Recipe::Terrain {
+                band,
+                terrain,
+                over,
+            } => {
                 entry.band = Some(*band);
+                entry.over = *over;
                 let word = match terrain {
                     Terrain::Slope { in_percent } => {
                         entry.percent = *in_percent;
@@ -1551,6 +1576,9 @@ impl LiveEntry {
                     Terrain::Ruggedness => "ruggedness",
                     Terrain::Roughness => "roughness",
                     Terrain::Position => "position",
+                    Terrain::ProfileCurvature => "profile-curvature",
+                    Terrain::PlanCurvature => "plan-curvature",
+                    Terrain::MeanCurvature => "mean-curvature",
                 };
                 entry.terrain = Some(word.to_owned());
             }
@@ -1570,7 +1598,11 @@ impl LiveEntry {
             .collect();
         let recipe = match (self.formula, self.terrain) {
             (Some(text), None) => {
-                if self.band.is_some() || self.percent || self.light.is_some() {
+                if self.band.is_some()
+                    || self.percent
+                    || self.light.is_some()
+                    || self.over.is_some()
+                {
                     return Err("has a formula with the settings of a terrain".into());
                 }
                 let formula = Formula::parse(&text)
@@ -1588,8 +1620,12 @@ impl LiveEntry {
                     ("ruggedness", false, None) => Terrain::Ruggedness,
                     ("roughness", false, None) => Terrain::Roughness,
                     ("position", false, None) => Terrain::Position,
+                    ("profile-curvature", false, None) => Terrain::ProfileCurvature,
+                    ("plan-curvature", false, None) => Terrain::PlanCurvature,
+                    ("mean-curvature", false, None) => Terrain::MeanCurvature,
                     (
-                        "slope" | "aspect" | "hillshade" | "ruggedness" | "roughness" | "position",
+                        "slope" | "aspect" | "hillshade" | "ruggedness" | "roughness" | "position"
+                        | "profile-curvature" | "plan-curvature" | "mean-curvature",
                         ..,
                     ) => {
                         return Err("has a terrain with settings that do not belong to it".into());
@@ -1600,7 +1636,11 @@ impl LiveEntry {
                         );
                     }
                 };
-                Recipe::Terrain { band, terrain }
+                Recipe::Terrain {
+                    band,
+                    terrain,
+                    over: self.over,
+                }
             }
             _ => return Err("is worked out neither by a formula nor as a terrain".into()),
         };

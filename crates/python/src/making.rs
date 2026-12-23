@@ -250,6 +250,7 @@ pub fn live(
     band: usize,
     in_percent: bool,
     light: Lighting,
+    over: Option<f64>,
     sources: Vec<(String, raster::Named)>,
 ) -> PyResult<raster::Raster> {
     let recipe = match (formula, terrain) {
@@ -259,6 +260,7 @@ pub fn live(
         (None, Some(what)) => Recipe::Terrain {
             band,
             terrain: terrain_of(&what, in_percent, light)?,
+            over,
         },
         _ => {
             let text = "a live raster is worked out by a formula or as a terrain";
@@ -288,12 +290,19 @@ pub fn terrain(
     result: PathBuf,
     in_percent: bool,
     light: Lighting,
+    over: Option<f64>,
     band: usize,
     options: Options,
     progress: Progress,
 ) -> PyResult<Option<String>> {
     let terrain = terrain_of(what, in_percent, light)?;
-    let task = |_: &Opened| Ok(Task::Terrain { band, terrain });
+    let task = |_: &Opened| {
+        Ok(Task::Terrain {
+            band,
+            terrain,
+            over,
+        })
+    };
     compute_one(py, raster, task, &result, options, progress)
 }
 
@@ -306,8 +315,12 @@ pub fn terrain_of(what: &str, in_percent: bool, light: Lighting) -> PyResult<Ter
         "ruggedness" => Terrain::Ruggedness,
         "roughness" => Terrain::Roughness,
         "position" => Terrain::Position,
+        "profile-curvature" => Terrain::ProfileCurvature,
+        "plan-curvature" => Terrain::PlanCurvature,
+        "mean-curvature" => Terrain::MeanCurvature,
         _ => {
-            let choices = "slope, aspect, hillshade, ruggedness, roughness or position";
+            let choices = "slope, aspect, hillshade, ruggedness, roughness, position, profile-curvature, \
+                           plan-curvature or mean-curvature";
             return Err(unknown("terrain", what, choices));
         }
     })
@@ -343,6 +356,9 @@ pub fn words_of(terrain: Terrain) -> (&'static str, bool, Option<Lighting>) {
         Terrain::Ruggedness => ("ruggedness", false, None),
         Terrain::Roughness => ("roughness", false, None),
         Terrain::Position => ("position", false, None),
+        Terrain::ProfileCurvature => ("profile-curvature", false, None),
+        Terrain::PlanCurvature => ("plan-curvature", false, None),
+        Terrain::MeanCurvature => ("mean-curvature", false, None),
     }
 }
 

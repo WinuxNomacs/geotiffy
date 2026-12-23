@@ -216,10 +216,22 @@ fn each_tool_that_computes_records_its_own_name_and_settings() {
             Task::Terrain {
                 band: 1,
                 terrain: Terrain::Slope { in_percent: true },
+                over: None,
             },
             "terrain",
             "Measure",
             "slope in percent",
+        ),
+        (
+            "bends.tif",
+            Task::Terrain {
+                band: 1,
+                terrain: Terrain::MeanCurvature,
+                over: Some(30.0),
+            },
+            "terrain",
+            "Over a distance of",
+            "30 m",
         ),
         (
             "classes.tif",

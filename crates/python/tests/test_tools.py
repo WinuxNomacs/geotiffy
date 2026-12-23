@@ -758,6 +758,51 @@ def test_live_rasters_are_worked_out_as_they_are_read(hills, heights, tmp_path):
             wrong()
 
 
+def test_terrain_over_a_distance_and_curvatures_are_the_same_in_a_file_live_and_in_a_project(tmp_path):
+    # A dome of radius 1000 m on pixels of 5 m, whose mean curvature is 1/1000 everywhere.
+    radius, side = 1000.0, 121
+    rows, columns = np.mgrid[0:side, 0:side]
+    away = np.hypot(columns - side // 2, rows - side // 2) * 5.0
+    dome = tmp_path / "dome.tif"
+    heights = (np.sqrt(radius**2 - away**2) - 900).astype("float32")
+    geotiffy.write(dome, heights, crs=32631, bounds=(500000, 4982000, 500000 + 5 * side, 4982000 + 5 * side))
+    raster = geotiffy.open(dome)
+    raster.terrain("mean-curvature", tmp_path / "mean.tif", over=25)
+    mean = geotiffy.open(tmp_path / "mean.tif")
+    assert mean.bands[0].unit == "1/m"
+    ring = (away > 50) & (away < 200)
+    assert np.allclose(mean.read()[ring], 1 / radius, rtol=0.02)
+    for what in ("profile-curvature", "plan-curvature"):
+        raster.terrain(what, tmp_path / f"{what}.tif")
+    plan = geotiffy.open(tmp_path / "plan-curvature.tif").read()
+    assert np.allclose(plan[ring], 1 / away[ring], rtol=0.02)
+
+    # Live, and in a project, it is fitted over the same distance.
+    live = geotiffy.live_terrain("mean-curvature", raster, over=25)
+    assert np.allclose(live.read(), mean.read(), rtol=1e-5, equal_nan=True)
+    near = geotiffy.live_terrain("mean-curvature", raster)
+    assert not np.allclose(near.read(), live.read(), rtol=1e-5, equal_nan=True)
+    for it in (live, near):
+        it.close()
+    ground = geotiffy.Layer(dome, visible=False)
+    layer = geotiffy.Layer(terrain="mean-curvature", of=ground, over=25)
+    assert (layer.name, layer.over) == ("Mean curvature of dome", 25.0)
+    path = tmp_path / "bends.geotiffy"
+    geotiffy.Project([layer, ground]).save(path)
+    [opened, _] = geotiffy.open_project(path).layers
+    assert (opened.terrain, opened.over) == ("mean-curvature", 25.0)
+
+    for wrong, error, message in [
+        (lambda: raster.terrain("roughness", tmp_path / "no.tif", over=25), ValueError, "over is for all terrains"),
+        (lambda: raster.terrain("slope", tmp_path / "no.tif", over=True), TypeError, "a distance in metres"),
+        (lambda: raster.terrain("slope", tmp_path / "no.tif", over=1), geotiffy.Error, "less than the side of a pixel"),
+        (lambda: geotiffy.Layer(formula="A", of=ground, over=25), ValueError, "over belongs to a terrain"),
+    ]:
+        with pytest.raises(error, match=message):
+            wrong()
+    assert not (tmp_path / "no.tif").exists()
+
+
 def test_an_index_is_the_formula_of_the_bands_that_play_its_parts(tmp_path):
     rows, columns = np.mgrid[0:50, 0:60]
     bands = np.stack([0.02 + 0.01 * ((37 * band + 3 * columns + 7 * rows) % 89) for band in range(1, 5)]).astype(

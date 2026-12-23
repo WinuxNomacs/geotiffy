@@ -1,8 +1,10 @@
 //! What the shape of a surface says about each of its pixels.
 
+use crate::error::{Error, Result};
+use crate::fitted::{FARTHEST_FIT, Fit, Reach, fit_rows, fit_square};
 use crate::numbers::Numbers;
 use crate::raster::Window;
-use crate::relief::{Ground, Heights, Light};
+use crate::relief::{Ground, Heights, Light, Steps};
 
 /// What to find out about every pixel of a surface, from its height and those of the eight around it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,6 +21,14 @@ pub enum Terrain {
     Roughness,
     /// How much higher a pixel lies than the mean of those around it. Below 0 in hollows.
     Position,
+    /// How the ground bends along the way it falls, in 1/m: above 0 where it is convex, as over the brow of a hill, where
+    /// water runs faster; below 0 where it is concave, as at the foot of a slope, where it slows down.
+    ProfileCurvature,
+    /// How the contour line through a place bends, in 1/m: above 0 on a spur, where water spreads out; below 0 in a valley,
+    /// where it gathers. Level ground has 0.
+    PlanCurvature,
+    /// The mean of how the ground bends in every direction, in 1/m: above 0 on a hilltop, below 0 in a hollow.
+    MeanCurvature,
 }
 
 impl Terrain {
@@ -37,6 +47,7 @@ impl Terrain {
             Terrain::Slope { in_percent: false } | Terrain::Aspect => "°",
             Terrain::Hillshade(_) => "",
             Terrain::Ruggedness | Terrain::Roughness | Terrain::Position => of_surface,
+            Terrain::ProfileCurvature | Terrain::PlanCurvature | Terrain::MeanCurvature => "1/m",
         }
         .to_owned()
     }
@@ -62,7 +73,38 @@ impl Terrain {
             Terrain::Ruggedness => "ruggedness".to_owned(),
             Terrain::Roughness => "roughness".to_owned(),
             Terrain::Position => "position".to_owned(),
+            Terrain::ProfileCurvature => "profile curvature".to_owned(),
+            Terrain::PlanCurvature => "plan curvature".to_owned(),
+            Terrain::MeanCurvature => "mean curvature".to_owned(),
         }
+    }
+
+    /// Whether it comes from a surface fitted to the heights, which can be fitted over a distance.
+    pub fn can_be_over_a_distance(self) -> bool {
+        !matches!(
+            self,
+            Terrain::Ruggedness | Terrain::Roughness | Terrain::Position
+        )
+    }
+
+    /// Whether the heights have to be in metres for it, as distances on the ground are.
+    pub(crate) fn needs_metres(self) -> bool {
+        !matches!(
+            self,
+            Terrain::Aspect | Terrain::Ruggedness | Terrain::Roughness | Terrain::Position
+        )
+    }
+
+    /// Whether projects of version 5 knew it.
+    pub(crate) fn can_be_drawn_by_version_5(self) -> bool {
+        !self.is_curvature()
+    }
+
+    fn is_curvature(self) -> bool {
+        matches!(
+            self,
+            Terrain::ProfileCurvature | Terrain::PlanCurvature | Terrain::MeanCurvature
+        )
     }
 
     pub(crate) fn is_possible(self) -> bool {
@@ -79,9 +121,92 @@ pub(crate) struct Survey {
     pub(crate) ground: Ground,
     /// Metres for each step in the values.
     pub(crate) unit: f64,
+    /// The distance on the ground, in metres, over which a surface is fitted to the heights on each side of a pixel. `None`
+    /// takes the eight around it.
+    pub(crate) over: Option<f64>,
 }
 
+/// Below this rise for each metre, ground counts as level, and has no way along which it falls: 0.001, as GRASS's
+/// `r.slope.aspect` takes it.
+const LEVEL: f64 = 0.001;
+
 impl Survey {
+    /// Whether it can be worked out, with what is wrong in words if not.
+    pub(crate) fn check(&self) -> Result<()> {
+        let Some(over) = self.over else {
+            return Ok(());
+        };
+        if !self.terrain.can_be_over_a_distance() {
+            return Err(Error::new(
+                "only slope, aspect, hillshade and the curvatures can be worked out over a distance",
+            ));
+        }
+        if !(over.is_finite() && over > 0.0) {
+            return Err(Error::new("the distance has to be a number above 0"));
+        }
+        let middle = self
+            .ground
+            .steps(self.ground.rows() as f64 / 2.0, (1.0, 1.0));
+        let (across, down) = middle.lengths();
+        let side = across.min(down);
+        if over < side * (1.0 - 1e-9) {
+            return Err(Error::new(format!(
+                "the distance is less than the side of a pixel, {} m",
+                crate::identify::number_text((side * 100.0).round() / 100.0)
+            )));
+        }
+        let farthest = self.reach_in_rows();
+        if farthest > FARTHEST_FIT {
+            let most = over * FARTHEST_FIT as f64 / farthest as f64;
+            return Err(Error::new(format!(
+                "over {} m the fit would reach {farthest} pixels on each side, and it reaches at most {FARTHEST_FIT}: \
+                 choose at most {} m, or make the pixels larger first",
+                crate::identify::number_text(over),
+                crate::identify::number_text(most.floor())
+            )));
+        }
+        Ok(())
+    }
+
+    /// How many pixels around one have a say in its value, in its row or column.
+    pub(crate) fn reach(&self) -> usize {
+        match self.over {
+            None => 1,
+            Some(_) => self.reach_in_rows().min(FARTHEST_FIT),
+        }
+    }
+
+    /// The farthest a fit reaches, of rows spread over the grid, in columns or rows.
+    fn reach_in_rows(&self) -> usize {
+        let rows = self.ground.rows();
+        (0..=256)
+            .map(|place| {
+                let row = rows as f64 * place as f64 / 256.0;
+                let reach = self.reach_at(&self.ground.steps(row, (1.0, 1.0)));
+                reach.across.max(reach.down)
+            })
+            .max()
+            .unwrap_or(1)
+    }
+
+    /// How far the fit reaches from a pixel with these steps to the next one.
+    fn reach_at(&self, steps: &Steps) -> Reach {
+        let over = self.over.unwrap_or_default();
+        let (across, down) = steps.lengths();
+        let pixels = |length: f64| {
+            let pixels = (over / length - 1e-9).ceil();
+            match pixels.is_finite() {
+                // Far enough to say how far, which is refused.
+                true => (pixels.max(1.0) as usize).min(1 << 20),
+                false => 1,
+            }
+        };
+        Reach {
+            across: pixels(across),
+            down: pixels(down),
+        }
+    }
+
     /// Fills `found` for the rows of `inner` from `first` on. `values` are those of all pixels in `around`, a window of the
     /// grid, and `inner` lies inside that window. A pixel without data is not a number.
     pub(crate) fn run(
@@ -106,6 +231,9 @@ impl Survey {
         first: usize,
         found: &mut [f64],
     ) {
+        if self.over.is_some() {
+            return self.run_fitted(values, width, top, inner, first, found);
+        }
         let heights = Heights {
             values,
             is_missing: &|index| values[index].is_nan(),
@@ -132,6 +260,10 @@ impl Survey {
                     let (to_right, to_below) = square.rises();
                     steps.slope((to_right * self.unit, to_below * self.unit))
                 };
+                if self.terrain.is_curvature() {
+                    *found = self.of_fit(fit_square(&square.0), &steps);
+                    continue;
+                }
                 let heights = &square.0;
                 let centre = heights[4];
                 *found = match self.terrain {
@@ -154,8 +286,73 @@ impl Survey {
                         highest - heights.iter().copied().fold(centre, f64::min)
                     }
                     Terrain::Position => centre - (heights.iter().sum::<f64>() - centre) / 8.0,
+                    Terrain::ProfileCurvature | Terrain::PlanCurvature | Terrain::MeanCurvature => {
+                        unreachable!("worked out above")
+                    }
                 };
             }
+        }
+    }
+
+    /// The same, from a surface fitted over the distance.
+    fn run_fitted(
+        &self,
+        values: &[f64],
+        width: usize,
+        top: f64,
+        inner: Window,
+        first: usize,
+        found: &mut [f64],
+    ) {
+        let start = inner.y + first;
+        let rows = found.len() / inner.width;
+        let steps_of = |row: usize| (self.ground).steps(top + row as f64 + 0.5, (1.0, 1.0));
+        // Rows that reach as far are fitted together.
+        let mut row = start;
+        while row < start + rows {
+            let reach = self.reach_at(&steps_of(row));
+            let mut end = row + 1;
+            while end < start + rows && self.reach_at(&steps_of(end)) == reach {
+                end += 1;
+            }
+            let columns = inner.x..inner.x + inner.width;
+            let mut steps = (row, steps_of(row));
+            fit_rows(values, width, row..end, columns, reach, &mut |y, x, fit| {
+                if steps.0 != y {
+                    steps = (y, steps_of(y));
+                }
+                let value = fit.map_or(f64::NAN, |fit| self.of_fit(fit, &steps.1));
+                found[(y - start) * inner.width + x - inner.x] = value;
+            });
+            row = end;
+        }
+    }
+
+    /// What a fitted surface says, with these steps to the next pixel.
+    fn of_fit(&self, fit: Fit, steps: &Steps) -> f64 {
+        let unit = self.unit;
+        let (p, q) = steps.slope((fit.rises.0 * unit, fit.rises.1 * unit));
+        let (uu, vv, uv) = fit.bends;
+        let (r, t, s) = steps.bends((uu * unit, vv * unit, uv * unit));
+        let rise = p * p + q * q;
+        let is_level = rise < LEVEL * LEVEL;
+        match self.terrain {
+            Terrain::Slope { in_percent: true } => rise.sqrt() * 100.0,
+            Terrain::Slope { in_percent: false } => rise.sqrt().atan().to_degrees(),
+            Terrain::Aspect => fall((p, q)),
+            Terrain::Hillshade(light) => 1.0 + 254.0 * light.on((p, q)),
+            // As Esri's Surface Parameters and GRASS's r.slope.aspect take them, above 0 where the ground is convex.
+            Terrain::ProfileCurvature if is_level => 0.0,
+            Terrain::ProfileCurvature => {
+                -(p * p * r + 2.0 * p * q * s + q * q * t) / (rise * (1.0 + rise).powf(1.5))
+            }
+            Terrain::PlanCurvature if is_level => 0.0,
+            Terrain::PlanCurvature => -(q * q * r - 2.0 * p * q * s + p * p * t) / rise.powf(1.5),
+            Terrain::MeanCurvature => {
+                -((1.0 + q * q) * r - 2.0 * p * q * s + (1.0 + p * p) * t)
+                    / (2.0 * (1.0 + rise).powf(1.5))
+            }
+            Terrain::Ruggedness | Terrain::Roughness | Terrain::Position => f64::NAN,
         }
     }
 }

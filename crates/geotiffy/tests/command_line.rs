@@ -4948,3 +4948,44 @@ fn sections_measure_the_cut_and_fill_across_a_line_and_draw_the_sections() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(errors.contains("distance between sections"), "{errors}");
 }
+
+#[test]
+fn terrain_over_a_distance_and_curvatures_are_made_from_the_command_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let done = (Some(0), String::new());
+    // A dome of 1000 m, whose curvature is a thousandth of a metre everywhere.
+    let dome = at("dome.tif");
+    let (radius, side) = (1000.0_f64, 101);
+    test_files::write_surface(Path::new(&dome), (side, side), 5.0, |column, row| {
+        let away = ((column as f64 - 50.0) * 5.0).hypot((row as f64 - 50.0) * 5.0);
+        ((radius * radius - away * away).sqrt() - 800.0) as f32
+    });
+    let mean = at("mean.tif");
+    let made = ["terrain", "mean-curvature", &dome, &mean, "--over", "25"];
+    assert_eq!(run(&made), done);
+    let info = run_json(&["info", &mean, "--json"]);
+    assert_eq!(info["bands"][0]["unit"], "1/m");
+    let stats = run_json(&["stats", &mean, "--json"]);
+    let found = stats["bands"][0]["mean"].as_f64().unwrap();
+    assert!((found * radius - 1.0).abs() < 0.02, "{found}");
+    for what in ["profile-curvature", "plan-curvature"] {
+        let new = at(&format!("{what}.tif"));
+        assert_eq!(run(&["terrain", what, &dome, &new]), done, "{what}");
+    }
+
+    let (code, errors) = run(&["terrain", "roughness", &dome, &at("no.tif"), "--over", "25"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--over is for slope"), "{errors}");
+    let (code, errors) = run(&["terrain", "slope", &dome, &at("no.tif"), "--over", "1"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("less than the side of a pixel, 5 m"),
+        "{errors}"
+    );
+}
