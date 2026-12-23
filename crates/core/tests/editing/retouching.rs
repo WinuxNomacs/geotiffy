@@ -424,3 +424,74 @@ fn edits_that_cannot_work_out_new_values_are_errors_and_change_nothing() {
     let error = failure(&mut editing, &opacity);
     assert!(error.contains("how opaque"), "{error}");
 }
+
+/// A tilted plane with a building on it, across the edges of pieces, a gap in the building and one beside it.
+fn write_building(path: &Path) {
+    let values: Vec<f32> = (0..SIDE.0 * SIDE.1)
+        .map(|index| {
+            let (x, y) = (index % SIDE.0, index / SIDE.0);
+            let ground = 100.0 + 0.2 * x as f64 - 0.1 * y as f64;
+            match (x, y) {
+                (520, 400) | (479, 400) => NODATA as f32,
+                (480..600, 300..540) => (ground + 30.0) as f32,
+                _ => ground as f32,
+            }
+        })
+        .collect();
+    test_files::write_numbers(path, SIDE, &values);
+    test_files::set_nodata(path, NODATA);
+}
+
+#[test]
+fn levelling_gives_the_chosen_pixels_the_plane_or_the_lowest_of_the_ground_around() {
+    let (_folder, path) = folder_with(write_building);
+    let before = saved(&path, 1);
+    let ground = |x: usize, y: usize| 100.0 + 0.2 * x as f64 - 0.1 * y as f64;
+    let (spot, pixels) = rectangle(outline, (480, 300), (600, 540));
+    let building: HashSet<_> = pixels.into_iter().collect();
+    for (level, expected) in [
+        (Level::Plane, &ground as &dyn Fn(usize, usize) -> f64),
+        // The lowest pixel around is beside the corner at the bottom left.
+        (Level::Lowest, &|_, _| ground(479, 540)),
+    ] {
+        let mut editing = start(&path);
+        let edited = edit(&mut editing, &change(spot.clone(), Change::Level(level)));
+        assert_eq!(edited.pixels, building.len() as u64);
+        let now = unsaved(&editing, 1);
+        for (index, (&now, &before)) in now.iter().zip(&before).enumerate() {
+            let (x, y) = (index % SIDE.0, index / SIDE.0);
+            if (x, y) == (520, 400) {
+                assert_eq!(now, NODATA, "the gap stays");
+            } else if building.contains(&(x, y)) {
+                assert!(
+                    (now - expected(x, y)).abs() < 1e-3,
+                    "{level:?} at {x}, {y}: {now}"
+                );
+            } else {
+                assert_eq!(now.to_bits(), before.to_bits(), "{level:?} at {x}, {y}");
+            }
+        }
+    }
+
+    // One pixel takes the eight around it.
+    let mut editing = start(&path);
+    let pixel = Spot::Pixel {
+        column: 700,
+        row: 100,
+    };
+    edit(&mut editing, &set(pixel.clone(), &[500.0]));
+    edit(&mut editing, &change(pixel, Change::Level(Level::Plane)));
+    let now = unsaved(&editing, 1)[100 * SIDE.0 + 700];
+    assert!((now - ground(700, 100)).abs() < 1e-3, "{now}");
+
+    // The first row has only the second around it, which says nothing of how the ground tilts down.
+    let (row, _) = rectangle(outline, (0, 0), (SIDE.0, 1));
+    for (spot, level, message) in [
+        (row.clone(), Level::Plane, "lie on one line"),
+        (Spot::Everywhere, Level::Lowest, "every pixel is chosen"),
+    ] {
+        let refused = failure(&mut editing, &change(spot, Change::Level(level)));
+        assert!(refused.contains(message), "{refused}");
+    }
+    edit(&mut editing, &change(row, Change::Level(Level::Lowest)));
+}

@@ -112,7 +112,7 @@ pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use description::{BandDescription, Description};
-pub use edit::{Change, Edit, Edited, Editing, NewMarking, Spot};
+pub use edit::{Change, Edit, Edited, Editing, Level, NewMarking, Spot};
 pub use engine::{engine_version, proj_version};
 pub use error::{Error, Result};
 pub use feature_colours::{

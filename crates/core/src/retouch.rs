@@ -111,6 +111,11 @@ pub(crate) enum How {
     Multiply,
     /// A weighted mean of the pixels with data within the radius.
     Smooth { radius: usize },
+    /// The ground around: for each band, in the order of [`Retouch::bands`], `a + b x + c y` at the middle of each pixel.
+    Level {
+        level: crate::edit::Level,
+        planes: Vec<[f64; 3]>,
+    },
 }
 
 /// A band that changes.
@@ -149,7 +154,7 @@ impl Retouch {
         match self.how {
             How::Fill { gaps, .. } => gaps.margin(),
             How::Smooth { radius } => radius,
-            How::Add | How::Multiply => 0,
+            How::Add | How::Multiply | How::Level { .. } => 0,
         }
     }
 
@@ -200,6 +205,17 @@ impl Retouch {
                     Some(((value * scale + offset) * amount - offset) / scale)
                 })
                 .collect(),
+            How::Level { ref planes, .. } => {
+                let place = (self.bands.iter()).position(|other| other.band == band.band);
+                let [a, b, c] = planes[place.expect("the band is one of those that change")];
+                (0..inside.len())
+                    .map(|index| {
+                        changed(index, values[at(index)])?;
+                        let (x, y) = (part.x + index % part.width, part.y + index / part.width);
+                        Some(a + b * (x as f64 + 0.5) + c * (y as f64 + 0.5))
+                    })
+                    .collect()
+            }
             How::Smooth { radius } => {
                 let smooth = smoothed(values, around.width, within, radius);
                 (0..inside.len())

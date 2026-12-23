@@ -77,6 +77,18 @@ pub enum Change {
     Smooth {
         radius: usize,
     },
+    /// Heights from the ground around the pixels: from the pixels with data that are not chosen and touch a chosen one, at a side
+    /// or a corner. For a building on a slope, where filling from around falls short. Pixels without data stay so.
+    Level(Level),
+}
+
+/// How [`Change::Level`] takes the ground around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// The plane closest to the pixels around, by least squares.
+    Plane,
+    /// Level, at the lowest of them.
+    Lowest,
 }
 
 /// A change to pixels.
@@ -109,6 +121,12 @@ impl Edit {
             Change::Add(values) => format!("{} added", numbers(values)),
             Change::Multiply(values) => format!("multiplied by {}", numbers(values)),
             Change::Smooth { radius } => format!("smoothed, {radius} pixels around"),
+            Change::Level(Level::Plane) => {
+                "levelled to a plane through the ground around".to_owned()
+            }
+            Change::Level(Level::Lowest) => {
+                "levelled at the lowest of the ground around".to_owned()
+            }
         };
         let spot = match &self.spot {
             Spot::Pixel { column, row } => format!("the pixel in column {column}, row {row}"),
@@ -348,7 +366,12 @@ impl Editing {
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
         let (window, chosen) = self.spot(&edit.spot, &reader.file)?;
         let bands = self.bands(&reader.file, &edit.bands)?;
-        if let Some(retouch) = self.retouch(edit, window, &reader.file, &bands)? {
+        if let Some(mut retouch) = self.retouch(edit, window, &reader.file, &bands)? {
+            if let How::Level { level, .. } = retouch.how {
+                let planes =
+                    self.ground_around(&reader, window, chosen.as_ref(), &retouch, level)?;
+                retouch.how = How::Level { level, planes };
+            }
             let (edited, changed, about) =
                 self.retouch_pixels(&retouch, reader, window, chosen.as_ref(), on_progress)?;
             if edited.is_different {
@@ -386,7 +409,11 @@ impl Editing {
                     layers.push((Layer::Mask, 255.0));
                 }
             }
-            Change::Fill { .. } | Change::Add(_) | Change::Multiply(_) | Change::Smooth { .. } => {
+            Change::Fill { .. }
+            | Change::Add(_)
+            | Change::Multiply(_)
+            | Change::Smooth { .. }
+            | Change::Level(_) => {
                 unreachable!("retouched above")
             }
             Change::NoData => {
@@ -518,6 +545,22 @@ impl Editing {
                 check_smoothing(radius, self.has_classes)?;
                 How::Smooth { radius }
             }
+            &Change::Level(level) => {
+                if self.has_classes {
+                    return Err(Error::new(
+                        "the file holds classes, which have no heights to level",
+                    ));
+                }
+                if edit.spot == Spot::Everywhere {
+                    return Err(Error::new(
+                        "levelling takes the ground around the chosen pixels, and every pixel is chosen",
+                    ));
+                }
+                How::Level {
+                    level,
+                    planes: Vec::new(),
+                }
+            }
         };
         let description = &self.about().description;
         let mut changed = Vec::new();
@@ -552,6 +595,142 @@ impl Editing {
             bands: changed,
             nodata: description.nodata,
         }))
+    }
+
+    /// For each band that changes, the plane through the ground around the chosen pixels, or the level of its lowest pixel: the
+    /// value that each band stores at column `x` and row `y` (their middles at 0.5) is `a + b x + c y`.
+    fn ground_around(
+        &self,
+        reader: &Reader,
+        window: Window,
+        chosen: Option<&Chosen>,
+        retouch: &Retouch,
+        level: Level,
+    ) -> Result<Vec<[f64; 3]>> {
+        let size = self.pieces.levels[0];
+        let is_chosen = |part: Window| match chosen {
+            Some(chosen) => chosen.inside(part),
+            None => (0..part.width * part.height)
+                .map(|index| {
+                    let (x, y) = (part.x + index % part.width, part.y + index / part.width);
+                    (window.x..window.x + window.width).contains(&x)
+                        && (window.y..window.y + window.height).contains(&y)
+                })
+                .collect(),
+        };
+        let grown = |part: Window, by: usize| {
+            let (x, y) = (part.x.saturating_sub(by), part.y.saturating_sub(by));
+            Window {
+                x,
+                y,
+                width: (part.x + part.width + by).min(size.0) - x,
+                height: (part.y + part.height + by).min(size.1) - y,
+            }
+        };
+        let mut hiding = Vec::new();
+        if let Some(band) = reader.file.hiding_band() {
+            hiding.push(Layer::Band(band));
+        }
+        if self.about().has_mask {
+            hiding.push(Layer::Mask);
+        }
+        // Coordinates from the middle of the window, so that the sums stay small.
+        let middle = (
+            window.x as f64 + window.width as f64 / 2.0,
+            window.y as f64 + window.height as f64 / 2.0,
+        );
+        // For each band: the count, the sums of x, y, z, xx, xy, yy, xz and yz, and the lowest.
+        let mut sums = vec![([0.0; 9], f64::INFINITY); retouch.bands.len()];
+        let (mut raw, mut values, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        for step in Retouch::steps(grown(window, 1)) {
+            // Whether each pixel of the step has a chosen one beside it, which the step grown by one tells.
+            let outer = grown(step, 1);
+            let chosen_in = is_chosen(outer);
+            let is_ring = |x: usize, y: usize| {
+                let at = |x: usize, y: usize| chosen_in[(y - outer.y) * outer.width + x - outer.x];
+                if at(x, y) {
+                    return false;
+                }
+                let (left, top) = (
+                    x.saturating_sub(1).max(outer.x),
+                    y.saturating_sub(1).max(outer.y),
+                );
+                let (right, bottom) = (
+                    (x + 1).min(outer.x + outer.width - 1),
+                    (y + 1).min(outer.y + outer.height - 1),
+                );
+                (top..=bottom).any(|y| (left..=right).any(|x| at(x, y)))
+            };
+            let ring: Vec<(usize, usize)> = (0..step.width * step.height)
+                .map(|index| (step.x + index % step.width, step.y + index / step.width))
+                .filter(|&(x, y)| is_ring(x, y))
+                .collect();
+            if ring.is_empty() {
+                continue;
+            }
+            let mut shown = vec![true; step.width * step.height];
+            for &layer in &hiding {
+                reader.values(layer, 0, step, &mut raw, &mut other)?;
+                for (shown, value) in shown.iter_mut().zip(&other) {
+                    *shown &= *value > 0.0;
+                }
+            }
+            for (band, (sums, lowest)) in retouch.bands.iter().zip(&mut sums) {
+                reader.values(Layer::Band(band.band), 0, step, &mut raw, &mut values)?;
+                for &(x, y) in &ring {
+                    let index = (y - step.y) * step.width + x - step.x;
+                    let z = values[index];
+                    if !shown[index] || z.is_nan() || is_missing(band.numbers, retouch.nodata, z) {
+                        continue;
+                    }
+                    let (u, v) = (x as f64 + 0.5 - middle.0, y as f64 + 0.5 - middle.1);
+                    for (sum, add) in
+                        sums.iter_mut()
+                            .zip([1.0, u, v, z, u * u, u * v, v * v, u * z, v * z])
+                    {
+                        *sum += add;
+                    }
+                    *lowest = lowest.min(z);
+                }
+            }
+        }
+        let mut planes = Vec::new();
+        for ([n, su, sv, sz, uu, uv, vv, uz, vz], lowest) in sums {
+            if n == 0.0 {
+                return Err(Error::new("no pixel around the chosen ones has data"));
+            }
+            let plane = match level {
+                Level::Lowest => [lowest, 0.0, 0.0],
+                Level::Plane => {
+                    // The normal equations of z = a + b u + c v, solved by Cramer's rule.
+                    let m = [[n, su, sv], [su, uu, uv], [sv, uv, vv]];
+                    let det = |m: [[f64; 3]; 3]| {
+                        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+                            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+                    };
+                    let whole = det(m);
+                    // Pixels around that lie on one line, or nearly, do not say which way a plane tilts.
+                    let spread = (uu - su * su / n).min(vv - sv * sv / n);
+                    if !(whole.abs() > 1e-9 * n * n * n.max(1.0) && spread > 1e-6 * n) {
+                        return Err(Error::new(
+                            "the pixels around lie on one line, so no plane runs through them: level at the lowest of them",
+                        ));
+                    }
+                    let solve = |column: usize| {
+                        let mut m = m;
+                        for (row, value) in [sz, uz, vz].into_iter().enumerate() {
+                            m[row][column] = value;
+                        }
+                        det(m) / whole
+                    };
+                    let (a, b, c) = (solve(0), solve(1), solve(2));
+                    [a - b * middle.0 - c * middle.1, b, c]
+                }
+            };
+            planes.push(plane);
+        }
+        Ok(planes)
     }
 
     /// Returns what changed and what the file then says about itself, too.
