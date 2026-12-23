@@ -208,6 +208,35 @@ fn a_terrain_over_a_distance_is_the_same_in_its_file_and_as_a_live_layer() {
     );
 }
 
+/// The median of the pixels around each one is written to a file and drawn as a live layer alike.
+#[test]
+fn a_statistic_around_each_pixel_is_the_same_in_its_file_and_as_a_live_layer() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Around each pixel");
+    choose(&mut window, "Find:", "Median");
+    choose(&mut window, "Result:", "A file");
+    window.get_by_label("Type how many metres around each pixel count.");
+    write_in(&mut window, "Within:", "0");
+    window.get_by_label("The distance has to be a number of metres above 0.");
+    write_in(&mut window, "Within:", "5");
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("the distance is less than the side of a pixel, 10 m");
+    write_in(&mut window, "Within:", "25");
+    wait(&mut window, "what will be made", is_quiet);
+    let written = folder.path().join("median.tif");
+    make(&mut window, Maker::Analysis, &written);
+    add_live(&mut window);
+    assert_eq!(layers(&mut window)[0], "Median of map");
+    let (written, live) = (stored(&written), values_of(&mut window, 0));
+    assert!(same(&written, &live));
+    assert!(
+        !same(&written, &values_of(&mut window, 2)),
+        "the median differs from the heights"
+    );
+}
+
 #[test]
 fn a_live_layer_whose_source_is_removed_is_not_shown_and_says_why() {
     let (_folder, path) = hills();

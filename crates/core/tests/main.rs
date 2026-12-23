@@ -1,6 +1,7 @@
 //! All tests of the engine from outside, in one program. Each program holds all of GDAL, so one for every file would take minutes to
 //! link, and to be looked at by a virus scanner.
 
+mod around;
 mod basemaps;
 mod change;
 mod charts;

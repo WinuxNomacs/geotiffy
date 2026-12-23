@@ -803,6 +803,51 @@ def test_terrain_over_a_distance_and_curvatures_are_the_same_in_a_file_live_and_
     assert not (tmp_path / "no.tif").exists()
 
 
+def test_a_statistic_around_each_pixel_is_the_same_in_a_file_live_and_in_a_project(hills, heights, tmp_path):
+    raster = geotiffy.open(hills)
+    # On pixels 10 m wide and 5 m high, 12 m take one column on each side and two rows above and below, but not both.
+    offsets = [
+        (down, across) for down in range(-2, 3) for across in range(-1, 2) if math.hypot(across * 10, down * 5) <= 12
+    ]
+    padded = np.pad(heights.astype("float64"), 2, constant_values=np.nan)
+    around = np.stack([padded[2 + down : 202 + down, 2 + across : 302 + across] for down, across in offsets])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        expected = {"median": np.nanmedian(around, axis=0), "spread": np.nanstd(around, axis=0)}
+    for what, values in expected.items():
+        raster.around(what, tmp_path / f"{what}.tif", within=12)
+        made = geotiffy.open(tmp_path / f"{what}.tif").read()
+        assert np.allclose(made, np.where(np.isnan(heights), np.nan, values), atol=1e-4, equal_nan=True)
+        live = geotiffy.live_around(what, raster, within=12)
+        assert np.allclose(live.read(), made, rtol=1e-6, equal_nan=True)
+        live.close()
+
+    ground = geotiffy.Layer(hills, visible=False)
+    layer = geotiffy.Layer(around="median", of=ground, within=12)
+    assert (layer.name, layer.around, layer.within) == ("Median of hills", "median", 12.0)
+    path = tmp_path / "around.geotiffy"
+    geotiffy.Project([layer, ground]).save(path)
+    [opened, _] = geotiffy.open_project(path).layers
+    assert (opened.around, opened.within, opened.name) == ("median", 12.0, "Median of hills")
+
+    for wrong, error, message in [
+        (lambda: raster.around("median", tmp_path / "no.tif", within=True), TypeError, "a distance in metres"),
+        (
+            lambda: raster.around("median", tmp_path / "no.tif", within=1),
+            geotiffy.Error,
+            "less than the side of a pixel",
+        ),
+        (lambda: raster.around("most-common", tmp_path / "no.tif", within=12), geotiffy.Error, "whole numbers"),
+        (lambda: raster.around("mode", tmp_path / "no.tif", within=12), ValueError, 'no statistic "mode"'),
+        (lambda: geotiffy.Layer(around="mean", of=ground), ValueError, "both need the other"),
+        (lambda: geotiffy.Layer(formula="A", of=ground, within=5), ValueError, "both need the other"),
+        (lambda: geotiffy.Layer(around="mean", of=ground, within=5, percent=True), ValueError, "belong to a terrain"),
+    ]:
+        with pytest.raises(error, match=message):
+            wrong()
+    assert not (tmp_path / "no.tif").exists()
+
+
 def test_an_index_is_the_formula_of_the_bands_that_play_its_parts(tmp_path):
     rows, columns = np.mgrid[0:50, 0:60]
     bands = np.stack([0.02 + 0.01 * ((37 * band + 3 * columns + 7 * rows) % 89) for band in range(1, 5)]).astype(

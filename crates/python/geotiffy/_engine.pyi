@@ -11,6 +11,7 @@ __all__ = [
     "Placed",
     "Raster",
     "SavedCopy",
+    "around",
     "basemap",
     "basemaps",
     "between",
@@ -201,6 +202,7 @@ def live(
     in_percent: bool,
     light: tuple[float, float, float, bool],
     over: float | None,
+    around: tuple[str, float] | None,
     sources: list[tuple[str, _Source]],
 ) -> Raster: ...
 def reclassify(
@@ -228,6 +230,15 @@ def terrain(
     in_percent: bool,
     light: tuple[float, float, float, bool],
     over: float | None,
+    band: int,
+    options: _Options,
+    progress: _Progress | None,
+) -> str | None: ...
+def around(
+    raster: Raster,
+    what: str,
+    result: str,
+    within: float,
     band: int,
     options: _Options,
     progress: _Progress | None,

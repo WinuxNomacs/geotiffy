@@ -42,6 +42,7 @@ enum Tool {
     Reclassify,
     RemovePatches,
     Terrain,
+    Around,
     Colours,
     Contours,
     Polygons,
@@ -50,7 +51,7 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 20] = [
+    const ALL: [Tool; 21] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Sections,
@@ -66,6 +67,7 @@ impl Tool {
         Tool::Reclassify,
         Tool::RemovePatches,
         Tool::Terrain,
+        Tool::Around,
         Tool::Colours,
         Tool::Contours,
         Tool::Polygons,
@@ -90,6 +92,7 @@ impl Tool {
             | Tool::Reclassify
             | Tool::RemovePatches
             | Tool::Terrain
+            | Tool::Around
             | Tool::Colours
             | Tool::Contours
             | Tool::Polygons
@@ -128,6 +131,7 @@ impl Tool {
             Tool::Reclassify => "Reclassify",
             Tool::RemovePatches => "Remove small patches",
             Tool::Terrain => "Terrain",
+            Tool::Around => "Around each pixel",
             Tool::Colours => "Colours of the style",
             Tool::Contours => "Contours",
             Tool::Polygons => "Polygons",
@@ -620,6 +624,7 @@ impl Analysing {
             Tool::Reclassify
             | Tool::RemovePatches
             | Tool::Terrain
+            | Tool::Around
             | Tool::Contours
             | Tool::Polygons => {
                 self.choose_source(ui, rasters);
@@ -635,6 +640,7 @@ impl Analysing {
                         (self.computing).show_table(ui, chosen, around, actions);
                     }
                     Tool::Terrain => self.computing.show_terrain(ui, chosen, around, actions),
+                    Tool::Around => self.computing.show_around(ui, chosen, around, actions),
                     Tool::Contours => {
                         (self.computing).show_contours(ui, chosen, around, actions);
                     }

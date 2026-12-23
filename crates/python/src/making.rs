@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     ConvertOptions, FillGaps, Formula, Index, Joining, Levels, Light, Live, Named, Outlook, Part,
-    Patches, Recipe, Reclassification, Row, Task, Terrain, index_formula as formula_of_index,
+    Patches, Recipe, Reclassification, Row, Statistic, Task, Terrain,
+    index_formula as formula_of_index,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -251,19 +252,25 @@ pub fn live(
     in_percent: bool,
     light: Lighting,
     over: Option<f64>,
+    around: Option<(String, f64)>,
     sources: Vec<(String, raster::Named)>,
 ) -> PyResult<raster::Raster> {
-    let recipe = match (formula, terrain) {
-        (Some(text), None) => {
+    let recipe = match (formula, terrain, around) {
+        (Some(text), None, None) => {
             Recipe::Formula(Formula::parse(&text).map_err(|mistake| failed(mistake.into()))?)
         }
-        (None, Some(what)) => Recipe::Terrain {
+        (None, Some(what), None) => Recipe::Terrain {
             band,
             terrain: terrain_of(&what, in_percent, light)?,
             over,
         },
+        (None, None, Some((what, within))) => Recipe::Around {
+            band,
+            statistic: statistic_of(&what)?,
+            within,
+        },
         _ => {
-            let text = "a live raster is worked out by a formula or as a terrain";
+            let text = "a live raster is worked out by a formula, as a terrain or as a statistic around each pixel";
             return Err(Error::new_err(text));
         }
     };
@@ -304,6 +311,37 @@ pub fn terrain(
         })
     };
     compute_one(py, raster, task, &result, options, progress)
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn around(
+    py: Python,
+    raster: &Raster,
+    what: &str,
+    result: PathBuf,
+    within: f64,
+    band: usize,
+    options: Options,
+    progress: Progress,
+) -> PyResult<Option<String>> {
+    let statistic = statistic_of(what)?;
+    let task = |_: &Opened| {
+        Ok(Task::Around {
+            band,
+            statistic,
+            within,
+        })
+    };
+    compute_one(py, raster, task, &result, options, progress)
+}
+
+/// As Python names it.
+pub fn statistic_of(what: &str) -> PyResult<Statistic> {
+    Statistic::named(what).ok_or_else(|| {
+        let choices = Statistic::ALL.map(Statistic::name).join(", ");
+        unknown("statistic", what, &choices)
+    })
 }
 
 /// As Python names it. `light` is as for [`terrain`].

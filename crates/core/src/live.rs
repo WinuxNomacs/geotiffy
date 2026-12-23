@@ -17,6 +17,7 @@ use gdal::Metadata;
 use gdal_sys::{CPLErr, CSLConstList, GDALDataType, GDALDerivedPixelFuncWithArgs};
 use tempfile::TempDir;
 
+use crate::around::{Neighbourhood, Statistic};
 use crate::convert::choose_resampling;
 use crate::crs::Conversion;
 use crate::error::{Error, Result};
@@ -45,6 +46,13 @@ pub enum Recipe {
         band: usize,
         terrain: Terrain,
         over: Option<f64>,
+    },
+    /// A statistic of the values in a band of the first raster, counted from 1, within so many metres of each pixel, as in
+    /// `around`. Zoomed out, it is worked out on the pixels of the level read, within the same distance.
+    Around {
+        band: usize,
+        statistic: Statistic,
+        within: f64,
     },
 }
 
@@ -96,6 +104,16 @@ impl Live {
                 };
                 terrain_levels(file, band, terrain, over, folder.path())?
             }
+            &Recipe::Around {
+                band,
+                statistic,
+                within,
+            } => {
+                let [file, ..] = files else {
+                    return Err(Error::new("it takes one raster"));
+                };
+                around_levels(file, band, statistic, within, folder.path())?
+            }
         };
         let mut overviews = String::new();
         for (level, (size, sources, work)) in levels.iter().enumerate().skip(1) {
@@ -122,7 +140,7 @@ impl Live {
         }
         Ok(Live {
             path,
-            reads_by_level: matches!(recipe, Recipe::Terrain { .. }),
+            reads_by_level: matches!(recipe, Recipe::Terrain { .. } | Recipe::Around { .. }),
             _works: works,
             _folder: folder,
         })
@@ -276,14 +294,16 @@ fn terrain_levels(
                 survey.check()?;
             }
             // The function reads the heights around what it works out from a file of their own.
-            let whole = [0.0, 0.0, grid.size.0 as f64, grid.size.1 as f64];
-            let to = [0.0, 0.0, size.0 as f64, size.1 as f64];
-            let source = source(&kept, band, about.conversion, whole, to)?;
-            let band = format!(
-                "<VRTRasterBand dataType='Float64' band='1'><NoDataValue>nan</NoDataValue>{source}</VRTRasterBand>"
-            );
-            let heights = folder.join(format!("heights-{level}.vrt"));
-            std::fs::write(&heights, grid.dataset(size, &srs, &band)).map_err(written)?;
+            let (source, heights) = level_file(
+                &kept,
+                band,
+                about.conversion,
+                &grid,
+                size,
+                &srs,
+                level,
+                folder,
+            )?;
             let work = Work::Fitted { survey, heights };
             levels.push((size, source, Arc::new(Registered::new(work))));
             continue;
@@ -315,6 +335,81 @@ fn terrain_levels(
         srs,
         grid,
         numbers: "Float32",
+        function: TERRAIN,
+        levels,
+    })
+}
+
+/// The values of a band of a raster as they are on a level, in a file of their own that a function reads around what it works
+/// out, and as the source of a VRT that only says where the pixels lie.
+#[allow(clippy::too_many_arguments)]
+fn level_file(
+    kept: &Path,
+    band: usize,
+    conversion: (f64, f64),
+    grid: &Grid,
+    size: (usize, usize),
+    srs: &str,
+    level: usize,
+    folder: &Path,
+) -> Result<(String, PathBuf)> {
+    let whole = [0.0, 0.0, grid.size.0 as f64, grid.size.1 as f64];
+    let to = [0.0, 0.0, size.0 as f64, size.1 as f64];
+    let source = source(kept, band, conversion, whole, to)?;
+    let band = format!(
+        "<VRTRasterBand dataType='Float64' band='1'><NoDataValue>nan</NoDataValue>{source}</VRTRasterBand>"
+    );
+    let path = folder.join(format!("values-{level}.vrt"));
+    std::fs::write(&path, grid.dataset(size, srs, &band)).map_err(written)?;
+    Ok((source, path))
+}
+
+fn around_levels(
+    file: &Named,
+    band: usize,
+    statistic: Statistic,
+    within: f64,
+    folder: &Path,
+) -> Result<Levels> {
+    let raster = file.raster;
+    // Checks the band, and the distance on the pixels of the raster. On coarser levels, one less than a pixel takes the pixel.
+    Neighbourhood::of(raster, band, statistic, within).map_err(|error| error.context(file.name))?;
+    let about = raster.number_band(band)?;
+    let kept = folder.join("source-0.vrt");
+    keep(raster, &kept).map_err(|error| error.context(file.name))?;
+    let grid = Grid::of(raster);
+    let crs = raster.dataset().spatial_ref().ok();
+    let srs = raster.dataset().projection();
+    let mut levels = Vec::new();
+    for (level, size) in grid.levels().into_iter().enumerate() {
+        let neighbourhood = Neighbourhood {
+            statistic,
+            within,
+            ground: Ground::under(crs.as_ref(), grid.transform_of(size), size),
+        };
+        let (source, values) = level_file(
+            &kept,
+            band,
+            about.conversion,
+            &grid,
+            size,
+            &srs,
+            level,
+            folder,
+        )?;
+        let work = Work::Around {
+            neighbourhood,
+            values,
+        };
+        levels.push((size, source, Arc::new(Registered::new(work))));
+    }
+    Ok(Levels {
+        srs,
+        grid,
+        numbers: match holding(&about.data_type) {
+            "Float64" => "Float64",
+            _ => "Float32",
+        },
         function: TERRAIN,
         levels,
     })
@@ -484,6 +579,11 @@ enum Work {
     Fitted {
         survey: Survey,
         heights: PathBuf,
+    },
+    /// From the values of the level in the file named, read with as many pixels around as the circle reaches.
+    Around {
+        neighbourhood: Neighbourhood,
+        values: PathBuf,
     },
 }
 
@@ -659,7 +759,7 @@ impl Call {
         let wanted = match &*work {
             Work::Formula(program) => program.inputs.len(),
             Work::Terrain(_) => 9,
-            Work::Fitted { .. } => 1,
+            Work::Fitted { .. } | Work::Around { .. } => 1,
         };
         if self.count as usize != wanted || self.types.0 != GDALDataType::GDT_Float64 {
             return Err("the file does not match what it works out".into());
@@ -701,26 +801,19 @@ impl Call {
                 );
             }
             Work::Fitted { survey, heights } => {
-                let reach = survey.reach();
-                let (left, top) = (left as usize, top as usize);
-                let dataset = gdal::Dataset::open(heights).map_err(|error| error.to_string())?;
-                let (all_across, all_down) = dataset.raster_size();
-                let (x, y) = (left.saturating_sub(reach), top.saturating_sub(reach));
-                let read = (
-                    (left + width + reach).min(all_across) - x,
-                    (top + height + reach).min(all_down) - y,
-                );
-                let band = dataset.rasterband(1).map_err(|error| error.to_string())?;
-                let around = band
-                    .read_as::<f64>((x as isize, y as isize), read, read, None)
-                    .map_err(|error| error.to_string())?;
-                let inner = crate::raster::Window {
-                    x: left - x,
-                    y: top - y,
-                    width,
-                    height,
-                };
-                survey.run_from(around.data(), read, y as f64, inner, 0, &mut result);
+                let place = (left as usize, top as usize);
+                let read = read_around(heights, place, (width, height), survey.reach())?;
+                let (top, inner) = (read.top as f64, read.inner);
+                survey.run_from(&read.values, read.size, top, inner, 0, &mut result);
+            }
+            Work::Around {
+                neighbourhood,
+                values,
+            } => {
+                let place = (left as usize, top as usize);
+                let read = read_around(values, place, (width, height), neighbourhood.reach())?;
+                let (top, inner) = (read.top as f64, read.inner);
+                neighbourhood.run_from(&read.values, read.size, top, inner, 0, &mut result);
             }
         }
         let (out_type, (pixel_space, line_space)) = (self.types.1, self.spaces);
@@ -740,6 +833,48 @@ impl Call {
         }
         Ok(())
     }
+}
+
+/// Values read around a window.
+struct Read {
+    values: Vec<f64>,
+    size: (usize, usize),
+    /// The row of the file that the first one is.
+    top: usize,
+    /// Where the window lies in them.
+    inner: crate::raster::Window,
+}
+
+/// The values of a file around a window of `size` at `place`, with `reach` more pixels on each side where the file has them.
+fn read_around(
+    path: &Path,
+    (left, top): (usize, usize),
+    (width, height): (usize, usize),
+    reach: usize,
+) -> std::result::Result<Read, String> {
+    let dataset = gdal::Dataset::open(path).map_err(|error| error.to_string())?;
+    let (all_across, all_down) = dataset.raster_size();
+    let (x, y) = (left.saturating_sub(reach), top.saturating_sub(reach));
+    let read = (
+        (left + width + reach).min(all_across) - x,
+        (top + height + reach).min(all_down) - y,
+    );
+    let band = dataset.rasterband(1).map_err(|error| error.to_string())?;
+    let around = band
+        .read_as::<f64>((x as isize, y as isize), read, read, None)
+        .map_err(|error| error.to_string())?;
+    let inner = crate::raster::Window {
+        x: left - x,
+        y: top - y,
+        width,
+        height,
+    };
+    Ok(Read {
+        values: around.data().to_vec(),
+        size: read,
+        top: y,
+        inner,
+    })
 }
 
 #[cfg(test)]

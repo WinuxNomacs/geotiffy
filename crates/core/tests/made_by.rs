@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags, Metadata};
 use geotiffy_core::{
     Change, Compression, ConvertOptions, Edit, Editing, Filling, FlowFiles, Formula, Joining,
-    Layout, MadeBy, Named, Patches, Raster, Reclassification, Row, Seeing, Sighting, Spot, Task,
-    Terrain, compute, convert, join,
+    Layout, MadeBy, Named, Patches, Raster, Reclassification, Row, Seeing, Sighting, Spot,
+    Statistic, Task, Terrain, compute, convert, join,
 };
 
 fn go_on(_: f64) -> ControlFlow<()> {
@@ -232,6 +232,28 @@ fn each_tool_that_computes_records_its_own_name_and_settings() {
             "terrain",
             "Over a distance of",
             "30 m",
+        ),
+        (
+            "median.tif",
+            Task::Around {
+                band: 1,
+                statistic: Statistic::Median,
+                within: 25.0,
+            },
+            "around",
+            "Within",
+            "25 m",
+        ),
+        (
+            "spread.tif",
+            Task::Around {
+                band: 1,
+                statistic: Statistic::Spread,
+                within: 25.0,
+            },
+            "around",
+            "Statistic",
+            "spread (standard deviation)",
         ),
         (
             "classes.tif",

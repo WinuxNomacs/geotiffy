@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::around::{Neighbourhood, Statistic};
 use crate::colouring::Colouring;
 use crate::compute::{Computed, Marking, Work, WorkRule, check_rows};
 use crate::convert::{
@@ -47,6 +48,12 @@ pub enum Task {
     /// Red, green and blue as a style shows one file, with the opacity where not all is opaque. The ranges of the style must
     /// have been found.
     Colour(Box<Style>),
+    /// A statistic of the values in a band of one file within a distance of each pixel, in metres on the ground.
+    Around {
+        band: usize,
+        statistic: Statistic,
+        within: f64,
+    },
 }
 
 impl Task {
@@ -55,7 +62,7 @@ impl Task {
             Task::Calculate(_) => "calculate",
             Task::Reclassify { .. } => "reclassify",
             Task::RemovePatches { .. } => "remove small patches into",
-            Task::Terrain { .. } | Task::Colour(_) => "make",
+            Task::Terrain { .. } | Task::Colour(_) | Task::Around { .. } => "make",
         }
     }
 }
@@ -69,6 +76,7 @@ impl Task {
             Task::RemovePatches { .. } => "sieve",
             Task::Terrain { .. } => "terrain",
             Task::Colour(_) => "colours",
+            Task::Around { .. } => "around",
         }
     }
 
@@ -141,6 +149,15 @@ impl Task {
                 "Colours",
                 "as the style of the layer shows them".to_owned(),
             )],
+            &Task::Around {
+                band: number,
+                statistic,
+                within,
+            } => vec![
+                band(&number),
+                said("Statistic", statistic.words().to_owned()),
+                said("Within", format!("{} m", number_text(within))),
+            ],
         }
     }
 }
@@ -334,6 +351,32 @@ pub(crate) fn planned<'a>(
                 rule: WorkRule::Colours(Box::new(colouring)),
             };
             working.plan(&inputs, vec![sheet], options)
+        }
+        &Task::Around {
+            band,
+            statistic,
+            within,
+        } => {
+            let source = only()?;
+            let neighbourhood = Neighbourhood::of(source, band, statistic, within)?;
+            let about = source.number_band(band)?;
+            let numbers = match statistic {
+                Statistic::MostCommon => {
+                    Numbers::named(&about.data_type).unwrap_or(Numbers::Float64)
+                }
+                _ if has_many_digits(about) => Numbers::Float64,
+                _ => Numbers::Float32,
+            };
+            let working = Working {
+                numbers,
+                has_classes: statistic == Statistic::MostCommon,
+                // Each pixel with data has itself around it.
+                can_make_gaps: false,
+                unit: about.unit.clone().unwrap_or_default(),
+                rule: WorkRule::Around(neighbourhood),
+            };
+            let inputs = [Input { source, band }];
+            working.plan(&inputs, sheets(&inputs), options)
         }
     }
 }
@@ -562,6 +605,10 @@ impl Working {
                     survey.check()?;
                 }
                 WorkRule::Colours(colouring) => colouring.ground = ground,
+                WorkRule::Around(neighbourhood) => {
+                    neighbourhood.ground = ground;
+                    neighbourhood.check()?;
+                }
                 WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::Same => {}
             }
         }

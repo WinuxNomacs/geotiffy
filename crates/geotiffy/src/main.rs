@@ -1,4 +1,5 @@
 mod app;
+mod around;
 mod change;
 mod compare;
 mod compute;
@@ -112,6 +113,8 @@ enum Command {
     Sieve(compute::Sieving),
     /// Make a new GeoTIFF file that shows the shape of the ground, such as its slope
     Terrain(terrain::Surveying),
+    /// Make a new GeoTIFF file in which each pixel holds a statistic of those around it, such as their median
+    Around(around::Arguments),
     /// Make a new GeoTIFF file in colour, as a style shows another file
     Colours(terrain::Colouring),
     /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
@@ -168,6 +171,7 @@ fn main() -> ExitCode {
         Some(Command::Reclassify(arguments)) => compute::reclassify(&arguments),
         Some(Command::Sieve(arguments)) => compute::sieve(&arguments),
         Some(Command::Terrain(arguments)) => terrain::survey(&arguments),
+        Some(Command::Around(arguments)) => around::run_around(&arguments),
         Some(Command::Colours(arguments)) => terrain::colour(&arguments),
         Some(Command::Contours(arguments)) => terrain::contour(&arguments),
         Some(Command::Polygons(arguments)) => compute::polygonize(&arguments),

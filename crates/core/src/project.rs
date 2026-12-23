@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::around::Statistic;
 use crate::basemap::{Basemap, Service, Tiles};
 use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
@@ -40,7 +41,7 @@ pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
-/// layers, 4 without a 3D view, and 5 without curvature or terrain over a distance.
+/// layers, 4 without a 3D view, and 5 without curvature, terrain over a distance or statistics around each pixel.
 const VERSION: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
 const VERSION_WITHOUT_SCENE: u32 = 4;
@@ -673,8 +674,13 @@ impl Project {
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
             geotiffy_project: if self.layers.iter().any(|layer| {
-                matches!(&layer.content, LayerContent::Live { recipe: Recipe::Terrain { terrain, over, .. }, .. }
-                    if over.is_some() || !terrain.can_be_drawn_by_version_5())
+                match &layer.content {
+                    LayerContent::Live { recipe: Recipe::Terrain { terrain, over, .. }, .. } => {
+                        over.is_some() || !terrain.can_be_drawn_by_version_5()
+                    }
+                    LayerContent::Live { recipe: Recipe::Around { .. }, .. } => true,
+                    _ => false,
+                }
             }) {
                 VERSION
             } else if scene.is_some()
@@ -1179,6 +1185,21 @@ fn live_mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
                     return Some((place, "has a light that cannot be".into()));
                 }
             }
+            Recipe::Around { band, within, .. } => {
+                if !(within.is_finite() && *within > 0.0) {
+                    return Some((place, "has a distance that is not above 0".into()));
+                }
+                if sources.len() != 1 {
+                    return Some((
+                        place,
+                        "is a statistic around each pixel, which is worked out from one layer"
+                            .into(),
+                    ));
+                }
+                if *band == 0 {
+                    return Some((place, "counts the bands from 0, and not from 1".into()));
+                }
+            }
         }
     }
     let steps = steps(layers);
@@ -1521,6 +1542,12 @@ struct LiveEntry {
     /// The distance in metres over which a surface is fitted to the heights, on each side of a pixel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     over: Option<f64>,
+    /// As the command `around` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    around: Option<String>,
+    /// The distance in metres within which the pixels around one count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    within: Option<f64>,
     sources: Vec<SourceEntry>,
 }
 
@@ -1547,6 +1574,8 @@ impl LiveEntry {
             percent: false,
             light: None,
             over: None,
+            around: None,
+            within: None,
             sources: (sources.iter())
                 .map(|(name, place)| SourceEntry {
                     layer: place + 1,
@@ -1582,6 +1611,15 @@ impl LiveEntry {
                 };
                 entry.terrain = Some(word.to_owned());
             }
+            Recipe::Around {
+                band,
+                statistic,
+                within,
+            } => {
+                entry.band = Some(*band);
+                entry.around = Some(statistic.name().to_owned());
+                entry.within = Some(*within);
+            }
         }
         entry
     }
@@ -1596,8 +1634,25 @@ impl LiveEntry {
                 )
             })
             .collect();
-        let recipe = match (self.formula, self.terrain) {
-            (Some(text), None) => {
+        if self.around.is_none() && self.within.is_some() {
+            return Err("has a distance for a statistic, and no statistic".into());
+        }
+        let recipe = match (self.formula, self.terrain, self.around) {
+            (None, None, Some(word)) => {
+                if self.percent || self.light.is_some() || self.over.is_some() {
+                    return Err("has a statistic with the settings of a terrain".into());
+                }
+                let statistic = Statistic::named(&word)
+                    .ok_or("has a statistic that this version of Geotiffy does not know")?;
+                Recipe::Around {
+                    band: self
+                        .band
+                        .ok_or("has a statistic without the band it is of")?,
+                    statistic,
+                    within: self.within.ok_or("has a statistic without its distance")?,
+                }
+            }
+            (Some(text), None, None) => {
                 if self.band.is_some()
                     || self.percent
                     || self.light.is_some()
@@ -1609,7 +1664,7 @@ impl LiveEntry {
                     .map_err(|mistake| format!("has a formula that cannot be read, {mistake}"))?;
                 Recipe::Formula(formula)
             }
-            (None, Some(word)) => {
+            (None, Some(word), None) => {
                 let band = self
                     .band
                     .ok_or("has a terrain without the band of its heights")?;

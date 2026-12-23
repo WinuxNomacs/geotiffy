@@ -4,6 +4,7 @@
 
 mod accuracy;
 mod areas;
+mod around;
 mod basemap;
 mod change;
 mod classes;
@@ -94,6 +95,7 @@ mod within;
 mod zones;
 
 pub use accuracy::{Accuracy, MissingGrid, accuracy};
+pub use around::{FARTHEST_AROUND, Statistic};
 pub use basemap::{Basemap, Corner, FINEST_LEVEL, MOST_TILES, Piece, Service, TileNumber, Tiles};
 pub use change::{
     ChangedArea, ChangedAreas, Changing, CutAndFill, height_ratio, write_change_areas,
