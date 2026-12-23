@@ -1,0 +1,515 @@
+//! Writing features to a GeoPackage, GeoJSON or Shapefile: all of them or some, with their columns and heights.
+
+use std::path::Path;
+
+use gdal::DriverManager;
+use gdal::vector::{
+    Feature, FieldDefn, Geometry, LayerAccess, LayerOptions, OGRFieldType, OGRwkbGeometryType,
+};
+
+use super::{Entries, Features, Holds, ShapeKind, between, refuse_unwritten_changes};
+use crate::engine;
+use crate::error::{Error, Result, printable};
+use crate::job::{OnProgress, report};
+use crate::lines::{LineFile, in_transaction};
+use crate::new_file::NewFile;
+
+/// How long the name of a column of a Shapefile can be, in bytes.
+const SHAPEFILE_NAME: usize = 10;
+
+/// How long a text of a Shapefile can be, in bytes.
+const SHAPEFILE_TEXT: usize = 254;
+
+/// How many features are written between two reports of progress.
+const BETWEEN_REPORTS: usize = 4096;
+
+/// What a feature's shapes become in a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Written {
+    None,
+    Point,
+    MultiPoint,
+    Line,
+    MultiLine,
+    Polygon,
+    MultiPolygon,
+    /// Of several kinds.
+    Collection,
+}
+
+impl Features {
+    /// What a file of this kind would not keep of the features, `among` or all, each said in a sentence. An error when it
+    /// cannot hold them at all.
+    pub fn not_kept(&self, file: LineFile, among: Option<&[usize]>) -> Result<Vec<String>> {
+        let rows = || rows(self, among);
+        let mut lost = Vec::new();
+        match file {
+            LineFile::Dxf => {
+                return Err(Error::new(
+                    "a DXF keeps no columns: choose a GeoPackage, GeoJSON or a Shapefile",
+                ));
+            }
+            LineFile::GeoJson => match &self.info.crs {
+                None => {
+                    return Err(Error::new(
+                        "GeoJSON holds longitudes and latitudes, and the features do not say which coordinate system they have: choose a GeoPackage or a Shapefile",
+                    ));
+                }
+                Some(crs) if crs.epsg != Some(4326) => lost.push(format!(
+                    "GeoJSON holds longitudes and latitudes of WGS 84: the corners are turned into them from {}",
+                    crs.name
+                )),
+                Some(_) => {}
+            },
+            LineFile::Shapefile => {
+                let kinds = (rows().map(|feature| self.written(feature)))
+                    .filter(|written| *written != Written::None)
+                    .map(base_kind)
+                    .fold(Vec::new(), |mut kinds, kind| {
+                        if !kinds.contains(&kind) {
+                            kinds.push(kind);
+                        }
+                        kinds
+                    });
+                if kinds.len() > 1 || kinds.contains(&Written::Collection) {
+                    return Err(Error::new(
+                        "a Shapefile holds one kind of shape, and these features have points, lines or polygons together: save each kind on its own, or choose a GeoPackage",
+                    ));
+                }
+                let long: Vec<String> = (self.info.columns.iter())
+                    .filter(|column| column.name.len() > SHAPEFILE_NAME)
+                    .map(|column| format!("\"{}\"", printable(&column.name)))
+                    .collect();
+                if !long.is_empty() {
+                    lost.push(format!(
+                        "a Shapefile names columns with at most {SHAPEFILE_NAME} letters: {} are cut short",
+                        long.join(", ")
+                    ));
+                }
+                let mut cut = 0;
+                for entries in &self.entries {
+                    if let Entries::Text(all) = entries {
+                        cut += rows()
+                            .filter(|&feature| {
+                                all[feature].as_ref().is_some_and(|text| text.len() > SHAPEFILE_TEXT)
+                            })
+                            .count();
+                    }
+                }
+                if cut > 0 {
+                    lost.push(format!(
+                        "a Shapefile holds texts of at most {SHAPEFILE_TEXT} bytes: {cut} are cut short"
+                    ));
+                }
+            }
+            LineFile::GeoPackage => {}
+        }
+        if !self.heights.is_empty() {
+            let missing = rows()
+                .filter(|&feature| self.has_height(feature))
+                .map(|feature| self.corners_of(feature))
+                .map(|(first, end)| {
+                    (first..end)
+                        .filter(|&corner| self.heights[corner].is_nan())
+                        .count()
+                })
+                .sum::<usize>();
+            if missing > 0 {
+                lost.push(format!(
+                    "{missing} corners have no height, beside others of their features that have one: they are written at height 0"
+                ));
+            }
+            let flat = rows()
+                .filter(|&feature| {
+                    self.written(feature) != Written::None && !self.has_height(feature)
+                })
+                .count();
+            if file == LineFile::Shapefile
+                && flat > 0
+                && rows().any(|feature| self.has_height(feature))
+            {
+                lost.push(format!(
+                    "a Shapefile gives all features heights or none: {flat} features without one are written at height 0"
+                ));
+            }
+        }
+        if !self.above_ground.is_empty() {
+            let above = rows()
+                .map(|feature| self.corners_of(feature))
+                .any(|(first, end)| {
+                    self.above_ground[first..end]
+                        .iter()
+                        .any(|height| !height.is_nan())
+                });
+            if above {
+                lost.push(
+                    "heights above the ground (KML's relativeToGround) are not kept".to_owned(),
+                );
+            }
+        }
+        if !self.look_of.is_empty() && rows().any(|feature| self.look(feature).is_some()) {
+            lost.push(
+                "the colours and widths that the file gives its features are not kept".to_owned(),
+            );
+        }
+        Ok(lost)
+    }
+
+    /// Writes the features, `among` or all in that order, as a new file of the kind its name ends in, with all columns and
+    /// heights, as a layer of this name or of the features' own, and reads it back. Returns how many there are. What the
+    /// file does not keep is as [`Features::not_kept`] says.
+    pub fn save(
+        &self,
+        result: &Path,
+        layer: Option<&str>,
+        among: Option<&[usize]>,
+        overwrite: bool,
+        on_progress: OnProgress,
+    ) -> Result<usize> {
+        let mut save = || {
+            if let Some(&beyond) =
+                among.and_then(|among| among.iter().find(|&&row| row >= self.len()))
+            {
+                return Err(Error::new(format!(
+                    "there is no feature {beyond}: there are {}",
+                    self.len()
+                )));
+            }
+            let file = LineFile::named(result)?;
+            self.not_kept(file, among)?;
+            let source = self.info.path.as_path();
+            let sources: &[&Path] = match source.as_os_str().is_empty() {
+                true => &[],
+                false => &[source],
+            };
+            let new = NewFile::create_with(result, file.others(), sources, overwrite)?;
+            if file == LineFile::GeoPackage {
+                refuse_unwritten_changes(result)?;
+            }
+            let name = match (layer, self.info.layer.as_deref()) {
+                (Some(name), _) | (None, Some(name)) => name.to_owned(),
+                (None, None) => (result.file_stem()).map_or("features".to_owned(), |stem| {
+                    stem.to_string_lossy().into_owned()
+                }),
+            };
+            let written = file.written(new.path());
+            let count = self.write(file, &written, &name, among, &mut *on_progress)?;
+            let back = Features::open_layer(&written, Some(&name), &mut |_| {
+                std::ops::ControlFlow::Continue(())
+            })
+            .map_err(|error| error.context("the new file cannot be read back"))?;
+            let corners = |features: &Features| features.corners.len();
+            let wanted: usize = rows(self, among)
+                .map(|feature| self.corners_of(feature))
+                .map(|(first, end)| end - first)
+                .sum();
+            if back.len() != count || corners(&back) != wanted {
+                return Err(Error::new(
+                    "the new file does not hold all of the features: it is not kept",
+                ));
+            }
+            drop(back);
+            if written != new.path() {
+                std::fs::rename(&written, new.path())
+                    .map_err(|error| Error::new(error.to_string()))?;
+            }
+            new.finish()?;
+            Ok(count)
+        };
+        save().map_err(|error| error.context(format_args!("cannot save {}", result.display())))
+    }
+
+    fn write(
+        &self,
+        file: LineFile,
+        path: &Path,
+        name: &str,
+        among: Option<&[usize]>,
+        on_progress: OnProgress,
+    ) -> Result<usize> {
+        let (reference, conversion) = file.systems(self.info.crs.as_ref())?;
+        engine::forget_error();
+        let mut dataset = DriverManager::get_driver_by_name(file.driver())?
+            .create_with_band_type::<u8, _>(path, 0, 0, 0)
+            .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+        let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
+        let has_heights = rows(self, among).any(|feature| self.has_height(feature));
+        let kind = self.layer_kind(among);
+        let layer = dataset.create_layer(LayerOptions {
+            name,
+            srs: reference.as_ref(),
+            ty: ogr_kind(kind, has_heights),
+            options: (file == LineFile::GeoJson).then_some(&precise),
+        })?;
+        for column in &self.info.columns {
+            let kind = match column.holds {
+                Holds::Text => OGRFieldType::OFTString,
+                Holds::Whole => OGRFieldType::OFTInteger64,
+                Holds::Number => OGRFieldType::OFTReal,
+            };
+            FieldDefn::new(&column.name, kind)?.add_to_layer(&layer)?;
+        }
+        let is_package = file == LineFile::GeoPackage;
+        // Otherwise each feature is a transaction of its own.
+        if is_package {
+            in_transaction(&layer, gdal_sys::OGR_L_StartTransaction)?;
+        }
+        let all = among.map_or(self.len(), <[usize]>::len);
+        let all_heights = has_heights && file == LineFile::Shapefile;
+        let mut count = 0;
+        for feature in rows(self, among) {
+            if count % BETWEEN_REPORTS == 0 {
+                report(on_progress, count, all)?;
+            }
+            let mut written = Feature::new(layer.defn())?;
+            for (column, entries) in self.entries.iter().enumerate() {
+                match entries {
+                    Entries::Text(all) => {
+                        if let Some(text) = &all[feature] {
+                            written.set_field_string(column, text)?;
+                        }
+                    }
+                    Entries::Whole(all) => {
+                        if let Some(value) = all[feature] {
+                            written.set_field_integer64(column, value)?;
+                        }
+                    }
+                    Entries::Number(all) => {
+                        if let Some(value) = all[feature].filter(|value| value.is_finite()) {
+                            written.set_field_double(column, value)?;
+                        }
+                    }
+                }
+            }
+            let with_heights = all_heights || self.has_height(feature);
+            if let Some(mut geometry) = self.geometry(feature, kind, with_heights)? {
+                if let Some(conversion) = &conversion {
+                    conversion.geometry(&mut geometry).map_err(|_| {
+                        Error::new(
+                            "some features have no longitude and latitude: choose a GeoPackage or a Shapefile",
+                        )
+                    })?;
+                }
+                written.set_geometry(geometry)?;
+            }
+            let created = written.create(&layer);
+            created.map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+            count += 1;
+        }
+        if is_package {
+            in_transaction(&layer, gdal_sys::OGR_L_CommitTransaction)?;
+        }
+        dataset.close()?;
+        // Not every driver reports that the disk is full.
+        engine::failure().map_or(Ok(count), Err)
+    }
+
+    /// The kind of shape a layer of these features has: one kind, or any ([`Written::Collection`]). When some are several
+    /// of a kind, all are.
+    fn layer_kind(&self, among: Option<&[usize]>) -> Written {
+        let mut kinds = (rows(self, among).map(|feature| self.written(feature)))
+            .filter(|written| *written != Written::None);
+        let Some(first) = kinds.next() else {
+            return Written::None;
+        };
+        let kind = kinds.try_fold(first, |kind, next| match (kind, next) {
+            (kind, next) if kind == next => Some(kind),
+            (kind, next) if base_kind(kind) == base_kind(next) => Some(multi(base_kind(kind))),
+            _ => None,
+        });
+        kind.unwrap_or(Written::Collection)
+    }
+
+    /// What the shapes of a feature become.
+    fn written(&self, feature: usize) -> Written {
+        let (first, end) = between(&self.ends, feature, |&end| end);
+        let mut kinds = (first..end).map(|shape| (self.shapes[shape].0, shape));
+        let Some((kind, shape)) = kinds.next() else {
+            return Written::None;
+        };
+        if kinds.any(|(other, _)| other != kind) {
+            return Written::Collection;
+        }
+        let several = end - first > 1;
+        match kind {
+            ShapeKind::Points => {
+                let (first_ring, end_ring) = between(&self.shapes, shape, |shape| shape.1);
+                let corners = self.corners_of(feature);
+                match several || end_ring - first_ring > 1 || corners.1 - corners.0 > 1 {
+                    true => Written::MultiPoint,
+                    false => Written::Point,
+                }
+            }
+            ShapeKind::Line if several => Written::MultiLine,
+            ShapeKind::Line => Written::Line,
+            ShapeKind::Polygon if several => Written::MultiPolygon,
+            ShapeKind::Polygon => Written::Polygon,
+        }
+    }
+
+    /// The corners of a feature, from the first up to the second.
+    fn corners_of(&self, feature: usize) -> (usize, usize) {
+        let (first, end) = between(&self.ends, feature, |&end| end);
+        if first == end {
+            return (0, 0);
+        }
+        let ring = |shape: usize, last: bool| {
+            let (first, end) = between(&self.shapes, shape, |shape| shape.1);
+            match last {
+                true => end,
+                false => first,
+            }
+        };
+        let rings = (ring(first, false), ring(end - 1, true));
+        if rings.0 == rings.1 {
+            return (0, 0);
+        }
+        let start = between(&self.rings, rings.0, |&end| end).0;
+        let stop = between(&self.rings, rings.1 - 1, |&end| end).1;
+        (start, stop)
+    }
+
+    /// Whether any corner of a feature has a height.
+    fn has_height(&self, feature: usize) -> bool {
+        if self.heights.is_empty() {
+            return false;
+        }
+        let (first, end) = self.corners_of(feature);
+        self.heights[first..end]
+            .iter()
+            .any(|height| !height.is_nan())
+    }
+
+    /// The shapes of a feature as a geometry, several of a kind when its layer has them so.
+    fn geometry(
+        &self,
+        feature: usize,
+        layer: Written,
+        with_heights: bool,
+    ) -> Result<Option<Geometry>> {
+        let written = match self.written(feature) {
+            Written::None => return Ok(None),
+            one if layer == multi(one) => layer,
+            written => written,
+        };
+        let flat = |kind: OGRwkbGeometryType::Type| match with_heights {
+            true => gdal::vector::geometry_type_set_z(kind),
+            false => kind,
+        };
+        let ring_of = |kind, corners: &[(f64, f64)], heights: &[f64]| -> Result<Geometry> {
+            let mut ring = Geometry::empty(flat(kind))?;
+            for (index, &(x, y)) in corners.iter().enumerate() {
+                match with_heights {
+                    true => {
+                        let height = heights.get(index).copied().filter(|h| !h.is_nan());
+                        ring.add_point((x, y, height.unwrap_or(0.0)));
+                    }
+                    false => ring.add_point_2d((x, y)),
+                }
+            }
+            Ok(ring)
+        };
+        let mut parts = Vec::new();
+        for shape in self.shapes(feature) {
+            match shape.kind {
+                ShapeKind::Points => {
+                    let mut points = Vec::new();
+                    for (corners, heights) in shape.rings() {
+                        for index in 0..corners.len() {
+                            let heights = heights.get(index..=index).unwrap_or(&[]);
+                            let one = &corners[index..=index];
+                            points.push(ring_of(OGRwkbGeometryType::wkbPoint, one, heights)?);
+                        }
+                    }
+                    // Among shapes of other kinds, several points stay one shape.
+                    if written == Written::Collection && points.len() > 1 {
+                        let mut several = Geometry::empty(flat(OGRwkbGeometryType::wkbMultiPoint))?;
+                        for point in points {
+                            several.add_geometry(point)?;
+                        }
+                        parts.push(several);
+                    } else {
+                        parts.extend(points);
+                    }
+                }
+                ShapeKind::Line => {
+                    for (corners, heights) in shape.rings() {
+                        parts.push(ring_of(
+                            OGRwkbGeometryType::wkbLineString,
+                            corners,
+                            heights,
+                        )?);
+                    }
+                }
+                ShapeKind::Polygon => {
+                    let mut polygon = Geometry::empty(flat(OGRwkbGeometryType::wkbPolygon))?;
+                    for (corners, heights) in shape.rings() {
+                        let ring = ring_of(OGRwkbGeometryType::wkbLinearRing, corners, heights)?;
+                        polygon.add_geometry(ring)?;
+                    }
+                    parts.push(polygon);
+                }
+            }
+        }
+        let holder = match written {
+            Written::Point | Written::Line | Written::Polygon => {
+                return Ok(parts.pop());
+            }
+            Written::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
+            Written::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
+            Written::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
+            Written::Collection | Written::None => OGRwkbGeometryType::wkbGeometryCollection,
+        };
+        let mut all = Geometry::empty(flat(holder))?;
+        for part in parts {
+            all.add_geometry(part)?;
+        }
+        Ok(Some(all))
+    }
+}
+
+/// The features `among`, or all.
+fn rows<'a>(
+    features: &Features,
+    among: Option<&'a [usize]>,
+) -> Box<dyn Iterator<Item = usize> + 'a> {
+    match among {
+        Some(among) => Box::new(among.iter().copied()),
+        None => Box::new(0..features.len()),
+    }
+}
+
+fn ogr_kind(kind: Written, has_heights: bool) -> OGRwkbGeometryType::Type {
+    let flat = match kind {
+        Written::Point => OGRwkbGeometryType::wkbPoint,
+        Written::MultiPoint => OGRwkbGeometryType::wkbMultiPoint,
+        Written::Line => OGRwkbGeometryType::wkbLineString,
+        Written::MultiLine => OGRwkbGeometryType::wkbMultiLineString,
+        Written::Polygon => OGRwkbGeometryType::wkbPolygon,
+        Written::MultiPolygon => OGRwkbGeometryType::wkbMultiPolygon,
+        Written::None | Written::Collection => OGRwkbGeometryType::wkbUnknown,
+    };
+    match has_heights {
+        true => gdal::vector::geometry_type_set_z(flat),
+        false => flat,
+    }
+}
+
+/// A point, a line or a polygon, whether one or several.
+fn base_kind(written: Written) -> Written {
+    match written {
+        Written::MultiPoint => Written::Point,
+        Written::MultiLine => Written::Line,
+        Written::MultiPolygon => Written::Polygon,
+        other => other,
+    }
+}
+
+fn multi(kind: Written) -> Written {
+    match kind {
+        Written::Point => Written::MultiPoint,
+        Written::Line => Written::MultiLine,
+        Written::Polygon => Written::MultiPolygon,
+        other => other,
+    }
+}

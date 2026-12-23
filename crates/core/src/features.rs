@@ -21,6 +21,7 @@ use crate::placed::Area;
 
 mod markup;
 mod points;
+mod writing;
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 
