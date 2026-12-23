@@ -5419,3 +5419,111 @@ fn features_picked_by_an_expression_are_counted_and_saved() {
     assert_eq!(run(&["select", &source, &roofs]).0, Some(1));
     assert_eq!(run(&["select", &source, "--overwrite"]).0, Some(2));
 }
+
+#[test]
+fn edit_changes_the_values_and_columns_of_features_in_their_own_file_or_into_a_new_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), printed, errors)
+    };
+    let source = at("buildings.geojson");
+    let feature = |x: u32, kind: &str, height: u32| {
+        format!(
+            r#"{{"type": "Feature", "geometry": {{"type": "Point", "coordinates": [{x}, 45]}}, "properties": {{"kind": "{kind}", "height": {height}}}}}"#
+        )
+    };
+    let all = [
+        feature(1, "roof", 12),
+        feature(2, "tree", 8),
+        feature(3, "roof", 5),
+    ];
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        all.join(",")
+    );
+    std::fs::write(&source, text).unwrap();
+    let properties = |path: &str| -> Vec<Value> {
+        let read: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let features = read["features"].as_array().unwrap();
+        features.iter().map(|it| it["properties"].clone()).collect()
+    };
+
+    let edited = run(&[
+        "edit",
+        &source,
+        "--in-place",
+        "--rename",
+        "height=hgt",
+        "--add-column",
+        "note:text",
+        "--set",
+        "note='tall'",
+        "--where",
+        "hgt > 6",
+        "--set",
+        "hgt=hgt * 2",
+        "--remove-column",
+        "kind",
+    ]);
+
+    let said = "the column \"height\" is \"hgt\" now\nthe column \"kind\" is gone\nthe column \"note\" is added\n\
+                2 features set in \"note\"\n2 features set in \"hgt\"\n";
+    assert_eq!(edited, (Some(0), said.to_owned(), String::new()));
+    let note = |properties: &Value| properties.get("note").filter(|it| !it.is_null()).cloned();
+    let saved = properties(&source);
+    let heights: Vec<&Value> = saved.iter().map(|it| &it["hgt"]).collect();
+    assert_eq!(heights, [&json!(24), &json!(16), &json!(5)]);
+    let notes: Vec<Option<Value>> = saved.iter().map(note).collect();
+    assert_eq!(notes, [Some(json!("tall")), Some(json!("tall")), None]);
+    assert!(saved.iter().all(|it| it.get("kind").is_none()));
+
+    let before = std::fs::read(&source).unwrap();
+    let copy = at("copy.gpkg");
+    let copied = run(&["edit", &source, &copy, "--set", "hgt=1"]);
+    assert_eq!(
+        copied,
+        (
+            Some(0),
+            "3 features set in \"hgt\"\n".to_owned(),
+            String::new()
+        )
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+    let counted = run(&["select", &copy, "--where", "hgt = 1"]);
+    assert_eq!(counted.1, "3 features of 3\n");
+
+    let same = run(&["edit", &source, "--in-place", "--set", "hgt=hgt"]);
+    let said = "0 features set in \"hgt\"\nthe file holds all that already, so it stays as it is\n";
+    assert_eq!(same, (Some(0), said.to_owned(), String::new()));
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--remove-column", "nothing"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("there is no column \"nothing\""),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--set", "hgt='x'"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--set hgt='x': the expression gives a text"),
+        "{errors}"
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+    let (code, _, errors) = run(&[
+        "edit",
+        &source,
+        "--in-place",
+        "--set",
+        "hgt=1",
+        "--value",
+        "3",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("give one or the other"), "{errors}");
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--add-column", "when:date"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("date is no kind"), "{errors}");
+}

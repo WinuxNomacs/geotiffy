@@ -580,7 +580,11 @@ Progress (on `vector-editing-2`):
   as they are; a changed row is written anew with the file's separator, quotes where a field needs them, and its decimal mark. A column
   that goes or comes changes every row and the header; the columns of the place then move, and the editing reads the table so from then
   on. `not_kept` says when a table without a header loses the names of columns, and when a file not in UTF-8 is saved in UTF-8.
-- **Next:** the command line (`edit` for vector files).
+- **Built and tested, 2026-12-23: the command line** (`crates/geotiffy/src/edit_features.rs`; a test in `command_line.rs`, seen to fail on
+  four breaks). `edit` takes `--set` (with `--where`), `--add-column`, `--remove-column` and `--rename` for a file of features, made in
+  that order, into the file itself with `--in-place` or into a new GeoPackage, GeoJSON or Shapefile; with options for rasters it is
+  refused. Documented in `docs/command-line.md` ("edit", "Features").
+- **Next:** Python (`Vector.edit()`).
 
 ### What can go wrong (each gets a test)
 

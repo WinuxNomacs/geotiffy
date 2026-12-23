@@ -612,7 +612,8 @@ A file that holds several images is refused, since only the first would be copie
 ## edit
 
 Changes pixels, or what the file says about itself. The result is a new GeoTIFF file, which keeps the compression and the
-layout of the old one, its overviews and everything that is not changed.
+layout of the old one, its overviews and everything that is not changed. For a file of points, lines or polygons it changes the values
+and columns of its features: see [Features](#features) below.
 
 ```
 geotiffy edit ground.tif new.tif --polygons lake.geojson --value 312.5
@@ -676,6 +677,41 @@ for a new file, and a note on stderr says so.
 
 **Size.** What the changed blocks took before stays in the file as unused space, so it never gets smaller. `convert` writes a compact
 one.
+
+### Features
+
+For a file of points, lines or polygons, `edit` changes the values and the columns of its features: in the file itself with
+`--in-place`, or into a new GeoPackage, GeoJSON or Shapefile, by its ending. These options cannot be given with those for rasters.
+
+```
+geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048"
+geotiffy edit buildings.gpkg --in-place --add-column note:text --set "note='tall'" --where "height > 30"
+geotiffy edit sites.kml --in-place --rename height=hgt --remove-column note
+geotiffy edit points.csv roofs.gpkg --set "kind=upper(kind)"
+```
+
+| Option | Changes |
+|---|---|
+| `--rename OLD=NEW` | The name of a column |
+| `--remove-column NAME` | Takes a column away |
+| `--add-column NAME:KIND` | Adds an empty column of `text`, `whole` numbers or `number`s |
+| `--set COLUMN=EXPRESSION` | Puts in a column what an [expression](#expressions) gives for each feature. A column that is not there is added, of the kind the expression gives. Whole numbers are rounded, and the command says how many |
+| `--where EXPRESSION` | Which features `--set` changes. Without it, all of them |
+
+Each can be given several times, and they are made in this order: names, columns that go, columns that come, then values, so that
+`--set` and `--where` can name a column just added or renamed. `--layer` picks the layer of a file that holds several, and
+`--columns`, `--separator` and `--decimal` say how a table of points (.csv, .txt) is read, as in [info](#info). The command says what
+it did, one line each, and how many features each `--set` changed.
+
+**In the file itself.** A GeoPackage, GeoJSON or Shapefile is changed through GDAL; a KML, KMZ, GPX or a table of points is written
+again by Geotiffy, which keeps all of the text that the edits do not touch, and in a KMZ every other file in it. A DXF file is only read.
+Either way the new version is written beside the file, read back and compared, and then takes its place in one step; a file that
+something else changed since it was read is refused. What the file will not keep is said on stderr first, one note each: a Shapefile
+names columns with at most 10 letters and holds texts of at most 254 bytes; a KML or GPX file keeps no column without values; a table
+without a header keeps no names of columns; a file written in another encoding is saved in UTF-8. When nothing changes, the file stays
+as it is, and the command says so.
+
+**Into a new file.** It is written as [select](#select) writes one, with the same notes. The file read stays as it is.
 
 ## merge
 

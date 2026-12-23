@@ -9,20 +9,23 @@ use geotiffy_core::{
 };
 
 use crate::convert::{Numeric, epsg, polygons, wrong};
+use crate::edit_features::{self, ColumnEdits};
 use crate::output::{note, print};
 use crate::progress::Progress;
 
 #[derive(Args)]
 pub struct Arguments {
-    /// The file to edit. It is only read, unless --in-place is given
+    /// The file to edit: a raster, or a file of points, lines or polygons. It is only read, unless --in-place is given
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write: ending in .tif or .tiff for a raster, or in .gpkg, .geojson or .shp for features
     #[arg(required_unless_present = "in_place")]
     result: Option<PathBuf>,
     #[command(flatten)]
     pixels: Pixels,
     #[command(flatten)]
     description: Changes,
+    #[command(flatten)]
+    columns: ColumnEdits,
     /// Replace the result if it exists
     #[arg(long, conflicts_with = "in_place")]
     overwrite: bool,
@@ -283,6 +286,26 @@ fn entry(text: &str) -> Result<(String, String), String> {
 }
 
 impl Pixels {
+    /// Whether any option about pixels is given. The others need one of these, so they count with it.
+    fn are_given(&self) -> bool {
+        !self.value.is_empty()
+            || self.no_data
+            || self.fill
+            || !self.add.is_empty()
+            || !self.multiply.is_empty()
+            || self.smooth.is_some()
+            || self.level.is_some()
+            || self.copy_from.is_some()
+            || self.spikes.is_some()
+            || self.smooth_keeping_edges.is_some()
+            || self.polygons.is_some()
+            || self.area.is_some()
+            || self.marked_by.is_some()
+            || self.pixel.is_some()
+            || self.everywhere
+            || !self.bands.is_empty()
+    }
+
     fn edit(&self) -> Result<Option<Edit>, Box<dyn Error>> {
         let change = if !self.value.is_empty() {
             Some(Change::Values(self.value.clone()))
@@ -412,6 +435,24 @@ fn for_bands<T, B>(
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    if arguments.columns.are_given() {
+        if arguments.pixels.are_given()
+            || !arguments.description.are_none()
+            || arguments.record
+            || arguments.keep_old
+        {
+            wrong(
+                "--set, --add-column, --remove-column and --rename edit features, and the other changes rasters: give one or the other",
+            );
+        }
+        let result = arguments.result.as_deref();
+        return edit_features::run(
+            &arguments.source,
+            result,
+            arguments.overwrite,
+            &arguments.columns,
+        );
+    }
     let edit = arguments.pixels.edit()?;
     if edit.is_none() && arguments.description.are_none() {
         wrong("say what to change, such as --value 0 --polygons area.geojson, or --nodata -9999");

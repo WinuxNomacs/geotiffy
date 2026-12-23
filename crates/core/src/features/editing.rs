@@ -659,6 +659,13 @@ fn as_rows(rows: &[usize]) -> Vec<u32> {
     rows.iter().map(|&row| row as u32).collect()
 }
 
+impl Features {
+    /// The column of this name, or else the only one whose name differs from it only by case.
+    pub fn column_named(&self, name: &str) -> Option<usize> {
+        find_column(&self.info.columns, name)
+    }
+}
+
 /// The column of this name, or else the only one whose name differs from it only by case.
 fn find_column(columns: &[Column], name: &str) -> Option<usize> {
     let exact = columns.iter().position(|column| column.name == name);
