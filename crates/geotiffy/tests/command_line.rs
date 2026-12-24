@@ -6832,3 +6832,237 @@ fn heatmaps_line_density_rasters_and_distances_are_made_from_the_features_of_a_f
         "{errors}"
     );
 }
+
+#[test]
+fn features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corners() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    // 20 x 20 pixels of 10 m: 100 + 2 per column - 3 per row in their middles, and none at column 4, row 4.
+    let heights = at("heights.tif");
+    let corner = (500_000.0, 4_983_000.0);
+    test_files::write_heights(Path::new(&heights), (20, 20), corner, 10.0, |x, y| {
+        match (x, y) == (4, 4) {
+            true => f32::NAN,
+            false => 100.0 + 2.0 * x as f32 - 3.0 * y as f32,
+        }
+    });
+    let place = |column: f64, row: f64| (corner.0 + 10.0 * column, corner.1 - 10.0 * row);
+    let point = |column: f64, row: f64| {
+        let (x, y) = place(column, row);
+        format!(r#"{{"type": "Point", "coordinates": [{x}, {y}]}}"#)
+    };
+    let points = [point(12.5, 15.5), point(4.5, 4.5), point(25.0, 3.0)];
+    let points: Vec<(&str, &str)> = points.iter().map(|it| (it.as_str(), "{}")).collect();
+    let points = geojson(folder.path(), "wells.geojson", 32631, &points);
+
+    let valued = run_json(&[
+        "values-at",
+        &points,
+        &at("valued.gpkg"),
+        "--raster",
+        &heights,
+        "--json",
+    ]);
+    assert_eq!(
+        (
+            &valued["made"],
+            &valued["without_value"],
+            &valued["several"]
+        ),
+        (&json!(3), &json!(2), &json!(0))
+    );
+    assert!(valued["raster"].as_str().unwrap().ends_with("heights.tif"));
+    assert_eq!(picked(&at("valued.gpkg"), "heights = 79"), json!(1));
+    assert_eq!(picked(&at("valued.gpkg"), "heights is null"), json!(2));
+    let (code, _, errors) = exit_out_and_errors(&[
+        "values-at",
+        &points,
+        &at("named.gpkg"),
+        "--raster",
+        &heights,
+        "--name",
+        "h",
+    ]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        errors.contains(
+            "note: 2 points lie beside the raster or on pixels without data, and have no value"
+        ),
+        "{errors}"
+    );
+    assert_eq!(picked(&at("named.gpkg"), "h = 79"), json!(1));
+    // A table of points names no coordinate system: it is given one.
+    let table = at("wells.csv");
+    // Off the middle of a pixel: 79 from the nearest one, 79.5 between the four nearest.
+    fs::write(&table, "x,y\n500123,4982848\n").unwrap();
+    run_json(&[
+        "values-at",
+        &table,
+        &at("table.gpkg"),
+        "--raster",
+        &heights,
+        "--crs",
+        "32631",
+        "--nearest",
+        "--json",
+    ]);
+    assert_eq!(picked(&at("table.gpkg"), "heights = 79"), json!(1));
+
+    let square = |(west, north): (f64, f64), (east, south): (f64, f64)| {
+        let corners = [
+            (west, north),
+            (east, north),
+            (east, south),
+            (west, south),
+            (west, north),
+        ];
+        let corners: Vec<String> = (corners.iter())
+            .map(|&(column, row)| {
+                let (x, y) = place(column, row);
+                format!("[{x}, {y}]")
+            })
+            .collect();
+        format!(
+            r#"{{"type": "Polygon", "coordinates": [[{}]]}}"#,
+            corners.join(", ")
+        )
+    };
+    let fields = [
+        square((2.0, 2.0), (6.0, 6.0)),
+        square((15.2, 15.2), (15.4, 15.4)),
+    ];
+    let fields: Vec<(&str, &str)> = fields.iter().map(|it| (it.as_str(), "{}")).collect();
+    let fields = geojson(folder.path(), "fields.geojson", 32631, &fields);
+    let summed = run_json(&[
+        "stats-in",
+        &fields,
+        &at("summed.gpkg"),
+        "--raster",
+        &heights,
+        "--stats",
+        "pixels,mean,median",
+        "--prefix",
+        "z",
+        "--json",
+    ]);
+    assert_eq!(
+        (&summed["without_value"], &summed["too_small"]),
+        (&json!(0), &json!(1))
+    );
+    let columns = &layer_info(&at("summed.gpkg"))["columns"];
+    let names: Vec<&str> = (columns.as_array().unwrap().iter())
+        .map(|it| it["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["z_pixels", "z_mean", "z_median"]);
+    // 15 pixels: the one without data is left out.
+    assert_eq!(
+        picked(
+            &at("summed.gpkg"),
+            "z_pixels = 15 and z_mean > 96.53 and z_mean < 96.54"
+        ),
+        json!(1)
+    );
+    assert_eq!(
+        picked(&at("summed.gpkg"), "z_pixels = 1 and z_mean = 85"),
+        json!(1)
+    );
+
+    let line = {
+        let (from, to) = (place(2.5, 5.5), place(17.5, 5.5));
+        format!(
+            r#"{{"type": "LineString", "coordinates": [[{}, {}], [{}, {}]]}}"#,
+            from.0, from.1, to.0, to.1
+        )
+    };
+    let road = geojson(folder.path(), "road.geojson", 32631, &[(&line, "{}")]);
+    let draped = run_json(&[
+        "drape",
+        &road,
+        &at("draped.gpkg"),
+        "--raster",
+        &heights,
+        "--along-edges",
+        "--above",
+        "50",
+        "--json",
+    ]);
+    assert_eq!(
+        (&draped["kept"], &draped["between"]),
+        (&json!(0), &json!(0))
+    );
+    let info = layer_info(&at("draped.gpkg"));
+    assert_eq!(info["corners"], json!(16));
+    assert_eq!(
+        (&info["heights"]["lowest"], &info["heights"]["highest"]),
+        (&json!(139.0), &json!(169.0))
+    );
+
+    let refused = |arguments: &[&str]| {
+        let (code, _, errors) = exit_out_and_errors(arguments);
+        (code, errors)
+    };
+    let (code, errors) = refused(&[
+        "stats-in",
+        &fields,
+        &at("refused.gpkg"),
+        "--raster",
+        &heights,
+        "--stats",
+        "mode",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(
+        errors.contains("mode is none of pixels, sum, mean"),
+        "{errors}"
+    );
+    let (code, errors) = refused(&[
+        "stats-in",
+        &fields,
+        &at("refused.gpkg"),
+        "--raster",
+        &heights,
+        "--stats",
+        "most-common",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("band 1 holds fractions: the most common value and the share of each are for whole numbers"),
+        "{errors}"
+    );
+    let (code, errors) = refused(&[
+        "values-at",
+        &points,
+        &at("refused.gpkg"),
+        "--raster",
+        &heights,
+        "--band",
+        "2",
+        "--all-bands",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--all-bands"), "{errors}");
+    let (code, errors) = refused(&[
+        "values-at",
+        &fields,
+        &at("refused.gpkg"),
+        "--raster",
+        &heights,
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains(
+            "feature 0 is a polygon: values are read at points, and statistics in polygons"
+        ),
+        "{errors}"
+    );
+    let (code, errors) = refused(&[
+        "drape",
+        &road,
+        &at("refused.gpkg"),
+        "--raster",
+        &at("none.tif"),
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("none.tif"), "{errors}");
+    assert!(!Path::new(&at("refused.gpkg")).exists());
+}

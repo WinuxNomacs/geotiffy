@@ -425,6 +425,11 @@ impl Shaping {
         self.taken_as(None)
     }
 
+    /// Whether JSON is printed, so that notes are not.
+    pub(crate) fn json(&self) -> bool {
+        self.features.json
+    }
+
     pub(crate) fn taken_as(&self, crs: Option<Crs>) -> Result<Taken, Box<dyn Error>> {
         (self.features).read_as(&self.source, self.layer.as_deref(), &self.result, crs)
     }

@@ -1288,6 +1288,14 @@ Progress (on `vector-editing-8`):
   polygons with a hole, several parts, overlapping, too small and beside, against values worked out by hand and against
   `Raster::zones`; classes with the most common and the share of each; the refusals and a stop. Each of the 8 breaks seen to fail,
   at its assertion.
+- **Built and tested, 2026-12-24: step 3, the command line** (`crates/geotiffy/src/from_raster.rs`): `values-at`, `stats-in`
+  and `drape`, each with `--raster FILE`, `--band`, `--crs` and the options of the shape tools; `values-at` with `--all-bands`,
+  `--nearest` and `--name`, `stats-in` with `--stats` (pixels,mean,lowest,highest by default) and `--prefix`, `drape` with
+  `--nearest`, `--above` and `--along-edges`. JSON adds `raster` and the counts of each tool (`without_value`, `several`,
+  `too_small`, `kept`, `between`); notes on stderr say the same in words. Documented in `docs/command-line.md` ("Tools that take
+  a raster"). One test (`features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corners`): values in JSON and a
+  table in a coordinate system given, statistics with a prefix and a polygon too small, draping along edges with a height above,
+  and the refusals with their exit codes, leaving no file. Each of the 8 breaks seen to fail. Next: step 4, Python.
 
 ### What can go wrong (each gets a test)
 

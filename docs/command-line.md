@@ -55,6 +55,9 @@ geotiffy join fields.gpkg new.gpkg --with FILE --on COLUMN [--with-column COLUMN
 geotiffy join-location fields.gpkg new.gpkg --with FILE [--test intersects|touches|within|contains|crosses|overlaps|equals,...] [--matches each|most|summaries] [--only-matched] [the options of two files]
 geotiffy count-in fields.gpkg counts.gpkg --with FILE [--weight COLUMN | --lengths] [the options of two files]
 geotiffy nearest wells.gpkg new.gpkg --with FILE [--count N] [--within DISTANCE] [--only-matched] [the options of two files]
+geotiffy values-at wells.gpkg new.gpkg --raster FILE [--band N | --all-bands] [--nearest] [--name NAME] [--crs EPSG] [the options of the shape tools]
+geotiffy stats-in fields.gpkg new.gpkg --raster FILE [--stats pixels,sum,mean,median,lowest,highest,range,spread,most-common,shares] [--prefix NAME] [--band N] [--crs EPSG] [the options of the shape tools]
+geotiffy drape roads.gpkg new.gpkg --raster FILE [--above HEIGHT] [--along-edges] [--nearest] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
@@ -1370,6 +1373,83 @@ otherwise in the units of its coordinate system. A feature inside a polygon is a
 - `--count N`: the nearest N, each a feature of its own, the nearest first.
 - `--within DISTANCE`: only those within this distance.
 - `--only-matched`: leaves out the features with none within the distance.
+
+### Tools that take a raster
+
+These shape tools give the features of a file the values of a raster, given with `--raster FILE`, which is only read. They take
+the options of the shape tools, and:
+
+- `--band N`: the band of the raster, counted from 1, which is the default.
+- `--crs EPSG`: the coordinate system of the file, when it names none, as a table of points does. A file that names one keeps it, and
+  a note says so.
+
+```
+geotiffy values-at wells.gpkg wells-with-heights.gpkg --raster ground.tif --name ground
+geotiffy stats-in fields.gpkg fields-with-crops.gpkg --raster crops.tif --stats most-common,shares --prefix crop
+geotiffy drape route.gpkg route-over-ground.gpkg --raster ground.tif --above 50 --along-edges
+```
+
+The places of the features are found on the raster in its own coordinate system. A file without a coordinate system is refused
+against a raster with one, unless `--crs` gives it one. Values are those that a click on the map shows: with the scale and the offset
+that the raster names. The features are saved with all their columns and the new ones, as the other shape tools save them; a name that
+a column has already gets `_2`, or the next number that is free.
+
+`--json` prints what the shape tools print, `raster`, the raster read, and what each tool says below.
+
+#### values-at
+
+Gives each point the value of the raster there, in a column named by `--name`, or by the raster's file. A point takes the value
+between the middles of the four pixels around it, as [sample](#sample) does; with `--nearest`, or for a band of whole numbers, which
+may be classes, that of the pixel it lies on. With `--all-bands`, a column for each band, the name followed by `_1`, `_2` and so on.
+A point beside the raster or on a pixel without data gets no value, nor does a feature of several points ([parts](#parts) makes a
+feature of each). Lines and polygons are refused: [centroids](#centroids) makes points of them, and [stats-in](#stats-in) sums up
+the pixels inside polygons.
+
+| Name | What it holds |
+|---|---|
+| `without_value` | How many points lie beside the raster or on a pixel without data, or have no place |
+| `several` | How many features have several points, and got no value |
+
+#### stats-in
+
+Gives each polygon numbers about the pixels whose middle lies inside it, as [zones](#zones) counts them, a column each. `--stats LIST`
+says which, separated by commas; `pixels,mean,lowest,highest` by default:
+
+| Statistic | What it holds |
+|---|---|
+| `pixels` | How many pixels with data lie inside |
+| `sum`, `mean`, `median` | Of their values. The median is the middle one, or halfway between the two middle ones |
+| `lowest`, `highest`, `range` | The lowest and the highest value, and how far apart they are |
+| `spread` | The standard deviation from the mean, divided by the count |
+| `most-common` | The value of the most pixels, the lowest of several as many |
+| `shares` | For each value, the percent of the polygon's area with data that it covers, by the ground: a column each, named by the value |
+
+The columns are named by `--prefix`, or the raster's file, then `_` and the statistic, with `_` for `-`: `ground_mean`,
+`ground_most_common`, `crop_3`. A band of fractions is refused for `most-common` and `shares`, and `shares` for polygons that hold
+more than 100 different values together. `lowest`, `highest`, `range` and `most-common` are whole numbers for a band of whole
+numbers. Pixels without data do not count. A polygon too small to hold the middle of a pixel takes the pixel under a place inside it;
+one beside the raster, or over pixels without data only, gets 0 pixels and no other values. The median needs all the values of the
+polygons in memory, at most 50 million pixels. Points and lines are refused: [buffer](#buffer) makes polygons of them, and
+[values-at](#values-at) reads the values at points.
+
+| Name | What it holds |
+|---|---|
+| `without_value` | How many polygons hold no pixel with data |
+| `too_small` | How many were too small to hold the middle of a pixel, and took the pixel under them |
+
+#### drape
+
+Gives each corner of the points, lines and polygons the height of the raster under it, plus `--above HEIGHT`, in the unit of the band,
+such as for a flight over the ground. A corner takes the value between the four pixels around it; with `--nearest`, that of the pixel
+it lies on. With `--along-edges`, corners are put along each edge first, a pixel of the raster apart, so that a line follows the
+ground. A corner where the raster has no value takes the height between the nearest corners of its line or ring that have one, by
+the distance along it, and one at the end of a line that of the nearest; a point, or a line or ring with no value anywhere, keeps its
+own heights. In KML, heights above the ground are replaced by these.
+
+| Name | What it holds |
+|---|---|
+| `kept` | How many features kept heights of their own, where the raster has no value |
+| `between` | How many corners took the height between their neighbours |
 
 ## interpolate
 
