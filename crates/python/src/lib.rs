@@ -174,8 +174,8 @@ mod _engine {
     use super::raster::Raster;
     #[pymodule_export]
     use super::shapes::{
-        check_shapes, density, distance_to_features, interpolate, make_shapes, merge_vectors,
-        pair_shapes, rasterize, select_by_location, suggested_radius,
+        check_shapes, density, distance_to_features, from_raster, interpolate, make_shapes,
+        merge_vectors, pair_shapes, rasterize, select_by_location, suggested_radius,
     };
     #[pymodule_export]
     use super::vector_editing::VectorEdits;

@@ -188,6 +188,14 @@ and its result becomes the layer "clipped" (`shapes-clipped.png`: "Made 5 featur
 and "Leave out those without a match" (`shapes-join.png`), and in the panel "Table", the row "Those that intersect around" selects all 5
 features (`shapes-located.png`: "5 selected"). Expect "around.gpkg exists: True", "hulls.gpkg exists: True" and "clipped.gpkg exists: True".
 
+After a change to the shape tools that take a raster, `rasters-into-features.ps1` takes a project of the hills and the fields, made with the
+Python of `crates/python/.venv`: `geotiffy.Project([geotiffy.Layer(hills), geotiffy.Layer(fields)]).save(f"{out}/site.geotiffy")`. "Statistics
+in polygons" shows a box for each statistic, the last two greyed for the fractions of the hills, and "Columns start with:" showing "hills"
+(`raster-statistics.png`); making a file is refused, since the fields hold a line (`raster-refused.png`: "feature 3 is a line"). "Heights
+from a raster" along the edges (`raster-heights.png`) becomes the layer "draped" (`raster-draped.png`: "Made 5 features from 5"), and
+"Values at points" shows "From the nearest pixel" and "Column:" (`raster-values.png`). Closing asks about the project, which has a new layer,
+and the script answers "Close without saving". Expect "summed.gpkg exists: False", "draped.gpkg exists: True" and `exit code 0x0`.
+
 `polygon-layers.ps1` uses those fields as the polygons of a layer. The program opens one file from the command line, so make a project of
 the fields over the hills with the Python of `crates/python/.venv`:
 `geotiffy.Project([geotiffy.Layer(fields), geotiffy.Layer(hills)]).save(f"{out}/two.geotiffy")`, and give it as `-File`. It chooses "The

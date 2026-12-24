@@ -41,6 +41,7 @@ mod point_tables;
 mod polygon_layers;
 mod polygons;
 mod projects;
+mod rasters_into_features;
 mod reading;
 mod relief;
 mod saving_features;

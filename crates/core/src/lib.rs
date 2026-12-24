@@ -195,10 +195,11 @@ pub use scene::{
 pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
 pub use shape_tools::{
-    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Ends, FeatureValues, Grouping,
-    Hull, Interpolated, Interpolating, Interpolation, LocationJoin, MOST_NEAREST, MadeDensity,
-    Matches, Nearest, Overlap, Overlay, PointValues, Rasterized, Rasterizing, Relation,
-    ShapeProblem, ShapesMade, VORONOI_MARGIN,
+    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Draped, Draping, Ends,
+    FeatureValues, Grouping, Hull, Interpolated, Interpolating, Interpolation, LocationJoin,
+    MOST_FOR_MEDIANS, MOST_NEAREST, MOST_SHARES, MadeDensity, Matches, Nearest, Overlap, Overlay,
+    PointValues, PointsValued, PolygonStatistic, PolygonsSummed, Rasterized, Rasterizing, Relation,
+    ShapeProblem, ShapesMade, StatisticsIn, VORONOI_MARGIN, ValuesAt,
 };
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;

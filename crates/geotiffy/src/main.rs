@@ -8,6 +8,7 @@ mod convert;
 mod edit;
 mod edit_features;
 mod flow;
+mod from_raster;
 mod info;
 mod interpolate;
 mod interrupt;
@@ -190,6 +191,12 @@ enum Command {
     CountIn(two_layers::Counted),
     /// Give each feature the values of the nearest of another file's, and how far it is
     Nearest(two_layers::Nearby),
+    /// Give points the values of a raster at their places, in new columns
+    ValuesAt(Box<from_raster::AtPoints>),
+    /// Give polygons statistics of the pixels of a raster inside them, such as the mean height or the share of each class
+    StatsIn(Box<from_raster::InPolygons>),
+    /// Give the corners of features the heights of a raster, such as a surface, and optionally a height above it
+    Drape(Box<from_raster::Draped>),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
         file: PathBuf,
@@ -275,6 +282,9 @@ fn main() -> ExitCode {
         Some(Command::JoinLocation(arguments)) => two_layers::join_location(&arguments),
         Some(Command::CountIn(arguments)) => two_layers::count_in(&arguments),
         Some(Command::Nearest(arguments)) => two_layers::nearest(&arguments),
+        Some(Command::ValuesAt(arguments)) => from_raster::values_at(&arguments),
+        Some(Command::StatsIn(arguments)) => from_raster::stats_in(&arguments),
+        Some(Command::Drape(arguments)) => from_raster::drape(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::View { file }) => view(file),

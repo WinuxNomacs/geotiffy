@@ -799,7 +799,7 @@ impl Analysing {
                 let layers = (rasters, features);
                 (self.pixeling).show_distance(ui, layers, making, around, actions);
             }
-            Tool::Shapes => self.shaping.show(ui, features, making, actions),
+            Tool::Shapes => self.shaping.show(ui, (features, rasters), making, actions),
         }
     }
 

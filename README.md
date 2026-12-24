@@ -114,6 +114,7 @@ geotiffy delaunay survey.gpkg triangles.gpkg                    # and voronoi: a
 geotiffy heatmap wells.gpkg heat.tif --radius 500 --pixel-size 10   # points per km² around each pixel; also line-density
 geotiffy rasterize fields.gpkg fields.tif --values class --like ground.tif   # features on pixels: 1, their heights or a column
 geotiffy distance roads.gpkg to-roads.tif --pixel-size 5 --within 200        # or from the cells of a raster, --to-values 3
+geotiffy stats-in fields.gpkg fields-with-heights.gpkg --raster ground.tif --stats mean,highest   # also values-at points, drape
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # cut and fill since an earlier survey, and where
 geotiffy colours ground.tif picture.tif               # as it looks on the map
@@ -240,6 +241,9 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Heatmap" (points per km², over a radius it suggests), "Line density" (kilometres of lines per km²), "Rasterize" (the features on
   pixels: 1, their heights or a column) and "Distance" (to the nearest feature, or to cells of a raster with given values) make rasters
   in the same way.
+- The shape tools "Values at points", "Statistics in polygons" and "Heights from a raster" give features the values of a raster layer:
+  the value at each point, numbers about the pixels in each polygon (mean, median, most common value, the share of each class and
+  others), or the height of the ground on each corner, with corners along the edges so that a line follows it.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
@@ -407,8 +411,9 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 Vector files open with `geotiffy.open_vector`: their features come with their shapes, which Shapely reads (`__geo_interface__`), are
 selected by an expression or by location and saved as a GeoPackage, GeoJSON or Shapefile. `Vector.edit()` changes their values and
 columns, with undo, and saves them into the file itself, as the window does. The shape tools are methods of `Vector` that write a new
-file: `buffer`, `clip`, `join`, `nearest` and the others; `interpolate`, `heatmap`, `line_density`, `rasterize` and `distance` make
-rasters, and `Raster.distance` measures to the cells of a raster.
+file: `buffer`, `clip`, `join`, `nearest` and the others, and `values_at`, `stats_in` and `drape`, which take the values of a raster;
+`interpolate`, `heatmap`, `line_density`, `rasterize` and `distance` make rasters, and `Raster.distance` measures to the cells of a
+raster.
 
 Edits can be undone, and the file stays as it is until they are saved. Projects are those of the window:
 

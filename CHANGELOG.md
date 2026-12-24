@@ -92,6 +92,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   pixels, within a distance if one is typed. On grids in degrees, distances and radii are in metres. On the command line: `geotiffy
   heatmap`, `line-density`, `rasterize` and `distance`, whose pixels are chosen as for `interpolate`; in Python, `Vector.heatmap`,
   `line_density`, `suggested_radius`, `rasterize` and `distance`, and `Raster.distance`.
+- **Rasters into features:** "Values at points", "Statistics in polygons" and "Heights from a raster" are new shape tools of the panel
+  "Analyse", each taking a raster layer and its band and saving the features with its values in a new file that becomes a layer. Points
+  get the value between the four nearest pixels, or of the nearest, in a column, or a column for each band. Polygons get, of the pixels
+  whose middle lies inside them as "Zones" counts them, a column for each statistic chosen: pixels, sum, mean, median, lowest, highest,
+  range, spread, and for classes the most common value and the share of each value by area. Each corner of points, lines and polygons
+  gets the height of the raster under it, plus a height above it if typed, with corners a pixel apart along the edges if chosen, so that
+  a line follows the ground. On the command line: `geotiffy values-at`, `stats-in` and `drape`; in Python, `Vector.values_at`,
+  `stats_in` and `drape`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

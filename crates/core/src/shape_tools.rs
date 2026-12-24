@@ -22,6 +22,7 @@ mod checking;
 mod conversions;
 mod densities;
 mod distances;
+mod from_raster;
 mod groups;
 mod interpolation;
 mod joins;
@@ -31,6 +32,7 @@ mod noding;
 mod on_pixels;
 mod overlay;
 mod pairing;
+mod polygon_statistics;
 mod rasterize;
 mod simplify;
 mod triangulated;
@@ -39,11 +41,15 @@ pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
 pub use densities::{Density, MadeDensity};
 pub use distances::DistanceToFeatures;
+pub use from_raster::{Draped, Draping, PointsValued, ValuesAt};
 pub use groups::{Grouping, Hull};
 pub use interpolation::{Interpolated, Interpolating, Interpolation, MOST_NEAREST, PointValues};
 pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
 pub use location::Relation;
 pub use overlay::Overlay;
+pub use polygon_statistics::{
+    MOST_FOR_MEDIANS, MOST_SHARES, PolygonStatistic, PolygonsSummed, StatisticsIn,
+};
 pub use rasterize::{FeatureValues, Overlap, Rasterized, Rasterizing};
 pub use triangulated::VORONOI_MARGIN;
 

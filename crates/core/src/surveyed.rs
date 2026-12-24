@@ -10,6 +10,7 @@ use crate::job::{OnProgress, report};
 use crate::numbers::Numbers;
 use crate::placed::PlacedRaster;
 use crate::profile::{ProfileValues, read_pixels, together};
+use crate::raster::Raster;
 use crate::relief::metres_of;
 use crate::table::{Cell, Table};
 
@@ -345,101 +346,9 @@ impl PlacedRaster {
         band: usize,
         on_progress: OnProgress,
     ) -> Result<ProfileValues> {
-        let raster = self.raster();
-        let (info, about) = (raster.info(), raster.number_band(band)?);
-        let is_whole = Numbers::named(&about.data_type).is_some_and(Numbers::is_whole);
         let mut pixels = places.to_vec();
         self.find_pixels(&mut pixels);
-        let (width, height) = (info.width as f64, info.height as f64);
-        let is_inside = |&(x, y): &(f64, f64)| x >= 0.0 && y >= 0.0 && x < width && y < height;
-
-        // The pixels that each place takes, its own first, and how much each counts.
-        let mut wanted: Vec<[Weighed; 4]> = Vec::with_capacity(places.len());
-        for &(x, y) in &pixels {
-            let mut four = [(None, 0.0); 4];
-            if is_inside(&(x, y)) {
-                four[0] = (Some((x as usize, y as usize)), 1.0);
-                if !is_whole {
-                    let (left, top) = ((x - 0.5).floor(), (y - 0.5).floor());
-                    let (right_part, down_part) = (x - 0.5 - left, y - 0.5 - top);
-                    let corners = [
-                        (left, top, (1.0 - right_part) * (1.0 - down_part)),
-                        (left + 1.0, top, right_part * (1.0 - down_part)),
-                        (left, top + 1.0, (1.0 - right_part) * down_part),
-                        (left + 1.0, top + 1.0, right_part * down_part),
-                    ];
-                    let own = (x.floor(), y.floor());
-                    let mut others = 1;
-                    for (column, row, weight) in corners {
-                        let pixel = (column + 0.5, row + 0.5);
-                        if (column, row) == own {
-                            four[0].1 = weight;
-                        } else if is_inside(&pixel) {
-                            four[others] = (Some((column as usize, row as usize)), weight);
-                            others += 1;
-                        }
-                    }
-                }
-            }
-            wanted.push(four);
-        }
-
-        // Read in the order of the rows, so that places near each other are read together.
-        let mut order: Vec<usize> = (0..places.len()).collect();
-        order.sort_by_key(|&index| wanted[index][0].0.map(|(column, row)| (row, column)));
-        let requests: Vec<Option<(usize, usize)>> = (order.iter())
-            .flat_map(|&index| wanted[index].map(|(pixel, _)| pixel))
-            .collect();
-        let mut read = vec![None; requests.len()];
-        let mut start = 0;
-        let mut since_report = 0;
-        while start < requests.len() {
-            let (length, window) = together(&requests[start..]);
-            if let Some(window) = window {
-                let part = start..start + length;
-                read_pixels(
-                    raster,
-                    band,
-                    window,
-                    &requests[part.clone()],
-                    &mut read[part],
-                )?;
-            }
-            start += length;
-            since_report += length;
-            if since_report >= BETWEEN_REPORTS {
-                since_report = 0;
-                report(on_progress, start, requests.len())?;
-            }
-        }
-
-        let (scale, offset) = about.conversion;
-        let mut values = vec![None; places.len()];
-        for (at, &index) in order.iter().enumerate() {
-            let found = &read[at * 4..at * 4 + 4];
-            let Some(_) = found[0] else {
-                continue;
-            };
-            let (mut sum, mut weights) = (0.0, 0.0);
-            for (value, (_, weight)) in found.iter().zip(wanted[index]) {
-                if let Some(value) = value {
-                    let value = if about.data_type == "Float32" {
-                        shortest(*value)
-                    } else {
-                        *value
-                    };
-                    sum += value * weight;
-                    weights += weight;
-                }
-            }
-            let value = if is_whole { sum } else { sum / weights };
-            values[index] = Some(value * scale + offset);
-        }
-        report(on_progress, 1, 1)?;
-        Ok(ProfileValues {
-            values,
-            unit: about.unit.clone(),
-        })
+        sample_pixels(self.raster(), &pixels, band, false, on_progress)
     }
 
     /// Checks a band of heights, counted from 1, against points that were surveyed. The points must lie on the same map
@@ -482,6 +391,109 @@ impl PlacedRaster {
         check.hints = hints(&check, points.map.as_ref());
         Ok(check)
     }
+}
+
+/// The values of a band, counted from 1, at places given in columns and rows of the raster, as [`PlacedRaster::sample`] reads
+/// them; with `nearest`, from the nearest pixel also where the band holds fractions.
+pub(crate) fn sample_pixels(
+    raster: &Raster,
+    pixels: &[(f64, f64)],
+    band: usize,
+    nearest: bool,
+    on_progress: OnProgress,
+) -> Result<ProfileValues> {
+    let (info, about) = (raster.info(), raster.number_band(band)?);
+    let is_whole = nearest || Numbers::named(&about.data_type).is_some_and(Numbers::is_whole);
+    let (width, height) = (info.width as f64, info.height as f64);
+    let is_inside = |&(x, y): &(f64, f64)| x >= 0.0 && y >= 0.0 && x < width && y < height;
+
+    // The pixels that each place takes, its own first, and how much each counts.
+    let mut wanted: Vec<[Weighed; 4]> = Vec::with_capacity(pixels.len());
+    for &(x, y) in pixels {
+        let mut four = [(None, 0.0); 4];
+        if is_inside(&(x, y)) {
+            four[0] = (Some((x as usize, y as usize)), 1.0);
+            if !is_whole {
+                let (left, top) = ((x - 0.5).floor(), (y - 0.5).floor());
+                let (right_part, down_part) = (x - 0.5 - left, y - 0.5 - top);
+                let corners = [
+                    (left, top, (1.0 - right_part) * (1.0 - down_part)),
+                    (left + 1.0, top, right_part * (1.0 - down_part)),
+                    (left, top + 1.0, (1.0 - right_part) * down_part),
+                    (left + 1.0, top + 1.0, right_part * down_part),
+                ];
+                let own = (x.floor(), y.floor());
+                let mut others = 1;
+                for (column, row, weight) in corners {
+                    let pixel = (column + 0.5, row + 0.5);
+                    if (column, row) == own {
+                        four[0].1 = weight;
+                    } else if is_inside(&pixel) {
+                        four[others] = (Some((column as usize, row as usize)), weight);
+                        others += 1;
+                    }
+                }
+            }
+        }
+        wanted.push(four);
+    }
+
+    // Read in the order of the rows, so that places near each other are read together.
+    let mut order: Vec<usize> = (0..pixels.len()).collect();
+    order.sort_by_key(|&index| wanted[index][0].0.map(|(column, row)| (row, column)));
+    let requests: Vec<Option<(usize, usize)>> = (order.iter())
+        .flat_map(|&index| wanted[index].map(|(pixel, _)| pixel))
+        .collect();
+    let mut read = vec![None; requests.len()];
+    let mut start = 0;
+    let mut since_report = 0;
+    while start < requests.len() {
+        let (length, window) = together(&requests[start..]);
+        if let Some(window) = window {
+            let part = start..start + length;
+            read_pixels(
+                raster,
+                band,
+                window,
+                &requests[part.clone()],
+                &mut read[part],
+            )?;
+        }
+        start += length;
+        since_report += length;
+        if since_report >= BETWEEN_REPORTS {
+            since_report = 0;
+            report(on_progress, start, requests.len())?;
+        }
+    }
+
+    let (scale, offset) = about.conversion;
+    let mut values = vec![None; pixels.len()];
+    for (at, &index) in order.iter().enumerate() {
+        let found = &read[at * 4..at * 4 + 4];
+        let Some(_) = found[0] else {
+            continue;
+        };
+        let (mut sum, mut weights) = (0.0, 0.0);
+        for (value, (_, weight)) in found.iter().zip(wanted[index]) {
+            if let Some(value) = value {
+                let value = if about.data_type == "Float32" {
+                    shortest(*value)
+                } else {
+                    *value
+                };
+                sum += value * weight;
+                weights += weight;
+            }
+        }
+        let value = if is_whole { sum } else { sum / weights };
+        values[index] = Some(value * scale + offset);
+    }
+    report(on_progress, 1, 1)?;
+    Ok(ProfileValues {
+        values,
+        unit: about.unit.clone(),
+    })
 }
 
 fn summary(points: &[SurveyedPoint]) -> Option<Summary> {

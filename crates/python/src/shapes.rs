@@ -5,14 +5,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Ends, FeatureValues, Features,
-    Grouping, Hull, Interpolating, Interpolation, LineFile, LocationJoin, Matches, Nearest,
-    Overlap, Overlay, PointValues, Rasterizing, Relation, ShapeProblem, ShapesMade,
+    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Draping, Ends, FeatureValues,
+    Features, Grouping, Hull, Interpolating, Interpolation, LineFile, LocationJoin, Matches,
+    Nearest, Overlap, Overlay, PointValues, PolygonStatistic, Rasterizing, Relation, ShapeProblem,
+    ShapesMade, StatisticsIn, ValuesAt,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::options::{Options, unknown};
+use crate::raster::Raster;
 use crate::vectors::{Placed, checked, select};
 use crate::{crs, job};
 
@@ -708,4 +710,88 @@ pub fn select_by_location(
             )
         })
     })
+}
+
+/// What a tool that takes a raster asks for, as `_vector.py` gives it: the bands, whether to take the nearest pixel, a
+/// number (the height above, for "drape"), the statistics (for "stats_in"), the name of the column or its start, and a flag
+/// (corners along the edges, for "drape").
+type FromRaster = (Vec<usize>, bool, f64, Vec<String>, Option<String>, bool);
+
+/// Gives the features, or those of `rows`, the values of a raster with a tool, "values_at", "stats_in" or "drape", and
+/// writes them into a new file: how many were saved, the two counts of the tool, and what the new file does not keep.
+#[pyfunction]
+#[pyo3(signature = (placed, raster, tool, how, file, rows=None, layer=None, overwrite=false, progress=None, assumed=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn from_raster(
+    py: Python,
+    placed: PyRef<Placed>,
+    raster: &Raster,
+    tool: String,
+    how: FromRaster,
+    file: PathBuf,
+    rows: Option<Vec<usize>>,
+    layer: Option<String>,
+    overwrite: bool,
+    progress: Option<Py<PyAny>>,
+    assumed: Option<String>,
+) -> PyResult<(usize, (usize, usize), Vec<String>)> {
+    let features = features_of(&placed, assumed)?;
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    if !["values_at", "stats_in", "drape"].contains(&tool.as_str()) {
+        return Err(wrong(format!("there is no tool {tool:?}")));
+    }
+    let (bands, nearest, number, words, name, flag) = how;
+    let band = match bands[..] {
+        [band] => band,
+        _ if tool == "values_at" => 0,
+        _ => return Err(wrong(format!("{tool} takes one band"))),
+    };
+    let statistics = (words.iter())
+        .map(|word| {
+            PolygonStatistic::named(word).ok_or_else(|| {
+                let all: Vec<&str> = PolygonStatistic::ALL.iter().map(|it| it.name()).collect();
+                wrong(format!("{word:?} is none of {}", all.join(", ")))
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let among = rows.as_deref();
+    raster.open.with(py, |open| {
+        job::run(progress, |on_progress| {
+            let raster = &open.raster;
+            let (made, counts) = match tool.as_str() {
+                "values_at" => {
+                    let how = ValuesAt {
+                        bands,
+                        nearest,
+                        name,
+                    };
+                    let made = features.values_at(raster, &how, among, on_progress)?;
+                    (made.features, (made.without_value, made.several))
+                }
+                "stats_in" => {
+                    let how = StatisticsIn {
+                        band,
+                        statistics,
+                        prefix: name,
+                    };
+                    let made = features.statistics_in(raster, &how, among, on_progress)?;
+                    (made.features, (made.without_value, made.too_small))
+                }
+                _ => {
+                    let how = Draping {
+                        band,
+                        nearest,
+                        above: number,
+                        along_edges: flag,
+                    };
+                    let made = features.drape(raster, &how, among, on_progress)?;
+                    (made.features, (made.kept, made.between))
+                }
+            };
+            let notes = made.not_kept(LineFile::named(&file)?, None)?;
+            let saved = made.save(&file, layer.as_deref(), None, overwrite, on_progress)?;
+            Ok((saved, counts, notes))
+        })
+    })?
 }

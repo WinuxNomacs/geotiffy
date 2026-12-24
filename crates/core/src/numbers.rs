@@ -56,7 +56,7 @@ impl Numbers {
         }
     }
 
-    pub(crate) fn named(name: &str) -> Option<Numbers> {
+    pub fn named(name: &str) -> Option<Numbers> {
         (Numbers::ALL.into_iter()).find(|numbers| numbers.name() == name)
     }
 

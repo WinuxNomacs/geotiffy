@@ -13,19 +13,17 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Vector layers: editing and analysis, with interpolation, heatmaps and distance to cells. The hard operations with georust's `geo`, GEOS kept out
-   (the user, 2026-12-20; [research](#later-vector-layers-editing-and-analysis)).
-2. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
-3. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
+1. The map, arranged: several views (a 2D and a 3D side by side), groups, bookmarks, bearings, layers shown by scale.
+2. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-6. Coming from QGIS: its styles and projects, raster attribute tables.
-7. The georeferencer.
-8. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+3. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+5. Coming from QGIS: its styles and projects, raster attribute tables.
+6. The georeferencer.
+7. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
    their layout, and how easy they are to use (the user, 2026-12-22).
-9. Other languages, once the text of the interface has settled.
-10. The review before the release, and 0.2.0.
+8. Other languages, once the text of the interface has settled.
+9. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -55,10 +53,16 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Next: plan part 8, rasters into features, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
+
+- Vector layers: editing and analysis (2026-12-24, branches `vector-editing` to `vector-editing-8`, [plan and decisions](#planning-vector-layers-editing-and-analysis)),
+  in eight parts: the table and selection, editing values and columns, editing shapes, shapes from shapes, overlay and location,
+  triangles and interpolation, densities and distance, and rasters into features; the hard operations with `geo`, GEOS kept out.
+  Where the code and tests of each part are is in its plan's "Progress". Full suites before the last merge passed on Windows (1508,
+  Python 240) and in el9 (1505, Python 249).
 
 - From raw surface to clean ground (2026-12-23, branch `clean-ground`, [plan and decisions](#planning-from-raw-surface-to-clean-ground)), in six
   parts: terrain over a distance and curvature, statistics around each pixel, repairs in "Edit" (levelling, copying from another layer,
@@ -1213,6 +1217,114 @@ Decided by the user, 2026-12-24:
   square kilometre.
 - **The distance tools give the distance only,** not the value of the nearest cell or feature; that stays with part 5's tools on
   features. Our own algorithm for distance to cells stays, for metres on grids in degrees.
+
+### Plan of part 8: rasters into features (drafted 2026-12-24)
+
+Branch `vector-editing-8`. What the code has today (read 2026-12-24): `PlacedRaster::sample` (`surveyed.rs`) reads a band at places
+on the map, between the middles of the four nearest pixels weighed by nearness, or from the nearest pixel for whole numbers, which may
+be classes; `geotiffy sample` prints these values, or checks heights against surveyed points. `Raster::zones` with `Zones::Outlines`
+(`zones.rs`, through `Within`) sums up a band inside each polygon, by the pixels whose middle lies inside, in one pass over the window
+that the polygons cover: pixels, area, sum, lowest, highest, mean, standard deviation, and for whole numbers the most common value and
+the area of each; `geotiffy zones` and the tool "Zones" give it as a table. New corners drawn while editing take heights from the
+nearest pixel (`values_at_places`). `Features::with_added` gives the chosen rows new columns, a clashing name getting `_2` (part 5).
+The shape tools (`app/shaping.rs`) save a new file that becomes a layer; the panel "Table" adds and calculates columns of a layer
+being edited, with undo. Nothing yet puts a raster's values into columns, or heights from a raster onto a whole layer.
+
+- **Values at points:** each point gets the value of a band at its place, in a new column named after the raster (`dem`), or one
+  column for each band (`dem_1`, `dem_2`, ...) with "All bands". Read between the four nearest pixels, or from the nearest one
+  ("The nearest pixel"; always so for whole numbers), as `sample` reads them. A point beside the raster or on a pixel without data
+  gets none, and is counted. A feature of several points gets none and is counted, with "Parts" named; lines and polygons are
+  refused, with "Centroids" named. Points in another coordinate system are brought into the raster's, as `sample` does.
+- **Statistics in polygons:** each polygon gets a column for each statistic chosen of a band inside it: pixels, sum, mean, median,
+  lowest, highest, range, standard deviation, and for whole numbers the most common value and the share of each value in percent
+  (one column each, such as for classes; at most 100 values). Named after the raster (`dem_mean`), or after a prefix typed. The
+  pixels whose middle lies inside count, as in `zones`; a polygon too small to hold a middle takes the pixel under its middle (the
+  user's decision, below). One pass over the raster, as `zones`. The median is exact, with a bound on the pixels of
+  all polygons together set when building. A polygon without a pixel with data gets none, and is counted.
+- **Heights from a raster:** every corner of every feature (points, lines, polygons) takes the value of a band as its height, read as
+  values at points are, plus "Above the raster by:" (0 unless typed, such as for a flight over the ground). "Also along the edges"
+  first adds corners a pixel apart along each edge, as "Densify" does, so that a line follows the ground. A corner without a value
+  takes the height between the nearest corners of its line or ring that have one; a feature with none keeps its own heights, and is
+  counted. Which formats hold the heights is checked when building (CSV and GPX).
+- **Window:** panel "Analyse", "Tool:", with the tools for a layer of features: "Values at points", "Statistics in polygons" and
+  "Heights from a raster", each with "Layer:", "Only the selected features", "Raster:" (the raster layers), "Band:" and its own
+  fields. The result is saved in a new file that becomes a layer, as the other shape tools do (the user's decision, below).
+- **Command line:** `geotiffy values-at IN OUT --raster FILE [--band N | --all-bands] [--nearest] [--name NAME]`,
+  `geotiffy stats-in IN OUT --raster FILE [--band N] [--stats LIST] [--prefix NAME]` and
+  `geotiffy drape IN OUT --raster FILE [--band N] [--above M] [--along-edges] [--nearest]`, with `--where`, `--json` and the options of
+  the other shape tools. `sample` and `zones` stay as they are.
+- **Python:** `Vector.values_at`, `Vector.stats_in` and `Vector.drape`, each taking a `Raster` or its path and giving the new
+  `Vector` with what counted.
+
+What can go wrong, each with a test: values at points against GDAL's `gdallocationinfo` (the nearest pixel) and by hand (between
+four); a raster in another coordinate system than the points; points beside the raster and on pixels without data; statistics against
+`zones` for the same polygons, and against a count by hand; a polygon smaller than a pixel; overlapping polygons, a hole, several
+parts; a band of classes whose shares add up to 100; heights along a line over a sloping plane, every new corner on the plane with
+"Also along the edges"; a corner beside the raster; the refusals, an empty layer, stopping (no file left behind).
+
+Steps, each committed when tested: (1) values at points and heights from a raster in the engine; (2) statistics in polygons in the
+engine; (3) the command line; (4) Python; (5) the window; (6) the documents, `check-window`, the full suites, the merge.
+
+Decided by the user, 2026-12-24:
+- **Pixels in a polygon count by their middle,** as the tool "Zones" counts them, so the two give the same numbers; a polygon too
+  small to hold a middle takes the pixel under it (not weighed by the share covered, nor every pixel touched).
+- **The result is a new layer,** saved in a new file as every other tool's; not put into a layer being edited.
+
+Progress (on `vector-editing-8`):
+- **Built and tested, 2026-12-24: step 1, values at points and heights from a raster in the engine**
+  (`shape_tools/from_raster.rs`). `Features::values_at` with `ValuesAt { bands, nearest, name }`, giving `PointsValued { features,
+  without_value, several }`; `Features::drape` with `Draping { band, nearest, above, along_edges }`, giving `Draped { features, kept,
+  between }`. Both read through `sample_pixels` (`surveyed.rs`), the part of `PlacedRaster::sample` that reads places already in
+  pixels, now told whether to take the nearest pixel; `sample` uses it as before. A layer without a coordinate system is refused
+  against a raster with one, as in parts 6 and 7. Heights above the ground (KML's) are replaced by the heights given. One unit test
+  (corners between others, along a line and round a ring) and three engine tests (`crates/core/tests/rasters_into_features.rs`):
+  values on a plane between four pixels, a neighbour without data left out, the nearest pixel in two bands, classes as whole
+  numbers, names and `_2`; points in degrees on a raster in metres, the refusals and a stop; a line over a ridge with and without
+  corners along its edges and a height above, a corner beside the raster between its neighbours, a point beside it keeping its own.
+  Each of the 10 breaks seen to fail, at its assertion.
+- **Built and tested, 2026-12-24: step 2, statistics in polygons in the engine** (`shape_tools/polygon_statistics.rs`):
+  `Features::statistics_in` with `StatisticsIn { band, statistics, prefix }` and `PolygonStatistic` (pixels, sum, mean, median,
+  lowest, highest, range, spread, most common, shares; the names of "Around each pixel"), giving `PolygonsSummed { features,
+  without_value, too_small }`. One pass over the raster through `Within`, as `zones`; the median exact, for at most
+  `MOST_FOR_MEDIANS` (50 million) pixels in all polygons together; the shares by area on the ground, a column for each value, at
+  most `MOST_SHARES` (100). A polygon that holds no pixel's middle takes the pixel under a point inside it (`geo`'s
+  `InteriorPoint`); one beside the raster gets no values but 0 pixels. Lowest, highest, range and the most common value are whole
+  numbers for a band of whole numbers that stand for themselves. One unit test (the median, ties, -0) and two engine tests:
+  polygons with a hole, several parts, overlapping, too small and beside, against values worked out by hand and against
+  `Raster::zones`; classes with the most common and the share of each; the refusals and a stop. Each of the 8 breaks seen to fail,
+  at its assertion.
+- **Built and tested, 2026-12-24: step 3, the command line** (`crates/geotiffy/src/from_raster.rs`): `values-at`, `stats-in`
+  and `drape`, each with `--raster FILE`, `--band`, `--crs` and the options of the shape tools; `values-at` with `--all-bands`,
+  `--nearest` and `--name`, `stats-in` with `--stats` (pixels,mean,lowest,highest by default) and `--prefix`, `drape` with
+  `--nearest`, `--above` and `--along-edges`. JSON adds `raster` and the counts of each tool (`without_value`, `several`,
+  `too_small`, `kept`, `between`); notes on stderr say the same in words. Documented in `docs/command-line.md` ("Tools that take
+  a raster"). One test (`features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corners`): values in JSON and a
+  table in a coordinate system given, statistics with a prefix and a polygon too small, draping along edges with a height above,
+  and the refusals with their exit codes, leaving no file. Each of the 8 breaks seen to fail.
+- **Built and tested, 2026-12-24: step 4, Python:** `Vector.values_at(path, raster, band=1 or several, nearest, name)`,
+  `Vector.stats_in(path, raster, stats, prefix, band)` and `Vector.drape(path, raster, above, along_edges, nearest, band)`, the raster
+  a `Raster` or its path, with `where`, `rows`, `layer`, `overwrite` and `progress` as the shape tools; they return
+  `geotiffy.PointsValued`, `PolygonsSummed` and `Draped` (`vector`, `made` and the two counts). One binding,
+  `_engine.from_raster` (`crates/python/src/shapes.rs`), which reads the raster in its turn as `sample` does. Documented in
+  `docs/python.md`, whose new example runs in `test_readme.py`. Three tests in `test_shape_tools.py`: values between pixels and
+  of the nearest, several bands, a path, the column's name; statistics with a prefix, of classes, a polygon too small and two
+  beside; draping with a height above and along the edges, a line's end and points beside. Each of the 12 breaks of the Python
+  side seen to fail. ruff and mypy clean; the whole Python suite passes.
+- **Built and tested, 2026-12-24: step 5, the window** (`app/shaping.rs`, `app/selection.rs`): in the panel "Analyse", "Shape
+  tools", "Make:" offers "Values at points", "Statistics in polygons" and "Heights from a raster", after "Layer:" and "Only the
+  selected features": "Raster:" and "Band:" (the uppermost visible raster unless chosen), then for values "All bands, a column
+  each", "From the nearest pixel" and "Column:"; for statistics a box for each ("most common value" and "share of each value"
+  only for whole numbers) and "Columns start with:"; for heights "Above the raster by:", "Along the edges, a pixel apart" and "From
+  the nearest pixel". The empty name fields show the raster's file name, which the engine takes. "Make a new file" asks where, as
+  the other shape tools do, and the new file becomes a layer; the message adds what the tool counted. The raster is opened in the
+  job, while the map does not replace it. Three window tests in `app/tests/shape_tools.rs`: the recipes the options make, the
+  values read at the well, statistics in three fields (one beside the raster), the heights with corners along the edges, the
+  refusal of polygons, a map without a raster, and choosing the raster and the band. Each of the 10 breaks seen to fail.
+  `Numbers::named` is public now, for the panel to know whole numbers.
+- **Done, 2026-12-24: step 6.** README, CHANGELOG and `docs`. `check-window` passed on Windows (exit 0x0), with a new script
+  `rasters-into-features.ps1` that drives the three tools in the real window (the refusal of a line, then heights made), and in WSL
+  (Wayland and X11). Full suites passed on Windows (1508, Python 240) and in el9 (1505, Python 249), with clippy, fmt, `cargo deny`,
+  ruff and mypy clean. Merged into `main`.
 
 ### What can go wrong (each gets a test)
 
