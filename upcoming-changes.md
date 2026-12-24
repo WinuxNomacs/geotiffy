@@ -714,7 +714,10 @@ Progress (on `vector-editing-3`):
   corner moved over the ground, in a layer with heights above the sea, takes the height of the raster of the 3D view there (one in
   a layer with heights above the ground keeps its own); new corners take theirs as on the flat map. Selected corners and the
   previews are drawn on the ground, also for a layer drawn at its own heights, which is picked where `clicked` finds it.
-- **Next:** the documents (README, CHANGELOG), `check-window`, the full suites on Windows and el9, and the merge.
+- **Built and tested, 2026-12-23: the documents** (README, CHANGELOG, `docs/command-line.md`, `docs/python.md`), and window tests for the
+  warning of an outline that crosses itself and for snapping to a layer in another coordinate system (two rows of "What can go wrong"),
+  each seen to fail on a break.
+- **Next:** `check-window`, the full suites on Windows and el9, and the merge.
 
 ### What can go wrong (each gets a test)
 
