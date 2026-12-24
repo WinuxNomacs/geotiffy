@@ -393,6 +393,12 @@ impl Features {
         all.get(feature).copied().filter(|(low, _)| !low.is_nan())
     }
 
+    /// Whether corners have heights above the sea, and whether they have heights above the ground.
+    pub fn has_heights(&self) -> (bool, bool) {
+        let some = |all: &[f64]| all.iter().any(|height| !height.is_nan());
+        (some(&self.heights), some(&self.above_ground))
+    }
+
     /// The height of each corner, NaN where one has none. Empty when the file gives none.
     pub(crate) fn corner_heights(&self) -> &[f64] {
         &self.heights

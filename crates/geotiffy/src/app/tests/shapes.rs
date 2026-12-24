@@ -1,0 +1,254 @@
+//! The tools of the panel "Edit" for the shapes of features: adding, corners, moving, deleting and merging.
+
+use super::*;
+use crate::app::editing::shapes::Tool;
+use geotiffy_core::{FeatureCorner, Features, ShapeKind};
+
+/// Four fields and a well, with the panel "Edit" on their features. In the order of the file: south, north, east, South, well.
+fn open_fields_to_edit() -> (TempDir, PathBuf, Window) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("fields.geojson");
+    write_fields(
+        &path,
+        &[
+            ("south", 0.0, 10.0, 5.0),
+            ("north", 0.0, 0.0, 5.0),
+            ("east", 10.0, 0.0, 5.0),
+            ("South", 10.0, 10.0, 5.0),
+        ],
+    );
+    let mut window = open(&[&path]);
+    click(&mut window, "More for fields");
+    click(&mut window, "Edit");
+    wait(&mut window, "the panel", is_quiet);
+    click(&mut window, "Zoom to all");
+    (folder, path, window)
+}
+
+/// A place on the map at a column and a row of `write_fields`.
+fn at(column: f64, row: f64) -> (f64, f64) {
+    (500_000.0 + column * 10.0, 4_983_000.0 - row * 10.0)
+}
+
+fn features(window: &mut Window) -> Arc<Features> {
+    let app = app(window);
+    let layer = app.editing.features().unwrap();
+    app.vectors[&layer].features.clone()
+}
+
+fn selected(window: &mut Window) -> Vec<usize> {
+    let app = app(window);
+    let layer = app.editing.features().unwrap();
+    app.vectors[&layer].selected.in_order()
+}
+
+fn corners(features: &Features, feature: usize) -> Vec<(f64, f64)> {
+    let shapes = features.shape_corners(feature);
+    let corners = shapes.iter().flat_map(|shape| &shape.rings).flatten();
+    corners
+        .map(|corner: &FeatureCorner| (corner.x, corner.y))
+        .collect()
+}
+
+fn pointer_at(window: &mut Window, place: (f64, f64)) -> egui::Pos2 {
+    let app = app(window);
+    app.view.unwrap().to_window(app.canvas, place)
+}
+
+/// Clicks on the map at a place, with keys held. A pause first keeps it from being a double-click.
+fn click_at(window: &mut Window, place: (f64, f64), modifiers: Modifiers) {
+    window.run_steps(30);
+    let at = pointer_at(window, place);
+    window.hover_at(at);
+    window.step();
+    window.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
+    window.step();
+    window.event(egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers,
+    });
+    window.run_steps(2);
+}
+
+/// Drags on the map from one place to another, in a few steps.
+fn drag(window: &mut Window, from: (f64, f64), to: (f64, f64)) {
+    window.run_steps(30);
+    let (start, end) = (pointer_at(window, from), pointer_at(window, to));
+    window.hover_at(start);
+    window.step();
+    window.drag_at(start);
+    window.step();
+    for step in 1..=5 {
+        window.hover_at(start + (end - start) * (step as f32 / 5.0));
+        window.step();
+    }
+    window.drop_at(end);
+    window.run_steps(2);
+}
+
+fn is_near(one: (f64, f64), other: (f64, f64), within: f64) -> bool {
+    (one.0 - other.0).hypot(one.1 - other.1) <= within
+}
+
+#[test]
+fn a_polygon_is_drawn_on_the_map_snapped_to_a_corner_and_saved_into_its_file() {
+    let (_folder, path, mut window) = open_fields_to_edit();
+    assert_eq!(features(&mut window).len(), 5);
+    click(&mut window, "Add");
+    // The layer holds polygons and a point: most of them are polygons.
+    assert_eq!(app(&mut window).editing.shapes.tool, Some(Tool::Add));
+    window.get_by_label("Shape:");
+
+    // Near the corner of "east" at the bottom left, which it snaps to.
+    click_at(
+        &mut window,
+        (at(10.0, 5.0).0 + 0.6, at(10.0, 5.0).1 - 0.4),
+        Modifiers::NONE,
+    );
+    click_at(&mut window, at(7.5, 6.5), Modifiers::NONE);
+    click_at(&mut window, at(7.5, 9.0), Modifiers::NONE);
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new feature", is_quiet);
+    let now = features(&mut window);
+    assert_eq!(now.len(), 6);
+    assert_eq!(now.shape_corners(5)[0].kind, ShapeKind::Polygon);
+    let corners = corners(&now, 5);
+    assert_eq!(corners.len(), 4);
+    assert_eq!(corners[0], corners[3]);
+    assert!(is_near(corners[0], at(10.0, 5.0), 1e-6), "{corners:?}");
+    assert!(is_near(corners[1], at(7.5, 6.5), 1.0), "{corners:?}");
+    assert_eq!(selected(&mut window), [5]);
+
+    // Ctrl+Z takes it back, and the selection with it.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    wait(&mut window, "the feature gone", is_quiet);
+    assert_eq!(features(&mut window).len(), 5);
+    assert!(selected(&mut window).is_empty());
+    window.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    wait(&mut window, "the feature back", is_quiet);
+    click(&mut window, "Save");
+    wait(&mut window, "the saved file", is_quiet);
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let saved = saved["features"].as_array().unwrap();
+    assert_eq!(saved.len(), 6);
+    assert_eq!(saved[5]["geometry"]["type"], "Polygon");
+    let first = &saved[5]["geometry"]["coordinates"][0][0];
+    let first = (first[0].as_f64().unwrap(), first[1].as_f64().unwrap());
+    assert!(is_near(first, at(10.0, 5.0), 1e-6), "{first:?}");
+}
+
+#[test]
+fn a_corner_is_dragged_added_on_an_edge_and_removed_and_features_are_moved_merged_and_deleted() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    click(&mut window, "Corners");
+    click_at(&mut window, at(2.5, 2.5), Modifiers::NONE);
+    assert_eq!(selected(&mut window), [1]);
+
+    // The corner of "north" at the top right goes up and to the right, and snaps to nothing there.
+    drag(&mut window, at(5.0, 0.0), at(6.0, -1.0));
+    wait(&mut window, "the corner moved", is_quiet);
+    let moved = corners(&features(&mut window), 1);
+    assert_eq!(moved.len(), 5);
+    assert!(is_near(moved[1], at(6.0, -1.0), 1.0), "{moved:?}");
+    assert_eq!(moved[0], moved[4]);
+
+    // A click on its left edge adds a corner there, and Delete over it takes it out again.
+    click_at(&mut window, at(0.0, 2.5), Modifiers::NONE);
+    wait(&mut window, "the corner added", is_quiet);
+    let added = corners(&features(&mut window), 1);
+    assert_eq!(added.len(), 6);
+    assert!(is_near(added[4], at(0.0, 2.5), 1.0), "{added:?}");
+    assert_eq!(added[4].0, at(0.0, 2.5).0);
+    let corner = pointer_at(&mut window, at(0.0, 2.5));
+    window.hover_at(corner);
+    window.step();
+    window.key_press(Key::Delete);
+    wait(&mut window, "the corner removed", is_quiet);
+    assert_eq!(corners(&features(&mut window), 1), moved);
+
+    // Moved: "north" goes 3 columns to the right.
+    click(&mut window, "Move");
+    let before = corners(&features(&mut window), 1);
+    drag(&mut window, at(2.0, 2.0), at(5.0, 2.0));
+    wait(&mut window, "the feature moved", is_quiet);
+    let after = corners(&features(&mut window), 1);
+    for (before, after) in before.iter().zip(&after) {
+        assert!(
+            is_near((before.0 + 30.0, before.1), *after, 1.0),
+            "{after:?}"
+        );
+    }
+
+    // "South" first, then "south": the merged one has the values of "South", in its place.
+    click_at(&mut window, at(12.5, 12.5), Modifiers::NONE);
+    click_at(&mut window, at(2.5, 12.5), Modifiers::COMMAND);
+    assert_eq!(selected(&mut window), [3, 0]);
+    click(&mut window, "Merge");
+    wait(&mut window, "the merged feature", is_quiet);
+    let merged = features(&mut window);
+    assert_eq!(merged.len(), 4);
+    assert_eq!(
+        merged.entry(2, 0),
+        Some(geotiffy_core::Entry::Text("South"))
+    );
+    assert_eq!(merged.shape_corners(2).len(), 2);
+    assert_eq!(selected(&mut window), [2]);
+
+    window.key_press(Key::Delete);
+    wait(&mut window, "the feature deleted", is_quiet);
+    assert_eq!(features(&mut window).len(), 3);
+    assert!(selected(&mut window).is_empty());
+    click(&mut window, "Undo");
+    wait(&mut window, "the feature back", is_quiet);
+    assert_eq!(features(&mut window).len(), 4);
+}
+
+#[test]
+fn the_corners_of_a_new_line_in_a_layer_with_heights_take_those_of_the_raster_under_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let ground = folder.path().join("ground.tif");
+    // Each column of pixels 100 m higher than the one before, from 100.
+    test_files::write_bytes(&ground, (30, 20, 1), at(0.0, 0.0), 10.0, |x, _, _| {
+        x as u8 + 100
+    });
+    let path = folder.path().join("paths.geojson");
+    let (west, east) = (at(2.0, 2.0), at(8.0, 2.0));
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::32631"}}}},
+        "features": [{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "LineString", "coordinates": [[{}, {}, 7.5], [{}, {}, 9.5]]}}}}]}}"#,
+        west.0, west.1, east.0, east.1
+    );
+    fs::write(&path, text).unwrap();
+    let mut window = open(&[&ground, &path]);
+    click(&mut window, "More for paths");
+    click(&mut window, "Edit");
+    wait(&mut window, "the panel", is_quiet);
+    click(&mut window, "Zoom to all");
+    click(&mut window, "Add");
+    // Lines only: no question which shape.
+    assert!(window.query_by_label("Shape:").is_none());
+
+    click_at(&mut window, at(12.5, 10.5), Modifiers::NONE);
+    click_at(&mut window, at(16.5, 12.5), Modifiers::NONE);
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new line", is_quiet);
+    let now = features(&mut window);
+    assert_eq!(now.len(), 2);
+    let line = &now.shape_corners(1)[0];
+    assert_eq!(line.kind, ShapeKind::Line);
+    let heights: Vec<f64> = line.rings[0].iter().map(|corner| corner.height).collect();
+    assert_eq!(heights, [112.0, 116.0]);
+    assert!(
+        line.rings[0]
+            .iter()
+            .all(|corner| corner.above_ground.is_nan())
+    );
+}

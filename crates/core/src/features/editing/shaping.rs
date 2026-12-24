@@ -53,6 +53,86 @@ pub struct ShapeCorners {
     pub rings: Vec<Vec<FeatureCorner>>,
 }
 
+impl ShapeCorners {
+    /// The corners of a ring that are one place: the first and the last of a closed outline are moved and taken out together.
+    fn same_corner(&self, ring: usize, corner: usize) -> Vec<usize> {
+        let Some(corners) = self.rings.get(ring) else {
+            return Vec::new();
+        };
+        let last = corners.len().saturating_sub(1);
+        let is_closed = self.kind == ShapeKind::Polygon
+            && last > 0
+            && (corners[0].x, corners[0].y) == (corners[last].x, corners[last].y);
+        if corners.is_empty() || corner > last {
+            Vec::new()
+        } else if is_closed && (corner == 0 || corner == last) {
+            vec![0, last]
+        } else {
+            vec![corner]
+        }
+    }
+
+    /// Moves a corner to another place in the coordinates of the file, with its heights. Whether there is such a corner.
+    pub fn move_corner(&mut self, ring: usize, corner: usize, to: (f64, f64)) -> bool {
+        let same = self.same_corner(ring, corner);
+        for &index in &same {
+            let moved = &mut self.rings[ring][index];
+            (moved.x, moved.y) = to;
+        }
+        !same.is_empty()
+    }
+
+    /// Puts a corner on the edge after a corner, `along` it from 0 to 1, at a place in the coordinates of the file. Its heights
+    /// are those between the ends of the edge. Whether there is such an edge.
+    pub fn insert_corner(&mut self, ring: usize, after: usize, along: f64, at: (f64, f64)) -> bool {
+        let Some(corners) = self.rings.get_mut(ring) else {
+            return false;
+        };
+        if self.kind == ShapeKind::Points || after + 1 >= corners.len() {
+            return false;
+        }
+        let (from, to) = (corners[after], corners[after + 1]);
+        let along = along.clamp(0.0, 1.0);
+        let between = |from: f64, to: f64| from + along * (to - from);
+        corners.insert(
+            after + 1,
+            FeatureCorner {
+                x: at.0,
+                y: at.1,
+                height: between(from.height, to.height),
+                above_ground: between(from.above_ground, to.above_ground),
+            },
+        );
+        true
+    }
+
+    /// Takes a corner out. A closed outline that loses its first corner is closed at the next one; a ring of a point that
+    /// loses it goes. Whether there was such a corner. What is left may be too little for a shape, which an edit refuses.
+    pub fn remove_corner(&mut self, ring: usize, corner: usize) -> bool {
+        let same = self.same_corner(ring, corner);
+        let Some(&first) = same.first() else {
+            return false;
+        };
+        let corners = &mut self.rings[ring];
+        match same.len() {
+            2 => {
+                corners.pop();
+                corners.remove(0);
+                if let Some(&start) = corners.first() {
+                    corners.push(start);
+                }
+            }
+            _ => {
+                corners.remove(first);
+            }
+        }
+        if self.kind == ShapeKind::Points && corners.is_empty() {
+            self.rings.remove(ring);
+        }
+        true
+    }
+}
+
 /// A feature to add: its shapes, and its values typed as the table shows them, by the number of their column.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewFeature {
@@ -851,6 +931,63 @@ mod tests {
             .unwrap();
         assert!(!edited.is_different);
         assert!(editing.undo() && editing.undo() && !editing.undo());
+    }
+
+    #[test]
+    fn a_corner_is_moved_put_on_an_edge_with_the_height_between_and_taken_out_keeping_outlines_closed()
+     {
+        let high = |x: f64, y: f64, height: f64| FeatureCorner {
+            height,
+            ..FeatureCorner::at(x, y)
+        };
+        let mut field = ShapeCorners {
+            kind: ShapeKind::Polygon,
+            rings: vec![vec![
+                high(0.0, 0.0, 10.0),
+                high(4.0, 0.0, 20.0),
+                high(4.0, 4.0, 30.0),
+                high(0.0, 0.0, 10.0),
+            ]],
+        };
+        let places = |shape: &ShapeCorners| -> Vec<(f64, f64)> {
+            shape.rings[0].iter().map(|it| (it.x, it.y)).collect()
+        };
+        // The first corner of an outline is also its last.
+        assert!(field.move_corner(0, 3, (-1.0, 0.0)));
+        assert_eq!(
+            places(&field),
+            [(-1.0, 0.0), (4.0, 0.0), (4.0, 4.0), (-1.0, 0.0)]
+        );
+        assert_eq!(field.rings[0][0].height, 10.0);
+        assert!(field.insert_corner(0, 1, 0.25, (4.0, 1.0)));
+        assert_eq!(field.rings[0][2].height, 22.5);
+        assert!(field.rings[0][2].above_ground.is_nan());
+        assert!(!field.insert_corner(0, 4, 0.5, (9.0, 9.0)));
+        assert!(field.remove_corner(0, 0));
+        assert_eq!(
+            places(&field),
+            [(4.0, 0.0), (4.0, 1.0), (4.0, 4.0), (4.0, 0.0)]
+        );
+        assert!(
+            field.remove_corner(0, 1)
+                && !field.remove_corner(0, 9)
+                && !field.move_corner(1, 0, (0.0, 0.0))
+        );
+        let edited = VectorEditing::new(&features()).edit(&VectorEdit::Reshape {
+            features: vec![(0, vec![field])],
+        });
+        assert_eq!(
+            edited.unwrap_err().to_string(),
+            "a polygon needs at least 3 corners in different places"
+        );
+
+        let mut wells = ShapeCorners {
+            kind: ShapeKind::Points,
+            rings: vec![ring(&[(1.0, 1.0)]), ring(&[(2.0, 2.0)])],
+        };
+        assert!(!wells.insert_corner(0, 0, 0.5, (1.5, 1.5)));
+        assert!(wells.remove_corner(0, 0));
+        assert_eq!(wells.rings, [ring(&[(2.0, 2.0)])]);
     }
 
     #[test]

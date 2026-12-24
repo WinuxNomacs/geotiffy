@@ -83,7 +83,8 @@ impl App {
                 self.use_tools(ui, &map, window, &Placing::Ground(ground));
             }
         } else if let Some(mut view) = self.view {
-            let is_held = self.hold_line(ui, &map, window);
+            let is_held =
+                self.hold_line(ui, &map, window) || self.hold_shape(ui, &map, window, view);
             self.follow_input(ui, &map, window, &mut view, is_held);
             self.view = Some(view);
             let now = context.input(|input| input.time);
@@ -173,6 +174,8 @@ impl App {
             if !map.dragged() {
                 self.use_escape(context, has_keys);
             }
+        } else if let (true, Placing::Flat(view)) = (self.uses_shape_tools(), placing) {
+            self.use_shape_tools(ui, map, window, *view, has_keys);
         } else if self.panels_open[TABLE] && self.table.is_picking() {
             self.pick(ui, map, window, placing, has_keys);
         } else if let Some(measuring) = &mut self.measuring {
@@ -484,6 +487,7 @@ impl App {
             (EDIT, &self.editing.drawing),
         ];
         self.brush().is_some()
+            || self.uses_shape_tools()
             || self.analysing.is_drawing()
             || drawings.iter().any(|(panel, drawing)| {
                 let is_going_on = drawing.as_ref().is_some_and(|it| !it.is_finished());

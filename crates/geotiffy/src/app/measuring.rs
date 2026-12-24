@@ -49,6 +49,18 @@ impl Measuring {
         self.is_finished
     }
 
+    /// The places clicked so far, on the map.
+    pub fn places(&self) -> &[(f64, f64)] {
+        &self.places
+    }
+
+    /// Puts the last place somewhere else, where the click is snapped to.
+    pub fn set_last(&mut self, place: (f64, f64)) {
+        if let Some(last) = self.places.last_mut() {
+            *last = place;
+        }
+    }
+
     /// What has been drawn, once it is finished and has an inside.
     pub fn shape(&self) -> Option<Shape> {
         match (self.kind, &self.places[..]) {

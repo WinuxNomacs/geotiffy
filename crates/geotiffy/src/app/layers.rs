@@ -238,7 +238,7 @@ impl Panel<'_> {
                         (
                             "Edit",
                             match is_vector {
-                                true => Some(Action::StartEditingFeatures(id)),
+                                true => Some(Action::ShowEditor(id)),
                                 false => file.map(Action::ShowEditor),
                             },
                         ),

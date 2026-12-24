@@ -170,7 +170,7 @@ pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
-pub use placed_features::{Found, PlacedFeatures, PointShape, Reach, VectorStyle};
+pub use placed_features::{Found, OnFeature, PlacedFeatures, PointShape, Reach, VectorStyle};
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
 pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{

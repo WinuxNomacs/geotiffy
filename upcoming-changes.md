@@ -679,7 +679,16 @@ Progress (on `vector-editing-3`):
   row goes beside the feature before it (or after it), with the file's line ending. A table without a column of heights says that it
   keeps none. Anything but one point per row is refused. The read-back check of a table no longer reads rows past the end of a shorter
   file (one break made it panic).
-- **Next:** the window: the panel "Edit" for a vector layer, with "Add", "Corners", "Move", "Delete", "Merge" and snapping.
+- **Built and tested, 2026-12-23: the window** (`crates/geotiffy/src/app/editing/shapes.rs`, finding corners and edges in
+  `placed_features.rs`, changing corners in `shaping.rs`; 2 unit tests and 3 window tests in `app/tests/shapes.rs`, seen to fail on
+  fifteen breaks). "Edit" in the menu of a vector layer opens the panel "Edit" on it, whose "Layer:" lists rasters and vector layers
+  together; it shares the row "Editing:" and one undo with the panel "Table". The tools "Add", "Corners" and "Move" take the clicks on the
+  flat map (they end the 3D view, until its own step); with "Corners" or "Move" a click selects (Ctrl adds or takes out), "Delete" and
+  "Merge" act on the selected, Delete over a corner removes it. Snapping finds the nearest corner, or else edge, of the layers seen within
+  10 points. A new feature is selected; after a merge, the merged one; the selection follows undo. New corners in a layer with heights
+  above the sea take those of the raster of the 3D view, or of "Heights from:" in the panel (read in the thread of the step); in one
+  with heights above the ground they lie on it. The one selected first is remembered, for "Merge".
+- **Next:** copy and paste (Ctrl+C, Ctrl+V).
 
 ### What can go wrong (each gets a test)
 
