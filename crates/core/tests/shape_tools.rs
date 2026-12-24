@@ -260,6 +260,44 @@ fn a_buffer_in_degrees_is_in_metres_on_the_ground_also_near_a_pole_and_across_th
 }
 
 #[test]
+fn polygons_are_worked_on_alike_whichever_way_their_outlines_turn() {
+    let folder = tempfile::tempdir().unwrap();
+    // Counter-clockwise, and clockwise with a hole that turns counter-clockwise: files hold both.
+    let clockwise = r#"{"type": "Polygon", "coordinates": [[[200, 0], [200, 100], [300, 100], [300, 0], [200, 0]],
+        [[240, 40], [260, 40], [260, 60], [240, 60], [240, 40]]]}"#;
+    let path = layer(
+        folder.path(),
+        "turns.geojson",
+        Some(32632),
+        &[(SQUARE, "{}"), (clockwise, "{}")],
+    );
+    let features = read(&path);
+    let whole = 100.0 * 100.0;
+    let holed = whole - 20.0 * 20.0;
+    let all = features.dissolve(&[], None, &mut go_on()).unwrap();
+    assert_eq!(all.features.shape_corners(0).len(), 2, "two polygons apart");
+    assert!(
+        (area(&all.features, 0) - (whole + holed)).abs() < 1e-6,
+        "{}",
+        area(&all.features, 0)
+    );
+    let grown = features
+        .buffer(
+            &buffering(1.0, Ends::Round, Corners::Mitred),
+            Some(&[1]),
+            &mut go_on(),
+        )
+        .unwrap();
+    // Grown by 1 m outside, and the hole shrunk by 1 m each way.
+    let expected = 102.0 * 102.0 - 18.0 * 18.0;
+    assert!(
+        (area(&grown.features, 0) - expected).abs() < 1e-6,
+        "{}",
+        area(&grown.features, 0)
+    );
+}
+
+#[test]
 fn dissolving_by_a_column_makes_one_feature_of_each_value_with_the_values_of_its_first() {
     let folder = tempfile::tempdir().unwrap();
     let at = |x: f64| {
