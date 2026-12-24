@@ -14,7 +14,7 @@ use super::{Local, Parts, ShapesMade, each_row, rows_of};
 use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::features::{Added, Entry, Features, Holds, PairedFeature};
-use crate::job::OnProgress;
+use crate::job::{OnProgress, report};
 use crate::ruler::Ruler;
 
 /// What a feature that meets several of the other's features gets.
@@ -35,6 +35,17 @@ pub enum Matches {
 pub struct LocationJoin {
     /// A feature of the other is a match when it passes one of these.
     pub tests: Vec<Relation>,
+    pub matches: Matches,
+    /// Whether a feature without a match is kept, with no values in the other's columns.
+    pub keep_unmatched: bool,
+}
+
+/// How a join by a column goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnJoin {
+    /// The column of this layer, and that of the other, that must hold the same.
+    pub columns: (usize, usize),
+    /// What a feature gets that matches several rows; [`Matches::Most`] takes the first of them.
     pub matches: Matches,
     /// Whether a feature without a match is kept, with no values in the other's columns.
     pub keep_unmatched: bool,
@@ -142,49 +153,89 @@ impl Features {
                 self.paired(&others.features, made)?
             }
             Matches::Summaries => {
-                let mut added = vec![(
-                    "count".to_owned(),
-                    Added::Whole(kept.iter().map(|it| Some(it.1.len() as i64)).collect()),
-                )];
-                for (column, about) in others.features.info().columns.iter().enumerate() {
-                    if about.holds == Holds::Text {
-                        continue;
-                    }
-                    let values: Vec<Vec<f64>> = (kept.iter())
-                        .map(|(_, places)| {
-                            (places.iter())
-                                .filter_map(|&place| {
-                                    number(others.features.entry(others.row(place), column))
-                                })
-                                .collect()
-                        })
-                        .collect();
-                    let summary = |summary: &dyn Fn(&[f64]) -> f64| {
-                        Added::Number(
-                            (values.iter())
-                                .map(|it| (!it.is_empty()).then(|| summary(it)))
-                                .collect(),
-                        )
-                    };
-                    let sum = |it: &[f64]| it.iter().sum::<f64>();
-                    added.push((format!("{}_sum", about.name), summary(&sum)));
-                    added.push((
-                        format!("{}_mean", about.name),
-                        summary(&|it| sum(it) / it.len() as f64),
-                    ));
-                    added.push((
-                        format!("{}_min", about.name),
-                        summary(&|it| it.iter().copied().fold(f64::INFINITY, f64::min)),
-                    ));
-                    added.push((
-                        format!("{}_max", about.name),
-                        summary(&|it| it.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
-                    ));
-                }
+                let matched: Vec<Vec<usize>> = (kept.iter())
+                    .map(|(_, places)| places.iter().map(|&it| others.row(it)).collect())
+                    .collect();
+                let added = summaries(&others.features, &matched);
                 let rows: Vec<usize> = kept.iter().map(|it| it.0).collect();
                 self.with_added(&rows, added)?
             }
         };
+        Ok(ShapesMade { features, left_out })
+    }
+
+    /// The features of `among`, or all, with the values of the rows of `other` (of `other_among`, or all) that hold the same
+    /// in the columns that `join` names: `other` may be a table without shapes, and its coordinate system does not count.
+    /// An empty value matches nothing. A feature left out for having no match is counted.
+    pub fn join_by_column(
+        &self,
+        other: &Features,
+        join: &ColumnJoin,
+        among: Option<&[usize]>,
+        other_among: Option<&[usize]>,
+        on_progress: OnProgress,
+    ) -> Result<ShapesMade> {
+        let (mine, theirs) = join.columns;
+        let column = |layer: &Features, column: usize, which: &str| {
+            (layer.info().columns.get(column))
+                .map(|it| it.holds)
+                .ok_or_else(|| {
+                    Error::new(format!(
+                        "there is no column {column}: {which} has {}",
+                        layer.info().columns.len()
+                    ))
+                })
+        };
+        let as_text = (column(self, mine, "the first layer")? == Holds::Text)
+            || (column(other, theirs, "the other layer")? == Holds::Text);
+        let rows = rows_of(self, among)?;
+        let other_rows = rows_of(other, other_among)?;
+        report(on_progress, 0, 2)?;
+        let mut by_key: HashMap<Key, Vec<usize>> = HashMap::new();
+        for &row in &other_rows {
+            if let Some(key) = key(other.entry(row, theirs), as_text) {
+                by_key.entry(key).or_default().push(row);
+            }
+        }
+        report(on_progress, 1, 2)?;
+        let mut kept: Vec<(usize, Vec<usize>)> = Vec::with_capacity(rows.len());
+        for &row in &rows {
+            let mut found = (key(self.entry(row, mine), as_text))
+                .and_then(|key| by_key.get(&key).cloned())
+                .unwrap_or_default();
+            if join.matches == Matches::Most {
+                found.truncate(1);
+            }
+            if join.keep_unmatched || !found.is_empty() {
+                kept.push((row, found));
+            }
+        }
+        let left_out = rows.len() - kept.len();
+        let features = match join.matches {
+            Matches::Each | Matches::Most => {
+                let mut made = Vec::new();
+                for (row, found) in &kept {
+                    let theirs: Vec<Option<usize>> = match found.is_empty() {
+                        true => vec![None],
+                        false => found.iter().copied().map(Some).collect(),
+                    };
+                    for other in theirs {
+                        made.push(PairedFeature {
+                            first: Some(*row),
+                            other,
+                            shapes: self.shape_corners(*row),
+                        });
+                    }
+                }
+                self.paired_keeping_unshaped(other, made)?
+            }
+            Matches::Summaries => {
+                let matched: Vec<Vec<usize>> = kept.iter().map(|it| it.1.clone()).collect();
+                let rows: Vec<usize> = kept.iter().map(|it| it.0).collect();
+                self.with_added(&rows, summaries(other, &matched))?
+            }
+        };
+        report(on_progress, 2, 2)?;
         Ok(ShapesMade { features, left_out })
     }
 
@@ -462,6 +513,71 @@ impl Features {
             )?,
             left_out,
         })
+    }
+}
+
+/// A column "count" of how many rows of `other` each feature matched, and for each column of numbers of `other`, the sum,
+/// the mean, the lowest and the highest of the matches, none without a match.
+fn summaries(other: &Features, matched: &[Vec<usize>]) -> Vec<(String, Added)> {
+    let mut added = vec![(
+        "count".to_owned(),
+        Added::Whole(matched.iter().map(|it| Some(it.len() as i64)).collect()),
+    )];
+    for (column, about) in other.info().columns.iter().enumerate() {
+        if about.holds == Holds::Text {
+            continue;
+        }
+        let values: Vec<Vec<f64>> = (matched.iter())
+            .map(|rows| {
+                (rows.iter())
+                    .filter_map(|&row| number(other.entry(row, column)))
+                    .collect()
+            })
+            .collect();
+        let summary = |summary: &dyn Fn(&[f64]) -> f64| {
+            Added::Number(
+                (values.iter())
+                    .map(|it| (!it.is_empty()).then(|| summary(it)))
+                    .collect(),
+            )
+        };
+        let sum = |it: &[f64]| it.iter().sum::<f64>();
+        added.push((format!("{}_sum", about.name), summary(&sum)));
+        added.push((
+            format!("{}_mean", about.name),
+            summary(&|it| sum(it) / it.len() as f64),
+        ));
+        added.push((
+            format!("{}_min", about.name),
+            summary(&|it| it.iter().copied().fold(f64::INFINITY, f64::min)),
+        ));
+        added.push((
+            format!("{}_max", about.name),
+            summary(&|it| it.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
+        ));
+    }
+    added
+}
+
+/// What a column holds, as a join by a column compares it: numbers by their value, whole or not, and texts as they are.
+/// Against a column of texts, a number is the text the table shows for it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Number(u64),
+    Text(String),
+}
+
+fn key(entry: Option<Entry>, as_text: bool) -> Option<Key> {
+    let number = match entry? {
+        Entry::Text("") => return None,
+        Entry::Text(text) => return Some(Key::Text(text.to_owned())),
+        Entry::Whole(whole) => whole as f64,
+        Entry::Number(number) => number,
+    };
+    match as_text {
+        true => Some(Key::Text(crate::identify::number_text(number))),
+        // 0 and -0 are one value.
+        false => Some(Key::Number((number + 0.0).to_bits())),
     }
 }
 

@@ -32,7 +32,7 @@ mod simplify;
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
 pub use groups::{Grouping, Hull};
-pub use joins::{LocationJoin, Matches, Nearest};
+pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
 pub use location::Relation;
 pub use overlay::Overlay;
 

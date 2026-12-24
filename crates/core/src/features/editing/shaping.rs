@@ -325,6 +325,25 @@ impl Features {
     /// one of the layers has no values in the columns of the other. Shapes too small to be one are left out, and so is a
     /// feature left with none. The looks that files give their features are not kept.
     pub(crate) fn paired(&self, other: &Features, made: Vec<PairedFeature>) -> Result<Features> {
+        self.pairing(other, made, false)
+    }
+
+    /// As [`Features::paired`], but a feature that came without shapes is kept without them, as a join by a column keeps
+    /// the rows of a table.
+    pub(crate) fn paired_keeping_unshaped(
+        &self,
+        other: &Features,
+        made: Vec<PairedFeature>,
+    ) -> Result<Features> {
+        self.pairing(other, made, true)
+    }
+
+    fn pairing(
+        &self,
+        other: &Features,
+        made: Vec<PairedFeature>,
+        keep_unshaped: bool,
+    ) -> Result<Features> {
         let mut columns = self.info.columns.clone();
         for column in &other.info.columns {
             columns.push(crate::features::Column {
@@ -347,9 +366,10 @@ impl Features {
             shapes,
         } in made
         {
+            let came_with_shapes = !shapes.is_empty();
             let shapes: Vec<ShapeCorners> =
                 shapes.iter().filter_map(|it| checked(it).ok()).collect();
-            if shapes.is_empty() {
+            if shapes.is_empty() && (came_with_shapes || !keep_unshaped) {
                 continue;
             }
             let mut values = values_in(self, first);

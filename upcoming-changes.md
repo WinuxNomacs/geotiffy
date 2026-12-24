@@ -921,8 +921,15 @@ Progress (on `vector-editing-5`):
   `nearest` with `Nearest` (how many, within what distance; "distance" in metres around a feature in degrees, as buffers are, else in
   the layer's units, as QGIS gives it: this replaces "on the ellipsoid" above for distances). The search widens a window until enough
   are found or it holds all. Columns are added by `Features::with_added`. Three tests, checked against geographiclib for lengths and
-  for distances across the 180th meridian and near a pole; each of the 10 breaks seen to fail at its assertion. Next: step 4b, join
-  by a column and the reader of plain tables.
+  for distances across the 180th meridian and near a pole; each of the 10 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 4b, join by a column** (`shape_tools/joins.rs`). `Features::join_by_column` with `ColumnJoin`
+  (the column of each side, the three ways of matching, `Most` taking the first match, keep those without a match). Numbers match by
+  value, whole or not; against a column of texts a number is the text the table shows; an empty value never matches. Plain tables come
+  through `Features::open_table`: a CSV or TXT without places (`PointTable::open_values`, every column a value, each row a feature
+  without a shape) or any layer of a GeoPackage, tables without shapes included; `Features::open` still refuses both. The rows of a table
+  without shapes stay when it is the first layer of a join. The summaries are shared with the join by location. Two tests (a CSV, and a
+  GeoPackage table written by `test_files::write_database`); each of the 10 breaks seen to fail at its assertion. Next: step 5, the
+  command line.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

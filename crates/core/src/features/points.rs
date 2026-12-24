@@ -568,8 +568,52 @@ impl PointTable {
         Ok((header, count, kept))
     }
 
+    /// The rows of a table as features without shapes, each with the values of all its columns, as a join by a column takes
+    /// them: separator, decimal mark and header as they seem to be.
+    pub fn open_values(path: impl AsRef<Path>, on_progress: OnProgress) -> Result<Features> {
+        let table = Self::read(path)?;
+        let guess = table.guess(None, None);
+        let layout = TableLayout {
+            separator: guess.separator,
+            decimal: guess.decimal,
+            has_header: guess.has_header,
+            east: 0,
+            north: 0,
+            height: None,
+        };
+        (table.rows_read(&layout, false, on_progress))
+            .map_err(|error| error.context(format_args!("cannot read {}", table.path.display())))
+    }
+
     fn points(&self, layout: &TableLayout, on_progress: OnProgress) -> Result<Features> {
-        let (header, _, kept) = self.shape(layout)?;
+        self.rows_read(layout, true, on_progress)
+    }
+
+    /// The rows as features: points at the places of the layout, or with `places` false, without shapes and with every
+    /// column as values.
+    fn rows_read(
+        &self,
+        layout: &TableLayout,
+        places: bool,
+        on_progress: OnProgress,
+    ) -> Result<Features> {
+        let (header, _, kept) = match places {
+            true => self.shape(layout)?,
+            false => {
+                let guess = self.guess(Some(layout.separator), Some(layout.decimal));
+                let count = guess.names.len();
+                if count > MOST_COLUMNS {
+                    return Err(Error::new(format!(
+                        "it has {count} columns, and {MOST_COLUMNS} is the most"
+                    )));
+                }
+                let header = match layout.has_header {
+                    true => self.rows(layout.separator, 1).into_iter().next(),
+                    false => None,
+                };
+                (header, count, (0..count).collect())
+            }
+        };
         let total = self.text.len();
         report(on_progress, 0, 1)?;
 
@@ -640,8 +684,8 @@ impl PointTable {
                     points: 0,
                     lines: 0,
                     polygons: 0,
-                    // A table holds only points.
-                    declared: Some(ShapeKind::Points),
+                    // A table holds only points, or nothing but values.
+                    declared: places.then_some(ShapeKind::Points),
                     without_place: 0,
                     left_out: 0,
                     first_left_out: None,
@@ -650,7 +694,7 @@ impl PointTable {
                     corners: 0,
                     heights: None,
                     columns,
-                    table: Some(layout.clone()),
+                    table: places.then(|| layout.clone()),
                 },
                 corners: Shared::default(),
                 heights: Shared::default(),
@@ -677,24 +721,30 @@ impl PointTable {
             if seen.is_multiple_of(ROWS_AT_ONCE) {
                 report(on_progress, (total + rows.at) / 2, total)?;
             }
-            let read = |column: usize| number(fields.get(column)?, layout.decimal);
-            let place = (read(layout.east).zip(read(layout.north))).filter(|it| is_a_place(*it));
-            let Some(place) = place else {
-                left_out += 1;
-                first_left_out.get_or_insert(line);
-                continue;
-            };
-            let found = &mut reading.found;
-            found.corners.push(place);
-            let mut bytes = size_of::<(f64, f64)>() + 2 * size_of::<u32>();
-            if let Some(height) = layout.height {
-                found.heights.push(read(height).unwrap_or(f64::NAN));
-                bytes += size_of::<f64>();
+            if places {
+                let read = |column: usize| number(fields.get(column)?, layout.decimal);
+                let place =
+                    (read(layout.east).zip(read(layout.north))).filter(|it| is_a_place(*it));
+                let Some(place) = place else {
+                    left_out += 1;
+                    first_left_out.get_or_insert(line);
+                    continue;
+                };
+                let found = &mut reading.found;
+                found.corners.push(place);
+                let mut bytes = size_of::<(f64, f64)>() + 2 * size_of::<u32>();
+                if let Some(height) = layout.height {
+                    found.heights.push(read(height).unwrap_or(f64::NAN));
+                    bytes += size_of::<f64>();
+                }
+                found.rings.push(found.corners.len() as u32);
+                reading.use_memory(bytes)?;
+                reading.end_shape(ShapeKind::Points)?;
+                reading.kinds[ShapeKind::Points as usize] += 1;
+            } else {
+                reading.without_place += 1;
+                reading.use_memory(size_of::<u32>())?;
             }
-            found.rings.push(found.corners.len() as u32);
-            reading.use_memory(bytes)?;
-            reading.end_shape(ShapeKind::Points)?;
-            reading.kinds[ShapeKind::Points as usize] += 1;
             reading.found.ends.push(reading.found.shapes.len() as u32);
             for (index, &column) in kept.iter().enumerate() {
                 let field = fields.get(column).filter(|field| !field.is_empty());

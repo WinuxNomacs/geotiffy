@@ -5,9 +5,10 @@ use std::ops::ControlFlow;
 
 use geo::{Distance, Geodesic, Point};
 use geotiffy_core::{
-    Entry, Features, LocationJoin, Matches, Nearest, Overlay, PointTable, Relation, ShapeKind,
-    transform_point,
+    ColumnJoin, Entry, Features, LocationJoin, Matches, Nearest, Overlay, PointTable, Relation,
+    ShapeKind, transform_point,
 };
+use test_files::{OGRwkbGeometryType, PackageLayer, write_database};
 
 use crate::shape_tools::{area, go_on, layer, read};
 
@@ -852,6 +853,191 @@ fn a_join_by_location_gives_each_match_the_one_that_overlaps_most_or_summaries()
         refused.unwrap_err().to_string(),
         "a join takes the features that meet: apart from all is no test for it"
     );
+}
+
+fn column(features: &Features, name: &str) -> usize {
+    (features.info().columns.iter())
+        .position(|it| it.name == name)
+        .unwrap()
+}
+
+#[test]
+fn a_join_by_a_column_takes_a_plain_table_and_matches_numbers_by_value_and_texts_as_shown() {
+    let folder = tempfile::tempdir().unwrap();
+    let features = with_values(
+        &folder,
+        "fields.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"code": 1, "label": "1"}"#),
+            (
+                square(10.0, 0.0, 20.0, 10.0),
+                r#"{"code": 2, "label": "2.5"}"#,
+            ),
+            (
+                square(20.0, 0.0, 30.0, 10.0),
+                r#"{"code": null, "label": ""}"#,
+            ),
+            (
+                square(30.0, 0.0, 40.0, 10.0),
+                r#"{"code": 7, "label": "seven"}"#,
+            ),
+        ],
+    );
+    let csv = folder.path().join("crops.csv");
+    std::fs::write(
+        &csv,
+        "code,crop,yield\n1,wheat,10\n2,barley,20\n2,oats,30\n,rye,40\n2.5,maize,50\n",
+    )
+    .unwrap();
+    let table = Features::open_table(&csv, None, &mut go_on()).unwrap();
+    assert_eq!(table.len(), 5, "every row, though none has a place");
+    assert!((0..table.len()).all(|row| table.shape_corners(row).is_empty()));
+    let by = |mine: &str, theirs: &str, matches: Matches, keep_unmatched: bool| ColumnJoin {
+        columns: (column(&features, mine), column(&table, theirs)),
+        matches,
+        keep_unmatched,
+    };
+    let join = |how: &ColumnJoin| {
+        (features.join_by_column(&table, how, None, None, &mut go_on())).unwrap()
+    };
+    let crops = |made: &Features| -> Vec<(Option<String>, Option<String>)> {
+        (0..made.len())
+            .map(|row| (text(made, row, "label"), text(made, row, "crop")))
+            .collect()
+    };
+    let pair = |label: &str, crop: Option<&str>| (Some(label.to_owned()), crop.map(str::to_owned));
+
+    let each = join(&by("code", "code", Matches::Each, true));
+    assert_eq!(
+        crops(&each.features),
+        [
+            pair("1", Some("wheat")),
+            pair("2.5", Some("barley")),
+            pair("2.5", Some("oats")),
+            pair("", None),
+            pair("seven", None)
+        ],
+        "2 is not 2.5, and an empty code matches nothing, not even the empty code of rye"
+    );
+    assert_eq!(each.left_out, 0);
+    assert!(
+        is_near(area(&each.features, 2), 100.0),
+        "the feature's own shape"
+    );
+    assert!(
+        (each.features.info().columns.iter()).any(|it| it.name == "code_2"),
+        "the table's column of the same name"
+    );
+    let matched = join(&by("code", "code", Matches::Each, false));
+    assert_eq!(matched.features.len(), 3);
+    assert_eq!(matched.left_out, 2);
+
+    let first = join(&by("code", "code", Matches::Most, false));
+    assert_eq!(
+        crops(&first.features),
+        [pair("1", Some("wheat")), pair("2.5", Some("barley"))]
+    );
+
+    let as_shown = join(&by("label", "code", Matches::Each, false));
+    assert_eq!(
+        crops(&as_shown.features),
+        [pair("1", Some("wheat")), pair("2.5", Some("maize"))],
+        "a text against numbers is compared with the number as the table shows it"
+    );
+
+    let label = column(&features, "label");
+    let itself = ColumnJoin {
+        columns: (label, label),
+        matches: Matches::Each,
+        keep_unmatched: false,
+    };
+    let itself = (features.join_by_column(&features, &itself, None, None, &mut go_on())).unwrap();
+    assert_eq!(
+        (itself.features.len(), itself.left_out),
+        (3, 1),
+        "an empty text matches nothing either"
+    );
+
+    let summaries = join(&by("code", "code", Matches::Summaries, true));
+    let summary = |row: usize| -> Vec<Option<f64>> {
+        ["count", "yield_sum", "yield_mean", "yield_min", "yield_max"]
+            .iter()
+            .map(|it| number(&summaries.features, row, it))
+            .collect()
+    };
+    assert_eq!(summaries.features.len(), 4);
+    assert_eq!(
+        summary(1),
+        [Some(2.0), Some(50.0), Some(25.0), Some(20.0), Some(30.0)]
+    );
+    assert_eq!(summary(3), [Some(0.0), None, None, None, None]);
+
+    // The other way round, the rows without shapes are kept.
+    let back = ColumnJoin {
+        columns: (column(&table, "code"), column(&features, "code")),
+        matches: Matches::Each,
+        keep_unmatched: true,
+    };
+    let rows = (table.join_by_column(&features, &back, None, None, &mut go_on())).unwrap();
+    assert_eq!(rows.features.len(), 5);
+    assert_eq!(text(&rows.features, 2, "label").as_deref(), Some("2.5"));
+    assert!(rows.features.shape_corners(2).is_empty());
+
+    let wrong = ColumnJoin {
+        columns: (0, 9),
+        matches: Matches::Each,
+        keep_unmatched: true,
+    };
+    let refused = features.join_by_column(&table, &wrong, None, None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "there is no column 9: the other layer has 3"
+    );
+}
+
+#[test]
+fn a_join_by_a_column_takes_a_table_without_shapes_from_a_geopackage() {
+    let folder = tempfile::tempdir().unwrap();
+    let features = with_values(
+        &folder,
+        "fields.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"code": 2}"#),
+            (square(10.0, 0.0, 20.0, 10.0), r#"{"code": 1}"#),
+        ],
+    );
+    let package = folder.path().join("owners.gpkg");
+    write_database(
+        &package,
+        "GPKG",
+        &[
+            PackageLayer {
+                name: "plots",
+                epsg: Some(32632),
+                shapes: OGRwkbGeometryType::wkbPoint,
+                features: &[("POINT (5 5)", "plot", 1)],
+            },
+            PackageLayer {
+                name: "owners",
+                epsg: None,
+                shapes: OGRwkbGeometryType::wkbNone,
+                features: &[("", "Ann", 1), ("", "Bo", 2)],
+            },
+        ],
+    );
+    let refused = Features::open_layer(&package, Some("owners"), &mut go_on());
+    assert!(refused.is_err(), "only a join takes a table without shapes");
+    let table = Features::open_table(&package, Some("owners"), &mut go_on()).unwrap();
+    let how = ColumnJoin {
+        columns: (column(&features, "code"), column(&table, "count")),
+        matches: Matches::Each,
+        keep_unmatched: false,
+    };
+    let made = (features.join_by_column(&table, &how, None, None, &mut go_on())).unwrap();
+    let names: Vec<Option<String>> = (0..made.features.len())
+        .map(|row| text(&made.features, row, "name"))
+        .collect();
+    assert_eq!(names, [Some("Bo".to_owned()), Some("Ann".to_owned())]);
 }
 
 #[test]
