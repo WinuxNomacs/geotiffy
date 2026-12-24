@@ -41,6 +41,9 @@ geotiffy centroids fields.gpkg middles.gpkg [--inside] [the options of the shape
 geotiffy simplify fields.gpkg simple.gpkg --tolerance DISTANCE [the options of the shape tools]
 geotiffy densify fields.gpkg dense.gpkg --longest DISTANCE [the options of the shape tools]
 geotiffy fix|outlines|parts fields.gpkg new.gpkg [the options of the shape tools]
+geotiffy delaunay contours.gpkg triangles.gpkg [the options of the shape tools]
+geotiffy voronoi wells.gpkg cells.gpkg [--margin PERCENT] [the options of the shape tools]
+geotiffy interpolate points.gpkg surface.tif --pixel-size SIZE | --like FILE [--by triangles|distance] [--values COLUMN] [--power POWER] [--points COUNT] [--within DISTANCE] [--crs EPSG] [--area ... | --polygons FILE] [--where EXPRESSION] [--layer NAME] [--compression ...] [--layout ...] [--overwrite] [--record] [--json]
 geotiffy clip|difference|intersection|symmetrical-difference|union|split fields.gpkg new.gpkg --with FILE [the options of two files]
 geotiffy crossings roads.gpkg points.gpkg [--with FILE] [the options of two files]
 geotiffy join fields.gpkg new.gpkg --with FILE --on COLUMN [--with-column COLUMN] [--matches each|first|summaries] [--only-matched] [the options of two files]
@@ -1188,6 +1191,7 @@ The command prints how many features it made from how many, and where they are s
 | `result` | The file written |
 | `not_kept` | The notes on what the new file does not keep, as texts |
 | `problems` | For `fix`: what it could not mend, each with its `feature`, counted from 0, and `problem` |
+| `merged` | For `delaunay` and `voronoi`: how many corners lay at the place of a corner of another feature, and became one with it |
 
 ### buffer
 
@@ -1249,6 +1253,23 @@ Makes a line of each ring of the polygons: the outline and each hole. Lines and 
 
 Makes each part of a feature a feature of its own, with the values of the feature: each polygon of a multipolygon, each line of a
 multiline, and each point of a set of points.
+
+### delaunay
+
+Makes the Delaunay triangles over every point of the file and every corner of its lines and polygons, each triangle a polygon whose
+corners have the heights of the points, so that the 3D view shows them as a surface. The edges of lines and of polygons are kept as
+edges of the triangles (breaklines), so that no triangle crosses one: contour lines make a surface that follows them. Where two lines
+cross, the place where they cross becomes a corner, with the height between the ends of the edge of the first feature there. Corners
+at one place are one point, with the mean of their heights; `merged` counts those of different features, and a note says how many.
+The triangles have no values. Fewer than three points in different places, or points that all lie on one line, are refused. The
+triangles are worked out in the coordinates of the file, as QGIS does, also when they are longitudes and latitudes.
+
+### voronoi
+
+Makes a polygon around every point of the file and every corner of its lines and polygons: the area nearer to it than to any other,
+with the values of its feature (of the first, for corners of several features at one place). Lines are no breaklines here. The
+polygons around the outside end at the bounds of the points, widened on each side by `--margin` percent of their width and height, 10
+by default. As for `delaunay`, the polygons are worked out in the coordinates of the file.
 
 ### Tools that take two files
 
@@ -1344,6 +1365,52 @@ otherwise in the units of its coordinate system. A feature inside a polygon is a
 - `--count N`: the nearest N, each a feature of its own, the nearest first.
 - `--within DISTANCE`: only those within this distance.
 - `--only-matched`: leaves out the features with none within the distance.
+
+## interpolate
+
+Makes a GeoTIFF of one band of 32-bit fractions with the values of the points of a file of points, lines or polygons, and of the
+corners of its lines and polygons, in between them. Pixels without a value hold no data. Each pixel takes the value at its middle.
+
+```
+geotiffy interpolate contours.gpkg ground.tif --pixel-size 0.5
+geotiffy interpolate wells.gpkg depth.tif --like ground.tif --by distance --values depth --within 200
+```
+
+- `--by triangles` (the default): on the plane through the three points of the Delaunay triangle the pixel lies in, with the edges of
+  lines and polygons kept as edges of the triangles, as in [delaunay](#delaunay). Pixels outside the triangles have no value.
+- `--by distance`: the mean of the values of the nearest `--points` points (12 by default), each counting by 1 over its distance to
+  `--power` (2 by default). With `--within DISTANCE`, only points this near count, and a pixel without any has no value. A pixel on a
+  point has its value. Lines are no walls here.
+- `--values COLUMN`: a column of numbers that holds the values. Without it, the heights of the points and corners. Corners at one
+  place are one point with the mean of their values, and corners without a value are left out; notes say how many of each.
+- `--where EXPRESSION` and `--layer NAME`, and for a table of points `--columns`, `--separator` and `--decimal`, as for the
+  [shape tools](#shape-tools).
+
+The pixels, as for [convert](#convert):
+
+- `--pixel-size SIZE`: the side of a pixel, in the units of the result's coordinate system. The pixels cover the points, or the area,
+  rounded out to whole pixels.
+- `--crs EPSG`: the coordinate system of the result, when it is not to be that of the file. The points are converted into it first.
+- `--like FILE`: the pixels of another file, instead of `--pixel-size` and `--crs`.
+- `--area W,S,E,N` (with `--area-crs EPSG`) or `--polygons FILE` (with `--polygons-layer NAME`): the part to cover. Pixels with their
+  middle outside the polygons, or outside the area on the pixels of another file, have no value.
+- `--compression`, `--layout`, `--overwrite` and `--record` as for [convert](#convert).
+
+Distances are in the units of the result's coordinate system, and in metres where those are longitudes and latitudes: across, they are
+shortened by the cosine of the latitude in the middle of the pixels. The command prints how many pixels it made from how many points.
+`--json` prints:
+
+| Name | What it holds |
+|---|---|
+| `file` | The file read |
+| `features` | How many features it has |
+| `used` | How many were worked on: those `--where` picks, or all |
+| `points` | How many places with a value the pixels have their values from |
+| `merged` | How many corners lay at the place of another and became one with it |
+| `without_value` | How many places had no value, and were left out |
+| `outside` | How many corners the result's coordinate system cannot hold, which were left out |
+| `width`, `height` | The size of the result, in pixels |
+| `result` | The file written |
 
 ## lineup
 

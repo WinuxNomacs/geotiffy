@@ -9,6 +9,7 @@ mod edit;
 mod edit_features;
 mod flow;
 mod info;
+mod interpolate;
 mod interrupt;
 mod lineup;
 mod not_ground;
@@ -138,6 +139,15 @@ enum Command {
     Hull(shapes::Hulled),
     /// Make a point at the centroid of each feature, or on its surface
     Centroids(shapes::Centred),
+    /// Make the Delaunay triangles over the points of a file and the corners of its lines and polygons, whose edges they
+    /// keep, as polygons with the heights of the points
+    Delaunay(shapes::Plain),
+    /// Make a polygon around each point of a file and each corner of its lines and polygons: the area nearer to it than to
+    /// any other, with the values of its feature
+    Voronoi(shapes::Cells),
+    /// Make a GeoTIFF file of the values of the points of a file, and of the corners of its lines and polygons, in between
+    /// them: on triangles, or from the nearest points
+    Interpolate(Box<interpolate::Arguments>),
     /// Take corners out of lines and polygons, as far as a tolerance allows, keeping the borders that polygons share
     Simplify(shapes::Simplified),
     /// Put corners into the edges of lines and polygons, so that no edge is longer than a distance
@@ -234,6 +244,9 @@ fn main() -> ExitCode {
         Some(Command::Densify(arguments)) => shapes::densify(&arguments),
         Some(Command::Fix(arguments)) => shapes::fix(&arguments),
         Some(Command::Outlines(arguments)) => shapes::outlines(&arguments),
+        Some(Command::Delaunay(arguments)) => shapes::delaunay(&arguments),
+        Some(Command::Voronoi(arguments)) => shapes::voronoi(&arguments),
+        Some(Command::Interpolate(arguments)) => interpolate::run(&arguments),
         Some(Command::Parts(arguments)) => shapes::parts(&arguments),
         Some(Command::Clip(arguments)) => two_layers::clip(&arguments),
         Some(Command::Difference(arguments)) => two_layers::difference(&arguments),
