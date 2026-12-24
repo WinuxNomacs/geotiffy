@@ -1041,6 +1041,11 @@ Progress (on `vector-editing-6`):
   (the cell of each corner made by cutting the rectangle with the line halfway to each of its neighbours in the triangles), with
   `left_out` counting corners of features at the place of another's. Two engine tests in `crates/core/tests/triangles_and_interpolation.rs`;
   each of the 13 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 2, breaklines** (`triangulation/breaklines.rs`: `Mesh::keep`, each line followed from one end,
+  the edges it crosses flipped as Sloan does, then Delaunay again by flips that never cross a line kept; a line through a point kept as
+  its pieces; one across a line kept refused with the place). `Corners::cut_lines` in `shape_tools/triangulated.rs` cuts the edges of
+  lines and polygons where they cross or meet a corner, the new corner taking the value between the ends of the first's edge, so that
+  `Features::delaunay` keeps them all. Two unit tests and one engine test; each of the 9 breaks seen to fail at its assertion.
 
 Decided by the user, 2026-12-24:
 - **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never
