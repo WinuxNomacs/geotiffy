@@ -300,7 +300,18 @@ docker run --rm -v "${PWD}:/src:ro" -v geotiffy-cargo-el9:/cache -v "${out}:/out
 Then in WSL: `run-in-wsl.sh <program> <file.tif> <picture.png>`. Expect "still open when its time was up" twice, and the
 same picture as on Windows. After a change to what the window remembers, also
 `restart-in-wsl.sh <program> <file.tif> <picture.png>`: expect "closed when asked: good", the file in `recent`, and the picture of
-an empty map that lists it under "Opened last:". Mesa's `libEGL` warnings are normal in WSL. Don't capture WSL's windows from Windows: that
+an empty map that lists it under "Opened last:". Mesa's `libEGL` warnings are normal in WSL.
+
+If both runs end at once ("Connection reset by peer", "Failed to open connection to X server") and `/tmp/.X11-unix` is empty, WSLg
+restarted after the distro did, and its sockets are only under `/mnt/wslg`. Don't restart WSL, which stops Docker and whatever else the
+user runs there: point the run at them, in a mount namespace of its own that changes nothing else:
+
+```bash
+WAYLAND_DISPLAY=/mnt/wslg/runtime-dir/wayland-0 unshare --user --map-root-user --mount sh -c \
+  'mount --bind /mnt/wslg/.X11-unix /tmp/.X11-unix && bash .claude/skills/check-window/run-in-wsl.sh <program> <file.tif> <picture.png>'
+```
+
+Don't capture WSL's windows from Windows: that
 once kept showing the first frame while the program had long gone on.
 
 The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through XTest (`press-x11.py`), which, unlike Windows,
