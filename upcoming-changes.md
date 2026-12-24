@@ -908,6 +908,13 @@ Progress (on `vector-editing-5`):
   layers of polygons). Points and the kept corners of lines keep their heights; a cut gets the height between the ends of its edge.
   A layer of both layers' columns is made by `Features::paired` (`features/editing/shaping.rs`), a taken name getting `_2`. Three
   tests, each of the 12 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 3, lines** (`shape_tools/lines.rs`, `shape_tools/noding.rs`). `Features::crossings` (a point for each
+  place two lines meet, with the values of both; without another layer, the lines of one against one another, each pair once),
+  `Features::split` (lines and polygons cut by the other's lines, each piece a feature), `Features::enclosed` (polygons from a network,
+  without values). `geo`'s sweep is not used: its iterator calls itself again for each interval it ends, so many segments could take it
+  past the stack, which cannot be caught; segments go into an R-tree and meet through `geo`'s `line_intersection`. The polygonizer is our
+  own: lines cut where they meet, dangles and bridges (Tarjan's, without recursion) taken out, faces traced, holes given to the smallest
+  face around them. Four unit tests and three engine tests; each of the 13 breaks seen to fail at its assertion.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

@@ -525,3 +525,213 @@ fn a_symmetrical_difference_and_a_union_cover_each_place_once() {
         "the other layer has no polygons to cut with"
     );
 }
+
+/// The points of a feature, and the names of the two lines that cross there.
+type Crossing = (Vec<(f64, f64)>, Option<String>, Option<String>);
+
+#[test]
+fn lines_cross_at_points_with_the_values_of_both_and_the_height_between_the_ends_of_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let rivers = with_values(
+        &folder,
+        "rivers.geojson",
+        &[
+            (line(&[(0.0, 5.0), (10.0, 5.0)]), r#"{"name": "river"}"#),
+            (line(&[(20.0, 0.0), (20.0, 10.0)]), r#"{"name": "far"}"#),
+        ],
+    );
+    let roads = with_values(
+        &folder,
+        "roads.geojson",
+        &[
+            (
+                line_with_heights(&[(0.0, 0.0, 0.0), (10.0, 10.0, 10.0)]),
+                r#"{"name": "rising"}"#,
+            ),
+            // Down to the river and back, from one corner on it: one point, not two.
+            (
+                line(&[(2.0, 3.0), (5.0, 5.0), (8.0, 3.0)]),
+                r#"{"name": "dipping"}"#,
+            ),
+            (line(&[(0.0, 20.0), (10.0, 20.0)]), r#"{"name": "apart"}"#),
+        ],
+    );
+    let made = (roads.crossings(Some(&rivers), None, None, &mut go_on())).unwrap();
+    let found: Vec<Crossing> = (0..made.features.len())
+        .map(|row| {
+            (
+                points(&made.features, row),
+                text(&made.features, row, "name"),
+                text(&made.features, row, "name_2"),
+            )
+        })
+        .collect();
+    let at = |x: f64, y: f64, first: &str| {
+        (
+            vec![(x, y)],
+            Some(first.to_owned()),
+            Some("river".to_owned()),
+        )
+    };
+    assert_eq!(found, [at(5.0, 5.0, "rising"), at(5.0, 5.0, "dipping")]);
+    let height = made.features.shape_corners(0)[0].rings[0][0].height;
+    assert!(is_near(height, 5.0), "{height}");
+
+    // The lines of one layer against one another: each pair once.
+    let star = with_values(
+        &folder,
+        "star.geojson",
+        &[
+            (line(&[(0.0, 0.0), (10.0, 10.0)]), r#"{"name": "a"}"#),
+            (line(&[(0.0, 10.0), (10.0, 0.0)]), r#"{"name": "b"}"#),
+            (line(&[(0.0, 5.0), (10.0, 5.0)]), r#"{"name": "c"}"#),
+        ],
+    );
+    let made = (star.crossings(None, None, None, &mut go_on())).unwrap();
+    let pairs: Vec<(Option<String>, Option<String>)> = (0..made.features.len())
+        .map(|row| {
+            (
+                text(&made.features, row, "name"),
+                text(&made.features, row, "name_2"),
+            )
+        })
+        .collect();
+    let pair = |a: &str, b: &str| (Some(a.to_owned()), Some(b.to_owned()));
+    assert_eq!(pairs, [pair("a", "b"), pair("a", "c"), pair("b", "c")]);
+    let some = (star.crossings(None, Some(&[2, 0]), None, &mut go_on())).unwrap();
+    assert_eq!(some.features.len(), 1, "only between the two chosen");
+
+    let fields = shapes(&folder, "fields.geojson", &[square(0.0, 0.0, 10.0, 10.0)]);
+    let refused = fields.crossings(Some(&rivers), None, None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "the first layer has no lines"
+    );
+}
+
+#[test]
+fn split_cuts_lines_and_polygons_where_the_others_lines_cross_them_and_leaves_the_rest_as_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    let blade = shapes(
+        &folder,
+        "blade.geojson",
+        &[line(&[(5.0, -5.0), (5.0, 15.0)])],
+    );
+    let holed = r#"{"type": "Polygon", "coordinates": [[[0, 20], [10, 20], [10, 30], [0, 30], [0, 20]],
+        [[4, 24], [6, 24], [6, 26], [4, 26], [4, 24]]]}"#;
+    let features = with_values(
+        &folder,
+        "features.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"name": "field"}"#),
+            (
+                line_with_heights(&[(0.0, 2.0, 0.0), (10.0, 2.0, 10.0)]),
+                r#"{"name": "road"}"#,
+            ),
+            (
+                line(&[(0.0, 8.0), (5.0, 9.0), (10.0, 8.0)]),
+                r#"{"name": "bent"}"#,
+            ),
+            (line(&[(20.0, 0.0), (30.0, 0.0)]), r#"{"name": "far"}"#),
+            (point((1.0, 1.0)), r#"{"name": "well"}"#),
+        ],
+    );
+    let made = (features.split(&blade, None, None, &mut go_on())).unwrap();
+    let names: Vec<Option<String>> = (0..made.features.len())
+        .map(|row| text(&made.features, row, "name"))
+        .collect();
+    let named = |name: &str| Some(name.to_owned());
+    assert_eq!(
+        names,
+        [
+            named("field"),
+            named("field"),
+            named("road"),
+            named("road"),
+            named("bent"),
+            named("bent"),
+            named("far"),
+            named("well")
+        ]
+    );
+    assert!(is_near(area(&made.features, 0), 50.0) && is_near(area(&made.features, 1), 50.0));
+    assert_eq!(
+        ends(&made.features, 2),
+        [[(0.0, 2.0, 0.0), (5.0, 2.0, 5.0)]]
+    );
+    assert_eq!(
+        ends(&made.features, 3),
+        [[(5.0, 2.0, 5.0), (10.0, 2.0, 10.0)]]
+    );
+    // Cut at its own corner.
+    let bent: Vec<usize> = lines(&made.features, 4)
+        .iter()
+        .chain(&lines(&made.features, 5))
+        .map(Vec::len)
+        .collect();
+    assert_eq!(bent, [2, 2]);
+    assert_eq!(made.features.shape_corners(6), features.shape_corners(3));
+
+    let long_blade = shapes(
+        &folder,
+        "long.geojson",
+        &[line(&[(5.0, 15.0), (5.0, 35.0)])],
+    );
+    let with_hole = with_values(&folder, "holed.geojson", &[(holed.to_owned(), "{}")]);
+    let halves = (with_hole.split(&long_blade, None, None, &mut go_on())).unwrap();
+    assert_eq!(halves.features.len(), 2);
+    for row in 0..2 {
+        assert!(
+            is_near(area(&halves.features, row), 50.0 - 2.0),
+            "{}",
+            area(&halves.features, row)
+        );
+    }
+    let refused = features.split(&with_hole, None, None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "the other layer has no lines to split with"
+    );
+}
+
+#[test]
+fn lines_that_enclose_areas_together_become_polygons_without_values() {
+    let folder = tempfile::tempdir().unwrap();
+    let network = with_values(
+        &folder,
+        "network.geojson",
+        &[
+            (line(&[(0.0, 3.0), (10.0, 3.0)]), r#"{"name": "a"}"#),
+            (line(&[(0.0, 7.0), (10.0, 7.0)]), r#"{"name": "b"}"#),
+            (line(&[(3.0, 0.0), (3.0, 10.0)]), r#"{"name": "c"}"#),
+            (line(&[(7.0, 0.0), (7.0, 10.0)]), r#"{"name": "d"}"#),
+            (
+                line(&[
+                    (20.0, 0.0),
+                    (30.0, 0.0),
+                    (30.0, 10.0),
+                    (20.0, 10.0),
+                    (20.0, 0.0),
+                ]),
+                r#"{"name": "ring"}"#,
+            ),
+        ],
+    );
+    let made = (network.enclosed(None, &mut go_on())).unwrap();
+    let mut areas: Vec<f64> = (0..made.features.len())
+        .map(|row| area(&made.features, row))
+        .collect();
+    areas.sort_by(f64::total_cmp);
+    assert_eq!(areas, [16.0, 100.0]);
+    assert!(made.features.info().columns.is_empty());
+    assert_eq!(made.features.info().crs, network.info().crs);
+    let only_some = (network.enclosed(Some(&[0, 1, 2]), &mut go_on())).unwrap();
+    assert_eq!(only_some.features.len(), 0, "three lines enclose nothing");
+
+    let points = shapes(&folder, "points.geojson", &[point((1.0, 1.0))]);
+    let refused = points.enclosed(None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "there are no lines to make polygons of"
+    );
+}

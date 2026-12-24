@@ -369,6 +369,19 @@ impl Features {
         Ok(new)
     }
 
+    /// A new layer of features a tool made, in their order, in the coordinate system of this one, without columns.
+    pub(crate) fn unvalued(&self, made: Vec<Vec<ShapeCorners>>) -> Result<Features> {
+        let none = self.blank(Vec::new());
+        let made = (made.into_iter())
+            .map(|shapes| PairedFeature {
+                first: None,
+                other: None,
+                shapes,
+            })
+            .collect();
+        none.paired(&none, made)
+    }
+
     /// A layer like this one, in its coordinate system, with these columns and no features.
     fn blank(&self, columns: Vec<crate::features::Column>) -> Features {
         let mut empty = self.clone();
