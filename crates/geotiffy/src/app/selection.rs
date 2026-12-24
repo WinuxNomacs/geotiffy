@@ -11,7 +11,7 @@ use geotiffy_core::{Area, Features, LayerData, LayerId, LineFile, Reach, VectorS
 use super::identify::{Ring, draw_rings, rings};
 use super::jobs::{Job, Progress};
 use super::measuring::Measuring;
-use super::shaping::{Recipe, made_text};
+use super::shaping::{Other, Recipe, assuming, made_text, system_of};
 use super::table::{Combine, Outlined, PickBy};
 use super::view::{Placing, View};
 use super::{App, CLICK_REACH, open_dialog, saving};
@@ -336,8 +336,25 @@ impl App {
         let features = shown.features.clone();
         let rows = only_selected.then(|| shown.selected.rows().iter().copied().collect::<Vec<_>>());
         let look = recipe.is_none().then(|| vector.style.clone());
-        // The tools work in the system the map takes the features in.
-        let crs = vector.crs().or(self.map.crs()).cloned();
+        // The tools work in the system the map takes the features in, the other layer's too.
+        let crs = system_of(&self.map, layer);
+        let other = match recipe.as_ref().and_then(Recipe::with) {
+            None => None,
+            Some(with) => match &with.other {
+                Other::Table(table) => Some((table.clone(), None, None)),
+                Other::Layer(other) => {
+                    let Some(shown) = self.vectors.get(other) else {
+                        let gone = "The other layer is no longer on the map.";
+                        self.messages.push(gone.into());
+                        return;
+                    };
+                    let selected = shown.selected.rows().iter().copied();
+                    let rows = with.only_selected.then(|| selected.collect::<Vec<_>>());
+                    let crs = system_of(&self.map, *other);
+                    Some((shown.features.clone(), crs, rows))
+                }
+            },
+        };
         let making: Option<(Progress, Arc<AtomicBool>)> = recipe
             .is_some()
             .then(|| (Progress::default(), Arc::default()));
@@ -365,20 +382,24 @@ impl App {
             let (features, rows, told) = match recipe {
                 None => (features, rows, None),
                 Some(recipe) => {
-                    let source = match crs {
-                        Some(crs) if features.info().crs.is_none() => {
-                            Arc::new((*features).clone().assuming(crs))
-                        }
-                        _ => features,
+                    let source = assuming(features, crs);
+                    let (other, other_rows) = match other {
+                        Some((other, crs, rows)) => (assuming(other, crs), rows),
+                        None => (source.clone(), None),
                     };
                     let used = rows.as_ref().map_or(source.len(), Vec::len);
-                    let made =
-                        recipe.make(&source, rows.as_deref(), &mut |done| progress.report(done));
+                    let why = recipe.left_out_as();
+                    let made = recipe.make(
+                        &source,
+                        rows.as_deref(),
+                        (&other, other_rows.as_deref()),
+                        &mut |done| progress.report(done),
+                    );
                     let (made, problems) = match made {
                         Err(error) if error.is_cancelled() => return Ok(None),
                         made => made.map_err(|error| cannot(&error))?,
                     };
-                    let told = made_text(used, &made, &problems, &file);
+                    let told = made_text((used, why), &made, &problems, &file);
                     (Arc::new(made.features), None, Some(told))
                 }
             };

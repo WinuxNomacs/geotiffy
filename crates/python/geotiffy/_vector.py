@@ -418,6 +418,7 @@ class Vector:
         self,
         path: Path,
         *,
+        enclosed: bool = False,
         where: str | None = None,
         rows: Sequence[int] | None = None,
         layer: str | None = None,
@@ -425,8 +426,11 @@ class Vector:
         progress: Callable[[float], None] | None = None,
     ) -> MadeShapes:
         """Closes each line into a polygon by joining its ends, into a new file as `buffer` writes one. A line of fewer than
-        three corners makes none, and is counted in `left_out`."""
-        return self._make(("polygons", None, [], False), path, where, rows, layer, overwrite, progress)
+        three corners makes none, and is counted in `left_out`.
+
+        enclosed: rather a polygon of each area that the lines enclose together, cut where they cross or meet, as QGIS's
+            "Polygonize" makes them, without values or heights. Lines that lead nowhere enclose none."""
+        return self._make(("polygons", None, [], bool(enclosed)), path, where, rows, layer, overwrite, progress)
 
     def parts(
         self,
@@ -459,6 +463,309 @@ class Vector:
         crs: an EPSG code, a `Crs` or a `pyproj.CRS`."""
         tool: Tool = ("reproject", None, [to_crs(crs).to_json()], False)
         return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def clip(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Keeps the parts of the features inside the polygons of another layer, with their own values, into a new file as
+        `buffer` writes one. Points on an outline are inside; kept corners keep their heights, and a corner where a line is
+        cut gets the height between the ends of its edge.
+
+        roads_in_town = roads.clip("roads-in-town.gpkg", town)
+
+        other: a layer that `geotiffy.open_vector` or `geotiffy.open_points` read, which may be this one. It is taken into the
+            coordinate system of this one; one without a coordinate system beside one with is a `geotiffy.Error`, so give a
+            table of points its own with `open_points(..., crs=)`.
+        other_where, other_rows: only those of its features, as `where` and `rows` are for this layer's.
+
+        A piece left with no shape is counted in `left_out`. The other tools that take a layer take these too."""
+        return self._pair(
+            ("clip", None, [], False), path, other, where, rows, other_where, other_rows, layer, overwrite, progress
+        )
+
+    def difference(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Keeps the parts of the features outside the polygons of another layer, with their own values, as `clip` does."""
+        tool: Tool = ("difference", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def intersection(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes a feature of each part where a feature overlaps a polygon of another layer, with the values of both, as
+        `clip` cuts them. The columns are those of this layer, then those of the other: a name this one has already gets
+        `_2`, or the next number that is free."""
+        tool: Tool = ("intersection", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def symmetrical_difference(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Keeps what only one of two layers of polygons covers, each piece with the values of the layer it came from, and
+        the columns of both, as `intersection` names them."""
+        tool: Tool = ("symmetrical_difference", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def union(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Covers two layers of polygons together, each place once: where they overlap with the values of both, and
+        elsewhere with those of one."""
+        tool: Tool = ("union", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def split(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Cuts the lines and polygons where the lines of another layer cross them, each piece a feature with the values of
+        its own, into a new file as `clip` writes one. A feature that no line crosses is kept as it is."""
+        tool: Tool = ("split", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def crossings(
+        self,
+        path: Path,
+        other: Vector | None = None,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes a point where the lines cross those of another layer, with the values of both, or without `other`, where
+        they cross each other, between two features, once for each pair. A point takes the height between the ends of this
+        layer's edge there."""
+        tool: Tool = ("crossings", None, [], False)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def join(
+        self,
+        path: Path,
+        other: Vector | Path,
+        on: str,
+        *,
+        other_column: str | None = None,
+        matches: str = "each",
+        only_matched: bool = False,
+        other_layer: str | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Gives each feature the values of the rows of another layer or table that hold the same in a column, into a new
+        file as `clip` writes one. Numbers match by their value, a whole number and a number alike; a text against a number
+        is compared with the number as the table shows it; an empty value matches nothing.
+
+        named = fields.join("named.gpkg", "owners.csv", "parcel", other_column="id")
+
+        other: a layer, or the path of a plain table: a CSV or TXT file, whose columns are all values, or a table of a
+            GeoPackage without shapes, named by `other_layer`.
+        on: the column of this layer, and of the other unless `other_column` names its own.
+        matches: what a feature gets that matches several rows: "each" (a feature for each, with its values), "first", or
+            "summaries" (their count, in "count", and the sum, mean, lowest and highest of each column of numbers, in
+            "<column>_sum", "_mean", "_min" and "_max").
+        only_matched: leave out the features without a match, rather than keep them with empty values, and count them in
+            `left_out`."""
+        if not isinstance(on, str) or not isinstance(other_column, str | None) or not isinstance(matches, str):
+            raise TypeError("on, other_column and matches are texts")
+        if other_layer is not None and not isinstance(other_layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {other_layer!r}")
+        tool: Tool = ("join", None, [on, on if other_column is None else other_column, matches], not only_matched)
+        table: tuple[str, str | None] | None = None
+        if isinstance(other, Vector):
+            if other_layer is not None:
+                raise ValueError("other_layer is for the path of a table: a layer read already has its own")
+        elif isinstance(other, str | os.PathLike):
+            table = (to_path(other), other_layer)
+        else:
+            raise TypeError(f"join takes a layer or the path of a table, and not {type(other).__name__}")
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress, table)
+
+    def join_location(
+        self,
+        path: Path,
+        other: Vector,
+        tests: Sequence[str] = ("intersects",),
+        *,
+        matches: str = "each",
+        only_matched: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Gives each feature the values of the features of another layer that pass one of the tests against it, as
+        `select_by_location` takes them but "apart", into a new file as `clip` writes one.
+
+        matches: "each", "most" (the one it overlaps most: by area where both are polygons, else by the length of its lines
+            inside a polygon, else the first) or "summaries", as for `join`.
+        only_matched: as for `join`."""
+        if not isinstance(matches, str):
+            raise TypeError("matches is a text")
+        tool: Tool = ("join_location", None, [matches, *_names(tests)], not only_matched)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def count_in(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        weight: str | None = None,
+        lengths: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Gives each polygon the number of the other layer's points inside it, in "count", into a new file as `clip` writes
+        one. A point on the outline of two polygons counts for both.
+
+        weight: also the sum of this column of the points, in "<column>_sum".
+        lengths: rather the length of the other's lines inside each polygon, in "length", measured as `$length` does, and
+            how many lines lie in it, in "count"."""
+        if weight is not None and lengths:
+            raise ValueError("count_in sums a column of points or the lengths of lines, not both")
+        tool: Tool = ("count_in", None, [] if weight is None else _names(weight), bool(lengths))
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def nearest(
+        self,
+        path: Path,
+        other: Vector,
+        *,
+        count: int = 1,
+        within: float | None = None,
+        only_matched: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Gives each feature the values of the nearest of the other layer's features, and in "distance" how far it is,
+        between the closest points of the two shapes, into a new file as `clip` writes one. A feature inside a polygon is at
+        0.
+
+        count: the nearest few, each a feature of its own, the nearest first.
+        within: only those within this distance, which is a distance as for `buffer`, as "distance" is.
+        only_matched: leave out the features with none within it, and count them in `left_out`."""
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise TypeError(f"a count is a whole number, and not {count!r}")
+        number = None if within is None else float(within)
+        tool: Tool = ("nearest", number, [str(count)], not only_matched)
+        return self._pair(tool, path, other, where, rows, other_where, other_rows, layer, overwrite, progress)
+
+    def select_by_location(
+        self,
+        other: Vector,
+        tests: Sequence[str] = ("intersects",),
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        other_where: str | None = None,
+        other_rows: Sequence[int] | None = None,
+        progress: Callable[[float], None] | None = None,
+    ) -> list[int]:
+        """The numbers of the features, counted from 0, that lie against at least one of the features of another layer as
+        one of the tests says, as `select` gives them.
+
+        inside = buildings.select_by_location(parcels, ["within"], other_where="owner = 'town'")
+
+        tests: "intersects" (a point in common), "touches" (they meet only on their outlines or the ends of lines),
+            "within" (inside it: a point on the outline is not), "contains" (the other inside it), "crosses" (a line across
+            another, or from inside a polygon to outside), "overlaps" (of the same kind, sharing part of their inside, each
+            with a part the other has not), "equals" (the same place, whatever the corners) or "apart" (no point in common
+            with any of them).
+        where, rows: only among these features, as for `save`.
+        other, other_where, other_rows: as for `clip`."""
+        other_chosen = self._others(other, other_where, other_rows)
+        return _engine.select_by_location(
+            self._read(),
+            other._read(),
+            _names(tests),
+            self._chosen(where, rows),
+            other_chosen,
+            other_where,
+            progress,
+            _definition(self._assumed),
+            _definition(other._assumed),
+        )
 
     def check_shapes(self, *, where: str | None = None, rows: Sequence[int] | None = None) -> list[ShapeProblem]:
         """What breaks the rules of simple features (OGC) in the shapes of the features, or of those of `where` or `rows`:
@@ -519,6 +826,68 @@ class Vector:
             warnings.warn(f"{file}: {note}", NotKept, stacklevel=3)
         problems_told = tuple(ShapeProblem(feature, problem) for feature, problem in problems)
         return MadeShapes(self._opened(file, layer), made, left_out, problems_told)
+
+    def _others(self, other: Vector, where: str | None, rows: Sequence[int] | None) -> list[int] | None:
+        """The rows of the other layer: those of `rows`, or `None`, since the engine picks those of `where` itself."""
+        if not isinstance(other, Vector):
+            raise TypeError(f"the other is a layer that geotiffy.open_vector read, and not {type(other).__name__}")
+        if where is not None and rows is not None:
+            raise ValueError("a tool takes the other's features of other_where or of other_rows, not both")
+        if where is not None and not isinstance(where, str):
+            raise TypeError(f"an expression is a text, and not {where!r}")
+        return None if rows is None else [int(row) for row in rows]
+
+    def _pair(
+        self,
+        tool: Tool,
+        path: Path,
+        other: Vector | Path | None,
+        where: str | None,
+        rows: Sequence[int] | None,
+        other_where: str | None,
+        other_rows: Sequence[int] | None,
+        layer: str | None,
+        overwrite: bool,
+        progress: Callable[[float], None] | None,
+        table: tuple[str, str | None] | None = None,
+    ) -> MadeShapes:
+        """Runs a tool of the engine that takes another layer, or a table, and opens what it wrote."""
+        if layer is not None and not isinstance(layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+        chosen = self._chosen(where, rows)
+        if table is not None:
+            if other_where is not None and other_rows is not None:
+                raise ValueError("a tool takes the other's features of other_where or of other_rows, not both")
+            given: _engine.Placed | tuple[str, str | None] | None = table
+            other_chosen = None if other_rows is None else [int(row) for row in other_rows]
+            other_assumed = None
+        elif other is None:
+            if other_where is not None or other_rows is not None:
+                raise ValueError("other_where and other_rows are for another layer")
+            given, other_chosen, other_assumed = None, None, None
+        elif isinstance(other, Vector):
+            other_chosen = self._others(other, other_where, other_rows)
+            given, other_assumed = other._read(), _definition(other._assumed)
+        else:
+            raise TypeError(f"the other is a layer that geotiffy.open_vector read, and not {type(other).__name__}")
+        file = to_path(path)
+        made, left_out, _, notes = _engine.pair_shapes(
+            self._read(),
+            given,
+            tool,
+            file,
+            chosen,
+            other_chosen,
+            other_where,
+            layer,
+            overwrite,
+            progress,
+            _definition(self._assumed),
+            other_assumed,
+        )
+        for note in notes:
+            warnings.warn(f"{file}: {note}", NotKept, stacklevel=3)
+        return MadeShapes(self._opened(file, layer), made, left_out)
 
     def _name(self) -> str:
         """What the column "layer" of a merge calls it: the name of its layer, or of its file."""

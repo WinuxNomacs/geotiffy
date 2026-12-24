@@ -135,3 +135,157 @@ def test_a_table_of_points_is_worked_on_in_the_coordinate_system_it_was_given(tm
     assert rounded(rings.vector.bounds) == (499990, 4999990, 500110, 5000010)
     merged = wells.merge([wells], tmp_path / "twice.gpkg")
     assert (merged.feature_count, merged.crs.epsg) == (4, 32632)
+
+
+def line(*corners):
+    return {"type": "LineString", "coordinates": [list(corner) for corner in corners]}
+
+
+def point(x, y):
+    return {"type": "Point", "coordinates": [x, y]}
+
+
+@pytest.fixture
+def cutter(tmp_path):
+    """A polygon from 5 to 35 east, over all three squares."""
+    polygon = {"type": "Polygon", "coordinates": [[[5, 0], [35, 0], [35, 10], [5, 10], [5, 0]]]}
+    return layer(tmp_path / "cutter.geojson", (polygon, {"zone": "z"}))
+
+
+def picked(made, where):
+    return len(made.vector.select(where))
+
+
+def test_features_are_cut_and_overlaid_with_those_of_another_layer(squares, cutter, tmp_path):
+    clipped = squares.clip(tmp_path / "clipped.gpkg", cutter)
+    assert (clipped.made, clipped.left_out) == (3, 0)
+    assert [column.name for column in clipped.vector.columns] == ["kind", "height"]
+    assert rounded(clipped.vector.bounds) == (5, 0, 35, 10)
+    outside = squares.difference(tmp_path / "outside.gpkg", cutter)
+    assert (outside.made, outside.left_out) == (2, 1)
+    both = squares.intersection(tmp_path / "both.gpkg", cutter)
+    assert [column.name for column in both.vector.columns] == ["kind", "height", "zone"]
+    assert picked(both, "zone = 'z' and kind = 'a'") == 2
+    assert squares.symmetrical_difference(tmp_path / "one.gpkg", cutter).made == 3
+    assert squares.union(tmp_path / "union.gpkg", cutter).made == 6
+    some = squares.clip(tmp_path / "some.gpkg", cutter, where="kind = 'b'", other_where="zone = 'z'")
+    assert some.made == 1
+    assert squares.clip(tmp_path / "none.gpkg", cutter, other_rows=[]).made == 0
+    # The same name in both gets a number.
+    itself = squares.intersection(tmp_path / "itself.gpkg", squares, rows=[0], other_rows=[0])
+    assert [column.name for column in itself.vector.columns] == ["kind", "height", "kind_2", "height_2"]
+
+    with pytest.raises(geotiffy.Error, match="the other layer has no polygons to cut with"):
+        cutter.clip(tmp_path / "x.gpkg", layer(tmp_path / "dots.geojson", (point(1, 1), {})))
+    with pytest.raises(TypeError, match=r"the other is a layer that geotiffy\.open_vector read"):
+        squares.clip(tmp_path / "x.gpkg", "cutter.geojson")
+    with pytest.raises(ValueError, match="other_where or of other_rows, not both"):
+        squares.clip(tmp_path / "x.gpkg", cutter, other_where="zone = 'z'", other_rows=[0])
+    with pytest.raises(ValueError, match="there is no feature 5: there are 1"):
+        squares.clip(tmp_path / "x.gpkg", cutter, other_rows=[5])
+
+
+def test_lines_cross_split_and_enclose(squares, tmp_path):
+    lines = layer(
+        tmp_path / "lines.geojson",
+        (line((0, 5), (40, 5)), {"name": "h"}),
+        (line((15, 0), (15, 10)), {"name": "v"}),
+        (line((25, -5), (25, 15)), {"name": "w"}),
+    )
+    crossings = lines.crossings(tmp_path / "crossings.gpkg")
+    assert (crossings.made, crossings.vector.with_points) == (2, 2)
+    across = lines.crossings(tmp_path / "across.gpkg", lines, where="name <> 'h'", other_where="name = 'h'")
+    assert across.made == 2
+    assert {feature.values["name_2"] for feature in across.vector.features()} == {"h"}
+    assert squares.split(tmp_path / "split.gpkg", lines).made == 8
+    ring = layer(
+        tmp_path / "ring.geojson",
+        (line((0, 0), (10, 0), (10, 10)), {}),
+        (line((10, 10), (0, 10), (0, 0)), {}),
+        (line((3, -1), (3, 11)), {}),
+    )
+    enclosed = ring.lines_to_polygons(tmp_path / "enclosed.gpkg", enclosed=True)
+    assert (enclosed.made, enclosed.vector.with_polygons) == (2, 2)
+    assert picked(enclosed, "$area > 69 and $area < 71") == 1
+    with pytest.raises(ValueError, match="other_where and other_rows are for another layer"):
+        lines.crossings(tmp_path / "x.gpkg", other_where="name = 'h'")
+
+
+def test_features_take_the_values_of_those_that_match_by_a_column_or_by_location(squares, cutter, tmp_path):
+    kinds = tmp_path / "kinds.csv"
+    kinds.write_text("kind,label\na,Alpha\nb,Beta\na,Again\n")
+    joined = squares.join(tmp_path / "joined.gpkg", kinds, "kind")
+    assert joined.made == 5
+    assert [column.name for column in joined.vector.columns] == ["kind", "height", "kind_2", "label"]
+    first = squares.join(tmp_path / "first.gpkg", kinds, "kind", matches="first", other_where="label <> 'Alpha'")
+    assert [feature.values["label"] for feature in first.vector.features()] == ["Again", "Again", "Beta"]
+    summaries = squares.join(tmp_path / "summaries.gpkg", squares, "kind", matches="summaries")
+    assert [feature.values["count"] for feature in summaries.vector.features()] == [2, 2, 1]
+    assert [feature.values["height_sum"] for feature in summaries.vector.features()] == [3, 3, 3]
+    owners = tmp_path / "owners.csv"
+    owners.write_text("code,owner\n3,town\n")
+    matched = squares.join(tmp_path / "owned.gpkg", owners, "height", other_column="code", only_matched=True)
+    assert (matched.made, matched.left_out) == (1, 2)
+
+    within = squares.join_location(tmp_path / "within.gpkg", cutter, ["within"], only_matched=True)
+    assert (within.made, within.left_out) == (1, 2)
+    points = layer(
+        tmp_path / "points.geojson",
+        (point(2, 2), {"n": 1}),
+        (point(12, 2), {"n": 2}),
+        (point(15, 5), {"n": 3}),
+        (point(24, 5), {"n": 4}),
+    )
+    summed = squares.join_location(tmp_path / "summed.gpkg", points, matches="summaries")
+    assert [feature.values["n_sum"] for feature in summed.vector.features()] == [1, 5, None]
+    most = points.join_location(tmp_path / "most.gpkg", squares, matches="most", only_matched=True)
+    assert most.made == 3
+
+    counts = squares.count_in(tmp_path / "counts.gpkg", points, weight="n")
+    assert [(feature.values["count"], feature.values["n_sum"]) for feature in counts.vector.features()] == [
+        (1, 1),
+        (2, 5),
+        (0, 0),
+    ]
+    lines = layer(tmp_path / "lines.geojson", (line((0, 5), (40, 5)), {}), (line((15, 0), (15, 10)), {}))
+    lengths = [
+        feature.values["length"]
+        for feature in squares.count_in(tmp_path / "l.gpkg", lines, lengths=True).vector.features()
+    ]
+    # On the ellipsoid, which UTM stretches by a quarter of a percent here, far from the middle of its zone.
+    assert [round(length) for length in lengths] == [10, 20, 10]
+
+    nearest = points.nearest(tmp_path / "nearest.gpkg", squares)
+    told = [(feature.values["height"], feature.values["distance"]) for feature in nearest.vector.features()]
+    assert told == [(1, 0), (2, 0), (2, 0), (2, 4)]
+    two = points.nearest(tmp_path / "two.gpkg", squares, count=2, rows=[3])
+    assert [feature.values["distance"] for feature in two.vector.features()] == [4, 6]
+    near = points.nearest(tmp_path / "near.gpkg", squares, within=1, only_matched=True)
+    assert (near.made, near.left_out) == (3, 1)
+
+    assert squares.select_by_location(cutter) == [0, 1, 2]
+    assert squares.select_by_location(cutter, ["within"]) == [1]
+    assert squares.select_by_location(points, ["within", "apart"], other_where="n = 1") == [1, 2]
+    assert squares.select_by_location(cutter, ["within"], where="kind = 'b'") == []
+
+    with pytest.raises(ValueError, match="matches are each, first or summaries"):
+        squares.join(tmp_path / "x.gpkg", kinds, "kind", matches="most")
+    with pytest.raises(ValueError, match="a test is intersects, touches"):
+        squares.select_by_location(cutter, ["inside"])
+    with pytest.raises(ValueError, match='there is no column "colour"'):
+        squares.join(tmp_path / "x.gpkg", kinds, "colour")
+    with pytest.raises(ValueError, match="other_layer is for the path of a table"):
+        squares.join(tmp_path / "x.gpkg", cutter, "kind", other_layer="owners")
+    with pytest.raises(geotiffy.Error, match="say how many of the nearest to take"):
+        points.nearest(tmp_path / "x.gpkg", squares, count=0)
+
+
+def test_a_table_of_points_is_paired_in_the_coordinate_system_it_was_given(squares, tmp_path):
+    table = tmp_path / "wells.csv"
+    table.write_text("x,y,weight\n2,2,1\n12,2,2\n15,5,3\n")
+    with pytest.raises(geotiffy.Error, match="the other layer has no coordinate system and the first has one"):
+        squares.count_in(tmp_path / "x.gpkg", geotiffy.open_points(table))
+    counts = squares.count_in(tmp_path / "counts.gpkg", geotiffy.open_points(table, crs=32632), weight="weight")
+    assert [feature.values["weight_sum"] for feature in counts.vector.features()] == [1, 5, 0]
+    wells = geotiffy.open_points(table, crs=32632)
+    assert wells.select_by_location(squares, ["within"], where="weight > 1") == [1, 2]

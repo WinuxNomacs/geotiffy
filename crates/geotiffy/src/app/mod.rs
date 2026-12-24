@@ -1550,6 +1550,18 @@ impl App {
             Action::SaveFeatures(layer, only_selected) => {
                 self.ask_where_to_save_features(layer, only_selected, context, frame);
             }
+            Action::ChooseTable => {
+                let mut dialog = rfd::FileDialog::new()
+                    .add_filter("Tables", &["csv", "tsv", "txt", "gpkg"])
+                    .add_filter("All files", &["*"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                (self.analysing.shaping).read_table(context, move || {
+                    open_dialog::ask(dialog, "Choose a table", &folders)
+                });
+            }
             Action::ShowExport(layer) => {
                 self.exporting.choose(layer);
                 self.panels[EXPORT].is_open = true;

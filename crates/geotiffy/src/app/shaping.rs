@@ -3,13 +3,14 @@
 //! problems lead to their features.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Buffering, Corners, Ends, Features, Grouping, Hull, LayerData, LayerId, Map, OnProgress,
-    ShapeProblem, ShapesMade,
+    Buffering, ColumnJoin, Corners, Crs, Ends, Features, Grouping, Holds, Hull, LayerData, LayerId,
+    LocationJoin, Map, Matches, Nearest, OnProgress, Overlay, Relation, ShapeProblem, ShapesMade,
 };
 
 use super::jobs::{Job, Progress};
@@ -44,10 +45,18 @@ enum Tool {
     Parts,
     Check,
     Fix,
+    Overlay(Overlay),
+    Crossings,
+    Split,
+    JoinLocation,
+    JoinColumn,
+    CountIn,
+    LengthsIn,
+    Nearest,
 }
 
 impl Tool {
-    const ALL: [Tool; 11] = [
+    const ALL: [Tool; 23] = [
         Tool::Buffer,
         Tool::Dissolve,
         Tool::Hull,
@@ -59,7 +68,34 @@ impl Tool {
         Tool::Parts,
         Tool::Check,
         Tool::Fix,
+        Tool::Overlay(Overlay::Clip),
+        Tool::Overlay(Overlay::Difference),
+        Tool::Overlay(Overlay::Intersection),
+        Tool::Overlay(Overlay::SymmetricalDifference),
+        Tool::Overlay(Overlay::Union),
+        Tool::Crossings,
+        Tool::Split,
+        Tool::JoinLocation,
+        Tool::JoinColumn,
+        Tool::CountIn,
+        Tool::LengthsIn,
+        Tool::Nearest,
     ];
+
+    /// Whether it takes the features of another layer too.
+    fn takes_other(self) -> bool {
+        matches!(
+            self,
+            Tool::Overlay(_)
+                | Tool::Crossings
+                | Tool::Split
+                | Tool::JoinLocation
+                | Tool::JoinColumn
+                | Tool::CountIn
+                | Tool::LengthsIn
+                | Tool::Nearest
+        )
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -74,6 +110,18 @@ impl Tool {
             Tool::Parts => "Parts",
             Tool::Check => "Check shapes",
             Tool::Fix => "Fix shapes",
+            Tool::Overlay(Overlay::Clip) => "Clip",
+            Tool::Overlay(Overlay::Difference) => "Difference",
+            Tool::Overlay(Overlay::Intersection) => "Intersection",
+            Tool::Overlay(Overlay::SymmetricalDifference) => "Symmetrical difference",
+            Tool::Overlay(Overlay::Union) => "Union",
+            Tool::Crossings => "Points where lines cross",
+            Tool::Split => "Split with lines",
+            Tool::JoinLocation => "Join by location",
+            Tool::JoinColumn => "Join by a column",
+            Tool::CountIn => "Count points in polygons",
+            Tool::LengthsIn => "Lengths of lines in polygons",
+            Tool::Nearest => "Nearest",
         }
     }
 
@@ -100,6 +148,99 @@ impl Tool {
             Tool::Fix => {
                 "Mends what the check finds: an outline that crosses itself becomes polygons that do not, for one."
             }
+            Tool::Overlay(Overlay::Clip) => {
+                "The parts of the features inside the polygons of the other layer, with their own values."
+            }
+            Tool::Overlay(Overlay::Difference) => {
+                "The parts of the features outside the polygons of the other layer, with their own values."
+            }
+            Tool::Overlay(Overlay::Intersection) => {
+                "A feature for each part where a feature and a polygon of the other layer overlap, with the values of both."
+            }
+            Tool::Overlay(Overlay::SymmetricalDifference) => {
+                "Of two layers of polygons, what only one of them covers, with the values of the one that covers it."
+            }
+            Tool::Overlay(Overlay::Union) => {
+                "Of two layers of polygons, each place once: where they overlap with the values of both, and the rest with those of one."
+            }
+            Tool::Crossings => {
+                "A point where the lines cross those of the other layer, or each other, with the values of both."
+            }
+            Tool::Split => {
+                "The lines and polygons cut where the lines of the other layer cross them, each piece with its own values."
+            }
+            Tool::JoinLocation => {
+                "Each feature gets the values of the other layer's features that pass a test against it."
+            }
+            Tool::JoinColumn => {
+                "Each feature gets the values of the other's rows that hold the same in a column. The other may be a table."
+            }
+            Tool::CountIn => "Each polygon gets the number of the other layer's points inside it.",
+            Tool::LengthsIn => {
+                "Each polygon gets the length of the other layer's lines inside it, and how many lie in it."
+            }
+            Tool::Nearest => {
+                "Each feature gets the values of the nearest of the other layer's features, and how far it is."
+            }
+        }
+    }
+}
+
+/// How a test of a join by location reads in the panel.
+fn test_name(test: Relation) -> &'static str {
+    match test {
+        Relation::Intersects => "intersects",
+        Relation::Touches => "touches",
+        Relation::Within => "is within",
+        Relation::Contains => "contains",
+        Relation::Crosses => "crosses",
+        Relation::Overlaps => "overlaps",
+        Relation::Equals => "equals",
+        Relation::Apart => "is apart from",
+    }
+}
+
+/// What a feature gets that matches several of the other's, as the panel names it: by location, or by a column.
+fn matches_name(matches: Matches, by_location: bool) -> &'static str {
+    match (matches, by_location) {
+        (Matches::Each, _) => "each, a feature of its own",
+        (Matches::Most, true) => "the one it overlaps most",
+        (Matches::Most, false) => "the first",
+        (Matches::Summaries, _) => "their count, sums, means, lowest and highest",
+    }
+}
+
+/// The other layer of a tool that takes two, as the panel offers it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Partner {
+    Layer(LayerId),
+    /// Its own lines, for the points where lines cross.
+    Itself,
+    /// The table read from a file, for a join by a column.
+    Table,
+}
+
+/// The features of another layer that a tool takes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct With {
+    pub other: Other,
+    /// Only those selected in the other layer.
+    pub only_selected: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum Other {
+    Layer(LayerId),
+    /// A table read from a file, which is no layer.
+    Table(Arc<Features>),
+}
+
+impl PartialEq for Other {
+    fn eq(&self, other: &Other) -> bool {
+        match (self, other) {
+            (Other::Layer(layer), Other::Layer(other)) => layer == other,
+            (Other::Table(table), Other::Table(other)) => Arc::ptr_eq(table, other),
+            _ => false,
         }
     }
 }
@@ -117,12 +258,40 @@ pub enum Recipe {
     Simplify(f64),
     Densify(f64),
     Outlines,
-    Polygons,
+    Polygons {
+        /// Every area that the lines enclose, where they cross or meet too, and not only each closed line.
+        enclosed: bool,
+    },
     Parts,
     Fix,
+    Overlay(Overlay, With),
+    /// Without another layer, where its own lines cross each other.
+    Crossings(Option<With>),
+    Split(With),
+    JoinLocation(LocationJoin, With),
+    JoinColumn(ColumnJoin, With),
+    /// With the column of the other that weighs each point, counted from 0.
+    CountIn(Option<usize>, With),
+    LengthsIn(With),
+    Nearest(Nearest, With),
 }
 
 impl Recipe {
+    /// The other layer it takes, if any.
+    pub fn with(&self) -> Option<&With> {
+        match self {
+            Recipe::Overlay(_, with)
+            | Recipe::Crossings(Some(with))
+            | Recipe::Split(with)
+            | Recipe::JoinLocation(_, with)
+            | Recipe::JoinColumn(_, with)
+            | Recipe::CountIn(_, with)
+            | Recipe::LengthsIn(with)
+            | Recipe::Nearest(_, with) => Some(with),
+            _ => None,
+        }
+    }
+
     /// What the name of the new file ends in.
     pub fn file_name(&self) -> &'static str {
         match self {
@@ -134,17 +303,40 @@ impl Recipe {
             Recipe::Simplify(_) => "simplified",
             Recipe::Densify(_) => "densified",
             Recipe::Outlines => "outlines",
-            Recipe::Polygons => "polygons",
+            Recipe::Polygons { .. } => "polygons",
             Recipe::Parts => "parts",
             Recipe::Fix => "fixed",
+            Recipe::Overlay(Overlay::Clip, _) => "clipped",
+            Recipe::Overlay(Overlay::Difference, _) => "difference",
+            Recipe::Overlay(Overlay::Intersection, _) => "intersection",
+            Recipe::Overlay(Overlay::SymmetricalDifference, _) => "symmetrical-difference",
+            Recipe::Overlay(Overlay::Union, _) => "union",
+            Recipe::Crossings(_) => "crossings",
+            Recipe::Split(_) => "split",
+            Recipe::JoinLocation(..) | Recipe::JoinColumn(..) => "joined",
+            Recipe::CountIn(..) => "counted",
+            Recipe::LengthsIn(_) => "lengths",
+            Recipe::Nearest(..) => "nearest",
+        }
+    }
+
+    /// Why a feature is left out.
+    pub fn left_out_as(&self) -> &'static str {
+        match self {
+            Recipe::JoinLocation(..) | Recipe::JoinColumn(..) | Recipe::Nearest(..) => {
+                "has no match"
+            }
+            _ => "gave no shape",
         }
     }
 
     /// Makes shapes from those of the features, or of those among `among`, with the problems that could not be fixed.
+    /// `other` is the other layer of a tool that takes two, and its features to use; the others do not use it.
     pub fn make(
         &self,
         features: &Features,
         among: Option<&[usize]>,
+        (other, other_among): (&Features, Option<&[usize]>),
         on_progress: OnProgress,
     ) -> geotiffy_core::Result<(ShapesMade, Vec<ShapeProblem>)> {
         let made = match self {
@@ -155,16 +347,43 @@ impl Recipe {
             Recipe::Simplify(tolerance) => features.simplify(*tolerance, among, on_progress),
             Recipe::Densify(longest) => features.densify(*longest, among, on_progress),
             Recipe::Outlines => features.outlines(among, on_progress),
-            Recipe::Polygons => features.lines_to_polygons(among, on_progress),
+            Recipe::Polygons { enclosed: false } => features.lines_to_polygons(among, on_progress),
+            Recipe::Polygons { enclosed: true } => features.enclosed(among, on_progress),
             Recipe::Parts => features.parts(among, on_progress),
             Recipe::Fix => return features.fix_shapes(among, on_progress),
+            Recipe::Overlay(how, _) => {
+                features.overlay(*how, other, among, other_among, on_progress)
+            }
+            Recipe::Crossings(None) => features.crossings(None, among, None, on_progress),
+            Recipe::Crossings(Some(_)) => {
+                features.crossings(Some(other), among, other_among, on_progress)
+            }
+            Recipe::Split(_) => features.split(other, among, other_among, on_progress),
+            Recipe::JoinLocation(join, _) => {
+                features.join_by_location(other, join, among, other_among, on_progress)
+            }
+            Recipe::JoinColumn(join, _) => {
+                features.join_by_column(other, join, among, other_among, on_progress)
+            }
+            Recipe::CountIn(weight, _) => {
+                features.count_in(other, *weight, among, other_among, on_progress)
+            }
+            Recipe::LengthsIn(_) => features.lengths_in(other, among, other_among, on_progress),
+            Recipe::Nearest(nearest, _) => {
+                features.nearest(other, nearest, among, other_among, on_progress)
+            }
         };
         made.map(|made| (made, Vec::new()))
     }
 }
 
-/// What the user is told of shapes made from `used` features and saved in a file.
-pub fn made_text(used: usize, made: &ShapesMade, problems: &[ShapeProblem], file: &Path) -> String {
+/// What the user is told of shapes made from `used` features and saved in a file. `why` a feature is left out.
+pub fn made_text(
+    (used, why): (usize, &str),
+    made: &ShapesMade,
+    problems: &[ShapeProblem],
+    file: &Path,
+) -> String {
     let features = |count: usize| match count {
         1 => "1 feature".to_owned(),
         count => format!("{count} features"),
@@ -177,8 +396,11 @@ pub fn made_text(used: usize, made: &ShapesMade, problems: &[ShapeProblem], file
     );
     match made.left_out {
         0 => {}
-        1 => text.push_str(" 1 gave no shape, and is left out."),
-        left_out => text.push_str(&format!(" {left_out} gave no shape, and are left out.")),
+        1 => text.push_str(&format!(" 1 {why}, and is left out.")),
+        left_out => {
+            let why = why.replacen("has ", "have ", 1);
+            text.push_str(&format!(" {left_out} {why}, and are left out."))
+        }
     }
     for problem in problems {
         text.push_str(&format!(
@@ -223,6 +445,26 @@ pub struct Shaping {
     inside: bool,
     tolerance: String,
     longest: String,
+    enclosed: bool,
+    /// The other layer, for the tools that take two, once one is chosen. Until then it follows the map.
+    partner: Option<Partner>,
+    /// Only the features selected in the other layer.
+    partner_selected: bool,
+    /// A feature of the other is a match when it passes one of these, for a join by location.
+    tests: Vec<Relation>,
+    matches: Matches,
+    leave_out: bool,
+    /// The columns of the layer and of the other, by their names, for a join by a column.
+    column: Option<String>,
+    other_column: Option<String>,
+    /// The column of the other's points that weighs each, when they are counted.
+    weight: Option<String>,
+    count: String,
+    within: String,
+    /// The table read from a file for a join by a column, and the reading of one.
+    table: Option<Arc<Features>>,
+    reading_table: Option<Job<Result<Option<Features>, String>>>,
+    table_problem: Option<String>,
     checking: Option<Checking>,
     checked: Option<Checked>,
     /// What the button "Make a new file" makes, while it is shown.
@@ -247,6 +489,20 @@ impl Shaping {
             inside: false,
             tolerance: String::new(),
             longest: String::new(),
+            enclosed: false,
+            partner: None,
+            partner_selected: false,
+            tests: vec![Relation::Intersects],
+            matches: Matches::Each,
+            leave_out: false,
+            column: None,
+            other_column: None,
+            weight: None,
+            count: "1".into(),
+            within: String::new(),
+            table: None,
+            reading_table: None,
+            table_problem: None,
             checking: None,
             checked: None,
             #[cfg(test)]
@@ -256,7 +512,7 @@ impl Shaping {
 
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.checking.is_none()
+        self.checking.is_none() && self.reading_table.is_none()
     }
 
     pub fn stop(&self) {
@@ -265,8 +521,40 @@ impl Shaping {
         }
     }
 
-    /// Takes in the problems found, once they are.
+    /// Reads a table for a join by a column, from the file that `ask` finds out, in the thread that reads it.
+    pub fn read_table(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Vec<PathBuf>, String> + Send + 'static,
+    ) {
+        let job = Job::start(context, move || match ask()?.first() {
+            Some(file) => {
+                let table = Features::open_table(file, None, &mut |_| ControlFlow::Continue(()));
+                (table.map(Some)).map_err(|error| super::table::sentence(&error.to_string()))
+            }
+            None => Ok(None),
+        });
+        self.reading_table = Some(job);
+    }
+
+    /// Takes in the problems found, and the table read, once they are.
     fn receive(&mut self) {
+        if let Some(job) = self.reading_table.take() {
+            match job.result() {
+                None => self.reading_table = Some(job),
+                Some(Some(Ok(None))) => {}
+                Some(Some(Ok(Some(table)))) => {
+                    self.table = Some(Arc::new(table));
+                    self.partner = Some(Partner::Table);
+                    self.other_column = None;
+                    self.table_problem = None;
+                }
+                Some(Some(Err(problem))) => self.table_problem = Some(problem),
+                Some(None) => {
+                    self.table_problem = Some("Reading the table stopped unexpectedly.".into())
+                }
+            }
+        }
         let Some(checking) = self.checking.take() else {
             return;
         };
@@ -323,6 +611,15 @@ impl Shaping {
             ui.checkbox(only_selected, selected)
         });
         let only_selected = self.only_selected && chosen.selected > 0;
+        let partner =
+            (self.tool.takes_other()).then(|| self.show_with(ui, layers, chosen, actions));
+        let with = || {
+            (partner.as_ref().and_then(|(with, _)| with.clone()))
+                .ok_or_else(|| "Choose the other layer.".to_owned())
+        };
+        // The layer itself, for the tools that take no other.
+        let other =
+            (partner.as_ref()).map_or_else(|| chosen.features.clone(), |(_, it)| it.clone());
         ui.separator();
         let recipe = match self.tool {
             Tool::Check => return self.show_check(ui, chosen, only_selected, actions),
@@ -351,9 +648,32 @@ impl Shaping {
                 positive(&self.longest, "The longest edge").map(Recipe::Densify)
             }
             Tool::Outlines => Ok(Recipe::Outlines),
-            Tool::Polygons => Ok(Recipe::Polygons),
+            Tool::Polygons => {
+                ui.checkbox(&mut self.enclosed, "Every area that the lines enclose")
+                    .on_hover_text("Lines are cut where they cross or meet, and each area that they close in together becomes a polygon, not only each closed line");
+                Ok(Recipe::Polygons {
+                    enclosed: self.enclosed,
+                })
+            }
             Tool::Parts => Ok(Recipe::Parts),
             Tool::Fix => Ok(Recipe::Fix),
+            Tool::Overlay(how) => with().map(|with| Recipe::Overlay(how, with)),
+            Tool::Crossings => Ok(Recipe::Crossings(partner.and_then(|(with, _)| with))),
+            Tool::Split => with().map(Recipe::Split),
+            Tool::JoinLocation => self
+                .show_location_join(ui)
+                .and_then(|join| with().map(|with| Recipe::JoinLocation(join, with))),
+            Tool::JoinColumn => self
+                .show_column_join(ui, chosen, &other)
+                .and_then(|join| with().map(|with| Recipe::JoinColumn(join, with))),
+            Tool::CountIn => {
+                let weight = self.choose_weight(ui, &other);
+                with().map(|with| Recipe::CountIn(weight, with))
+            }
+            Tool::LengthsIn => with().map(Recipe::LengthsIn),
+            Tool::Nearest => self
+                .show_nearest(ui)
+                .and_then(|nearest| with().map(|with| Recipe::Nearest(nearest, with))),
         };
         ui.separator();
         if let Some(progress) = making {
@@ -438,6 +758,246 @@ impl Shaping {
             (false, by) => Grouping::By(by),
         };
         Ok(Recipe::Hull(hull, grouping))
+    }
+
+    /// The choice of the other layer, and of its features: the recipe's, which is none for a layer's own lines, and the
+    /// features themselves.
+    fn show_with(
+        &mut self,
+        ui: &mut Ui,
+        layers: &[FeatureLayer],
+        chosen: &FeatureLayer,
+        actions: &mut Vec<Action>,
+    ) -> (Option<With>, Arc<Features>) {
+        let itself = self.tool == Tool::Crossings;
+        let table = self.table.clone().filter(|_| self.tool == Tool::JoinColumn);
+        let is_offered = |partner: &Partner| match partner {
+            Partner::Layer(layer) => layers.iter().any(|it| it.layer == *layer),
+            Partner::Itself => itself,
+            Partner::Table => table.is_some(),
+        };
+        let partner = match self.partner.filter(is_offered) {
+            Some(partner) => partner,
+            None if itself => Partner::Itself,
+            // Another layer, which is what is meant most often: the lowest, which stays as new layers come on top.
+            None => {
+                let another = layers.iter().rev().find(|it| it.layer != chosen.layer);
+                Partner::Layer(another.unwrap_or(chosen).layer)
+            }
+        };
+        let table_name = |table: &Features| {
+            let file = table.info().path.file_name().unwrap_or_default();
+            format!("{} (a table)", file.to_string_lossy())
+        };
+        let layer_of = |partner| match partner {
+            Partner::Layer(layer) => layers.iter().find(|it| it.layer == layer),
+            _ => None,
+        };
+        let name = match (partner, layer_of(partner)) {
+            (_, Some(layer)) => layer.name.clone(),
+            (Partner::Table, _) => table.as_deref().map_or_else(String::new, table_name),
+            _ => "Its own lines".to_owned(),
+        };
+        let mut picked = partner;
+        choice(ui, "With:", &name, |ui| {
+            if itself {
+                ui.selectable_value(&mut picked, Partner::Itself, "Its own lines");
+            }
+            for layer in layers {
+                ui.selectable_value(&mut picked, Partner::Layer(layer.layer), &layer.name);
+            }
+            if let Some(table) = &table {
+                ui.selectable_value(&mut picked, Partner::Table, table_name(table));
+            }
+        });
+        if picked != partner {
+            (self.other_column, self.weight) = (None, None);
+            self.partner = Some(picked);
+        }
+        if self.tool == Tool::JoinColumn {
+            ui.horizontal(|ui| {
+                let choose = egui::Button::new("Choose a table");
+                if ui
+                    .add_enabled(self.reading_table.is_none(), choose)
+                    .on_hover_text(
+                        "A CSV or text file, whose columns are all values, or a GeoPackage",
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::ChooseTable);
+                }
+                if self.reading_table.is_some() {
+                    ui.spinner();
+                }
+            });
+            if let Some(problem) = &self.table_problem {
+                warning(ui, problem);
+            }
+        }
+        match (picked, layer_of(picked)) {
+            (_, Some(layer)) => {
+                let text = match layer.selected {
+                    0 => "Only its selected features".to_owned(),
+                    1 => "Only its selected feature".to_owned(),
+                    count => format!("Only its {count} selected features"),
+                };
+                let only_selected = &mut self.partner_selected;
+                ui.add_enabled_ui(layer.selected > 0, |ui| ui.checkbox(only_selected, text));
+                let with = With {
+                    other: Other::Layer(layer.layer),
+                    only_selected: self.partner_selected && layer.selected > 0,
+                };
+                (Some(with), layer.features.clone())
+            }
+            (Partner::Table, _) if let Some(table) = table => {
+                let with = With {
+                    other: Other::Table(table.clone()),
+                    only_selected: false,
+                };
+                (Some(with), table)
+            }
+            _ => (None, chosen.features.clone()),
+        }
+    }
+
+    fn show_location_join(&mut self, ui: &mut Ui) -> Result<LocationJoin, String> {
+        ui.label("A feature of the other matches when the feature:");
+        ui.horizontal_wrapped(|ui| {
+            for test in Relation::ALL
+                .into_iter()
+                .filter(|&it| it != Relation::Apart)
+            {
+                let mut is_chosen = self.tests.contains(&test);
+                if ui.checkbox(&mut is_chosen, test_name(test)).changed() {
+                    match is_chosen {
+                        true => self.tests.push(test),
+                        false => self.tests.retain(|it| *it != test),
+                    }
+                }
+            }
+        });
+        self.choose_matches(ui, true);
+        if self.tests.is_empty() {
+            return Err("Choose a test.".into());
+        }
+        let mut tests = self.tests.clone();
+        tests.sort_by_key(|test| Relation::ALL.iter().position(|it| it == test));
+        Ok(LocationJoin {
+            tests,
+            matches: self.matches,
+            keep_unmatched: !self.leave_out,
+        })
+    }
+
+    /// What a feature gets that matches several, and whether those without a match are left out.
+    fn choose_matches(&mut self, ui: &mut Ui, by_location: bool) {
+        let name = |matches| matches_name(matches, by_location);
+        choice(ui, "Matches:", name(self.matches), |ui| {
+            for matches in [Matches::Each, Matches::Most, Matches::Summaries] {
+                ui.selectable_value(&mut self.matches, matches, name(matches));
+            }
+        });
+        ui.checkbox(&mut self.leave_out, "Leave out those without a match");
+    }
+
+    fn show_column_join(
+        &mut self,
+        ui: &mut Ui,
+        chosen: &FeatureLayer,
+        other: &Features,
+    ) -> Result<ColumnJoin, String> {
+        let names = |features: &Features| -> Vec<String> {
+            (features.info().columns.iter())
+                .map(|column| column.name.clone())
+                .collect()
+        };
+        let (mine, theirs) = (names(&chosen.features), names(other));
+        if !self.column.as_ref().is_some_and(|it| mine.contains(it)) {
+            self.column = None;
+        }
+        if !self
+            .other_column
+            .as_ref()
+            .is_some_and(|it| theirs.contains(it))
+        {
+            // The column of the same name, which is what is meant most often.
+            self.other_column = (self.column.clone()).filter(|it| theirs.contains(it));
+        }
+        for (label, names, chosen) in [
+            ("Column:", &mine, &mut self.column),
+            ("Column of the other:", &theirs, &mut self.other_column),
+        ] {
+            let before = chosen.clone();
+            choice(ui, label, before.as_deref().unwrap_or(""), |ui| {
+                for name in names {
+                    ui.selectable_value(chosen, Some(name.clone()), name);
+                }
+            });
+        }
+        self.choose_matches(ui, false);
+        let column = |chosen: &Option<String>, features: &Features, what: &str| {
+            let column = chosen.as_ref().and_then(|name| features.column_named(name));
+            column.ok_or_else(|| format!("Choose {what}."))
+        };
+        let columns = (
+            column(&self.column, &chosen.features, "a column")?,
+            column(&self.other_column, other, "a column of the other")?,
+        );
+        Ok(ColumnJoin {
+            columns,
+            matches: self.matches,
+            keep_unmatched: !self.leave_out,
+        })
+    }
+
+    /// The column of numbers of the other's points that weighs each, if one is chosen.
+    fn choose_weight(&mut self, ui: &mut Ui, other: &Features) -> Option<usize> {
+        let numbers: Vec<&str> = (other.info().columns.iter())
+            .filter(|column| column.holds != Holds::Text)
+            .map(|column| &column.name[..])
+            .collect();
+        if !self
+            .weight
+            .as_deref()
+            .is_some_and(|it| numbers.contains(&it))
+        {
+            self.weight = None;
+        }
+        let shown = self.weight.clone();
+        choice(ui, "Weight:", shown.as_deref().unwrap_or("none"), |ui| {
+            ui.selectable_value(&mut self.weight, None, "none");
+            for name in numbers {
+                ui.selectable_value(&mut self.weight, Some(name.to_owned()), name);
+            }
+        });
+        note(ui, "With a weight, each polygon gets the sum of it too.");
+        (self.weight.as_ref()).and_then(|name| other.column_named(name))
+    }
+
+    fn show_nearest(&mut self, ui: &mut Ui) -> Result<Nearest, String> {
+        field(
+            ui,
+            "How many:",
+            &mut self.count,
+            "",
+            "The nearest of them, each a feature of its own, the nearest first",
+        );
+        let hint = "Only those within this distance: in metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system";
+        field(ui, "Within:", &mut self.within, "any distance", hint);
+        ui.checkbox(&mut self.leave_out, "Leave out those without a match");
+        let count = match self.count.trim().parse::<usize>() {
+            Ok(count) if count > 0 => count,
+            _ => return Err("How many has to be a whole number, 1 or more.".into()),
+        };
+        let within = match self.within.trim() {
+            "" => None,
+            _ => Some(positive(&self.within, "The distance")?),
+        };
+        Ok(Nearest {
+            count,
+            within,
+            keep_unmatched: !self.leave_out,
+        })
     }
 
     /// A box for each column of the layer.
@@ -560,6 +1120,23 @@ pub fn feature_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec
         })
     });
     layers.collect()
+}
+
+/// The system that the tools take the features of a layer in: that of the layer, or of the map for one that names none.
+pub fn system_of(map: &Map, layer: LayerId) -> Option<Crs> {
+    let vector = match map.layer(layer).map(|layer| &layer.data) {
+        Some(LayerData::Vector(vector)) => vector.crs(),
+        _ => None,
+    };
+    vector.or(map.crs()).cloned()
+}
+
+/// The features, in the system given when they name none.
+pub fn assuming(features: Arc<Features>, crs: Option<Crs>) -> Arc<Features> {
+    match crs {
+        Some(crs) if features.info().crs.is_none() => Arc::new((*features).clone().assuming(crs)),
+        _ => features,
+    }
 }
 
 /// The columns named, counted from 0, in the order of the layer.

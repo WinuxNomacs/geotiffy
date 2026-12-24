@@ -5994,3 +5994,417 @@ fn convert_merge_and_polygons_take_files_of_features_as_well_as_rasters() {
     assert_eq!(code, Some(1));
     assert!(errors.contains("--band is for rasters, and "), "{errors}");
 }
+
+/// How many features of a file an expression picks.
+fn picked(file: &str, expression: &str) -> Value {
+    run_json(&["select", file, "--where", expression, "--json"])["selected"].clone()
+}
+
+#[test]
+fn features_are_cut_joined_counted_and_selected_with_those_of_another_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let squares = three_squares(folder.path());
+    let cutter = geojson(
+        folder.path(),
+        "cutter.geojson",
+        32632,
+        &[(
+            r#"{"type": "Polygon", "coordinates": [[[5, 0], [35, 0], [35, 10], [5, 10], [5, 0]]]}"#,
+            r#"{"zone": "z"}"#,
+        )],
+    );
+    let lines = geojson(
+        folder.path(),
+        "lines.geojson",
+        32632,
+        &[
+            (
+                r#"{"type": "LineString", "coordinates": [[0, 5], [40, 5]]}"#,
+                r#"{"name": "h"}"#,
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[15, 0], [15, 10]]}"#,
+                r#"{"name": "v"}"#,
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[25, -5], [25, 15]]}"#,
+                r#"{"name": "w"}"#,
+            ),
+        ],
+    );
+    let points = geojson(
+        folder.path(),
+        "points.geojson",
+        32632,
+        &[
+            (r#"{"type": "Point", "coordinates": [2, 2]}"#, r#"{"n": 1}"#),
+            (
+                r#"{"type": "Point", "coordinates": [12, 2]}"#,
+                r#"{"n": 2}"#,
+            ),
+            (
+                r#"{"type": "Point", "coordinates": [15, 5]}"#,
+                r#"{"n": 3}"#,
+            ),
+            (
+                r#"{"type": "Point", "coordinates": [24, 5]}"#,
+                r#"{"n": 4}"#,
+            ),
+        ],
+    );
+    let made = |command: &[&str], source: &str, result: &str| -> Value {
+        let mut arguments = vec![command[0], source, result];
+        arguments.extend(&command[1..]);
+        arguments.push("--json");
+        let made = run_json(&arguments);
+        assert_eq!(made["made"], layer_info(result)["features"], "{command:?}");
+        made
+    };
+
+    let clipped = made(&["clip", "--with", &cutter], &squares, &at("clipped.gpkg"));
+    assert_eq!(
+        (&clipped["made"], &clipped["left_out"]),
+        (&json!(3), &json!(0))
+    );
+    assert_eq!(
+        (
+            &clipped["with"],
+            &clipped["with_features"],
+            &clipped["with_used"]
+        ),
+        (&json!(cutter), &json!(1), &json!(1))
+    );
+    let info = layer_info(&at("clipped.gpkg"));
+    let names: Vec<&str> = (info["columns"].as_array().unwrap().iter())
+        .map(|column| column["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["kind", "height"], "only their own values");
+    let extent = &info["extent"];
+    assert_eq!(
+        ["west", "east"].map(|side| extent[side].as_f64().unwrap().round()),
+        [5.0, 35.0]
+    );
+    let outside = made(
+        &["difference", "--with", &cutter],
+        &squares,
+        &at("outside.gpkg"),
+    );
+    assert_eq!(
+        (&outside["made"], &outside["left_out"]),
+        (&json!(2), &json!(1))
+    );
+    made(
+        &["intersection", "--with", &cutter],
+        &squares,
+        &at("both.gpkg"),
+    );
+    assert_eq!(
+        picked(&at("both.gpkg"), "zone = 'z' and kind = 'a'"),
+        json!(2)
+    );
+    let only_one = made(
+        &["symmetrical-difference", "--with", &cutter],
+        &squares,
+        &at("one.gpkg"),
+    );
+    assert_eq!(only_one["made"], json!(3));
+    assert_eq!(
+        made(&["union", "--with", &cutter], &squares, &at("union.gpkg"))["made"],
+        json!(6)
+    );
+    let some = made(
+        &[
+            "clip",
+            "--with",
+            &cutter,
+            "--where",
+            "kind = 'b'",
+            "--with-where",
+            "zone = 'z'",
+        ],
+        &squares,
+        &at("some.gpkg"),
+    );
+    assert_eq!((&some["used"], &some["made"]), (&json!(1), &json!(1)));
+
+    assert_eq!(
+        made(&["crossings"], &lines, &at("crossings.gpkg"))["made"],
+        json!(2)
+    );
+    let across = made(
+        &[
+            "crossings",
+            "--with",
+            &lines,
+            "--where",
+            "name <> 'h'",
+            "--with-where",
+            "name = 'h'",
+        ],
+        &lines,
+        &at("across.gpkg"),
+    );
+    assert_eq!(
+        (&across["used"], &across["with_used"], &across["made"]),
+        (&json!(2), &json!(1), &json!(2))
+    );
+    assert_eq!(
+        made(&["split", "--with", &lines], &squares, &at("split.gpkg"))["made"],
+        json!(8)
+    );
+    let ring = geojson(
+        folder.path(),
+        "ring.geojson",
+        32632,
+        &[
+            (
+                r#"{"type": "LineString", "coordinates": [[0, 0], [10, 0], [10, 10]]}"#,
+                "{}",
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[10, 10], [0, 10], [0, 0]]}"#,
+                "{}",
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[3, -1], [3, 11]]}"#,
+                "{}",
+            ),
+        ],
+    );
+    let enclosed = run_json(&[
+        "polygons",
+        &ring,
+        &at("enclosed.gpkg"),
+        "--enclosed",
+        "--json",
+    ]);
+    assert_eq!(enclosed["made"], json!(2));
+    // 30 and 70 square metres, shrunk by UTM's stretch here, where each line closed would give two triangles of 50.
+    assert_eq!(
+        picked(&at("enclosed.gpkg"), "$area > 69 and $area < 71"),
+        json!(1)
+    );
+
+    let kinds = at("kinds.csv");
+    fs::write(&kinds, "kind,label\na,Alpha\nb,Beta\na,Again\n").unwrap();
+    let joined = made(
+        &["join", "--with", &kinds, "--on", "kind"],
+        &squares,
+        &at("joined.gpkg"),
+    );
+    assert_eq!(joined["made"], json!(5));
+    assert_eq!(picked(&at("joined.gpkg"), "label = 'Alpha'"), json!(2));
+    let first = made(
+        &[
+            "join",
+            "--with",
+            &kinds,
+            "--on",
+            "kind",
+            "--matches",
+            "first",
+        ],
+        &squares,
+        &at("first.gpkg"),
+    );
+    assert_eq!(first["made"], json!(3));
+    assert_eq!(picked(&at("first.gpkg"), "label = 'Again'"), json!(0));
+    let (code, _, errors) = exit_out_and_errors(&[
+        "join",
+        &squares,
+        &at("x.gpkg"),
+        "--with",
+        &kinds,
+        "--on",
+        "kind",
+        "--with-column",
+        "colour",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors
+            .contains("--with-column colour: the layer has no such column, and it has kind, label"),
+        "{errors}"
+    );
+    let within = made(
+        &[
+            "join-location",
+            "--with",
+            &cutter,
+            "--test",
+            "within",
+            "--only-matched",
+        ],
+        &squares,
+        &at("within.gpkg"),
+    );
+    assert_eq!(
+        (&within["made"], &within["left_out"]),
+        (&json!(1), &json!(2))
+    );
+
+    made(
+        &["join-location", "--with", &points, "--matches", "summaries"],
+        &squares,
+        &at("summaries.gpkg"),
+    );
+    assert_eq!(
+        picked(&at("summaries.gpkg"), "count = 2 and n_sum = 5"),
+        json!(1)
+    );
+    made(
+        &["count-in", "--with", &points, "--weight", "n"],
+        &squares,
+        &at("counts.gpkg"),
+    );
+    assert_eq!(
+        picked(&at("counts.gpkg"), "count = 2 and n_sum = 5"),
+        json!(1)
+    );
+    assert_eq!(picked(&at("counts.gpkg"), "count = 0"), json!(1));
+    made(
+        &["count-in", "--with", &lines, "--lengths"],
+        &squares,
+        &at("lengths.gpkg"),
+    );
+    // On the ellipsoid, which UTM stretches by a quarter of a percent here, far from the middle of its zone.
+    assert_eq!(
+        picked(&at("lengths.gpkg"), "length > 9.9 and length < 10.1"),
+        json!(2)
+    );
+    assert_eq!(
+        picked(
+            &at("lengths.gpkg"),
+            "length > 19.8 and length < 20.2 and count = 2"
+        ),
+        json!(1)
+    );
+    made(
+        &["nearest", "--with", &squares],
+        &points,
+        &at("nearest.gpkg"),
+    );
+    assert_eq!(picked(&at("nearest.gpkg"), "distance = 0"), json!(3));
+    assert_eq!(
+        picked(&at("nearest.gpkg"), "distance = 4 and height = 2"),
+        json!(1)
+    );
+    let near = made(
+        &[
+            "nearest",
+            "--with",
+            &squares,
+            "--within",
+            "1",
+            "--only-matched",
+        ],
+        &points,
+        &at("near.gpkg"),
+    );
+    assert_eq!((&near["made"], &near["left_out"]), (&json!(3), &json!(1)));
+
+    // A table of points names no coordinate system: it is given one.
+    let table = at("points.csv");
+    fs::write(&table, "x,y,weight\n2,2,1\n12,2,2\n15,5,3\n").unwrap();
+    let (code, _, errors) =
+        exit_out_and_errors(&["count-in", &squares, &at("x.gpkg"), "--with", &table]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the other layer has no coordinate system and the first has one: say which it is in first"),
+        "{errors}"
+    );
+    made(
+        &["count-in", "--with", &table, "--with-crs", "32632"],
+        &squares,
+        &at("table-counts.gpkg"),
+    );
+    assert_eq!(picked(&at("table-counts.gpkg"), "count = 2"), json!(1));
+    let (code, printed, errors) = exit_out_and_errors(&[
+        "select",
+        &table,
+        "--location",
+        "within",
+        "--with",
+        &squares,
+        "--crs",
+        "32632",
+        "--where",
+        "weight > 1",
+    ]);
+    assert_eq!(
+        (code, printed.as_str(), errors.as_str()),
+        (Some(0), "2 features of 3\n", "")
+    );
+    let (code, _, errors) = exit_out_and_errors(&[
+        "clip",
+        &squares,
+        &at("own.gpkg"),
+        "--with",
+        &cutter,
+        "--crs",
+        "4326",
+    ]);
+    assert_eq!(code, Some(0));
+    assert!(
+        errors.contains(
+            "names its coordinate system, WGS 84 / UTM zone 32N, which counts instead of --crs"
+        ),
+        "{errors}"
+    );
+
+    let selected = |options: &[&str]| {
+        let mut arguments = vec!["select", squares.as_str()];
+        arguments.extend(options);
+        arguments.push("--json");
+        run_json(&arguments)["selected"].clone()
+    };
+    assert_eq!(
+        selected(&["--location", "intersects", "--with", &cutter]),
+        json!(3)
+    );
+    assert_eq!(
+        selected(&["--location", "within", "--with", &cutter]),
+        json!(1)
+    );
+    assert_eq!(
+        selected(&[
+            "--location",
+            "within,apart",
+            "--with",
+            &points,
+            "--with-where",
+            "n = 1"
+        ]),
+        json!(2),
+        "no polygon is within a point, and two lie apart from it"
+    );
+    let (code, printed, _) = exit_out_and_errors(&[
+        "select",
+        &squares,
+        "--where",
+        "kind = 'b'",
+        "--location",
+        "within",
+        "--with",
+        &cutter,
+    ]);
+    assert_eq!((code, printed.as_str()), (Some(0), "0 features of 3\n"));
+    assert_eq!(
+        exit_out_and_errors(&["select", &squares, "--location", "within"]).0,
+        Some(2),
+        "--location needs --with"
+    );
+    let (_raster_folder, raster) = sample("hills.tif");
+    let (code, _, errors) = exit_out_and_errors(&[
+        "polygons",
+        raster.to_str().unwrap(),
+        &at("x.gpkg"),
+        "--enclosed",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--enclosed is for a file of lines, and "),
+        "{errors}"
+    );
+}

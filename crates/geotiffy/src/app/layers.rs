@@ -74,6 +74,8 @@ pub enum Action {
     ZoomToSelected(LayerId),
     /// Asks where to save the features of a layer as a new file: all, or only the selected ones.
     SaveFeatures(LayerId, bool),
+    /// Asks for a table to join features to by a column, for the shape tools.
+    ChooseTable,
     /// Writes the file that a panel describes.
     Write(Maker),
     /// Adds a layer to the map that is worked out from others while it is drawn, with its name and the style that suits it.

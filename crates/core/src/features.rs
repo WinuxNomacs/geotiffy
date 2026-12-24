@@ -33,7 +33,7 @@ pub use editing::{
 };
 pub use writing::GeometryKind;
 
-pub(crate) use editing::MadeFeature;
+pub(crate) use editing::{Added, MadeFeature, PairedFeature};
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 
@@ -287,6 +287,25 @@ impl Features {
         let path = path.as_ref();
         open(path, layer, on_progress)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
+    }
+
+    /// Reads the values of a table, as a join by a column takes them: a CSV or text file whose rows need no places (all its
+    /// columns are values), a table of a GeoPackage, which needs no shapes, or any layer of features.
+    pub fn open_table(
+        path: impl AsRef<Path>,
+        layer: Option<&str>,
+        on_progress: OnProgress,
+    ) -> Result<Self> {
+        let path = path.as_ref();
+        if PointTable::is_named_so(path) {
+            return PointTable::open_values(path, on_progress);
+        }
+        let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()));
+        let opened = whole.and_then(|whole| match Markup::of(&whole) {
+            Some(_) => open(&whole, layer, on_progress),
+            None => open_with(&whole, layer, true, on_progress),
+        });
+        opened.map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
 
     /// Whether a file is of a kind that holds several layers, each with a name: a GeoPackage, KML, KMZ or GPX.
@@ -658,6 +677,16 @@ pub(crate) fn is_a_place((x, y): (f64, f64)) -> bool {
 }
 
 pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) -> Result<Features> {
+    open_with(path, named, false, on_progress)
+}
+
+/// Reads a layer, or with `tables` a table of a database too, which has no shapes.
+fn open_with(
+    path: &Path,
+    named: Option<&str>,
+    tables: bool,
+    on_progress: OnProgress,
+) -> Result<Features> {
     // As a raster does: what is drawn later is this file, wherever the program is then.
     let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
     let path = whole.as_path();
@@ -681,7 +710,11 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
     let driver = dataset.driver().short_name();
     let format = FORMATS.iter().find(|format| format.0 == driver);
     let format = format.map_or("unknown", |format| format.1);
-    let with_shapes = with_shapes(&dataset)?;
+    // A table without shapes, which only a join by a column takes, is one too then.
+    let with_shapes = match tables {
+        false => with_shapes(&dataset)?,
+        true => (0..dataset.layer_count().min(MOST_LAYERS)).collect(),
+    };
     // What another layer has wrong with it does not keep this one from being read.
     engine::forget_error();
     let count = with_shapes.len();

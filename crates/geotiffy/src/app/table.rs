@@ -2,11 +2,13 @@
 //! them are selected. Only the rows in sight are drawn, so a layer of a million features scrolls as one of ten does.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Id, Rect, Sense, Ui, pos2, vec2};
 use geotiffy_core::{
-    ColumnSummary, Entry, Expression, Features, Holds, LayerData, LayerId, Map, VectorEdit,
+    ColumnSummary, Entry, Expression, Features, Holds, LayerData, LayerId, Map, Relation,
+    VectorEdit,
 };
 
 use super::feature_editing::{FeatureEdits, FeatureStep, show_steps};
@@ -15,6 +17,7 @@ use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::measuring::{Kind, Measuring};
 use super::panels::{name, name_field};
+use super::shaping::{assuming, system_of};
 use super::status::number_text;
 use super::vectors::VectorShown;
 
@@ -214,6 +217,31 @@ type Worked = Result<Rows, String>;
 /// The features for which an expression is true.
 type Picked = Result<Vec<usize>, String>;
 
+/// How a test of selecting by location reads in the panel, after "those that".
+fn test_text(test: Relation) -> &'static str {
+    match test {
+        Relation::Intersects => "intersect",
+        Relation::Touches => "touch",
+        Relation::Within => "are within",
+        Relation::Contains => "contain",
+        Relation::Crosses => "cross",
+        Relation::Overlaps => "overlap",
+        Relation::Equals => "equal",
+        Relation::Apart => "are apart from",
+    }
+}
+
+/// Selecting features by how they lie against those of another layer.
+struct Locating {
+    test: Relation,
+    /// The other layer, once one is chosen. Until then it follows the map.
+    by: Option<LayerId>,
+    /// Only its selected features.
+    only_selected: bool,
+    /// Asked by the button, and started before the panel is shown next, when the layers can be read together.
+    is_asked: bool,
+}
+
 /// A layer, and the version of its file as the window has it.
 type WidthsOf = (Option<LayerId>, u64);
 
@@ -233,8 +261,9 @@ pub struct Table {
     problem: Option<String>,
     pub combine: Combine,
     pub picking: Option<Picking>,
-    /// Features being selected by the expression: of which layer, and how they are combined.
+    /// Features being selected by the expression or by location: of which layer, and how they are combined.
     selecting: Option<(LayerId, Combine, Job<Picked>)>,
+    locating: Locating,
     /// The widths of the columns, for a layer as it was read.
     widths: Option<(WidthsOf, Vec<f32>)>,
     /// The names of the columns, of the layer that sorting and the summary are for.
@@ -294,6 +323,12 @@ impl Table {
             combine: Combine::Replace,
             picking: None,
             selecting: None,
+            locating: Locating {
+                test: Relation::Intersects,
+                by: None,
+                only_selected: false,
+                is_asked: false,
+            },
             widths: None,
             columns: None,
             typing: Typing::new(),
@@ -302,7 +337,7 @@ impl Table {
 
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.working.is_none() && self.selecting.is_none()
+        self.working.is_none() && self.selecting.is_none() && !self.locating.is_asked
     }
 
     /// Whether clicks on the map pick features.
@@ -364,6 +399,15 @@ impl Table {
             return;
         };
         self.receive(vectors);
+        let by = match self.locating.by {
+            Some(by) if layers.iter().any(|(id, _)| *id == by) => by,
+            // Another layer, which is what is meant most often: the lowest, which stays as new layers come on top.
+            _ => (layers.iter().rev().find(|(id, _)| *id != layer)).map_or(layer, |(id, _)| *id),
+        };
+        if std::mem::take(&mut self.locating.is_asked) {
+            self.select_by_location((layer, by), map, vectors, ui.ctx());
+        }
+        let by_selected = vectors.get(&by).map_or(0, |shown| shown.selected.len());
         let Some(vector) = vectors.get_mut(&layer) else {
             return;
         };
@@ -533,6 +577,52 @@ impl Table {
                 ui.spinner();
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Those that");
+            let locating = &mut self.locating;
+            egui::ComboBox::from_id_salt("table location test")
+                .selected_text(test_text(locating.test))
+                .show_ui(ui, |ui| {
+                    for test in Relation::ALL {
+                        ui.selectable_value(&mut locating.test, test, test_text(test));
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            let by_name = (layers.iter()).find(|(id, _)| *id == by);
+            let mut picked = by;
+            let list = egui::ComboBox::from_id_salt("table location layer")
+                .selected_text(by_name.map_or("", |(_, name)| *name))
+                .width(140.0)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (id, name) in &layers {
+                        ui.selectable_value(&mut picked, *id, *name);
+                    }
+                })
+                .response;
+            name(&list, "The other layer");
+            if picked != by {
+                locating.by = Some(picked);
+            }
+            let text = match by_selected {
+                1 => "its selected one".to_owned(),
+                0 => "its selected ones".to_owned(),
+                count => format!("its {count} selected"),
+            };
+            let only_selected = &mut locating.only_selected;
+            ui.add_enabled_ui(by_selected > 0, |ui| ui.checkbox(only_selected, text))
+                .response
+                .on_hover_text("Only the features selected in the other layer");
+            let select = ui
+                .button("Select")
+                .on_hover_text("Select the features that lie so against those of the other layer");
+            name(&select, "Select by location");
+            if select.clicked() {
+                locating.is_asked = true;
+                ui.ctx().request_repaint();
+            }
+        });
         if let Some(problem) = &self.problem {
             warning(ui, problem);
         }
@@ -667,6 +757,33 @@ impl Table {
                 .map_err(|mistake| sentence(&format!("the expression is wrong {mistake}")))?;
             let found = features.select(&expression, None, &mut |_| {
                 std::ops::ControlFlow::Continue(())
+            });
+            found.map_err(|error| sentence(&error.to_string()))
+        });
+        self.selecting = Some((layer, how, job));
+    }
+
+    /// Starts selecting the features that pass the test against those of the other layer.
+    fn select_by_location(
+        &mut self,
+        (layer, by): (LayerId, LayerId),
+        map: &Map,
+        vectors: &HashMap<LayerId, VectorShown>,
+        context: &egui::Context,
+    ) {
+        let (Some(shown), Some(other)) = (vectors.get(&layer), vectors.get(&by)) else {
+            return;
+        };
+        let (features, crs) = (shown.features.clone(), system_of(map, layer));
+        let (others, other_crs) = (other.features.clone(), system_of(map, by));
+        let among = (self.locating.only_selected && !other.selected.is_empty())
+            .then(|| other.selected.rows().iter().copied().collect::<Vec<_>>());
+        let (test, how) = (self.locating.test, self.combine);
+        let job = Job::start(context, move || {
+            // In the system the map takes them in, as the shape tools do.
+            let (features, others) = (assuming(features, crs), assuming(others, other_crs));
+            let found = features.related(&[test], &others, None, among.as_deref(), &mut |_| {
+                ControlFlow::Continue(())
             });
             found.map_err(|error| sentence(&error.to_string()))
         });

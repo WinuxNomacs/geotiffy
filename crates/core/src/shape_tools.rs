@@ -21,11 +21,20 @@ mod buffer;
 mod checking;
 mod conversions;
 mod groups;
+mod joins;
+mod lines;
+mod location;
+mod noding;
+mod overlay;
+mod pairing;
 mod simplify;
 
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
 pub use groups::{Grouping, Hull};
+pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
+pub use location::Relation;
+pub use overlay::Overlay;
 
 /// How many features a thread takes at a time. Progress is said, and a stop is heard, after each round of them.
 const SHARE: usize = 256;
@@ -253,6 +262,25 @@ impl Local {
         near.into.convert(&mut places);
         put_back(shapes, &places)
             .then_some(degree)
+            .ok_or_else(|| Error::new("a corner cannot be measured in metres"))
+    }
+
+    /// Takes the shapes into the projection of a degree that [`Local::in_metres`] gave for others, so that they can be
+    /// measured against those.
+    pub(crate) fn in_metres_of(
+        &mut self,
+        degree: Degree,
+        shapes: &mut [ShapeCorners],
+    ) -> Result<()> {
+        let near = self.near(degree)?;
+        let middle = near.middle.0;
+        let mut places = places_of(shapes);
+        for place in &mut places {
+            place.0 = middle + wrapped(place.0 - middle);
+        }
+        near.into.convert(&mut places);
+        put_back(shapes, &places)
+            .then_some(())
             .ok_or_else(|| Error::new("a corner cannot be measured in metres"))
     }
 

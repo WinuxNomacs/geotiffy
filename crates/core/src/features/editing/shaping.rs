@@ -147,6 +147,32 @@ pub(crate) struct MadeFeature {
     pub(crate) shapes: Vec<ShapeCorners>,
 }
 
+/// The values of a column that a tool adds, one for each feature.
+#[derive(Debug, Clone)]
+pub(crate) enum Added {
+    Whole(Vec<Option<i64>>),
+    Number(Vec<Option<f64>>),
+}
+
+/// The name, or else the name with `_2`, or the next number, that none of the columns has.
+pub(crate) fn free_name(columns: &[crate::features::Column], name: &str) -> String {
+    let is_free = |name: &str| columns.iter().all(|it| it.name != name);
+    match is_free(name) {
+        true => name.to_owned(),
+        false => ((2..).map(|number| format!("{name}_{number}")))
+            .find(|name| is_free(name))
+            .expect("there are endless names"),
+    }
+}
+
+/// A feature that a tool made from two layers: its shapes, and the features of each whose values it takes, if any.
+#[derive(Debug, Clone)]
+pub(crate) struct PairedFeature {
+    pub(crate) first: Option<usize>,
+    pub(crate) other: Option<usize>,
+    pub(crate) shapes: Vec<ShapeCorners>,
+}
+
 /// A whole feature, as a step keeps it.
 #[derive(Debug, Clone)]
 pub(super) struct Piece {
@@ -288,7 +314,153 @@ impl Features {
                 MOST_MEMORY / (1024 * 1024)
             )));
         }
-        let mut empty = (*first).clone();
+        let (mut new, _) = rebuilt(&first.blank(columns), &[], &[], &put);
+        new.memory = memory;
+        Ok(new)
+    }
+
+    /// A new layer of the features a tool made from this layer and another in the same coordinate system, in their order,
+    /// each with the values of the features it came from. The columns are those of this layer, then those of the other, a
+    /// name that is taken already getting `_2`, or the next number that is free, as QGIS does. A feature that came from only
+    /// one of the layers has no values in the columns of the other. Shapes too small to be one are left out, and so is a
+    /// feature left with none. The looks that files give their features are not kept.
+    pub(crate) fn paired(&self, other: &Features, made: Vec<PairedFeature>) -> Result<Features> {
+        self.pairing(other, made, false)
+    }
+
+    /// As [`Features::paired`], but a feature that came without shapes is kept without them, as a join by a column keeps
+    /// the rows of a table.
+    pub(crate) fn paired_keeping_unshaped(
+        &self,
+        other: &Features,
+        made: Vec<PairedFeature>,
+    ) -> Result<Features> {
+        self.pairing(other, made, true)
+    }
+
+    fn pairing(
+        &self,
+        other: &Features,
+        made: Vec<PairedFeature>,
+        keep_unshaped: bool,
+    ) -> Result<Features> {
+        let mut columns = self.info.columns.clone();
+        for column in &other.info.columns {
+            columns.push(crate::features::Column {
+                name: free_name(&columns, &column.name),
+                holds: column.holds,
+            });
+        }
+        let values_in = |layer: &Features, row: Option<usize>| -> Vec<Entries> {
+            match row {
+                Some(row) => layer.piece(row, 0).values,
+                None => (layer.info.columns.iter())
+                    .map(|column| Entries::empty(column.holds, 1))
+                    .collect(),
+            }
+        };
+        let mut put = Vec::with_capacity(made.len());
+        for PairedFeature {
+            first,
+            other: theirs,
+            shapes,
+        } in made
+        {
+            let came_with_shapes = !shapes.is_empty();
+            let shapes: Vec<ShapeCorners> =
+                shapes.iter().filter_map(|it| checked(it).ok()).collect();
+            if shapes.is_empty() && (came_with_shapes || !keep_unshaped) {
+                continue;
+            }
+            let mut values = values_in(self, first);
+            values.extend(values_in(other, theirs));
+            let piece = Piece {
+                id: put.len() as u32,
+                shapes: joined(shapes),
+                values,
+                fid: NO_FID,
+                look: NO_LOOK,
+            };
+            put.push((put.len() as u32, piece));
+        }
+        let corners: usize = (put.iter())
+            .flat_map(|(_, piece)| &piece.shapes)
+            .flat_map(|shape| &shape.rings)
+            .map(Vec::len)
+            .sum();
+        let memory: usize = put.iter().map(|(_, piece)| piece.memory()).sum();
+        if corners >= u32::MAX as usize || memory > MOST_MEMORY {
+            return Err(Error::new(format!(
+                "the features made would take more than {} MB of memory",
+                MOST_MEMORY / (1024 * 1024)
+            )));
+        }
+        let (mut new, _) = rebuilt(&self.blank(columns), &[], &[], &put);
+        new.memory = memory;
+        Ok(new)
+    }
+
+    /// A new layer of the features of `rows`, in their order, with their shapes, values and looks, and these columns after
+    /// their own, each with a value for each of the rows. A name that is taken already gets `_2`, or the next number free.
+    pub(crate) fn with_added(
+        &self,
+        rows: &[usize],
+        added: Vec<(String, Added)>,
+    ) -> Result<Features> {
+        let mut columns = self.info.columns.clone();
+        let mut entries = Vec::with_capacity(added.len());
+        for (name, values) in added {
+            let (holds, values) = match values {
+                Added::Whole(values) => (Holds::Whole, Entries::Whole(values)),
+                Added::Number(values) => (Holds::Number, Entries::Number(values)),
+            };
+            columns.push(crate::features::Column {
+                name: free_name(&columns, &name),
+                holds,
+            });
+            entries.push(values);
+        }
+        let mut put = Vec::with_capacity(rows.len());
+        for (index, &row) in rows.iter().enumerate() {
+            let mut piece = self.piece(row, put.len() as u32);
+            for values in &entries {
+                let mut one = Entries::empty(values.holds(), 0);
+                one.take_from(values, index);
+                piece.values.push(one);
+            }
+            piece.fid = NO_FID;
+            put.push((put.len() as u32, piece));
+        }
+        let memory: usize = put.iter().map(|(_, piece)| piece.memory()).sum();
+        if memory > MOST_MEMORY {
+            return Err(Error::new(format!(
+                "the features made would take more than {} MB of memory",
+                MOST_MEMORY / (1024 * 1024)
+            )));
+        }
+        let mut blank = self.blank(columns);
+        blank.looks = self.looks.clone();
+        let (mut new, _) = rebuilt(&blank, &[], &[], &put);
+        new.memory = memory;
+        Ok(new)
+    }
+
+    /// A new layer of features a tool made, in their order, in the coordinate system of this one, without columns.
+    pub(crate) fn unvalued(&self, made: Vec<Vec<ShapeCorners>>) -> Result<Features> {
+        let none = self.blank(Vec::new());
+        let made = (made.into_iter())
+            .map(|shapes| PairedFeature {
+                first: None,
+                other: None,
+                shapes,
+            })
+            .collect();
+        none.paired(&none, made)
+    }
+
+    /// A layer like this one, in its coordinate system, with these columns and no features.
+    fn blank(&self, columns: Vec<crate::features::Column>) -> Features {
+        let mut empty = self.clone();
         empty.corners = Vec::new().into();
         empty.heights = Vec::new().into();
         empty.above_ground = Vec::new().into();
@@ -305,9 +477,7 @@ impl Features {
         empty.info.declared = None;
         empty.info.table = None;
         empty.memory = 0;
-        let (mut new, _) = rebuilt(&empty, &[], &[], &put);
-        new.memory = memory;
-        Ok(new)
+        empty
     }
 
     fn piece(&self, row: usize, id: u32) -> Piece {
