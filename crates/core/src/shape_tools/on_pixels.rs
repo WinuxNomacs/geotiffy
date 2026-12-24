@@ -35,12 +35,12 @@ pub(super) struct Pixels {
 
 impl Pixels {
     /// Those the options give, around the places of the features in the coordinate system of the result, `crs`, widened
-    /// by `margin` on each side when the pixels are not those of another file.
+    /// by `margin` across and up on each side when the pixels are not those of another file.
     pub(super) fn of(
         options: &ConvertOptions,
         crs: Option<Crs>,
         places: impl Iterator<Item = (f64, f64)>,
-        margin: f64,
+        margin: (f64, f64),
     ) -> Result<Pixels> {
         if let Some(like) = &options.like {
             let across = like.grid.transform[1];
@@ -83,8 +83,12 @@ impl Pixels {
                     (west, east, south, north) =
                         (west.min(x), east.max(x), south.min(y), north.max(y));
                 }
-                (west, east, south, north) =
-                    (west - margin, east + margin, south - margin, north + margin);
+                (west, east, south, north) = (
+                    west - margin.0,
+                    east + margin.0,
+                    south - margin.1,
+                    north + margin.1,
+                );
             }
         }
         if !(west.is_finite() && south.is_finite()) {

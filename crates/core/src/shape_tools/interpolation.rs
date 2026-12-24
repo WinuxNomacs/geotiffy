@@ -312,7 +312,7 @@ impl Features {
             .map(|at| is_placed(at) && !corners.values[at].is_nan())
             .collect();
         let kept = (moved.iter().zip(&keep)).filter(|(_, keep)| **keep);
-        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place), 0.0)?;
+        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place), (0.0, 0.0))?;
         let scale = pixels.scale();
         let scaled: Vec<(f64, f64)> = (moved.iter())
             .map(|&(x, y)| (x * scale.0, y * scale.1))

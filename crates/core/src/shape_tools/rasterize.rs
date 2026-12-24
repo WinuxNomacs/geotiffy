@@ -268,7 +268,7 @@ impl Features {
                 "no feature has a value that can be put on the pixels",
             ));
         }
-        let pixels = Pixels::of(options, crs, places, 0.0)?;
+        let pixels = Pixels::of(options, crs, places, (0.0, 0.0))?;
 
         let low_high = |values: &mut dyn Iterator<Item = f64>| {
             values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {

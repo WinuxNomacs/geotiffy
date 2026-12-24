@@ -1,4 +1,5 @@
-//! Rasters of features: their values on the pixels they cover, compared with GDAL's `gdal_rasterize`.
+//! Rasters of features: their values on the pixels they cover, compared with GDAL's `gdal_rasterize`; heatmaps of points and
+//! the density of lines, against what they add up to and values worked out by hand.
 
 use std::ops::ControlFlow;
 use std::path::Path;
@@ -7,8 +8,8 @@ use gdal::raster::{BurnSource, MergeAlgorithm, RasterizeOptions, rasterize};
 use gdal::vector::{Geometry, LayerAccess};
 use gdal::{Dataset, DriverManager};
 use geotiffy_core::{
-    ConvertOptions, Cut, FeatureValues, Features, Like, Numbers, Overlap, Raster, Rasterizing,
-    Shape,
+    ConvertOptions, Cut, Density, FeatureValues, Features, Like, Numbers, Overlap, Raster,
+    Rasterizing, Shape,
 };
 
 use crate::shape_tools::{go_on, layer, read};
@@ -434,5 +435,281 @@ fn rasterizing_is_refused_without_what_it_needs_keeps_to_a_cut_and_a_stop_leaves
     let mut stop = |_| ControlFlow::Break(());
     let stopped = features.rasterize(&one, None, &result, &mut stop);
     assert!(stopped.is_err());
+    assert!(!result.exists());
+}
+
+fn density(radius: f64, weight: Option<usize>, size: f64) -> Density {
+    Density {
+        radius,
+        weight,
+        options: ConvertOptions {
+            pixel_size: Some(size),
+            ..Default::default()
+        },
+    }
+}
+
+/// The values of the only band, and the sum of those that are numbers.
+fn summed(path: &Path) -> (Vec<f64>, f64) {
+    let (numbers, nodata, values) = band_of(path);
+    assert_eq!(numbers, Numbers::Float32);
+    assert!(nodata.unwrap().is_nan());
+    let sum = values.iter().filter(|it| !it.is_nan()).sum();
+    (values, sum)
+}
+
+/// Points with a column of weights, in a system of the EPSG register.
+fn weighted_points(folder: &Path, epsg: u32, points: &[((f64, f64), &str)]) -> Features {
+    let geometries: Vec<(String, String)> = (points.iter())
+        .map(|&((x, y), weight)| {
+            (
+                format!(r#"{{"type": "Point", "coordinates": [{x}, {y}]}}"#),
+                format!(r#"{{"count": {weight}}}"#),
+            )
+        })
+        .collect();
+    let features: Vec<(&str, &str)> = (geometries.iter())
+        .map(|(geometry, properties)| (geometry.as_str(), properties.as_str()))
+        .collect();
+    read(&layer(
+        folder,
+        &format!("points-{epsg}.geojson"),
+        Some(epsg),
+        &features,
+    ))
+}
+
+#[test]
+fn a_heatmap_adds_up_over_its_area_to_the_number_of_points_or_the_sum_of_their_weights() {
+    let folder = tempfile::tempdir().unwrap();
+    // A lone point on the middle of a pixel, and four others that overlap.
+    let points = weighted_points(
+        folder.path(),
+        32633,
+        &[
+            ((500200.5, 4980200.5), "1"),
+            ((500010.3, 4980020.7), "2"),
+            ((500030.6, 4980011.2), "3"),
+            ((500025.1, 4980040.9), "4"),
+            ((500045.8, 4980030.4), "0.5"),
+            ((500100.2, 4980100.3), "null"),
+        ],
+    );
+    let result = folder.path().join("heat.tif");
+    let made = (points.heatmap(&density(30.0, None, 1.0), None, &result, &mut go_on())).unwrap();
+    // Widened by the radius, from 499980.3 to 500230.5 across and 4979981.2 to 4980230.5 up, rounded out to whole metres:
+    // in two parts across.
+    assert_eq!((made.width, made.height), (251, 250));
+    assert_eq!((made.used, made.without_value, made.outside), (6, 0, 0));
+    let (values, sum) = summed(&result);
+    // A pixel of 1 m is a millionth of a square kilometre.
+    assert!((sum / 1e6 - 6.0).abs() < 1e-3, "{sum}");
+    // On the lone point, and 10 m east of it: 3 / (pi r r) (1 - d d / r r)^2 per square metre.
+    let at = |x: f64, y: f64| {
+        let (column, row) = ((x - 499980.0) as usize, (4980231.0 - y) as usize);
+        values[row * made.width + column]
+    };
+    let peak = 3.0 / (std::f64::consts::PI * 900.0) * 1e6;
+    assert!((at(500200.5, 4980200.5) - peak).abs() < 1e-3 * peak);
+    let beside = peak * (1.0 - 100.0 / 900.0f64).powi(2);
+    assert!((at(500210.5, 4980200.5) - beside).abs() < 1e-3 * peak);
+    assert_eq!(at(500240.5, 4980200.5), 0.0);
+
+    // Weighed by a column, the point without a weight left out.
+    let result = folder.path().join("weighed.tif");
+    let made = (points.heatmap(&density(30.0, Some(0), 1.0), None, &result, &mut go_on())).unwrap();
+    assert_eq!((made.used, made.without_value), (5, 1));
+    let (_, sum) = summed(&result);
+    assert!((sum / 1e6 - 10.5).abs() < 1e-3, "{sum}");
+    let radius = points.suggested_radius(Some(0), None).unwrap().unwrap();
+    assert!(radius > 10.0 && radius < 200.0, "{radius}");
+}
+
+#[test]
+fn a_heatmap_is_per_square_kilometre_on_a_grid_in_feet_or_in_degrees() {
+    let folder = tempfile::tempdir().unwrap();
+    // NAD83 / New York Long Island, in US survey feet: 0.3048006 m.
+    let feet = weighted_points(
+        folder.path(),
+        2263,
+        &[((1000020.3, 200040.6), "1"), ((1000110.8, 200070.2), "1")],
+    );
+    let result = folder.path().join("feet.tif");
+    feet.heatmap(&density(100.0, None, 2.0), None, &result, &mut go_on())
+        .unwrap();
+    let (_, sum) = summed(&result);
+    let foot: f64 = 1200.0 / 3937.0;
+    let square_kilometres = (2.0 * foot) * (2.0 * foot) / 1e6;
+    assert!(
+        (sum * square_kilometres - 2.0).abs() < 2e-3,
+        "{}",
+        sum * square_kilometres
+    );
+
+    // In degrees at 60 north: distances in metres, by the cosine of the latitude across.
+    let degrees = weighted_points(
+        folder.path(),
+        4326,
+        &[
+            ((10.0003, 60.0002), "1"),
+            ((10.0071, 60.0011), "1"),
+            ((10.0035, 60.0058), "1"),
+        ],
+    );
+    let result = folder.path().join("degrees.tif");
+    let made =
+        (degrees.heatmap(&density(200.0, None, 0.0001), None, &result, &mut go_on())).unwrap();
+    let (_, sum) = summed(&result);
+    let raster = Raster::open(&result).unwrap();
+    let [_, _, _, north, _, up] = raster.position().unwrap();
+    let middle = (north + up * made.height as f64 / 2.0).to_radians();
+    let metres = 6_371_008.8f64.to_radians() * 0.0001;
+    let square_kilometres = metres * metres * middle.cos() / 1e6;
+    assert!(
+        (sum * square_kilometres - 3.0).abs() < 3e-3,
+        "{}",
+        sum * square_kilometres
+    );
+}
+
+#[test]
+fn line_density_is_the_length_within_the_circle_over_its_area_and_adds_up_to_the_length() {
+    let folder = tempfile::tempdir().unwrap();
+    let lines = read(&layer(
+        folder.path(),
+        "lines.geojson",
+        Some(32633),
+        &[
+            (
+                r#"{"type": "LineString", "coordinates": [[500000, 4980100], [500300, 4980100]]}"#,
+                r#"{"weight": 1}"#,
+            ),
+            (
+                r#"{"type": "MultiLineString", "coordinates": [[[500020.2, 4980010.3], [500060.7, 4980050.9], [500040.1, 4980070.6]]]}"#,
+                r#"{"weight": 2}"#,
+            ),
+        ],
+    ));
+    let result = folder.path().join("lines.tif");
+    let made =
+        (lines.line_density(&density(20.0, None, 1.0), Some(&[0]), &result, &mut go_on())).unwrap();
+    // On the sides of pixels, so that their middles are half a pixel off it, and their circles reach as far as the pixels.
+    assert_eq!((made.width, made.height, made.used), (340, 40, 1));
+    let (values, sum) = summed(&result);
+    // A circle around a pixel 0.5 m off the line holds a chord of 2 sqrt(r r - 0.25) of it, and one 5.5 m off one of
+    // 2 sqrt(r r - 30.25).
+    let at =
+        |x: f64, y: f64| values[(4980120.0 - y) as usize * made.width + (x - 499980.0) as usize];
+    let area = std::f64::consts::PI * 400.0;
+    let on = 2.0 * (400.0f64 - 0.25).sqrt() / area * 1e3;
+    assert!((at(500150.5, 4980100.5) - on).abs() < 1e-4 * on);
+    let off = 2.0 * (400.0f64 - 30.25).sqrt() / area * 1e3;
+    assert!((at(500150.5, 4980105.5) - off).abs() < 1e-4 * on);
+    // Kilometres per square kilometre over square kilometres: the 0.3 km of the line, to within how the middles of the
+    // pixels sample the sharp edge of each circle, 0.12% here.
+    assert!((sum / 1e6 - 0.3).abs() < 2e-3 * 0.3, "{sum}");
+
+    // Both, the second counting twice: 0.3 km and twice its 0.0859 km.
+    let result = folder.path().join("both.tif");
+    let made =
+        (lines.line_density(&density(20.0, Some(0), 1.0), None, &result, &mut go_on())).unwrap();
+    assert_eq!(made.used, 2);
+    let (_, sum) = summed(&result);
+    let second = (40.5f64.hypot(40.6) + 20.6f64.hypot(19.7)) / 1e3;
+    assert!(
+        (sum / 1e6 - (0.3 + 2.0 * second)).abs() < 2e-3 * (0.3 + 2.0 * second),
+        "{sum}"
+    );
+    let outlook = lines
+        .line_density_outlook(&density(20.0, Some(0), 1.0), None)
+        .unwrap();
+    assert_eq!((outlook.width, outlook.height), (made.width, made.height));
+}
+
+#[test]
+fn densities_are_refused_for_other_shapes_or_without_what_they_need_and_a_stop_leaves_no_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let mixed = read(&layer(
+        folder.path(),
+        "mixed.geojson",
+        Some(32633),
+        &[
+            (
+                r#"{"type": "Point", "coordinates": [500010.5, 4980010.5]}"#,
+                r#"{"name": "a", "weight": null}"#,
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[500000.5, 4980000.5], [500030.5, 4980000.5]]}"#,
+                r#"{"name": "b", "weight": null}"#,
+            ),
+            (
+                r#"{"type": "Polygon", "coordinates": [[[500000, 4980000], [500010, 4980000], [500010, 4980010], [500000, 4980000]]]}"#,
+                r#"{"name": "c", "weight": 2}"#,
+            ),
+        ],
+    ));
+    let result = folder.path().join("result.tif");
+    let heatmap = |how: &Density, among: &[usize]| {
+        let error = mixed
+            .heatmap(how, Some(among), &result, &mut go_on())
+            .unwrap_err();
+        assert!(!result.exists());
+        error.to_string()
+    };
+    let lines = |how: &Density, among: &[usize]| {
+        let error = (mixed.line_density(how, Some(among), &result, &mut go_on())).unwrap_err();
+        assert!(!result.exists());
+        error.to_string()
+    };
+    let plain = density(10.0, None, 1.0);
+    assert_eq!(
+        heatmap(&plain, &[0, 1]),
+        "feature 1 is a line: a heatmap is made of points, and line density takes lines"
+    );
+    assert_eq!(
+        heatmap(&plain, &[2]),
+        "feature 2 is a polygon: a heatmap is made of points, which centroids make of polygons"
+    );
+    assert_eq!(
+        lines(&plain, &[0]),
+        "feature 0 is a point, which has no length: a heatmap takes points"
+    );
+    assert_eq!(
+        lines(&plain, &[2]),
+        "feature 2 is a polygon: line density takes lines, which polygons become as their outlines"
+    );
+    assert_eq!(
+        heatmap(&density(0.0, None, 1.0), &[0]),
+        "the radius must be more than 0"
+    );
+    assert_eq!(heatmap(&plain, &[]), "there are no features to work from");
+    assert_eq!(
+        heatmap(&density(10.0, Some(0), 1.0), &[0]),
+        "the column name does not hold numbers"
+    );
+    assert_eq!(
+        heatmap(&density(10.0, Some(1), 1.0), &[0]),
+        "no feature has a weight and a place on the pixels"
+    );
+    let no_size = Density {
+        options: ConvertOptions::default(),
+        ..plain.clone()
+    };
+    assert_eq!(
+        lines(&no_size, &[1]),
+        "the pixels need a size, or to be those of another file"
+    );
+
+    let mut stop = |_| ControlFlow::Break(());
+    assert!(
+        mixed
+            .heatmap(&plain, Some(&[0]), &result, &mut stop)
+            .is_err()
+    );
+    assert!(
+        mixed
+            .line_density(&plain, Some(&[1]), &result, &mut stop)
+            .is_err()
+    );
     assert!(!result.exists());
 }

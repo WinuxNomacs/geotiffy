@@ -20,6 +20,7 @@ use crate::job::{OnProgress, report};
 mod buffer;
 mod checking;
 mod conversions;
+mod densities;
 mod groups;
 mod interpolation;
 mod joins;
@@ -35,6 +36,7 @@ mod triangulated;
 
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
+pub use densities::{Density, MadeDensity};
 pub use groups::{Grouping, Hull};
 pub use interpolation::{Interpolated, Interpolating, Interpolation, MOST_NEAREST, PointValues};
 pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
