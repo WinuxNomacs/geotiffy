@@ -357,6 +357,15 @@ impl Features {
         &self.info
     }
 
+    /// The same features, said to be in this coordinate system when they say none, as the points of a table, whose
+    /// coordinates someone knows. Their corners are not moved.
+    pub fn assuming(self, crs: Crs) -> Features {
+        match self.info.crs {
+            Some(_) => self,
+            None => self.with_crs(Some(crs)),
+        }
+    }
+
     /// The same features, said to be in another coordinate system: their corners are not moved.
     pub(crate) fn with_crs(mut self, crs: Option<Crs>) -> Features {
         self.info.crs = crs;

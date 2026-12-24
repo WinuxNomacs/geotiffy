@@ -10,6 +10,7 @@ mod measuring;
 mod options;
 mod projects;
 mod raster;
+mod shapes;
 mod vector_editing;
 mod vectors;
 mod writing;
@@ -170,6 +171,8 @@ mod _engine {
     };
     #[pymodule_export]
     use super::raster::Raster;
+    #[pymodule_export]
+    use super::shapes::{check_shapes, make_shapes, merge_vectors};
     #[pymodule_export]
     use super::vector_editing::VectorEdits;
     #[pymodule_export]

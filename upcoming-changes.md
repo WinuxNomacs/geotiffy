@@ -806,7 +806,14 @@ Progress (on `vector-editing-4`):
   `--overwrite` and `--json`; `convert` (with `--crs` or without), `merge` and `polygons` take files of features, refusing the options for
   rasters by name, and `validate` checks shapes (exit code 1 on a problem). `merge` takes no `--where`: select each file first. Three tests
   in `crates/geotiffy/tests/command_line.rs`, and `docs/command-line.md` ("Shape tools", and the sections of the four commands).
-- **Next:** step 5, Python. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
+- **Built and tested, 2026-12-24: step 5, Python** (`crates/python/src/shapes.rs`, `Vector` in `geotiffy/_vector.py`): `buffer`,
+  `dissolve`, `hull`, `centroids`, `simplify`, `densify`, `fix`, `outlines`, `lines_to_polygons`, `parts` and `reproject` write a new file
+  and return `MadeShapes` (the layer, how many were made and left out, and for `fix` the problems it could not mend); `check_shapes`
+  returns `ShapeProblem`s; `merge` joins layers. Each takes `where` or `rows`; a table of points keeps the system it was read in
+  (`Features::assuming`). Four tests in `crates/python/tests/test_shape_tools.py`, an example in `docs/python.md`; each of the 13 breaks
+  seen to fail at its assertion.
+- **Next:** step 6, the window: the tools in the panel "Analyse", for a layer of points, lines or polygons. `THIRD-PARTY.txt` needs
+  `cargo xtask notices` for the new crates before the merge.
 
 ### What can go wrong (each gets a test)
 
