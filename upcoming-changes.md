@@ -731,7 +731,7 @@ behind a feature.
 - **`geo` comes in** as 0.34.0, pinned, `default-features = false`: that leaves out `spade` (as decided), `earcut` and `multithreading`.
   `i_overlay` and `rstar` always come with it. `multithreading` stays off, since it hands `i_overlay` a thread pool of its own and the
   rule for threads is that we join them ourselves: features are shared out over threads by `compute.rs`, each thread a share of them.
-- **One engine module, `crates/core/src/shaping.rs`** (with a folder for the tools), turns a feature into a `geo` shape and back: a
+- **One engine module, `crates/core/src/shape_tools.rs`** (with a folder for the tools), turns a feature into a `geo` shape and back: a
   feature's shapes become a `MultiPoint`, `MultiLineString` or `MultiPolygon`, cleaned of -0.0 first, and each call into `geo` runs under
   `catch_unwind`, so a panic is "the operation failed on feature N". Every tool takes a `Features`, the rows to use (`--where`, the
   selection, or all) and its options, reports through `job.rs`, and gives a new `Features` that is saved with `Features::save` (GeoPackage,
@@ -784,7 +784,16 @@ projection; (2) the tools in the engine but simplify; (3) simplify with shared b
 (7) the documents, `check-window`, the full suites, the merge.
 
 Progress (on `vector-editing-4`):
-- **Next:** step 1.
+- **Built and tested, 2026-12-23: step 1.** `geo` 0.34.0 without its defaults (17 crates come in, `cargo deny` passes); `shape_tools.rs`
+  turns shapes into `geo`'s and back without -0.0, guards each feature (`guarded`), works in rounds of threads that are joined
+  (`each_row`), and measures in metres around features in degrees (`Local`: an azimuthal equidistant projection for each degree,
+  made with `OSRSetAE`). A tool's layer is made by `Features::made` (`features/editing/shaping.rs`), with the checks of editing.
+- **Built and tested, 2026-12-23: step 2, but for merging layers.** In `shape_tools/`: buffer (`buffer.rs`), dissolve and hulls
+  (`groups.rs`), centroids and points on surfaces, outlines, lines to polygons, parts, densify and reproject (`conversions.rs`), check
+  and fix (`checking.rs`). Tests in `crates/core/tests/shape_tools.rs` against formulas, geographiclib and PROJ, and in
+  `shape_tools.rs`; each seen to fail on a break. A hole outside its outline is fixed into a polygon of its own, as GEOS's MakeValid
+  by linework does.
+- **Next:** merging layers, then step 3. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
 
 ### What can go wrong (each gets a test)
 

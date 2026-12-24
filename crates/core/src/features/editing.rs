@@ -11,6 +11,7 @@ use crate::expression::{Expression, Kind, Value};
 
 mod shaping;
 
+pub(crate) use shaping::MadeFeature;
 pub use shaping::{FeatureCorner, NewFeature, ShapeCorners};
 
 /// How long the name of a column may be, in bytes. GeoPackages hold longer ones, but no one types them.

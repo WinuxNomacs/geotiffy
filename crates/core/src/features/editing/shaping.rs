@@ -140,6 +140,13 @@ pub struct NewFeature {
     pub values: Vec<(usize, String)>,
 }
 
+/// A feature that a tool made: its shapes, and the feature whose values it takes.
+#[derive(Debug, Clone)]
+pub(crate) struct MadeFeature {
+    pub(crate) from: usize,
+    pub(crate) shapes: Vec<ShapeCorners>,
+}
+
 /// A whole feature, as a step keeps it.
 #[derive(Debug, Clone)]
 pub(super) struct Piece {
@@ -177,6 +184,42 @@ impl Features {
                 }
             })
             .collect()
+    }
+
+    /// A new layer of the features a tool made, in their order, each with the values and the look of the feature it came from,
+    /// in the columns and the coordinate system of this one. Shapes too small to be one are left out, and so is a feature left
+    /// with none. Fails when they would pass a limit of a layer.
+    pub(crate) fn made(&self, made: Vec<MadeFeature>) -> Result<Features> {
+        let mut put = Vec::with_capacity(made.len());
+        for MadeFeature { from, shapes } in made {
+            let shapes: Vec<ShapeCorners> =
+                shapes.iter().filter_map(|it| checked(it).ok()).collect();
+            if shapes.is_empty() {
+                continue;
+            }
+            let mut piece = self.piece(from, put.len() as u32);
+            piece.shapes = joined(shapes);
+            piece.fid = NO_FID;
+            put.push((put.len() as u32, piece));
+        }
+        let corners: usize = (put.iter())
+            .flat_map(|(_, piece)| &piece.shapes)
+            .flat_map(|shape| &shape.rings)
+            .map(Vec::len)
+            .sum();
+        let memory: usize = put.iter().map(|(_, piece)| piece.memory()).sum();
+        if corners >= u32::MAX as usize || memory > MOST_MEMORY {
+            return Err(Error::new(format!(
+                "the features made would take more than {} MB of memory",
+                MOST_MEMORY / (1024 * 1024)
+            )));
+        }
+        let all: Vec<u32> = (0..self.len() as u32).collect();
+        let (mut new, _) = rebuilt(self, &all, &all, &put);
+        new.memory = memory;
+        new.info.declared = None;
+        new.fids = Vec::new().into();
+        Ok(new)
     }
 
     fn piece(&self, row: usize, id: u32) -> Piece {

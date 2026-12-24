@@ -1,0 +1,592 @@
+//! Shapes made from the shapes of features: buffers, dissolving, hulls, points in the middle, outlines, parts, more corners,
+//! another coordinate system, and checking and fixing shapes. Each is checked against a formula, or against geographiclib
+//! (through `geo`'s Geodesic) and PROJ, with the tolerance written beside it.
+
+use std::f64::consts::PI;
+use std::fs;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+
+use geo::{Contains, Distance, Geodesic, LineString, Point, Polygon};
+use geotiffy_core::{
+    Buffering, Corners, Crs, Ends, Entry, Features, Grouping, Hull, ShapeKind, ShapesMade,
+    transform_point,
+};
+
+fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
+    |_| ControlFlow::Continue(())
+}
+
+/// A GeoJSON file of these features, each `(geometry, properties)` as JSON, in a system of the EPSG register or in degrees.
+fn layer(folder: &Path, name: &str, epsg: Option<u32>, features: &[(&str, &str)]) -> PathBuf {
+    let features: Vec<String> = (features.iter())
+        .map(|(geometry, properties)| {
+            format!(r#"{{"type": "Feature", "geometry": {geometry}, "properties": {properties}}}"#)
+        })
+        .collect();
+    let crs = match epsg {
+        Some(code) => format!(
+            r#""crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::{code}"}}}},"#
+        ),
+        None => String::new(),
+    };
+    let path = folder.join(name);
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs} "features": [{}]}}"#,
+        features.join(",")
+    );
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn read(path: &Path) -> Features {
+    Features::open(path, &mut go_on()).unwrap()
+}
+
+/// The area of the polygons of a feature, by the shoelace formula, less their holes.
+fn area(features: &Features, row: usize) -> f64 {
+    let ring = |corners: &[(f64, f64)]| {
+        let twice: f64 = corners
+            .windows(2)
+            .map(|it| it[0].0 * it[1].1 - it[1].0 * it[0].1)
+            .sum();
+        (twice / 2.0).abs()
+    };
+    (features.shape_corners(row).iter())
+        .filter(|shape| shape.kind == ShapeKind::Polygon)
+        .map(|shape| {
+            let rings: Vec<Vec<(f64, f64)>> = (shape.rings.iter())
+                .map(|it| it.iter().map(|corner| (corner.x, corner.y)).collect())
+                .collect();
+            ring(&rings[0]) - rings[1..].iter().map(|it| ring(it)).sum::<f64>()
+        })
+        .sum()
+}
+
+fn corners(features: &Features, row: usize) -> Vec<(f64, f64)> {
+    (features.shape_corners(row).iter())
+        .flat_map(|shape| shape.rings.iter().flatten())
+        .map(|corner| (corner.x, corner.y))
+        .collect()
+}
+
+fn text(features: &Features, row: usize, column: usize) -> Option<String> {
+    match features.entry(row, column) {
+        Some(Entry::Text(text)) => Some(text.to_owned()),
+        _ => None,
+    }
+}
+
+fn buffering(distance: f64, ends: Ends, corners: Corners) -> Buffering {
+    Buffering {
+        distance,
+        ends,
+        corners,
+        dissolve: false,
+    }
+}
+
+const SQUARE: &str =
+    r#"{"type": "Polygon", "coordinates": [[[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]]}"#;
+
+#[test]
+fn a_buffer_around_a_point_is_a_circle_and_around_a_line_a_band_of_its_length() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = layer(
+        folder.path(),
+        "shapes.geojson",
+        Some(32632),
+        &[
+            (
+                r#"{"type": "Point", "coordinates": [500000, 5000000]}"#,
+                r#"{"name": "well"}"#,
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[0, 0], [100, 0]]}"#,
+                r#"{"name": "path"}"#,
+            ),
+        ],
+    );
+    let features = read(&path);
+    let round = features
+        .buffer(
+            &buffering(10.0, Ends::Round, Corners::Round),
+            None,
+            &mut go_on(),
+        )
+        .unwrap();
+    // 32 pieces to a circle: (32 / 2) r² sin(2π / 32) is 0.64% less than π r².
+    let circle = PI * 100.0;
+    assert!(
+        (0.99 * circle..circle).contains(&area(&round.features, 0)),
+        "{}",
+        area(&round.features, 0)
+    );
+    let band = 100.0 * 20.0 + circle;
+    assert!(
+        (0.995 * band..band).contains(&area(&round.features, 1)),
+        "{}",
+        area(&round.features, 1)
+    );
+    assert_eq!(text(&round.features, 1, 0).as_deref(), Some("path"));
+    assert_eq!(
+        round.features.info().crs.as_ref().and_then(|it| it.epsg),
+        Some(32632)
+    );
+
+    let square = features
+        .buffer(
+            &buffering(10.0, Ends::Square, Corners::Mitred),
+            None,
+            &mut go_on(),
+        )
+        .unwrap();
+    assert!((area(&square.features, 0) - 400.0).abs() < 1e-6);
+    assert!((area(&square.features, 1) - 120.0 * 20.0).abs() < 1e-6);
+
+    let flat = features.buffer(
+        &buffering(10.0, Ends::Flat, Corners::Round),
+        Some(&[1]),
+        &mut go_on(),
+    );
+    assert!((area(&flat.unwrap().features, 0) - 100.0 * 20.0).abs() < 1e-6);
+    let refused = features.buffer(
+        &buffering(10.0, Ends::Flat, Corners::Round),
+        None,
+        &mut go_on(),
+    );
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "points have no flat ends: choose round or square ones"
+    );
+    let nothing = features.buffer(
+        &buffering(0.0, Ends::Round, Corners::Round),
+        None,
+        &mut go_on(),
+    );
+    assert_eq!(
+        nothing.unwrap_err().to_string(),
+        "the distance must be a number other than 0"
+    );
+}
+
+#[test]
+fn a_negative_buffer_shrinks_polygons_and_leaves_out_those_it_makes_vanish_and_dissolving_joins_them()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let small = r#"{"type": "Polygon", "coordinates": [[[500, 0], [505, 0], [505, 5], [500, 5], [500, 0]]]}"#;
+    let next = r#"{"type": "Polygon", "coordinates": [[[100, 0], [200, 0], [200, 100], [100, 100], [100, 0]]]}"#;
+    let path = layer(
+        folder.path(),
+        "fields.geojson",
+        Some(32632),
+        &[
+            (SQUARE, r#"{"name": "big"}"#),
+            (small, r#"{"name": "small"}"#),
+            (next, r#"{"name": "next"}"#),
+        ],
+    );
+    let features = read(&path);
+    let shrunk = features
+        .buffer(
+            &buffering(-10.0, Ends::Round, Corners::Mitred),
+            None,
+            &mut go_on(),
+        )
+        .unwrap();
+    assert_eq!(shrunk.features.len(), 2);
+    assert_eq!(shrunk.left_out, 1);
+    assert!(
+        (area(&shrunk.features, 0) - 80.0 * 80.0).abs() < 1e-6,
+        "{}",
+        area(&shrunk.features, 0)
+    );
+    assert_eq!(text(&shrunk.features, 1, 0).as_deref(), Some("next"));
+
+    let mut how = buffering(1.0, Ends::Round, Corners::Mitred);
+    how.dissolve = true;
+    let one = features.buffer(&how, Some(&[2, 0]), &mut go_on()).unwrap();
+    assert_eq!(one.features.len(), 1);
+    // Two squares that touch, grown by 1 m each way with sharp corners: 202 by 102.
+    assert!(
+        (area(&one.features, 0) - 202.0 * 102.0).abs() < 1e-6,
+        "{}",
+        area(&one.features, 0)
+    );
+    assert_eq!(
+        text(&one.features, 0, 0).as_deref(),
+        Some("next"),
+        "the values of the first"
+    );
+}
+
+#[test]
+fn a_buffer_in_degrees_is_in_metres_on_the_ground_also_near_a_pole_and_across_the_180th_meridian() {
+    let folder = tempfile::tempdir().unwrap();
+    let places = [(10.3, 50.2), (-45.0, 89.7), (179.9995, -16.5)];
+    let points: Vec<String> = (places.iter())
+        .map(|(x, y)| format!(r#"{{"type": "Point", "coordinates": [{x}, {y}]}}"#))
+        .collect();
+    let features: Vec<(&str, &str)> = points.iter().map(|it| (it.as_str(), "{}")).collect();
+    let path = layer(folder.path(), "wells.geojson", None, &features);
+    let made = read(&path)
+        .buffer(
+            &buffering(1000.0, Ends::Round, Corners::Round),
+            None,
+            &mut go_on(),
+        )
+        .unwrap();
+    for (row, &(x, y)) in places.iter().enumerate() {
+        let corners = corners(&made.features, row);
+        assert!(corners.len() > 30);
+        for &(east, north) in &corners {
+            // geographiclib, through `geo`. The projection is true to 1e-5 within 100 km of its middle.
+            let metres = Geodesic.distance(Point::new(x, y), Point::new(east, north));
+            assert!((metres - 1000.0).abs() < 0.05, "{metres} m from {x}, {y}");
+        }
+        let west = corners.iter().map(|it| it.0).fold(f64::MAX, f64::min);
+        let east = corners.iter().map(|it| it.0).fold(f64::MIN, f64::max);
+        // Near the pole, 1 km is degrees of longitude; split at the 180th meridian, it would be nearly 360.
+        assert!(
+            east - west < 10.0,
+            "in one piece around {x}, {y}: {west} to {east}"
+        );
+    }
+}
+
+#[test]
+fn dissolving_by_a_column_makes_one_feature_of_each_value_with_the_values_of_its_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |x: f64| {
+        format!(
+            r#"{{"type": "Polygon", "coordinates": [[[{x}, 0], [{}, 0], [{}, 10], [{x}, 10], [{x}, 0]]]}}"#,
+            x + 10.0,
+            x + 10.0
+        )
+    };
+    let squares = [at(0.0), at(10.0), at(30.0), at(50.0), at(20.0)];
+    let path = layer(
+        folder.path(),
+        "parcels.geojson",
+        Some(32632),
+        &[
+            (&squares[0], r#"{"crop": "wheat", "n": 1}"#),
+            (&squares[1], r#"{"crop": "wheat", "n": 2}"#),
+            (&squares[2], r#"{"crop": "maize", "n": 3}"#),
+            (&squares[3], r#"{"n": 4}"#),
+            (&squares[4], r#"{"crop": "wheat", "n": 5}"#),
+        ],
+    );
+    let features = read(&path);
+    let crop = features
+        .info()
+        .columns
+        .iter()
+        .position(|it| it.name == "crop")
+        .unwrap();
+    let made = features.dissolve(&[crop], None, &mut go_on()).unwrap();
+    assert_eq!(made.features.len(), 3);
+    let crops: Vec<Option<String>> = (0..3).map(|row| text(&made.features, row, crop)).collect();
+    assert_eq!(crops, [Some("wheat".into()), Some("maize".into()), None]);
+    let n = 1 - crop;
+    assert_eq!(made.features.entry(0, n), Some(Entry::Whole(1)));
+    // Three squares side by side, from 0 to 30, as one polygon.
+    assert_eq!(made.features.shape_corners(0).len(), 1);
+    assert!(
+        (area(&made.features, 0) - 300.0).abs() < 1e-6,
+        "{}",
+        area(&made.features, 0)
+    );
+
+    let all = features.dissolve(&[], Some(&[3, 2]), &mut go_on()).unwrap();
+    assert_eq!(all.features.len(), 1);
+    assert_eq!(all.features.entry(0, n), Some(Entry::Whole(4)));
+    assert_eq!(
+        all.features.shape_corners(0).len(),
+        2,
+        "apart, they stay two polygons"
+    );
+    let wrong = features.dissolve(&[7], None, &mut go_on());
+    assert_eq!(
+        wrong.unwrap_err().to_string(),
+        "there is no column 7: there are 2"
+    );
+}
+
+#[test]
+fn hulls_wrap_the_corners_of_each_group_and_a_concave_one_follows_them_closer() {
+    let folder = tempfile::tempdir().unwrap();
+    // An L of points: the convex hull fills in its corner, a concave one does not.
+    let mut points = Vec::new();
+    for step in 0..=10 {
+        let s = f64::from(step) * 10.0;
+        points.push(format!("[{s}, 0]"));
+        points.push(format!("[0, {s}]"));
+        points.push(format!("[{s}, 10]"));
+        points.push(format!("[10, {s}]"));
+    }
+    let l = format!(
+        r#"{{"type": "MultiPoint", "coordinates": [{}]}}"#,
+        points.join(",")
+    );
+    let pair = r#"{"type": "MultiPoint", "coordinates": [[500, 500], [510, 510]]}"#;
+    let path = layer(
+        folder.path(),
+        "trees.geojson",
+        Some(32632),
+        &[(&l, r#"{"name": "l"}"#), (pair, r#"{"name": "pair"}"#)],
+    );
+    let features = read(&path);
+    let convex = features
+        .hulls(Hull::Convex, &Grouping::Each, None, &mut go_on())
+        .unwrap();
+    assert_eq!(convex.features.len(), 1);
+    assert_eq!(convex.left_out, 1, "two points have no hull");
+    // The triangle (0, 0), (100, 0), (0, 100), and the strip that its long side leaves out: 5000 + 100 * 10 - 50.
+    assert!(
+        (area(&convex.features, 0) - 5950.0).abs() < 1e-6,
+        "{}",
+        area(&convex.features, 0)
+    );
+    let concave = features
+        .hulls(
+            Hull::Concave(1.0),
+            &Grouping::Each,
+            Some(&[0]),
+            &mut go_on(),
+        )
+        .unwrap();
+    let tight = area(&concave.features, 0);
+    // The L itself is 100 * 10 + 90 * 10.
+    assert!((1900.0 - 1e-6..2500.0).contains(&tight), "{tight}");
+    let all = features
+        .hulls(Hull::Convex, &Grouping::All, None, &mut go_on())
+        .unwrap();
+    assert!(area(&all.features, 0) > 5950.0);
+    let wrong = features.hulls(Hull::Concave(0.0), &Grouping::Each, None, &mut go_on());
+    assert_eq!(
+        wrong.unwrap_err().to_string(),
+        "the concavity must be a number above 0"
+    );
+}
+
+#[test]
+fn a_centroid_can_lie_outside_a_polygon_that_bends_and_a_point_on_its_surface_never_does() {
+    let folder = tempfile::tempdir().unwrap();
+    let c = r#"{"type": "Polygon", "coordinates": [[[0, 0], [30, 0], [30, 10], [10, 10], [10, 20], [30, 20], [30, 30], [0, 30], [0, 0]]]}"#;
+    let path = layer(
+        folder.path(),
+        "c.geojson",
+        Some(32632),
+        &[(c, "{}"), (SQUARE, "{}")],
+    );
+    let features = read(&path);
+    let polygon = Polygon::new(
+        LineString::from(vec![
+            (0.0, 0.0),
+            (30.0, 0.0),
+            (30.0, 10.0),
+            (10.0, 10.0),
+            (10.0, 20.0),
+            (30.0, 20.0),
+            (30.0, 30.0),
+            (0.0, 30.0),
+        ]),
+        vec![],
+    );
+    let middle = features.centroids(false, None, &mut go_on()).unwrap();
+    let centroid = corners(&middle.features, 0)[0];
+    assert!(!polygon.contains(&Point::from(centroid)), "{centroid:?}");
+    assert_eq!(corners(&middle.features, 1), [(50.0, 50.0)]);
+    let inside = features.centroids(true, None, &mut go_on()).unwrap();
+    let on = corners(&inside.features, 0)[0];
+    assert!(polygon.contains(&Point::from(on)), "{on:?}");
+    assert_eq!(inside.features.info().points, 2);
+}
+
+#[test]
+fn outlines_lines_and_parts_keep_the_corners_with_their_heights_and_the_values() {
+    let folder = tempfile::tempdir().unwrap();
+    let holed = r#"{"type": "Polygon", "coordinates": [[[0, 0, 5], [10, 0, 6], [10, 10, 7], [0, 10, 8], [0, 0, 5]], [[2, 2, 1], [4, 2, 1], [4, 4, 1], [2, 2, 1]]]}"#;
+    let open = r#"{"type": "LineString", "coordinates": [[0, 0, 1], [10, 0, 2], [10, 10, 3]]}"#;
+    let short = r#"{"type": "LineString", "coordinates": [[0, 0], [10, 0]]}"#;
+    let many = r#"{"type": "MultiPoint", "coordinates": [[1, 1], [2, 2], [3, 3]]}"#;
+    let path = layer(
+        folder.path(),
+        "mixed.geojson",
+        Some(32632),
+        &[
+            (holed, r#"{"name": "holed"}"#),
+            (open, r#"{"name": "open"}"#),
+            (short, r#"{"name": "short"}"#),
+            (many, r#"{"name": "many"}"#),
+        ],
+    );
+    let features = read(&path);
+    let outlines = features.outlines(None, &mut go_on()).unwrap();
+    assert_eq!(outlines.features.len(), 1);
+    assert_eq!(outlines.left_out, 3);
+    let lines = outlines.features.shape_corners(0);
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|it| it.kind == ShapeKind::Line));
+    let heights: Vec<f64> = lines[0].rings[0].iter().map(|it| it.height).collect();
+    assert_eq!(heights, [5.0, 6.0, 7.0, 8.0, 5.0]);
+
+    let polygons = features.lines_to_polygons(None, &mut go_on()).unwrap();
+    assert_eq!(
+        polygons.features.len(),
+        1,
+        "a line of two corners makes no polygon"
+    );
+    assert_eq!(text(&polygons.features, 0, 0).as_deref(), Some("open"));
+    let ring = &polygons.features.shape_corners(0)[0].rings[0];
+    assert_eq!(ring.len(), 4, "closed: {ring:?}");
+    assert_eq!(
+        ring.iter().map(|it| it.height).collect::<Vec<_>>(),
+        [1.0, 2.0, 3.0, 1.0]
+    );
+
+    let parts = features.parts(None, &mut go_on()).unwrap();
+    let names: Vec<String> = (0..parts.features.len())
+        .map(|row| text(&parts.features, row, 0).unwrap())
+        .collect();
+    assert_eq!(names, ["holed", "open", "short", "many", "many", "many"]);
+    assert_eq!(
+        parts.features.shape_corners(0)[0].rings.len(),
+        2,
+        "a polygon keeps its hole"
+    );
+    assert_eq!(corners(&parts.features, 5), [(3.0, 3.0)]);
+}
+
+#[test]
+fn densifying_puts_corners_evenly_on_each_edge_with_the_heights_between_its_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let line = r#"{"type": "LineString", "coordinates": [[0, 0, 0], [10, 0, 10], [10, 1, 10]]}"#;
+    let path = layer(folder.path(), "line.geojson", Some(32632), &[(line, "{}")]);
+    let made = read(&path).densify(3.0, None, &mut go_on()).unwrap();
+    let ring = &made.features.shape_corners(0)[0].rings[0];
+    let got: Vec<(f64, f64)> = ring.iter().map(|it| (it.x, it.height)).collect();
+    assert_eq!(
+        got,
+        [
+            (0.0, 0.0),
+            (2.5, 2.5),
+            (5.0, 5.0),
+            (7.5, 7.5),
+            (10.0, 10.0),
+            (10.0, 10.0)
+        ]
+    );
+
+    // A degree of longitude along the equator is 111.32 km (geographiclib), which needs 3 edges of at most 50 km.
+    let across = r#"{"type": "LineString", "coordinates": [[179.5, 0], [-179.5, 0]]}"#;
+    let path = layer(folder.path(), "across.geojson", None, &[(across, "{}")]);
+    let made = read(&path).densify(50_000.0, None, &mut go_on()).unwrap();
+    let corners = corners(&made.features, 0);
+    assert_eq!(corners.len(), 4, "{corners:?}");
+    assert!(
+        (corners[1].0 - (179.5 + 1.0 / 3.0)).abs() < 1e-9,
+        "the shorter way round: {corners:?}"
+    );
+    let wrong = read(&path).densify(-1.0, None, &mut go_on());
+    assert_eq!(
+        wrong.unwrap_err().to_string(),
+        "the longest edge must be longer than 0"
+    );
+}
+
+#[test]
+fn reprojecting_moves_the_corners_as_proj_does_and_keeps_their_heights() {
+    let folder = tempfile::tempdir().unwrap();
+    let point = r#"{"type": "Point", "coordinates": [10.3, 50.2, 312.5]}"#;
+    let path = layer(
+        folder.path(),
+        "well.geojson",
+        None,
+        &[(point, r#"{"name": "well"}"#)],
+    );
+    let utm = Crs::from_epsg(32632).unwrap();
+    let made = read(&path).reproject(&utm, None, &mut go_on()).unwrap();
+    let expected = transform_point(4326, 32632, 10.3, 50.2).unwrap();
+    let corner = made.features.shape_corners(0)[0].rings[0][0];
+    assert!((corner.x - expected.0).abs() < 1e-6 && (corner.y - expected.1).abs() < 1e-6);
+    assert_eq!(corner.height, 312.5);
+    assert_eq!(
+        made.features.info().crs.as_ref().and_then(|it| it.epsg),
+        Some(32632)
+    );
+    let back = made
+        .features
+        .reproject(&Crs::from_epsg(4326).unwrap(), None, &mut go_on())
+        .unwrap();
+    let corner = back.features.shape_corners(0)[0].rings[0][0];
+    assert!((corner.x - 10.3).abs() < 1e-9 && (corner.y - 50.2).abs() < 1e-9);
+}
+
+#[test]
+fn shapes_that_break_the_rules_are_named_and_a_ring_that_crosses_itself_is_fixed_into_two() {
+    let folder = tempfile::tempdir().unwrap();
+    let bowtie = r#"{"type": "Polygon", "coordinates": [[[0, 0, 3], [10, 10, 3], [10, 0, 3], [0, 10, 3], [0, 0, 3]]]}"#;
+    let outside = r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[20, 20], [30, 20], [30, 30], [20, 20]]]}"#;
+    let path = layer(
+        folder.path(),
+        "wrong.geojson",
+        Some(32632),
+        &[
+            (SQUARE, r#"{"name": "right"}"#),
+            (bowtie, r#"{"name": "bowtie"}"#),
+            (outside, r#"{"name": "outside"}"#),
+        ],
+    );
+    let features = read(&path);
+    let problems = features.check_shapes(None, &mut go_on()).unwrap();
+    let listed: Vec<(usize, &str)> = problems
+        .iter()
+        .map(|it| (it.feature, it.problem.as_str()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (1, "polygon 1: the outline crosses itself"),
+            (2, "polygon 1: hole 1 is not inside the outline")
+        ]
+    );
+    let (fixed, left): (ShapesMade, _) = features.fix_shapes(None, &mut go_on()).unwrap();
+    assert_eq!(fixed.features.len(), 3);
+    assert_eq!(
+        corners(&fixed.features, 0),
+        corners(&features, 0),
+        "a right one is kept as it is"
+    );
+    let bowtie = fixed.features.shape_corners(1);
+    assert_eq!(bowtie.len(), 2, "two triangles: {bowtie:?}");
+    assert!(
+        (area(&fixed.features, 1) - 50.0).abs() < 1e-6,
+        "{}",
+        area(&fixed.features, 1)
+    );
+    let kept_height = bowtie
+        .iter()
+        .flat_map(|it| it.rings.iter().flatten())
+        .filter(|it| it.height == 3.0);
+    assert!(
+        kept_height.count() >= 4,
+        "the corners that stayed keep their heights"
+    );
+    assert!(
+        fixed
+            .features
+            .check_shapes(Some(&[0, 1]), &mut go_on())
+            .unwrap()
+            .is_empty()
+    );
+    // As GEOS's MakeValid by linework does: rings are counted over, so a hole outside its outline is a polygon of its own.
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(fixed.features.shape_corners(2).len(), 2);
+    assert!(
+        (area(&fixed.features, 2) - 150.0).abs() < 1e-6,
+        "{}",
+        area(&fixed.features, 2)
+    );
+}

@@ -33,6 +33,8 @@ pub use editing::{
 };
 pub use writing::GeometryKind;
 
+pub(crate) use editing::MadeFeature;
+
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 
 pub use points::{
@@ -353,6 +355,12 @@ impl Features {
 
     pub fn info(&self) -> &VectorInfo {
         &self.info
+    }
+
+    /// The same features, said to be in another coordinate system: their corners are not moved.
+    pub(crate) fn with_crs(mut self, crs: Option<Crs>) -> Features {
+        self.info.crs = crs;
+        self
     }
 
     /// What the features take in memory, in bytes.

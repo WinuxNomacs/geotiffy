@@ -29,6 +29,9 @@ clap = { version = "=4.6.10", features = ["derive", "string"] }
 # The font of labels on the map, which is that of the window: only its files, no code.
 epaint_default_fonts = "=0.38.0"
 flate2 = "=1.1.11"
+# The operations on shapes of vector layers (buffer, union, hulls). Without its defaults: "spade", which the user left out
+# (2026-12-23), "earcut", which our ear clipping replaces, and "multithreading", a thread pool of its own.
+geo = { version = "=0.34.0", default-features = false }
 libc = "=0.2.191"
 objc2 = "=0.6.5"
 log = "=0.4.35"
