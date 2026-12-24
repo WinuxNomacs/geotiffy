@@ -599,6 +599,52 @@ Progress (on `vector-editing-2`):
   the skill `check-window`: adds and calculates columns, undoes, changes a cell by a double-click, and saves). Windows: 1365 Rust tests and
   223 Python tests pass; Linux (el9): 1362 and 231. clippy, fmt, ruff, mypy and cargo deny are clean. Merged into `main`.
 
+### Plan of part 3: editing shapes (drafted 2026-12-23)
+
+On branch `vector-editing-3`. From reading the code: `Features` keeps the shapes of a layer flat, in the file's coordinates, and
+`PlacedFeatures` places them again in the map's; `VectorEditing` matches the features as read with those edited by their row, which holds
+only while none is added or removed; drawing (`Measuring`) adds corners by clicks and cannot drag them; drawing a shape in 3D returns to the
+flat map; "Save as" already builds each kind of shape for GDAL (`writing.rs`, `geometry_kind`).
+
+- **Features that come and go.** Each feature gets an id while it is edited, as columns did in part 2, so saving knows which were changed,
+  added and removed, also after undo. New steps of `VectorEdit`: `Reshape` (a feature's shapes replaced, with its corners and heights),
+  `Add` (features with their shapes and values), `Remove` and `Merge`. A step keeps only the features it replaced. Limits are checked first.
+- **Saving shapes in each format:**
+  - GeoPackage, GeoJSON, Shapefile: through GDAL by FID (`SetGeometry`, `CreateFeature`, `DeleteFeature`), the kind of shape the layer
+    declares (a polygon into a layer of multipolygons is made one); a Shapefile refuses a kind other than its own, said before.
+  - KML and KMZ: our writer replaces the text of `coordinates` of a placemark, takes a removed placemark out with its lines, and adds a new
+    one at the end of its folder, with `name`, `description` and `ExtendedData` as part 2 writes them. The readers note where each
+    placemark and its coordinates lie (`Spots`).
+  - GPX: `lat`, `lon` and `ele` of waypoints and of the points of routes and tracks; a new waypoint, route or track at the end of the
+    file in the order GPX wants; the layer "track points" moves and removes points, and refuses new ones (they belong to a track).
+  - CSV and TXT: points only; the columns of the place are rewritten, a new row goes at the end, a removed row is taken out.
+  - DXF stays read only.
+- **Window.** "Edit" in the menu of a vector layer opens the panel "Edit" with the tools for its features, and the panel "Table" keeps its
+  row "Editing:"; both share one history of undo, Ctrl+Z and "Save". The tools:
+  - "Add": click corners on the map (a double-click or Enter ends, Backspace takes one back), a point by one click; a layer that holds
+    several kinds asks which; the new feature's values are typed in the table, where it is selected.
+  - "Corners": drag a corner of a selected feature; a click on an edge adds one, Delete removes the one under the pointer. The drag is drawn
+    over the map, and the layer changes when it ends.
+  - "Move": drag the selected features. "Copy": Ctrl+C copies the selected ones, Ctrl+V puts them into the layer being edited (also
+    another one), values by the names of columns, placed in its system.
+  - "Delete" the selected (also the Delete key while no corner is under the pointer), "Merge" the selected into one feature of several
+    parts. Overlapping parts are not united until part 4 brings `geo`'s union.
+  - "Snap to corners and edges" of the layers shown, within 10 pixels of the screen, on at first; the place snapped to is marked.
+  - "New layer" in the "..." menu of "Layers": a GeoPackage, GeoJSON or Shapefile by the ending chosen in the dialog, in the map's
+    system, with the kind of shapes (any, for a GeoPackage), no columns at first; it opens for editing.
+- **3D:** the edits show over the ground as they are made. Moving and adding corners in 3D comes last, as its own step: a corner is picked
+  in the scene, moved over the ground, and takes the height there (see the open question on heights).
+- **Command line and Python:** `edit` takes `--remove-where EXPRESSION` and `--move DX,DY` (with `--where`); Python's `VectorEditing`
+  gets `reshape`, `add`, `remove`, `move` and `merge`, with shapes as GeoJSON-like dicts (`__geo_interface__`), so Shapely's go in.
+- **What can go wrong:** a polygon left with fewer than 3 corners or a line with fewer than 2 is refused, with a message; a ring that
+  crosses itself is said (as "Measure area" says it) and allowed; moving the last corner of a point removes nothing; a merge of
+  different kinds (a point and a polygon) makes a collection where the format holds one (GeoPackage, GeoJSON) and is refused otherwise.
+
+Steps, each committed when tested: feature ids and the new steps; saving through GDAL; KML, KMZ and GPX; CSV; the window (add, corners,
+move, delete, merge, snapping); copy and paste; new layers; the command line and Python; 3D; the documents and the check of the real window.
+
+Open, for the user: what the values of merged features are, and what height a corner added on the flat map takes.
+
 ### What can go wrong (each gets a test)
 
 | What | What happens |
