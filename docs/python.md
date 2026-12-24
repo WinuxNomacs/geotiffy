@@ -566,6 +566,28 @@ near = points.interpolate("near.tif", by="distance", within=500, like=between.ra
   `layout`, `overwrite`, `record` and `progress` as for `convert`. The pixels cover the points, or the area, rounded out to whole
   pixels.
 
+`heatmap`, `line_density`, `rasterize` and `distance` make the rasters of the [commands of the same names](command-line.md#heatmap),
+on the pixels of a `geotiffy.Grid` as `interpolate` does, and return the raster opened with what counted: `geotiffy.Density` (`used`,
+`without_value`, `outside`), `geotiffy.Rasterized` (`rasterized`, `without_value`, `outside`) and `geotiffy.Distances` (`measured`).
+`Raster.distance` measures to the cells of a band instead, on its own pixels:
+
+```python
+heat = points.heatmap("heat.tif", radius=1000, pixel_size=50)
+to_points = points.distance("to-points.tif", within=1500, like=heat.raster)
+counted = points.rasterize("counted.tif", overlap="sum", like=heat.raster)
+to_class = geotiffy.open("classes.tif").distance("to-class-3.tif", to_values=[3])
+print(heat.used, to_points.measured, counted.rasterized, to_class.measured > 0)
+```
+
+- `heatmap(path, radius=..., weight=None)`: points per square kilometre, the quartic kernel within `radius`, each point counting by
+  the column `weight` if it is named. `suggested_radius()` gives a radius from how the points spread. `line_density` takes lines,
+  in kilometres per square kilometre.
+- `rasterize(path, values=None, heights=False, overlap="last", all_touched=False, elsewhere=None)`: 1, the column `values`, or the
+  heights, on the pixels each feature covers; where several do, the `"last"`, `"sum"`, `"lowest"` or `"highest"`.
+- `distance(path, within=None)`: to the edges and points of the features, 0 inside polygons. `Raster.distance(path,
+  to_values=None, within=None, band=1)` takes the options of storing of `line_up`. Distances are in metres for pixels in longitudes and
+  latitudes.
+
 `edit` changes the values, the columns and the shapes of the features, step by step, with undo, and `save` writes them into the file,
 in its own format:
 

@@ -346,3 +346,68 @@ def test_a_raster_is_made_of_the_values_between_the_points(heights, tmp_path):
     with pytest.raises(ValueError, match='there is no column "depth"'):
         heights.interpolate(tmp_path / "wrong.tif", pixel_size=1, values="depth")
     assert not (tmp_path / "wrong.tif").exists()
+
+
+def test_heatmaps_and_line_density_add_up_to_what_they_count(heights, tmp_path):
+    made = heights.heatmap(tmp_path / "heat.tif", radius=5, pixel_size=1)
+    assert (made.used, made.without_value, made.outside) == (6, 0, 0)
+    # The points widened by the radius.
+    assert (made.raster.width, made.raster.height) == (20, 20)
+    # Per square kilometre, on pixels of a millionth of one.
+    assert np.nansum(made.raster.read()) / 1e6 == pytest.approx(6, rel=0.02)
+    weighed = heights.heatmap(tmp_path / "weighed.tif", radius=5, weight="level", pixel_size=1)
+    assert np.nansum(weighed.raster.read()) / 1e6 == pytest.approx(21, rel=0.02)
+    assert heights.suggested_radius(weight="level") > 0
+
+    line = layer(tmp_path / "line.geojson", ({"type": "LineString", "coordinates": [[0, 0], [100, 0]]}, {}))
+    density = line.line_density(tmp_path / "density.tif", radius=10, pixel_size=1)
+    assert density.used == 1
+    # Kilometres per square kilometre over square kilometres: the 0.1 km of the line.
+    assert np.nansum(density.raster.read()) / 1e6 == pytest.approx(0.1, rel=0.02)
+
+    with pytest.raises(geotiffy.Error, match="feature 0 is a line: a heatmap is made of points"):
+        line.heatmap(tmp_path / "wrong.tif", radius=5, pixel_size=1)
+    with pytest.raises(ValueError, match='there is no column "depth"'):
+        heights.heatmap(tmp_path / "wrong.tif", radius=5, weight="depth", pixel_size=1)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'resampling'"):
+        line.line_density(tmp_path / "wrong.tif", radius=5, pixel_size=1, resampling="cubic")
+    assert not (tmp_path / "wrong.tif").exists()
+
+
+def test_features_are_rasterized_and_distances_measured_to_them_and_to_cells(squares, heights, tmp_path):
+    made = squares.rasterize(tmp_path / "heights.tif", values="height", pixel_size=1)
+    assert (made.rasterized, made.without_value, made.outside) == (3, 0, 0)
+    burned = made.raster
+    assert (burned.width, burned.height, burned.bands[0].kind) == (40, 10, "Byte")
+    values = burned.read()
+    assert [np.count_nonzero(values == height) for height in (1, 2, 3)] == [100, 100, 100]
+    counted = squares.rasterize(tmp_path / "count.tif", overlap="sum", elsewhere=0, pixel_size=1).raster.read()
+    assert (counted[0, 5], counted[0, 25]) == (1, 0)
+    # The two points at (5, 5), of the levels 5 and 6, in one pixel.
+    for overlap, level in (("sum", 11), ("highest", 6), ("lowest", 5)):
+        levels = heights.rasterize(tmp_path / f"{overlap}.tif", values="level", overlap=overlap, pixel_size=1)
+        assert levels.raster.read()[5, 5] == level, overlap
+
+    near = squares.distance(tmp_path / "near.tif", within=5, pixel_size=1)
+    assert near.measured == 3
+    distances = near.raster.read()
+    assert (near.raster.width, near.raster.height) == (50, 20)
+    assert distances[10, 10] == 0
+    assert np.nanmax(distances) <= 5
+
+    # From the middle of column 25 to that of column 30, the first of the square of height 3.
+    cells = burned.distance(tmp_path / "cells.tif", to_values=[3])
+    assert cells.measured == 100
+    assert cells.raster.read()[4, 25] == pytest.approx(5)
+    within = burned.distance(tmp_path / "within.tif", to_values=[3], within=3).raster.read()
+    assert np.isnan(within[4, 25])
+
+    with pytest.raises(ValueError, match='overlap is "last", "sum", "lowest" or "highest"'):
+        squares.rasterize(tmp_path / "wrong.tif", overlap="most", pixel_size=1)
+    with pytest.raises(ValueError, match="the values are those of a column or the heights, not both"):
+        squares.rasterize(tmp_path / "wrong.tif", values="height", heights=True, pixel_size=1)
+    with pytest.raises(geotiffy.Error, match="no cell of band 1 has one of the values"):
+        burned.distance(tmp_path / "wrong.tif", to_values=[99])
+    with pytest.raises(geotiffy.Error, match="the pixels need a size, or to be those of another file"):
+        squares.distance(tmp_path / "wrong.tif")
+    assert not (tmp_path / "wrong.tif").exists()

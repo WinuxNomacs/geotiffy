@@ -156,7 +156,8 @@ mod _engine {
     #[pymodule_export]
     use super::making::{
         around, build_overviews, calculate, change_areas, colours, contours, convert,
-        index_formula, join, line_up, live, not_ground, polygons, reclassify, sieve, terrain,
+        distance_to_cells, index_formula, join, line_up, live, not_ground, polygons, reclassify,
+        sieve, terrain,
     };
     #[pymodule_export]
     use super::measuring::{
@@ -173,7 +174,8 @@ mod _engine {
     use super::raster::Raster;
     #[pymodule_export]
     use super::shapes::{
-        check_shapes, interpolate, make_shapes, merge_vectors, pair_shapes, select_by_location,
+        check_shapes, density, distance_to_features, interpolate, make_shapes, merge_vectors,
+        pair_shapes, rasterize, select_by_location, suggested_radius,
     };
     #[pymodule_export]
     use super::vector_editing::VectorEdits;

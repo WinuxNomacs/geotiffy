@@ -100,6 +100,16 @@ Rows: TypeAlias = (
 
 
 @dataclass(frozen=True)
+class Distances:
+    """What `Raster.distance` or `Vector.distance` made."""
+
+    raster: Raster
+    """The new file, opened."""
+    measured: int
+    """How many cells, or features, were measured to."""
+
+
+@dataclass(frozen=True)
 class Band:
     """What a file says about one of its bands."""
 
@@ -440,6 +450,40 @@ class Raster:
         request, progress = wanted("reclassify", options)
         keeps = others == "keep"
         tell(_engine.reclassify(self._engine, to_path(path), table, keeps, self._one(band), request, progress))
+
+    def distance(
+        self,
+        path: Path,
+        *,
+        to_values: Sequence[float] | None = None,
+        within: float | None = None,
+        band: int = 1,
+        compression: Compression = "deflate",
+        quality: int | None = None,
+        tolerance: float | None = None,
+        layout: Layout = "tiles",
+        overwrite: bool = False,
+        record: bool = False,
+        progress: Progress | None = None,
+    ) -> Distances:
+        """Makes a GeoTIFF file of one band of 32-bit fractions on the pixels of this raster: how far the middle of each lies
+        from that of the nearest cell of a band that has a value, exactly. Returns it opened. Distances are in the units of
+        the coordinate system, and in metres where those are degrees, each row by its own latitude. A raster too large for
+        memory is worked on through a scratch file beside the result, of 4 bytes for each pixel, which is removed afterwards.
+
+            to_water = geotiffy.open("classes.tif").distance("to-water.tif", to_values=[5, 6]).raster
+
+        to_values: measure only to cells of these values, after the scale and offset the file names. Cells without data, or
+            hidden by a mask, are never measured to.
+        within: pixels farther than this from all such cells hold NaN.
+        compression, quality, tolerance, layout, overwrite, record: see `Changes`.
+        """
+        values = [] if to_values is None else [float(value) for value in to_values]
+        reach = None if within is None else float(within)
+        stored = storing(compression, quality, tolerance, layout, overwrite, record)
+        file = to_path(path)
+        measured = _engine.distance_to_cells(self._engine, file, self._one(band), values, reach, stored, progress)
+        return Distances(open(file), measured)
 
     def sieve(
         self, path: Path, smallest: int, *, corners: bool = False, band: int = 1, **options: Unpack[Changes]

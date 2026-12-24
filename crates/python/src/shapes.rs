@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Ends, Features, Grouping, Hull, Interpolating, Interpolation,
-    LineFile, LocationJoin, Matches, Nearest, Overlay, PointValues, Relation, ShapeProblem,
-    ShapesMade,
+    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Ends, FeatureValues, Features,
+    Grouping, Hull, Interpolating, Interpolation, LineFile, LocationJoin, Matches, Nearest,
+    Overlap, Overlay, PointValues, Rasterizing, Relation, ShapeProblem, ShapesMade,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -246,6 +246,155 @@ pub fn interpolate(
             features.interpolate(&how, rows.as_deref(), &file, on_progress)
         })?;
         Ok((made.points, made.merged, made.without_value, made.outside))
+    })
+}
+
+/// Makes a heatmap of the points of the features, or of those of `rows`, or with `of_points` false the density of their
+/// lines, within `radius`, each weighted by the column `weight`. How many points or lines counted, and how many features
+/// had no weight or lay outside the coordinate system of the result.
+#[pyfunction]
+#[pyo3(signature = (placed, file, of_points, radius, weight, options, rows=None, progress=None, assumed=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn density(
+    py: Python,
+    placed: PyRef<Placed>,
+    file: PathBuf,
+    of_points: bool,
+    radius: f64,
+    weight: Option<String>,
+    options: Options,
+    rows: Option<Vec<usize>>,
+    progress: Option<Py<PyAny>>,
+    assumed: Option<String>,
+) -> PyResult<(usize, usize, usize)> {
+    let features = features_of(&placed, assumed)?;
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    let weight = match weight {
+        Some(name) => Some(columns(&features, &[name])?[0]),
+        None => None,
+    };
+    py.detach(|| {
+        let how = Density {
+            radius,
+            weight,
+            options: options.read()?,
+        };
+        let made = job::run(progress, |on_progress| match of_points {
+            true => features.heatmap(&how, rows.as_deref(), &file, on_progress),
+            false => features.line_density(&how, rows.as_deref(), &file, on_progress),
+        })?;
+        Ok((made.used, made.without_value, made.outside))
+    })
+}
+
+/// A radius for a heatmap of the points of the features, or of those of `rows`, each weighted by the column `weight`: in
+/// the units of the layer, and in metres where those are degrees.
+#[pyfunction]
+#[pyo3(signature = (placed, weight, rows=None))]
+pub fn suggested_radius(
+    py: Python,
+    placed: PyRef<Placed>,
+    weight: Option<String>,
+    rows: Option<Vec<usize>>,
+) -> PyResult<Option<f64>> {
+    let features = Arc::clone(placed.0.features());
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    let weight = match weight {
+        Some(name) => Some(columns(&features, &[name])?[0]),
+        None => None,
+    };
+    py.detach(|| {
+        (features.suggested_radius(weight, rows.as_deref()))
+            .map_err(|error| wrong(error.to_string()))
+    })
+}
+
+/// Puts the features, or those of `rows`, on pixels: 1, the values of the column `values`, or with `heights` their heights,
+/// where several cover a pixel by `overlap`, "last", "sum", "lowest" or "highest". How many features gave a value, how many
+/// had none or lay outside the coordinate system of the result, and the kind of numbers of the result.
+#[pyfunction]
+#[pyo3(signature = (placed, file, values, heights, overlap, all_touched, elsewhere, options, rows=None, progress=None, assumed=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn rasterize(
+    py: Python,
+    placed: PyRef<Placed>,
+    file: PathBuf,
+    values: Option<String>,
+    heights: bool,
+    overlap: String,
+    all_touched: bool,
+    elsewhere: Option<f64>,
+    options: Options,
+    rows: Option<Vec<usize>>,
+    progress: Option<Py<PyAny>>,
+    assumed: Option<String>,
+) -> PyResult<(usize, usize, usize, &'static str)> {
+    let features = features_of(&placed, assumed)?;
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    let values = match (values, heights) {
+        (Some(name), _) => FeatureValues::Column(columns(&features, &[name])?[0]),
+        (None, true) => FeatureValues::Heights,
+        (None, false) => FeatureValues::One,
+    };
+    let overlap = match overlap.as_str() {
+        "last" => Overlap::Last,
+        "sum" => Overlap::Sum,
+        "lowest" => Overlap::Lowest,
+        "highest" => Overlap::Highest,
+        other => {
+            return Err(unknown("overlap", other, "last, sum, lowest or highest"));
+        }
+    };
+    py.detach(|| {
+        let how = Rasterizing {
+            values,
+            overlap,
+            all_touched,
+            elsewhere,
+            options: options.read()?,
+        };
+        let made = job::run(progress, |on_progress| {
+            features.rasterize(&how, rows.as_deref(), &file, on_progress)
+        })?;
+        Ok((
+            made.features,
+            made.without_value,
+            made.outside,
+            made.numbers.name(),
+        ))
+    })
+}
+
+/// How far each pixel lies from the nearest of the features, or of those of `rows`, within `within`: how many were measured
+/// to.
+#[pyfunction]
+#[pyo3(signature = (placed, file, within, options, rows=None, progress=None, assumed=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn distance_to_features(
+    py: Python,
+    placed: PyRef<Placed>,
+    file: PathBuf,
+    within: Option<f64>,
+    options: Options,
+    rows: Option<Vec<usize>>,
+    progress: Option<Py<PyAny>>,
+    assumed: Option<String>,
+) -> PyResult<u64> {
+    let features = features_of(&placed, assumed)?;
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    py.detach(|| {
+        let how = DistanceToFeatures {
+            within,
+            options: options.read()?,
+        };
+        let made = job::run(progress, |on_progress| {
+            features.distance(&how, rows.as_deref(), &file, on_progress)
+        })?;
+        Ok(made.found)
     })
 }
 
