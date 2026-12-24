@@ -21,8 +21,7 @@ use crate::raster::Window;
 /// The side of the parts of the raster that are worked out at once, each in a thread of its own.
 pub(super) const TILE: usize = 256;
 
-/// The mean radius of the earth, in metres, by which degrees become metres.
-pub(super) const EARTH_RADIUS: f64 = 6_371_008.8;
+pub(super) use crate::distance::EARTH_RADIUS;
 
 /// The pixels of the result.
 pub(super) struct Pixels {
