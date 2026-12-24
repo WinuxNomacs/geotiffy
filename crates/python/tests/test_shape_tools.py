@@ -1,6 +1,7 @@
 """Shapes made from shapes: buffers, dissolving, hulls, centroids, simplifying, densifying, fixing, and merging layers."""
 
 import json
+import os
 import warnings
 
 import numpy as np
@@ -411,3 +412,108 @@ def test_features_are_rasterized_and_distances_measured_to_them_and_to_cells(squ
     with pytest.raises(geotiffy.Error, match="the pixels need a size, or to be those of another file"):
         squares.distance(tmp_path / "wrong.tif")
     assert not (tmp_path / "wrong.tif").exists()
+
+
+@pytest.fixture
+def plane(tmp_path):
+    """A raster over the squares, of pixels of a metre, each holding the number of its column, and twice that in band 2."""
+    columns = np.tile(np.arange(40, dtype=np.float32), (10, 1))
+    path = tmp_path / "plane.tif"
+    geotiffy.write(path, np.stack([columns, 2 * columns]), crs=32632, bounds=(0, 0, 40, 10))
+    return geotiffy.open(path)
+
+
+def values_of(made, column):
+    return [feature.values[column] for feature in made.vector.features()]
+
+
+def test_points_take_the_values_of_a_raster_between_the_four_nearest_pixels_or_of_the_nearest(plane, tmp_path):
+    multipoint = {"type": "MultiPoint", "coordinates": [[1, 1], [2, 2]]}
+    points = layer(
+        tmp_path / "points.geojson",
+        (point(5.2, 5), {"id": 1}),
+        (point(20.5, 3), {"id": 2}),
+        (point(100, 5), {"id": 3}),
+        (multipoint, {"id": 4}),
+        (point(-50, 5), {"id": 5}),
+    )
+    made = points.values_at(tmp_path / "valued.gpkg", plane)
+    assert (made.made, made.without_value, made.several) == (5, 2, 1)
+    # From the middles of columns 4 and 5, at 4.5 and 5.5.
+    assert values_of(made, "plane") == [pytest.approx(4.7), 20, None, None, None]
+    nearest = points.values_at(tmp_path / "nearest.gpkg", plane, nearest=True, name="column", where="id = 1")
+    assert values_of(nearest, "column") == [5]
+    both = points.values_at(tmp_path / "both.gpkg", os.fspath(plane.path), band=[1, 2], rows=[1])
+    assert (values_of(both, "plane_1"), values_of(both, "plane_2")) == ([20], [40])
+
+    with pytest.raises(ValueError, match="there is no band 3: the file has 2"):
+        points.values_at(tmp_path / "wrong.gpkg", plane, band=3)
+    with pytest.raises(TypeError, match=r"a raster is one that geotiffy\.open read, or its path, and not int"):
+        points.values_at(tmp_path / "wrong.gpkg", 5)
+    with pytest.raises(geotiffy.Error, match="feature 0 is a polygon: values are read at points"):
+        layer(tmp_path / "square.geojson", (square(0, 0), {})).values_at(tmp_path / "wrong.gpkg", plane)
+    assert not (tmp_path / "wrong.gpkg").exists()
+
+
+def test_polygons_take_statistics_of_the_pixels_whose_middle_lies_inside(squares, plane, tmp_path):
+    made = squares.stats_in(tmp_path / "summed.gpkg", plane, stats=["pixels", "mean", "median", "range"], prefix="p")
+    assert (made.made, made.without_value, made.too_small) == (3, 0, 0)
+    assert values_of(made, "p_pixels") == [100, 100, 100]
+    assert values_of(made, "p_mean") == [pytest.approx(4.5), pytest.approx(14.5), pytest.approx(34.5)]
+    assert values_of(made, "p_median") == [pytest.approx(4.5), pytest.approx(14.5), pytest.approx(34.5)]
+    assert values_of(made, "p_range") == [pytest.approx(9)] * 3
+    assert values_of(made, "kind") == ["a", "a", "b"]
+    default = squares.stats_in(tmp_path / "default.gpkg", plane, band=2, rows=[2])
+    assert values_of(default, "plane_highest") == [pytest.approx(78)]
+
+    path = tmp_path / "classes.tif"
+    geotiffy.write(
+        path,
+        np.where(np.arange(40) < 15, 1, 2).astype(np.uint8)[None, :].repeat(10, 0),
+        crs=32632,
+        bounds=(0, 0, 40, 10),
+    )
+    classes = squares.stats_in(tmp_path / "classes.gpkg", path, stats=["most-common", "shares"], prefix="c")
+    # The middle square is half of each, and the lowest of two as common is the most common.
+    assert values_of(classes, "c_most_common") == [1, 1, 2]
+    assert values_of(classes, "c_1") == [pytest.approx(100), pytest.approx(50), pytest.approx(0)]
+    assert values_of(classes, "c_2") == [pytest.approx(0), pytest.approx(50), pytest.approx(100)]
+    tiny = {"type": "Polygon", "coordinates": [[[5.1, 5.1], [5.3, 5.1], [5.3, 5.3], [5.1, 5.1]]]}
+    odd = layer(tmp_path / "odd.geojson", (tiny, {}), (square(100, 0), {}), (square(-50, 0), {}))
+    told = odd.stats_in(tmp_path / "odd.gpkg", plane)
+    assert (told.without_value, told.too_small) == (2, 1)
+    assert values_of(told, "plane_pixels") == [1, 0, 0]
+
+    with pytest.raises(ValueError, match='"mode" is none of pixels, sum, mean'):
+        squares.stats_in(tmp_path / "wrong.gpkg", plane, stats=["mode"])
+    with pytest.raises(geotiffy.Error, match="band 1 holds fractions: the most common value"):
+        squares.stats_in(tmp_path / "wrong.gpkg", plane, stats=["most-common"])
+    with pytest.raises(geotiffy.Error, match="feature 0 is a point: statistics are taken in polygons"):
+        layer(tmp_path / "point.geojson", (point(1, 1), {})).stats_in(tmp_path / "wrong.gpkg", plane)
+    assert not (tmp_path / "wrong.gpkg").exists()
+
+
+def test_corners_take_the_heights_of_a_raster_and_lines_follow_it_along_their_edges(plane, tmp_path):
+    route = layer(tmp_path / "route.geojson", (line((0.5, 5), (10.5, 5)), {"name": "over"}))
+    made = route.drape(tmp_path / "draped.gpkg", plane, above=50)
+    assert (made.made, made.kept, made.between) == (1, 0, 0)
+    [feature] = made.vector.features()
+    assert [corner[2] for corner in feature.geometry["coordinates"]] == [pytest.approx(50), pytest.approx(60)]
+    along = route.drape(tmp_path / "along.gpkg", plane, band=2, along_edges=True)
+    [feature] = along.vector.features()
+    corners = feature.geometry["coordinates"]
+    # A corner a metre apart, each on the middle of a column, with twice its number.
+    assert len(corners) == 11
+    assert [corner[2] for corner in corners] == [pytest.approx(2 * corner[0] - 1) for corner in corners]
+    beside = layer(
+        tmp_path / "beside.geojson", (line((30.5, 5), (35.5, 5), (50, 5)), {}), (point(100, 5), {}), (point(-5, 5), {})
+    )
+    told = beside.drape(tmp_path / "beside.gpkg", plane)
+    # The points beside the raster keep their own, and the end of the line beside it takes the height of the corner before.
+    assert (told.kept, told.between) == (2, 1)
+    [drawn, *_] = told.vector.features()
+    line_corners = drawn.geometry["coordinates"]
+    assert [corner[2] for corner in line_corners] == [pytest.approx(30), pytest.approx(35), pytest.approx(35)]
+    with pytest.raises(TypeError, match="'list' object cannot be interpreted as an integer"):
+        beside.drape(tmp_path / "wrong.gpkg", plane, band=[1, 2])
+    assert not (tmp_path / "wrong.gpkg").exists()

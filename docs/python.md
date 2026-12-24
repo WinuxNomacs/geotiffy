@@ -588,6 +588,27 @@ print(heat.used, to_points.measured, counted.rasterized, to_class.measured > 0)
   to_values=None, within=None, band=1)` takes the options of storing of `line_up`. Distances are in metres for pixels in longitudes and
   latitudes.
 
+`values_at`, `stats_in` and `drape` give the features the values of a raster, a `geotiffy.Raster` or its path, as the
+[commands of the same names](command-line.md#tools-that-take-a-raster) do, into a new file as the shape tools write one, and
+return it opened with what counted: `geotiffy.PointsValued` (`without_value`, `several`), `geotiffy.PolygonsSummed`
+(`without_value`, `too_small`) and `geotiffy.Draped` (`kept`, `between`), each with `vector` and `made`:
+
+```python
+summed = fields.stats_in("fields-with-heights.gpkg", "surface.tif", stats=["mean", "highest"], prefix="height")
+valued = points.values_at("points-with-surface.gpkg", "surface.tif", name="surface")
+draped = points.drape("points-over-surface.gpkg", "surface.tif", above=2)
+print(summed.vector.features()[0].values["height_mean"], valued.without_value, draped.kept)
+```
+
+- `values_at(path, raster, band=1, nearest=False, name=None)`: the value at each point, between the four nearest pixels, or with
+  `nearest` of the one it lies on, in a column `name`, or named by the raster's file. Several bands give a column each, the name
+  followed by `_1`, `_2` and so on.
+- `stats_in(path, raster, stats=("pixels", "mean", "lowest", "highest"), prefix=None, band=1)`: of the pixels whose middle lies in
+  each polygon, a column each: `"pixels"`, `"sum"`, `"mean"`, `"median"`, `"lowest"`, `"highest"`, `"range"`, `"spread"`, and for
+  classes `"most-common"` and `"shares"`, a column for each value with the percent of the area it covers.
+- `drape(path, raster, above=0, along_edges=False, nearest=False, band=1)`: the height of the raster on each corner, plus `above`;
+  `along_edges` puts corners a pixel apart along the edges first, so that lines follow the ground.
+
 `edit` changes the values, the columns and the shapes of the features, step by step, with undo, and `save` writes them into the file,
 in its own format:
 

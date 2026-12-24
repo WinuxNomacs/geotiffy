@@ -232,8 +232,8 @@ pub fn drape(arguments: &Draped) -> Result<(), Box<dyn Error>> {
                 ),
                 told(
                     made.between,
-                    "corner where the raster has no value took the height between its neighbours",
-                    "corners where the raster has no value took the height between their neighbours",
+                    "corner where the raster has no value took its height from the nearest corners that have one",
+                    "corners where the raster has no value took their height from the nearest corners that have one",
                 ),
             ];
             let more = json!({"kept": made.kept, "between": made.between});

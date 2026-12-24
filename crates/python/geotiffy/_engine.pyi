@@ -39,6 +39,7 @@ __all__ = [
     "find_shift",
     "flow",
     "flow_field",
+    "from_raster",
     "histogram",
     "index_formula",
     "interpolate",
@@ -259,6 +260,18 @@ def make_shapes(
     progress: Callable[[float], None] | None = None,
     assumed: str | None = None,
 ) -> tuple[int, int, list[tuple[int, str]], list[str]]: ...
+def from_raster(
+    placed: Placed,
+    raster: Raster,
+    tool: str,
+    how: tuple[list[int], bool, float, list[str], str | None, bool],
+    file: str,
+    rows: list[int] | None = None,
+    layer: str | None = None,
+    overwrite: bool = False,
+    progress: Callable[[float], None] | None = None,
+    assumed: str | None = None,
+) -> tuple[int, tuple[int, int], list[str]]: ...
 def interpolate(
     placed: Placed,
     file: str,

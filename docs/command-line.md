@@ -1449,7 +1449,7 @@ own heights. In KML, heights above the ground are replaced by these.
 | Name | What it holds |
 |---|---|
 | `kept` | How many features kept heights of their own, where the raster has no value |
-| `between` | How many corners took the height between their neighbours |
+| `between` | How many corners where the raster has no value took their height from the nearest corners that have one |
 
 ## interpolate
 

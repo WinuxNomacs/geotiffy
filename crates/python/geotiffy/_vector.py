@@ -25,6 +25,10 @@ from ._vector_editing import VectorEditing
 Tool: TypeAlias = tuple[str, float | None, list[str], bool]
 """A tool of the engine and its options: its name, a number, words and a flag."""
 
+FromRaster: TypeAlias = tuple[list[int], bool, float, list[str], str | None, bool]
+"""What a tool of the engine that takes a raster asks for: the bands, whether from the nearest pixel, the height above, the
+statistics, the name of the column or its start, and whether to put corners along the edges."""
+
 
 @dataclass(frozen=True)
 class Column:
@@ -109,6 +113,49 @@ class Rasterized:
     """How many features had no value, and were left out."""
     outside: int
     """How many features the coordinate system of the result cannot hold, which were left out."""
+
+
+@dataclass(frozen=True)
+class PointsValued:
+    """What `Vector.values_at` made."""
+
+    vector: Vector
+    """The new file, opened."""
+    made: int
+    """How many features it holds."""
+    without_value: int
+    """How many points lie beside the raster or on a pixel without data, or have no place, and got no value."""
+    several: int
+    """How many features have several points, and got no value: `Vector.parts` makes a feature of each."""
+
+
+@dataclass(frozen=True)
+class PolygonsSummed:
+    """What `Vector.stats_in` made."""
+
+    vector: Vector
+    """The new file, opened."""
+    made: int
+    """How many features it holds."""
+    without_value: int
+    """How many polygons hold no pixel with data, and got 0 pixels and no other values."""
+    too_small: int
+    """How many polygons were too small to hold the middle of a pixel, and took the pixel under a place inside them."""
+
+
+@dataclass(frozen=True)
+class Draped:
+    """What `Vector.drape` made."""
+
+    vector: Vector
+    """The new file, opened."""
+    made: int
+    """How many features it holds."""
+    kept: int
+    """How many features kept heights of their own, where the raster has no value."""
+    between: int
+    """How many corners where the raster has no value took their height from the nearest corners of their line or ring
+    that have one."""
 
 
 @dataclass(frozen=True)
@@ -691,6 +738,135 @@ class Vector:
         )
         return Distances(_open_raster(file), measured)
 
+    def values_at(
+        self,
+        path: Path,
+        raster: Raster | Path,
+        *,
+        band: int | Sequence[int] = 1,
+        nearest: bool = False,
+        name: str | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> PointsValued:
+        """Gives each point the value of a raster there, in a new column, into a new file as `buffer` writes one. A point
+        takes the value between the middles of the four pixels around it, as `Raster.sample` does, with the scale and the
+        offset that the raster names. One beside the raster or on a pixel without data gets none, nor does a feature of
+        several points. Lines and polygons are refused: `centroids` makes points of them, and `stats_in` sums up the pixels
+        in polygons.
+
+            wells = geotiffy.open_vector("wells.gpkg").values_at("wells-with-ground.gpkg", "ground.tif").vector
+
+        raster: a `Raster`, or the path of one. The places are found on it in its own coordinate system.
+        band: counted from 1, or several, each a column of its own, named with "_" and the band after the name.
+        nearest: from the pixel a point lies on. A band of whole numbers, which may be classes, always is.
+        name: of the column. Without it, that of the raster's file. A name that a column has already gets "_2"."""
+        opened = _a_raster(raster)
+        bands = opened._numbers(band)
+        how: FromRaster = (bands, bool(nearest), 0.0, [], _a_name(name), False)
+        return PointsValued(*self._from_raster("values_at", opened, how, path, where, rows, layer, overwrite, progress))
+
+    def stats_in(
+        self,
+        path: Path,
+        raster: Raster | Path,
+        *,
+        stats: Sequence[str] = ("pixels", "mean", "lowest", "highest"),
+        prefix: str | None = None,
+        band: int = 1,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> PolygonsSummed:
+        """Gives each polygon numbers about the pixels of a raster whose middle lies inside it, as `Raster.zones` counts
+        them, a column each, into a new file as `buffer` writes one. Pixels without data do not count. A polygon too small to
+        hold the middle of a pixel takes the pixel under a place inside it; one beside the raster gets 0 pixels and no other
+        values. Points and lines are refused: `buffer` makes polygons of them, and `values_at` reads values at points.
+
+            fields = geotiffy.open_vector("fields.gpkg").stats_in("crops.gpkg", "crops.tif", stats=["most-common", "shares"])
+
+        stats: "pixels" (with data), "sum", "mean", "median", "lowest", "highest", "range", "spread" (the standard deviation,
+            divided by the count), "most-common" (the lowest of several as common) and "shares" (for each value, the percent
+            of the area with data that it covers, by the ground, a column each named by the value). The last two are for a
+            band of whole numbers, such as classes, and "shares" for at most 100 values. The median, for at most 50 million
+            pixels.
+        prefix: the start of the name of each column, which "_" and the statistic follow, with "_" for "-": "ground_mean".
+            Without it, the name of the raster's file.
+        raster, band: as for `values_at`, but one band."""
+        opened = _a_raster(raster)
+        how: FromRaster = ([opened._one(band)], False, 0.0, _names(stats), _a_name(prefix), False)
+        return PolygonsSummed(
+            *self._from_raster("stats_in", opened, how, path, where, rows, layer, overwrite, progress)
+        )
+
+    def drape(
+        self,
+        path: Path,
+        raster: Raster | Path,
+        *,
+        above: float = 0.0,
+        along_edges: bool = False,
+        nearest: bool = False,
+        band: int = 1,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> Draped:
+        """Gives each corner of the points, lines and polygons the height of a raster under it, into a new file as `buffer`
+        writes one. A corner where the raster has no value takes the height between the nearest corners of its line or ring
+        that have one, by the distance along it, and one at the end of a line that of the nearest; a point, or a line or ring
+        with no value anywhere, keeps its own heights. KML's heights above the ground are replaced by these.
+
+            route = geotiffy.open_vector("route.kml").drape("over-ground.kml", "ground.tif", above=50, along_edges=True)
+
+        above: added to each height, in the unit of the band, such as for a flight over the ground.
+        along_edges: put corners along each edge first, a pixel of the raster apart, so that a line follows the ground.
+        nearest: from the pixel a corner lies on, rather than between the four around it.
+        raster, band: as for `values_at`, but one band."""
+        opened = _a_raster(raster)
+        how: FromRaster = ([opened._one(band)], bool(nearest), float(above), [], None, bool(along_edges))
+        return Draped(*self._from_raster("drape", opened, how, path, where, rows, layer, overwrite, progress))
+
+    def _from_raster(
+        self,
+        tool: str,
+        raster: Raster,
+        how: FromRaster,
+        path: Path,
+        where: str | None,
+        rows: Sequence[int] | None,
+        layer: str | None,
+        overwrite: bool,
+        progress: Callable[[float], None] | None,
+    ) -> tuple[Vector, int, int, int]:
+        """Runs a tool of the engine that gives the features the values of a raster, and opens what it wrote."""
+        if layer is not None and not isinstance(layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        made, (first, second), notes = _engine.from_raster(
+            self._read(),
+            raster._engine,
+            tool,
+            how,
+            file,
+            chosen,
+            layer,
+            overwrite,
+            progress,
+            _definition(self._assumed),
+        )
+        for note in notes:
+            warnings.warn(f"{file}: {note}", NotKept, stacklevel=3)
+        return self._opened(file, layer), made, first, second
+
     def _density(
         self,
         of_points: bool,
@@ -1256,6 +1432,22 @@ def _names(columns: Sequence[str]) -> list[str]:
         if not isinstance(name, str):
             raise TypeError(f"a column is named by a text, and not by {name!r}")
     return names
+
+
+def _a_raster(raster: Raster | Path) -> Raster:
+    """A raster, opened from its path if it is one."""
+    if isinstance(raster, Raster):
+        return raster
+    if isinstance(raster, (str, os.PathLike)):
+        return _open_raster(to_path(raster))
+    raise TypeError(f"a raster is one that geotiffy.open read, or its path, and not {type(raster).__name__}")
+
+
+def _a_name(name: str | None) -> str | None:
+    """The name of a column, which is a text."""
+    if name is not None and not isinstance(name, str):
+        raise TypeError(f"a column is named by a text, and not by {name!r}")
+    return name
 
 
 def to_feature(

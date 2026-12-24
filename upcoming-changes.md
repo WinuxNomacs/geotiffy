@@ -1249,7 +1249,8 @@ being edited, with undo. Nothing yet puts a raster's values into columns, or hei
   `geotiffy stats-in IN OUT --raster FILE [--band N] [--stats LIST] [--prefix NAME]` and
   `geotiffy drape IN OUT --raster FILE [--band N] [--above M] [--along-edges] [--nearest]`, with `--where`, `--json` and the options of
   the other shape tools. `sample` and `zones` stay as they are.
-- **Python:** `Vector.values_at`, `Vector.stats_in` and `Vector.draped`, each taking a `Raster` and giving a `Vector`.
+- **Python:** `Vector.values_at`, `Vector.stats_in` and `Vector.drape`, each taking a `Raster` or its path and giving the new
+  `Vector` with what counted.
 
 What can go wrong, each with a test: values at points against GDAL's `gdallocationinfo` (the nearest pixel) and by hand (between
 four); a raster in another coordinate system than the points; points beside the raster and on pixels without data; statistics against
@@ -1295,7 +1296,16 @@ Progress (on `vector-editing-8`):
   `too_small`, `kept`, `between`); notes on stderr say the same in words. Documented in `docs/command-line.md` ("Tools that take
   a raster"). One test (`features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corners`): values in JSON and a
   table in a coordinate system given, statistics with a prefix and a polygon too small, draping along edges with a height above,
-  and the refusals with their exit codes, leaving no file. Each of the 8 breaks seen to fail. Next: step 4, Python.
+  and the refusals with their exit codes, leaving no file. Each of the 8 breaks seen to fail.
+- **Built and tested, 2026-12-24: step 4, Python:** `Vector.values_at(path, raster, band=1 or several, nearest, name)`,
+  `Vector.stats_in(path, raster, stats, prefix, band)` and `Vector.drape(path, raster, above, along_edges, nearest, band)`, the raster
+  a `Raster` or its path, with `where`, `rows`, `layer`, `overwrite` and `progress` as the shape tools; they return
+  `geotiffy.PointsValued`, `PolygonsSummed` and `Draped` (`vector`, `made` and the two counts). One binding,
+  `_engine.from_raster` (`crates/python/src/shapes.rs`), which reads the raster in its turn as `sample` does. Documented in
+  `docs/python.md`, whose new example runs in `test_readme.py`. Three tests in `test_shape_tools.py`: values between pixels and
+  of the nearest, several bands, a path, the column's name; statistics with a prefix, of classes, a polygon too small and two
+  beside; draping with a height above and along the edges, a line's end and points beside. Each of the 12 breaks of the Python
+  side seen to fail. ruff and mypy clean; the whole Python suite passes. Next: step 5, the window.
 
 ### What can go wrong (each gets a test)
 
