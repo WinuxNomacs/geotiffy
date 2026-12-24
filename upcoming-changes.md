@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Next: plan part 7, densities and distance, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is drafted on `vector-editing-7` ([plan](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)), waiting for the user's two decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -1087,6 +1087,62 @@ Decided by the user, 2026-12-24:
 its tests, in the georust organisation with 3 owners on crates.io and about 8 people with commits, not archived, no commit since its
 release, no open issue about a wrong result or a crash, no advisory. A port of Shewchuk's exact predicates, which are finished work, so
 quiet upkeep is no debt; it is in the build already through `geo`. Pinned exactly.
+
+### Plan of part 7: densities and distance (drafted 2026-12-24)
+
+Branch `vector-editing-7`. What the code has today: a new raster on a chosen grid from features, tile by tile in threads through
+`NewRaster`, with degrees made metres at the middle latitude (`shape_tools/interpolation.rs`, part 6), and its form in the window
+(`app/making`, `app/interpolating.rs`); our own fill of polygons on pixels, by their middles (`cut.rs`, `Fill`); R-trees of shapes
+(`rstar`, part 5, for "distance to the nearest"). GDAL's `GDALComputeProximity` is in the build, but measures in pixels or in the units
+of the grid (its documentation, read 2026-12-24, says nothing of degrees), so a grid in degrees would get distances in degrees, and it
+cannot give the value of the nearest cell. No heatmap, line density or rasterizing yet.
+
+- **Heatmap** of points (the points of a layer, each corner of a multipoint; lines and polygons refused, with "Line density" or
+  "Centroids" named): the quartic kernel, as QGIS's default and ArcGIS's (both documentations, read 2026-12-24; ArcGIS's from
+  Silverman 1986), within a radius, each point weighted by a column of numbers if one is named. Values: see the open decision below.
+  The radius suggested in the window from the spread of the points, by Silverman's rule as ArcGIS adapts it (its formula is a picture
+  in its documentation: from training knowledge, to be checked against its examples when building).
+- **Line density:** for each pixel, the length of the lines within the radius of its middle, each weighted by a column if named, over
+  the area of the circle, as ArcGIS's (its documentation, read 2026-12-24): kilometres per square kilometre on a grid in metres or
+  degrees. Polygons refused, with "Polygons to lines" named.
+- **Rasterize:** the value of each feature on the pixels it covers: 1, a column of numbers, or the heights (of points, and along lines
+  between their corners; polygons have none to give). Polygons take the pixels whose middle is inside (our `Fill`), lines one pixel
+  per step along them, points the pixel they are in; "Every pixel touched" takes all the pixels a shape crosses. Where features
+  overlap: the last, the sum (with 1, the count of features in each pixel), the lowest or the highest. Elsewhere empty, or a number
+  given. The smallest type that holds the values (bytes for 1), with a nodata value not among them.
+- **Distance to cells** of a raster band: from each pixel to the middle of the nearest cell with a value, or with one of the values
+  listed. Our own, exact, Meijster's two passes (from training knowledge, 2000): down the columns, then along each row, which reads and
+  writes row by row through a scratch file, so memory does not bound the size. A row of a grid in degrees has one latitude, so its
+  distances are in metres by its own scale, as part 6's are. GDAL's proximity stays the reference of the tests on a grid in metres.
+- **Distance to features:** from each pixel's middle to the nearest shape, exact (not to the pixels of the shapes rasterized, as first
+  drafted, which is off by up to half a pixel): the edges go into an R-tree, and each tile takes those near enough. 0 inside polygons.
+- Both distances: "Within:" leaves farther pixels empty. 32-bit floats, in metres on grids in degrees.
+- **The grid,** for all four, as part 6's: like a raster, or a pixel size over the bounds of the features (widened by the radius for the
+  heatmap and line density), `--crs`, `--area`; distance to cells takes the grid of its raster.
+- **Window:** panel "Analyse", "Tool:" gets "Heatmap", "Line density" and "Rasterize", offered with a layer of features, each with
+  "Layer:", "Only the selected features", their own fields, and the form of a new file of part 6; "Distance", offered with any layer:
+  "Layer:" a raster ("Band:", "To cells with:" any value or the values listed) or a layer of features ("Only the selected features"),
+  "Within:". Each raster becomes a layer.
+- **Command line:** `heatmap IN OUT.tif --radius R [--weight COLUMN]`, `line-density IN OUT.tif --radius R [--weight COLUMN]`,
+  `rasterize IN OUT.tif [--values 1|heights|COLUMN] [--overlap last|sum|lowest|highest] [--all-touched] [--elsewhere V]`, and
+  `distance IN OUT.tif [--band N] [--to-values LIST] [--within D]`, with the grid and storage options of `interpolate`, `--where` and
+  `--json`. To be checked against `docs/command-line.md` when building.
+- **Python:** `Vector.heatmap`, `Vector.line_density`, `Vector.rasterize`, `Vector.distance` and `Raster.distance`, each giving the
+  raster opened, with `geotiffy.Grid`.
+
+What can go wrong, each with a test: a heatmap whose sum over the pixels times their area is the number of points (or the sum of the
+weights); line density of one straight line through the middle of a circle (twice the radius over the circle's area); rasterize
+against `gdal_rasterize` (polygons by middle and all touched, lines, points, sum), and a whole-number column getting the smallest type;
+distance to cells against GDAL's proximity on a grid in metres, and against measured distances on a grid in degrees near a pole and at
+the equator; distance to features against `geo`'s distance at each pixel; a raster of several tiles the same as one made in one piece;
+weights without a value, an empty layer, a radius of 0, no cell with a value (messages); stopping (no file left behind).
+
+Steps, each committed when tested: (1) rasterize in the engine; (2) the heatmap and line density in the engine; (3) the distances in
+the engine; (4) the command line; (5) Python; (6) the window; (7) the documents, `check-window`, the full suites, the merge.
+
+Open decisions for the user (asked 2026-12-24): the values of the heatmap (a density, whose sum over the area is the number of points,
+or QGIS's raw sum of kernels, 1 at each point); whether the distance tools also give, instead of the distance, the value of the nearest
+cell or feature (which our own algorithm finds anyway).
 
 ### What can go wrong (each gets a test)
 
