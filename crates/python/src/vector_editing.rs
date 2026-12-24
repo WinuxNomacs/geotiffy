@@ -1,8 +1,11 @@
-//! Edits to the values and columns of features, with undo. The Python code in `_vector_editing.py` gives them their shape.
+//! Edits to the values, columns and shapes of features, with undo. The Python code in `_vector_editing.py` gives them their shape.
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Features, Holds, PointTable, VectorEdit, VectorEdited, VectorEditing};
+use geotiffy_core::{
+    FeatureCorner, Features, Holds, NewFeature, PointTable, ShapeCorners, ShapeKind, VectorEdit,
+    VectorEdited, VectorEditing,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -21,6 +24,34 @@ type Changed = (usize, usize, bool);
 
 fn changed(edited: VectorEdited) -> Changed {
     (edited.changed, edited.rounded, edited.is_different)
+}
+
+/// A shape as the Python code gives it: "points", "line" or "polygon", and its rings of corners, each east, north and height
+/// (NaN for none), in the coordinates of the file.
+type Shape = (String, Vec<Vec<(f64, f64, f64)>>);
+
+fn shapes_of(shapes: Vec<Shape>) -> PyResult<Vec<ShapeCorners>> {
+    let shape = |(kind, rings): Shape| {
+        let kind = match kind.as_str() {
+            "points" => ShapeKind::Points,
+            "line" => ShapeKind::Line,
+            "polygon" => ShapeKind::Polygon,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "{kind:?} is no kind of shape"
+                )));
+            }
+        };
+        let corner = |(x, y, height)| FeatureCorner {
+            height,
+            ..FeatureCorner::at(x, y)
+        };
+        let rings = (rings.into_iter())
+            .map(|ring: Vec<(f64, f64, f64)>| ring.into_iter().map(corner).collect())
+            .collect();
+        Ok(ShapeCorners { kind, rings })
+    };
+    shapes.into_iter().map(shape).collect()
 }
 
 #[pymethods]
@@ -90,6 +121,59 @@ impl VectorEdits {
                 name: new,
             })
         })
+    }
+
+    /// Adds a feature after the others, with values typed as `set` takes them, by the names of their columns.
+    fn add(
+        &self,
+        py: Python,
+        shapes: Vec<Shape>,
+        values: Vec<(String, String)>,
+    ) -> PyResult<Changed> {
+        let shapes = shapes_of(shapes)?;
+        self.edit(py, |features| {
+            let values = (values.into_iter())
+                .map(|(name, value)| Ok((named(features, &name)?, value)))
+                .collect::<PyResult<_>>()?;
+            Ok(VectorEdit::Add {
+                features: vec![NewFeature { shapes, values }],
+            })
+        })
+    }
+
+    /// Gives a feature other shapes.
+    fn reshape(&self, py: Python, feature: usize, shapes: Vec<Shape>) -> PyResult<Changed> {
+        let shapes = shapes_of(shapes)?;
+        self.edit(py, |_| {
+            Ok(VectorEdit::Reshape {
+                features: vec![(feature, shapes)],
+            })
+        })
+    }
+
+    /// Moves features, or all, by so much east and north, in the units of the file.
+    fn move_by(
+        &self,
+        py: Python,
+        features: Option<Vec<usize>>,
+        east: f64,
+        north: f64,
+    ) -> PyResult<Changed> {
+        self.edit(py, |now| {
+            Ok(VectorEdit::Move {
+                features: features.unwrap_or_else(|| (0..now.len()).collect()),
+                by: (east, north),
+            })
+        })
+    }
+
+    fn remove(&self, py: Python, features: Vec<usize>) -> PyResult<Changed> {
+        self.edit(py, |_| Ok(VectorEdit::Remove { features }))
+    }
+
+    /// Makes features one, with the values of the first, in its place.
+    fn merge(&self, py: Python, features: Vec<usize>) -> PyResult<Changed> {
+        self.edit(py, |_| Ok(VectorEdit::Merge { features }))
     }
 
     fn undo(&self, py: Python) -> PyResult<bool> {

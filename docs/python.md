@@ -499,8 +499,8 @@ points.save_picture("points.png", 500, style=geotiffy.VectorStyle("#e6194b", poi
 - In a project it is a layer with the same options: `geotiffy.Layer("survey.csv", columns=("x", "y"), crs=25833)`. The project file
   keeps how the table is read, with the names of the header, so that the layer still finds its columns when the table gets more.
 
-`edit` changes the values and the columns of the features, step by step, with undo, and `save` writes them into the file, in its own
-format:
+`edit` changes the values, the columns and the shapes of the features, step by step, with undo, and `save` writes them into the file,
+in its own format:
 
 ```python
 with points.edit() as edit:
@@ -517,6 +517,22 @@ print(points.columns[-1])
   none. `add_column(name, kind)` takes "text", "whole number" or "number"; `remove_column` and `rename_column` take the name.
   Each returns a `VectorEdited`: how many features `changed`, how many numbers were `rounded` into a column of whole numbers, and
   whether anything `is_different`.
+- Shapes are given as GeoJSON has them, in the coordinates of the file, as `Feature.geometry` tells them: a dict such as
+  `{"type": "Point", "coordinates": (x, y)}`, each corner `(x, y)` or `(x, y, height)`, or anything with `__geo_interface__`, such as a
+  `Feature` or a Shapely shape. `add(shape, values)` adds a feature after the others, with values by the names of their columns (`None`
+  for a feature without a place); `reshape(feature, shape)` gives one other shapes; `move(east, north, where=..., rows=[...])` moves
+  all or some, in the units of the file (degrees in a GeoJSON); `remove(rows)` or `remove(where=...)` takes them away; and
+  `merge(rows)` makes them one, with the shapes of all and the values of the first, in its place. A polygon needs 3 corners in
+  different places and a line 2, and the rings of polygons are closed for you.
+
+```python
+with geotiffy.open_vector("fields.geojson").edit() as edit:
+    edit.move(10.0, -5.0, where="field = 'south'")
+    edit.add({"type": "Point", "coordinates": (391_500.0, 5_817_500.0)}, {"field": "well"})
+    print(edit.features()[-1].values, len(edit.features()))
+    with_well = edit.save_as("well.gpkg")
+```
+
 - `undo`, `redo`, `can_undo`, `can_redo` and `has_unsaved` work as for rasters, and `columns`, `features` and `select` tell the
   features as they are with the edits so far.
 - `save` writes into the file itself: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX or table of points anew,

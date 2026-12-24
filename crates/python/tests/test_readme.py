@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 27, **addresses)
+        script = run_examples("docs/python.md", 28, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -139,7 +139,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "streams.gpkg",
         "surface.old.tif",
     ]
-    results += ["surface.png", "town.png", "viridis.png", "watershed.gpkg", "web.tif"]
+    results += ["surface.png", "town.png", "viridis.png", "watershed.gpkg", "web.tif", "well.gpkg"]
     assert names(folder) == sorted([*before, *results])
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
@@ -163,6 +163,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     printed = capsys.readouterr().out
     assert "openstreetmap © OpenStreetMap contributors None" in printed and "100%" in printed
     assert "0 ('polygons',) {'field': 'south'} None" in printed
+    assert "{'field': 'well'} 2" in printed and script["with_well"].feature_count == 2
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
     assert "['nr', 'checked', 'label'] True" in printed and "Column(name='label', kind='text')" in printed
     survey = (folder / "survey.csv").read_text().splitlines()

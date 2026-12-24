@@ -703,7 +703,13 @@ Progress (on `vector-editing-3`):
 - **Built and tested, 2026-12-23: the command line** (`crates/geotiffy/src/edit_features.rs`; a test in `command_line.rs`, seen to fail
   on five breaks). `edit` takes `--move DX,DY` (the features `--where` picks, or all; in the file's units) and `--remove-where
   EXPRESSION`, made after the values, so it can name one just set. `--where` alone is refused. Documented in `docs/command-line.md`.
-- **Next:** Python's `VectorEditing`: `reshape`, `add`, `remove`, `move` and `merge`, with shapes as GeoJSON-like dicts.
+- **Built and tested, 2026-12-23: Python** (`crates/python/src/vector_editing.rs`, `geotiffy/_vector_editing.py`; 3 tests in
+  `test_vector_editing.py` and an example in `docs/python.md`, seen to fail on nine breaks). `VectorEditing` gets `add(shape, values)`,
+  `reshape(feature, shape)`, `move(east, north, where=, rows=)`, `remove(rows)` or `remove(where=)`, and `merge(rows)`. Shapes are GeoJSON
+  dicts or anything with `__geo_interface__` (a `Feature` too), read in Python into rings of corners. Not tested with Shapely itself,
+  which is no dependency: a class with `__geo_interface__` stands in for it.
+- **Next:** 3D: moving and adding corners over the ground (the shape tools end the 3D view until then). Then the documents (README,
+  CHANGELOG), `check-window`, the full suites on Windows and el9, and the merge.
 
 ### What can go wrong (each gets a test)
 
