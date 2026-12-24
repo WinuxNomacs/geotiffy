@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Next: plan part 5, overlay and location, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location: drafted ([plan](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)), on branch `vector-editing-5`, waiting for the user's two decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -823,6 +823,81 @@ Progress (on `vector-editing-4`):
 - **Done, 2026-12-24: step 7.** `THIRD-PARTY.txt` has the notices of `geo` and what it brings (no GPL). The real window checked on
   Windows (`check-window`, with the new `shape-tools.ps1`) and in WSL. Full suites passed on Windows (1419, Python 230) and in el9 (1416,
   Python 238); clippy, fmt, `cargo deny`, ruff and mypy clean. Merged into `main`.
+
+### Plan of part 5: overlay and location (drafted 2026-12-24)
+
+Branch `vector-editing-5`. What `geo` 0.34.0 offers was read in its source as it builds here (`bool_ops`, `relate`, `indexed`, `sweep`):
+`BooleanOps` (intersection, union, difference, xor, and `clip` for lines), `Relate` with the DE-9IM tests (intersects, touches, within,
+contains, crosses, overlaps, covers, equal), `PreparedGeometry` for testing one shape against many, and `Intersections`, a sweep that
+finds where segments cross. **`rstar` 0.14.0 becomes a direct dependency** (pinned), for the index of the second layer: it is in the build
+already, through `geo`. Checked 2026-12-24 on crates.io and GitHub: 0.14.0 released 2026-11-01, MIT or Apache-2.0, commits up to
+2026-11-30, in the georust organisation with several contributors, not archived.
+
+- **Two layers.** Every tool here takes a second layer ("the other"), which may be the same file. Each side takes its own `--where`, or
+  in the window its own "Only the selected features". The other is reprojected into the system of the first; a layer without a system is
+  taken to be in the other's. The other's features go into an R-tree of their bounding boxes, so each feature is tested only against those
+  near it, and the work is shared over threads as in part 4.
+- **Columns from both.** A result that holds values of both layers has the columns of the first, then those of the other; a name the first
+  already has gets `_2` (then `_3`), as QGIS does. Shapefiles say before saving what is cut to 10 letters, as `not_kept` does now.
+- **Units.** Lengths and distances are in metres on the ellipsoid in a layer with a system, as `$length` is; shapes are cut in the layer's
+  own coordinates, as QGIS does, since a file's edges are straight in them.
+- **Overlay** (polygons of the other; the first may hold any kind):
+  - **Clip:** the parts of the features inside the other's polygons, with their own values.
+  - **Difference:** the parts outside them, with their own values.
+  - **Intersection:** a feature for each overlapping pair, with the values of both. The kind is the lower of the two (lines over
+    polygons give lines).
+  - **Symmetrical difference** (two layers of polygons): what only one of them covers, with that one's values and none of the other's.
+  - **Union** (two layers of polygons): intersection and both differences together, so every area is covered once.
+  A piece that is left with no area (polygons that only touch) is left out and counted, as part 4 counts.
+- **Lines:**
+  - **Points where lines cross** (two layers of lines, or one with itself, then between different features): a point each, with the
+    values of both lines.
+  - **Split with lines:** lines or polygons cut where the other's lines cross them, each piece a feature with the values of its own.
+  - **Polygons from a network of lines** (left over from part 4): lines noded where they cross, then each area they enclose together
+    becomes a polygon (as QGIS's "Polygonize"), without values. On the command line, `polygons --enclosed`.
+- **Location:**
+  - **Select by location:** the features that intersect, touch, are within, contain, cross, overlap, or are apart from the other's
+    (one test or several). In the window: a new selection, added to it, or only within it.
+  - **Join by location:** the values of the other's features that pass the test. Three ways, chosen in the tool: each match a feature of
+    its own (the default, as QGIS: nothing is lost, features may be repeated), only the match that overlaps most (by area, by length or
+    the first point), or summaries of the matches (their count, and sum, mean, lowest and highest of each column of numbers).
+    A feature without a match is kept with empty values, unless "Leave out those without a match".
+  - **Count points in polygons** and **sum lengths of lines in polygons:** a new column ("count", or "length", in metres) for each
+    polygon; points may be weighted by a column, then summed.
+  - **Distance to the nearest:** for each feature, the nearest of the other's, with its values and a column "distance" in metres
+    (between the closest points of the two shapes); optionally only within a distance, and the nearest few.
+  - **Join by a column:** the values of the other where a column of each holds the same: numbers by value (a whole number and a number
+    alike), texts exactly, an empty value never matching. A key the other holds more than once: the same three ways as above, but by the
+    first match instead of the most overlap.
+- **Heights,** as the phase says: points and the corners of a line that are kept keep theirs (clip, difference and split of lines); a
+  point where lines cross takes the height between the ends of the edge of the first layer's line there; polygons made by overlay or
+  from a network have none.
+- **Window:** the panel "Analyse", "Shape tools": "Make:" lists the new tools, each with "With:" (the other layer, from the layers
+  shown) and "Only its selected features" when it has some. Join by a column chooses the column of each. Select by location: see the
+  open decision below. Results become layers, as in part 4.
+- **Command line:** `clip`, `difference`, `intersection`, `symmetrical-difference`, `union`, `crossings`, `split`, `join` (by a column,
+  `--on`), `join-location`, `count-in`, `nearest`, each with `--with FILE`, `--with-layer`, `--with-where`, `--where`, `--json`;
+  `select` takes `--location TEST --with FILE` beside `--where`; `polygons --enclosed`. Names and options to be checked against
+  `docs/command-line.md` when building.
+- **Python:** a method of `Vector` for each, taking the other as a `Vector` with `where`, `rows`, `other_where` and `other_rows`;
+  `select_by_location` gives rows, as `select` does.
+
+What can go wrong, each with a test: layers in two systems, and one without; the other empty; polygons that only touch (no piece, counted);
+the XOR of two equal regions (`i_overlay` #110: must give nothing); invalid polygons in the other (reported by feature, as the check of
+part 4 says); a point on an outline (touches, not within); lines that cross at a shared corner (one point, not two); a column name in both;
+a key of a whole number against a number, a text against a number, an empty key; the nearest across the date line and near a pole;
+stopping a long overlay (no file left behind).
+
+Steps, each committed when tested: (1) pairing layers (reprojecting the other, the index, the columns of both) and the relations, with
+select by location, in the engine; (2) overlay; (3) crossings, noding, split and polygons from a network; (4) joins: by location, counts and
+lengths, nearest, by a column; (5) the command line; (6) Python; (7) the window; (8) the documents, `check-window`, the full suites, the
+merge.
+
+Open decisions for the user:
+- Whether join by a column also takes plain tables: a CSV without columns of coordinates, or a table of a GeoPackage without shapes.
+  Today neither is read (`with_shapes` in `features.rs` skips such tables, and a CSV needs its coordinates).
+- Where "Select by location" goes in the window: the panel "Table", beside "Pick on the map:" and "Select" by an expression, or the panel
+  "Analyse" under "Shape tools".
 
 ### What can go wrong (each gets a test)
 
