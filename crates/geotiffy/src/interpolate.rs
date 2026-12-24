@@ -5,10 +5,11 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
-use geotiffy_core::{Area, Crs, Cut, Interpolating, Interpolation, PointValues, Shape};
+use geotiffy_core::{Interpolating, Interpolation, PointValues};
 use serde_json::json;
 
-use crate::convert::{Numeric, Storing, epsg, like, polygons, wrong};
+use crate::convert::{Storing, wrong};
+use crate::on_pixels::Grid;
 use crate::output::{self, note};
 use crate::progress::Progress;
 use crate::shapes::ForFeatures;
@@ -40,32 +41,8 @@ pub struct Arguments {
     /// the units of their coordinate system. A pixel without any has no value
     #[arg(long, value_name = "DISTANCE")]
     within: Option<f64>,
-    /// Cover only this area: west, south, east and north, in the coordinate system of the result. Without it, the points
-    #[arg(
-        long,
-        value_name = "W,S,E,N",
-        allow_hyphen_values = true,
-        conflicts_with = "polygons"
-    )]
-    area: Option<Numeric<4>>,
-    /// The EPSG code of the coordinate system that the area is given in, if it is another than that of the result
-    #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "area")]
-    area_crs: Option<u32>,
-    /// Give values only inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
-    #[arg(long, value_name = "FILE")]
-    polygons: Option<PathBuf>,
-    /// The layer of that file whose polygons are used, when it holds several
-    #[arg(long, value_name = "NAME", requires = "polygons")]
-    polygons_layer: Option<String>,
-    /// The EPSG code of the coordinate system of the result, when it is not to be that of the layer
-    #[arg(long, value_name = "EPSG", value_parser = epsg)]
-    crs: Option<u32>,
-    /// The side of a pixel, in units of the coordinate system of the result
-    #[arg(long, value_name = "SIZE", required_unless_present = "like")]
-    pixel_size: Option<f64>,
-    /// Give the result the pixels of this file: its coordinate system, the size of its pixels and where they lie
-    #[arg(long, value_name = "FILE", conflicts_with_all = ["crs", "pixel_size"])]
-    like: Option<PathBuf>,
+    #[command(flatten)]
+    grid: Grid,
     #[command(flatten)]
     storing: Storing,
     #[command(flatten)]
@@ -106,32 +83,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "--as-layer is for a file of points, lines or polygons, and interpolate writes a raster",
         );
     }
-    let stored = arguments.storing.options();
-    let cut = match (&arguments.polygons, arguments.area) {
-        (Some(file), _) => Some(Cut::from(polygons(
-            file,
-            arguments.polygons_layer.as_deref(),
-            None,
-        )?)),
-        (None, Some(Numeric([west, south, east, north]))) => Some(Cut {
-            shape: Shape::Area(Area {
-                west,
-                south,
-                east,
-                north,
-            }),
-            crs: arguments.area_crs.map(Crs::from_epsg).transpose()?,
-        }),
-        (None, None) => None,
-    };
-    let options = geotiffy_core::ConvertOptions {
-        cut,
-        crs: arguments.crs.map(Crs::from_epsg).transpose()?,
-        pixel_size: arguments.pixel_size,
-        like: arguments.like.as_deref().map(like).transpose()?,
-        made_from: arguments.polygons.iter().cloned().collect(),
-        ..stored
-    };
+    let options = arguments.grid.options(&arguments.storing)?;
 
     let taken =
         (arguments.features).taken_from(&arguments.source, arguments.layer.as_deref(), None)?;

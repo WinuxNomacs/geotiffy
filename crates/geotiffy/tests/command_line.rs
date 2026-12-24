@@ -6537,3 +6537,298 @@ fn triangles_polygons_and_rasters_are_made_from_the_corners_of_a_file() {
     );
     assert!(!Path::new(&at("refused.tif")).exists());
 }
+
+#[test]
+fn heatmaps_line_density_rasters_and_distances_are_made_from_the_features_of_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let point = |x: f64, y: f64| format!(r#"{{"type": "Point", "coordinates": [{x}, {y}]}}"#);
+    let points = [
+        (point(500010.5, 4980010.5), r#"{"count": 2, "kind": "a"}"#),
+        (
+            point(500030.5, 4980020.5),
+            r#"{"count": null, "kind": "b"}"#,
+        ),
+        (point(500020.5, 4980040.5), r#"{"count": 1, "kind": "a"}"#),
+    ];
+    let points: Vec<(&str, &str)> = (points.iter())
+        .map(|(geometry, properties)| (geometry.as_str(), *properties))
+        .collect();
+    let points = geojson(folder.path(), "points.geojson", 32633, &points);
+    let lines = geojson(
+        folder.path(),
+        "lines.geojson",
+        32633,
+        &[(
+            r#"{"type": "LineString", "coordinates": [[500000, 4980000], [500040, 4980030]]}"#,
+            r#"{"code": 4}"#,
+        )],
+    );
+    let square = geojson(
+        folder.path(),
+        "square.geojson",
+        32633,
+        &[(
+            r#"{"type": "Polygon", "coordinates": [[[500000, 4980000], [500020, 4980000], [500020, 4980020], [500000, 4980020], [500000, 4980000]]]}"#,
+            r#"{"code": 300}"#,
+        )],
+    );
+
+    let heat = run_json(&[
+        "heatmap",
+        &points,
+        &at("heat.tif"),
+        "--radius",
+        "15",
+        "--pixel-size",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(
+        (
+            &heat["features"],
+            &heat["used"],
+            &heat["points"],
+            &heat["without_value"]
+        ),
+        (&json!(3), &json!(3), &json!(3), &json!(0))
+    );
+    // The points, from 500010.5 to 500030.5 and 4980010.5 to 4980040.5, widened by the radius.
+    assert_eq!((&heat["width"], &heat["height"]), (&json!(51), &json!(61)));
+    let (code, printed, errors) = exit_out_and_errors(&[
+        "heatmap",
+        &points,
+        &at("weighed.tif"),
+        "--radius",
+        "15",
+        "--pixel-size",
+        "1",
+        "--weight",
+        "count",
+    ]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        printed.starts_with("41 x 61 pixels made from 2 points, saved in "),
+        "{printed}"
+    );
+    assert!(
+        errors.contains("1 feature has no weight, and is left out"),
+        "{errors}"
+    );
+    let highest = |file: &str| {
+        run_json(&["stats", file, "--json"])["bands"][0]["highest"]
+            .as_f64()
+            .unwrap()
+    };
+    // Twice the peak of one point, per square kilometre: 3 / (pi r r) for each.
+    let peak = 3.0 / (std::f64::consts::PI * 225.0) * 1e6;
+    assert!((highest(&at("weighed.tif")) - 2.0 * peak).abs() < 1e-3 * peak);
+
+    let density = run_json(&[
+        "line-density",
+        &lines,
+        &at("density.tif"),
+        "--radius",
+        "5",
+        "--pixel-size",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(
+        (&density["lines"], &density["width"], &density["height"]),
+        (&json!(1), &json!(50), &json!(40))
+    );
+
+    let burned = run_json(&[
+        "rasterize",
+        &square,
+        &at("burned.tif"),
+        "--values",
+        "code",
+        "--like",
+        &at("density.tif"),
+        "--elsewhere",
+        "-1",
+        "--json",
+    ]);
+    assert_eq!(
+        (&burned["rasterized"], &burned["numbers"], &burned["width"]),
+        (&json!(1), &json!("Int16"), &json!(50))
+    );
+    let stats = run_json(&["stats", &at("burned.tif"), "--json"]);
+    let band = &stats["bands"][0];
+    assert_eq!(
+        (band["lowest"].as_f64(), band["highest"].as_f64()),
+        (Some(-1.0), Some(300.0))
+    );
+    let counted = run_json(&[
+        "rasterize",
+        &lines,
+        &at("count.tif"),
+        "--pixel-size",
+        "1",
+        "--overlap",
+        "sum",
+        "--all-touched",
+        "--json",
+    ]);
+    assert_eq!(counted["numbers"], json!("Byte"));
+    // In one pixel of 100 m, the two points with a count give their sum, or the highest.
+    for (overlap, value) in [("sum", 3.0), ("highest", 2.0)] {
+        let one = at(&format!("{overlap}.tif"));
+        let arguments = [
+            "rasterize",
+            &points,
+            &one,
+            "--pixel-size",
+            "100",
+            "--values",
+            "count",
+            "--overlap",
+            overlap,
+        ];
+        let (code, _, errors) = exit_out_and_errors(&arguments);
+        assert_eq!(code, Some(0), "{errors}");
+        assert!(
+            errors.contains("1 feature has no value, and is left out"),
+            "{errors}"
+        );
+        assert_eq!(highest(&one), value, "{overlap}");
+    }
+
+    // To the cells of a raster: those the square covers.
+    let cells = run_json(&[
+        "distance",
+        &at("burned.tif"),
+        &at("to-cells.tif"),
+        "--to-values",
+        "300",
+        "--within",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(
+        (&cells["band"], &cells["cells"], &cells["width"]),
+        (&json!(1), &json!(400), &json!(50))
+    );
+    let (code, printed, errors) =
+        exit_out_and_errors(&["distance", &at("burned.tif"), &at("all-cells.tif")]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        printed.starts_with("50 x 40 pixels measured to 2000 cells, saved in "),
+        "{printed}"
+    );
+    // To features: the points, within 3 m.
+    let near = run_json(&[
+        "distance",
+        &points,
+        &at("to-points.tif"),
+        "--pixel-size",
+        "1",
+        "--within",
+        "3",
+        "--json",
+    ]);
+    assert_eq!(
+        (&near["measured"], &near["width"], &near["height"]),
+        (&json!(3), &json!(27), &json!(37))
+    );
+    assert!(highest(&at("to-points.tif")) <= 3.0);
+
+    let refused = |arguments: &[&str]| {
+        let (code, _, errors) = exit_out_and_errors(arguments);
+        assert!(!Path::new(&at("refused.tif")).exists());
+        (code, errors)
+    };
+    let result = at("refused.tif");
+    let (code, errors) = refused(&["heatmap", &points, &result, "--radius", "15"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--pixel-size"), "{errors}");
+    let (code, errors) = refused(&[
+        "heatmap",
+        &lines,
+        &result,
+        "--radius",
+        "15",
+        "--pixel-size",
+        "1",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("feature 0 is a line: a heatmap is made of points"),
+        "{errors}"
+    );
+    let (code, errors) = refused(&[
+        "heatmap",
+        &points,
+        &result,
+        "--radius",
+        "15",
+        "--pixel-size",
+        "1",
+        "--weight",
+        "size",
+    ]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--weight size: the layer has no such column"),
+        "{errors}"
+    );
+    let (code, _) = refused(&[
+        "rasterize",
+        &square,
+        &result,
+        "--pixel-size",
+        "1",
+        "--values",
+        "code",
+        "--heights",
+    ]);
+    assert_eq!(code, Some(2));
+    let (code, errors) = refused(&[
+        "rasterize",
+        &square,
+        &result,
+        "--pixel-size",
+        "1",
+        "--as-layer",
+        "x",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("rasterize writes a raster"), "{errors}");
+    let (code, errors) = refused(&["distance", &at("burned.tif"), &result, "--pixel-size", "1"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        errors.contains("the distance to cells has the pixels of the raster"),
+        "{errors}"
+    );
+    let (code, errors) = refused(&[
+        "distance",
+        &at("burned.tif"),
+        &result,
+        "--where",
+        "code > 1",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("are for a file of features"), "{errors}");
+    let (code, errors) = refused(&[
+        "distance",
+        &points,
+        &result,
+        "--pixel-size",
+        "1",
+        "--band",
+        "1",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(
+        errors.contains("--band and --to-values are for a raster"),
+        "{errors}"
+    );
+    let (code, errors) = refused(&["distance", &at("burned.tif"), &result, "--to-values", "7"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("no cell of band 1 has one of the values"),
+        "{errors}"
+    );
+}

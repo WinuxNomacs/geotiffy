@@ -44,6 +44,11 @@ geotiffy fix|outlines|parts fields.gpkg new.gpkg [the options of the shape tools
 geotiffy delaunay contours.gpkg triangles.gpkg [the options of the shape tools]
 geotiffy voronoi wells.gpkg cells.gpkg [--margin PERCENT] [the options of the shape tools]
 geotiffy interpolate points.gpkg surface.tif --pixel-size SIZE | --like FILE [--by triangles|distance] [--values COLUMN] [--power POWER] [--points COUNT] [--within DISTANCE] [--crs EPSG] [--area ... | --polygons FILE] [--where EXPRESSION] [--layer NAME] [--compression ...] [--layout ...] [--overwrite] [--record] [--json]
+geotiffy heatmap points.gpkg heat.tif --radius DISTANCE --pixel-size SIZE | --like FILE [--weight COLUMN] [the pixels and options of interpolate]
+geotiffy line-density roads.gpkg density.tif --radius DISTANCE --pixel-size SIZE | --like FILE [--weight COLUMN] [the pixels and options of interpolate]
+geotiffy rasterize fields.gpkg fields.tif --pixel-size SIZE | --like FILE [--values COLUMN | --heights] [--overlap last|sum|lowest|highest] [--all-touched] [--elsewhere VALUE] [the pixels and options of interpolate]
+geotiffy distance classes.tif distance.tif [--band N] [--to-values LIST] [--within DISTANCE] [--layer NAME] [--compression ...] [--layout ...] [--overwrite] [--record] [--json]
+geotiffy distance roads.gpkg distance.tif --pixel-size SIZE | --like FILE [--within DISTANCE] [the pixels and options of interpolate]
 geotiffy clip|difference|intersection|symmetrical-difference|union|split fields.gpkg new.gpkg --with FILE [the options of two files]
 geotiffy crossings roads.gpkg points.gpkg [--with FILE] [the options of two files]
 geotiffy join fields.gpkg new.gpkg --with FILE --on COLUMN [--with-column COLUMN] [--matches each|first|summaries] [--only-matched] [the options of two files]
@@ -1411,6 +1416,118 @@ shortened by the cosine of the latitude in the middle of the pixels. The command
 | `outside` | How many corners the result's coordinate system cannot hold, which were left out |
 | `width`, `height` | The size of the result, in pixels |
 | `result` | The file written |
+
+## heatmap
+
+Makes a GeoTIFF of one band of 32-bit fractions: how many points of a file lie around each pixel, per square kilometre, each counting
+less the farther it lies from the pixel's middle, down to nothing at `--radius`. The kernel is the quartic one (biweight) that QGIS
+and ArcGIS use by default, 3/(pi r²) (1 - d²/r²)², so that over its area the heatmap adds up to the number of points, or the sum of
+their weights. Each corner of a multipoint is a point. A file of lines or polygons is refused: [line-density](#line-density) takes
+lines, and [centroids](#centroids) makes points of polygons.
+
+```
+geotiffy heatmap trees.gpkg trees.tif --radius 50 --pixel-size 5
+geotiffy heatmap shops.gpkg shops.tif --radius 500 --like town.tif --weight staff
+```
+
+- `--radius DISTANCE`: how far a point counts, in the units of the result's coordinate system, and in metres where those are
+  longitudes and latitudes.
+- `--weight COLUMN`: a column of numbers that each point counts by. Points without a value are left out, and a note says how many.
+- The pixels and the other options as for [interpolate](#interpolate). Without `--like`, the pixels cover the points widened by the
+  radius.
+
+Values are per square kilometre whatever the unit of the grid: on a grid in feet or in degrees as on one in metres. The command
+prints how many pixels it made from how many points. `--json` prints:
+
+| Name | What it holds |
+|---|---|
+| `file` | The file read |
+| `features` | How many features it has |
+| `used` | How many were worked on: those `--where` picks, or all |
+| `points` | How many points count |
+| `without_value` | How many features had no weight, and were left out |
+| `outside` | How many features the result's coordinate system cannot hold, which were left out |
+| `width`, `height` | The size of the result, in pixels |
+| `result` | The file written |
+
+## line-density
+
+Makes a GeoTIFF of one band of 32-bit fractions: the length of the lines of a file within `--radius` of each pixel's middle, over
+the area of that circle, in kilometres per square kilometre, as ArcGIS's line density. Points and polygons are refused:
+[outlines](#outlines) makes lines of polygons.
+
+```
+geotiffy line-density roads.gpkg roads.tif --radius 1000 --pixel-size 50
+```
+
+`--radius`, `--weight COLUMN` (which the length of each line counts by), the pixels and the options as for [heatmap](#heatmap). In
+JSON, `lines` holds how many lines count, in place of `points`.
+
+## rasterize
+
+Makes a GeoTIFF in which the pixels that the features of a file cover have their value. A polygon covers the pixels whose middle lies
+inside it, and not those of its holes; a line covers one pixel at each step along it; a point covers the pixel it lies in: the same
+pixels as GDAL's `gdal_rasterize`.
+
+```
+geotiffy rasterize fields.gpkg fields.tif --like ground.tif --values crop
+geotiffy rasterize trees.gpkg count.tif --pixel-size 10 --overlap sum --elsewhere 0
+geotiffy rasterize breaklines.gpkg heights.tif --pixel-size 0.5 --heights
+```
+
+- `--values COLUMN`: a column of numbers whose value a feature gives its pixels. Without it, 1. Features without a value are left
+  out, and a note says how many.
+- `--heights`: the heights of points, and along lines those between their corners. Polygons have none to give, and are refused.
+- `--overlap last|sum|lowest|highest`: what a pixel that several features cover takes. `last` (the default) is the value of the last
+  of them in the file. A feature counts once in a pixel, so with 1 for each, `sum` counts the features that cover it.
+- `--all-touched`: every pixel a feature touches, also those its outline or a line only passes through.
+- `--elsewhere VALUE`: the value of the pixels no feature covers. Without it, they hold no data.
+- The pixels and the other options as for [interpolate](#interpolate).
+
+The result holds the smallest kind of numbers that holds the values, and one value more for no data where it needs one: bytes for 1,
+whole numbers of 16 or 32 bits for whole values, and 32-bit fractions otherwise (or for heights along lines), 64-bit beyond what
+those hold. The value for no data is
+0 when no feature has it, otherwise the highest or the lowest the kind holds. `--json` prints `file`, `features`, `used`, `width`,
+`height` and `result` as [heatmap](#heatmap) does, and:
+
+| Name | What it holds |
+|---|---|
+| `rasterized` | How many features gave pixels a value |
+| `without_value` | How many features had no value, and were left out |
+| `outside` | How many features the result's coordinate system cannot hold, which were left out |
+| `numbers` | The kind of numbers of the result, as `info` names it: `Byte`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Float32` or `Float64` |
+
+## distance
+
+Makes a GeoTIFF of one band of 32-bit fractions: how far the middle of each pixel lies from the nearest cell of a raster that has a
+value, or from the nearest feature of a file of points, lines or polygons. Both are exact. Distances are in the units of the
+coordinate system, and in metres where those are longitudes and latitudes: across, each row by the cosine of its own latitude.
+
+```
+geotiffy distance classes.tif to-water.tif --to-values 5,6
+geotiffy distance roads.gpkg to-roads.tif --like ground.tif --within 500
+```
+
+- From a raster, the result has its pixels. `--band N` is the band whose cells to measure to, 1 by default; `--to-values LIST`
+  measures only to cells of these values, such as `5,6`, after the scale and offset the file names. Cells without data, or hidden by
+  a mask, are never measured to. A raster too large for memory is worked on in parts, through a scratch file of 4 bytes for each
+  pixel beside the result, which is removed afterwards.
+- From features, the distance is to their edges and points, and 0 inside polygons (but not in their holes). The pixels and the other
+  options as for [interpolate](#interpolate). Without `--like`, the pixels cover the features widened by `--within`.
+- `--within DISTANCE`: pixels farther than this from all have no data.
+
+The command prints how many pixels it made and how many cells or features it measured to. `--json` prints, from a raster:
+
+| Name | What it holds |
+|---|---|
+| `file` | The file read |
+| `band` | The band measured to |
+| `cells` | How many cells were measured to |
+| `width`, `height` | The size of the result, in pixels |
+| `result` | The file written |
+
+and from features `file`, `features`, `used`, `width`, `height` and `result` as [heatmap](#heatmap) does, with `measured`: how many
+features were measured to.
 
 ## lineup
 
