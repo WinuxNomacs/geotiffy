@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation: drafted ([plan](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)), on branch `vector-editing-6`, waiting for the user's decision. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation: drafted ([plan](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)), on branch `vector-editing-6`, with the user's decision. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -981,21 +981,28 @@ window, the form of the panels "Export" and "Analyse" ("Keep:", "Grid:", "System
 
 - **The points.** Every corner of the features taken (`--where`, or the selection) is a point. Its value is its height, or that of a
   column of numbers. A corner without one is left out and counted. Points at one place become one, with the mean of their values, and
-  are counted. Fewer than three points, or all on one line: a message, and no file. Corners of lines and polygons: the user's decision,
-  below.
+  are counted. Fewer than three points, or all on one line: a message, and no file. The corners of lines and polygons are points too,
+  and their edges are breaklines (the user's decision, below).
 - **The triangulation** (`triangulation.rs`): GDAL's Delaunay, the only unsafe part, its triangles and neighbours copied into our own
   arrays at once and the GDAL object freed; -0.0 cleaned before, and the number of points bound as layers are.
-- **Delaunay layer:** a polygon for each triangle, its corners with the heights of the points when they have them, so the 3D view shows
-  it as a surface. No values.
+- **Breaklines,** of our own, since GDAL's triangulation cannot keep an edge: each edge of a line, and of a polygon's outline and holes,
+  is put into the triangles by flipping the edges it crosses (Sloan's way), and then the other edges are flipped back towards Delaunay,
+  never one of the lines. The tests of which side a point is on and whether it is inside a circle are exact, from `robust` 1.2.0, which
+  becomes a direct dependency (below). Two lines that cross get a point where they cross, with the height between the ends of the
+  first's edge there, as in part 5; an edge that runs through a point is cut there; edges that overlap become one. A point GDAL leaves
+  out (closer to another than its tolerance) is put in by splitting the triangle it lies in. No triangle then crosses a line.
+- **Delaunay layer:** a polygon for each triangle, following the breaklines, its corners with the heights of the points when they have
+  them, so the 3D view shows it as a surface. No values.
 - **Voronoi layer:** a polygon for each point, the area nearer to it than to any other, with the values of its feature (of the first, for
-  points at one place). Each cell is made from the centres of the circles through the triangles around its point, in order through the
-  neighbours. Cells at the outside are cut by a rectangle: the bounds of the points widened by a margin, 10% of their size by default.
+  points at one place), from every corner but without breaklines, since the cells of triangles bent by lines are not the nearest
+  areas. Each cell is made from the centres of the circles through the triangles around its point, in order through the neighbours. Cells at the outside are cut by a rectangle: the bounds of the points widened by a margin, 10% of their size by default.
 - **Interpolation:** a raster of one band, 32-bit floats, empty where there is no value. It is written tile by tile through `NewFile` with
   the threads of `compute.rs`, so memory does not bound its size. Each pixel takes the value at its centre, so tiles meet without seams.
   - **By triangles** (linear, as GDAL's `linear` and QGIS's TIN): the value on the plane through the three points of the triangle the
     centre lies in; empty outside the triangles. The triangles go into an R-tree of their bounds, and each tile takes those that touch it.
   - **By inverse distance:** the mean of the nearest points (12 by default), weighted by 1/distance^power (power 2 by default), only within
     a distance if one is given; empty with none within it. A pixel on a point takes that point's value. The points go into an R-tree.
+    Lines do not block the way between a pixel and a point.
   - Distances are in the grid's units. On a grid in degrees they are in metres, by the local scale (east-west shortened by the cosine of
     the latitude), and "within" is in metres too.
 - **The grid,** as `convert`'s: `--like FILE` (its system, pixels and extent), or `--pixel-size` in the system of the layer (or `--crs`),
@@ -1016,10 +1023,24 @@ What can go wrong, each with a test: fewer than three points, or all on one line
 counted); corners without a value (left out, counted); a raster of several tiles, compared with the same made in one piece; values
 against GDAL's own `GDALGridCreate` (`linear`, and `invdistnn` with the same power, count and distance), with the tolerance in the test;
 the Voronoi cells tile the rectangle (their areas add up to its area) and each holds its point; no point inside the circle through any
-triangle; a grid in degrees; stopping (no file left behind).
+triangle, but for those of a breakline; no triangle crossing a line; lines that cross, an edge through a point, edges that overlap,
+a line of one corner; contours made into a surface give the height of each contour along it; a grid in degrees; stopping (no file left
+behind).
 
-Steps, each committed when tested: (1) the triangulation, the Delaunay and Voronoi layers, in the engine; (2) interpolation in the engine;
-(3) the command line; (4) Python; (5) the window; (6) the documents, `check-window`, the full suites, the merge.
+Steps, each committed when tested: (1) the triangulation, the Delaunay and Voronoi layers, in the engine; (2) breaklines; (3)
+interpolation in the engine; (4) the command line; (5) Python; (6) the window; (7) the documents, `check-window`, the full suites, the
+merge.
+
+Decided by the user, 2026-12-24:
+- **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never
+  cross a contour (I had recommended corners alone). Told the user: breaklines keep triangles from joining one contour to the one past
+  the next, but a triangle with all three corners on one contour is still possible inside a tight bend or on a hilltop within the last
+  contour (from training knowledge, a known limit of surfaces from contours).
+
+`robust` 1.2.0, checked 2026-12-24 on crates.io, GitHub and RustSec: released 2025-05-10, MIT or Apache-2.0, no dependencies but those of
+its tests, in the georust organisation with 3 owners on crates.io and about 8 people with commits, not archived, no commit since its
+release, no open issue about a wrong result or a crash, no advisory. A port of Shewchuk's exact predicates, which are finished work, so
+quiet upkeep is no debt; it is in the build already through `geo`. Pinned exactly.
 
 ### What can go wrong (each gets a test)
 
