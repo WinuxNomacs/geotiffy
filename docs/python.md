@@ -478,6 +478,28 @@ large = fields.save("large.gpkg", where="$area > 1000")
 - A feature and a vector have `__geo_interface__`, so `shapely.geometry.shape(feature)` takes a feature (tried with Shapely 2.2.0),
   and GeoPandas' `GeoDataFrame.from_features(vector)` should take a vector (not tried).
 
+The shape tools make new features from these, into a new GeoPackage, GeoJSON or Shapefile as `save` writes one, and return a
+`geotiffy.MadeShapes`: the new file opened (`vector`), how many features it holds (`made`), and how many gave no shape (`left_out`):
+
+```python
+verges = fields.buffer("verges.gpkg", 5, ends="flat")
+print(verges.made, verges.left_out, verges.vector.with_polygons)
+farms = fields.dissolve("farms.gpkg", by=["field"])
+print(fields.check_shapes())
+```
+
+- `buffer(path, distance, ends=..., corners=..., dissolve=...)`, `dissolve(path, by=[...])`, `hull(path, concave=..., each=...,
+  by=[...])`, `centroids(path, inside=...)`, `simplify(path, tolerance)`, `densify(path, longest)`, `fix(path)`, `outlines(path)`,
+  `lines_to_polygons(path)`, `parts(path)` and `reproject(path, crs)` do what the [commands of the same names](command-line.md#shape-tools)
+  do, and each takes `where`, `rows`, `layer`, `overwrite` and `progress` as `save` does. A distance is in metres for a layer in
+  longitudes and latitudes, and otherwise in the units of its coordinate system: that of `crs` for a table of points.
+- `simplify` keeps the borders that polygons share, so no gap or overlap opens between them.
+- `check_shapes(where=..., rows=[...])` lists what breaks the rules of simple features, each a `geotiffy.ShapeProblem` with its
+  `feature`, counted from 0, and `problem`, such as "polygon 1: the outline crosses itself". `fix` mends what it can, and its
+  `problems` say what it could not.
+- `merge(others, path)` makes one layer of this one and others, in the coordinate system of this one, with a column "layer" that names
+  where each feature came from, and returns it opened.
+
 `open_points` reads a table of text (`.csv`, `.txt`) as points, one for each row, with the other columns as the columns of the points.
 The result is the same kind of object, so it is drawn and asked in the same way:
 

@@ -1,16 +1,48 @@
 use std::error::Error;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use clap::Args;
 use geotiffy_core::{Check, Raster};
 use serde_json::{Value, json};
 
 use crate::output;
 use crate::progress::Progress;
+use crate::shapes;
+use crate::table::HowToRead;
 
-/// Damage is a failure, so that a script can tell from the exit code.
-pub fn run(file: &Path, json: bool) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(file)?;
+#[derive(Args)]
+pub struct Arguments {
+    file: PathBuf,
+    /// The layer of a GeoPackage, KML, KMZ or GPX file that holds several
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
+    /// For a file of points, lines or polygons: which features to check, such as "kind = 'roof'". Without it, all of them
+    #[arg(long = "where", value_name = "EXPRESSION")]
+    expression: Option<String>,
+    #[command(flatten)]
+    table: HowToRead,
+    /// Print JSON, for scripts
+    #[arg(long)]
+    json: bool,
+}
+
+/// Damage, or a shape that breaks the rules, is a failure, so that a script can tell from the exit code.
+pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    let (file, layer, json) = (&arguments.file, arguments.layer.as_deref(), arguments.json);
+    if shapes::holds_features(file, layer)? {
+        let expression = arguments.expression.as_deref();
+        return shapes::validate(file, layer, expression, &arguments.table, json);
+    }
+    if arguments.expression.is_some() {
+        return Err(format!(
+            "--where is for files of points, lines or polygons, and {} is a raster",
+            file.display()
+        )
+        .into());
+    }
+    arguments.table.refuse_for(file)?;
+    let raster = Raster::open_layer(file, layer)?;
     let check = {
         let mut progress = Progress::new("Reading");
         raster.check(&mut |done| progress.update(done))?

@@ -19,6 +19,7 @@ __all__ = [
     "build_overviews",
     "calculate",
     "change_areas",
+    "check_shapes",
     "colours",
     "compare",
     "contours",
@@ -45,6 +46,8 @@ __all__ = [
     "live",
     "load_project",
     "load_vector_style",
+    "make_shapes",
+    "merge_vectors",
     "not_ground",
     "place_vector",
     "polygons",
@@ -238,6 +241,24 @@ def load_vector_style(file: str) -> str: ...
 def save_vector_style(text: str, file: str, overwrite: bool) -> None: ...
 def kept_vector_style(file: str, layer: str | None = None) -> str | None: ...
 def place_vector(file: str, table: dict[str, Any] | None = None, layer: str | None = None) -> Placed: ...
+def make_shapes(
+    placed: Placed,
+    tool: tuple[str, float | None, list[str], bool],
+    file: str,
+    rows: list[int] | None = None,
+    layer: str | None = None,
+    overwrite: bool = False,
+    progress: Callable[[float], None] | None = None,
+    assumed: str | None = None,
+) -> tuple[int, int, list[tuple[int, str]], list[str]]: ...
+def check_shapes(placed: Placed, rows: list[int] | None = None) -> list[tuple[int, str]]: ...
+def merge_vectors(
+    layers: list[tuple[str, Placed, str | None]],
+    file: str,
+    layer: str | None = None,
+    overwrite: bool = False,
+    progress: Callable[[float], None] | None = None,
+) -> tuple[int, list[str]]: ...
 def load_project(file: str) -> tuple[_Project, list[str]]: ...
 def save_project(project: _Project, file: str, overwrite: bool) -> None: ...
 def draw_project(project: _Project, size: _Size) -> _Shown: ...

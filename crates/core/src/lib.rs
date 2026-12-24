@@ -75,6 +75,7 @@ mod saving;
 mod scene;
 mod sections;
 mod settings_place;
+mod shape_tools;
 mod sheets;
 mod shrink;
 mod smooth;
@@ -190,6 +191,7 @@ pub use scene::{
 };
 pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
+pub use shape_tools::{Buffering, Corners, Ends, Grouping, Hull, ShapeProblem, ShapesMade};
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
 pub use spikes::{MOST_SPIKES, Spikes};

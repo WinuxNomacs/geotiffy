@@ -6,7 +6,7 @@ import os
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeAlias
 
 import numpy as np
 import numpy.typing as npt
@@ -14,9 +14,13 @@ import numpy.typing as npt
 from . import _engine
 from ._basics import Bounds, Path, to_path
 from ._crs import AnyCrs, Crs, to_crs
+from ._crs import definition as _definition
 from ._looks import Basemap, VectorStyle
 from ._projects import Layer, Project, to_table
 from ._vector_editing import VectorEditing
+
+Tool: TypeAlias = tuple[str, float | None, list[str], bool]
+"""A tool of the engine and its options: its name, a number, words and a flag."""
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,30 @@ class Column:
 class NotKept(UserWarning):
     """`Vector.save` wrote a file that does not keep all of the features: a Shapefile cuts long names short, GeoJSON turns
     corners into longitudes and latitudes, and no file but a KML keeps a KML's colours. The message says what."""
+
+
+@dataclass(frozen=True)
+class ShapeProblem:
+    """What breaks the rules of simple features in the shapes of a feature, as `Vector.check_shapes` finds it."""
+
+    feature: int
+    """Which feature it is, counted from 0."""
+    problem: str
+    """What is wrong, such as "polygon 1: the outline crosses itself"."""
+
+
+@dataclass(frozen=True)
+class MadeShapes:
+    """What a tool of `Vector` made, such as `Vector.buffer`."""
+
+    vector: Vector
+    """The new file, opened."""
+    made: int
+    """How many features it holds."""
+    left_out: int
+    """How many of the features worked on gave no shape, such as polygons that a negative buffer made vanish."""
+    problems: tuple[ShapeProblem, ...] = ()
+    """For `Vector.fix`: what it could not mend. Those features are kept as they were."""
 
 
 @dataclass(frozen=True)
@@ -229,6 +257,280 @@ class Vector:
         written = layer if layer is not None else self.layer if self.layer is not None else None
         return Vector(file, layer=written if os.fspath(file).lower().endswith(".gpkg") else None)
 
+    def buffer(
+        self,
+        path: Path,
+        distance: float,
+        *,
+        ends: str = "round",
+        corners: str = "round",
+        dissolve: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Draws polygons around the features, at a distance from them, into a new GeoPackage, GeoJSON or Shapefile, by
+        the ending of its name. They keep the values of their features.
+
+        verges = roads.buffer("verges.gpkg", 5, ends="flat")
+
+        distance: in metres for a layer in longitudes and latitudes, each feature worked on in a projection centred on it,
+            otherwise in the units of its coordinate system. A negative one shrinks polygons, and makes nothing of lines and
+            points: a feature that gives no shape is left out, and counted in `left_out`.
+        ends: "round", "square" or "flat", for the ends of lines and the polygons around points, which have no flat ends.
+        corners: "round", "mitred" (cut off where the edges meet at less than 60 degrees) or "bevelled".
+        dissolve: one feature of all the polygons, with the values of the first feature.
+
+        where, rows, layer, overwrite and progress are as for `save`, and so are the notes of what the new file does not
+        keep. The other tools take them too."""
+        if not isinstance(ends, str) or not isinstance(corners, str):
+            raise TypeError('ends and corners are named by texts, such as "round"')
+        tool: Tool = ("buffer", float(distance), [ends, corners], bool(dissolve))
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def dissolve(
+        self,
+        path: Path,
+        by: Sequence[str] = (),
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes one feature of all the features, or of those with the same values in the columns of `by`, into a new file
+        as `buffer` writes one. Features without a value are a group of their own. A new feature keeps the values of the
+        first of its features. Polygons are joined into one, without the borders between them; lines and points are
+        gathered into the feature as they are, with their heights.
+
+        farms = fields.dissolve("farms.gpkg", by=["farm"])"""
+        tool: Tool = ("dissolve", None, _names(by), False)
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def hull(
+        self,
+        path: Path,
+        *,
+        concave: float | None = None,
+        each: bool = False,
+        by: Sequence[str] = (),
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Draws the convex hull around all the features, around each one with `each`, or around those with the same values
+        in the columns of `by`, into a new file as `buffer` writes one. A hull keeps the values of the first feature of its
+        group. A group whose corners lie on one line has none, and is counted in `left_out`.
+
+        concave: a concave hull with this concavity rather than a convex one: 2 is tight, a smaller one tighter, and a larger
+            one nearer to the convex hull."""
+        if each and by:
+            raise ValueError("a hull goes around each feature or around those of the same values, not both")
+        number = None if concave is None else float(concave)
+        tool: Tool = ("hull", number, _names(by), bool(each))
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def centroids(
+        self,
+        path: Path,
+        *,
+        inside: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes a point at the centroid of each feature, which can lie outside a polygon shaped like a C, into a new file as
+        `buffer` writes one; with `inside`, a point on its surface instead, which always lies inside a polygon."""
+        tool: Tool = ("centroids", None, [], bool(inside))
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def simplify(
+        self,
+        path: Path,
+        tolerance: float,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Takes corners out of lines and polygons, so that no line moves by more than `tolerance`, into a new file as
+        `buffer` writes one. A border that polygons share is simplified once, so that it stays shared and no gap or overlap
+        opens; a corner is kept where taking it out would make a ring cross itself or another, and each ring keeps at
+        least three corners. The tolerance is a distance as for `buffer`."""
+        tool: Tool = ("simplify", float(tolerance), [], False)
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def densify(
+        self,
+        path: Path,
+        longest: float,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Puts corners into the edges of lines and polygons, evenly, so that no edge is longer than `longest`, into a new
+        file as `buffer` writes one. A new corner gets a height between those of the ends of its edge. The length is a
+        distance as for `buffer`, on the ellipsoid for a layer in longitudes and latitudes."""
+        tool: Tool = ("densify", float(longest), [], False)
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def fix(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Mends the polygons that `check_shapes` finds wrong, into a new file as `buffer` writes one: a ring that crosses
+        itself becomes polygons that do not, polygons that overlap become one, and a hole outside its outline a polygon of
+        its own. A feature that cannot be mended is kept as it was, and listed in `problems`."""
+        return self._make(("fix", None, [], False), path, where, rows, layer, overwrite, progress)
+
+    def outlines(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes a line of each ring of the polygons, the outline and each hole, into a new file as `buffer` writes one."""
+        return self._make(("outlines", None, [], False), path, where, rows, layer, overwrite, progress)
+
+    def lines_to_polygons(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Closes each line into a polygon by joining its ends, into a new file as `buffer` writes one. A line of fewer than
+        three corners makes none, and is counted in `left_out`."""
+        return self._make(("polygons", None, [], False), path, where, rows, layer, overwrite, progress)
+
+    def parts(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes each part of a feature a feature of its own, with the values of the feature, into a new file as `buffer`
+        writes one: each polygon, each line and each point."""
+        return self._make(("parts", None, [], False), path, where, rows, layer, overwrite, progress)
+
+    def reproject(
+        self,
+        path: Path,
+        crs: AnyCrs,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Converts every corner into another coordinate system, keeping its height, into a new file as `buffer` writes
+        one.
+
+        crs: an EPSG code, a `Crs` or a `pyproj.CRS`."""
+        tool: Tool = ("reproject", None, [to_crs(crs).to_json()], False)
+        return self._make(tool, path, where, rows, layer, overwrite, progress)
+
+    def check_shapes(self, *, where: str | None = None, rows: Sequence[int] | None = None) -> list[ShapeProblem]:
+        """What breaks the rules of simple features (OGC) in the shapes of the features, or of those of `where` or `rows`:
+        rings that cross themselves or each other, holes outside their outline, polygons of a feature that overlap or touch
+        along an edge, and rings and lines with too few corners. One for each problem, in the order of the features."""
+        chosen = self._chosen(where, rows)
+        return [ShapeProblem(feature, problem) for feature, problem in _engine.check_shapes(self._read(), chosen)]
+
+    def merge(
+        self,
+        others: Sequence[Vector],
+        path: Path,
+        *,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> Vector:
+        """Merges this layer and others into one, in a new GeoPackage, GeoJSON or Shapefile, and returns it opened. The
+        features of the others are converted into the coordinate system of this one; columns of the same name become one
+        (whole numbers and numbers a column of numbers, other kinds together one of texts), and a new column "layer" names
+        the layer, or the file, that each feature came from."""
+        layers = [self, *others]
+        for other in layers:
+            if not isinstance(other, Vector):
+                raise TypeError(f"merge takes layers that geotiffy.open_vector read, and not {type(other).__name__}")
+        named = [(other._name(), other._read(), _definition(other._assumed)) for other in layers]
+        file = to_path(path)
+        _, notes = _engine.merge_vectors(named, file, layer, overwrite, progress)
+        for note in notes:
+            warnings.warn(f"{file}: {note}", NotKept, stacklevel=2)
+        return self._opened(file, layer)
+
+    def _chosen(self, where: str | None, rows: Sequence[int] | None) -> list[int] | None:
+        """The rows of `where` or of `rows`, or `None` for all."""
+        if where is not None and rows is not None:
+            raise ValueError("a tool takes the features of where or of rows, not both")
+        return self.select(where) if where is not None else None if rows is None else [int(row) for row in rows]
+
+    def _make(
+        self,
+        tool: Tool,
+        path: Path,
+        where: str | None,
+        rows: Sequence[int] | None,
+        layer: str | None,
+        overwrite: bool,
+        progress: Callable[[float], None] | None,
+    ) -> MadeShapes:
+        """Runs a tool of the engine and opens what it wrote."""
+        if layer is not None and not isinstance(layer, str):
+            raise TypeError(f"a layer is named by a text, and not by {layer!r}")
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        made, left_out, problems, notes = _engine.make_shapes(
+            self._read(), tool, file, chosen, layer, overwrite, progress, _definition(self._assumed)
+        )
+        for note in notes:
+            warnings.warn(f"{file}: {note}", NotKept, stacklevel=3)
+        problems_told = tuple(ShapeProblem(feature, problem) for feature, problem in problems)
+        return MadeShapes(self._opened(file, layer), made, left_out, problems_told)
+
+    def _name(self) -> str:
+        """What the column "layer" of a merge calls it: the name of its layer, or of its file."""
+        if self.layer is not None:
+            return self.layer
+        return os.path.splitext(os.path.basename(self.path))[0]
+
+    def _opened(self, file: str, layer: str | None) -> Vector:
+        """A file that a tool wrote, opened."""
+        written = layer if layer is not None else self.layer
+        return Vector(file, layer=written if file.lower().endswith(".gpkg") else None)
+
     def edit(self) -> VectorEditing:
         """Starts edits to the values and columns of the features, which can be undone, and are written into the file by
         `save`, in its own format. The file is read again for them, as it is now.
@@ -277,6 +579,17 @@ class Vector:
     def _table(self) -> dict[str, Any] | None:
         """How its table was read, for the engine to read it so again."""
         return to_table(self.place_columns, self.separator, self.decimal, self.header)
+
+
+def _names(columns: Sequence[str]) -> list[str]:
+    """The names of columns, which are texts."""
+    if isinstance(columns, str):
+        return [columns]
+    names = list(columns)
+    for name in names:
+        if not isinstance(name, str):
+            raise TypeError(f"a column is named by a text, and not by {name!r}")
+    return names
 
 
 def to_feature(

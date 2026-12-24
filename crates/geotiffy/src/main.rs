@@ -21,6 +21,7 @@ mod progress;
 mod sample;
 mod sections;
 mod select;
+mod shapes;
 mod stats;
 mod table;
 mod terrain;
@@ -89,19 +90,17 @@ enum Command {
     Change(change::Comparing),
     /// Say whether two files hold the same, and by how much their values differ
     Compare(compare::Arguments),
-    /// Read a whole file and say which parts are damaged
-    Validate {
-        file: PathBuf,
-        /// Print JSON, for scripts
-        #[arg(long)]
-        json: bool,
-    },
-    /// Make a new GeoTIFF file from another: stored in another way, or with another area, grid, bands or numbers
+    /// Read a whole file and say which parts are damaged; or, for a file of points, lines or polygons, which shapes break
+    /// the rules of simple features
+    Validate(validate::Arguments),
+    /// Make a new GeoTIFF file from another: stored in another way, or with another area, grid, bands or numbers. Or make a
+    /// new file of points, lines or polygons from another: in another format or coordinate system
     Convert(convert::Arguments),
     /// Change pixels, or what a file says about itself, in a new GeoTIFF file or in the file itself
     Edit(Box<edit::Arguments>),
-    /// Merge files into one GeoTIFF file. Later ones lie over earlier ones
-    Merge(convert::Joined),
+    /// Merge files into one GeoTIFF file. Later ones lie over earlier ones. Or merge files of points, lines or polygons into
+    /// one layer
+    Merge(convert::Merging),
     /// Make the bands of several files the bands of one GeoTIFF file
     Stack(convert::Joined),
     /// Make a new GeoTIFF file in which pixels without data get a value from those around them
@@ -124,11 +123,30 @@ enum Command {
     Colours(terrain::Colouring),
     /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
     Contours(terrain::Contouring),
-    /// Draw a polygon around each group of pixels of one value that touch, into a GeoJSON file, a Shapefile or a GeoPackage
+    /// Draw a polygon around each group of pixels of one value that touch, into a GeoJSON file, a Shapefile or a GeoPackage.
+    /// Or close each line of a file of lines into a polygon
     Polygons(compute::Polygonizing),
     /// Save the features of a file that an expression picks, such as "height > 10", or all of them, into a GeoPackage, a
     /// GeoJSON file or a Shapefile; or count them
     Select(select::Arguments),
+    /// Draw polygons around features, at a distance from them, into a GeoPackage, a GeoJSON file or a Shapefile
+    Buffer(shapes::Buffered),
+    /// Make one feature of all the features of a file, or one of those with each value of a column
+    Dissolve(shapes::Dissolved),
+    /// Draw the convex or concave hull around features: all of them, each one, or those with each value of a column
+    Hull(shapes::Hulled),
+    /// Make a point at the centroid of each feature, or on its surface
+    Centroids(shapes::Centred),
+    /// Take corners out of lines and polygons, as far as a tolerance allows, keeping the borders that polygons share
+    Simplify(shapes::Simplified),
+    /// Put corners into the edges of lines and polygons, so that no edge is longer than a distance
+    Densify(shapes::Densified),
+    /// Fix the polygons that break the rules of simple features: rings that cross themselves, polygons that overlap
+    Fix(shapes::Plain),
+    /// Make a line of each ring of the polygons of a file
+    Outlines(shapes::Plain),
+    /// Make each part of a feature a feature of its own, with the values of the feature
+    Parts(shapes::Plain),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
         file: PathBuf,
@@ -168,10 +186,10 @@ fn main() -> ExitCode {
         Some(Command::Lineup(arguments)) => lineup::run(&arguments),
         Some(Command::Change(arguments)) => change::run(&arguments),
         Some(Command::Compare(arguments)) => compare::run(&arguments),
-        Some(Command::Validate { file, json }) => validate::run(&file, json),
+        Some(Command::Validate(arguments)) => validate::run(&arguments),
         Some(Command::Convert(arguments)) => convert::run(&arguments),
         Some(Command::Edit(arguments)) => edit::run(&arguments),
-        Some(Command::Merge(arguments)) => convert::join_files(&arguments, Joining::OnTop),
+        Some(Command::Merge(arguments)) => convert::merge(&arguments),
         Some(Command::Stack(arguments)) => convert::join_files(&arguments, Joining::AsBands),
         Some(Command::Fill(arguments)) => convert::fill(&arguments),
         Some(Command::Calculate(arguments)) => compute::calculate(&arguments),
@@ -185,6 +203,15 @@ fn main() -> ExitCode {
         Some(Command::Contours(arguments)) => terrain::contour(&arguments),
         Some(Command::Polygons(arguments)) => compute::polygonize(&arguments),
         Some(Command::Select(arguments)) => select::run(&arguments),
+        Some(Command::Buffer(arguments)) => shapes::buffer(&arguments),
+        Some(Command::Dissolve(arguments)) => shapes::dissolve(&arguments),
+        Some(Command::Hull(arguments)) => shapes::hull(&arguments),
+        Some(Command::Centroids(arguments)) => shapes::centroids(&arguments),
+        Some(Command::Simplify(arguments)) => shapes::simplify(&arguments),
+        Some(Command::Densify(arguments)) => shapes::densify(&arguments),
+        Some(Command::Fix(arguments)) => shapes::fix(&arguments),
+        Some(Command::Outlines(arguments)) => shapes::outlines(&arguments),
+        Some(Command::Parts(arguments)) => shapes::parts(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::View { file }) => view(file),

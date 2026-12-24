@@ -59,12 +59,12 @@ fn a_vector_file_alone_is_shown_whole_with_its_description() {
     assert!((all.west, all.north) == (3.005, 44.995), "{all:?}");
     assert!(is_within(&all, &view), "{view:?}");
 
-    // Nothing that works on pixels is offered. "Edit" opens the tools for the features in the panel "Edit".
+    // Nothing that works on pixels is offered, and "Analyse" has the shape tools. "Edit" opens the tools for the features in the
+    // panel "Edit".
     click(&mut window, "More for areas");
-    for missing in ["Export", "Analyse"] {
-        assert!(window.query_by_label(missing).is_none(), "{missing}");
-    }
+    assert!(window.query_by_label("Export").is_none());
     window.get_by_label("Zoom to layer");
+    window.get_by_label("Analyse");
     click(&mut window, "Edit");
     let app = super::app(&mut window);
     assert!(app.vectors[&layer].edits.is_some());

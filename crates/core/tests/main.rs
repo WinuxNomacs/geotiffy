@@ -45,6 +45,7 @@ mod saving_features;
 mod scene;
 mod sections;
 mod shading;
+mod shape_tools;
 mod styling;
 mod surveyed;
 mod terrain;

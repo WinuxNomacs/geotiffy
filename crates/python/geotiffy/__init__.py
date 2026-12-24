@@ -75,7 +75,18 @@ from ._tools import (
     sections,
     stack,
 )
-from ._vector import Column, Feature, FileLayer, NotKept, Vector, layers, open_points, open_vector
+from ._vector import (
+    Column,
+    Feature,
+    FileLayer,
+    MadeShapes,
+    NotKept,
+    ShapeProblem,
+    Vector,
+    layers,
+    open_points,
+    open_vector,
+)
 from ._vector_editing import VectorEdited, VectorEditing
 from ._writing import NewRaster, create, write
 
@@ -117,6 +128,7 @@ __all__ = [
     "LinedUp",
     "LossySave",
     "MadeBy",
+    "MadeShapes",
     "NewRaster",
     "NotKept",
     "Pixel",
@@ -131,6 +143,7 @@ __all__ = [
     "Section",
     "SectionVolumes",
     "Sections",
+    "ShapeProblem",
     "Shift",
     "Stats",
     "UnsavedEdits",

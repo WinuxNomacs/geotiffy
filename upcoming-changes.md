@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Next: plan part 4, shapes from shapes, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Next: plan part 5, overlay and location, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -720,6 +720,109 @@ Progress (on `vector-editing-3`):
 - **Checked and merged, 2026-12-23:** `check-window` on Windows (both windows, the buttons, no console windows) and in WSL (both
   still open, the same picture; WSLg's sockets had to be reached under `/mnt/wslg`, now in the skill). Full suites passed on Windows
   (1390, Python 226) and in el9 (1387, Python 234).
+
+### Plan of part 4: shapes from shapes (drafted 2026-12-23)
+
+Branch `vector-editing-4`. What `geo` 0.34.0 offers was read in its documentation on docs.rs that day (the trait pages of `Buffer`,
+`ConcaveHull`, `Simplify`, `SimplifyVwPreserve`, `Validation`, `MakeValid`, `BooleanOps`, `InteriorPoint`, and its `Cargo.toml`). Not read
+there, so to be checked when building: the signatures of `ConvexHull`, `Centroid`, `Densify` and `unary_union`, and whether any of them is
+behind a feature.
+
+- **`geo` comes in** as 0.34.0, pinned, `default-features = false`: that leaves out `spade` (as decided), `earcut` and `multithreading`.
+  `i_overlay` and `rstar` always come with it. `multithreading` stays off, since it hands `i_overlay` a thread pool of its own and the
+  rule for threads is that we join them ourselves: features are shared out over threads by `compute.rs`, each thread a share of them.
+- **One engine module, `crates/core/src/shape_tools.rs`** (with a folder for the tools), turns a feature into a `geo` shape and back: a
+  feature's shapes become a `MultiPoint`, `MultiLineString` or `MultiPolygon`, cleaned of -0.0 first, and each call into `geo` runs under
+  `catch_unwind`, so a panic is "the operation failed on feature N". Every tool takes a `Features`, the rows to use (`--where`, the
+  selection, or all) and its options, reports through `job.rs`, and gives a new `Features` that is saved with `Features::save` (GeoPackage,
+  GeoJSON, Shapefile), so writing, reading back and the checks are those of part 1. A result keeps the columns of its source unless the tool
+  says otherwise.
+- **Layers in degrees.** A distance (buffer, simplify, densify) is in metres: each feature is worked on in an azimuthal equidistant
+  projection centred on it, through PROJ as reprojecting does, and brought back. In a projected layer the distance is in its units.
+- **The tools:**
+  - **Buffer:** a distance (negative shrinks polygons), ends round, square or flat, corners round, mitred or bevelled, each feature on its
+    own or dissolved into one.
+  - **Dissolve:** all features into one, or one per value of a column (or of several). A dissolved feature keeps the values of the first
+    of its features, as "Merge" in the panel "Edit" does (the user's decision for merging, 2026-12-23). Polygons are joined with
+    `unary_union`; lines and points are gathered into one feature.
+  - **Hulls:** convex or concave (`geo`'s concavity, 2 by default, smaller is tighter), for each feature, all of them, or one per value of a
+    column.
+  - **Centroids** and **a point on each surface** (`InteriorPoint`, which always lies inside a polygon).
+  - **Simplify** with a tolerance, and **densify** with a longest edge. **Borders stay shared** (the user's decision, 2026-12-23):
+    simplify is our own, not `geo`'s. Rings are cut into arcs where the polygons that share them change; each arc is simplified once
+    (Douglas-Peucker), so the polygons on both sides of it get the same corners and no gap or overlap opens between them; a corner is
+    kept where dropping it would make a ring cross itself or another arc. Lines are simplified the same way, an arc each.
+  - **Check shapes:** `Validation` lists each feature's problems (a ring that crosses itself, too few corners, a hole outside its outline).
+    **Fix shapes:** without `spade` there is no `MakeValid`; a polygon is fixed by `i_overlay`'s union of it with itself, to be tried on the
+    problems `Validation` names, and a feature it cannot fix is said and kept as it was.
+  - **Polygons to lines** (each ring a line), **lines to polygons** (each line closed by joining its ends, as QGIS does; a line of fewer than
+    three corners is left out and counted), **parts to features** (each shape of a feature its own feature, with the values of its feature).
+    Polygons made from a network of lines that only together enclose an area need lines cut where they cross: left for part 5, which brings
+    that.
+  - **Reproject** a layer into another coordinate system, and **merge layers** into one: columns joined by name, a column "layer" naming the
+    source, each layer reprojected into the system of the first. Several kinds of shape go into a GeoPackage or GeoJSON; a Shapefile says
+    before saving that it holds one kind.
+- **Heights,** as the phase says: kept where a corner is kept (simplify, reproject, parts, polygons and lines), between the ends on a new
+  corner of an edge (densify), none for new shapes (buffer, hulls, dissolved polygons, fixed polygons, centroids).
+- **Window:** when the layer chosen in "Layers" is a vector layer, the panel "Analyse" lists these tools under the heading "Shapes", each
+  with its options, "Only the selected features" when some are selected, a file name and "Make"; the result becomes a layer, as with the
+  raster tools. "Check shapes" makes no file: it lists the problems in the panel, and a click on one selects its feature and zooms to it.
+- **Command line:** `buffer`, `dissolve`, `hull`, `centroids` (with `--inside` for a point on each surface), `simplify`, `densify`, `fix`,
+  `outlines` (polygons to lines), `parts`; `polygons` takes a file of lines as well as a raster, `convert --crs` and `merge` take vector files
+  as `edit` does, and `validate` checks the shapes of a vector file (exit code 1 when one has a problem, as damage is). Each has `--where`
+  and `--json`.
+- **Python:** a method of `Vector` for each tool, writing a result file as the raster tools do, with `where` and `rows`.
+- **3D:** results are layers like any other, at the heights above.
+
+What can go wrong, each with a test: a shape `geo` panics on (the -0.0 of #1663 and #1578); a buffer in degrees near a pole and across the
+date line; a negative buffer that makes a polygon vanish (left out and counted, not an empty feature); dissolving by a column with no value
+in some features (one group of its own); simplify with a tolerance larger than the feature; a fix that cannot fix (kept and said); merging
+layers whose columns share a name with different kinds (a text column); stopping a long tool (no file left behind).
+
+Steps, each committed when tested: (1) `geo` in, the module that turns features into its shapes and back, the threads and the local
+projection; (2) the tools in the engine but simplify; (3) simplify with shared borders; (4) the command line; (5) Python; (6) the window;
+(7) the documents, `check-window`, the full suites, the merge.
+
+Progress (on `vector-editing-4`):
+- **Built and tested, 2026-12-23: step 1.** `geo` 0.34.0 without its defaults (17 crates come in, `cargo deny` passes); `shape_tools.rs`
+  turns shapes into `geo`'s and back without -0.0, guards each feature (`guarded`), works in rounds of threads that are joined
+  (`each_row`), and measures in metres around features in degrees (`Local`: an azimuthal equidistant projection for each degree,
+  made with `OSRSetAE`). A tool's layer is made by `Features::made` (`features/editing/shaping.rs`), with the checks of editing.
+- **Built and tested, 2026-12-23: step 2, but for merging layers.** In `shape_tools/`: buffer (`buffer.rs`), dissolve and hulls
+  (`groups.rs`), centroids and points on surfaces, outlines, lines to polygons, parts, densify and reproject (`conversions.rs`), check
+  and fix (`checking.rs`). Tests in `crates/core/tests/shape_tools.rs` against formulas, geographiclib and PROJ, and in
+  `shape_tools.rs`; each seen to fail on a break. A hole outside its outline is fixed into a polygon of its own, as GEOS's MakeValid
+  by linework does.
+- **Built and tested, 2026-12-23: merging layers** (`Features::merge` in `conversions.rs`, `Features::merged` in
+  `features/editing/shaping.rs`), with its test; each break seen to fail.
+- **Built and tested, 2026-12-23: step 3, simplify with shared borders** (`shape_tools/simplify.rs`). Corners are numbered by place,
+  rings cut into arcs at junctions (where the rings through a point part, the ends of lines, and the lowest corner of a ring that
+  nothing meets), each arc simplified once by Douglas-Peucker, in metres around it for a layer in degrees. Three guards put corners
+  back until all hold: each polygon ring keeps 3 corners, no simplified edge crosses or touches another, and a feature that was right
+  stays right (a hole that a shorter outline would leave outside, which no crossing tells: its arcs keep all their corners, so its
+  neighbours keep the borders they share). Four tests, worked out by hand; each break of the seven seen to fail at its assertion.
+- **Built and tested, 2026-12-23: step 4, the command line** (`crates/geotiffy/src/shapes.rs`): `buffer`, `dissolve`, `hull`,
+  `centroids`, `simplify`, `densify`, `fix`, `outlines` and `parts`, each with `--where`, `--layer`, `--as-layer`, the options for tables,
+  `--overwrite` and `--json`; `convert` (with `--crs` or without), `merge` and `polygons` take files of features, refusing the options for
+  rasters by name, and `validate` checks shapes (exit code 1 on a problem). `merge` takes no `--where`: select each file first. Three tests
+  in `crates/geotiffy/tests/command_line.rs`, and `docs/command-line.md` ("Shape tools", and the sections of the four commands).
+- **Built and tested, 2026-12-24: step 5, Python** (`crates/python/src/shapes.rs`, `Vector` in `geotiffy/_vector.py`): `buffer`,
+  `dissolve`, `hull`, `centroids`, `simplify`, `densify`, `fix`, `outlines`, `lines_to_polygons`, `parts` and `reproject` write a new file
+  and return `MadeShapes` (the layer, how many were made and left out, and for `fix` the problems it could not mend); `check_shapes`
+  returns `ShapeProblem`s; `merge` joins layers. Each takes `where` or `rows`; a table of points keeps the system it was read in
+  (`Features::assuming`). Four tests in `crates/python/tests/test_shape_tools.py`, an example in `docs/python.md`; each of the 13 breaks
+  seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 6, the window** (`crates/geotiffy/src/app/shaping.rs`). "Analyse" in the menu of a
+  vector layer opens "Shape tools" in the panel "Analyse" (the only tool there without rasters, and not offered without features):
+  "Make:" chooses the tool, with its options, "Only the selected features", and "Make a new file", which runs the tool in the thread of
+  the save-features flow (`selection.rs`, after the dialog, with a progress bar and "Stop making shapes"), then writes the result, which
+  becomes a layer, and says what was made. "Check shapes" lists the problems; a click selects the feature and zooms to it. Left out of
+  the window, on the command line and in Python only: reproject (a layer is shown in the map's system already: "Save as" after
+  `convert --crs`) and merging layers. A table of points without a system is worked on in the one the map takes it in. Five tests
+  in `app/tests/shape_tools.rs`, each of the 22 breaks seen to fail at its assertion. README and CHANGELOG written.
+- **Done, 2026-12-24: step 7.** `THIRD-PARTY.txt` has the notices of `geo` and what it brings (no GPL). The real window checked on
+  Windows (`check-window`, with the new `shape-tools.ps1`) and in WSL. Full suites passed on Windows (1419, Python 230) and in el9 (1416,
+  Python 238); clippy, fmt, `cargo deny`, ruff and mypy clean. Merged into `main`.
 
 ### What can go wrong (each gets a test)
 

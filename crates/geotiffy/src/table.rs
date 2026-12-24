@@ -40,7 +40,7 @@ enum Mark {
 }
 
 impl HowToRead {
-    fn is_given(&self) -> bool {
+    pub fn is_given(&self) -> bool {
         !self.columns.is_empty() || self.separator.is_some() || self.decimal.is_some()
     }
 

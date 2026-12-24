@@ -227,7 +227,7 @@ pub fn save(
 }
 
 /// Rows that are features, or an error that says which is not.
-fn checked(features: &Features, rows: Option<Vec<usize>>) -> PyResult<Option<Vec<usize>>> {
+pub fn checked(features: &Features, rows: Option<Vec<usize>>) -> PyResult<Option<Vec<usize>>> {
     if let Some(beyond) = rows.iter().flatten().find(|&&row| row >= features.len()) {
         return Err(PyValueError::new_err(format!(
             "there is no feature {beyond}: there are {}",
