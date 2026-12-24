@@ -98,13 +98,11 @@ impl Exporting {
         let making = &mut self.making;
         making.begin(("export", of), bands);
         ui.separator();
-        let model = Model {
-            name: match self.origin {
-                Origin::One => "the file",
-                _ => first.name,
-            },
-            info,
+        let name = match self.origin {
+            Origin::One => "the file",
+            _ => first.name,
         };
+        let model = Model::of(name, info);
         making.show_area(ui, model, around, actions);
         ui.separator();
         making.show_grid(ui, model, around, true);

@@ -22,6 +22,7 @@ mod editing;
 mod exporting;
 mod file_layers;
 mod indices;
+mod interpolating;
 mod live;
 mod map;
 mod projects;

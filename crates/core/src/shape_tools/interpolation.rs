@@ -12,7 +12,7 @@ use rstar::primitives::{GeomWithData, Rectangle};
 use super::rows_of;
 use super::triangulated::{Corners, mesh_of};
 use crate::compute::join_all;
-use crate::convert::{ConvertOptions, check_pixel_size};
+use crate::convert::{ConvertOptions, Outlook, check_pixel_size};
 use crate::crs::{Conversion, Crs};
 use crate::cut::{Polygon, Shape};
 use crate::description::{BandDescription, Description};
@@ -159,6 +159,18 @@ struct Pixels {
     inside: Option<Vec<Polygon>>,
 }
 
+/// The points with a value, in the coordinates that the pixels are worked out in, and what was left out.
+struct Placed {
+    corners: Corners,
+    /// The column the values are from, and its name.
+    column: Option<(usize, String)>,
+    pixels: Pixels,
+    /// What the coordinates of the result were multiplied by: metres for degrees across and up.
+    scale: (f64, f64),
+    without_value: usize,
+    outside: usize,
+}
+
 /// What the value of a pixel comes from.
 enum Surface {
     Triangles {
@@ -188,76 +200,16 @@ impl Features {
         result: &Path,
         on_progress: OnProgress,
     ) -> Result<Interpolated> {
-        how.by.check()?;
+        let Placed {
+            mut corners,
+            column,
+            pixels,
+            scale,
+            without_value,
+            outside,
+        } = self.placed(how, among)?;
         let options = &how.options;
-        options.check_like()?;
-        check_pixel_size(options.pixel_size)?;
-        let rows = rows_of(self, among)?;
-        let column = match how.values {
-            PointValues::Heights => None,
-            PointValues::Column(column) => Some(self.number_column(column)?),
-        };
-        let value = |row: usize, height: f64| match column {
-            None => height,
-            Some((column, _)) => match self.entry(row, column) {
-                Some(Entry::Whole(whole)) => whole as f64,
-                Some(Entry::Number(number)) => number,
-                _ => f64::NAN,
-            },
-        };
-        let corners = Corners::of(self, &rows, |row, corner| value(row, corner.height));
-        if corners.places.len() > MOST_POINTS {
-            return Err(Error::new(format!(
-                "there are more than {MOST_POINTS} points, which are too many to work from"
-            )));
-        }
-
-        let crs = match &options.like {
-            Some(like) => like.crs.clone(),
-            None => options.crs.clone().or_else(|| self.info().crs.clone()),
-        };
-        let conversion = match (&self.info().crs, &crs) {
-            (Some(own), Some(wanted)) => Conversion::between(own, wanted)?,
-            (None, Some(_)) => {
-                return Err(Error::new(
-                    "the layer does not say where it lies, so its points cannot be put on pixels in a coordinate system",
-                ));
-            }
-            _ => None,
-        };
-        let mut moved = corners.places.clone();
-        if let Some(conversion) = &conversion {
-            conversion.convert(&mut moved);
-        }
-        let is_placed = |at: usize| moved[at].0.is_finite() && moved[at].1.is_finite();
-        let outside = (0..moved.len()).filter(|&at| !is_placed(at)).count();
-        let without_value = (0..moved.len())
-            .filter(|&at| is_placed(at) && corners.values[at].is_nan())
-            .count();
-        let keep: Vec<bool> = (0..moved.len())
-            .map(|at| is_placed(at) && !corners.values[at].is_nan())
-            .collect();
-        let kept = (moved.iter().zip(&keep)).filter(|(_, keep)| **keep);
-        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place))?;
-
-        // Degrees across and up become metres at the middle of the pixels.
-        let scale = match pixels.crs.as_ref().is_some_and(Crs::is_geographic) {
-            true => {
-                let [_, _, _, north, _, up] = pixels.transform;
-                let middle = (north + up * pixels.size.1 as f64 / 2.0).to_radians();
-                let metres = EARTH_RADIUS.to_radians();
-                (metres * middle.cos(), metres)
-            }
-            false => (1.0, 1.0),
-        };
-        let scaled: Vec<(f64, f64)> = (moved.iter())
-            .map(|&(x, y)| (x * scale.0, y * scale.1))
-            .collect();
-        let mut corners = corners.rebuilt(&scaled, |at| keep[at]);
         let points = corners.places.len();
-        if points == 0 {
-            return Err(Error::new("no corner of the features has a value"));
-        }
 
         let mut preparing = |done: f64| on_progress(done * 0.3);
         let surface = match how.by {
@@ -378,6 +330,107 @@ impl Features {
             outside,
             width,
             height,
+        })
+    }
+
+    /// The size of the raster that [`Features::interpolate`] would make, found without making it.
+    pub fn interpolation_outlook(
+        &self,
+        how: &Interpolating,
+        among: Option<&[usize]>,
+    ) -> Result<Outlook> {
+        let pixels = self.placed(how, among)?.pixels;
+        let (width, height) = pixels.size;
+        Ok(Outlook {
+            width,
+            height,
+            bands: 1,
+            pixel_width: pixels.transform[1],
+            pixel_height: -pixels.transform[5],
+            bytes: width as u64 * height as u64 * 4,
+            resampling: None,
+            accuracy: None,
+        })
+    }
+
+    /// The points of `among`, or of all, on the pixels of the result.
+    fn placed(&self, how: &Interpolating, among: Option<&[usize]>) -> Result<Placed> {
+        how.by.check()?;
+        let options = &how.options;
+        options.check_like()?;
+        check_pixel_size(options.pixel_size)?;
+        let rows = rows_of(self, among)?;
+        let column = match how.values {
+            PointValues::Heights => None,
+            PointValues::Column(column) => Some(self.number_column(column)?),
+        };
+        let value = |row: usize, height: f64| match column {
+            None => height,
+            Some((column, _)) => match self.entry(row, column) {
+                Some(Entry::Whole(whole)) => whole as f64,
+                Some(Entry::Number(number)) => number,
+                _ => f64::NAN,
+            },
+        };
+        let corners = Corners::of(self, &rows, |row, corner| value(row, corner.height));
+        if corners.places.len() > MOST_POINTS {
+            return Err(Error::new(format!(
+                "there are more than {MOST_POINTS} points, which are too many to work from"
+            )));
+        }
+
+        let crs = match &options.like {
+            Some(like) => like.crs.clone(),
+            None => options.crs.clone().or_else(|| self.info().crs.clone()),
+        };
+        let conversion = match (&self.info().crs, &crs) {
+            (Some(own), Some(wanted)) => Conversion::between(own, wanted)?,
+            (None, Some(_)) => {
+                return Err(Error::new(
+                    "the layer does not say where it lies, so its points cannot be put on pixels in a coordinate system",
+                ));
+            }
+            _ => None,
+        };
+        let mut moved = corners.places.clone();
+        if let Some(conversion) = &conversion {
+            conversion.convert(&mut moved);
+        }
+        let is_placed = |at: usize| moved[at].0.is_finite() && moved[at].1.is_finite();
+        let outside = (0..moved.len()).filter(|&at| !is_placed(at)).count();
+        let without_value = (0..moved.len())
+            .filter(|&at| is_placed(at) && corners.values[at].is_nan())
+            .count();
+        let keep: Vec<bool> = (0..moved.len())
+            .map(|at| is_placed(at) && !corners.values[at].is_nan())
+            .collect();
+        let kept = (moved.iter().zip(&keep)).filter(|(_, keep)| **keep);
+        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place))?;
+
+        // Degrees across and up become metres at the middle of the pixels.
+        let scale = match pixels.crs.as_ref().is_some_and(Crs::is_geographic) {
+            true => {
+                let [_, _, _, north, _, up] = pixels.transform;
+                let middle = (north + up * pixels.size.1 as f64 / 2.0).to_radians();
+                let metres = EARTH_RADIUS.to_radians();
+                (metres * middle.cos(), metres)
+            }
+            false => (1.0, 1.0),
+        };
+        let scaled: Vec<(f64, f64)> = (moved.iter())
+            .map(|&(x, y)| (x * scale.0, y * scale.1))
+            .collect();
+        let corners = corners.rebuilt(&scaled, |at| keep[at]);
+        if corners.places.is_empty() {
+            return Err(Error::new("no corner of the features has a value"));
+        }
+        Ok(Placed {
+            corners,
+            column,
+            pixels,
+            scale,
+            without_value,
+            outside,
         })
     }
 

@@ -1065,7 +1065,15 @@ Progress (on `vector-editing-6`):
   `Vector.interpolate(path, by=, values=, power=, points=, within=, where=, rows=, **Grid)`, which returns a `geotiffy.Interpolated`
   with the raster opened; `geotiffy.Grid` holds the options of the pixels and of storing. Documented in `docs/python.md`, with an
   example that the guide's test runs. Two tests in `test_shape_tools.py`; each of the 6 breaks seen to fail.
-  Next: step 6, the window.
+- **Built and tested, 2026-12-24: step 6, the window.** Panel "Analyse", "Shape tools", "Make:" has "Delaunay triangles" and
+  "Voronoi polygons" ("Margin:", 10 at first), whose corners at the place of another's are told as such (`shaping.rs`). "Interpolate"
+  is an entry of "Tool:" offered with a layer of features (`app/interpolating.rs`): "Layer:", "Only the selected features", "Values:"
+  (the heights, or a column of numbers), "By:" (triangles, or distance with "Power:", "Points:", "Within:"), then the form of a new
+  file ("Keep:", "Grid:", "System:", "Pixel size:", "Compress:", "Layout:"), whose pixel size begins as the longer side of the layer
+  over 1,000 with one digit; "Write to a file" makes a raster layer. The form tells the size before writing through a new
+  `Features::interpolation_outlook` in the engine; its `Model` now takes a layer of features as well as a raster. One engine test,
+  one unit test, three window tests; each of the 13 breaks seen to fail at its assertion.
+  Next: step 7, the documents, `check-window`, the full suites, the merge.
 
 Decided by the user, 2026-12-24:
 - **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never

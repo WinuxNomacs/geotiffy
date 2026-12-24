@@ -678,6 +678,65 @@ fn distances_on_pixels_in_degrees_are_in_metres_shorter_across_than_up_away_from
 }
 
 #[test]
+fn the_outlook_of_an_interpolation_has_the_pixels_of_the_raster_it_makes_and_writes_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let places = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0), (10.0, 990.0)];
+    let points: Vec<(f64, f64, f64)> = (places.iter())
+        .map(|&(x, y)| (x, y, plane((x, y))))
+        .collect();
+    let features = read(&high_points(folder.path(), "plane.geojson", &points));
+    let how = on_pixels(Interpolation::Triangles, 3.0);
+    let outlook = features.interpolation_outlook(&how, None).unwrap();
+    let result = folder.path().join("plane.tif");
+    let made = (features.interpolate(&how, None, &result, &mut go_on())).unwrap();
+    assert_eq!((outlook.width, outlook.height), (made.width, made.height));
+    assert_eq!(
+        (
+            outlook.bands,
+            outlook.pixel_width,
+            outlook.pixel_height,
+            outlook.bytes
+        ),
+        (1, 3.0, 3.0, 334 * 334 * 4)
+    );
+    // Only the first two points, on one row.
+    let outlook = features.interpolation_outlook(&how, Some(&[0, 1])).unwrap();
+    assert_eq!((outlook.width, outlook.height), (334, 1));
+    // By distance, over an area of 5000 x 5000 pixels.
+    let mut many = on_pixels(Interpolation::distance(), 0.002);
+    many.options.cut = Some(Cut {
+        shape: Shape::Area(Area {
+            west: 0.0,
+            south: 0.0,
+            east: 10.0,
+            north: 10.0,
+        }),
+        crs: None,
+    });
+    let outlook = features.interpolation_outlook(&many, None).unwrap();
+    assert_eq!((outlook.width, outlook.height), (5000, 5000));
+    assert_eq!(outlook.bytes, 100_000_000);
+    // On the pixels of another file.
+    let mut like = on_pixels(Interpolation::Triangles, 3.0);
+    like.options.pixel_size = None;
+    like.options.like = Some(Like::of(&Raster::open(&result).unwrap()).unwrap());
+    let outlook = features.interpolation_outlook(&like, None).unwrap();
+    assert_eq!((outlook.width, outlook.height), (334, 334));
+    let mut no_size = on_pixels(Interpolation::Triangles, 3.0);
+    no_size.options.pixel_size = None;
+    let error = features.interpolation_outlook(&no_size, None).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the pixels need a size, or to be those of another file"
+    );
+    let mut left: Vec<String> = (std::fs::read_dir(folder.path()).unwrap())
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["plane.geojson", "plane.tif"]);
+}
+
+#[test]
 fn interpolating_is_refused_without_what_it_needs_and_a_stop_leaves_no_file() {
     let folder = tempfile::tempdir().unwrap();
     let file = layer(
