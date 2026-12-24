@@ -28,6 +28,7 @@ mod noding;
 mod overlay;
 mod pairing;
 mod simplify;
+mod triangulated;
 
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;

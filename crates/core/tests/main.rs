@@ -50,6 +50,7 @@ mod shape_tools;
 mod styling;
 mod surveyed;
 mod terrain;
+mod triangles_and_interpolation;
 mod viewshed;
 mod volumes;
 mod water;

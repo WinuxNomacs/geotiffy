@@ -34,6 +34,9 @@ flate2 = "=1.1.11"
 geo = { version = "=0.34.0", default-features = false }
 # The index of where the features of a layer lie, for tools that take two layers. The version `geo` brings in.
 rstar = "=0.14.0"
+# Exact tests of which side of a line a point lies on and whether it lies in a circle, for triangles of our own. The version
+# `geo` brings in.
+robust = "=1.2.0"
 libc = "=0.2.191"
 objc2 = "=0.6.5"
 log = "=0.4.35"

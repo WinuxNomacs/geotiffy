@@ -983,14 +983,16 @@ window, the form of the panels "Export" and "Analyse" ("Keep:", "Grid:", "System
   column of numbers. A corner without one is left out and counted. Points at one place become one, with the mean of their values, and
   are counted. Fewer than three points, or all on one line: a message, and no file. The corners of lines and polygons are points too,
   and their edges are breaklines (the user's decision, below).
-- **The triangulation** (`triangulation.rs`): GDAL's Delaunay, the only unsafe part, its triangles and neighbours copied into our own
-  arrays at once and the GDAL object freed; -0.0 cleaned before, and the number of points bound as layers are.
+- **The triangulation** (`triangulation.rs`) is our own (changed while building, 2026-12-24): breaklines need a mesh whose edges can
+  be flipped, qhull leaves out points closer together than its tolerance without a word, and its triangulated output can hold triangles
+  of no area where points lie in a row along the outside, as on a grid. Points are put in one by one as Bowyer and Watson do, in the
+  order of a Hilbert curve, with triangles at infinity around the outside, and the tests exact, from `robust`. GDAL's Delaunay stays
+  the reference of the tests. At most 10,000,000 points; -0.0 cleaned before.
 - **Breaklines,** of our own, since GDAL's triangulation cannot keep an edge: each edge of a line, and of a polygon's outline and holes,
   is put into the triangles by flipping the edges it crosses (Sloan's way), and then the other edges are flipped back towards Delaunay,
   never one of the lines. The tests of which side a point is on and whether it is inside a circle are exact, from `robust` 1.2.0, which
   becomes a direct dependency (below). Two lines that cross get a point where they cross, with the height between the ends of the
-  first's edge there, as in part 5; an edge that runs through a point is cut there; edges that overlap become one. A point GDAL leaves
-  out (closer to another than its tolerance) is put in by splitting the triangle it lies in. No triangle then crosses a line.
+  first's edge there, as in part 5; an edge that runs through a point is cut there; edges that overlap become one. No triangle then crosses a line.
 - **Delaunay layer:** a polygon for each triangle, following the breaklines, its corners with the heights of the points when they have
   them, so the 3D view shows it as a surface. No values.
 - **Voronoi layer:** a polygon for each point, the area nearer to it than to any other, with the values of its feature (of the first, for
@@ -1030,6 +1032,15 @@ behind).
 Steps, each committed when tested: (1) the triangulation, the Delaunay and Voronoi layers, in the engine; (2) breaklines; (3)
 interpolation in the engine; (4) the command line; (5) Python; (6) the window; (7) the documents, `check-window`, the full suites, the
 merge.
+
+Progress (on `vector-editing-6`):
+- **Built and tested, 2026-12-24: step 1.** `robust` 1.2.0 is a direct dependency. `triangulation.rs`: `Mesh`, five unit tests (the
+  triangles of 400 scattered points are GDAL's; a grid, whose cells lie on circles and whose edges are rows of points; points in a line
+  and too few refused, a line of points with one off it, a cluster a millionth of a metre across beside points kilometres away; a
+  stop while points are put in; the Hilbert curve). `shape_tools/triangulated.rs`: `Features::delaunay` and `Features::voronoi`
+  (the cell of each corner made by cutting the rectangle with the line halfway to each of its neighbours in the triangles), with
+  `left_out` counting corners of features at the place of another's. Two engine tests in `crates/core/tests/triangles_and_interpolation.rs`;
+  each of the 13 breaks seen to fail at its assertion.
 
 Decided by the user, 2026-12-24:
 - **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never

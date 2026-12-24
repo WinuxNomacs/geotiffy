@@ -92,6 +92,7 @@ mod text;
 mod tile_cache;
 mod translate;
 mod triangles;
+mod triangulation;
 mod viewshed;
 mod volumes;
 mod water;
