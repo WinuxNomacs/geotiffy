@@ -3,12 +3,9 @@
 
 use std::collections::HashMap;
 
-use geo::{
-    BooleanOps, BoundingRect, Geometry, Intersects, LineString, MultiLineString, MultiPolygon,
-    Point,
-};
+use geo::{BooleanOps, BoundingRect, Intersects, LineString, MultiLineString, MultiPolygon, Point};
 
-use super::pairing::Other;
+use super::pairing::{Other, polygons_of};
 use super::{Parts, ShapesMade, each_row, finished, polygon_shapes, rows_of};
 use crate::error::{Error, Result};
 use crate::features::{
@@ -175,15 +172,6 @@ impl Unioned for MultiPolygon {
             0 | 1 => self,
             _ => geo::unary_union(&self.0),
         }
-    }
-}
-
-/// The polygons of a shape of `geo`, as [`super::pairing::geometry`] made it.
-fn polygons_of(shape: &Geometry) -> Option<&MultiPolygon> {
-    match shape {
-        Geometry::MultiPolygon(polygons) => Some(polygons),
-        Geometry::GeometryCollection(kinds) => kinds.iter().find_map(polygons_of),
-        _ => None,
     }
 }
 

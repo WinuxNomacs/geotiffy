@@ -11,8 +11,8 @@ use crate::expression::{Expression, Kind, Value};
 
 mod shaping;
 
+pub(crate) use shaping::{Added, MadeFeature, PairedFeature};
 pub use shaping::{FeatureCorner, NewFeature, ShapeCorners};
-pub(crate) use shaping::{MadeFeature, PairedFeature};
 
 /// How long the name of a column may be, in bytes. GeoPackages hold longer ones, but no one types them.
 const LONGEST_NAME: usize = 255;
@@ -586,6 +586,14 @@ impl Entries {
             Holds::Text => size_of::<Option<Arc<str>>>(),
             Holds::Whole => size_of::<Option<i64>>(),
             Holds::Number => size_of::<Option<f64>>(),
+        }
+    }
+
+    fn holds(&self) -> Holds {
+        match self {
+            Entries::Text(_) => Holds::Text,
+            Entries::Whole(_) => Holds::Whole,
+            Entries::Number(_) => Holds::Number,
         }
     }
 

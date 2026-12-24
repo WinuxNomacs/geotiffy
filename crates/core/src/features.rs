@@ -33,7 +33,7 @@ pub use editing::{
 };
 pub use writing::GeometryKind;
 
-pub(crate) use editing::{MadeFeature, PairedFeature};
+pub(crate) use editing::{Added, MadeFeature, PairedFeature};
 
 pub(crate) use markup::{Markup, Overlay, inside_zip, listed as markup_contents};
 

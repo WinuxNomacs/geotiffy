@@ -915,6 +915,14 @@ Progress (on `vector-editing-5`):
   past the stack, which cannot be caught; segments go into an R-tree and meet through `geo`'s `line_intersection`. The polygonizer is our
   own: lines cut where they meet, dangles and bridges (Tarjan's, without recursion) taken out, faces traced, holes given to the smallest
   face around them. Four unit tests and three engine tests; each of the 13 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 4a, joins by location** (`shape_tools/joins.rs`). `Features::join_by_location` with
+  `LocationJoin` (tests, `Matches::Each`, `Most` or `Summaries`, keep those without a match), `count_in` (a column "count", and with a
+  weight "<column>_sum"; points on an outline count for both polygons), `lengths_in` ("length" as `$length` measures, and "count"),
+  `nearest` with `Nearest` (how many, within what distance; "distance" in metres around a feature in degrees, as buffers are, else in
+  the layer's units, as QGIS gives it: this replaces "on the ellipsoid" above for distances). The search widens a window until enough
+  are found or it holds all. Columns are added by `Features::with_added`. Three tests, checked against geographiclib for lengths and
+  for distances across the 180th meridian and near a pole; each of the 10 breaks seen to fail at its assertion. Next: step 4b, join
+  by a column and the reader of plain tables.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

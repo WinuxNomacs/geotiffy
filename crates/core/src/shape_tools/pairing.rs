@@ -1,7 +1,9 @@
 //! The other layer of a tool that takes two: in the coordinate system of the first, with its shapes as `geo` takes them, and
 //! an index of where they lie, so that each feature of the first is tested only against those of the other near it.
 
-use geo::{BoundingRect, Geometry, GeometryCollection, Rect};
+use geo::{
+    BoundingRect, Geometry, GeometryCollection, MultiLineString, MultiPoint, MultiPolygon, Rect,
+};
 use rstar::primitives::{GeomWithData, Rectangle};
 use rstar::{AABB, RTree};
 
@@ -85,6 +87,25 @@ impl Other {
         self.rows[place]
     }
 
+    /// Where all of the other's features lie, or `None` when none has a corner.
+    pub(crate) fn extent(&self) -> Option<Rect> {
+        if self.index.size() == 0 {
+            return None;
+        }
+        let envelope = self.index.root().envelope();
+        let (lower, upper) = (envelope.lower(), envelope.upper());
+        Some(Rect::new(
+            geo::Coord {
+                x: lower[0],
+                y: lower[1],
+            },
+            geo::Coord {
+                x: upper[0],
+                y: upper[1],
+            },
+        ))
+    }
+
     /// How many features of the other the tool uses.
     pub(crate) fn len(&self) -> usize {
         self.rows.len()
@@ -112,6 +133,33 @@ pub(crate) fn geometry(parts: Parts) -> Geometry {
     match kinds.len() {
         1 => kinds.pop().expect("there is one"),
         _ => Geometry::GeometryCollection(GeometryCollection(kinds)),
+    }
+}
+
+/// The polygons of a shape of `geo`, as [`geometry`] made it.
+pub(crate) fn polygons_of(shape: &Geometry) -> Option<&MultiPolygon> {
+    match shape {
+        Geometry::MultiPolygon(polygons) => Some(polygons),
+        Geometry::GeometryCollection(kinds) => kinds.iter().find_map(polygons_of),
+        _ => None,
+    }
+}
+
+/// The lines of a shape of `geo`, as [`geometry`] made it.
+pub(crate) fn lines_of(shape: &Geometry) -> Option<&MultiLineString> {
+    match shape {
+        Geometry::MultiLineString(lines) => Some(lines),
+        Geometry::GeometryCollection(kinds) => kinds.iter().find_map(lines_of),
+        _ => None,
+    }
+}
+
+/// The points of a shape of `geo`, as [`geometry`] made it.
+pub(crate) fn points_of(shape: &Geometry) -> Option<&MultiPoint> {
+    match shape {
+        Geometry::MultiPoint(points) => Some(points),
+        Geometry::GeometryCollection(kinds) => kinds.iter().find_map(points_of),
+        _ => None,
     }
 }
 

@@ -5,12 +5,12 @@ use std::collections::{BTreeMap, HashSet};
 use std::slice;
 
 use geo::line_intersection::{LineIntersection, line_intersection};
-use geo::{BoundingRect, Coord, Geometry, Line, MultiLineString};
+use geo::{BoundingRect, Coord, Line};
 use rstar::RTree;
 use rstar::primitives::{GeomWithData, Rectangle};
 
 use super::noding::{along, bounds_of, envelope_of, lies_inside, meeting, polygonized};
-use super::pairing::Other;
+use super::pairing::{Other, lines_of};
 use super::{Parts, ShapesMade, each_row, polygon_shapes, rows_of};
 use crate::error::{Error, Result};
 use crate::features::{
@@ -230,15 +230,6 @@ fn between(
         y,
         height: between(from.height, to.height),
         above_ground: between(from.above_ground, to.above_ground),
-    }
-}
-
-/// The lines of a shape of `geo`, as [`super::pairing::geometry`] made it.
-fn lines_of(shape: &Geometry) -> Option<&MultiLineString> {
-    match shape {
-        Geometry::MultiLineString(lines) => Some(lines),
-        Geometry::GeometryCollection(kinds) => kinds.iter().find_map(lines_of),
-        _ => None,
     }
 }
 

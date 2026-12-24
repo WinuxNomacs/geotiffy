@@ -192,7 +192,8 @@ pub use scene::{
 pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
 pub use shape_tools::{
-    Buffering, Corners, Ends, Grouping, Hull, Overlay, Relation, ShapeProblem, ShapesMade,
+    Buffering, Corners, Ends, Grouping, Hull, LocationJoin, Matches, Nearest, Overlay, Relation,
+    ShapeProblem, ShapesMade,
 };
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;

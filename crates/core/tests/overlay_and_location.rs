@@ -3,7 +3,11 @@
 
 use std::ops::ControlFlow;
 
-use geotiffy_core::{Entry, Features, Overlay, PointTable, Relation, ShapeKind, transform_point};
+use geo::{Distance, Geodesic, Point};
+use geotiffy_core::{
+    Entry, Features, LocationJoin, Matches, Nearest, Overlay, PointTable, Relation, ShapeKind,
+    transform_point,
+};
 
 use crate::shape_tools::{area, go_on, layer, read};
 
@@ -734,4 +738,304 @@ fn lines_that_enclose_areas_together_become_polygons_without_values() {
         refused.unwrap_err().to_string(),
         "there are no lines to make polygons of"
     );
+}
+
+fn number(features: &Features, row: usize, column: &str) -> Option<f64> {
+    let column = (features.info().columns.iter()).position(|it| it.name == column)?;
+    match features.entry(row, column) {
+        Some(Entry::Whole(whole)) => Some(whole as f64),
+        Some(Entry::Number(number)) => Some(number),
+        _ => None,
+    }
+}
+
+fn joining(matches: Matches, keep_unmatched: bool) -> LocationJoin {
+    LocationJoin {
+        tests: vec![Relation::Intersects],
+        matches,
+        keep_unmatched,
+    }
+}
+
+#[test]
+fn a_join_by_location_gives_each_match_the_one_that_overlaps_most_or_summaries() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = with_values(
+        &folder,
+        "other.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"name": "west", "n": 1}"#),
+            (square(10.0, 0.0, 20.0, 10.0), r#"{"name": "east", "n": 4}"#),
+        ],
+    );
+    let features = with_values(
+        &folder,
+        "features.geojson",
+        &[
+            (point((5.0, 5.0)), r#"{"id": "point"}"#),
+            // 30 square metres in the west, 60 in the east.
+            (square(5.0, 2.0, 20.0, 8.0), r#"{"id": "field"}"#),
+            (point((30.0, 30.0)), r#"{"id": "far"}"#),
+        ],
+    );
+    let pairs = |made: &Features| -> Vec<(Option<String>, Option<String>)> {
+        (0..made.len())
+            .map(|row| (text(made, row, "id"), text(made, row, "name")))
+            .collect()
+    };
+    let pair = |id: &str, name: Option<&str>| (Some(id.to_owned()), name.map(str::to_owned));
+    let join = |how: &LocationJoin| {
+        (features.join_by_location(&other, how, None, None, &mut go_on())).unwrap()
+    };
+
+    let each = join(&joining(Matches::Each, true));
+    assert_eq!(
+        pairs(&each.features),
+        [
+            pair("point", Some("west")),
+            pair("field", Some("west")),
+            pair("field", Some("east")),
+            pair("far", None)
+        ]
+    );
+    assert_eq!(each.left_out, 0);
+    assert!(
+        is_near(area(&each.features, 2), 15.0 * 6.0),
+        "the feature's own shape"
+    );
+    let matched = join(&joining(Matches::Each, false));
+    assert_eq!(matched.features.len(), 3);
+    assert_eq!(matched.left_out, 1);
+
+    let most = join(&joining(Matches::Most, true));
+    assert_eq!(
+        pairs(&most.features),
+        [
+            pair("point", Some("west")),
+            pair("field", Some("east")),
+            pair("far", None)
+        ]
+    );
+
+    let summaries = join(&joining(Matches::Summaries, true));
+    let columns: Vec<&str> = summaries
+        .features
+        .info()
+        .columns
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert_eq!(
+        columns,
+        ["id", "count", "n_sum", "n_mean", "n_min", "n_max"]
+    );
+    let row = |row: usize| -> Vec<Option<f64>> {
+        ["count", "n_sum", "n_mean", "n_min", "n_max"]
+            .iter()
+            .map(|it| number(&summaries.features, row, it))
+            .collect()
+    };
+    assert_eq!(
+        row(0),
+        [Some(1.0), Some(1.0), Some(1.0), Some(1.0), Some(1.0)]
+    );
+    assert_eq!(
+        row(1),
+        [Some(2.0), Some(5.0), Some(2.5), Some(1.0), Some(4.0)]
+    );
+    assert_eq!(row(2), [Some(0.0), None, None, None, None]);
+
+    let mut apart = joining(Matches::Each, true);
+    apart.tests = vec![Relation::Apart];
+    let refused = features.join_by_location(&other, &apart, None, None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "a join takes the features that meet: apart from all is no test for it"
+    );
+}
+
+#[test]
+fn points_are_counted_and_lines_measured_in_polygons() {
+    let folder = tempfile::tempdir().unwrap();
+    let polygons = with_values(
+        &folder,
+        "polygons.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"name": "west"}"#),
+            (square(10.0, 0.0, 20.0, 10.0), r#"{"name": "east"}"#),
+            (point((50.0, 50.0)), r#"{"name": "no polygon"}"#),
+        ],
+    );
+    let several = r#"{"type": "MultiPoint", "coordinates": [[1, 1], [2, 2]]}"#;
+    let wells = with_values(
+        &folder,
+        "wells.geojson",
+        &[
+            (point((5.0, 5.0)), r#"{"yield": 2, "name": "a"}"#),
+            (point((6.0, 6.0)), r#"{"yield": 3, "name": "b"}"#),
+            // On the outline of both.
+            (point((10.0, 5.0)), r#"{"yield": 10, "name": "c"}"#),
+            (point((15.0, 5.0)), r#"{"yield": 1, "name": "d"}"#),
+            (several.to_owned(), r#"{"yield": 1, "name": "e"}"#),
+        ],
+    );
+    let counted = (polygons.count_in(&wells, None, None, None, &mut go_on())).unwrap();
+    let counts: Vec<Option<f64>> = (0..3)
+        .map(|row| number(&counted.features, row, "count"))
+        .collect();
+    assert_eq!(counts, [Some(5.0), Some(2.0), None]);
+    let weighted = (polygons.count_in(&wells, Some(0), None, None, &mut go_on())).unwrap();
+    let sums: Vec<Option<f64>> = (0..3)
+        .map(|row| number(&weighted.features, row, "yield_sum"))
+        .collect();
+    assert_eq!(sums, [Some(17.0), Some(11.0), None]);
+    let by_text = polygons.count_in(&wells, Some(1), None, None, &mut go_on());
+    assert_eq!(
+        by_text.unwrap_err().to_string(),
+        "the column name does not hold numbers"
+    );
+
+    // In degrees, along the equator: lengths on the ellipsoid, as geographiclib gives them.
+    let in_degrees = |name: &str, shapes: &[(String, &str)]| {
+        let features: Vec<(&str, &str)> = shapes
+            .iter()
+            .map(|(it, values)| (it.as_str(), *values))
+            .collect();
+        read(&layer(folder.path(), name, Some(4326), &features))
+    };
+    let cells = in_degrees(
+        "cells.geojson",
+        &[
+            (square(0.0, -0.5, 1.0, 0.5), "{}"),
+            (square(1.0, -0.5, 2.0, 0.5), "{}"),
+            (square(5.0, 5.0, 6.0, 6.0), "{}"),
+        ],
+    );
+    let equator = in_degrees(
+        "equator.geojson",
+        &[(line(&[(-0.5, 0.0), (2.5, 0.0)]), "{}")],
+    );
+    let measured = (cells.lengths_in(&equator, None, None, &mut go_on())).unwrap();
+    let degree = Geodesic.distance(Point::new(0.0, 0.0), Point::new(1.0, 0.0));
+    for row in 0..2 {
+        let length = number(&measured.features, row, "length").unwrap();
+        assert!((length - degree).abs() < 1e-6, "{length} m and {degree} m");
+        assert_eq!(number(&measured.features, row, "count"), Some(1.0));
+    }
+    assert_eq!(number(&measured.features, 2, "length"), Some(0.0));
+    assert_eq!(number(&measured.features, 2, "count"), Some(0.0));
+}
+
+#[test]
+fn the_nearest_of_the_other_features_are_found_however_far_and_measured_between_their_nearest_places()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let features = with_values(
+        &folder,
+        "features.geojson",
+        &[
+            (point((0.0, 0.0)), r#"{"id": "origin"}"#),
+            (point((100.0, 0.0)), r#"{"id": "east"}"#),
+        ],
+    );
+    let other = with_values(
+        &folder,
+        "other.geojson",
+        &[
+            (point((3.0, 4.0)), r#"{"name": "a"}"#),
+            (point((100.0, 10.0)), r#"{"name": "b"}"#),
+            (point((50.0, 0.0)), r#"{"name": "c"}"#),
+            (square(-5.0, 20.0, 5.0, 30.0), r#"{"name": "square"}"#),
+        ],
+    );
+    let nearest = |count: usize, within: Option<f64>, keep_unmatched: bool| {
+        let how = Nearest {
+            count,
+            within,
+            keep_unmatched,
+        };
+        (features.nearest(&other, &how, None, None, &mut go_on())).unwrap()
+    };
+    let found = |made: &Features| -> Vec<(Option<String>, Option<String>, Option<f64>)> {
+        (0..made.len())
+            .map(|row| {
+                (
+                    text(made, row, "id"),
+                    text(made, row, "name"),
+                    number(made, row, "distance"),
+                )
+            })
+            .collect()
+    };
+    let near = |id: &str, name: &str, distance: f64| {
+        (Some(id.to_owned()), Some(name.to_owned()), Some(distance))
+    };
+    assert_eq!(
+        found(&nearest(1, None, true).features),
+        [near("origin", "a", 5.0), near("east", "b", 10.0)]
+    );
+    assert_eq!(
+        found(&nearest(2, None, true).features),
+        [
+            near("origin", "a", 5.0),
+            near("origin", "square", 20.0),
+            near("east", "b", 10.0),
+            near("east", "c", 50.0)
+        ]
+    );
+    let within = nearest(1, Some(8.0), true);
+    assert_eq!(
+        found(&within.features),
+        [near("origin", "a", 5.0), (Some("east".into()), None, None)]
+    );
+    let only_near = nearest(1, Some(8.0), false);
+    assert_eq!(only_near.features.len(), 1);
+    assert_eq!(only_near.left_out, 1);
+
+    let lone = shapes(&folder, "lone.geojson", &[point((1_000_000.0, 0.0))]);
+    let far = (features.nearest(
+        &lone,
+        &Nearest {
+            count: 1,
+            within: None,
+            keep_unmatched: false,
+        },
+        Some(&[0]),
+        None,
+        &mut go_on(),
+    ))
+    .unwrap();
+    assert_eq!(number(&far.features, 0, "distance"), Some(1_000_000.0));
+
+    // In degrees: in metres, across the 180th meridian and the pole.
+    let in_degrees = |name: &str, places: &[(f64, f64)]| {
+        let points: Vec<String> = places.iter().map(|&it| point(it)).collect();
+        let features: Vec<(&str, &str)> = points.iter().map(|it| (it.as_str(), "{}")).collect();
+        read(&layer(folder.path(), name, Some(4326), &features))
+    };
+    let mine = in_degrees("mine.geojson", &[(179.9995, 10.0), (0.0, 89.9995)]);
+    let theirs = in_degrees("theirs.geojson", &[(-179.9995, 10.0), (180.0, 89.9995)]);
+    let made = (mine.nearest(
+        &theirs,
+        &Nearest {
+            count: 1,
+            within: None,
+            keep_unmatched: false,
+        },
+        None,
+        None,
+        &mut go_on(),
+    ))
+    .unwrap();
+    let expected = [
+        Geodesic.distance(Point::new(179.9995, 10.0), Point::new(-179.9995, 10.0)),
+        Geodesic.distance(Point::new(0.0, 89.9995), Point::new(180.0, 89.9995)),
+    ];
+    for (row, expected) in expected.into_iter().enumerate() {
+        let distance = number(&made.features, row, "distance").unwrap();
+        assert!(
+            (distance - expected).abs() < 0.01,
+            "{distance} m and {expected} m"
+        );
+    }
 }

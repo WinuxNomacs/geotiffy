@@ -43,7 +43,7 @@ impl Relation {
 
     /// Whether two features of this matrix pass the test. [`Relation::Apart`] is about all of the other's features, so it
     /// is never passed by one.
-    fn passed(self, matrix: &IntersectionMatrix) -> bool {
+    pub(super) fn passed(self, matrix: &IntersectionMatrix) -> bool {
         match self {
             Relation::Intersects => matrix.is_intersects(),
             Relation::Touches => matrix.is_touches(),
