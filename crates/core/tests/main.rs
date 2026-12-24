@@ -33,6 +33,7 @@ mod live;
 mod made_by;
 mod map_tools;
 mod measuring;
+mod overlay_and_location;
 mod overviews;
 mod pixels;
 mod point_tables;

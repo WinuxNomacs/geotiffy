@@ -834,8 +834,8 @@ already, through `geo`. Checked 2026-12-24 on crates.io and GitHub: 0.14.0 relea
 2026-11-30, in the georust organisation with several contributors, not archived.
 
 - **Two layers.** Every tool here takes a second layer ("the other"), which may be the same file. Each side takes its own `--where`, or
-  in the window its own "Only the selected features". The other is reprojected into the system of the first; a layer without a system is
-  taken to be in the other's. The other's features go into an R-tree of their bounding boxes, so each feature is tested only against those
+  in the window its own "Only the selected features". The other is reprojected into the system of the first; a layer without a system
+  against one with is refused, as `merge` does, until it is given one (in the window, a table of points takes the map's, as in part 4). The other's features go into an R-tree of their bounding boxes, so each feature is tested only against those
   near it, and the work is shared over threads as in part 4.
 - **Columns from both.** A result that holds values of both layers has the columns of the first, then those of the other; a name the first
   already has gets `_2` (then `_3`), as QGIS does. Shapefiles say before saving what is cut to 10 letters, as `not_kept` does now.
@@ -893,6 +893,13 @@ Steps, each committed when tested: (1) pairing layers (reprojecting the other, t
 select by location, in the engine; (2) overlay; (3) crossings, noding, split and polygons from a network; (4) joins: by location, counts and
 lengths, nearest, by a column, and the reader of plain tables; (5) the command line; (6) Python; (7) the window; (8) the documents, `check-window`, the full suites, the
 merge.
+
+Progress (on `vector-editing-5`):
+- **Built and tested, 2026-12-24: step 1.** `rstar` 0.14.0 is a direct dependency. `shape_tools/pairing.rs`: the other layer, taken into
+  the system of the first (refused, as `merge` does, when only one has a system), with its shapes as `geo`'s and an R-tree of their
+  bounds. `shape_tools/location.rs`: `Relation` (intersects, touches, within, contains, crosses, overlaps, equals, apart from all) and
+  `Features::related`, select by location, any of several tests passing. Three tests in `crates/core/tests/overlay_and_location.rs`,
+  each of the 8 breaks seen to fail at its assertion.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

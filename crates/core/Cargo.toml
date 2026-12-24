@@ -25,6 +25,7 @@ gdal-src.workspace = true
 gdal-sys.workspace = true
 png.workspace = true
 quick-xml.workspace = true
+rstar.workspace = true
 serde.workspace = true
 skrifa.workspace = true
 serde_json.workspace = true

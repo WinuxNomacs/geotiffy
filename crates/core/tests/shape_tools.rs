@@ -13,12 +13,17 @@ use geotiffy_core::{
     transform_point,
 };
 
-fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
+pub(crate) fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
     |_| ControlFlow::Continue(())
 }
 
 /// A GeoJSON file of these features, each `(geometry, properties)` as JSON, in a system of the EPSG register or in degrees.
-fn layer(folder: &Path, name: &str, epsg: Option<u32>, features: &[(&str, &str)]) -> PathBuf {
+pub(crate) fn layer(
+    folder: &Path,
+    name: &str,
+    epsg: Option<u32>,
+    features: &[(&str, &str)],
+) -> PathBuf {
     let features: Vec<String> = (features.iter())
         .map(|(geometry, properties)| {
             format!(r#"{{"type": "Feature", "geometry": {geometry}, "properties": {properties}}}"#)
@@ -39,7 +44,7 @@ fn layer(folder: &Path, name: &str, epsg: Option<u32>, features: &[(&str, &str)]
     path
 }
 
-fn read(path: &Path) -> Features {
+pub(crate) fn read(path: &Path) -> Features {
     Features::open(path, &mut go_on()).unwrap()
 }
 
