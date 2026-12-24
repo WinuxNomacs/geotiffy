@@ -1277,6 +1277,17 @@ Progress (on `vector-editing-8`):
   numbers, names and `_2`; points in degrees on a raster in metres, the refusals and a stop; a line over a ridge with and without
   corners along its edges and a height above, a corner beside the raster between its neighbours, a point beside it keeping its own.
   Each of the 10 breaks seen to fail, at its assertion.
+- **Built and tested, 2026-12-24: step 2, statistics in polygons in the engine** (`shape_tools/polygon_statistics.rs`):
+  `Features::statistics_in` with `StatisticsIn { band, statistics, prefix }` and `PolygonStatistic` (pixels, sum, mean, median,
+  lowest, highest, range, spread, most common, shares; the names of "Around each pixel"), giving `PolygonsSummed { features,
+  without_value, too_small }`. One pass over the raster through `Within`, as `zones`; the median exact, for at most
+  `MOST_FOR_MEDIANS` (50 million) pixels in all polygons together; the shares by area on the ground, a column for each value, at
+  most `MOST_SHARES` (100). A polygon that holds no pixel's middle takes the pixel under a point inside it (`geo`'s
+  `InteriorPoint`); one beside the raster gets no values but 0 pixels. Lowest, highest, range and the most common value are whole
+  numbers for a band of whole numbers that stand for themselves. One unit test (the median, ties, -0) and two engine tests:
+  polygons with a hole, several parts, overlapping, too small and beside, against values worked out by hand and against
+  `Raster::zones`; classes with the most common and the share of each; the refusals and a stop. Each of the 8 breaks seen to fail,
+  at its assertion.
 
 ### What can go wrong (each gets a test)
 

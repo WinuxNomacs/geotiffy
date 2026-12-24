@@ -32,6 +32,7 @@ mod noding;
 mod on_pixels;
 mod overlay;
 mod pairing;
+mod polygon_statistics;
 mod rasterize;
 mod simplify;
 mod triangulated;
@@ -46,6 +47,9 @@ pub use interpolation::{Interpolated, Interpolating, Interpolation, MOST_NEAREST
 pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
 pub use location::Relation;
 pub use overlay::Overlay;
+pub use polygon_statistics::{
+    MOST_FOR_MEDIANS, MOST_SHARES, PolygonStatistic, PolygonsSummed, StatisticsIn,
+};
 pub use rasterize::{FeatureValues, Overlap, Rasterized, Rasterizing};
 pub use triangulated::VORONOI_MARGIN;
 

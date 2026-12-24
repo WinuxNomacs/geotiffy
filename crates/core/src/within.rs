@@ -10,6 +10,9 @@ use crate::placed::{Affine, Area};
 use crate::raster::{Raster, Window};
 use crate::task::values_together;
 
+/// What [`Within::new`] says when no outline touches the raster.
+pub(crate) const OUTSIDE: &str = "the outlines lie outside the file";
+
 /// Along outlines, in pixels.
 const LONGEST_RIM: usize = 10_000_000;
 
@@ -214,7 +217,7 @@ impl<'a> Within<'a> {
         let places = zones.iter().filter_map(|zone| zone.place);
         let place = places
             .reduce(Window::around)
-            .ok_or_else(|| Error::new("the outlines lie outside the file"))?;
+            .ok_or_else(|| Error::new(OUTSIDE))?;
         plan.narrow(place);
         Ok(Within {
             plan,

@@ -122,14 +122,7 @@ impl Features {
             values.push(read(raster, &places, band, how.nearest, on_band)?);
         }
         let without_value = values[0].iter().filter(|it| it.is_none()).count() - several;
-        let name = match how.name.as_deref().map(str::trim) {
-            Some(name) if !name.is_empty() => name.to_owned(),
-            _ => (raster.info().path.file_stem())
-                .and_then(|it| it.to_str())
-                .filter(|it| !it.is_empty())
-                .unwrap_or("value")
-                .to_owned(),
-        };
+        let name = name_of(how.name.as_deref(), raster);
         let added = (how.bands.iter().zip(values).zip(whole))
             .map(|((band, values), is_whole)| {
                 let column = match how.bands.len() {
@@ -241,13 +234,13 @@ impl Features {
 
 /// From the coordinates of a layer to columns and rows of a raster, as [`crate::PlacedRaster`] places a raster on a map: one
 /// without a coordinate system lies at the layer's coordinates.
-struct OnRaster {
+pub(super) struct OnRaster {
     conversion: Option<Conversion>,
     to_pixels: Affine,
 }
 
 impl OnRaster {
-    fn new(features: &Features, raster: &Raster) -> Result<Self> {
+    pub(super) fn new(features: &Features, raster: &Raster) -> Result<Self> {
         let conversion = match (&features.info().crs, &raster.info().crs) {
             (Some(own), Some(theirs)) => Conversion::between(own, theirs)?,
             (None, Some(_)) => {
@@ -267,7 +260,7 @@ impl OnRaster {
     }
 
     /// Places of the layer that the raster's system cannot hold become no number, and lie beside the raster.
-    fn to_pixels(&self, places: &mut [(f64, f64)]) {
+    pub(super) fn to_pixels(&self, places: &mut [(f64, f64)]) {
         if let Some(conversion) = &self.conversion {
             conversion.convert(places);
         }
@@ -277,8 +270,20 @@ impl OnRaster {
     }
 }
 
+/// The name given, or else that of the raster's file.
+pub(super) fn name_of(given: Option<&str>, raster: &Raster) -> String {
+    match given.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => (raster.info().path.file_stem())
+            .and_then(|it| it.to_str())
+            .filter(|it| !it.is_empty())
+            .unwrap_or("value")
+            .to_owned(),
+    }
+}
+
 /// The values of a band, counted from 1, at places in columns and rows of the raster, read so many at a time.
-fn read(
+pub(super) fn read(
     raster: &Raster,
     pixels: &[(f64, f64)],
     band: usize,

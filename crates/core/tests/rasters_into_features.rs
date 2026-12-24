@@ -7,7 +7,9 @@ use gdal::DriverManager;
 use gdal::raster::GdalType;
 use gdal::spatial_ref::{AxisMappingStrategy, CoordTransform, SpatialRef};
 use gdal::vector::{Feature, Geometry, LayerAccess, LayerOptions, OGRwkbGeometryType};
-use geotiffy_core::{Draping, Entry, Features, Raster, ValuesAt};
+use geotiffy_core::{
+    Draping, Entry, Features, Outlines, PolygonStatistic, Raster, StatisticsIn, ValuesAt, Zones,
+};
 
 use crate::shape_tools::{go_on, layer, read};
 
@@ -423,4 +425,296 @@ fn heights_of_a_raster_go_onto_every_corner_and_along_the_edges_a_line_follows_t
             .unwrap_err()
             .is_cancelled()
     );
+}
+
+/// A polygon as GeoJSON, of rings given by their corners in columns and rows.
+fn polygon(rings: &[&[(f64, f64)]]) -> String {
+    format!(
+        r#"{{"type": "Polygon", "coordinates": [{}]}}"#,
+        rings_of(rings)
+    )
+}
+
+fn rings_of(rings: &[&[(f64, f64)]]) -> String {
+    let rings: Vec<String> = (rings.iter())
+        .map(|ring| {
+            let corners: Vec<String> = (ring.iter().chain(ring.first()))
+                .map(|&place| {
+                    let (x, y) = at(place);
+                    format!("[{x}, {y}]")
+                })
+                .collect();
+            format!("[{}]", corners.join(", "))
+        })
+        .collect();
+    rings.join(", ")
+}
+
+/// The corners of a rectangle from one corner to the other, in columns and rows.
+fn square((west, north): (f64, f64), (east, south): (f64, f64)) -> [(f64, f64); 4] {
+    [(west, north), (east, north), (east, south), (west, south)]
+}
+
+/// The values of the plane at the middles of the pixels of these columns and rows that have data.
+fn plane_values(
+    columns: std::ops::Range<usize>,
+    rows: std::ops::Range<usize>,
+    without: &[(usize, usize)],
+) -> Vec<f64> {
+    (rows.flat_map(|row| columns.clone().map(move |column| (column, row))))
+        .filter(|place| !without.contains(place))
+        .filter_map(|(column, row)| plane(column, row).map(f64::from))
+        .collect()
+}
+
+#[test]
+fn statistics_in_polygons_are_of_the_pixels_whose_middle_lies_inside_as_zones_counts_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let heights = raster::<f32>(
+        &folder.path().join("heights.tif"),
+        (20, 20),
+        &[&plane],
+        NODATA as f32,
+    );
+    let heights = Raster::open(&heights).unwrap();
+    let a = square((2.0, 2.0), (6.0, 6.0));
+    let (outer, hole) = (
+        square((8.0, 2.0), (14.0, 8.0)),
+        square((10.0, 4.0), (12.0, 6.0)),
+    );
+    let tiny = square((15.2, 15.2), (15.4, 15.4));
+    let beside = square((30.0, 30.0), (32.0, 32.0));
+    let overlapping = square((4.0, 2.0), (8.0, 6.0));
+    let (left, right) = (
+        square((0.0, 10.0), (2.0, 12.0)),
+        square((16.0, 10.0), (18.0, 12.0)),
+    );
+    let parts = format!(
+        r#"{{"type": "MultiPolygon", "coordinates": [[{}], [{}]]}}"#,
+        rings_of(&[&left]),
+        rings_of(&[&right])
+    );
+    let shapes = [
+        polygon(&[&a]),
+        polygon(&[&outer, &hole]),
+        polygon(&[&tiny]),
+        polygon(&[&beside]),
+        polygon(&[&overlapping]),
+        parts,
+    ];
+    let features: Vec<(&str, &str)> = shapes.iter().map(|it| (it.as_str(), "{}")).collect();
+    let fields = read(&layer(
+        folder.path(),
+        "fields.geojson",
+        Some(UTM_31),
+        &features,
+    ));
+    let all = [
+        PolygonStatistic::Pixels,
+        PolygonStatistic::Sum,
+        PolygonStatistic::Mean,
+        PolygonStatistic::Median,
+        PolygonStatistic::Lowest,
+        PolygonStatistic::Highest,
+        PolygonStatistic::Range,
+        PolygonStatistic::Spread,
+    ];
+    let how = StatisticsIn {
+        band: 1,
+        statistics: all.to_vec(),
+        prefix: None,
+    };
+    let summed = fields
+        .statistics_in(&heights, &how, None, &mut go_on())
+        .unwrap();
+    assert_eq!(
+        column_names(&summed.features),
+        [
+            "heights_pixels",
+            "heights_sum",
+            "heights_mean",
+            "heights_median",
+            "heights_lowest",
+            "heights_highest",
+            "heights_range",
+            "heights_spread"
+        ]
+    );
+    assert_eq!((summed.without_value, summed.too_small), (1, 1));
+
+    let mut halves = plane_values(0..2, 10..12, &[]);
+    halves.extend(plane_values(16..18, 10..12, &[]));
+    let expected: [Vec<f64>; 6] = [
+        plane_values(2..6, 2..6, &[]),
+        plane_values(8..14, 2..8, &[(10, 4), (11, 4), (10, 5), (11, 5)]),
+        vec![f64::from(plane(15, 15).unwrap())],
+        Vec::new(),
+        plane_values(4..8, 2..6, &[]),
+        halves,
+    ];
+    let features = &summed.features;
+    for (row, values) in expected.iter().enumerate() {
+        assert_eq!(
+            features.entry(row, 0),
+            Some(Entry::Whole(values.len() as i64)),
+            "pixels of {row}"
+        );
+        if values.is_empty() {
+            assert!((1..8).all(|column| features.entry(row, column).is_none()));
+            continue;
+        }
+        let mut sorted = values.clone();
+        sorted.sort_by(f64::total_cmp);
+        let count = values.len() as f64;
+        let mean = values.iter().sum::<f64>() / count;
+        let spread = (values.iter().map(|it| (it - mean).powi(2)).sum::<f64>() / count).sqrt();
+        let middle = sorted.len() / 2;
+        let median = match sorted.len() % 2 {
+            1 => sorted[middle],
+            _ => (sorted[middle - 1] + sorted[middle]) / 2.0,
+        };
+        let (lowest, highest) = (sorted[0], sorted[sorted.len() - 1]);
+        let wanted = [
+            values.iter().sum(),
+            mean,
+            median,
+            lowest,
+            highest,
+            highest - lowest,
+            spread,
+        ];
+        for (column, wanted) in (1..8).zip(wanted) {
+            let found = number(features, row, column).unwrap();
+            assert!(
+                (found - wanted).abs() < 1e-9,
+                "{row} {column}: {found} {wanted}"
+            );
+        }
+    }
+
+    // The same numbers as the zones of the raster.
+    let outlines = Outlines::of_features(&fields, fields.info().crs.clone(), None).unwrap();
+    let zoned = heights
+        .zones(1, &Zones::Outlines(&outlines), &mut go_on())
+        .unwrap();
+    for row in [0, 1, 4, 5] {
+        let zone = &zoned.zones[row];
+        let values = zone.values.unwrap();
+        assert_eq!(
+            features.entry(row, 0),
+            Some(Entry::Whole(zone.pixels as i64))
+        );
+        let found = [1, 2, 4, 5, 7].map(|column| number(features, row, column).unwrap());
+        let theirs = [
+            zone.sum,
+            values.mean,
+            values.lowest,
+            values.highest,
+            values.standard_deviation,
+        ];
+        for (found, theirs) in found.iter().zip(theirs) {
+            assert!((found - theirs).abs() < 1e-9, "{row}: {found} {theirs}");
+        }
+    }
+
+    let refused = |features: &Features, how: &StatisticsIn| {
+        (features.statistics_in(&heights, how, None, &mut go_on()))
+            .unwrap_err()
+            .to_string()
+    };
+    let common = StatisticsIn {
+        statistics: vec![PolygonStatistic::Mean, PolygonStatistic::MostCommon],
+        ..how.clone()
+    };
+    assert_eq!(
+        refused(&fields, &common),
+        "band 1 holds fractions: the most common value and the share of each are for whole numbers, such as classes"
+    );
+    let none = StatisticsIn {
+        statistics: Vec::new(),
+        ..how.clone()
+    };
+    assert_eq!(refused(&fields, &none), "no statistic was asked for");
+    let wells = read(&layer(
+        folder.path(),
+        "wells.geojson",
+        Some(UTM_31),
+        &[(&point((3.5, 3.5)), "{}")],
+    ));
+    assert_eq!(
+        refused(&wells, &how),
+        "feature 0 is a point: statistics are taken in polygons, and values read at points"
+    );
+    let mut stop = |_: f64| std::ops::ControlFlow::Break(());
+    assert!(
+        (fields.statistics_in(&heights, &how, None, &mut stop))
+            .unwrap_err()
+            .is_cancelled()
+    );
+}
+
+#[test]
+fn classes_in_polygons_give_the_most_common_and_the_share_of_each_in_a_column_of_its_own() {
+    let folder = tempfile::tempdir().unwrap();
+    let classes = raster::<u8>(
+        &folder.path().join("classes.tif"),
+        (20, 20),
+        &[&|column, _| Some((column % 3 + 1) as u8)],
+        0,
+    );
+    let classes = Raster::open(&classes).unwrap();
+    let shapes = [
+        polygon(&[&square((0.0, 0.0), (6.0, 2.0))]),
+        polygon(&[&square((0.0, 0.0), (4.0, 1.0))]),
+        polygon(&[&square((1.0, 0.0), (3.0, 1.0))]),
+    ];
+    let features: Vec<(&str, &str)> = shapes.iter().map(|it| (it.as_str(), "{}")).collect();
+    let fields = read(&layer(
+        folder.path(),
+        "fields.geojson",
+        Some(UTM_31),
+        &features,
+    ));
+    let how = StatisticsIn {
+        band: 1,
+        statistics: vec![
+            PolygonStatistic::MostCommon,
+            PolygonStatistic::Shares,
+            PolygonStatistic::Lowest,
+        ],
+        prefix: Some("land".into()),
+    };
+    let summed = fields
+        .statistics_in(&classes, &how, Some(&[2, 0, 1]), &mut go_on())
+        .unwrap();
+    let features = &summed.features;
+    assert_eq!(
+        column_names(features),
+        [
+            "land_most_common",
+            "land_1",
+            "land_2",
+            "land_3",
+            "land_lowest"
+        ]
+    );
+    let third = 100.0 / 3.0;
+    let expected = [
+        (2, [0.0, 50.0, 50.0], 2),
+        (1, [third, third, third], 1),
+        (1, [50.0, 25.0, 25.0], 1),
+    ];
+    for (row, (most, shares, lowest)) in expected.into_iter().enumerate() {
+        assert_eq!(
+            features.entry(row, 0),
+            Some(Entry::Whole(most)),
+            "most common of {row}"
+        );
+        for (column, share) in (1..4).zip(shares) {
+            let found = number(features, row, column).unwrap();
+            // Of the area on the ground, which differs a little from pixel to pixel.
+            assert!((found - share).abs() < 1e-5, "{row} {column}: {found}");
+        }
+        assert_eq!(features.entry(row, 4), Some(Entry::Whole(lowest)));
+    }
 }
