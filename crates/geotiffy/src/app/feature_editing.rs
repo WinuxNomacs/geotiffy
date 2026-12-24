@@ -32,13 +32,16 @@ pub enum FeatureStep {
 }
 
 /// Where the corners of new features take their heights from: a raster under them, at their places on the map, in the
-/// order of the corners of the edit.
+/// order of the corners of the edit. For a corner moved over the ground of the 3D view, its one place.
 #[derive(Clone)]
 pub struct Ground {
     pub file: LayerFile,
     pub map: Option<Crs>,
     pub band: usize,
     pub places: Vec<(f64, f64)>,
+    /// Where a corner was moved to, in the coordinates of the file: the corners of the feature reshaped there take the
+    /// height, which are both ends of a closed ring.
+    pub moved: Option<(f64, f64)>,
 }
 
 impl std::fmt::Debug for Ground {
@@ -59,7 +62,20 @@ fn new_corners(edit: &mut VectorEdit) -> impl Iterator<Item = &mut FeatureCorner
         .flatten()
 }
 
-/// Gives the corners of new features the heights of the ground under them, where it has one.
+/// The corners of a feature reshaped at a place, in the coordinates of the file.
+fn corners_at(edit: &mut VectorEdit, at: (f64, f64)) -> impl Iterator<Item = &mut FeatureCorner> {
+    let features = match edit {
+        VectorEdit::Reshape { features } => &mut features[..],
+        _ => &mut [],
+    };
+    (features.iter_mut())
+        .flat_map(|(_, shapes)| shapes)
+        .flat_map(|shape| &mut shape.rings)
+        .flatten()
+        .filter(move |corner| (corner.x, corner.y) == at)
+}
+
+/// Gives the corners of new features, or the one moved, the heights of the ground under them, where it has one.
 fn lay_on(edit: &mut VectorEdit, ground: &Ground) -> Result<(), String> {
     let (_in_use, raster) = ground.file.open()?;
     let placed =
@@ -67,6 +83,13 @@ fn lay_on(edit: &mut VectorEdit, ground: &Ground) -> Result<(), String> {
     let heights = (placed.values_at_places(&ground.places, ground.band))
         .map_err(|error| error.to_string())?
         .values;
+    if let Some(at) = ground.moved {
+        let height = heights.first().copied().flatten().unwrap_or(f64::NAN);
+        for corner in corners_at(edit, at) {
+            corner.height = height;
+        }
+        return Ok(());
+    }
     for (corner, height) in new_corners(edit).zip(heights) {
         corner.height = height.unwrap_or(f64::NAN);
     }
@@ -322,12 +345,17 @@ fn take(
             select,
             ground,
         } => {
-            // Without the ground, they have no heights.
+            // Without the ground, new corners have no heights, and a moved one keeps its own.
+            let is_moved = ground.as_ref().is_some_and(|ground| ground.moved.is_some());
             let laid = ground.map(|ground| lay_on(&mut edit, &ground));
             let edited = editing.edit(&edit).map_err(wrong)?;
             let said = match laid {
                 Some(Err(problem)) => Some(format!(
-                    "The new corners have no heights: the ground cannot be read: {}.",
+                    "{}: the ground cannot be read: {}.",
+                    match is_moved {
+                        true => "The corner keeps its height",
+                        false => "The new corners have no heights",
+                    },
                     sentence(&problem)
                 )),
                 _ => None,

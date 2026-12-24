@@ -708,8 +708,13 @@ Progress (on `vector-editing-3`):
   `reshape(feature, shape)`, `move(east, north, where=, rows=)`, `remove(rows)` or `remove(where=)`, and `merge(rows)`. Shapes are GeoJSON
   dicts or anything with `__geo_interface__` (a `Feature` too), read in Python into rings of corners. Not tested with Shapely itself,
   which is no dependency: a class with `__geo_interface__` stands in for it.
-- **Next:** 3D: moving and adding corners over the ground (the shape tools end the 3D view until then). Then the documents (README,
-  CHANGELOG), `check-window`, the full suites on Windows and el9, and the merge.
+- **Built and tested, 2026-12-23: 3D** (`canvas.rs`, `editing/shapes.rs`, `feature_editing.rs`, `scene3d/mod.rs`; a window test in
+  `app/tests/scene3d.rs`, seen to fail on eight breaks). The tools of the panel "Edit" for shapes work over the ground of the 3D view
+  and no longer end it; starting the 3D view keeps the tool chosen. A drag of a corner or of features holds the camera still. A
+  corner moved over the ground, in a layer with heights above the sea, takes the height of the raster of the 3D view there (one in
+  a layer with heights above the ground keeps its own); new corners take theirs as on the flat map. Selected corners and the
+  previews are drawn on the ground, also for a layer drawn at its own heights, which is picked where `clicked` finds it.
+- **Next:** the documents (README, CHANGELOG), `check-window`, the full suites on Windows and el9, and the merge.
 
 ### What can go wrong (each gets a test)
 

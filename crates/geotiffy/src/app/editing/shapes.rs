@@ -1,5 +1,6 @@
-//! The tools of the panel "Edit" for the features of a vector layer, on the flat map: adding features, moving their corners
-//! or the features, and deleting and merging them. Places on the map are turned into the coordinates of the file.
+//! The tools of the panel "Edit" for the features of a vector layer, on the flat map and over the ground of the 3D view: adding
+//! features, moving their corners or the features, and deleting and merging them. Places on the map are turned into the
+//! coordinates of the file.
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::app::measuring::{self, Kind, Measuring};
 use crate::app::sources::{Pick, candidates};
 use crate::app::styling::choice;
 use crate::app::table::Combine;
-use crate::app::view::{Placing, View};
+use crate::app::view::Placing;
 use crate::app::{App, CLICK_REACH, EDIT};
 
 /// How near the pointer, in points of the window, a corner or an edge is found and snapped to.
@@ -364,13 +365,12 @@ impl App {
         ui: &Ui,
         map: &egui::Response,
         window: Rect,
-        view: View,
+        placing: &Placing,
     ) -> bool {
         let Some(layer) = self.shape_layer() else {
             self.editing.shapes.dragging = None;
             return false;
         };
-        let placing = Placing::Flat(view);
         let tool = self.editing.shapes.tool;
         if map.drag_started_by(egui::PointerButton::Primary)
             && let Some(origin) = ui.input(|input| input.pointer.press_origin())
@@ -462,7 +462,8 @@ impl App {
         }
     }
 
-    /// Makes the edit that a drag comes to, when it ends.
+    /// Makes the edit that a drag comes to, when it ends. A corner moved over the ground of the 3D view, in a layer with
+    /// heights above the sea, takes the height of the ground there.
     fn drop_shape(&mut self, dragging: Dragging, context: &egui::Context) {
         let action = match dragging {
             Dragging::Corner { layer, at, to } => {
@@ -472,20 +473,24 @@ impl App {
                 if to == at.place || at.feature >= shown.features.len() {
                     return;
                 }
-                let Some(to) = self.to_file(layer, &[to]) else {
+                let Some(in_file) = self.to_file(layer, &[to]) else {
                     return;
                 };
                 let mut shapes = shown.features.shape_corners(at.feature);
                 let Some(shape) = shapes.get_mut(at.shape) else {
                     return;
                 };
-                if !shape.move_corner(at.ring, at.corner, to[0]) {
+                if !shape.move_corner(at.ring, at.corner, in_file[0]) {
                     return;
                 }
+                let (has_heights, has_above) = shown.features.has_heights();
+                let ground = (self.scene.is_some() && has_heights && !has_above)
+                    .then(|| self.ground_for(vec![to], Some(in_file[0])))
+                    .flatten();
                 let edit = VectorEdit::Reshape {
                     features: vec![(at.feature, shapes)],
                 };
-                shapes_step(layer, edit, shown.selected.in_order(), None)
+                shapes_step(layer, edit, shown.selected.in_order(), ground)
             }
             Dragging::Features { layer, from, to } => {
                 let Some(shown) = self.vectors.get(&layer) else {
@@ -515,20 +520,19 @@ impl App {
         }
     }
 
-    /// The clicks and keys on the flat map for the tools of the panel "Edit", and what they draw.
+    /// The clicks and keys on the map for the tools of the panel "Edit", and what they draw.
     pub(in crate::app) fn use_shape_tools(
         &mut self,
         ui: &Ui,
         map: &egui::Response,
         window: Rect,
-        view: View,
+        placing: &Placing,
         has_keys: bool,
     ) {
         let Some(layer) = self.shape_layer() else {
             return;
         };
         let context = ui.ctx().clone();
-        let placing = Placing::Flat(view);
         if map.hovered() {
             context.set_cursor_icon(egui::CursorIcon::Crosshair);
         }
@@ -564,7 +568,7 @@ impl App {
                     let adding = (self.editing.shapes.adding)
                         .get_or_insert_with(|| Measuring::new(measured));
                     let before = adding.places().len();
-                    let goes_on = adding.follow_input(ui, map, window, &placing, has_keys);
+                    let goes_on = adding.follow_input(ui, map, window, placing, has_keys);
                     let after = adding.places().len();
                     if after > before
                         && let Some(&last) = adding.places().last()
@@ -629,7 +633,7 @@ impl App {
             }
             None => {}
         }
-        self.draw_shape_tools(ui, window, &placing, layer);
+        self.draw_shape_tools(ui, window, placing, layer);
     }
 
     /// Selects the feature under a click, with Ctrl adds it or takes it out, as the panel "Table" picks.
@@ -744,7 +748,7 @@ impl App {
             values: Vec::new(),
         };
         let ground = (has_heights && !has_above)
-            .then(|| self.ground_for(places))
+            .then(|| self.ground_for(places, None))
             .flatten();
         let edit = VectorEdit::Add {
             features: vec![feature],
@@ -753,8 +757,13 @@ impl App {
         self.act_on_shapes(action, context);
     }
 
-    /// The raster that new corners take their heights from: the one of the 3D view, or else the one chosen in the panel.
-    fn ground_for(&self, places: Vec<(f64, f64)>) -> Option<Box<Ground>> {
+    /// The raster that new corners, or one `moved` to a place in the file, take their heights from: the one of the 3D view,
+    /// or else the one chosen in the panel.
+    fn ground_for(
+        &self,
+        places: Vec<(f64, f64)>,
+        moved: Option<(f64, f64)>,
+    ) -> Option<Box<Ground>> {
         let rasters = candidates(&self.map, &self.shown);
         let rasters: Vec<_> = rasters.into_iter().filter(|it| it.is_placed).collect();
         let (raster, band) = match &self.scene {
@@ -771,6 +780,7 @@ impl App {
             map: self.map.crs().cloned(),
             band,
             places,
+            moved,
         }))
     }
 

@@ -152,6 +152,8 @@ pub struct Scene {
     pub pointed: Option<((f64, f64), f64)>,
     /// The ground as the last frame showed it.
     pub in_sight: Option<Arc<InSight>>,
+    /// Whether a drag with the first button moves something over the ground, and not the ground.
+    pub is_held: bool,
     /// Where to put the picture of the next frame, when one is wanted.
     to_read: Option<PictureSlot>,
     /// The vector layers that may be drawn above the ground, from the bottom up.
@@ -214,6 +216,7 @@ impl Scene {
             is_on_ground: false,
             pointed: None,
             in_sight: None,
+            is_held: false,
             to_read: None,
             lifted: Vec::new(),
             last_shapes: 0,
@@ -884,7 +887,7 @@ impl Scene {
     fn follow_input(&mut self, ui: &Ui, response: &egui::Response, window: Rect) {
         let aspect = f64::from(window.width()) / f64::from(window.height().max(1.0));
         let sight = self.camera.sight(aspect);
-        if response.dragged_by(egui::PointerButton::Primary) {
+        if response.dragged_by(egui::PointerButton::Primary) && !self.is_held {
             // Where the pointer is can be unknown for a moment, as when it has left the window.
             let pointer = response.interact_pointer_pos().unwrap_or(window.center());
             let before = pointer - response.drag_delta();
@@ -898,7 +901,7 @@ impl Scene {
                     .clamp(self.extent.south, self.extent.north);
             }
         }
-        if response.drag_stopped() {
+        if response.drag_stopped() && !self.is_held {
             self.stand_on_ground();
         }
         if response.dragged_by(egui::PointerButton::Secondary)
@@ -1319,8 +1322,10 @@ impl App {
             scene.is_lit = before.is_lit;
         }
         self.scene = Some(scene);
-        // Measuring goes on over the ground; the other tools work on the flat map only.
+        // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
+        let tool = self.editing.shapes.tool;
         self.stop_drawing_but(None);
+        self.editing.shapes.tool = tool;
         self.end_comparing();
     }
 

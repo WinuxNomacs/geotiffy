@@ -1139,3 +1139,115 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     );
     assert_eq!(way.end, geotiffy_core::Outlet::Edge);
 }
+
+/// Drags with the first button from one point of the window to another, in a few steps.
+fn drag_between(window: &mut Window, from: egui::Pos2, to: egui::Pos2) {
+    window.run_steps(30);
+    window.hover_at(from);
+    window.step();
+    window.drag_at(from);
+    window.step();
+    for step in 1..=5 {
+        window.hover_at(from + (to - from) * (step as f32 / 5.0));
+        window.step();
+    }
+    window.drop_at(to);
+    window.run_steps(2);
+}
+
+/// The height of the hills at a place, as the file holds it.
+fn height_of_hills(path: &Path, place: (f64, f64)) -> f64 {
+    let raster = geotiffy_core::Raster::open(path).unwrap();
+    let placed = geotiffy_core::PlacedRaster::new(raster, None).unwrap();
+    placed.values_at_places(&[place], 1).unwrap().values[0].unwrap()
+}
+
+#[test]
+fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_new_corners_do_too() {
+    let (folder, hills) = hills();
+    let mut window = in_3d(&[&hills], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let first = app(&mut window).canvas.center();
+    // A line on the hills below the middle and to the left, with heights of its own, where the map stays once the panel
+    // "Edit" narrows it.
+    let ends = [first + vec2(-200.0, 100.0), first + vec2(-100.0, 100.0)];
+    let (west, east) = (
+        ground_at(&mut window, ends[0]),
+        ground_at(&mut window, ends[1]),
+    );
+    let path = folder.path().join("paths.geojson");
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::32631"}}}},
+        "features": [{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "LineString", "coordinates": [[{}, {}, 5.0], [{}, {}, 6.0]]}}}}]}}"#,
+        west.0, west.1, east.0, east.1
+    );
+    fs::write(&path, text).unwrap();
+    app(&mut window).waiting.push_back(path);
+    wait(&mut window, "the line", is_quiet);
+    let layer = app(&mut window).map.layers()[0].id();
+    let context = window.ctx.clone();
+    let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
+        panic!("not a vector");
+    };
+    let mut style = vector.style.clone();
+    style.in_3d = geotiffy_core::In3d::OnGround;
+    app(&mut window).change_vector_style(layer, style, &context);
+    click(&mut window, "More for paths");
+    click(&mut window, "Edit");
+    wait(&mut window, "the panel", is_quiet);
+    click(&mut window, "Corners");
+    window.run_steps(4);
+    assert!(app(&mut window).scene.is_some(), "the 3D view ended");
+    let canvas = app(&mut window).canvas;
+    let at = |by: egui::Vec2| canvas.center() + by;
+
+    // Selected with a click on the middle of the line, and its east end dragged down.
+    let ground = app(&mut window)
+        .scene
+        .as_ref()
+        .unwrap()
+        .in_sight
+        .clone()
+        .unwrap();
+    let on_ground = |place: (f64, f64)| {
+        let height = ground.height_at(place).unwrap();
+        ground.to_window(canvas, place, height).unwrap()
+    };
+    let middle = ((west.0 + east.0) / 2.0, (west.1 + east.1) / 2.0);
+    click_at(&mut window, on_ground(middle));
+    let selected = app(&mut window).vectors[&layer].selected.in_order();
+    assert_eq!(selected, [0]);
+    let target = camera(&mut window).target;
+    let to = at(vec2(-30.0, 160.0));
+    drag_between(&mut window, on_ground(east), to);
+    wait(&mut window, "the corner moved", is_quiet);
+    assert_eq!(camera(&mut window).target, target, "the camera moved");
+    let line = &app(&mut window).vectors[&layer].features.shape_corners(0)[0].rings[0];
+    let (moved, kept) = (line[1], line[0]);
+    let dropped = ground_at(&mut window, to);
+    assert!(
+        (moved.x - dropped.0).hypot(moved.y - dropped.1) < 20.0,
+        "{moved:?} {dropped:?}"
+    );
+    assert_eq!(moved.height, height_of_hills(&hills, (moved.x, moved.y)));
+    assert_eq!(kept.height, 5.0);
+
+    // A new line on the ground takes its heights.
+    click(&mut window, "Add");
+    for by in [vec2(80.0, 60.0), vec2(160.0, 120.0)] {
+        click_at(&mut window, at(by));
+    }
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new line", is_quiet);
+    let features = app(&mut window).vectors[&layer].features.clone();
+    assert_eq!(features.len(), 2);
+    for corner in &features.shape_corners(1)[0].rings[0] {
+        assert_eq!(corner.height, height_of_hills(&hills, (corner.x, corner.y)));
+    }
+    // The tool stays chosen from the flat map into the 3D view.
+    click(&mut window, "3D");
+    assert!(app(&mut window).scene.is_none());
+    click(&mut window, "3D");
+    window.run_steps(4);
+    let tool = app(&mut window).editing.shapes.tool;
+    assert_eq!(tool, Some(crate::app::editing::shapes::Tool::Add));
+}
