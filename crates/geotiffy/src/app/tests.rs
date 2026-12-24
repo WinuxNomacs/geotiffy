@@ -18,6 +18,7 @@ mod analysing;
 mod basemaps;
 mod comparing;
 mod contours;
+mod densities;
 mod editing;
 mod exporting;
 mod file_layers;

@@ -30,6 +30,7 @@ mod macos;
 mod making;
 mod measuring;
 mod new_layer;
+mod on_pixels;
 mod open_dialog;
 mod overlay;
 mod panels;
