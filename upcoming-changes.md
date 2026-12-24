@@ -795,7 +795,13 @@ Progress (on `vector-editing-4`):
   by linework does.
 - **Built and tested, 2026-12-23: merging layers** (`Features::merge` in `conversions.rs`, `Features::merged` in
   `features/editing/shaping.rs`), with its test; each break seen to fail.
-- **Next:** step 3. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
+- **Built and tested, 2026-12-23: step 3, simplify with shared borders** (`shape_tools/simplify.rs`). Corners are numbered by place,
+  rings cut into arcs at junctions (where the rings through a point part, the ends of lines, and the lowest corner of a ring that
+  nothing meets), each arc simplified once by Douglas-Peucker, in metres around it for a layer in degrees. Three guards put corners
+  back until all hold: each polygon ring keeps 3 corners, no simplified edge crosses or touches another, and a feature that was right
+  stays right (a hole that a shorter outline would leave outside, which no crossing tells: its arcs keep all their corners, so its
+  neighbours keep the borders they share). Four tests, worked out by hand; each break of the seven seen to fail at its assertion.
+- **Next:** step 4, the command line. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
 
 ### What can go wrong (each gets a test)
 

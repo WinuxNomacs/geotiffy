@@ -93,7 +93,7 @@ fn of_lines(problem: &InvalidMultiLineString) -> String {
 }
 
 /// What is wrong with the shapes of a feature.
-fn problems(shapes: &[ShapeCorners]) -> Vec<String> {
+pub(super) fn problems(shapes: &[ShapeCorners]) -> Vec<String> {
     let parts = Parts::of(shapes);
     let polygons = parts.polygons.validation_errors();
     let lines = parts.lines.validation_errors();

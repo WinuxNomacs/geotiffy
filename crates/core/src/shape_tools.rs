@@ -20,6 +20,7 @@ mod buffer;
 mod checking;
 mod conversions;
 mod groups;
+mod simplify;
 
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;

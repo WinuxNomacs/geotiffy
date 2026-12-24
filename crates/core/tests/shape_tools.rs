@@ -671,3 +671,168 @@ fn layers_merge_into_the_system_of_the_first_with_their_columns_joined_by_name_a
         "points has no coordinate system and wells has one: say which points is in first"
     );
 }
+
+#[test]
+fn simplifying_leaves_out_the_corners_that_douglas_peucker_does_and_keeps_the_heights_of_the_others()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let line = r#"{"type": "LineString", "coordinates": [[0, 0, 1], [10, 0.5, 2], [20, 0, 3], [30, 5, 4], [40, 0, 5]]}"#;
+    let path = layer(
+        folder.path(),
+        "line.geojson",
+        Some(32632),
+        &[(line, r#"{"name": "path"}"#)],
+    );
+    let made = read(&path).simplify(1.0, None, &mut go_on()).unwrap();
+    // By hand: (30, 5) lies 5 from the line of the ends, then (20, 0) 3.29 from that of (0, 0) and (30, 5), and (10, 0.5)
+    // only 0.5 from that of (0, 0) and (20, 0).
+    let ring = &made.features.shape_corners(0)[0].rings[0];
+    let kept: Vec<(f64, f64, f64)> = ring.iter().map(|it| (it.x, it.y, it.height)).collect();
+    assert_eq!(
+        kept,
+        [
+            (0.0, 0.0, 1.0),
+            (20.0, 0.0, 3.0),
+            (30.0, 5.0, 4.0),
+            (40.0, 0.0, 5.0)
+        ]
+    );
+    assert_eq!(text(&made.features, 0, 0).as_deref(), Some("path"));
+    let wrong = read(&path).simplify(0.0, None, &mut go_on());
+    assert_eq!(
+        wrong.unwrap_err().to_string(),
+        "the tolerance must be a distance above 0"
+    );
+}
+
+#[test]
+fn borders_that_polygons_share_stay_shared_when_they_are_simplified() {
+    let folder = tempfile::tempdir().unwrap();
+    // A border from (10, 0) up to (10, 30) that wiggles a little and bends out once, far.
+    let border = [
+        (10.0, 0.0),
+        (10.3, 4.0),
+        (9.8, 8.0),
+        (10.2, 12.0),
+        (13.0, 15.0),
+        (9.9, 20.0),
+        (10.1, 25.0),
+        (10.0, 30.0),
+    ];
+    let ring = |corners: &[(f64, f64)]| {
+        let listed: Vec<String> = corners.iter().map(|(x, y)| format!("[{x}, {y}]")).collect();
+        format!(
+            r#"{{"type": "Polygon", "coordinates": [[{}]]}}"#,
+            listed.join(",")
+        )
+    };
+    let west: Vec<(f64, f64)> = [&[(0.0, 0.0)][..], &border, &[(0.0, 30.0), (0.0, 0.0)]].concat();
+    let back: Vec<(f64, f64)> = border.iter().rev().copied().collect();
+    // From (10, 0) east, round to (10, 30), and down the border.
+    let east: Vec<(f64, f64)> = [&[(10.0, 0.0), (20.0, 0.0), (20.0, 30.0)][..], &back].concat();
+    let (west, east) = (ring(&west), ring(&east));
+    let path = layer(
+        folder.path(),
+        "fields.geojson",
+        Some(32632),
+        &[(&west, "{}"), (&east, "{}")],
+    );
+    let features = read(&path);
+    let made = features.simplify(1.0, None, &mut go_on()).unwrap();
+    let on_border = |row: usize| -> Vec<(f64, f64)> {
+        let mut found: Vec<(f64, f64)> = corners(&made.features, row)
+            .into_iter()
+            .filter(|corner| border.contains(corner))
+            .collect();
+        found.sort_by(|one, other| one.1.total_cmp(&other.1));
+        found.dedup();
+        found
+    };
+    // By hand: (13, 15) lies 3 from the line of the ends; then (10.2, 12) 2.16 from that of (10, 0) and (13, 15), and
+    // (9.9, 20) 2.06 from that of (13, 15) and (10, 30); the others are within 1 of the lines of their neighbours kept.
+    assert_eq!(
+        on_border(0),
+        [
+            (10.0, 0.0),
+            (10.2, 12.0),
+            (13.0, 15.0),
+            (9.9, 20.0),
+            (10.0, 30.0)
+        ]
+    );
+    assert_eq!(
+        on_border(1),
+        on_border(0),
+        "both sides keep the same corners"
+    );
+    // Nothing opens between them, and nothing overlaps: together, they still cover 20 by 30.
+    let together = area(&made.features, 0) + area(&made.features, 1);
+    assert!((together - 600.0).abs() < 1e-9, "{together}");
+    assert!(
+        made.features
+            .check_shapes(None, &mut go_on())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_corner_is_kept_where_leaving_it_out_would_make_edges_cross_or_a_hole_leave_its_outline() {
+    let folder = tempfile::tempdir().unwrap();
+    // Left alone, the bend at (50, 10) would go, and the line would cross the post at x = 50.
+    let line = r#"{"type": "LineString", "coordinates": [[0, 0], [50, 10], [100, 0]]}"#;
+    let post = r#"{"type": "LineString", "coordinates": [[50, -3], [50, 6]]}"#;
+    // The bump at (400, 148) is 48 from the top of the outline, and the hole lies in it. No edges would cross: without the
+    // bump, the hole would lie outside.
+    let bump = r#"{"type": "Polygon", "coordinates": [[[200, 0], [600, 0], [600, 100], [410, 100], [400, 148], [390, 100], [200, 100], [200, 0]], [[397, 110], [403, 110], [400, 130], [397, 110]]]}"#;
+    let path = layer(
+        folder.path(),
+        "near.geojson",
+        Some(32632),
+        &[(line, "{}"), (post, "{}"), (bump, "{}")],
+    );
+    let made = read(&path).simplify(60.0, None, &mut go_on()).unwrap();
+    assert_eq!(
+        corners(&made.features, 0),
+        [(0.0, 0.0), (50.0, 10.0), (100.0, 0.0)]
+    );
+    assert!(corners(&made.features, 2).contains(&(400.0, 148.0)));
+    assert!(
+        made.features
+            .check_shapes(None, &mut go_on())
+            .unwrap()
+            .is_empty()
+    );
+    // Without the post, the line is straight.
+    let alone = read(&path)
+        .simplify(60.0, Some(&[0]), &mut go_on())
+        .unwrap();
+    assert_eq!(corners(&alone.features, 0), [(0.0, 0.0), (100.0, 0.0)]);
+}
+
+#[test]
+fn a_small_ring_keeps_enough_corners_to_stay_a_polygon_and_a_tolerance_in_degrees_is_in_metres() {
+    let folder = tempfile::tempdir().unwrap();
+    let island =
+        r#"{"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}"#;
+    let path = layer(
+        folder.path(),
+        "island.geojson",
+        Some(32632),
+        &[(island, "{}")],
+    );
+    let made = read(&path).simplify(10.0, None, &mut go_on()).unwrap();
+    assert_eq!(made.left_out, 0);
+    let ring = &made.features.shape_corners(0)[0].rings[0];
+    assert_eq!(ring.len(), 4, "three corners and the first again: {ring:?}");
+
+    // 0.0004° of latitude is 44.2 m on the ground (geographiclib).
+    let bend = r#"{"type": "LineString", "coordinates": [[0, 0], [0.005, 0.0004], [0.01, 0]]}"#;
+    let path = layer(folder.path(), "bend.geojson", None, &[(bend, "{}")]);
+    let metres = Geodesic.distance(Point::new(0.005, 0.0), Point::new(0.005, 0.0004));
+    assert!((metres - 44.2).abs() < 0.1, "{metres}");
+    let wide = read(&path).simplify(100.0, None, &mut go_on()).unwrap();
+    assert_eq!(corners(&wide.features, 0).len(), 2);
+    let narrow = read(&path).simplify(10.0, None, &mut go_on()).unwrap();
+    assert_eq!(corners(&narrow.features, 0).len(), 3);
+}
