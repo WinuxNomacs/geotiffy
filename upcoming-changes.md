@@ -688,7 +688,12 @@ Progress (on `vector-editing-3`):
   10 points. A new feature is selected; after a merge, the merged one; the selection follows undo. New corners in a layer with heights
   above the sea take those of the raster of the 3D view, or of "Heights from:" in the panel (read in the thread of the step); in one
   with heights above the ground they lie on it. The one selected first is remembered, for "Merge".
-- **Next:** copy and paste (Ctrl+C, Ctrl+V).
+- **Built and tested, 2026-12-23: copy and paste** (`crates/geotiffy/src/app/feature_copying.rs`; 1 unit test and 1 window test, seen to
+  fail on five breaks). Ctrl+C copies the selected features of the layer of the panel "Edit" (or else "Table"), and puts a line saying so on
+  the clipboard: the system gives the window Ctrl+V only with text on the clipboard, and while it is that line, Ctrl+V puts the features
+  into the layer being edited, this one or another: corners converted into its coordinate system, values into the columns of the same
+  name (a value that does not fit the kind of its column is left out, and said). The pasted features are selected.
+- **Next:** "New layer" in the "..." menu of "Layers".
 
 ### What can go wrong (each gets a test)
 

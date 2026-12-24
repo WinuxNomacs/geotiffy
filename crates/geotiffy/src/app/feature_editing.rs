@@ -101,6 +101,8 @@ pub struct FeatureEdits {
     working: Option<Working>,
     /// What the last step did, or why it failed.
     pub said: Option<Result<String, String>>,
+    /// What to say too once the step being taken has been taken.
+    note: Option<String>,
 }
 
 /// The "Editing:" row of the panels "Table" and "Edit": undo, redo, save and stop.
@@ -182,6 +184,7 @@ impl FeatureEdits {
             not_into_file,
             working: None,
             said: None,
+            note: None,
         }
     }
 
@@ -248,6 +251,11 @@ impl FeatureEdits {
         });
     }
 
+    /// Says this too, once the step being taken has been taken.
+    pub fn note_after(&mut self, note: String) {
+        self.note = Some(note);
+    }
+
     /// Takes in what a step came to, when it is done. `None` while there is nothing new.
     pub fn receive(&mut self, context: &egui::Context) -> Option<Outcome> {
         let working = self.working.take()?;
@@ -262,10 +270,15 @@ impl FeatureEdits {
                 self.editing = Some(editing);
                 match outcome {
                     Ok(outcome) => {
-                        self.said = outcome.said.clone().map(Ok);
+                        let said = match (outcome.said.clone(), self.note.take()) {
+                            (Some(said), Some(note)) => Some(format!("{said} {note}")),
+                            (said, note) => said.or(note),
+                        };
+                        self.said = said.map(Ok);
                         Some(outcome)
                     }
                     Err(problem) => {
+                        self.note = None;
                         self.said = Some(Err(problem));
                         None
                     }

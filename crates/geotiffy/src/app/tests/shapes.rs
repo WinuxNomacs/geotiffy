@@ -252,3 +252,56 @@ fn the_corners_of_a_new_line_in_a_layer_with_heights_take_those_of_the_raster_un
             .all(|corner| corner.above_ground.is_nan())
     );
 }
+
+#[test]
+fn features_copied_are_pasted_into_a_layer_in_degrees_with_the_values_of_the_columns_of_the_same_name()
+ {
+    let (folder, _path, mut window) = open_fields_to_edit();
+    let areas = folder.path().join("areas.geojson");
+    let text = r#"{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"size": 2.5, "field": "old"},
+        "geometry": {"type": "Point", "coordinates": [3.0, 45.0]}}]}"#;
+    fs::write(&areas, text).unwrap();
+    app(&mut window).waiting.push_back(areas);
+    wait(&mut window, "the layer in degrees", is_quiet);
+    click(&mut window, "Corners");
+    click_at(&mut window, at(2.5, 2.5), Modifiers::NONE);
+    window.event(egui::Event::Copy);
+    window.run_steps(2);
+    let copied = app(&mut window)
+        .copied_features
+        .as_ref()
+        .map(|it| it.text.clone());
+    assert_eq!(
+        copied.as_deref(),
+        Some("1 feature of fields, copied in Geotiffy")
+    );
+    let north = corners(&features(&mut window), 1);
+
+    // The panel lists the layers to edit.
+    choose(&mut window, "Layer:", "areas");
+    wait(&mut window, "the panel", is_quiet);
+    // Another text on the clipboard puts nothing in.
+    window.event(egui::Event::Paste("something else".into()));
+    window.run_steps(2);
+    wait(&mut window, "nothing pasted", is_quiet);
+    assert_eq!(features(&mut window).len(), 1);
+    window.event(egui::Event::Paste(copied.unwrap()));
+    wait(&mut window, "the pasted feature", is_quiet);
+    let now = features(&mut window);
+    assert_eq!(now.len(), 2);
+    let columns: Vec<&str> = (now.info().columns.iter())
+        .map(|it| it.name.as_str())
+        .collect();
+    let field = columns.iter().position(|it| *it == "field").unwrap();
+    let size = columns.iter().position(|it| *it == "size").unwrap();
+    assert_eq!(
+        now.entry(1, field),
+        Some(geotiffy_core::Entry::Text("north"))
+    );
+    assert_eq!(now.entry(1, size), None);
+    for (pasted, (x, y)) in corners(&now, 1).iter().zip(north) {
+        let expected = geotiffy_core::transform_point(32631, 4326, x, y).unwrap();
+        assert!(is_near(*pasted, expected, 1e-9), "{pasted:?} {expected:?}");
+    }
+    assert_eq!(selected(&mut window), [1]);
+}

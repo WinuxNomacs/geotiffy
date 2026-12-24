@@ -1051,7 +1051,7 @@ fn type_in_cell(ui: &mut Ui, cell: Rect, text: &mut String) -> Option<bool> {
 }
 
 /// What a feature has in a column, as it is typed to change it.
-fn typed_text(features: &Features, row: usize, column: usize) -> String {
+pub fn typed_text(features: &Features, row: usize, column: usize) -> String {
     match features.entry(row, column) {
         Some(Entry::Text(text)) => text.to_owned(),
         Some(Entry::Whole(number)) => number.to_string(),

@@ -10,6 +10,7 @@ mod computing;
 mod downloads;
 mod editing;
 mod exporting;
+mod feature_copying;
 mod feature_editing;
 mod file_layers;
 mod files;
@@ -277,6 +278,8 @@ struct App {
     question: Option<Leaving>,
     /// What to do once they are saved.
     after_saving: Option<Leaving>,
+    /// The features copied with Ctrl+C, to put into a layer with Ctrl+V.
+    copied_features: Option<feature_copying::CopiedFeatures>,
     /// The user has said that the window may close.
     may_close: bool,
     /// The panel to take polygons for.
@@ -513,6 +516,7 @@ impl App {
             editing: Editor::new(),
             question: None,
             after_saving: None,
+            copied_features: None,
             may_close: false,
             choosing_polygons: None,
             polygon_layers_dialog: None,
@@ -623,6 +627,7 @@ impl App {
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
         actions.extend(self.feature_editing_key(&context));
+        self.use_clipboard(&context);
         for action in actions {
             self.act(action, &context, frame);
         }
