@@ -64,7 +64,12 @@ impl VectorEditing {
                 );
             }
             Saving::Table => {
-                return table_writing::not_kept(self.first(), self.features(), &self.origins());
+                return table_writing::not_kept(
+                    self.first(),
+                    self.features(),
+                    &self.origins(),
+                    &self.feature_origins(),
+                );
             }
         };
         let now = self.features();
@@ -146,11 +151,6 @@ impl VectorEditing {
     /// Writes the edits, and says how a table is read now.
     fn write(&self, on_progress: OnProgress) -> Result<Written> {
         let saving = self.saved_as()?;
-        if saving == Saving::Table && self.has_new_shapes() {
-            return Err(Error::new(
-                "changed shapes cannot be saved into the file yet: save the features as a new file",
-            ));
-        }
         let first = self.first();
         let path = first.info.path.as_path();
         if size_with_others(path) != first.info.file_size || modified(path) != self.modified {
@@ -180,7 +180,9 @@ impl VectorEditing {
                 let new = NewFile::create_with(path, &[], &[], true)?;
                 new.copy_from(path)?;
                 let origins = self.origins();
-                let table = table_writing::rewrite(first, self.features(), &origins, new.path())?;
+                let rows = self.feature_origins();
+                let table =
+                    table_writing::rewrite(first, self.features(), &origins, &rows, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_table(new.path(), &table)?;
                 new.finish()?;
@@ -219,18 +221,26 @@ impl VectorEditing {
             && (!layout.has_header
                 || (back.info.columns.iter().zip(&now.info.columns))
                     .all(|(one, other)| one.name == other.name));
-        let same_values = same_columns
+        let same_count = back.len() == now.len();
+        let same_values = same_count
+            && same_columns
             && (0..now.len()).all(|row| {
                 columns.clone().all(|column| {
                     back.entry(row, column).map(markup_text)
                         == now.entry(row, column).map(markup_text)
                 })
             });
-        let same_places = back.len() == now.len()
+        let height = |features: &Features, corner: usize| {
+            features.heights.get(corner).copied().unwrap_or(f64::NAN)
+        };
+        let same_heights = (0..now.corners.len()).all(|corner| {
+            let (one, other) = (height(&back, corner), height(now, corner));
+            one == other || (one.is_nan() && other.is_nan())
+        });
+        let same_places = same_count
             && *back.corners == *now.corners
-            && back.heights.len() == now.heights.len()
-            && (back.heights.iter().zip(now.heights.iter()))
-                .all(|(one, other)| one == other || (one.is_nan() && other.is_nan()))
+            // A table without a column of heights keeps none.
+            && (layout.height.is_none() || same_heights)
             && back.info.left_out == now.info.left_out;
         match same_places && same_values {
             true => Ok(()),

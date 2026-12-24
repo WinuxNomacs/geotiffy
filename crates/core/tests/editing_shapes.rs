@@ -5,7 +5,8 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use geotiffy_core::{
-    Entry, FeatureCorner, Features, NewFeature, ShapeCorners, ShapeKind, VectorEdit, VectorEditing,
+    DecimalMark, Entry, FeatureCorner, Features, NewFeature, PointTable, Separator, ShapeCorners,
+    ShapeKind, TableLayout, VectorEdit, VectorEditing,
 };
 
 fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
@@ -532,4 +533,104 @@ fn a_gpx_file_refuses_shapes_that_its_layers_cannot_hold() {
     let above = refused("waypoints", new_feature("Mast", above));
     assert!(above.ends_with("a GPX file holds heights above the sea only, and feature 3 has heights above the ground: save the features as a new file instead"), "{above}");
     assert_eq!(fs::read_to_string(&path).unwrap(), WALK);
+}
+
+const HEIGHTS: &str = "id;x;y;h;name\r\n1;6,25;45,5;100;hut\r\n2;6,5;45,75;;spring\r\nno place;;;;lost\r\n3;6,75;46;120;lake\r\n";
+
+fn read_table(path: &Path, layout: &TableLayout) -> Features {
+    let table = PointTable::read(path).unwrap();
+    table.features(layout, &mut go_on()).unwrap()
+}
+
+#[test]
+fn a_table_moves_adds_and_removes_rows_and_leaves_the_others_as_they_were() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("points.csv");
+    fs::write(&path, HEIGHTS).unwrap();
+    let layout = TableLayout {
+        separator: Separator::Semicolon,
+        decimal: DecimalMark::Comma,
+        has_header: true,
+        east: 1,
+        north: 2,
+        height: Some(3),
+    };
+    let mut editing = VectorEditing::new(&read_table(&path, &layout));
+
+    let moved = VectorEdit::Move {
+        features: vec![0],
+        by: (0.25, 0.0),
+    };
+    editing.edit(&moved).unwrap();
+    editing
+        .edit(&VectorEdit::Remove { features: vec![1] })
+        .unwrap();
+    let mut well = shape(ShapeKind::Points, &[(7.0, 46.25)]);
+    well.rings[0][0].height = 5.5;
+    let well = NewFeature {
+        shapes: vec![well],
+        values: vec![(1, "well".to_owned())],
+    };
+    editing
+        .edit(&VectorEdit::Add {
+            features: vec![well],
+        })
+        .unwrap();
+    editing.save(&mut go_on()).unwrap();
+    let expected = "id;x;y;h;name\r\n1;6,5;45,5;100;hut\r\nno place;;;;lost\r\n3;6,75;46;120;lake\r\n;7;46,25;5,5;well\r\n";
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+    // Taken back after it was saved, the spring is new to the file, and goes where it was.
+    assert!(editing.undo());
+    assert!(editing.undo());
+    editing.save(&mut go_on()).unwrap();
+    let expected = HEIGHTS.replace("1;6,25;", "1;6,5;");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+    let line = shape(ShapeKind::Line, &[(6.0, 45.0), (7.0, 46.0)]);
+    editing.edit(&new_feature("path", line)).unwrap();
+    let refused = editing.save(&mut go_on()).unwrap_err().to_string();
+    assert!(refused.ends_with("a row of a table is one point, and feature 4 is one line: save the features as a new file instead"), "{refused}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+}
+
+#[test]
+fn a_table_without_a_column_of_heights_says_that_it_keeps_none() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("points.txt");
+    fs::write(&path, "x,y,name\n1,1,a\n").unwrap();
+    let layout = TableLayout {
+        separator: Separator::Comma,
+        decimal: DecimalMark::Point,
+        has_header: true,
+        east: 0,
+        north: 1,
+        height: None,
+    };
+    let mut editing = VectorEditing::new(&read_table(&path, &layout));
+    let mut high = shape(ShapeKind::Points, &[(2.0, 2.0)]);
+    high.rings[0][0].height = 12.5;
+    editing.edit(&new_feature("b", high)).unwrap();
+    assert_eq!(
+        editing.not_kept().unwrap(),
+        ["this table has no column of heights: those given to points are not kept"]
+    );
+    editing.save(&mut go_on()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "x,y,name\n1,1,a\n2,2,b\n"
+    );
+
+    // The first row, taken out and back, goes before the others again.
+    editing
+        .edit(&VectorEdit::Remove { features: vec![0] })
+        .unwrap();
+    editing.save(&mut go_on()).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "x,y,name\n2,2,b\n");
+    assert!(editing.undo());
+    editing.save(&mut go_on()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "x,y,name\n1,1,a\n2,2,b\n"
+    );
 }

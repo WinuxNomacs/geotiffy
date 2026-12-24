@@ -674,7 +674,12 @@ Progress (on `vector-editing-3`):
   are, those moved keep what else they hold, and a merged track gets a segment for each line; each layer refuses what it cannot hold (a
   waypoint is one point, a route one line, a track point cannot be added), and heights above the ground. The read-back check now
   compares shapes and heights too.
-- **Next:** CSV and TXT.
+- **Built and tested, 2026-12-23: saving points into CSV and TXT** (`features/table_writing.rs`; 2 tests in `editing_shapes.rs`, seen to
+  fail on seven breaks). A moved point is written into the columns of its place; a removed row goes with the end of its line; a new
+  row goes beside the feature before it (or after it), with the file's line ending. A table without a column of heights says that it
+  keeps none. Anything but one point per row is refused. The read-back check of a table no longer reads rows past the end of a shorter
+  file (one break made it panic).
+- **Next:** the window: the panel "Edit" for a vector layer, with "Add", "Corners", "Move", "Delete", "Merge" and snapping.
 
 ### What can go wrong (each gets a test)
 

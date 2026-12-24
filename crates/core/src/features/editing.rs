@@ -165,18 +165,6 @@ impl VectorEditing {
         self.features.iter().map(find).collect()
     }
 
-    /// Whether shapes changed, or features came or went, since the file was read or last saved.
-    pub(super) fn has_new_shapes(&self) -> bool {
-        let (from, to) = match self.saved_at {
-            Some(saved) => (saved.min(self.at), saved.max(self.at)),
-            None => (0, self.steps.len()),
-        };
-        self.steps[from..to]
-            .iter()
-            .any(|step| matches!(step, Step::Rows { .. }))
-            || self.features != self.first_features
-    }
-
     /// The features with the edits. A copy of them costs little.
     pub fn features(&self) -> &Features {
         &self.now
