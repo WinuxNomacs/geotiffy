@@ -1,10 +1,15 @@
 //! Tools made of triangles over the corners of features: the Delaunay triangles, and the Voronoi polygons around each corner.
 //! Both are worked out in the coordinates of the layer, as QGIS does, also when they are degrees.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use geo::{Coord, Line};
+use rstar::RTree;
+use rstar::primitives::GeomWithData;
+
+use super::noding::{along, bounds_of, envelope_of, meeting};
 use super::{ShapesMade, rows_of};
 use crate::error::{Error, Result};
 use crate::features::{FeatureCorner, Features, MadeFeature, ShapeCorners, ShapeKind};
@@ -24,27 +29,35 @@ pub(crate) struct Corners {
     pub(crate) features: Vec<usize>,
     /// The corners at the place of a corner of another feature, which became one with it.
     pub(crate) merged: usize,
+    /// The edges of lines and of the rings of polygons, from place to place.
+    pub(crate) lines: Vec<(u32, u32)>,
+    /// Where each place is, by the bits of its coordinates.
+    found: HashMap<(u64, u64), usize>,
 }
 
 impl Corners {
-    /// Every corner of the features of `rows`: points, and the corners of lines and of polygons. `value` gives each its value,
-    /// NaN for none. Corners of one feature at one place, such as the first and last of an outline, are one without a word.
+    /// Every corner of the features of `rows`: points, and the corners of lines and of polygons, with the edges between those.
+    /// `value` gives each its value, NaN for none. Corners of one feature at one place, such as the first and last of an
+    /// outline, are one without a word.
     pub(crate) fn of(
         features: &Features,
         rows: &[usize],
         value: impl Fn(usize, &FeatureCorner) -> f64,
     ) -> Corners {
-        let mut found: HashMap<(u64, u64), usize> = HashMap::new();
         let mut corners = Corners {
             places: Vec::new(),
             values: Vec::new(),
             features: Vec::new(),
             merged: 0,
+            lines: Vec::new(),
+            found: HashMap::new(),
         };
+        let found = &mut corners.found;
         let mut sums: Vec<(f64, u32)> = Vec::new();
         for &row in rows {
             for shape in features.shape_corners(row) {
                 for ring in &shape.rings {
+                    let mut before = None;
                     for corner in ring {
                         // -0.0 is the same place as 0.0.
                         let place = (corner.x + 0.0, corner.y + 0.0);
@@ -67,6 +80,12 @@ impl Corners {
                             sums[at].0 += value;
                             sums[at].1 += 1;
                         }
+                        if shape.kind != ShapeKind::Points
+                            && let Some(before) = before.filter(|&it| it != at)
+                        {
+                            corners.lines.push((before as u32, at as u32));
+                        }
+                        before = Some(at);
                     }
                 }
             }
@@ -79,22 +98,109 @@ impl Corners {
             .collect();
         corners
     }
+
+    /// The lines cut wherever they cross one another or run into a corner of another, so that they meet only at their ends.
+    /// Each place where two cross becomes a place of its own, unless one is there, with the value between the ends of the
+    /// edge of the first there, in the order of the features. Edges that lie along one another become one.
+    pub(crate) fn cut_lines(&mut self) -> Vec<(u32, u32)> {
+        let coord = |places: &[(f64, f64)], point: u32| {
+            let (x, y) = places[point as usize];
+            Coord { x, y }
+        };
+        let segments: Vec<Line> = (self.lines.iter())
+            .map(|&(from, to)| Line::new(coord(&self.places, from), coord(&self.places, to)))
+            .collect();
+        let index = RTree::bulk_load(
+            (segments.iter().enumerate())
+                .map(|(number, line)| GeomWithData::new(bounds_of(line), number))
+                .collect(),
+        );
+        let mut cuts: Vec<Vec<usize>> = vec![Vec::new(); segments.len()];
+        for (number, line) in segments.iter().enumerate() {
+            for found in index.locate_in_envelope_intersecting(envelope_of(line)) {
+                let other = found.data;
+                if other <= number {
+                    continue;
+                }
+                for place in meeting(*line, segments[other]) {
+                    let (from, to) = self.lines[number];
+                    let between = along(line, place);
+                    let (start, end) = (self.values[from as usize], self.values[to as usize]);
+                    let at = self.place_at(place, start + between * (end - start), from);
+                    cuts[number].push(at);
+                    cuts[other].push(at);
+                }
+            }
+        }
+        let mut pieces = Vec::with_capacity(segments.len());
+        let mut seen = HashSet::new();
+        for ((line, cuts), &(from, to)) in segments.iter().zip(cuts).zip(&self.lines) {
+            let mut places: Vec<(f64, u32)> = (cuts.into_iter())
+                .map(|at| at as u32)
+                .filter(|&at| at != from && at != to)
+                .map(|at| (along(line, coord(&self.places, at)), at))
+                .collect();
+            places.push((0.0, from));
+            places.push((1.0, to));
+            places.sort_by(|a, b| a.0.total_cmp(&b.0));
+            places.dedup_by_key(|it| it.1);
+            for pair in places.windows(2) {
+                let (a, b) = (pair[0].1, pair[1].1);
+                if a != b && seen.insert((a.min(b), a.max(b))) {
+                    pieces.push((a, b));
+                }
+            }
+        }
+        pieces
+    }
+
+    /// The place there, put in with this value and the feature of that place if there is none.
+    fn place_at(&mut self, place: Coord, value: f64, like: u32) -> usize {
+        let place = (place.x + 0.0, place.y + 0.0);
+        match self.found.entry((place.0.to_bits(), place.1.to_bits())) {
+            Entry::Occupied(occupied) => *occupied.get(),
+            Entry::Vacant(vacant) => {
+                vacant.insert(self.places.len());
+                self.places.push(place);
+                self.values.push(value);
+                self.features.push(self.features[like as usize]);
+                self.places.len() - 1
+            }
+        }
+    }
 }
 
-/// The triangles over the places, with a panic in the work made a message.
-pub(crate) fn mesh_of(places: Vec<(f64, f64)>, on_progress: OnProgress) -> Result<Mesh> {
-    catch_unwind(AssertUnwindSafe(|| Mesh::new(places, on_progress)))
-        .unwrap_or_else(|_| Err(Error::new("making the triangles failed")))
+/// The triangles over the places, with the lines kept as their edges, and a panic in the work made a message.
+pub(crate) fn mesh_of(
+    places: Vec<(f64, f64)>,
+    lines: &[(u32, u32)],
+    on_progress: OnProgress,
+) -> Result<Mesh> {
+    let share = match lines.is_empty() {
+        true => 1.0,
+        false => 0.5,
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut mesh = Mesh::new(places, &mut |done| on_progress(done * share))?;
+        if !lines.is_empty() {
+            mesh.keep(lines, &mut |done| on_progress(share + done * share))?;
+        }
+        Ok(mesh)
+    }))
+    .unwrap_or_else(|_| Err(Error::new("making the triangles failed")))
 }
 
 impl Features {
     /// The Delaunay triangles over every corner of the features of `among`, or of all, each a polygon without values, whose
-    /// corners have the heights of the points, the mean of those at one place. `left_out` counts the corners of features at
-    /// the place of one of another feature. Fails for fewer than three places, or places that all lie on one line.
+    /// corners have the heights of the points, the mean of those at one place. The edges of lines and polygons are kept as
+    /// edges of the triangles, which then cross none of them: they are cut where they cross, and the corner there gets the
+    /// height between the ends of the edge of the first feature. `left_out` counts the corners of features at the place of
+    /// one of another feature. Fails for fewer than three places, or places that all lie on one line.
     pub fn delaunay(&self, among: Option<&[usize]>, on_progress: OnProgress) -> Result<ShapesMade> {
         let rows = rows_of(self, among)?;
-        let corners = Corners::of(self, &rows, |_, corner| corner.height);
-        let mesh = mesh_of(corners.places, on_progress)?;
+        let mut corners = Corners::of(self, &rows, |_, corner| corner.height);
+        let lines = corners.cut_lines();
+        let mesh = mesh_of(corners.places, &lines, on_progress)?;
         let places = mesh.places();
         let corner = |point: u32| FeatureCorner {
             height: corners.values[point as usize],
@@ -115,7 +221,8 @@ impl Features {
     }
 
     /// A polygon around each corner of the features of `among`, or of all: the area nearer to it than to any other, with the
-    /// values of its feature (of the first, for corners of several at one place). Those around the outside are cut by the
+    /// values of its feature (of the first, for corners of several at one place). Lines are no breaklines here: the polygons
+    /// of triangles bent by lines would not be the areas nearest each corner. Those around the outside are cut by the
     /// bounds of the corners, widened on each side by `margin` percent of their width and height. `left_out` counts the
     /// corners that became one with another. Fails as [`Features::delaunay`] does.
     pub fn voronoi(
@@ -130,7 +237,7 @@ impl Features {
         let rows = rows_of(self, among)?;
         let corners = Corners::of(self, &rows, |_, _| f64::NAN);
         let mut on_mesh = |done: f64| on_progress(done / 2.0);
-        let mesh = mesh_of(corners.places, &mut on_mesh)?;
+        let mesh = mesh_of(corners.places, &[], &mut on_mesh)?;
         let places = mesh.places();
         let (mut west, mut east, mut south, mut north) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
         for &(x, y) in places {

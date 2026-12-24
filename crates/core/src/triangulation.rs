@@ -12,6 +12,8 @@ use robust::{Coord, incircle, orient2d};
 use crate::error::{Error, Result};
 use crate::job::{OnProgress, report};
 
+mod breaklines;
+
 /// The corner at infinity of the triangles around the outside.
 pub(crate) const GHOST: u32 = u32::MAX;
 
@@ -35,6 +37,10 @@ pub(crate) struct Mesh {
     start: u32,
     /// The point last put in when a triangle was found to go, so that none is taken twice.
     going: Vec<u32>,
+    /// Which edges of each triangle are lines kept, a bit for the edge opposite each corner.
+    kept: Vec<u8>,
+    /// A triangle that each point is a corner of, once lines are kept.
+    around: Vec<u32>,
 }
 
 impl Mesh {
@@ -79,6 +85,8 @@ impl Mesh {
             free: Vec::new(),
             start: 0,
             going: Vec::with_capacity(2 * count + 2),
+            kept: Vec::with_capacity(2 * count + 2),
+            around: Vec::new(),
         };
         mesh.add_linked(&[[a, b, c], [b, a, GHOST], [c, b, GHOST], [a, c, GHOST]]);
         report(on_progress, 3, count)?;
@@ -240,12 +248,14 @@ impl Mesh {
         match self.free.pop() {
             Some(triangle) => {
                 self.corners[triangle as usize] = corners;
+                self.kept[triangle as usize] = 0;
                 triangle
             }
             None => {
                 self.corners.push(corners);
                 self.neighbours.push([GHOST; 3]);
                 self.going.push(GHOST);
+                self.kept.push(0);
                 (self.corners.len() - 1) as u32
             }
         }
@@ -339,12 +349,12 @@ mod tests {
 
     use super::*;
 
-    fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
+    pub(super) fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
         |_| ControlFlow::Continue(())
     }
 
     /// Points that are random, but the same each time.
-    fn scattered(count: usize, seed: u64) -> Vec<(f64, f64)> {
+    pub(super) fn scattered(count: usize, seed: u64) -> Vec<(f64, f64)> {
         let mut state = seed;
         let mut next = || {
             state ^= state << 13;

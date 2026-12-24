@@ -195,3 +195,83 @@ fn each_voronoi_polygon_holds_its_point_and_no_other_and_together_they_cover_the
         "the margin must be a number of 0 or more"
     );
 }
+
+/// Whether two segments cross at a place inside both.
+fn cross(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+    let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let apart = |one: f64, other: f64| one * other < 0.0;
+    apart(side(a, b, c), side(a, b, d)) && apart(side(c, d, a), side(c, d, b))
+}
+
+#[test]
+fn lines_are_edges_of_the_delaunay_triangles_cut_where_they_cross_with_the_height_of_the_first() {
+    let folder = tempfile::tempdir().unwrap();
+    let lines = [
+        // Without it as an edge, the two points beside its middle would be joined across it.
+        [(0.0, 0.0, 0.0), (100.0, 0.0, 0.0)],
+        [(20.0, 20.0, 10.0), (40.0, 40.0, 30.0)],
+        [(20.0, 40.0, 100.0), (40.0, 20.0, 100.0)],
+    ];
+    let mut features: Vec<String> = (lines.iter())
+        .map(|[(x0, y0, z0), (x1, y1, z1)]| {
+            format!(r#"{{"type": "LineString", "coordinates": [[{x0}, {y0}, {z0}], [{x1}, {y1}, {z1}]]}}"#)
+        })
+        .collect();
+    features.push(high_point((50.0, 3.0, 5.0)));
+    features.push(high_point((50.0, -3.0, -5.0)));
+    let geometries: Vec<(&str, &str)> = features.iter().map(|it| (it.as_str(), "{}")).collect();
+    let drawn = read(&layer(
+        folder.path(),
+        "lines.geojson",
+        Some(32632),
+        &geometries,
+    ));
+
+    // As points, without the line, the two beside its middle are joined across it.
+    let corners: Vec<String> = [(0.0, 0.0), (100.0, 0.0), (50.0, 3.0), (50.0, -3.0)]
+        .into_iter()
+        .map(point)
+        .collect();
+    let corners: Vec<(&str, &str)> = corners.iter().map(|it| (it.as_str(), "{}")).collect();
+    let corners = read(&layer(
+        folder.path(),
+        "corners.geojson",
+        Some(32632),
+        &corners,
+    ));
+    let points = corners.delaunay(None, &mut go_on()).unwrap().features;
+    let joined = |triangles: &Features, a: (f64, f64), b: (f64, f64)| {
+        (0..triangles.len()).any(|row| {
+            let ring = ring(triangles, row);
+            ring.windows(2)
+                .any(|pair| (pair[0] == a && pair[1] == b) || (pair[0] == b && pair[1] == a))
+        })
+    };
+    let ends = ((0.0, 0.0), (100.0, 0.0));
+    let across = ((50.0, 3.0), (50.0, -3.0));
+    assert!(joined(&points, across.0, across.1) && !joined(&points, ends.0, ends.1));
+
+    let triangles = drawn.delaunay(None, &mut go_on()).unwrap().features;
+    assert!(joined(&triangles, ends.0, ends.1) && !joined(&triangles, across.0, across.1));
+    let mut crossing = None;
+    for row in 0..triangles.len() {
+        let shapes = triangles.shape_corners(row);
+        let ring = &shapes[0].rings[0];
+        for pair in ring.windows(2) {
+            let (a, b) = ((pair[0].x, pair[0].y), (pair[1].x, pair[1].y));
+            for [(x0, y0, _), (x1, y1, _)] in lines {
+                assert!(!cross(a, b, (x0, y0), (x1, y1)), "{a:?} to {b:?}");
+            }
+        }
+        if let Some(corner) = ring.iter().find(|it| (it.x, it.y) == (30.0, 30.0)) {
+            crossing = Some(corner.height);
+        }
+    }
+    // Halfway along the edge of the second feature, from 10 to 30.
+    assert_eq!(crossing, Some(20.0));
+    // 9 places with the one where the lines cross, 5 of them around the outside: (0, 0), (50, -3), (100, 0), (40, 40) and
+    // (20, 40).
+    assert_eq!(triangles.len(), 2 * 9 - 2 - 5);
+}
