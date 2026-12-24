@@ -5527,3 +5527,95 @@ fn edit_changes_the_values_and_columns_of_features_in_their_own_file_or_into_a_n
     assert_eq!(code, Some(2));
     assert!(errors.contains("date is no kind"), "{errors}");
 }
+
+#[test]
+fn edit_moves_the_features_picked_and_removes_those_for_which_an_expression_is_true_after_the_values()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), printed, errors)
+    };
+    let source = at("buildings.geojson");
+    let feature = |x: u32, kind: &str, height: u32| {
+        format!(
+            r#"{{"type": "Feature", "geometry": {{"type": "Point", "coordinates": [{x}, 45]}}, "properties": {{"kind": "{kind}", "height": {height}}}}}"#
+        )
+    };
+    let all = [
+        feature(1, "roof", 12),
+        feature(2, "tree", 8),
+        feature(3, "roof", 5),
+    ];
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        all.join(",")
+    );
+    std::fs::write(&source, text).unwrap();
+    let read = |path: &str| -> Vec<(Value, Value)> {
+        let read: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let features = read["features"].as_array().unwrap();
+        (features.iter())
+            .map(|it| {
+                (
+                    it["geometry"]["coordinates"].clone(),
+                    it["properties"]["height"].clone(),
+                )
+            })
+            .collect()
+    };
+
+    let edited = run(&[
+        "edit",
+        &source,
+        "--in-place",
+        "--move",
+        "0.5,-1",
+        "--where",
+        "kind = 'roof'",
+        "--remove-where",
+        "height < 6",
+    ]);
+    let said = "2 features moved by 0.5, -1\n1 feature removed\n";
+    assert_eq!(edited, (Some(0), said.to_owned(), String::new()));
+    assert_eq!(
+        read(&source),
+        [
+            (json!([1.5, 44.0]), json!(12)),
+            (json!([2.0, 45.0]), json!(8))
+        ]
+    );
+
+    // The values are set before the features for which they are now small go.
+    let copy = at("copy.geojson");
+    let copied = run(&[
+        "edit",
+        &source,
+        &copy,
+        "--set",
+        "height=height - 4",
+        "--remove-where",
+        "height < 6",
+    ]);
+    let said = "2 features set in \"height\"\n1 feature removed\n";
+    assert_eq!(copied, (Some(0), said.to_owned(), String::new()));
+    assert_eq!(read(&copy), [(json!([1.5, 44.0]), json!(8))]);
+
+    let before = std::fs::read(&source).unwrap();
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--where", "height > 1"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        errors.contains("--where says which features --set and --move change"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--move", "1"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("it takes 2 numbers"), "{errors}");
+    let (code, _, errors) = run(&["edit", &source, "--in-place", "--remove-where", "height <"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--remove-where is wrong"), "{errors}");
+    assert_eq!(std::fs::read(&source).unwrap(), before);
+}

@@ -442,7 +442,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             || arguments.keep_old
         {
             wrong(
-                "--set, --add-column, --remove-column and --rename edit features, and the other changes rasters: give one or the other",
+                "--set, --move, --remove-where, --add-column, --remove-column and --rename edit features, and the other changes rasters: give one or the other",
             );
         }
         let result = arguments.result.as_deref();

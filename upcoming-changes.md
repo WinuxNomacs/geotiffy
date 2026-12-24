@@ -700,7 +700,10 @@ Progress (on `vector-editing-3`):
   replaced. A Shapefile starts with the column "id": GDAL otherwise adds "FID" with the first feature. A layer of a Shapefile or a
   GeoPackage made for one kind now says so (`VectorInfo::declared`), and "Add" draws that kind without asking, even in an empty layer.
   Not tested by a click: the menu itself, which opens the system's file dialog (left to `check-window`).
-- **Next:** the command line: `edit --remove-where EXPRESSION` and `--move DX,DY` (with `--where`); then Python's `VectorEditing`.
+- **Built and tested, 2026-12-23: the command line** (`crates/geotiffy/src/edit_features.rs`; a test in `command_line.rs`, seen to fail
+  on five breaks). `edit` takes `--move DX,DY` (the features `--where` picks, or all; in the file's units) and `--remove-where
+  EXPRESSION`, made after the values, so it can name one just set. `--where` alone is refused. Documented in `docs/command-line.md`.
+- **Next:** Python's `VectorEditing`: `reshape`, `add`, `remove`, `move` and `merge`, with shapes as GeoJSON-like dicts.
 
 ### What can go wrong (each gets a test)
 
