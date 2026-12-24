@@ -1,0 +1,24 @@
+# Uses the shape tools of the panel "Analyse" on the layer "fields": a buffer of 100 m around its features, saved through the dialog as
+# $Out\around.gpkg, which becomes a layer, then the hulls of the same kind, and the check of the shapes. Captures each step. Run from the
+# repository root, with a file that make_fields.py writes.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
+. (Join-Path $PSScriptRoot 'drive-window.ps1')
+# Puts a text into a field, as a screen reader would.
+function Enter-Text($field,$text){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
+  $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$field); $both=New-Object Windows.Automation.AndCondition($type,$name)
+  $e=$null; for($i=0;$i -lt 40 -and -not $e;$i++){ $e=$w.FindFirst($T::Descendants,$both); if(-not $e){Start-Sleep -Milliseconds 100} }
+  if(-not $e){throw "no field: $field"}
+  $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -Milliseconds 500; "entered $text" }
+# Makes the new file through the dialog.
+function Make-File($name){ Remove-Item "$Out\$name.gpkg" -ErrorAction SilentlyContinue; Press 'Make a new file'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Save the new shapes', (Join-Path (Resolve-Path $Out) $name))){ throw 'no dialog to save the shapes with' }
+  Start-Sleep -Seconds 3; "$name.gpkg exists: $(Test-Path "$Out\$name.gpkg")" }
+try {
+  Start-Sleep -Seconds 2
+  Press 'More for fields'; Press 'Analyse'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-panel.png")
+  Enter-Text 'Distance:' '100'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-buffer.png")
+  Make-File 'around'; [Shot]::Save($h,"$Out\shapes-around.png")
+  Choose 'Make:' 'Hull'; Press 'kind'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-hull.png")
+  Make-File 'hulls'; [Shot]::Save($h,"$Out\shapes-hulls.png")
+  Choose 'Make:' 'Check shapes'; Press 'Check'; Start-Sleep 2; [Shot]::Save($h,"$Out\shapes-checked.png")
+} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
