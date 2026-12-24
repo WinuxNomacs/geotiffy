@@ -157,10 +157,6 @@ impl VectorEditing {
     }
 
     /// For each feature, which feature of those as they were read (or last saved) it was, if any.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "saving shapes uses it in the next step")
-    )]
     pub(super) fn feature_origins(&self) -> Vec<Option<usize>> {
         let mut first: Vec<(u32, usize)> = (self.first_features.iter().copied()).zip(0..).collect();
         first.sort_unstable();
@@ -207,6 +203,12 @@ impl VectorEditing {
     /// From now on the table is read so, since columns before those of the place went.
     pub(super) fn read_as(&mut self, table: super::TableLayout) {
         self.now.info.table = Some(table);
+    }
+
+    /// From now on the file holds the features as they are, with these numbers of GDAL's, one for each feature.
+    pub(super) fn saved_with_numbers(&mut self, fids: Vec<i64>) {
+        self.now.fids = fids.into();
+        self.saved();
     }
 
     /// From now on the file holds the features as they are.

@@ -16,6 +16,7 @@ mod drawing;
 mod drone_survey;
 mod editing;
 mod editing_features;
+mod editing_shapes;
 mod exporting;
 mod features;
 mod finishing;

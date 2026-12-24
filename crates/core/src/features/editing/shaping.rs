@@ -185,6 +185,17 @@ fn checked(shape: &ShapeCorners) -> Result<ShapeCorners> {
     Ok(shape)
 }
 
+/// Points that are several shapes are one, of several points, as files keep them.
+fn joined(shapes: Vec<ShapeCorners>) -> Vec<ShapeCorners> {
+    match shapes.len() > 1 && shapes.iter().all(|shape| shape.kind == ShapeKind::Points) {
+        true => vec![ShapeCorners {
+            kind: ShapeKind::Points,
+            rings: shapes.into_iter().flat_map(|shape| shape.rings).collect(),
+        }],
+        false => shapes,
+    }
+}
+
 /// Where each feature of the layer after a step comes from.
 enum Source<'a> {
     Old(usize),
@@ -395,7 +406,7 @@ impl VectorEditing {
         let mut put = out.clone();
         let mut changed = 0;
         for (row, shapes) in features {
-            let shapes = shapes.iter().map(checked).collect::<Result<Vec<_>>>()?;
+            let shapes = joined(shapes.iter().map(checked).collect::<Result<_>>()?);
             let at = sorted.binary_search(row).expect("one of them");
             changed += usize::from(put[at].1.shapes != shapes);
             put[at].1.shapes = shapes;
@@ -456,11 +467,7 @@ impl VectorEditing {
         let mut rounded = 0;
         let mut put = Vec::with_capacity(features.len());
         for (index, feature) in features.iter().enumerate() {
-            let shapes = feature
-                .shapes
-                .iter()
-                .map(checked)
-                .collect::<Result<Vec<_>>>()?;
+            let shapes = joined(feature.shapes.iter().map(checked).collect::<Result<_>>()?);
             let mut values: Vec<Entries> = (columns.iter())
                 .map(|column| Entries::empty(column.holds, 1))
                 .collect();
@@ -496,14 +503,16 @@ impl VectorEditing {
         let out = self.pieces(&sorted);
         let mut merged = self.now.piece(first, self.features[first]);
         let mut seen = Vec::new();
-        merged.shapes = (features.iter())
-            .filter(|row| {
-                let is_new = !seen.contains(*row);
-                seen.push(**row);
-                is_new
-            })
-            .flat_map(|&row| self.now.shape_corners(row))
-            .collect();
+        merged.shapes = joined(
+            (features.iter())
+                .filter(|row| {
+                    let is_new = !seen.contains(*row);
+                    seen.push(**row);
+                    is_new
+                })
+                .flat_map(|&row| self.now.shape_corners(row))
+                .collect(),
+        );
         // Where the first is once the others are gone.
         let at = first - sorted.iter().filter(|&&row| row < first).count();
         let count = sorted.len();
@@ -724,7 +733,10 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(edited.changed, 1);
-        assert_eq!(editing.features().shape_corners(0), std::slice::from_ref(&line));
+        assert_eq!(
+            editing.features().shape_corners(0),
+            std::slice::from_ref(&line)
+        );
         assert_eq!(editing.features().info().lines, 1);
         // Its id stays: it is the feature read, with another shape.
         assert_eq!(

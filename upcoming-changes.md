@@ -657,7 +657,14 @@ Progress (on `vector-editing-3`):
   others in, and keeps only those. Each feature has an id while edited, so `feature_origins` tells which feature of the file each one is.
   Shapes are checked first (corners that are places, 2 different corners for a line, 3 for a polygon, whose outline is closed). Saving
   refuses changed shapes until the writers learn them.
-- **Next:** saving shapes through GDAL.
+- **Built and tested, 2026-12-23: saving shapes through GDAL** (`features/updating.rs`; 3 tests in `crates/core/tests/editing_shapes.rs`,
+  seen to fail on seven breaks). Features are found in the file by their FID through their ids, so a step undone after saving still finds
+  its feature; one that the file no longer has is added again. New features are created before the removed ones are deleted, since
+  GeoJSON would give a new one the number of one deleted and list it first. GDAL numbers the features of a GeoJSON or a Shapefile
+  again as it writes them, so the read-back check matches them by number, and the editing takes the new numbers. A GeoPackage layer
+  or Shapefile refuses a kind of shape it does not declare (a GeoPackage layer of points takes no multipoint, a Shapefile of lines or
+  polygons takes several in one); GeoJSON takes any. Points merged are one shape of several points, as files read them back.
+- **Next:** KML, KMZ and GPX.
 
 ### What can go wrong (each gets a test)
 

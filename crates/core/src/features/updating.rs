@@ -5,13 +5,13 @@ use std::ffi::{CString, c_int};
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use gdal::vector::{FieldDefn, LayerAccess, OGRFieldType};
+use gdal::vector::{Feature, FieldDefn, LayerAccess, OGRFieldType, geometry_type_has_z};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
 use super::editing::modified;
-use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT};
+use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT, layer_kind_of};
 use super::{
-    Entry, Features, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
+    Entry, Features, GeometryKind, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
     refuse_unwritten_changes, size_with_others, table_writing,
 };
 use crate::engine;
@@ -29,6 +29,14 @@ const BETWEEN_REPORTS: usize = 1024;
 /// How far a number or a corner read back may be from what was written, as a part of it. Files of text write numbers with
 /// fewer digits than they have.
 const CLOSE: f64 = 1e-9;
+
+/// What saving changed beside the file.
+struct Written {
+    /// How a table is read now.
+    table: Option<TableLayout>,
+    /// The numbers GDAL gives the features now, one for each.
+    numbers: Option<Vec<i64>>,
+}
 
 /// How the edits are saved into a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +86,11 @@ impl VectorEditing {
                     "a Shapefile holds texts of at most {SHAPEFILE_TEXT} bytes: {cut} are cut short"
                 ));
             }
+            if self.first().heights.is_empty() && !now.heights.is_empty() {
+                lost.push(
+                    "this Shapefile has no heights: those given to corners are not kept".to_owned(),
+                );
+            }
         }
         Ok(lost)
     }
@@ -90,12 +103,15 @@ impl VectorEditing {
     /// Writes the edits into the file the features were read from. When it fails or is stopped, the file is as it was.
     pub fn save(&mut self, on_progress: OnProgress) -> Result<()> {
         let path = self.first().info.path.clone();
-        let table = (self.write(on_progress))
+        let written = (self.write(on_progress))
             .map_err(|error| error.context(format_args!("cannot save {}", path.display())))?;
-        if let Some(table) = table {
+        if let Some(table) = written.table {
             self.read_as(table);
         }
-        self.saved();
+        match written.numbers {
+            Some(fids) => self.saved_with_numbers(fids),
+            None => self.saved(),
+        }
         Ok(())
     }
 
@@ -122,9 +138,9 @@ impl VectorEditing {
     }
 
     /// Writes the edits, and says how a table is read now.
-    fn write(&self, on_progress: OnProgress) -> Result<Option<TableLayout>> {
+    fn write(&self, on_progress: OnProgress) -> Result<Written> {
         let saving = self.saved_as()?;
-        if self.has_new_shapes() {
+        if !matches!(saving, Saving::Gdal(_)) && self.has_new_shapes() {
             return Err(Error::new(
                 "changed shapes cannot be saved into the file yet: save the features as a new file",
             ));
@@ -146,7 +162,11 @@ impl VectorEditing {
                 markup::rewrite(first, self.features(), &origins, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_by_name(new.path())?;
-                return new.finish().map(|_| None);
+                new.finish()?;
+                return Ok(Written {
+                    table: None,
+                    numbers: None,
+                });
             }
             Saving::Table => {
                 report(on_progress, 0, 1)?;
@@ -156,7 +176,11 @@ impl VectorEditing {
                 let table = table_writing::rewrite(first, self.features(), &origins, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_table(new.path(), &table)?;
-                return new.finish().map(|_| Some(table));
+                new.finish()?;
+                return Ok(Written {
+                    table: Some(table),
+                    numbers: None,
+                });
             }
         };
         if file == LineFile::GeoPackage {
@@ -164,9 +188,16 @@ impl VectorEditing {
         }
         let new = NewFile::create_with(path, file.others(), &[], true)?;
         new.copy_from(path)?;
-        self.update(file, new.path(), on_progress)?;
-        self.compare(file, new.path())?;
-        new.finish().map(|_| None)
+        let numbers = self.update(file, new.path(), on_progress)?;
+        // A file read through GDAL has its features in the order of their numbers.
+        let mut order: Vec<usize> = (0..numbers.len()).collect();
+        order.sort_by_key(|&row| numbers[row]);
+        let fids = self.compare(file, new.path(), &order)?;
+        new.finish()?;
+        Ok(Written {
+            table: None,
+            numbers: Some(fids),
+        })
     }
 
     /// Reads the copy of a table back as it is read now, and checks that it holds the features as they are, with their
@@ -246,8 +277,8 @@ impl VectorEditing {
         }
     }
 
-    /// Changes the columns and the features of a copy of the file.
-    fn update(&self, file: LineFile, copy: &Path, on_progress: OnProgress) -> Result<()> {
+    /// Changes the columns and the features of a copy of the file. Returns the number GDAL gives each feature in it.
+    fn update(&self, file: LineFile, copy: &Path, on_progress: OnProgress) -> Result<Vec<i64>> {
         let (first, now, origins) = (self.first(), self.features(), self.origins());
         let origins = origins.as_slice();
         engine::forget_error();
@@ -288,84 +319,180 @@ impl VectorEditing {
                 }
             }
         }
+        let rows = self.feature_origins();
+        let mut numbers: Vec<i64> = (rows.iter())
+            .map(|origin| origin.and_then(|origin| first.fid(origin)).unwrap_or(-1))
+            .collect();
+        let mut is_kept = vec![false; first.len()];
+        for origin in rows.iter().flatten() {
+            is_kept[*origin] = true;
+        }
+        let fid_of = |origin: usize| {
+            (first.fid(origin).filter(|fid| *fid >= 0)).ok_or_else(|| {
+                Error::new(format!("the file has no feature {} any more", origin + 1))
+            })
+        };
         // GeoJSON leaves out what a feature has never been given, so a new column without values would be gone: it is
         // given empty values.
         let is_geojson = file == LineFile::GeoJson;
-        let writes = |row: usize, column: usize| {
-            self.differs(origins, row, Some(column))
+        let writes = |row: usize, origin: usize, column: usize| {
+            self.differs(origins, row, origin, Some(column))
                 || (is_geojson && origins[column].is_none() && now.entry(row, column).is_none())
         };
+        let declared = layer.defn().geometry_type();
+        let kind = layer_kind_of(declared);
+        let is_shapefile = file == LineFile::Shapefile;
+        // A GeoJSON file holds any kind, whatever its features had.
+        let kind = match is_geojson {
+            true => GeometryKind::Collection,
+            false => kind,
+        };
+        let shape_of = |row: usize| {
+            let written = now.geometry_kind(row);
+            if !fits(kind, written, is_shapefile) {
+                return Err(Error::new(format!(
+                    "this layer of the file holds {}, and feature {} is {}: save the features as a new file instead",
+                    described(kind),
+                    row + 1,
+                    described(written)
+                )));
+            }
+            let with_heights =
+                geometry_type_has_z(declared) || (!is_shapefile && now.has_height(row));
+            now.geometry(row, kind, with_heights)
+        };
+        let is_reshaped =
+            |row: usize, origin: usize| now.shape_corners(row) != first.shape_corners(origin);
         let columns = 0..now.info.columns.len();
         let changed: Vec<usize> = (0..now.len())
-            .filter(|&row| columns.clone().any(|column| writes(row, column)))
+            .filter(|&row| match rows[row] {
+                Some(origin) => {
+                    is_reshaped(row, origin)
+                        || columns.clone().any(|column| writes(row, origin, column))
+                }
+                None => true,
+            })
             .collect();
         for (count, &row) in changed.iter().enumerate() {
             if count % BETWEEN_REPORTS == 0 {
                 report(on_progress, count, changed.len())?;
             }
-            let fid = (first.fid(row)).filter(|fid| *fid >= 0);
-            let found = fid.and_then(|fid| layer.feature(fid as u64));
-            let Some(mut feature) = found else {
+            let Some(origin) = rows[row] else {
+                let mut feature = Feature::new(layer.defn())?;
+                for column in columns.clone() {
+                    set_entry(&mut feature, column, now.entry(row, column), is_geojson)?;
+                }
+                if let Some(geometry) = shape_of(row)? {
+                    feature.set_geometry(geometry)?;
+                }
+                feature.create(&layer).map_err(failed)?;
+                numbers[row] = feature.fid().map_or(-1, |fid| fid as i64);
+                continue;
+            };
+            let Some(mut feature) = layer.feature(fid_of(origin)? as u64) else {
                 return Err(Error::new(format!(
                     "the file has no feature {} any more",
-                    row + 1
+                    origin + 1
                 )));
             };
             // A value not changed is left as the file has it: a date or a list is read as a text.
-            for column in columns.clone().filter(|&column| writes(row, column)) {
-                match now.entry(row, column) {
-                    None => feature.set_field_null(column)?,
-                    Some(Entry::Text(text)) => feature.set_field_string(column, text)?,
-                    Some(Entry::Whole(value)) => feature.set_field_integer64(column, value)?,
-                    Some(Entry::Number(value)) => feature.set_field_double(column, value)?,
+            for column in columns
+                .clone()
+                .filter(|&column| writes(row, origin, column))
+            {
+                set_entry(&mut feature, column, now.entry(row, column), true)?;
+            }
+            if is_reshaped(row, origin) {
+                match shape_of(row)? {
+                    Some(geometry) => feature.set_geometry(geometry)?,
+                    // SAFETY: the feature is GDAL's and alive; it takes no geometry in place of its own.
+                    None => unsafe {
+                        succeeded(gdal_sys::OGR_F_SetGeometryDirectly(
+                            feature.c_feature(),
+                            std::ptr::null_mut(),
+                        ))?;
+                    },
                 }
             }
             layer.set_feature(feature).map_err(failed)?;
+        }
+        // After the new ones, which a driver would otherwise give the numbers of those deleted, and put first.
+        for origin in (0..first.len()).filter(|&origin| !is_kept[origin]) {
+            // SAFETY: the handle belongs to the layer, which outlives the call.
+            succeeded(unsafe { gdal_sys::OGR_L_DeleteFeature(layer.c_layer(), fid_of(origin)?) })?;
         }
         if is_package {
             in_transaction(&layer, gdal_sys::OGR_L_CommitTransaction)?;
         }
         dataset.close().map_err(failed)?;
         // Not every driver reports that the disk is full.
-        engine::failure().map_or(Ok(()), Err)
+        engine::failure().map_or(Ok(numbers), Err)
     }
 
-    /// Whether a feature has other values now than when it was read, in one column or in any.
-    fn differs(&self, origins: &[Option<usize>], row: usize, column: Option<usize>) -> bool {
+    /// Whether a feature has other values now than when it was read (as the feature `origin` of the file), in one column or
+    /// in any.
+    fn differs(
+        &self,
+        origins: &[Option<usize>],
+        row: usize,
+        origin: usize,
+        column: Option<usize>,
+    ) -> bool {
         let (first, now) = (self.first(), self.features());
         let mut columns = origins.iter().enumerate();
-        columns.any(|(index, origin)| {
+        columns.any(|(index, original_column)| {
             column.is_none_or(|column| column == index)
-                && match origin {
-                    Some(original) => now.entry(row, index) != first.entry(row, *original),
+                && match original_column {
+                    Some(original) => now.entry(row, index) != first.entry(origin, *original),
                     None => now.entry(row, index).is_some(),
                 }
         })
     }
 
-    /// Reads the copy back, and checks that it holds the features as they are now.
-    fn compare(&self, file: LineFile, copy: &Path) -> Result<()> {
+    /// Reads the copy back, and checks that it holds the features as they are now, in the `order` it has them. Returns the
+    /// numbers it gives them, one for each feature as they are now.
+    fn compare(&self, file: LineFile, copy: &Path, order: &[usize]) -> Result<Vec<i64>> {
         let now = self.features();
         let back = Features::open_layer(copy, now.info.layer.as_deref(), &mut |_| {
             ControlFlow::Continue(())
         })
         .map_err(|error| error.context("the saved file cannot be read back"))?;
+        let not_kept =
+            || Error::new("the saved file does not hold the features as they are: it is not kept");
+        if back.len() != order.len() {
+            return Err(not_kept());
+        }
         let is_shapefile = file == LineFile::Shapefile;
         let close = |one: f64, other: f64| (one - other).abs() <= CLOSE * one.abs().max(1.0);
-        let same_corners = back.len() == now.len()
-            && *back.ends == *now.ends
-            && back.corners.len() == now.corners.len()
-            && (back.corners.iter().zip(now.corners.iter()))
-                .all(|(one, other)| close(one.0, other.0) && close(one.1, other.1));
+        // A height that is none is written as 0, and a Shapefile without heights keeps none.
+        let same_height = |back: f64, now: f64| {
+            now.is_nan() || close(back, now) || (is_shapefile && back.is_nan())
+        };
+        let same_corners = (order.iter().enumerate()).all(|(at, &row)| {
+            let (theirs, ours) = (back.shape_corners(at), now.shape_corners(row));
+            theirs.len() == ours.len()
+                && theirs.iter().zip(&ours).all(|(one, other)| {
+                    one.kind == other.kind
+                        && one.rings.len() == other.rings.len()
+                        && one.rings.iter().zip(&other.rings).all(|(one, other)| {
+                            one.len() == other.len()
+                                && one.iter().zip(other).all(|(one, other)| {
+                                    close(one.x, other.x)
+                                        && close(one.y, other.y)
+                                        && same_height(one.height, other.height)
+                                })
+                        })
+                })
+        });
         let same_columns = back.info.columns.len() == now.info.columns.len()
             && (back.info.columns.iter().zip(&now.info.columns)).all(|(back, now)| {
                 back.name == now.name || (is_shapefile && now.name.starts_with(&back.name))
             });
         let columns = 0..now.info.columns.len();
         let same_values = same_columns
-            && (0..now.len()).all(|row| {
+            && (order.iter().enumerate()).all(|(at, &row)| {
                 columns.clone().all(|column| {
-                    match (back.entry(row, column), now.entry(row, column)) {
+                    match (back.entry(at, column), now.entry(row, column)) {
                         (None, None) => true,
                         (Some(Entry::Text(back)), Some(Entry::Text(now))) => {
                             back == now
@@ -381,13 +508,64 @@ impl VectorEditing {
                     }
                 })
             });
-        match same_corners && same_values {
-            true => Ok(()),
-            false => Err(Error::new(
-                "the saved file does not hold the features as they are: it is not kept",
-            )),
+        if !(same_corners && same_values) {
+            return Err(not_kept());
         }
+        let mut fids = vec![-1; now.len()];
+        for (at, &row) in order.iter().enumerate() {
+            fids[row] = back.fid(at).unwrap_or(-1);
+        }
+        Ok(fids)
     }
+}
+
+/// Whether a layer of a file that says it holds this kind of shape can hold that of a feature. One that is several of its
+/// kind is made so, and a Shapefile of lines or polygons holds several in a feature.
+fn fits(layer: GeometryKind, feature: GeometryKind, is_shapefile: bool) -> bool {
+    let several = |kind| match kind {
+        GeometryKind::Point => GeometryKind::MultiPoint,
+        GeometryKind::Line => GeometryKind::MultiLine,
+        GeometryKind::Polygon => GeometryKind::MultiPolygon,
+        other => other,
+    };
+    feature == GeometryKind::None
+        || layer == GeometryKind::Collection
+        || layer == feature
+        || layer == several(feature)
+        || (is_shapefile
+            && matches!(layer, GeometryKind::Line | GeometryKind::Polygon)
+            && feature == several(layer))
+}
+
+/// A kind of shape, as a message says it.
+fn described(kind: GeometryKind) -> &'static str {
+    match kind {
+        GeometryKind::None => "no shape",
+        GeometryKind::Point => "one point",
+        GeometryKind::MultiPoint => "several points",
+        GeometryKind::Line => "one line",
+        GeometryKind::MultiLine => "several lines",
+        GeometryKind::Polygon => "one polygon",
+        GeometryKind::MultiPolygon => "several polygons",
+        GeometryKind::Collection => "shapes of several kinds",
+    }
+}
+
+/// Puts a value in a column of a feature; with `nulls`, also a value that is none.
+fn set_entry(
+    feature: &mut Feature,
+    column: usize,
+    entry: Option<Entry>,
+    nulls: bool,
+) -> Result<()> {
+    match entry {
+        None if nulls => feature.set_field_null(column)?,
+        None => {}
+        Some(Entry::Text(text)) => feature.set_field_string(column, text)?,
+        Some(Entry::Whole(value)) => feature.set_field_integer64(column, value)?,
+        Some(Entry::Number(value)) => feature.set_field_double(column, value)?,
+    }
+    Ok(())
 }
 
 /// A value as a file of text holds it, and reads it back: without white space around it.

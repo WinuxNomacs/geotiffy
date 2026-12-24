@@ -372,7 +372,7 @@ impl Features {
     }
 
     /// Whether any corner of a feature has a height.
-    fn has_height(&self, feature: usize) -> bool {
+    pub(super) fn has_height(&self, feature: usize) -> bool {
         if self.heights.is_empty() {
             return false;
         }
@@ -383,7 +383,7 @@ impl Features {
     }
 
     /// The shapes of a feature as a geometry, several of a kind when its layer has them so.
-    fn geometry(
+    pub(super) fn geometry(
         &self,
         feature: usize,
         layer: GeometryKind,
@@ -496,6 +496,19 @@ fn ogr_kind(kind: GeometryKind, has_heights: bool) -> OGRwkbGeometryType::Type {
     match has_heights {
         true => gdal::vector::geometry_type_set_z(flat),
         false => flat,
+    }
+}
+
+/// The kind of shape a layer of a file says it holds.
+pub(super) fn layer_kind_of(declared: OGRwkbGeometryType::Type) -> GeometryKind {
+    match gdal::vector::geometry_type_flatten(declared) {
+        OGRwkbGeometryType::wkbPoint => GeometryKind::Point,
+        OGRwkbGeometryType::wkbMultiPoint => GeometryKind::MultiPoint,
+        OGRwkbGeometryType::wkbLineString => GeometryKind::Line,
+        OGRwkbGeometryType::wkbMultiLineString => GeometryKind::MultiLine,
+        OGRwkbGeometryType::wkbPolygon => GeometryKind::Polygon,
+        OGRwkbGeometryType::wkbMultiPolygon => GeometryKind::MultiPolygon,
+        _ => GeometryKind::Collection,
     }
 }
 
