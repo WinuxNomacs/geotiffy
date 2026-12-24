@@ -37,6 +37,8 @@ impl Features {
         if self.info().lines == 0 {
             return Err(Error::new("the first layer has no lines"));
         }
+        // Only without another layer: the same layer given as the other is another like any.
+        let itself = other.is_none();
         let (other, other_among) = match other {
             Some(other) => (other, other_among),
             None => (self, Some(rows.as_slice())),
@@ -44,7 +46,6 @@ impl Features {
         if other.info().lines == 0 {
             return Err(Error::new("the other layer has no lines"));
         }
-        let itself = std::ptr::eq(other, self);
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.2)
         })?;

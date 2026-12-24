@@ -605,6 +605,13 @@ fn lines_cross_at_points_with_the_values_of_both_and_the_height_between_the_ends
     assert_eq!(pairs, [pair("a", "b"), pair("a", "c"), pair("b", "c")]);
     let some = (star.crossings(None, Some(&[2, 0]), None, &mut go_on())).unwrap();
     assert_eq!(some.features.len(), 1, "only between the two chosen");
+    // Given as the other layer, the same layer is another like any: c against a and b.
+    let against = star.crossings(Some(&star), Some(&[2]), Some(&[0, 1]), &mut go_on());
+    assert_eq!(
+        against.unwrap().features.len(),
+        2,
+        "as if it were another layer"
+    );
 
     let fields = shapes(&folder, "fields.geojson", &[square(0.0, 0.0, 10.0, 10.0)]);
     let refused = fields.crossings(Some(&rivers), None, None, &mut go_on());
