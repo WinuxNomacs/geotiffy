@@ -142,6 +142,79 @@ fn an_expression_selects_features_and_filters_the_rows() {
 }
 
 #[test]
+fn features_are_selected_by_how_they_lie_against_those_of_another_layer() {
+    let (folder, path, mut window) = open_fields();
+    // A lake from 500 030 to 500 080 and from 4 982 940 to 4 983 000, over a part of the north field and around the well,
+    // and a spring at the south-west corner of the north field.
+    let lake = folder.path().join("lake.geojson");
+    let lake_feature = r#"{"type": "Feature", "properties": {"name": "lake"}, "geometry": {"type": "Polygon", "coordinates": [[[500030, 4982940], [500080, 4982940], [500080, 4983000], [500030, 4983000], [500030, 4982940]]]}}"#;
+    let spring = r#"{"type": "Feature", "properties": {"name": "spring"}, "geometry": {"type": "Point", "coordinates": [500000, 4982950]}}"#;
+    let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+    let text = format!(
+        r#"{{"type": "FeatureCollection", {crs}, "features": [{lake_feature}, {spring}]}}"#
+    );
+    fs::write(&lake, text).unwrap();
+    app(&mut window).waiting.push_back(lake);
+    wait(&mut window, "the lake", is_quiet);
+    let layer_named = |window: &mut Window, name: &str| {
+        let layers = app(window).map.layers().iter();
+        layers
+            .clone()
+            .find(|layer| layer.name == name)
+            .unwrap()
+            .id()
+    };
+    let (fields, lake) = (
+        layer_named(&mut window, "fields"),
+        layer_named(&mut window, "lake"),
+    );
+    app(&mut window).table.choose(fields);
+    window.run_steps(4);
+    assert_eq!(app(&mut window).vectors[&fields].features.info().path, path);
+
+    let located = |window: &mut Window| {
+        click(window, "Select by location");
+        wait(window, "the selection", is_quiet);
+        selected(window)
+    };
+    // The other layer is another than the one shown.
+    assert_eq!(located(&mut window), [1, 4]);
+    choose(&mut window, "Those that", "are within");
+    assert_eq!(located(&mut window), [4]);
+    choose(&mut window, "Those that", "are apart from");
+    assert_eq!(located(&mut window), [0, 2, 3]);
+
+    // Only the spring, which the north field touches at a corner.
+    choose(&mut window, "Those that", "intersect");
+    let selected_ones = window.get_by_label("its selected ones");
+    assert!(selected_ones.accesskit_node().is_disabled());
+    let shown = app(&mut window).vectors.get_mut(&lake).unwrap();
+    shown.selected.set([1], 2);
+    window.run_steps(2);
+    click(&mut window, "its selected one");
+    assert_eq!(located(&mut window), [1]);
+
+    // Combined as features picked on the map are.
+    choose(&mut window, "Picked features", "are added to it");
+    click(&mut window, "its selected one");
+    choose(&mut window, "Those that", "are apart from");
+    assert_eq!(located(&mut window), [0, 1, 2, 3]);
+
+    // A layer that comes on top, as a new file does, leaves the lake the other layer.
+    // A pond far from the fields.
+    let pond = folder.path().join("pond.geojson");
+    let pond_feature = r#"{"type": "Feature", "properties": {"name": "pond"}, "geometry": {"type": "Point", "coordinates": [501000, 4982000]}}"#;
+    let text = format!(r#"{{"type": "FeatureCollection", {crs}, "features": [{pond_feature}]}}"#);
+    fs::write(&pond, text).unwrap();
+    app(&mut window).waiting.push_back(pond);
+    wait(&mut window, "the pond", is_quiet);
+    app(&mut window).table.choose(fields);
+    choose(&mut window, "Picked features", "replace the selection");
+    choose(&mut window, "Those that", "intersect");
+    assert_eq!(located(&mut window), [1, 4]);
+}
+
+#[test]
 fn features_are_picked_on_the_map_by_a_click_a_rectangle_and_a_polygon() {
     let (_folder, _path, mut window) = open_fields();
     click(&mut window, "Pick on the map: Click");

@@ -62,6 +62,17 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy polygons` takes a file of lines, `geotiffy convert --crs` converts one, and `geotiffy merge` joins several into one, with a
   column naming where each feature came from. In Python, a method of `geotiffy.Vector` for each (`fields.buffer("verges.gpkg", 5)`), with
   `check_shapes` and `merge`.
+- **Tools for two layers:** the shape tools also work on a layer with another, or with only the other's selected features: "Clip",
+  "Difference", "Intersection", "Symmetrical difference" and "Union"; "Points where lines cross"; "Split with lines"; "Join by location"
+  (the tests intersects, touches, within, contains, crosses, overlaps and equals, and for several matches a feature for each, the one
+  overlapped most, or their count, sums, means, lowest and highest); "Join by a column", whose other may be a plain table, a CSV without
+  coordinates or a table of a GeoPackage without shapes; "Count points in polygons", with a weight; "Lengths of lines in polygons"; and
+  "Nearest", the nearest features within a distance and how far they are. A result with the columns of both names a taken one with `_2`,
+  as QGIS does. "Lines to polygons" can make every area that lines enclose together. In the panel "Table", features are selected by how
+  they lie against those of another layer. On the command line: `geotiffy clip`, `difference`, `intersection`, `symmetrical-difference`,
+  `union`, `crossings`, `split`, `join`, `join-location`, `count-in` and `nearest`, each with `--with`, `select --location TEST --with`
+  and `polygons --enclosed`; `--crs` and `--with-crs` give a system to a file that names none, as a table of points. In Python, a method
+  of `geotiffy.Vector` for each (`fields.clip("fields-by-the-lake.gpkg", lake)`), and `select_by_location`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

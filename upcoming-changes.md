@@ -946,8 +946,18 @@ Progress (on `vector-editing-5`):
   `path` first, as `buffer` does, then `other`, with `other_where` and `other_rows`. A table of points takes its system from
   `open_points(crs=)`. Building it found a bug of step 3: crossings told a layer with itself by the address of its features, so the
   same layer given as the other lost pairs; it now goes by whether another was given (a test added, seen to fail first). Four tests in
-  `test_shape_tools.py` and an example in `docs/python.md`; each of the 16 breaks seen to fail at its assertion. Next: step 7, the
-  window.
+  `test_shape_tools.py` and an example in `docs/python.md`; each of the 16 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 7, the window** (`app/shaping.rs`, `selection.rs`, `table.rs`). Panel "Analyse", "Shape tools":
+  "Clip", "Difference", "Intersection", "Symmetrical difference", "Union", "Points where lines cross" ("With: Its own lines" too),
+  "Split with lines", "Join by location" (a box for each test, "Matches:", "Leave out those without a match"), "Join by a column"
+  ("Column:", "Column of the other:", whose default is the column of the same name, and "Choose a table" for a CSV or GeoPackage
+  file), "Count points in polygons" ("Weight:"), "Lengths of lines in polygons" and "Nearest" ("How many:", "Within:"), each with
+  "With:" and "Only its selected features"; "Lines to polygons" has "Every area that the lines enclose". The other layer is taken in the
+  system the map takes it in, as the first is. Until one is chosen, "With:" is the lowest layer other than the first, which stays as
+  results come on top. A join that leaves out features says they have no match. Panel "Table": a row "Those that [test] [layer] [its
+  selected ones] Select", combined with the selection as "Picked features" says. Four tests in `app/tests/shape_tools.rs` and one in
+  `app/tests/table.rs`; each of the 20 breaks seen to fail at its assertion. README and CHANGELOG written; `THIRD-PARTY.txt` already
+  has `rstar` 0.14.0. Next: step 8, `check-window`, the full suites on Windows and el9, the merge.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

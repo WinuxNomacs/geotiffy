@@ -107,6 +107,8 @@ geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
 geotiffy validate fields.geojson                         # outlines that cross themselves, holes outside their polygon and the like
 geotiffy merge roads.shp paths.geojson all.gpkg          # files of features into one, with a column naming where each came from
+geotiffy clip roads.gpkg roads-in-town.gpkg --with town.gpkg   # also difference, intersection, symmetrical-difference, union, crossings, split
+geotiffy join fields.gpkg named.gpkg --with owners.csv --on parcel --with-column id   # also join-location, count-in, nearest
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # cut and fill since an earlier survey, and where
 geotiffy colours ground.tif picture.tif               # as it looks on the map
@@ -220,6 +222,12 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   and "Fix shapes" write a new file, from all the features or only the selected ones, that becomes a layer. Distances are in metres for a
   layer in longitudes and latitudes, otherwise in the units of its coordinate system. "Check shapes" lists the features whose shapes
   break the rules, and a click on one selects it and shows it.
+- The shape tools for two layers take "With:" another layer, or only its selected features: "Clip", "Difference", "Intersection",
+  "Symmetrical difference", "Union", "Points where lines cross" (also of a layer's own lines), "Split with lines", "Join by location",
+  "Join by a column" (the other may be a table from a CSV or GeoPackage file: "Choose a table"), "Count points in polygons", "Lengths
+  of lines in polygons" and "Nearest". The other layer is the lowest one other than the first, until one is chosen. In the panel
+  "Table", "Those that" selects the features that intersect, touch, lie within, contain, cross, overlap, equal or lie apart from those of
+  another layer, combined with the selection as features picked on the map are.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
@@ -385,8 +393,9 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 ```
 
 Vector files open with `geotiffy.open_vector`: their features come with their shapes, which Shapely reads (`__geo_interface__`), are
-selected by an expression and saved as a GeoPackage, GeoJSON or Shapefile. `Vector.edit()` changes their values and columns, with undo,
-and saves them into the file itself, as the window does.
+selected by an expression or by location and saved as a GeoPackage, GeoJSON or Shapefile. `Vector.edit()` changes their values and
+columns, with undo, and saves them into the file itself, as the window does. The shape tools are methods of `Vector` that write a new
+file: `buffer`, `clip`, `join`, `nearest` and the others.
 
 Edits can be undone, and the file stays as it is until they are saved. Projects are those of the window:
 

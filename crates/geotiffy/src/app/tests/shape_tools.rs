@@ -2,8 +2,11 @@
 //! their shapes.
 
 use super::*;
-use crate::app::shaping::Recipe;
-use geotiffy_core::{Buffering, Corners, Ends, Grouping, Hull};
+use crate::app::shaping::{Other, Recipe, With};
+use geotiffy_core::{
+    Buffering, ColumnJoin, Corners, Ends, Entry, Grouping, Hull, LocationJoin, Matches, Nearest,
+    Overlay, Relation,
+};
 
 /// Two fields and a well, with the panel "Analyse" on them. In the order of the file: north, east, well.
 fn open_fields_to_analyse() -> (TempDir, Window, LayerId) {
@@ -164,6 +167,254 @@ fn write_crossing(path: &Path) {
         ring(&crossing)
     );
     fs::write(path, text).unwrap();
+}
+
+/// The fields of `open_fields_to_analyse` and a lake over a part of each, from 500 030 to 500 130 and from 4 982 900 to
+/// 4 983 000, with a well of its own where that of the fields is, on the corner of the north field. The ids of the fields
+/// and the lake.
+fn open_fields_and_lake() -> (TempDir, Window, LayerId, LayerId) {
+    let folder = tempfile::tempdir().unwrap();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[("north", 0.0, 0.0, 5.0), ("east", 10.0, 0.0, 5.0)],
+    );
+    let lake = folder.path().join("lake.geojson");
+    write_fields(&lake, &[("lake", 3.0, 0.0, 10.0)]);
+    let mut window = open(&[&fields, &lake]);
+    analyse(&mut window, "fields");
+    let id = |window: &mut Window, name: &str| {
+        let layers = app(window).map.layers().iter();
+        layers
+            .clone()
+            .find(|layer| layer.name == name)
+            .unwrap()
+            .id()
+    };
+    let (fields, lake) = (id(&mut window, "fields"), id(&mut window, "lake"));
+    (folder, window, fields, lake)
+}
+
+/// The values of a column of the features of a layer made from a file.
+fn made_column(window: &mut Window, file: &Path, column: &str) -> Vec<Option<String>> {
+    let app_now = app(window);
+    let made = (app_now.vectors.values()).find(|shown| shown.features.info().path == file);
+    let features = &made.expect("no such layer").features;
+    let column = features.column_named(column).expect("no such column");
+    let entry = |row| match features.entry(row, column)? {
+        Entry::Text(text) => Some(text.to_owned()),
+        Entry::Whole(whole) => Some(whole.to_string()),
+        Entry::Number(number) => Some(number.to_string()),
+    };
+    (0..features.len()).map(entry).collect()
+}
+
+#[test]
+fn the_tools_for_two_layers_take_the_other_layer_and_only_its_selected_features_if_asked() {
+    let (folder, mut window, fields, lake) = open_fields_and_lake();
+    // The other layer is another than the first, unless the map has no other.
+    choose(&mut window, "Make:", "Clip");
+    let with = |only_selected| With {
+        other: Other::Layer(lake),
+        only_selected,
+    };
+    let clip = |only_selected| Recipe::Overlay(Overlay::Clip, with(only_selected));
+    assert_eq!(offered(&mut window), Some((fields, clip(false), false)));
+    let selected = window.get_by_label("Only its selected features");
+    assert!(selected.accesskit_node().is_disabled());
+    select(&mut window, lake, &[0]);
+    click(&mut window, "Only its selected feature");
+    assert_eq!(offered(&mut window), Some((fields, clip(true), false)));
+
+    // The lake keeps 20 m of the north field, 30 m of the east one, and the well inside it.
+    let result = folder.path().join("clipped.gpkg");
+    make_shapes(&mut window, &result);
+    let told = format!("Made 3 features from 3, saved in {}.", result.display());
+    assert_eq!(app(&mut window).messages, [told]);
+    let app_now = app(&mut window);
+    let made = (app_now.vectors.values()).find(|shown| shown.features.info().path == result);
+    let area = made.unwrap().features.info().extent.unwrap();
+    let edges = [area.west, area.east].map(|it| (it * 1e6).round() / 1e6);
+    assert_eq!(edges, [500_030.0, 500_130.0]);
+    assert_eq!(
+        made_column(&mut window, &result, "field"),
+        ["north", "east", "well"].map(|it| Some(it.to_owned()))
+    );
+    // Of the lake's features only the polygon, and not its well, which is on the outline of the north field. The well of
+    // the fields, which is no polygon, is kept without a count.
+    choose(&mut window, "Make:", "Count points in polygons");
+    let result = folder.path().join("counted.gpkg");
+    make_shapes(&mut window, &result);
+    let counts = made_column(&mut window, &result, "count");
+    assert_eq!(counts, [Some("0".to_owned()), Some("0".to_owned()), None]);
+    click(&mut window, "Only its selected feature");
+    let result = folder.path().join("counted-all.gpkg");
+    make_shapes(&mut window, &result);
+    let counts = made_column(&mut window, &result, "count");
+    assert_eq!(counts, [Some("1".to_owned()), Some("0".to_owned()), None]);
+    app(&mut window).messages.clear();
+
+    // Lines cross their own, unless another layer is chosen.
+    choose(&mut window, "Make:", "Points where lines cross");
+    assert_eq!(
+        offered(&mut window),
+        Some((fields, Recipe::Crossings(None), false))
+    );
+    choose(&mut window, "With:", "lake");
+    let crossings = Recipe::Crossings(Some(with(false)));
+    assert_eq!(offered(&mut window), Some((fields, crossings, false)));
+
+    choose(&mut window, "Make:", "Join by location");
+    let join = |tests: &[Relation], matches, keep_unmatched| {
+        let join = LocationJoin {
+            tests: tests.to_vec(),
+            matches,
+            keep_unmatched,
+        };
+        Some((fields, Recipe::JoinLocation(join, with(false)), false))
+    };
+    assert_eq!(
+        offered(&mut window),
+        join(&[Relation::Intersects], Matches::Each, true)
+    );
+    click(&mut window, "intersects");
+    assert_eq!(offered(&mut window), None);
+    window.get_by_label("Choose a test.");
+    click(&mut window, "is within");
+    click(&mut window, "touches");
+    choose(&mut window, "Matches:", "the one it overlaps most");
+    click(&mut window, "Leave out those without a match");
+    let tests = [Relation::Touches, Relation::Within];
+    assert_eq!(offered(&mut window), join(&tests, Matches::Most, false));
+    click(&mut window, "Leave out those without a match");
+
+    choose(&mut window, "Make:", "Count points in polygons");
+    let count = Recipe::CountIn(None, with(false));
+    assert_eq!(offered(&mut window), Some((fields, count, false)));
+    choose(&mut window, "Make:", "Lengths of lines in polygons");
+    let lengths = Recipe::LengthsIn(with(false));
+    assert_eq!(offered(&mut window), Some((fields, lengths, false)));
+
+    choose(&mut window, "Make:", "Nearest");
+    let nearest = |count, within| {
+        let nearest = Nearest {
+            count,
+            within,
+            keep_unmatched: true,
+        };
+        Some((fields, Recipe::Nearest(nearest, with(false)), false))
+    };
+    assert_eq!(offered(&mut window), nearest(1, None));
+    write_in(&mut window, "How many:", "0");
+    window.get_by_label("How many has to be a whole number, 1 or more.");
+    write_in(&mut window, "How many:", "2");
+    write_in(&mut window, "Within:", "-5");
+    window.get_by_label("The distance has to be more than 0.");
+    write_in(&mut window, "Within:", "5");
+    assert_eq!(offered(&mut window), nearest(2, Some(5.0)));
+
+    choose(&mut window, "Make:", "Lines to polygons");
+    let polygons = |enclosed| Some((fields, Recipe::Polygons { enclosed }, false));
+    assert_eq!(offered(&mut window), polygons(false));
+    click(&mut window, "Every area that the lines enclose");
+    assert_eq!(offered(&mut window), polygons(true));
+}
+
+#[test]
+fn a_join_by_a_column_takes_a_layer_or_a_table_from_a_file() {
+    let (folder, mut window, fields, lake) = open_fields_and_lake();
+    choose(&mut window, "Make:", "Join by a column");
+    assert_eq!(offered(&mut window), None);
+    window.get_by_label("Choose a column.");
+    choose(&mut window, "Column:", "field");
+    // The other's column of the same name.
+    let join = ColumnJoin {
+        columns: (0, 0),
+        matches: Matches::Each,
+        keep_unmatched: true,
+    };
+    let with = With {
+        other: Other::Layer(lake),
+        only_selected: false,
+    };
+    let recipe = Recipe::JoinColumn(join.clone(), with);
+    assert_eq!(offered(&mut window), Some((fields, recipe, false)));
+
+    // A table without places, whose columns are all values.
+    let table = folder.path().join("owners.csv");
+    fs::write(
+        &table,
+        "owner,field
+Ann,east
+Bo,north
+Cy,north
+",
+    )
+    .unwrap();
+    let context = window.ctx.clone();
+    let chosen = table.clone();
+    (app(&mut window).analysing.shaping).read_table(&context, move || Ok(vec![chosen]));
+    wait(&mut window, "the table", is_quiet);
+    window.run_steps(2);
+    let offered_now = offered(&mut window);
+    let Some((_, Recipe::JoinColumn(joined, with), _)) = &offered_now else {
+        panic!("not a join by a column: {offered_now:?}");
+    };
+    assert_eq!(joined.columns, (0, 1));
+    assert!(matches!(&with.other, Other::Table(table) if table.len() == 3));
+    choose(&mut window, "Matches:", "the first");
+    click(&mut window, "Leave out those without a match");
+
+    // The north field matches Bo first, the east one Ann, and the well no one.
+    let result = folder.path().join("named.gpkg");
+    make_shapes(&mut window, &result);
+    let told = format!(
+        "Made 2 features from 3, saved in {}. 1 has no match, and is left out.",
+        result.display()
+    );
+    assert_eq!(app(&mut window).messages, [told]);
+    let owners = made_column(&mut window, &result, "owner");
+    assert_eq!(owners, [Some("Bo".to_owned()), Some("Ann".to_owned())]);
+
+    // A table that cannot be read is named, and the one read before stays.
+    let chosen = folder.path().join("missing.csv");
+    (app(&mut window).analysing.shaping).read_table(&context, move || Ok(vec![chosen]));
+    wait(&mut window, "the table", is_quiet);
+    window.run_steps(2);
+    let problem = window.query_by_label_contains("missing.csv");
+    assert!(problem.is_some(), "no problem named");
+    let offered_now = offered(&mut window);
+    let Some((_, Recipe::JoinColumn(_, with), _)) = &offered_now else {
+        panic!("not a join by a column: {offered_now:?}");
+    };
+    assert!(matches!(&with.other, Other::Table(table) if table.len() == 3));
+}
+
+#[test]
+fn the_other_layer_is_worked_on_in_the_system_it_was_read_in_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[("north", 0.0, 0.0, 5.0), ("east", 10.0, 0.0, 5.0)],
+    );
+    // A tree in the north field, in longitudes and latitudes, which the dialog takes them for.
+    let table = folder.path().join("trees.csv");
+    fs::write(&table, "Lat,Lon,tree\n45.0002,3.0003,oak\n").unwrap();
+    let mut window = open(&[&fields]);
+    app(&mut window).waiting.push_back(table);
+    wait(&mut window, "the table", is_quiet);
+    click(&mut window, "Add as a layer");
+    wait(&mut window, "the layer", is_quiet);
+    let trees = app(&mut window).map.layers()[0].id();
+    assert_eq!(app(&mut window).vectors[&trees].features.info().crs, None);
+
+    analyse(&mut window, "fields");
+    choose(&mut window, "Make:", "Count points in polygons");
+    let result = folder.path().join("trees-per-field.gpkg");
+    make_shapes(&mut window, &result);
+    let counts = made_column(&mut window, &result, "count");
+    assert_eq!(counts, [Some("1".to_owned()), Some("0".to_owned()), None]);
 }
 
 #[test]
