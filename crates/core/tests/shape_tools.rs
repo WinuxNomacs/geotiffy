@@ -590,3 +590,84 @@ fn shapes_that_break_the_rules_are_named_and_a_ring_that_crosses_itself_is_fixed
         area(&fixed.features, 2)
     );
 }
+
+#[test]
+fn layers_merge_into_the_system_of_the_first_with_their_columns_joined_by_name_and_named_by_layer()
+{
+    let folder = tempfile::tempdir().unwrap();
+    let wells = layer(
+        folder.path(),
+        "wells.geojson",
+        None,
+        &[(
+            r#"{"type": "Point", "coordinates": [10.3, 50.2, 312.5]}"#,
+            r#"{"name": "old well", "depth": 12, "code": 7}"#,
+        )],
+    );
+    let ponds = layer(
+        folder.path(),
+        "ponds.geojson",
+        Some(32632),
+        &[(
+            SQUARE,
+            r#"{"name": "pond", "depth": 1.5, "code": "P1", "fish": "trout"}"#,
+        )],
+    );
+    let (wells, ponds) = (read(&wells), read(&ponds));
+    let merged = Features::merge(
+        &[("wells".to_owned(), &wells), ("ponds".to_owned(), &ponds)],
+        &mut go_on(),
+    )
+    .unwrap();
+    let names: Vec<(&str, geotiffy_core::Holds)> = (merged.info().columns.iter())
+        .map(|it| (it.name.as_str(), it.holds))
+        .collect();
+    use geotiffy_core::Holds::{Number, Text};
+    assert_eq!(
+        names,
+        [
+            ("name", Text),
+            ("depth", Number),
+            ("code", Text),
+            ("fish", Text),
+            ("layer", Text)
+        ]
+    );
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged.entry(0, 1), Some(Entry::Number(12.0)));
+    assert_eq!(text(&merged, 0, 2).as_deref(), Some("7"));
+    assert_eq!(text(&merged, 0, 3), None);
+    assert_eq!(text(&merged, 1, 3).as_deref(), Some("trout"));
+    let layers: Vec<Option<String>> = (0..2).map(|row| text(&merged, row, 4)).collect();
+    assert_eq!(layers, [Some("wells".into()), Some("ponds".into())]);
+    assert_eq!(merged.info().crs, wells.info().crs);
+    assert_eq!(merged.shape_corners(0)[0].rings[0][0].height, 312.5);
+    // The pond's corner at 0, 0 of UTM zone 32, as PROJ puts it in degrees.
+    let (x, y) = transform_point(32632, 4326, 0.0, 0.0).unwrap();
+    let corner = merged.shape_corners(1)[0].rings[0][0];
+    assert!(
+        (corner.x - x).abs() < 1e-9 && (corner.y - y).abs() < 1e-9,
+        "{corner:?}"
+    );
+
+    let table = folder.path().join("points.csv");
+    fs::write(&table, "x,y\n1,2\n").unwrap();
+    let layout = geotiffy_core::TableLayout {
+        separator: geotiffy_core::Separator::Comma,
+        decimal: geotiffy_core::DecimalMark::Point,
+        has_header: true,
+        east: 0,
+        north: 1,
+        height: None,
+    };
+    let points = geotiffy_core::PointTable::read(&table).unwrap();
+    let points = points.features(&layout, &mut go_on()).unwrap();
+    let refused = Features::merge(
+        &[("wells".to_owned(), &wells), ("points".to_owned(), &points)],
+        &mut go_on(),
+    );
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "points has no coordinate system and wells has one: say which points is in first"
+    );
+}

@@ -221,6 +221,42 @@ impl Features {
         finished(self, made, rows.len())
     }
 
+    /// One layer of the features of several, each named, in the coordinate system of the first, into which the others are
+    /// converted. Columns of the same name become one, and a column "layer" names the layer of each feature, as
+    /// [`Features::merged`] says.
+    pub fn merge(layers: &[(String, &Features)], on_progress: OnProgress) -> Result<Features> {
+        let Some((first_name, first)) = layers.first() else {
+            return Err(Error::new("no layers were given"));
+        };
+        let crs = first.info().crs.as_ref();
+        let count = layers.len() as f64;
+        let mut converted: Vec<(String, Features)> = Vec::with_capacity(layers.len());
+        for (index, (name, layer)) in layers.iter().enumerate() {
+            let in_place = match (crs, layer.info().crs.as_ref()) {
+                (Some(crs), Some(_)) => {
+                    let on_layer = &mut |done: f64| on_progress((index as f64 + done) / count);
+                    layer.reproject(crs, None, on_layer)?.features
+                }
+                (None, None) => (*layer).clone(),
+                (Some(_), None) | (None, Some(_)) => {
+                    let (with, without) = match crs {
+                        Some(_) => (first_name, name),
+                        None => (name, first_name),
+                    };
+                    return Err(Error::new(format!(
+                        "{without} has no coordinate system and {with} has one: say which {without} is in first"
+                    )));
+                }
+            };
+            converted.push((name.clone(), in_place));
+        }
+        let named: Vec<(String, &Features)> = converted
+            .iter()
+            .map(|(name, layer)| (name.clone(), layer))
+            .collect();
+        Features::merged(&named)
+    }
+
     /// The features in another coordinate system, with their heights. Fails when a corner cannot be placed in it.
     pub fn reproject(
         &self,

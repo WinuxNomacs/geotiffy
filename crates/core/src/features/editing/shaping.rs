@@ -222,6 +222,94 @@ impl Features {
         Ok(new)
     }
 
+    /// One layer of the features of all these layers, in their order, which must be in one coordinate system. Columns of the
+    /// same name become one: of whole numbers and numbers, a column of numbers; of other kinds, a column of texts. A column
+    /// "layer" (or another name when that one is taken) holds the name of the layer each feature came from. The looks that
+    /// files give their features are not kept.
+    pub(crate) fn merged(layers: &[(String, &Features)]) -> Result<Features> {
+        let Some((_, first)) = layers.first() else {
+            return Err(Error::new("no layers were given"));
+        };
+        let mut columns: Vec<crate::features::Column> = Vec::new();
+        for column in layers.iter().flat_map(|(_, layer)| &layer.info.columns) {
+            match columns.iter_mut().find(|it| it.name == column.name) {
+                Some(found) if found.holds == column.holds => {}
+                Some(found) => {
+                    found.holds = match (found.holds, column.holds) {
+                        (Holds::Whole | Holds::Number, Holds::Whole | Holds::Number) => {
+                            Holds::Number
+                        }
+                        _ => Holds::Text,
+                    }
+                }
+                None => columns.push(column.clone()),
+            }
+        }
+        let named = (["layer", "source_layer"].into_iter().map(str::to_owned))
+            .chain((2..).map(|it| format!("layer_{it}")))
+            .find(|name| columns.iter().all(|column| &column.name != name))
+            .expect("there are endless names");
+        columns.push(crate::features::Column {
+            name: named,
+            holds: Holds::Text,
+        });
+        let mut put = Vec::new();
+        for (name, layer) in layers {
+            let name: std::sync::Arc<str> = name.as_str().into();
+            for row in 0..layer.len() {
+                let mut piece = layer.piece(row, put.len() as u32);
+                let mut values: Vec<Entries> = (columns.iter())
+                    .map(|column| {
+                        let found =
+                            (layer.info.columns.iter()).position(|it| it.name == column.name);
+                        match found {
+                            Some(index) => converted(&piece.values[index], column.holds),
+                            None => Entries::empty(column.holds, 1),
+                        }
+                    })
+                    .collect();
+                *values.last_mut().expect("the column of layers") =
+                    Entries::Text(vec![Some(name.clone())]);
+                piece.values = values;
+                piece.fid = NO_FID;
+                piece.look = NO_LOOK;
+                put.push((put.len() as u32, piece));
+            }
+        }
+        let corners: usize = (put.iter())
+            .flat_map(|(_, piece)| &piece.shapes)
+            .flat_map(|shape| &shape.rings)
+            .map(Vec::len)
+            .sum();
+        let memory: usize = put.iter().map(|(_, piece)| piece.memory()).sum();
+        if corners >= u32::MAX as usize || memory > MOST_MEMORY {
+            return Err(Error::new(format!(
+                "the layers together would take more than {} MB of memory",
+                MOST_MEMORY / (1024 * 1024)
+            )));
+        }
+        let mut empty = (*first).clone();
+        empty.corners = Vec::new().into();
+        empty.heights = Vec::new().into();
+        empty.above_ground = Vec::new().into();
+        empty.rings = Vec::new().into();
+        empty.shapes = Vec::new().into();
+        empty.ends = Vec::new().into();
+        empty.fids = Vec::new().into();
+        empty.look_of = Vec::new().into();
+        empty.looks = Vec::new();
+        empty.entries = (columns.iter())
+            .map(|column| Entries::empty(column.holds, 0).into())
+            .collect();
+        empty.info.columns = columns;
+        empty.info.declared = None;
+        empty.info.table = None;
+        empty.memory = 0;
+        let (mut new, _) = rebuilt(&empty, &[], &[], &put);
+        new.memory = memory;
+        Ok(new)
+    }
+
     fn piece(&self, row: usize, id: u32) -> Piece {
         let values = (self.entries.iter().zip(&self.info.columns))
             .map(|(entries, column)| {
@@ -263,6 +351,26 @@ impl Piece {
             corners().any(|corner| !corner.height.is_nan()),
             corners().any(|corner| !corner.above_ground.is_nan()),
         )
+    }
+}
+
+/// One value, as a column of another kind holds it: a whole number as a number, a number as its shortest text.
+fn converted(value: &Entries, holds: Holds) -> Entries {
+    match (value, holds) {
+        (Entries::Whole(all), Holds::Number) => {
+            Entries::Number(all.iter().map(|it| it.map(|whole| whole as f64)).collect())
+        }
+        (Entries::Whole(all), Holds::Text) => Entries::Text(
+            (all.iter())
+                .map(|it| it.map(|whole| whole.to_string().into()))
+                .collect(),
+        ),
+        (Entries::Number(all), Holds::Text) => Entries::Text(
+            (all.iter())
+                .map(|it| it.map(|number| number.to_string().into()))
+                .collect(),
+        ),
+        _ => value.clone(),
     }
 }
 

@@ -793,7 +793,9 @@ Progress (on `vector-editing-4`):
   and fix (`checking.rs`). Tests in `crates/core/tests/shape_tools.rs` against formulas, geographiclib and PROJ, and in
   `shape_tools.rs`; each seen to fail on a break. A hole outside its outline is fixed into a polygon of its own, as GEOS's MakeValid
   by linework does.
-- **Next:** merging layers, then step 3. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
+- **Built and tested, 2026-12-23: merging layers** (`Features::merge` in `conversions.rs`, `Features::merged` in
+  `features/editing/shaping.rs`), with its test; each break seen to fail.
+- **Next:** step 3. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
 
 ### What can go wrong (each gets a test)
 
