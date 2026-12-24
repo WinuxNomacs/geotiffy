@@ -13,7 +13,13 @@ use super::{
 };
 use crate::engine;
 use crate::error::{Error, Result, printable};
-use crate::features::{Entry, Features};
+use crate::features::updating::described;
+use crate::features::{Entry, Features, GeometryKind};
+
+mod reshaping;
+
+pub(in crate::features) use reshaping::Measured;
+use reshaping::Shaped;
 
 /// How many times its own size the files in a KMZ may unpack to, besides [`MOST_BYTES`]. More means harm: a zip bomb.
 const MOST_UNPACKING: u64 = 100;
@@ -197,8 +203,10 @@ fn check(
     first: &Features,
     now: &Features,
     origins: &[Option<usize>],
+    rows: &[Option<usize>],
 ) -> Result<()> {
-    let kind = Kind::of(markup, first.info.layer.as_deref());
+    let layer = first.info.layer.as_deref();
+    let kind = Kind::of(markup, layer);
     if markup == Markup::Gpx {
         for column in &now.info.columns {
             let name = column.name.as_str();
@@ -223,9 +231,10 @@ fn check(
             }
             let is_changed = match fates[original] {
                 Fate::Gone => true,
-                Fate::Kept(index) => {
-                    (0..now.len()).any(|row| now.entry(row, index) != first.entry(row, original))
-                }
+                Fate::Kept(index) => (0..now.len()).any(|row| match rows[row] {
+                    Some(origin) => now.entry(row, index) != first.entry(origin, original),
+                    None => now.entry(row, index).is_some(),
+                }),
             };
             if is_changed {
                 return Err(Error::new(format!(
@@ -246,6 +255,70 @@ fn check(
                     printable(&now.info.columns[column].name)
                 )));
             }
+        }
+    }
+    let mode_column = (now.info.columns.iter()).position(|column| column.name == "altitudeMode");
+    for (row, origin) in rows.iter().enumerate() {
+        let shapes = now.shape_corners(row);
+        if origin.is_some_and(|origin| first.shape_corners(origin) == shapes) {
+            continue;
+        }
+        let number = row + 1;
+        if markup != Markup::Gpx {
+            let mode = mode_column
+                .and_then(|column| now.entry(row, column))
+                .map(text_of);
+            let needed = shapes.first().and_then(|shape| Measured::of(shape).mode());
+            if let (Some(mode), Some(needed)) = (mode, needed)
+                && mode.trim() != needed
+            {
+                return Err(Error::new(format!(
+                    "the altitudeMode of feature {number} is \"{}\", which does not fit its heights: it would be \"{needed}\"",
+                    printable(&mode)
+                )));
+            }
+            continue;
+        }
+        if layer == Some("track_points") && origin.is_none() {
+            return Err(Error::new(
+                "a point of a track cannot be added among the track points: it belongs to a track, in the layer \"tracks\"",
+            ));
+        }
+        let shape = now.geometry_kind(row);
+        let (what, holds, fits) = match layer {
+            Some("routes") => (
+                "a route",
+                "one line",
+                matches!(shape, GeometryKind::None | GeometryKind::Line),
+            ),
+            Some("tracks") => (
+                "a track",
+                "lines",
+                matches!(
+                    shape,
+                    GeometryKind::None | GeometryKind::Line | GeometryKind::MultiLine
+                ),
+            ),
+            Some("track_points") => (
+                "a point of a track",
+                "one point",
+                shape == GeometryKind::Point,
+            ),
+            _ => ("a waypoint", "one point", shape == GeometryKind::Point),
+        };
+        if !fits {
+            return Err(Error::new(format!(
+                "{what} of a GPX file is {holds}, and feature {number} is {}: save the features as a new file instead",
+                described(shape)
+            )));
+        }
+        if shapes
+            .iter()
+            .any(|shape| Measured::of(shape) == Measured::Ground)
+        {
+            return Err(Error::new(format!(
+                "a GPX file holds heights above the sea only, and feature {number} has heights above the ground: save the features as a new file instead"
+            )));
         }
     }
     Ok(())
@@ -270,10 +343,11 @@ pub(in crate::features) fn not_kept(
     first: &Features,
     now: &Features,
     origins: &[Option<usize>],
+    rows: &[Option<usize>],
 ) -> Result<Vec<String>> {
     let path = first.info.path.as_path();
     let markup = Markup::of(path).ok_or_else(|| Error::new("it is not a KML, KMZ or GPX file"))?;
-    check(markup, first, now, origins)?;
+    check(markup, first, now, origins, rows)?;
     let kind = Kind::of(markup, first.info.layer.as_deref());
     let mut lost = Vec::new();
     let (bytes, _) = bytes_of(path, markup)?;
@@ -303,11 +377,12 @@ pub(in crate::features) fn rewrite(
     first: &Features,
     now: &Features,
     origins: &[Option<usize>],
+    rows: &[Option<usize>],
     result: &Path,
 ) -> Result<()> {
     let path = first.info.path.as_path();
     let markup = Markup::of(path).ok_or_else(|| Error::new("it is not a KML, KMZ or GPX file"))?;
-    check(markup, first, now, origins)?;
+    check(markup, first, now, origins, rows)?;
     let (bytes, _) = bytes_of(path, markup)?;
     let encoding = not_utf8(&bytes);
     let has_mark = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
@@ -324,11 +399,55 @@ pub(in crate::features) fn rewrite(
         edits.extend(declaration(&text));
     }
     let fates = fates(first, now, origins);
-    for (row, spots) in spotted.iter().enumerate() {
-        edits.extend(feature(
-            &text, kind, spots, row, first, now, &fates, origins,
-        )?);
+    // The file keeps its features in their order, and so does an edit.
+    let mut is_kept = vec![false; first.len()];
+    let mut last = None;
+    for &origin in rows.iter().flatten() {
+        if last.is_some_and(|last| origin <= last) {
+            return Err(Error::new(
+                "its features would change their order, which is not written",
+            ));
+        }
+        is_kept[origin] = true;
+        last = Some(origin);
     }
+    let mode_column = (now.info.columns.iter()).position(|column| column.name == "altitudeMode");
+    for (row, origin) in rows.iter().enumerate() {
+        let Some(origin) = *origin else {
+            continue;
+        };
+        let spots = &spotted[origin];
+        let (old, new) = (first.shape_corners(origin), now.shape_corners(row));
+        let shaped = match (old == new, kind) {
+            (true, _) => Shaped::default(),
+            (false, Kind::Placemark) => {
+                let mode = mode_column
+                    .and_then(|column| now.entry(row, column))
+                    .map(text_of);
+                reshaping::kml(&text, spots, &old, &new, mode.as_deref())
+            }
+            (false, Kind::Point | Kind::Line) => {
+                reshaping::gpx(&text, kind, layer, spots, &old, &new)?
+            }
+        };
+        let at = Rows {
+            first: origin,
+            now: row,
+        };
+        edits.extend(feature(
+            &text, kind, spots, at, first, now, &fates, origins, &shaped,
+        )?);
+        edits.extend(shaped.edits);
+    }
+    for (origin, spots) in spotted.iter().enumerate() {
+        if !is_kept[origin] {
+            edits.push(Edit {
+                at: with_line(&text, &whole(&spots.feature)),
+                text: String::new(),
+            });
+        }
+    }
+    edits.extend(added(&text, kind, layer, &spotted, rows, now)?);
     let mut written = applied(&text, edits)?;
     if has_mark {
         written.insert(0, '\u{FEFF}');
@@ -471,12 +590,19 @@ fn feature(
     text: &str,
     kind: Kind,
     spots: &Spots,
-    row: usize,
+    at: Rows,
     first: &Features,
     now: &Features,
     fates: &[Fate],
     origins: &[Option<usize>],
+    shaped: &Shaped,
 ) -> Result<Vec<Edit>> {
+    let Rows {
+        first: origin,
+        now: row,
+    } = at;
+    let is_inside =
+        |spot: &Spot| (shaped.inside.iter()).any(|range| range.contains(&spot.element.start));
     let spot = |name: &str| -> Option<&Spot> {
         spots
             .values
@@ -492,11 +618,14 @@ fn feature(
         let (value, is_changed) = match *fate {
             Fate::Kept(column) => (
                 now.entry(row, column),
-                now.entry(row, column) != first.entry(row, original),
+                now.entry(row, column) != first.entry(origin, original),
             ),
             Fate::Gone => (None, true),
         };
-        if !is_changed {
+        if !is_changed || spot(name).is_some_and(is_inside) {
+            continue;
+        }
+        if spot(name).is_none() && shaped.written.contains(&name) {
             continue;
         }
         match (value.map(text_of), spot(name)) {
@@ -518,19 +647,23 @@ fn feature(
             (None, None) => {}
         }
     }
-    for (column, origin) in origins.iter().enumerate() {
+    for (column, original) in origins.iter().enumerate() {
         let name = now.info.columns[column].name.as_str();
-        let is_new = origin.is_none_or(|original| fates[original] == Fate::Gone);
-        if is_new && let Some(value) = now.entry(row, column) {
+        let is_new = original.is_none_or(|original| fates[original] == Fate::Gone);
+        if is_new
+            && !shaped.written.contains(&name)
+            && let Some(value) = now.entry(row, column)
+        {
             new.push((name, text_of(value)));
         }
     }
-    let is_gone = |at: usize| gone.iter().any(|range| range.contains(&at));
+    new.extend((shaped.values.iter()).map(|(name, value)| (name.as_str(), value.clone())));
+    let is_gone = |at: usize| (gone.iter().chain(&shaped.gone)).any(|range| range.contains(&at));
     edits.extend(gone.iter().map(|holder| Edit {
         at: with_line(text, holder),
         text: String::new(),
     }));
-    if new.is_empty() {
+    if new.is_empty() && shaped.own.is_empty() {
         return Ok(edits);
     }
     // Before the first element that comes later, or last.
@@ -548,6 +681,7 @@ fn feature(
     let rank_of = |name: &str| kind.rank(name);
     let (own, in_bag): (Vec<_>, Vec<_>) = new.into_iter().partition(|(name, _)| kind.is_own(name));
     let mut own = own;
+    own.extend((shaped.own.iter()).map(|(name, value)| (name.as_str(), value.clone())));
     own.sort_by_key(|(name, _)| kind.rank(name));
     for (name, value) in &own {
         let element = format!("<{name}>{}</{name}>", escaped(value));
@@ -584,6 +718,170 @@ fn feature(
         }
     }
     Ok(edits)
+}
+
+/// The rows of a feature: as the file has it, and as it is now.
+#[derive(Debug, Clone, Copy)]
+struct Rows {
+    first: usize,
+    now: usize,
+}
+
+/// The whole of an element.
+fn whole(element: &Element) -> Range<usize> {
+    let end = element.end.as_ref().map_or(element.start.end, |it| it.end);
+    element.start.start..end
+}
+
+/// Where new features go: after the feature of the file that comes before them now, or else before the one after them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Anchor {
+    After(usize),
+    Before(usize),
+}
+
+/// The edits that add the new features, each beside a feature of the file that is still there, so that the file has them
+/// in the order they have now. When none is, they go where the last one was.
+fn added(
+    text: &str,
+    kind: Kind,
+    layer: Option<&str>,
+    spotted: &[Spots],
+    rows: &[Option<usize>],
+    now: &Features,
+) -> Result<Vec<Edit>> {
+    let mut groups: Vec<(Anchor, Vec<usize>)> = Vec::new();
+    for (row, origin) in rows.iter().enumerate() {
+        if origin.is_some() {
+            continue;
+        }
+        let earlier = rows[..row].iter().rev().find_map(|it| *it);
+        let later = || rows[row..].iter().find_map(|it| *it);
+        let anchor = match (earlier, later()) {
+            (Some(origin), _) => Anchor::After(origin),
+            (None, Some(origin)) => Anchor::Before(origin),
+            (None, None) => Anchor::After(spotted.len() - 1),
+        };
+        match groups.last_mut() {
+            Some((last, features)) if *last == anchor => features.push(row),
+            _ => groups.push((anchor, vec![row])),
+        }
+    }
+    let mut edits = Vec::new();
+    for (anchor, features) in groups {
+        let (Anchor::After(origin) | Anchor::Before(origin)) = anchor;
+        let element = &spotted[origin].feature;
+        let indent = indent_before(text, element.start.start);
+        let written = features
+            .iter()
+            .map(|&row| new_feature(kind, layer, now, row, indent))
+            .collect::<Result<Vec<String>>>()?;
+        let pieces = written.iter();
+        edits.push(match (anchor, indent) {
+            (Anchor::After(_), Some(indent)) => {
+                let end = whole(element).end;
+                Edit {
+                    at: end..end,
+                    text: pieces.map(|piece| format!("\n{indent}{piece}")).collect(),
+                }
+            }
+            (Anchor::Before(_), Some(indent)) => Edit {
+                at: element.start.start..element.start.start,
+                text: pieces.map(|piece| format!("{piece}\n{indent}")).collect(),
+            },
+            (Anchor::After(_), None) => {
+                let end = whole(element).end;
+                Edit {
+                    at: end..end,
+                    text: written.concat(),
+                }
+            }
+            (Anchor::Before(_), None) => Edit {
+                at: element.start.start..element.start.start,
+                text: written.concat(),
+            },
+        });
+    }
+    Ok(edits)
+}
+
+/// A new feature as the file writes it, at `indent`.
+fn new_feature(
+    kind: Kind,
+    layer: Option<&str>,
+    now: &Features,
+    row: usize,
+    indent: Option<&str>,
+) -> Result<String> {
+    let shapes = now.shape_corners(row);
+    let inner = reshaping::inner(indent);
+    let inner = inner.as_deref();
+    let mut own: Vec<(&str, String)> = Vec::new();
+    let mut in_bag: Vec<(&str, String)> = Vec::new();
+    let mut mode = None;
+    for (column, about) in now.info.columns.iter().enumerate() {
+        let Some(value) = now.entry(row, column).map(text_of) else {
+            continue;
+        };
+        let name = about.name.as_str();
+        match name {
+            "altitudeMode" if kind == Kind::Placemark && !shapes.is_empty() => mode = Some(value),
+            _ if kind.is_own(name) => own.push((name, value)),
+            _ => in_bag.push((name, value)),
+        }
+    }
+    own.sort_by_key(|(name, _)| kind.rank(name));
+    let mut children: Vec<String> = (own.iter())
+        .map(|(name, value)| format!("<{name}>{}</{name}>", escaped(value)))
+        .collect();
+    if !in_bag.is_empty() {
+        let values: Vec<String> = (in_bag.iter())
+            .map(|(name, value)| match kind {
+                Kind::Placemark => format!(
+                    "<Data name=\"{}\"><value>{}</value></Data>",
+                    escape(*name),
+                    escaped(value)
+                ),
+                Kind::Point | Kind::Line => format!("<{name}>{}</{name}>", escaped(value)),
+            })
+            .collect();
+        let bag = kind.bag();
+        children.push(reshaping::nested(
+            &format!("<{bag}>"),
+            &values,
+            &format!("</{bag}>"),
+            inner,
+        ));
+    }
+    let lines = || shapes.iter().flat_map(|shape| shape.rings.iter());
+    Ok(match (kind, layer) {
+        (Kind::Placemark, _) => {
+            let geometry = reshaping::kml_geometry(&shapes, mode.as_deref());
+            if !geometry.is_empty() {
+                children.push(geometry);
+            }
+            reshaping::nested("<Placemark>", &children, "</Placemark>", indent)
+        }
+        (Kind::Point, _) => {
+            let corner = lines()
+                .flatten()
+                .next()
+                .ok_or_else(|| Error::new("a point needs a place"))?;
+            reshaping::gpx_point("wpt", corner, &children, indent)
+        }
+        (Kind::Line, Some("routes")) => {
+            children.extend(
+                lines()
+                    .flatten()
+                    .map(|corner| reshaping::gpx_point("rtept", corner, &[], None)),
+            );
+            reshaping::nested("<rte>", &children, "</rte>", indent)
+        }
+        (Kind::Line, _) => {
+            children.extend(lines().map(|line| reshaping::gpx_segment(line, inner)));
+            reshaping::nested("<trk>", &children, "</trk>", indent)
+        }
+    })
 }
 
 // --- A KMZ ---

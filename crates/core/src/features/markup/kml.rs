@@ -165,6 +165,9 @@ struct Shaping {
     is_broken: bool,
     /// Where its `altitudeMode` is, when that is asked for.
     mode_spot: Option<Spot>,
+    /// Where the text of `coordinates` of its outline is, and of each of `rings`, when that is asked for.
+    outline_at: Option<Range<usize>>,
+    rings_at: Vec<Option<Range<usize>>>,
 }
 
 /// A `Placemark` that is being read.
@@ -255,6 +258,21 @@ pub(super) fn read(
     })
 }
 
+/// The elements of KML that are a shape, or hold shapes, right in a placemark.
+fn is_geometry(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"Point"
+            | b"LineString"
+            | b"LinearRing"
+            | b"Polygon"
+            | b"MultiGeometry"
+            | b"Model"
+            | b"Track"
+            | b"MultiTrack"
+    )
+}
+
 /// The elements of KML that are a shape.
 fn is_shape(name: &[u8], path: &[&[u8]]) -> bool {
     match name {
@@ -326,6 +344,40 @@ impl Kml<'_> {
         }
         if shaping.is_broken || !reading.is_wanted {
             return;
+        }
+        // Where the text of each run of corners is, in the order the runs are kept below.
+        if let Some(spots) = &mut reading.spots {
+            let rings = &mut spots.shape.rings;
+            let has_corners = |ring: &Ring| !ring.is_empty();
+            match shaping.kind {
+                ShapeKind::Points => {
+                    if shaping.rings.iter().any(has_corners) {
+                        let one = match shaping.rings_at.as_slice() {
+                            [one] => one.clone(),
+                            _ => None,
+                        };
+                        rings.push(one);
+                    }
+                }
+                ShapeKind::Line => {
+                    let runs = shaping.rings.iter().zip(&shaping.rings_at);
+                    rings.extend(
+                        runs.filter(|(ring, _)| has_corners(ring))
+                            .map(|(_, at)| at.clone()),
+                    );
+                }
+                ShapeKind::Polygon => {
+                    if shaping.outline.as_ref().is_some_and(has_corners) {
+                        rings.push(shaping.outline_at.clone());
+                        let holes = shaping.rings.iter().zip(&shaping.rings_at);
+                        rings.extend(
+                            holes
+                                .filter(|(ring, _)| has_corners(ring))
+                                .map(|(_, at)| at.clone()),
+                        );
+                    }
+                }
+            }
         }
         let mode = shaping.mode.as_deref().map(str::trim);
         let (is_absolute, is_above_ground) =
@@ -449,6 +501,8 @@ impl<'a> Handler<'a> for Kml<'_> {
                 rings: Vec::new(),
                 is_broken: false,
                 mode_spot: None,
+                outline_at: None,
+                rings_at: Vec::new(),
             });
         }
         if matches!(name, b"Data" | b"SimpleData") {
@@ -461,6 +515,13 @@ impl<'a> Handler<'a> for Kml<'_> {
     fn end(&mut self, path: &[&'a [u8]], text: &str, _: bool, tags: &Tags) -> Result<()> {
         let name = path[path.len() - 1];
         let parent: &[u8] = path.len().checked_sub(2).map_or(b"", |at| path[at]);
+        if let Some(reading) = &mut self.reading
+            && let Some(spots) = &mut reading.spots
+            && path.len() == reading.depth + 1
+            && is_geometry(name)
+        {
+            spots.shape.geometry.push(tags.whole());
+        }
         match name {
             b"name" if matches!(parent, b"Document" | b"Folder") => {
                 let text = text.trim();
@@ -483,6 +544,7 @@ impl<'a> Handler<'a> for Kml<'_> {
                     if let Some(spots) = &mut reading.spots {
                         spots.feature.end = tags.end.clone();
                     }
+                    joined_points(&mut reading.place);
                     let place = reading.is_wanted.then(|| {
                         let styles = self.known.unwrap_or(&self.styles);
                         let named = reading
@@ -677,10 +739,17 @@ impl<'a> Handler<'a> for Kml<'_> {
                     shaping.is_broken = true;
                     return Ok(());
                 };
+                let at = (tags.end.as_ref()).map(|end| tags.start.end..end.start);
                 let boundary = path.len().checked_sub(3).map(|at| path[at]);
                 match boundary {
-                    Some(b"outerBoundaryIs") => shaping.outline = Some(ring),
-                    _ => shaping.rings.push(ring),
+                    Some(b"outerBoundaryIs") => {
+                        shaping.outline = Some(ring);
+                        shaping.outline_at = at;
+                    }
+                    _ => {
+                        shaping.rings.push(ring);
+                        shaping.rings_at.push(at);
+                    }
                 }
             }
             // Google's tracks: one corner in each, its numbers separated by spaces.
@@ -700,7 +769,10 @@ impl<'a> Handler<'a> for Kml<'_> {
                 };
                 match shaping.rings.last_mut() {
                     Some(ring) => ring.push(corner),
-                    None => shaping.rings.push(vec![corner]),
+                    None => {
+                        shaping.rings.push(vec![corner]);
+                        shaping.rings_at.push(None);
+                    }
                 }
             }
             // Where a model of a building or the like stands: a point.
@@ -710,6 +782,7 @@ impl<'a> Handler<'a> for Kml<'_> {
                 };
                 if shaping.rings.is_empty() {
                     shaping.rings.push(vec![(f64::NAN, f64::NAN, f64::NAN)]);
+                    shaping.rings_at.push(None);
                 }
                 let corner = &mut shaping.rings[0][0];
                 let number = numeral(text).unwrap_or(f64::NAN);
@@ -723,4 +796,24 @@ impl<'a> Handler<'a> for Kml<'_> {
         }
         Ok(())
     }
+}
+
+/// The points of a place that has only points are one shape of several, as other files keep them, when their heights are
+/// all measured from the same.
+fn joined_points(place: &mut Place) {
+    let shapes = &place.shapes;
+    let above = |shape: usize| place.above_ground.get(shape).copied().unwrap_or(false);
+    let is_alike = (0..shapes.len()).all(|shape| above(shape) == above(0));
+    if shapes.len() < 2 || !is_alike || shapes.iter().any(|(kind, _)| *kind != ShapeKind::Points) {
+        return;
+    }
+    let is_above = above(0);
+    let rings = std::mem::take(&mut place.shapes)
+        .into_iter()
+        .flat_map(|(_, rings)| rings);
+    place.shapes = vec![(ShapeKind::Points, rings.collect())];
+    place.above_ground = match is_above {
+        true => vec![true],
+        false => Vec::new(),
+    };
 }

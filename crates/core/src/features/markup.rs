@@ -28,7 +28,7 @@ mod kml;
 mod rewriting;
 
 pub(crate) use kml::Overlay;
-pub(super) use rewriting::{not_kept, rewrite};
+pub(super) use rewriting::{Measured, not_kept, rewrite};
 
 /// How deep elements may be nested. KML nests folders in folders, but never nearly so deep.
 pub(crate) const MOST_DEPTH: usize = 100;
@@ -133,6 +133,38 @@ pub(super) struct Spots {
     pub(super) bag: Option<Element>,
     /// By the name of the column: the first element with text, or else the first one.
     pub(super) values: Vec<(String, Spot)>,
+    pub(super) shape: ShapeSpots,
+}
+
+/// Where the shapes of a feature are in the text, so that they can be written anew.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ShapeSpots {
+    /// KML: each shape right in the placemark, whole. A `MultiGeometry` is one.
+    pub(super) geometry: Vec<Range<usize>>,
+    /// KML: the text of the `coordinates` of each run of corners of its shapes, in their order. `None` for one that is not
+    /// read from a `coordinates` of its own: a point of several, a track of Google's, a model.
+    pub(super) rings: Vec<Option<Range<usize>>>,
+    /// GPX: the runs of points. A waypoint or a point of a track is one of itself, a route one, and a track one for each
+    /// segment.
+    pub(super) runs: Vec<Run>,
+}
+
+/// A run of points of GPX, in the element that holds them: a `trkseg`, or else the feature.
+#[derive(Debug, Clone)]
+pub(super) struct Run {
+    pub(super) element: Tags,
+    pub(super) points: Vec<PointSpot>,
+}
+
+/// Where a point of GPX is in the text, and where it is on the ground, as it was read.
+#[derive(Debug, Clone)]
+pub(super) struct PointSpot {
+    pub(super) element: Tags,
+    pub(super) corner: (f64, f64, f64),
+    /// The values of its attributes `lat` and `lon`, between their quotes.
+    pub(super) lat: Option<Range<usize>>,
+    pub(super) lon: Option<Range<usize>>,
+    pub(super) ele: Option<Spot>,
 }
 
 impl Spots {

@@ -664,7 +664,17 @@ Progress (on `vector-editing-3`):
   again as it writes them, so the read-back check matches them by number, and the editing takes the new numbers. A GeoPackage layer
   or Shapefile refuses a kind of shape it does not declare (a GeoPackage layer of points takes no multipoint, a Shapefile of lines or
   polygons takes several in one); GeoJSON takes any. Points merged are one shape of several points, as files read them back.
-- **Next:** KML, KMZ and GPX.
+- **Built and tested, 2026-12-23: saving shapes into KML, KMZ and GPX** (`features/markup/rewriting/reshaping.rs`, the readers note where
+  shapes and points lie; 4 tests in `crates/core/tests/editing_shapes.rs`, seen to fail on fourteen breaks). Corners are written in the
+  text where they are while a shape keeps its kinds and runs, so the rest of the file stays as it was to the byte; a shape that changes
+  its kind or runs is written anew, which loses what KML says of it besides its corners and `altitudeMode` (such as `extrude`). Heights
+  say they are `absolute` or `relativeToGround`, and an altitudeMode that would drop them is refused. A removed feature goes with its
+  line; a new one goes beside the feature before it (or after it), so the file keeps the order of the edits. Points of a placemark are
+  now read as one shape of several, as other files keep them. In GPX the points of routes and tracks that did not move are left as they
+  are, those moved keep what else they hold, and a merged track gets a segment for each line; each layer refuses what it cannot hold (a
+  waypoint is one point, a route one line, a track point cannot be added), and heights above the ground. The read-back check now
+  compares shapes and heights too.
+- **Next:** CSV and TXT.
 
 ### What can go wrong (each gets a test)
 

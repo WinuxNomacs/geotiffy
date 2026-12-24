@@ -253,3 +253,283 @@ fn a_shapefile_keeps_moved_and_removed_points_and_refuses_other_kinds() {
     editing.save(&mut go_on()).unwrap();
     assert_eq!(listed(&read(&path)).len(), 3);
 }
+
+const FIELD: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Field</name>
+    <Style id="red"><LineStyle><color>ff0000ff</color></LineStyle></Style>
+    <Placemark>
+      <name>gate</name>
+      <styleUrl>#red</styleUrl>
+      <Point><coordinates>1,1</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>fence</name>
+      <LineString><tessellate>1</tessellate><coordinates>0,0 1,0 2,0</coordinates></LineString>
+    </Placemark>
+    <Placemark>
+      <name>barn</name>
+      <Polygon><altitudeMode>absolute</altitudeMode><outerBoundaryIs><LinearRing><coordinates>0,0,5 1,0,5 1,1,5 0,0,5</coordinates></LinearRing></outerBoundaryIs></Polygon>
+    </Placemark>
+  </Document>
+</kml>
+"#;
+
+#[test]
+fn a_kml_moves_corners_in_its_text_and_keeps_everything_else_to_the_byte() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("field.kml");
+    fs::write(&path, FIELD).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    let moved = VectorEdit::Move {
+        features: vec![0],
+        by: (0.5, 0.0),
+    };
+    editing.edit(&moved).unwrap();
+    let fence = shape(
+        ShapeKind::Line,
+        &[(0.0, 0.0), (1.0, 0.0), (1.5, 0.5), (2.0, 0.0)],
+    );
+    let reshaped = VectorEdit::Reshape {
+        features: vec![(1, vec![fence])],
+    };
+    editing.edit(&reshaped).unwrap();
+    editing.save(&mut go_on()).unwrap();
+    let expected = FIELD
+        .replace("<coordinates>1,1<", "<coordinates>1.5,1<")
+        .replace("0,0 1,0 2,0", "0,0 1,0 1.5,0.5 2,0");
+    assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+}
+
+#[test]
+fn a_kml_takes_out_removed_placemarks_and_writes_new_and_merged_ones_beside_their_neighbours() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("field.kml");
+    fs::write(&path, FIELD).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    // A height that no value says what it is measured from is from the sea.
+    let mut well = shape(ShapeKind::Points, &[(3.0, 3.0)]);
+    well.rings[0][0].height = 2.0;
+    editing.edit(&new_feature("well", well)).unwrap();
+    editing
+        .edit(&VectorEdit::Remove { features: vec![1] })
+        .unwrap();
+    editing.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("fence"), "{text}");
+    let well = "\n    <Placemark>\n      <name>well</name>\n      <Point><altitudeMode>absolute</altitudeMode><coordinates>3,3,2</coordinates></Point>\n    </Placemark>\n  </Document>";
+    assert!(text.contains(well), "{text}");
+    assert!(text.contains("<Style id=\"red\">"), "{text}");
+
+    // Taken back after it was saved, the fence is new to the file, and goes where it was.
+    assert!(editing.undo());
+    editing.save(&mut go_on()).unwrap();
+    let names: Vec<Option<String>> = listed(&read(&path)).into_iter().map(|it| it.0).collect();
+    let names: Vec<Option<&str>> = names.iter().map(Option::as_deref).collect();
+    assert_eq!(
+        names,
+        [Some("gate"), Some("fence"), Some("barn"), Some("well")]
+    );
+
+    // Points merged are several of one placemark; a polygon given another shape is written anew, with its heights.
+    editing
+        .edit(&VectorEdit::Merge {
+            features: vec![0, 3],
+        })
+        .unwrap();
+    let mut roof = shape(ShapeKind::Line, &[(0.0, 0.0), (1.0, 1.0)]);
+    for corner in &mut roof.rings[0] {
+        corner.height = 7.5;
+    }
+    let reshaped = VectorEdit::Reshape {
+        features: vec![(2, vec![roof])],
+    };
+    editing.edit(&reshaped).unwrap();
+    editing.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("<MultiGeometry><Point><altitudeMode>absolute</altitudeMode><coordinates>1,1</coordinates></Point><Point><altitudeMode>absolute</altitudeMode><coordinates>3,3,2</coordinates></Point></MultiGeometry>"),
+        "{text}"
+    );
+    assert!(
+        text.contains("<LineString><altitudeMode>absolute</altitudeMode><coordinates>0,0,7.5 1,1,7.5</coordinates></LineString>"),
+        "{text}"
+    );
+    let back = read(&path);
+    let gate = (
+        Some("gate".to_owned()),
+        vec![(ShapeKind::Points, vec![(1.0, 1.0), (3.0, 3.0)])],
+    );
+    assert_eq!(listed(&back)[0], gate);
+    assert_eq!(back.shape_corners(2)[0].rings[0][1].height, 7.5);
+
+    // Heights that the altitudeMode would drop are refused.
+    let mode = (back.info().columns.iter())
+        .position(|column| column.name == "altitudeMode")
+        .unwrap();
+    let flat = VectorEdit::Set {
+        feature: 2,
+        column: mode,
+        value: "clampToGround".to_owned(),
+    };
+    editing.edit(&flat).unwrap();
+    let moved = VectorEdit::Move {
+        features: vec![2],
+        by: (1.0, 0.0),
+    };
+    editing.edit(&moved).unwrap();
+    let refused = editing.save(&mut go_on()).unwrap_err().to_string();
+    assert!(
+        refused.ends_with(
+            "the altitudeMode of feature 3 is \"clampToGround\", which does not fit its heights: it would be \"absolute\""
+        ),
+        "{refused}"
+    );
+}
+
+const WALK: &str = r#"<?xml version="1.0"?>
+<gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+  <wpt lat="45.5" lon="3.5"><ele>812.5</ele><name>Spring</name></wpt>
+  <wpt lat="45.6" lon="3.6"><name>Hut</name></wpt>
+  <rte><name>Plan</name>
+    <rtept lat="45" lon="3"><ele>800</ele><name>Start</name></rtept>
+    <rtept lat="45.5" lon="3.5"/>
+  </rte>
+  <trk><name>Morning</name>
+    <trkseg>
+      <trkpt lat="45" lon="3"><ele>800</ele><time>2026-05-01T10:00:00Z</time></trkpt>
+      <trkpt lat="45.25" lon="3.25"><ele>801</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>
+"#;
+
+#[test]
+fn a_gpx_file_moves_points_in_place_and_adds_waypoints_route_points_and_segments() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("walk.gpx");
+    fs::write(&path, WALK).unwrap();
+
+    let mut waypoints = VectorEditing::new(&read_layer(&path, "waypoints"));
+    let moved = VectorEdit::Move {
+        features: vec![0],
+        by: (0.25, 0.25),
+    };
+    waypoints.edit(&moved).unwrap();
+    let mut hut = shape(ShapeKind::Points, &[(3.6, 45.6)]);
+    hut.rings[0][0].height = 900.0;
+    let raised = VectorEdit::Reshape {
+        features: vec![(1, vec![hut])],
+    };
+    waypoints.edit(&raised).unwrap();
+    waypoints
+        .edit(&new_feature(
+            "Well",
+            shape(ShapeKind::Points, &[(3.75, 45.75)]),
+        ))
+        .unwrap();
+    waypoints.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let expected = "  <wpt lat=\"45.75\" lon=\"3.75\"><ele>812.5</ele><name>Spring</name></wpt>\n  <wpt lat=\"45.6\" lon=\"3.6\"><ele>900</ele><name>Hut</name></wpt>\n  <wpt lat=\"45.75\" lon=\"3.75\">\n    <name>Well</name>\n  </wpt>\n  <rte>";
+    assert!(text.contains(expected), "{text}");
+
+    let mut routes = VectorEditing::new(&read_layer(&path, "routes"));
+    let plan = shape(ShapeKind::Line, &[(3.0, 45.0), (3.25, 45.25), (3.5, 45.5)]);
+    let reshaped = VectorEdit::Reshape {
+        features: vec![(0, vec![plan])],
+    };
+    routes.edit(&reshaped).unwrap();
+    routes.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let expected = "<name>Start</name></rtept>\n    <rtept lat=\"45.25\" lon=\"3.25\"/>\n    <rtept lat=\"45.5\" lon=\"3.5\"/>";
+    assert!(text.contains(expected), "{text}");
+    let shorter = shape(ShapeKind::Line, &[(3.25, 45.25), (3.5, 45.5)]);
+    let reshaped = VectorEdit::Reshape {
+        features: vec![(0, vec![shorter])],
+    };
+    routes.edit(&reshaped).unwrap();
+    routes.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let expected = "<rte><name>Plan</name>\n    <rtept lat=\"45.25\" lon=\"3.25\"/>\n    <rtept lat=\"45.5\" lon=\"3.5\"/>\n  </rte>";
+    assert!(text.contains(expected), "{text}");
+
+    // Moved points keep what else they hold; a line merged into the track is a segment of its own.
+    let mut tracks = VectorEditing::new(&read_layer(&path, "tracks"));
+    let moved = VectorEdit::Move {
+        features: vec![0],
+        by: (0.5, 0.5),
+    };
+    tracks.edit(&moved).unwrap();
+    tracks
+        .edit(&new_feature(
+            "Evening",
+            shape(ShapeKind::Line, &[(4.0, 46.0), (4.5, 46.5)]),
+        ))
+        .unwrap();
+    tracks
+        .edit(&VectorEdit::Merge {
+            features: vec![0, 1],
+        })
+        .unwrap();
+    tracks.save(&mut go_on()).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let expected = "<ele>801</ele></trkpt>\n    </trkseg>\n    <trkseg>\n      <trkpt lat=\"46\" lon=\"4\"/>\n      <trkpt lat=\"46.5\" lon=\"4.5\"/>\n    </trkseg>\n  </trk>";
+    assert!(text.contains(expected), "{text}");
+    assert!(
+        text.contains("<ele>800</ele><time>2026-05-01T10:00:00Z</time>"),
+        "{text}"
+    );
+    let back = read_layer(&path, "tracks");
+    assert_eq!(listed(&back), listed(tracks.features()));
+    assert_eq!(back.shape_corners(0)[0].rings[0][1].height, 801.0);
+
+    // A point of a track moves, and goes.
+    let mut points = VectorEditing::new(&read_layer(&path, "track_points"));
+    points
+        .edit(&VectorEdit::Remove { features: vec![0] })
+        .unwrap();
+    points.save(&mut go_on()).unwrap();
+    assert_eq!(read_layer(&path, "track_points").len(), 3);
+    assert!(!fs::read_to_string(&path).unwrap().contains("<time>"));
+}
+
+#[test]
+fn a_gpx_file_refuses_shapes_that_its_layers_cannot_hold() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("walk.gpx");
+    fs::write(&path, WALK).unwrap();
+    let refused = |layer: &str, edit: VectorEdit| {
+        let mut editing = VectorEditing::new(&read_layer(&path, layer));
+        editing.edit(&edit).unwrap();
+        editing.save(&mut go_on()).unwrap_err().to_string()
+    };
+    let merged = refused(
+        "waypoints",
+        VectorEdit::Merge {
+            features: vec![0, 1],
+        },
+    );
+    assert!(merged.ends_with("a waypoint of a GPX file is one point, and feature 1 is several points: save the features as a new file instead"), "{merged}");
+    let field = shape(ShapeKind::Polygon, &[(3.0, 45.0), (3.5, 45.0), (3.5, 45.5)]);
+    let polygon = refused("routes", new_feature("Field", field));
+    assert!(polygon.ends_with("a route of a GPX file is one line, and feature 2 is one polygon: save the features as a new file instead"), "{polygon}");
+    let more = NewFeature {
+        shapes: vec![shape(ShapeKind::Points, &[(3.0, 45.0)])],
+        values: Vec::new(),
+    };
+    let added = refused(
+        "track_points",
+        VectorEdit::Add {
+            features: vec![more],
+        },
+    );
+    assert!(added.ends_with("a point of a track cannot be added among the track points: it belongs to a track, in the layer \"tracks\""), "{added}");
+    let mut above = shape(ShapeKind::Points, &[(3.0, 45.0)]);
+    above.rings[0][0].above_ground = 2.0;
+    let above = refused("waypoints", new_feature("Mast", above));
+    assert!(above.ends_with("a GPX file holds heights above the sea only, and feature 3 has heights above the ground: save the features as a new file instead"), "{above}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), WALK);
+}

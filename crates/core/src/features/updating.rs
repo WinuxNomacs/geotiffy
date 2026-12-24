@@ -9,6 +9,7 @@ use gdal::vector::{Feature, FieldDefn, LayerAccess, OGRFieldType, geometry_type_
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
 use super::editing::modified;
+use super::markup::Measured;
 use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT, layer_kind_of};
 use super::{
     Entry, Features, GeometryKind, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
@@ -55,7 +56,12 @@ impl VectorEditing {
         let file = match self.saved_as()? {
             Saving::Gdal(file) => file,
             Saving::Markup(_) => {
-                return markup::not_kept(self.first(), self.features(), &self.origins());
+                return markup::not_kept(
+                    self.first(),
+                    self.features(),
+                    &self.origins(),
+                    &self.feature_origins(),
+                );
             }
             Saving::Table => {
                 return table_writing::not_kept(self.first(), self.features(), &self.origins());
@@ -140,7 +146,7 @@ impl VectorEditing {
     /// Writes the edits, and says how a table is read now.
     fn write(&self, on_progress: OnProgress) -> Result<Written> {
         let saving = self.saved_as()?;
-        if !matches!(saving, Saving::Gdal(_)) && self.has_new_shapes() {
+        if saving == Saving::Table && self.has_new_shapes() {
             return Err(Error::new(
                 "changed shapes cannot be saved into the file yet: save the features as a new file",
             ));
@@ -159,7 +165,8 @@ impl VectorEditing {
                 let new = NewFile::create_with(path, &[], &[], true)?;
                 new.copy_from(path)?;
                 let origins = self.origins();
-                markup::rewrite(first, self.features(), &origins, new.path())?;
+                let rows = self.feature_origins();
+                markup::rewrite(first, self.features(), &origins, &rows, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_by_name(new.path())?;
                 new.finish()?;
@@ -242,33 +249,47 @@ impl VectorEditing {
             ControlFlow::Continue(())
         })
         .map_err(|error| error.context("the saved file cannot be read back"))?;
-        let shown = |features: &Features, row: usize, column: usize| {
-            let entry = features.entry(row, column).map(markup_text);
-            entry.filter(|text| !text.is_empty())
-        };
-        let with_values = |features: &Features| -> Vec<(String, usize)> {
-            (0..features.info.columns.len())
-                .filter(|&column| {
-                    (0..features.len()).any(|row| shown(features, row, column).is_some())
-                })
-                .map(|column| (features.info.columns[column].name.clone(), column))
-                .collect()
-        };
-        let mut ours = with_values(now);
-        let mut theirs = with_values(&back);
-        ours.sort();
-        theirs.sort();
-        let same_columns = ours.len() == theirs.len()
-            && ours
+        // A KML says what the heights of a shape are measured from, also where no value said it.
+        let is_kml = now.info.format != "GPX";
+        let implied = |row: usize| {
+            let shapes = now.shape_corners(row);
+            let measured = shapes
                 .iter()
-                .zip(&theirs)
-                .all(|(one, other)| one.0 == other.0);
-        let same_values = same_columns
-            && (ours.iter().zip(&theirs)).all(|(&(_, one), &(_, other))| {
-                (0..now.len()).all(|row| shown(now, row, one) == shown(&back, row, other))
-            });
-        let same_corners =
-            back.len() == now.len() && *back.ends == *now.ends && *back.corners == *now.corners;
+                .map(Measured::of)
+                .find(|it| *it != Measured::Nothing);
+            measured.and_then(Measured::mode).map(str::to_owned)
+        };
+        // The columns that have values, by name, with the value of each feature.
+        let with_values = |features: &Features, is_ours: bool| {
+            let mut all: Vec<(String, Vec<Option<String>>)> = Vec::new();
+            for (column, about) in features.info.columns.iter().enumerate() {
+                let values = (0..features.len()).map(|row| {
+                    let entry = features.entry(row, column).map(markup_text);
+                    entry.filter(|text| !text.is_empty())
+                });
+                all.push((about.name.clone(), values.collect()));
+            }
+            if is_ours && is_kml {
+                let mode = match all.iter().position(|(name, _)| name == "altitudeMode") {
+                    Some(at) => at,
+                    None => {
+                        all.push(("altitudeMode".to_owned(), vec![None; features.len()]));
+                        all.len() - 1
+                    }
+                };
+                for (row, value) in all[mode].1.iter_mut().enumerate() {
+                    if value.is_none() {
+                        *value = implied(row);
+                    }
+                }
+            }
+            all.retain(|(_, values)| values.iter().any(Option::is_some));
+            all.sort();
+            all
+        };
+        let same_values = with_values(now, true) == with_values(&back, false);
+        let same_corners = back.len() == now.len()
+            && (0..now.len()).all(|row| back.shape_corners(row) == now.shape_corners(row));
         match same_corners && same_values {
             true => Ok(()),
             false => Err(Error::new(
@@ -538,7 +559,7 @@ fn fits(layer: GeometryKind, feature: GeometryKind, is_shapefile: bool) -> bool 
 }
 
 /// A kind of shape, as a message says it.
-fn described(kind: GeometryKind) -> &'static str {
+pub(super) fn described(kind: GeometryKind) -> &'static str {
     match kind {
         GeometryKind::None => "no shape",
         GeometryKind::Point => "one point",
