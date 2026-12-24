@@ -633,7 +633,7 @@ flat map; "Save as" already builds each kind of shape for GDAL (`writing.rs`, `g
   - "New layer" in the "..." menu of "Layers": a GeoPackage, GeoJSON or Shapefile by the ending chosen in the dialog, in the map's
     system, with the kind of shapes (any, for a GeoPackage), no columns at first; it opens for editing.
 - **3D:** the edits show over the ground as they are made. Moving and adding corners in 3D comes last, as its own step: a corner is picked
-  in the scene, moved over the ground, and takes the height there (see the open question on heights).
+  in the scene, moved over the ground, and takes the height there.
 - **Command line and Python:** `edit` takes `--remove-where EXPRESSION` and `--move DX,DY` (with `--where`); Python's `VectorEditing`
   gets `reshape`, `add`, `remove`, `move` and `merge`, with shapes as GeoJSON-like dicts (`__geo_interface__`), so Shapely's go in.
 - **What can go wrong:** a polygon left with fewer than 3 corners or a line with fewer than 2 is refused, with a message; a ring that
@@ -643,7 +643,12 @@ flat map; "Save as" already builds each kind of shape for GDAL (`writing.rs`, `g
 Steps, each committed when tested: feature ids and the new steps; saving through GDAL; KML, KMZ and GPX; CSV; the window (add, corners,
 move, delete, merge, snapping); copy and paste; new layers; the command line and Python; 3D; the documents and the check of the real window.
 
-Open, for the user: what the values of merged features are, and what height a corner added on the flat map takes.
+Decided by the user, 2026-12-23:
+
+- **A merged feature keeps the values of the feature selected first;** those of the others go (undo brings them back).
+- **A corner added on the flat map, in a layer with heights,** gets the height between the ends of the edge it is added on; any other new
+  corner takes the height of the raster under it named in the 3D view's "Heights from:" (or a raster chosen in the panel "Edit"), and
+  none where no raster is.
 
 ### What can go wrong (each gets a test)
 
