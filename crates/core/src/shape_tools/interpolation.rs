@@ -2,38 +2,25 @@
 //! them, or by the inverse of the distance to the nearest. Worked out in the coordinates of the result, scaled to metres where
 //! they are degrees.
 
-use std::num::NonZero;
-use std::path::{Path, PathBuf};
-use std::thread;
+use std::path::Path;
 
 use rstar::RTree;
 use rstar::primitives::{GeomWithData, Rectangle};
 
+use super::on_pixels::{Pixels, conversion_to, crs_of};
 use super::rows_of;
 use super::triangulated::{Corners, mesh_of};
-use crate::compute::join_all;
 use crate::convert::{ConvertOptions, Outlook, check_pixel_size};
-use crate::crs::{Conversion, Crs};
-use crate::cut::{Polygon, Shape};
-use crate::description::{BandDescription, Description};
 use crate::error::{Error, Result};
 use crate::features::{Entry, Features, Holds};
 use crate::identify::number_text;
 use crate::job::{OnProgress, report};
-use crate::made_by::Recording;
 use crate::numbers::Numbers;
-use crate::pixels::{Blank, NewRaster};
 use crate::raster::Window;
 use crate::triangulation::MOST_POINTS;
 
-/// The side of the parts of the raster that are worked out at once, each in a thread of its own.
-const TILE: usize = 256;
-
 /// The most points that a pixel takes its value from by distance.
 pub const MOST_NEAREST: usize = 1000;
-
-/// The mean radius of the earth, in metres, by which degrees become metres.
-const EARTH_RADIUS: f64 = 6_371_008.8;
 
 /// How far outside a triangle, as a share of it, a pixel still counts as inside: its middle may lie on an edge, which rounding
 /// moves a little.
@@ -150,15 +137,6 @@ pub struct Interpolated {
     pub height: usize,
 }
 
-/// The pixels of the result.
-struct Pixels {
-    crs: Option<Crs>,
-    transform: [f64; 6],
-    size: (usize, usize),
-    /// Pixels whose middle lies outside all of these have no value.
-    inside: Option<Vec<Polygon>>,
-}
-
 /// The points with a value, in the coordinates that the pixels are worked out in, and what was left out.
 struct Placed {
     corners: Corners,
@@ -253,76 +231,27 @@ impl Features {
         report(&mut preparing, 1, 1)?;
 
         let name = (column.as_ref()).map_or_else(|| "height".to_owned(), |(_, name)| name.clone());
-        let mut sources: Vec<&Path> = vec![self.info().path.as_path()];
-        sources.extend(options.made_from.iter().map(PathBuf::as_path));
-        let (width, height) = pixels.size;
-        let mut new = NewRaster::create(
+        let values = match column {
+            None => "heights".to_owned(),
+            Some(_) => format!("the column {name}"),
+        };
+        let new = pixels.new_raster(
+            self,
+            options,
+            Numbers::Float32,
+            Some(f64::NAN),
+            &name,
             result,
-            Blank {
-                width,
-                height,
-                numbers: Numbers::Float32,
-                position: Some(pixels.transform),
-                about: Description {
-                    crs: pixels.crs.clone(),
-                    nodata: Some(f64::NAN),
-                    bands: vec![BandDescription {
-                        name: name.clone(),
-                        ..BandDescription::default()
-                    }],
-                    metadata: Vec::new(),
-                },
-                has_opacity: false,
-                compression: options.compression,
-                layout: options.layout,
-                overwrite: options.overwrite,
-            },
-            &sources,
+            "interpolate",
+            vec![("Interpolation", how.by.words()), ("Values", values)],
         )?;
-        if options.record {
-            let values = match column {
-                None => "heights".to_owned(),
-                Some(_) => format!("the column {name}"),
-            };
-            let recording = (options.made_from.iter())
-                .fold(
-                    Recording::new("interpolate").reading_file(&self.info().path),
-                    |recording, file| recording.reading_file(file),
-                )
-                .with("Interpolation", how.by.words())
-                .with("Values", values)
-                .with_all(options.settings());
-            new.record(recording);
-        }
-
-        let tiles: Vec<Window> = (0..height)
-            .step_by(TILE)
-            .flat_map(|y| {
-                (0..width).step_by(TILE).map(move |x| Window {
-                    x,
-                    y,
-                    width: TILE.min(width - x),
-                    height: TILE.min(height - y),
-                })
-            })
-            .collect();
-        let threads = thread::available_parallelism().map_or(1, NonZero::get);
-        let (surface, pixels) = (&surface, &pixels);
-        let mut filling = |done: f64| on_progress(0.3 + done * 0.4);
-        for (round, now) in tiles.chunks(threads).enumerate() {
-            let filled = thread::scope(|scope| {
-                let threads = (now.iter())
-                    .map(|&tile| scope.spawn(move || fill(surface, pixels, tile, scale)))
-                    .collect();
-                join_all(threads)
-            });
-            for (tile, values) in now.iter().zip(filled) {
-                let bytes: Vec<u8> = values.iter().flat_map(|it| it.to_ne_bytes()).collect();
-                new.write(1, *tile, &bytes)?;
-            }
-            report(&mut filling, round * threads + now.len(), tiles.len())?;
-        }
-        new.finish(&mut |done| on_progress(0.7 + done * 0.3))?;
+        let (width, height) = pixels.size;
+        let (surface, pixels_now) = (&surface, &pixels);
+        let work = |tile: Window| {
+            let values = fill(surface, pixels_now, tile, scale);
+            values.iter().flat_map(|it| it.to_ne_bytes()).collect()
+        };
+        pixels.write_all(new, work, 0.3, on_progress)?;
         Ok(Interpolated {
             points,
             merged: corners.merged,
@@ -339,18 +268,7 @@ impl Features {
         how: &Interpolating,
         among: Option<&[usize]>,
     ) -> Result<Outlook> {
-        let pixels = self.placed(how, among)?.pixels;
-        let (width, height) = pixels.size;
-        Ok(Outlook {
-            width,
-            height,
-            bands: 1,
-            pixel_width: pixels.transform[1],
-            pixel_height: -pixels.transform[5],
-            bytes: width as u64 * height as u64 * 4,
-            resampling: None,
-            accuracy: None,
-        })
+        Ok(self.placed(how, among)?.pixels.outlook(Numbers::Float32))
     }
 
     /// The points of `among`, or of all, on the pixels of the result.
@@ -379,19 +297,8 @@ impl Features {
             )));
         }
 
-        let crs = match &options.like {
-            Some(like) => like.crs.clone(),
-            None => options.crs.clone().or_else(|| self.info().crs.clone()),
-        };
-        let conversion = match (&self.info().crs, &crs) {
-            (Some(own), Some(wanted)) => Conversion::between(own, wanted)?,
-            (None, Some(_)) => {
-                return Err(Error::new(
-                    "the layer does not say where it lies, so its points cannot be put on pixels in a coordinate system",
-                ));
-            }
-            _ => None,
-        };
+        let crs = crs_of(self, options);
+        let conversion = conversion_to(self, crs.as_ref())?;
         let mut moved = corners.places.clone();
         if let Some(conversion) = &conversion {
             conversion.convert(&mut moved);
@@ -405,18 +312,8 @@ impl Features {
             .map(|at| is_placed(at) && !corners.values[at].is_nan())
             .collect();
         let kept = (moved.iter().zip(&keep)).filter(|(_, keep)| **keep);
-        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place))?;
-
-        // Degrees across and up become metres at the middle of the pixels.
-        let scale = match pixels.crs.as_ref().is_some_and(Crs::is_geographic) {
-            true => {
-                let [_, _, _, north, _, up] = pixels.transform;
-                let middle = (north + up * pixels.size.1 as f64 / 2.0).to_radians();
-                let metres = EARTH_RADIUS.to_radians();
-                (metres * middle.cos(), metres)
-            }
-            false => (1.0, 1.0),
-        };
+        let pixels = Pixels::of(options, crs, kept.map(|(place, _)| *place), (0.0, 0.0))?;
+        let scale = pixels.scale();
         let scaled: Vec<(f64, f64)> = (moved.iter())
             .map(|&(x, y)| (x * scale.0, y * scale.1))
             .collect();
@@ -435,7 +332,7 @@ impl Features {
     }
 
     /// A column that holds numbers, and its name.
-    fn number_column(&self, column: usize) -> Result<(usize, String)> {
+    pub(super) fn number_column(&self, column: usize) -> Result<(usize, String)> {
         let columns = &self.info().columns;
         match columns.get(column) {
             Some(about) if about.holds == Holds::Text => Err(Error::new(format!(
@@ -451,98 +348,15 @@ impl Features {
     }
 }
 
-impl Pixels {
-    /// Those the options give, around the places of the points in the coordinate system of the result, `crs`.
-    fn of(
-        options: &ConvertOptions,
-        crs: Option<Crs>,
-        places: impl Iterator<Item = (f64, f64)>,
-    ) -> Result<Pixels> {
-        if let Some(like) = &options.like {
-            let across = like.grid.transform[1];
-            let inside = match &options.cut {
-                Some(cut) => Some(cut.outlines(crs.as_ref(), across / 10.0)?),
-                None => None,
-            };
-            return Ok(Pixels {
-                crs,
-                transform: like.grid.transform,
-                size: like.grid.size,
-                inside,
-            });
-        }
-        let Some(size) = options.pixel_size else {
-            return Err(Error::new(
-                "the pixels need a size, or to be those of another file",
-            ));
-        };
-        let (mut west, mut east, mut south, mut north) = (
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        );
-        let mut inside = None;
-        match &options.cut {
-            Some(cut) => {
-                let outlines = cut.outlines(crs.as_ref(), size / 10.0)?;
-                for &(x, y) in outlines.iter().flatten().flatten() {
-                    (west, east, south, north) =
-                        (west.min(x), east.max(x), south.min(y), north.max(y));
-                }
-                if matches!(cut.shape, Shape::Polygons(_)) {
-                    inside = Some(outlines);
-                }
-            }
-            None => {
-                for (x, y) in places {
-                    (west, east, south, north) =
-                        (west.min(x), east.max(x), south.min(y), north.max(y));
-                }
-            }
-        }
-        if !(west.is_finite() && south.is_finite()) {
-            return Err(Error::new("no corner of the features has a value"));
-        }
-        let (west, south) = ((west / size).floor() * size, (south / size).floor() * size);
-        let (mut east, mut north) = ((east / size).ceil() * size, (north / size).ceil() * size);
-        if east <= west {
-            east = west + size;
-        }
-        if north <= south {
-            north = south + size;
-        }
-        // A side that is not a number of pixels becomes one.
-        let count = |length: f64| (length / size).round().max(1.0);
-        let (across, up) = (count(east - west), count(north - south));
-        let most = i32::MAX as f64;
-        if across > most || up > most {
-            return Err(Error::new(format!(
-                "the result would have {across} x {up} pixels, which is too many for a file"
-            )));
-        }
-        Ok(Pixels {
-            crs,
-            transform: [west, size, 0.0, north, 0.0, -size],
-            size: (across as usize, up as usize),
-            inside,
-        })
-    }
-}
-
 /// The values of the pixels of a part of the raster, row by row.
 fn fill(surface: &Surface, pixels: &Pixels, tile: Window, scale: (f64, f64)) -> Vec<f32> {
-    let [west, across, _, north, _, up] = pixels.transform;
+    let inside = pixels.inside_of(tile);
     let mut values = Vec::with_capacity(tile.width * tile.height);
     for row in tile.y..tile.y + tile.height {
-        let y = north + (row as f64 + 0.5) * up;
-        let crossings = pixels.inside.as_ref().map(|inside| crossings(inside, y));
         for column in tile.x..tile.x + tile.width {
-            let x = west + (column as f64 + 0.5) * across;
-            let is_inside = crossings.as_ref().is_none_or(|crossings| {
-                (crossings.iter()).any(|it| it.partition_point(|&at| at < x) % 2 == 1)
-            });
-            let value = match is_inside {
+            let (x, y) = pixels.middle(column, row);
+            let at = values.len();
+            let value = match inside.as_ref().is_none_or(|inside| inside[at]) {
                 true => surface.value_at((x * scale.0, y * scale.1)),
                 false => f64::NAN,
             };
@@ -550,26 +364,6 @@ fn fill(surface: &Surface, pixels: &Pixels, tile: Window, scale: (f64, f64)) -> 
         }
     }
     values
-}
-
-/// For each polygon, from west to east, where its outlines cross the line across at `y`. A place lies in a polygon when an odd
-/// number of them are west of it.
-fn crossings(polygons: &[Polygon], y: f64) -> Vec<Vec<f64>> {
-    (polygons.iter())
-        .map(|outlines| {
-            let mut crossed = Vec::new();
-            for outline in outlines {
-                for (at, &(x0, y0)) in outline.iter().enumerate() {
-                    let (x1, y1) = outline[(at + 1) % outline.len()];
-                    if (y0 > y) != (y1 > y) {
-                        crossed.push(x0 + (y - y0) / (y1 - y0) * (x1 - x0));
-                    }
-                }
-            }
-            crossed.sort_by(f64::total_cmp);
-            crossed
-        })
-        .collect()
 }
 
 impl Surface {
@@ -668,15 +462,5 @@ mod tests {
         });
         let missed: Vec<(f64, f64)> = along.filter(|&it| shares(it, a, b, c).is_none()).collect();
         assert!(missed.is_empty(), "{missed:?}");
-    }
-
-    #[test]
-    fn a_place_lies_in_a_polygon_with_an_odd_number_of_crossings_to_its_west_and_not_in_its_hole() {
-        let outside = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
-        let hole = vec![(4.0, 4.0), (6.0, 4.0), (6.0, 6.0), (4.0, 6.0)];
-        let found = crossings(&[vec![outside, hole]], 5.0);
-        assert_eq!(found, vec![vec![0.0, 4.0, 6.0, 10.0]]);
-        let is_in = |x: f64| found[0].partition_point(|&at| at < x) % 2 == 1;
-        assert!(is_in(2.0) && !is_in(5.0) && is_in(8.0) && !is_in(11.0) && !is_in(-1.0));
     }
 }

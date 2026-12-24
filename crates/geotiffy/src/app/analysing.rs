@@ -18,6 +18,7 @@ use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::Around;
 use super::measuring::{Kind, Measuring, length_text};
+use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
 use super::shaping::{FeatureLayer, Shaping};
 use super::sources::{Candidate, Pick, Source, conversion};
@@ -51,13 +52,17 @@ enum Tool {
     Polygons,
     LineUp,
     CutAndFill,
-    /// For layers of points, lines and polygons, as the two below.
+    /// For layers of points, lines and polygons, as those below. "Distance" is for rasters too.
     Interpolate,
+    Heatmap,
+    LineDensity,
+    Rasterize,
+    Distance,
     Shapes,
 }
 
 impl Tool {
-    const ALL: [Tool; 24] = [
+    const ALL: [Tool; 28] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Sections,
@@ -81,12 +86,29 @@ impl Tool {
         Tool::LineUp,
         Tool::CutAndFill,
         Tool::Interpolate,
+        Tool::Heatmap,
+        Tool::LineDensity,
+        Tool::Rasterize,
+        Tool::Distance,
         Tool::Shapes,
     ];
 
-    /// Whether it is for layers of points, lines and polygons, and not for rasters.
+    /// Whether it is for layers of points, lines and polygons.
     fn takes_features(self) -> bool {
-        matches!(self, Tool::Interpolate | Tool::Shapes)
+        matches!(
+            self,
+            Tool::Interpolate
+                | Tool::Heatmap
+                | Tool::LineDensity
+                | Tool::Rasterize
+                | Tool::Distance
+                | Tool::Shapes
+        )
+    }
+
+    /// Whether it is for rasters.
+    fn takes_rasters(self) -> bool {
+        !self.takes_features() || self == Tool::Distance
     }
 
     fn makes_file(self) -> bool {
@@ -114,6 +136,10 @@ impl Tool {
             | Tool::Polygons
             | Tool::LineUp
             | Tool::Interpolate
+            | Tool::Heatmap
+            | Tool::LineDensity
+            | Tool::Rasterize
+            | Tool::Distance
             | Tool::Flow => true,
         }
     }
@@ -156,6 +182,10 @@ impl Tool {
             Tool::LineUp => "Line up",
             Tool::CutAndFill => "Cut and fill",
             Tool::Interpolate => "Interpolate",
+            Tool::Heatmap => "Heatmap",
+            Tool::LineDensity => "Line density",
+            Tool::Rasterize => "Rasterize",
+            Tool::Distance => "Distance",
             Tool::Shapes => "Shape tools",
         }
     }
@@ -282,6 +312,7 @@ pub struct Analysing {
     pub surveying: Surveying,
     pub computing: Computing,
     pub interpolating: Interpolating,
+    pub pixeling: Pixeling,
     pub shaping: Shaping,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
@@ -311,6 +342,7 @@ impl Analysing {
             surveying: Surveying::new(),
             computing: Computing::new(),
             interpolating: Interpolating::new(),
+            pixeling: Pixeling::new(),
             shaping: Shaping::new(),
             marked: None,
         }
@@ -318,7 +350,8 @@ impl Analysing {
 
     pub fn choose(&mut self, layer: LayerId) {
         self.pick.layer = Some(layer);
-        if self.tool.takes_features() {
+        self.pixeling.distance_layer = Some(layer);
+        if !self.tool.takes_rasters() {
             self.tool = Tool::default();
         }
     }
@@ -326,7 +359,9 @@ impl Analysing {
     /// Opens the shape tools on a layer of points, lines or polygons.
     pub fn choose_features(&mut self, layer: LayerId) {
         self.shaping.layer = Some(layer);
-        self.interpolating.layer = Some(layer);
+        self.interpolating.pick.layer = Some(layer);
+        self.pixeling.pick.layer = Some(layer);
+        self.pixeling.distance_layer = Some(layer);
         if !self.tool.takes_features() {
             self.computing.making.rest();
             self.viewing.rest();
@@ -562,15 +597,14 @@ impl Analysing {
             return;
         }
         let before = self.tool;
-        // Only the shape tools and interpolation are for points, lines and polygons, and only they are not for rasters.
         if rasters.is_empty() && !self.tool.takes_features() {
             self.tool = Tool::Shapes;
-        } else if features.is_empty() && self.tool.takes_features() {
+        } else if features.is_empty() && !self.tool.takes_rasters() {
             self.tool = Tool::default();
         }
-        let is_offered = |tool: Tool| match tool.takes_features() {
-            true => !features.is_empty(),
-            false => !rasters.is_empty(),
+        let is_offered = |tool: Tool| {
+            (tool.takes_features() && !features.is_empty())
+                || (tool.takes_rasters() && !rasters.is_empty())
         };
         choice(ui, "Tool:", self.tool.name(), |ui| {
             for tool in Tool::ALL.into_iter().filter(|&tool| is_offered(tool)) {
@@ -747,6 +781,23 @@ impl Analysing {
             Tool::Interpolate => {
                 let making = &mut self.computing.making;
                 (self.interpolating).show(ui, features, making, around, actions);
+            }
+            Tool::Heatmap => {
+                let making = &mut self.computing.making;
+                (self.pixeling).show_heatmap(ui, features, making, around, actions);
+            }
+            Tool::LineDensity => {
+                let making = &mut self.computing.making;
+                (self.pixeling).show_line_density(ui, features, making, around, actions);
+            }
+            Tool::Rasterize => {
+                let making = &mut self.computing.making;
+                (self.pixeling).show_rasterize(ui, features, making, around, actions);
+            }
+            Tool::Distance => {
+                let making = &mut self.computing.making;
+                let layers = (rasters, features);
+                (self.pixeling).show_distance(ui, layers, making, around, actions);
             }
             Tool::Shapes => self.shaping.show(ui, features, making, actions),
         }

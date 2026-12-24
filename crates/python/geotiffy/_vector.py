@@ -18,7 +18,7 @@ from ._crs import definition as _definition
 from ._looks import Basemap, VectorStyle
 from ._options import Grid, wanted
 from ._projects import Layer, Project, to_table
-from ._raster import Raster
+from ._raster import Distances, Raster
 from ._raster import open as _open_raster
 from ._vector_editing import VectorEditing
 
@@ -81,6 +81,34 @@ class Interpolated:
     """How many places had no value, and were left out."""
     outside: int
     """How many corners the coordinate system of the result cannot hold, which were left out."""
+
+
+@dataclass(frozen=True)
+class Density:
+    """What `Vector.heatmap` or `Vector.line_density` made."""
+
+    raster: Raster
+    """The new file, opened."""
+    used: int
+    """How many points, or lines, count."""
+    without_value: int
+    """How many features had no weight, and were left out."""
+    outside: int
+    """How many features the coordinate system of the result cannot hold, which were left out."""
+
+
+@dataclass(frozen=True)
+class Rasterized:
+    """What `Vector.rasterize` made."""
+
+    raster: Raster
+    """The new file, opened. Its band holds the smallest kind of numbers that holds the values."""
+    rasterized: int
+    """How many features gave pixels a value."""
+    without_value: int
+    """How many features had no value, and were left out."""
+    outside: int
+    """How many features the coordinate system of the result cannot hold, which were left out."""
 
 
 @dataclass(frozen=True)
@@ -530,6 +558,158 @@ class Vector:
             self._read(), file, how, values, request, chosen, progress, _definition(self._assumed)
         )
         return Interpolated(_open_raster(file), *made)
+
+    def heatmap(
+        self,
+        path: Path,
+        *,
+        radius: float,
+        weight: str | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        **options: Unpack[Grid],
+    ) -> Density:
+        """Makes a GeoTIFF file of one band of 32-bit fractions: how many of the points lie around each pixel, per square
+        kilometre, each counting less the farther it lies from the pixel's middle, down to nothing at `radius` (the quartic
+        kernel, as QGIS and ArcGIS by default). Over its area, it adds up to the number of points, or the sum of their weights.
+        Each corner of a multipoint is a point; lines and polygons are refused. Returns it opened.
+
+            heat = trees.heatmap("trees.tif", radius=50, pixel_size=5).raster
+
+        radius: in the units of the coordinate system of the result, and in metres where those are degrees.
+            `suggested_radius` gives one.
+        weight: a column of numbers that each point counts by. Points without a value are left out.
+        where, rows: the features to take, as for `buffer`.
+        options: see `Grid`: `pixel_size` or `like` is needed. The pixels cover the points widened by the radius."""
+        return self._density(True, path, radius, weight, where, rows, options)
+
+    def line_density(
+        self,
+        path: Path,
+        *,
+        radius: float,
+        weight: str | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        **options: Unpack[Grid],
+    ) -> Density:
+        """Makes a GeoTIFF file of one band of 32-bit fractions: the length of the lines within `radius` of each pixel's
+        middle, over the area of that circle, in kilometres per square kilometre, as ArcGIS's line density. Points and
+        polygons are refused. The rest as for `heatmap`, `weight` being what the length of each line counts by.
+
+            roads = streets.line_density("roads.tif", radius=1000, pixel_size=50).raster"""
+        return self._density(False, path, radius, weight, where, rows, options)
+
+    def suggested_radius(
+        self, *, weight: str | None = None, where: str | None = None, rows: Sequence[int] | None = None
+    ) -> float | None:
+        """A radius for `heatmap` from how the points spread: Silverman's rule of thumb as ArcGIS adapts it to two
+        dimensions. In the units of the layer, and in metres where those are degrees. `None` without two points apart."""
+        if weight is not None and not isinstance(weight, str):
+            raise TypeError(f"a column is named by a text, and not by {weight!r}")
+        return _engine.suggested_radius(self._read(), weight, self._chosen(where, rows))
+
+    def rasterize(
+        self,
+        path: Path,
+        *,
+        values: str | None = None,
+        heights: bool = False,
+        overlap: Literal["last", "sum", "lowest", "highest"] = "last",
+        all_touched: bool = False,
+        elsewhere: float | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        **options: Unpack[Grid],
+    ) -> Rasterized:
+        """Makes a GeoTIFF file in which the pixels that the features cover have their value, and returns it opened: those
+        whose middle a polygon covers, but not its holes, one at each step along a line, and the one a point lies in, as
+        GDAL's `gdal_rasterize` takes them.
+
+            fields = parcels.rasterize("fields.tif", values="crop", like="ground.tif").raster
+            count = trees.rasterize("count.tif", overlap="sum", elsewhere=0, pixel_size=10).raster
+
+        values: a column of numbers whose value a feature gives its pixels. Without it, 1. Features without one are left out.
+        heights: rather the heights of points, and along lines those between their corners. Polygons are refused.
+        overlap: what a pixel that several features cover takes: that of the "last" of them, their "sum" (with 1 for each, how
+            many cover it), the "lowest" or the "highest".
+        all_touched: every pixel a feature touches, also those that its outline or a line only passes through.
+        elsewhere: the value of the pixels that no feature covers. Without it, they hold none.
+        where, rows: the features to take, as for `buffer`.
+        options: see `Grid`: `pixel_size` or `like` is needed.
+
+        The file holds the smallest kind of numbers that holds the values, and one more for none where it needs one."""
+        if values is not None and not isinstance(values, str):
+            raise TypeError(f"a column is named by a text, and not by {values!r}")
+        if values is not None and heights:
+            raise ValueError("the values are those of a column or the heights, not both")
+        if overlap not in ("last", "sum", "lowest", "highest"):
+            raise ValueError(f'overlap is "last", "sum", "lowest" or "highest", and not {overlap!r}')
+        request, progress = wanted("rasterize", options)
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        made = _engine.rasterize(
+            self._read(),
+            file,
+            values,
+            bool(heights),
+            overlap,
+            bool(all_touched),
+            None if elsewhere is None else float(elsewhere),
+            request,
+            chosen,
+            progress,
+            _definition(self._assumed),
+        )
+        return Rasterized(_open_raster(file), *made[:3])
+
+    def distance(
+        self,
+        path: Path,
+        *,
+        within: float | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        **options: Unpack[Grid],
+    ) -> Distances:
+        """Makes a GeoTIFF file of one band of 32-bit fractions: how far the middle of each pixel lies from the nearest of the
+        features, exactly, to their edges and points, and 0 inside polygons. Returns it opened. Distances are in the units of
+        the coordinate system of the result, and in metres where those are degrees, each row by its own latitude.
+
+            to_roads = roads.distance("to-roads.tif", like="ground.tif", within=500).raster
+
+        within: pixels farther than this from all hold NaN. Without pixels of another raster, the pixels cover the features
+            widened by it.
+        where, rows: the features to take, as for `buffer`.
+        options: see `Grid`: `pixel_size` or `like` is needed."""
+        request, progress = wanted("distance", options)
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        reach = None if within is None else float(within)
+        measured = _engine.distance_to_features(
+            self._read(), file, reach, request, chosen, progress, _definition(self._assumed)
+        )
+        return Distances(_open_raster(file), measured)
+
+    def _density(
+        self,
+        of_points: bool,
+        path: Path,
+        radius: float,
+        weight: str | None,
+        where: str | None,
+        rows: Sequence[int] | None,
+        options: Grid,
+    ) -> Density:
+        if weight is not None and not isinstance(weight, str):
+            raise TypeError(f"a column is named by a text, and not by {weight!r}")
+        request, progress = wanted("heatmap" if of_points else "line_density", options)
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        made = _engine.density(
+            self._read(), file, of_points, float(radius), weight, request, chosen, progress, _definition(self._assumed)
+        )
+        return Density(_open_raster(file), *made)
 
     def lines_to_polygons(
         self,

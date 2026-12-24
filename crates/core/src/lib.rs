@@ -18,6 +18,7 @@ mod crs;
 mod cut;
 mod damage;
 mod description;
+mod distance;
 mod edges;
 mod edit;
 mod engine;
@@ -120,6 +121,7 @@ pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use description::{BandDescription, Description};
+pub use distance::{DistanceToCells, MadeDistance};
 pub use edges::{MOST_ROUNDS, WIDEST_KEEPING_EDGES};
 pub use edit::{Change, Edit, Edited, Editing, Level, NewMarking, Spot};
 pub use engine::{engine_version, proj_version};
@@ -193,8 +195,9 @@ pub use scene::{
 pub use sections::{CutFill, MOST_SECTIONS, Section, SectionArea, Sections, SectionsCompared};
 pub use settings_place::settings_file;
 pub use shape_tools::{
-    Buffering, ColumnJoin, Corners, Ends, Grouping, Hull, Interpolated, Interpolating,
-    Interpolation, LocationJoin, MOST_NEAREST, Matches, Nearest, Overlay, PointValues, Relation,
+    Buffering, ColumnJoin, Corners, Density, DistanceToFeatures, Ends, FeatureValues, Grouping,
+    Hull, Interpolated, Interpolating, Interpolation, LocationJoin, MOST_NEAREST, MadeDensity,
+    Matches, Nearest, Overlap, Overlay, PointValues, Rasterized, Rasterizing, Relation,
     ShapeProblem, ShapesMade, VORONOI_MARGIN,
 };
 pub use sheets::Joining;

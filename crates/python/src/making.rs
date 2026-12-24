@@ -684,6 +684,34 @@ pub fn line_up(
     })?
 }
 
+/// How far each pixel lies from the nearest cell of `band` with a value, or one of `values`, within `within`: how many
+/// cells were measured to.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn distance_to_cells(
+    py: Python,
+    raster: &Raster,
+    result: PathBuf,
+    band: usize,
+    values: Vec<f64>,
+    within: Option<f64>,
+    stored: Stored,
+    progress: Progress,
+) -> PyResult<u64> {
+    raster.open.with(py, |open| {
+        let how = geotiffy_core::DistanceToCells {
+            band,
+            values,
+            within,
+            options: stored.read()?,
+        };
+        let made = job::run(progress, |on_progress| {
+            open.raster.distance(&how, &result, on_progress)
+        })?;
+        Ok(made.found)
+    })?
+}
+
 /// The raster then uses its new overviews.
 #[pyfunction]
 pub fn build_overviews(

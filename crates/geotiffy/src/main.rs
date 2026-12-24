@@ -13,6 +13,7 @@ mod interpolate;
 mod interrupt;
 mod lineup;
 mod not_ground;
+mod on_pixels;
 mod open_files;
 mod output;
 mod overviews;
@@ -148,6 +149,15 @@ enum Command {
     /// Make a GeoTIFF file of the values of the points of a file, and of the corners of its lines and polygons, in between
     /// them: on triangles, or from the nearest points
     Interpolate(Box<interpolate::Arguments>),
+    /// Make a GeoTIFF file of how many points lie around each pixel, per square kilometre, the nearer counting more
+    Heatmap(Box<on_pixels::Densities>),
+    /// Make a GeoTIFF file of the length of the lines around each pixel, in kilometres per square kilometre
+    LineDensity(Box<on_pixels::Densities>),
+    /// Make a GeoTIFF file in which the pixels that features cover have their value: 1, that of a column, or their heights
+    Rasterize(Box<on_pixels::Rasterized>),
+    /// Make a GeoTIFF file of how far each pixel lies from the nearest cell of a raster with a value, or from the nearest
+    /// feature of a file
+    Distance(Box<on_pixels::Distances>),
     /// Take corners out of lines and polygons, as far as a tolerance allows, keeping the borders that polygons share
     Simplify(shapes::Simplified),
     /// Put corners into the edges of lines and polygons, so that no edge is longer than a distance
@@ -247,6 +257,10 @@ fn main() -> ExitCode {
         Some(Command::Delaunay(arguments)) => shapes::delaunay(&arguments),
         Some(Command::Voronoi(arguments)) => shapes::voronoi(&arguments),
         Some(Command::Interpolate(arguments)) => interpolate::run(&arguments),
+        Some(Command::Heatmap(arguments)) => on_pixels::heatmap(&arguments),
+        Some(Command::LineDensity(arguments)) => on_pixels::line_density(&arguments),
+        Some(Command::Rasterize(arguments)) => on_pixels::rasterize(&arguments),
+        Some(Command::Distance(arguments)) => on_pixels::distance(&arguments),
         Some(Command::Parts(arguments)) => shapes::parts(&arguments),
         Some(Command::Clip(arguments)) => two_layers::clip(&arguments),
         Some(Command::Difference(arguments)) => two_layers::difference(&arguments),

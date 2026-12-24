@@ -167,7 +167,12 @@ pub fn holds_features(file: &Path, layer: Option<&str>) -> Result<bool, Box<dyn 
 impl ForFeatures {
     /// Whether any of these options was given, which a raster has no use for.
     pub fn are_given(&self) -> bool {
-        self.expression.is_some() || self.as_layer.is_some() || self.table.is_given() || self.json
+        self.picks() || self.json
+    }
+
+    /// Whether any of these options was given but `--json`.
+    pub fn picks(&self) -> bool {
+        self.expression.is_some() || self.as_layer.is_some() || self.table.is_given()
     }
 
     /// Before anything is read, since a mistake in them is quick to find.
@@ -372,7 +377,7 @@ impl Taken {
         self.among.as_deref()
     }
 
-    fn used(&self) -> usize {
+    pub fn used(&self) -> usize {
         self.among.as_ref().map_or(self.features.len(), Vec::len)
     }
 

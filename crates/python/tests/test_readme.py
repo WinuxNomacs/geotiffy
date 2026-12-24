@@ -105,13 +105,23 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 31, **addresses)
+        script = run_examples("docs/python.md", 32, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
     assert tiles.asked
-    results = ["basins.tif", "both.tif", "classes.tif", "contours.png", "detail.png", "directions.tif", "doubled.tif"]
+    results = [
+        "basins.tif",
+        "both.tif",
+        "classes.tif",
+        "contours.png",
+        "counted.tif",
+        "detail.png",
+        "directions.tif",
+        "doubled.tif",
+    ]
     results += ["drained.tif", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif", "near.tif"]
+    results += ["heat.tif", "to-class-3.tif", "to-points.tif"]
     results += [
         "fields.png",
         "fields-by-the-lake.gpkg",
@@ -173,6 +183,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     printed = capsys.readouterr().out
     assert "openstreetmap © OpenStreetMap contributors None" in printed and "100%" in printed
     assert "0 ('polygons',) {'field': 'south'} None" in printed
+    assert "3 3 3 True" in printed
     assert "{'field': 'well'} 2" in printed and script["with_well"].feature_count == 2
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
     # The three points with heights, from 391500 to 393500 east and 5817500 to 5818500 north, in pixels of 10.

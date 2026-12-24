@@ -28,7 +28,10 @@ __all__ = [
     "crs_from_epsg",
     "crs_from_json",
     "cut_and_fill",
+    "density",
     "describe_vector",
+    "distance_to_cells",
+    "distance_to_features",
     "downhill",
     "drains_to",
     "draw_project",
@@ -55,6 +58,7 @@ __all__ = [
     "polygons",
     "profile",
     "raster_layers",
+    "rasterize",
     "reclassify",
     "sample",
     "save_project",
@@ -64,6 +68,7 @@ __all__ = [
     "select_by_location",
     "sieve",
     "stats",
+    "suggested_radius",
     "terrain",
     "validate",
     "vector_layers",
@@ -264,6 +269,49 @@ def interpolate(
     progress: _Progress | None = None,
     assumed: str | None = None,
 ) -> tuple[int, int, int, int]: ...
+def density(
+    placed: Placed,
+    file: str,
+    of_points: bool,
+    radius: float,
+    weight: str | None,
+    options: _Options,
+    rows: list[int] | None = None,
+    progress: _Progress | None = None,
+    assumed: str | None = None,
+) -> tuple[int, int, int]: ...
+def suggested_radius(placed: Placed, weight: str | None, rows: list[int] | None = None) -> float | None: ...
+def rasterize(
+    placed: Placed,
+    file: str,
+    values: str | None,
+    heights: bool,
+    overlap: str,
+    all_touched: bool,
+    elsewhere: float | None,
+    options: _Options,
+    rows: list[int] | None = None,
+    progress: _Progress | None = None,
+    assumed: str | None = None,
+) -> tuple[int, int, int, str]: ...
+def distance_to_features(
+    placed: Placed,
+    file: str,
+    within: float | None,
+    options: _Options,
+    rows: list[int] | None = None,
+    progress: _Progress | None = None,
+    assumed: str | None = None,
+) -> int: ...
+def distance_to_cells(
+    raster: Raster,
+    result: str,
+    band: int,
+    values: list[float],
+    within: float | None,
+    stored: _Options,
+    progress: _Progress | None,
+) -> int: ...
 def check_shapes(placed: Placed, rows: list[int] | None = None) -> list[tuple[int, str]]: ...
 def pair_shapes(
     placed: Placed,

@@ -25,7 +25,7 @@ from ._flow import FlowField
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place
 from ._projects import Layer, Project, open_project
-from ._raster import Band, FileRaster, Pixel, Raster, open, rasters
+from ._raster import Band, Distances, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
     BandComparison,
     Between,
@@ -77,11 +77,13 @@ from ._tools import (
 )
 from ._vector import (
     Column,
+    Density,
     Feature,
     FileLayer,
     Interpolated,
     MadeShapes,
     NotKept,
+    Rasterized,
     ShapeProblem,
     Vector,
     layers,
@@ -107,6 +109,8 @@ __all__ = [
     "Crs",
     "CutAndFill",
     "Damage",
+    "Density",
+    "Distances",
     "Downhill",
     "Edited",
     "Editing",
@@ -140,6 +144,7 @@ __all__ = [
     "Profile",
     "Project",
     "Raster",
+    "Rasterized",
     "RoughPicture",
     "Sample",
     "SampleSummary",

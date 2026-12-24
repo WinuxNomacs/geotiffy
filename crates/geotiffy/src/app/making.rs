@@ -9,19 +9,19 @@ use crate::lineup::{describe, heights_text};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions, Crs, Flow,
-    FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp, Named, Outlook,
-    Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape, Style, Task, Terrain,
-    VectorStyle, compute, convert, height_ratio, join, line_up, preview, preview_computed,
-    preview_contours, preview_joined, preview_polygons, write_change_areas, write_contours,
-    write_polygons,
+    Area, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions, Crs,
+    DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp,
+    Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape,
+    Style, Task, Terrain, VectorStyle, compute, convert, height_ratio, join, line_up, preview,
+    preview_computed, preview_contours, preview_joined, preview_polygons, write_change_areas,
+    write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
-use super::interpolating::{Interpolate, interpolated_text};
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::measuring::Measuring;
+use super::on_pixels::{FromFeatures, distance_text};
 use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
 use super::sources::{Candidate, Source};
@@ -79,8 +79,14 @@ pub enum Recipe {
         smallest: usize,
         kind: LineFile,
     },
-    /// Values between the corners of features. It has no sources.
-    Interpolate(Box<Interpolate>),
+    /// A raster made from features: values between their corners, a heatmap, and so on. It has no sources.
+    FromFeatures(Box<FromFeatures>),
+    /// How far each pixel lies from the cells of a band with a value, or with one of `values`, at the pixels of the layer.
+    Distance {
+        band: usize,
+        values: Vec<f64>,
+        within: Option<f64>,
+    },
     /// Where water runs over the whole layer, at its own pixels.
     Flow {
         band: usize,
@@ -137,7 +143,7 @@ impl Recipe {
             }
             Recipe::Contours { band, .. } => preview_contours(&sources[0], *band, options),
             Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
-            Recipe::Interpolate(interpolate) => interpolate.outlook(options),
+            Recipe::FromFeatures(from) => from.outlook(options),
             Recipe::ChangeAreas { surveys, .. } => {
                 preview_polygons(&sources[0], surveys.band, options)
             }
@@ -145,6 +151,14 @@ impl Recipe {
             Recipe::Flow { band, .. } => {
                 let one = ConvertOptions {
                     bands: vec![*band],
+                    ..ConvertOptions::default()
+                };
+                preview(&sources[0], &one)
+            }
+            Recipe::Distance { band, .. } => {
+                let one = ConvertOptions {
+                    bands: vec![*band],
+                    numbers: Some(Numbers::Float32),
                     ..ConvertOptions::default()
                 };
                 preview(&sources[0], &one)
@@ -267,13 +281,14 @@ impl Order {
                 )
             }
             Recipe::Flow { .. } => format!("Following the water over {from}"),
-            Recipe::Interpolate(interpolate) => format!("Interpolating {}", interpolate.name),
+            Recipe::FromFeatures(from) => from.doing(),
+            Recipe::Distance { .. } => format!("Measuring the distance to the cells of {from}"),
         }
     }
 
     pub fn suggested_name(&self) -> String {
         let stem = match &self.recipe {
-            Recipe::Interpolate(interpolate) => interpolate.stem.clone(),
+            Recipe::FromFeatures(from) => from.stem.clone(),
             _ => self.sources[0].stem(),
         };
         let after = |ending: &str| format!("{stem}-{ending}.tif");
@@ -310,7 +325,8 @@ impl Order {
             Recipe::ChangeAreas { kind, .. } => {
                 format!("{stem}-changes.{}", kind.endings()[0])
             }
-            Recipe::Interpolate(_) => after("interpolated"),
+            Recipe::FromFeatures(from) => after(from.ending()),
+            Recipe::Distance { .. } => after("distance"),
             Recipe::Flow { made, .. } => match made {
                 FlowMade::Drained => after("drained"),
                 FlowMade::Directions => after("directions"),
@@ -485,9 +501,23 @@ impl Order {
                     };
                     return Ok(Made::Areas(Box::new(written), told));
                 }
-                Recipe::Interpolate(interpolate) => {
-                    let made = interpolate.write(result, options, on_progress)?;
-                    let told = interpolated_text(result, &made);
+                Recipe::FromFeatures(from) => {
+                    let told = from.write(result, options, on_progress)?;
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
+                Recipe::Distance {
+                    band,
+                    values,
+                    within,
+                } => {
+                    let how = DistanceToCells {
+                        band: *band,
+                        values: values.clone(),
+                        within: *within,
+                        options: options.clone(),
+                    };
+                    let made = sources[0].distance(&how, result, on_progress)?;
+                    let told = distance_text(result, &made, true);
                     return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
                 Recipe::Flow {
