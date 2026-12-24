@@ -16,6 +16,7 @@ use crate::description::{BandDescription, Description};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
 use crate::job::OnProgress;
+use crate::made_by::Recording;
 use crate::new_file::NewFile;
 use crate::numbers::Numbers;
 use crate::placed::Affine;
@@ -208,6 +209,8 @@ pub struct NewRaster {
     blank: Blank,
     /// A part could not be written.
     is_broken: bool,
+    /// How the file was made, for it to say.
+    recording: Option<Recording>,
 }
 
 impl NewRaster {
@@ -293,7 +296,13 @@ impl NewRaster {
             result: result.to_owned(),
             blank,
             is_broken: false,
+            recording: None,
         })
+    }
+
+    /// The file is to record how it was made.
+    pub(crate) fn record(&mut self, recording: Recording) {
+        self.recording = Some(recording);
     }
 
     /// Gives a part of a band, counted from 1, its pixels: numbers of the kind that the file has, row by row from the top, whose
@@ -352,7 +361,14 @@ impl NewRaster {
             let pixels = Raster::open(&self.pixels)?;
             let has_classes = pixels.seems_classified();
             let options = self.blank.storing();
-            store_again(&pixels, &self.new, &options, has_classes, None, on_progress)?;
+            store_again(
+                &pixels,
+                &self.new,
+                &options,
+                has_classes,
+                self.recording,
+                on_progress,
+            )?;
         }
         self.new.finish()
     }

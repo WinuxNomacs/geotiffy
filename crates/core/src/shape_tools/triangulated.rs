@@ -19,6 +19,9 @@ use crate::triangulation::Mesh;
 /// How many Voronoi polygons are made between reports of progress.
 const ROUND: usize = 4096;
 
+/// How far the Voronoi polygons around the outside reach beyond the corners unless said, in percent of their width and height.
+pub const VORONOI_MARGIN: f64 = 10.0;
+
 /// The corners of features, each place once.
 #[derive(Debug, Clone)]
 pub(crate) struct Corners {
@@ -152,6 +155,58 @@ impl Corners {
             }
         }
         pieces
+    }
+
+    /// The places moved to `moved`, one for each, but those `keep` leaves out. Places that come to one are made one, with the
+    /// mean of their values, and counted in `merged`. A line goes with an end left out, or when both its ends become one.
+    pub(crate) fn rebuilt(self, moved: &[(f64, f64)], keep: impl Fn(usize) -> bool) -> Corners {
+        let mut rebuilt = Corners {
+            places: Vec::new(),
+            values: Vec::new(),
+            features: Vec::new(),
+            merged: self.merged,
+            lines: Vec::new(),
+            found: HashMap::new(),
+        };
+        let mut sums: Vec<(f64, u32)> = Vec::new();
+        let mut now: Vec<Option<u32>> = vec![None; self.places.len()];
+        for (at, &place) in moved.iter().enumerate() {
+            if !keep(at) {
+                continue;
+            }
+            let place = (place.0 + 0.0, place.1 + 0.0);
+            let to = match rebuilt.found.entry((place.0.to_bits(), place.1.to_bits())) {
+                Entry::Vacant(vacant) => {
+                    vacant.insert(rebuilt.places.len());
+                    rebuilt.places.push(place);
+                    rebuilt.features.push(self.features[at]);
+                    sums.push((0.0, 0));
+                    rebuilt.places.len() - 1
+                }
+                Entry::Occupied(occupied) => {
+                    rebuilt.merged += 1;
+                    *occupied.get()
+                }
+            };
+            if self.values[at].is_finite() {
+                sums[to].0 += self.values[at];
+                sums[to].1 += 1;
+            }
+            now[at] = Some(to as u32);
+        }
+        rebuilt.values = (sums.into_iter())
+            .map(|(sum, count)| match count {
+                0 => f64::NAN,
+                _ => sum / f64::from(count),
+            })
+            .collect();
+        rebuilt.lines = (self.lines.iter())
+            .filter_map(|&(from, to)| match (now[from as usize], now[to as usize]) {
+                (Some(from), Some(to)) if from != to => Some((from, to)),
+                _ => None,
+            })
+            .collect();
+        rebuilt
     }
 
     /// The place there, put in with this value and the feature of that place if there is none.

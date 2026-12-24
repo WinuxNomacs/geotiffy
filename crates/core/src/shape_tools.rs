@@ -21,6 +21,7 @@ mod buffer;
 mod checking;
 mod conversions;
 mod groups;
+mod interpolation;
 mod joins;
 mod lines;
 mod location;
@@ -33,9 +34,11 @@ mod triangulated;
 pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
 pub use groups::{Grouping, Hull};
+pub use interpolation::{Interpolated, Interpolating, Interpolation, MOST_NEAREST, PointValues};
 pub use joins::{ColumnJoin, LocationJoin, Matches, Nearest};
 pub use location::Relation;
 pub use overlay::Overlay;
+pub use triangulated::VORONOI_MARGIN;
 
 /// How many features a thread takes at a time. Progress is said, and a stop is heard, after each round of them.
 const SHARE: usize = 256;

@@ -1046,6 +1046,16 @@ Progress (on `vector-editing-6`):
   its pieces; one across a line kept refused with the place). `Corners::cut_lines` in `shape_tools/triangulated.rs` cuts the edges of
   lines and polygons where they cross or meet a corner, the new corner taking the value between the ends of the first's edge, so that
   `Features::delaunay` keeps them all. Two unit tests and one engine test; each of the 9 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 3, interpolation in the engine** (`shape_tools/interpolation.rs`: `Features::interpolate` with
+  `Interpolating { by: Interpolation::Triangles | Distance { power, points, within }, values: PointValues::Heights | Column, options:
+  ConvertOptions }`, giving `Interpolated { points, merged, without_value, outside, width, height }`). The points are moved into the
+  system of the result, and scaled to metres there when it is in degrees (`Corners::rebuilt`), before the lines are cut and the
+  triangles made. Parts of 256 x 256 pixels are worked out in threads joined with `join_all`, and written through `NewRaster`, which
+  can now record how a file was made. A cut of polygons, or a cut on the pixels of another file, leaves the pixels outside it empty.
+  Two unit tests and six engine tests: a plane in a raster of several parts, and on the pixels of that raster cut in half; the same
+  pixels as `gdal_grid` (`linear`, `invdistnn`); contours with the height of each along it; values of a column, with points at one
+  place made one, those without a value counted, a cut of a triangle and the record; distances in metres on pixels in degrees; the
+  refusals and a stop that leaves no file.
 
 Decided by the user, 2026-12-24:
 - **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never
