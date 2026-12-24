@@ -82,6 +82,16 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   metres. Corners at one place become one point with the mean of their values. On the command line: `geotiffy delaunay`, `voronoi
   --margin` and `interpolate --by triangles|distance` with `--pixel-size` or `--like`; in Python, `Vector.delaunay`, `Vector.voronoi`
   and `Vector.interpolate`, which returns a `geotiffy.Interpolated` with the raster opened.
+- **Densities and distance:** "Heatmap", "Line density", "Rasterize" and "Distance" are new entries of "Tool:" in the panel "Analyse",
+  each making a raster that becomes a layer. A heatmap holds how many points lie around each pixel per km², each counting less the
+  farther it is (the quartic kernel), weighed by a column if chosen, over a radius that is suggested from how the points spread; line
+  density holds the kilometres of lines within the radius per km². "Rasterize" gives the pixels a feature covers 1, its height or the
+  value of a column, with the last, the sum, the lowest or the highest where features overlap, every pixel they touch if chosen, and a
+  value elsewhere, in the smallest kind of numbers that holds them. "Distance" measures exactly how far each pixel lies from the nearest
+  feature (0 inside polygons), or from the nearest cell of a raster with a value or with one of the values listed, on the raster's own
+  pixels, within a distance if one is typed. On grids in degrees, distances and radii are in metres. On the command line: `geotiffy
+  heatmap`, `line-density`, `rasterize` and `distance`, whose pixels are chosen as for `interpolate`; in Python, `Vector.heatmap`,
+  `line_density`, `suggested_radius`, `rasterize` and `distance`, and `Raster.distance`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":
