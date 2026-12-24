@@ -23,7 +23,7 @@ from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
 from ._flow import FlowField
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
-from ._options import Changes, Place
+from ._options import Changes, Grid, Place
 from ._projects import Layer, Project, open_project
 from ._raster import Band, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
@@ -79,6 +79,7 @@ from ._vector import (
     Column,
     Feature,
     FileLayer,
+    Interpolated,
     MadeShapes,
     NotKept,
     ShapeProblem,
@@ -116,11 +117,13 @@ __all__ = [
     "FileRead",
     "Flow",
     "FlowField",
+    "Grid",
     "Hint",
     "Histogram",
     "HollowOnTheWay",
     "IncompletePicture",
     "InexactConversion",
+    "Interpolated",
     "LargestDifference",
     "Layer",
     "LeftOutFeatures",

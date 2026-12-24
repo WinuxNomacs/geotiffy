@@ -13,6 +13,7 @@ use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
 use super::flowing::Flowing;
+use super::interpolating::Interpolating;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::Around;
@@ -50,12 +51,13 @@ enum Tool {
     Polygons,
     LineUp,
     CutAndFill,
-    /// For layers of points, lines and polygons.
+    /// For layers of points, lines and polygons, as the two below.
+    Interpolate,
     Shapes,
 }
 
 impl Tool {
-    const ALL: [Tool; 23] = [
+    const ALL: [Tool; 24] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Sections,
@@ -78,8 +80,14 @@ impl Tool {
         Tool::Polygons,
         Tool::LineUp,
         Tool::CutAndFill,
+        Tool::Interpolate,
         Tool::Shapes,
     ];
+
+    /// Whether it is for layers of points, lines and polygons, and not for rasters.
+    fn takes_features(self) -> bool {
+        matches!(self, Tool::Interpolate | Tool::Shapes)
+    }
 
     fn makes_file(self) -> bool {
         match self {
@@ -105,6 +113,7 @@ impl Tool {
             | Tool::Contours
             | Tool::Polygons
             | Tool::LineUp
+            | Tool::Interpolate
             | Tool::Flow => true,
         }
     }
@@ -146,6 +155,7 @@ impl Tool {
             Tool::Polygons => "Polygons",
             Tool::LineUp => "Line up",
             Tool::CutAndFill => "Cut and fill",
+            Tool::Interpolate => "Interpolate",
             Tool::Shapes => "Shape tools",
         }
     }
@@ -271,6 +281,7 @@ pub struct Analysing {
     pub flowing: Flowing,
     pub surveying: Surveying,
     pub computing: Computing,
+    pub interpolating: Interpolating,
     pub shaping: Shaping,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
@@ -299,6 +310,7 @@ impl Analysing {
             flowing: Flowing::new(),
             surveying: Surveying::new(),
             computing: Computing::new(),
+            interpolating: Interpolating::new(),
             shaping: Shaping::new(),
             marked: None,
         }
@@ -306,7 +318,7 @@ impl Analysing {
 
     pub fn choose(&mut self, layer: LayerId) {
         self.pick.layer = Some(layer);
-        if self.tool == Tool::Shapes {
+        if self.tool.takes_features() {
             self.tool = Tool::default();
         }
     }
@@ -314,7 +326,8 @@ impl Analysing {
     /// Opens the shape tools on a layer of points, lines or polygons.
     pub fn choose_features(&mut self, layer: LayerId) {
         self.shaping.layer = Some(layer);
-        if self.tool != Tool::Shapes {
+        self.interpolating.layer = Some(layer);
+        if !self.tool.takes_features() {
             self.computing.making.rest();
             self.viewing.rest();
             self.flowing.rest();
@@ -549,15 +562,15 @@ impl Analysing {
             return;
         }
         let before = self.tool;
-        // Only the shape tools are for points, lines and polygons, and only they are not for rasters.
-        if rasters.is_empty() {
+        // Only the shape tools and interpolation are for points, lines and polygons, and only they are not for rasters.
+        if rasters.is_empty() && !self.tool.takes_features() {
             self.tool = Tool::Shapes;
-        } else if features.is_empty() && self.tool == Tool::Shapes {
+        } else if features.is_empty() && self.tool.takes_features() {
             self.tool = Tool::default();
         }
-        let is_offered = |tool| match tool {
-            Tool::Shapes => !features.is_empty(),
-            _ => !rasters.is_empty(),
+        let is_offered = |tool: Tool| match tool.takes_features() {
+            true => !features.is_empty(),
+            false => !rasters.is_empty(),
         };
         choice(ui, "Tool:", self.tool.name(), |ui| {
             for tool in Tool::ALL.into_iter().filter(|&tool| is_offered(tool)) {
@@ -730,6 +743,10 @@ impl Analysing {
                     }
                     None => self.computing.making.rest(),
                 }
+            }
+            Tool::Interpolate => {
+                let making = &mut self.computing.making;
+                (self.interpolating).show(ui, features, making, around, actions);
             }
             Tool::Shapes => self.shaping.show(ui, features, making, actions),
         }

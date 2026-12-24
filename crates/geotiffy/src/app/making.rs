@@ -18,6 +18,7 @@ use geotiffy_core::{
 };
 
 use super::files::{InUse, LayerFile};
+use super::interpolating::{Interpolate, interpolated_text};
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::measuring::Measuring;
@@ -78,6 +79,8 @@ pub enum Recipe {
         smallest: usize,
         kind: LineFile,
     },
+    /// Values between the corners of features. It has no sources.
+    Interpolate(Box<Interpolate>),
     /// Where water runs over the whole layer, at its own pixels.
     Flow {
         band: usize,
@@ -134,6 +137,7 @@ impl Recipe {
             }
             Recipe::Contours { band, .. } => preview_contours(&sources[0], *band, options),
             Recipe::Polygons { band, .. } => preview_polygons(&sources[0], *band, options),
+            Recipe::Interpolate(interpolate) => interpolate.outlook(options),
             Recipe::ChangeAreas { surveys, .. } => {
                 preview_polygons(&sources[0], surveys.band, options)
             }
@@ -263,11 +267,15 @@ impl Order {
                 )
             }
             Recipe::Flow { .. } => format!("Following the water over {from}"),
+            Recipe::Interpolate(interpolate) => format!("Interpolating {}", interpolate.name),
         }
     }
 
     pub fn suggested_name(&self) -> String {
-        let stem = self.sources[0].stem();
+        let stem = match &self.recipe {
+            Recipe::Interpolate(interpolate) => interpolate.stem.clone(),
+            _ => self.sources[0].stem(),
+        };
         let after = |ending: &str| format!("{stem}-{ending}.tif");
         match &self.recipe {
             Recipe::Convert => after("export"),
@@ -302,6 +310,7 @@ impl Order {
             Recipe::ChangeAreas { kind, .. } => {
                 format!("{stem}-changes.{}", kind.endings()[0])
             }
+            Recipe::Interpolate(_) => after("interpolated"),
             Recipe::Flow { made, .. } => match made {
                 FlowMade::Drained => after("drained"),
                 FlowMade::Directions => after("directions"),
@@ -476,6 +485,11 @@ impl Order {
                     };
                     return Ok(Made::Areas(Box::new(written), told));
                 }
+                Recipe::Interpolate(interpolate) => {
+                    let made = interpolate.write(result, options, on_progress)?;
+                    let told = interpolated_text(result, &made);
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
                 Recipe::Flow {
                     band,
                     made,
@@ -559,11 +573,31 @@ pub struct Around<'a> {
     pub rasters: &'a [Candidate<'a>],
 }
 
-/// The file that the result is like where nothing else is chosen.
+/// What the result is like where nothing else is chosen: a file, or a layer of features.
 #[derive(Clone, Copy)]
 pub struct Model<'a> {
     pub name: &'a str,
-    pub info: &'a RasterInfo,
+    pub crs: Option<&'a Crs>,
+    /// West, south, east and north, which typed limits begin with.
+    pub limits: [f64; 4],
+    /// Whether it has pixels, whose size the result has when none is typed.
+    pub has_pixels: bool,
+}
+
+impl<'a> Model<'a> {
+    pub fn of(name: &'a str, info: &'a RasterInfo) -> Model<'a> {
+        // A file without a position is counted from 0, 0, as the map does.
+        let limits = match &info.placement {
+            Some(place) => [place.west, place.south, place.east, place.north],
+            None => [0.0, -(info.height as f64), info.width as f64, 0.0],
+        };
+        Model {
+            name,
+            crs: info.crs.as_ref(),
+            limits,
+            has_pixels: true,
+        }
+    }
 }
 
 /// A new file: what the user has chosen for it, what it will be like, and how far it is written.
@@ -602,10 +636,12 @@ impl Making {
         }
     }
 
-    /// Begins with a new form when it is about something else than the last one. `bands` is how many there are to choose from.
-    pub fn begin(&mut self, subject: Subject, bands: usize) {
+    /// Begins with a new form when it is about something else than the last one, and says whether it did. `bands` is how many
+    /// there are to choose from.
+    pub fn begin(&mut self, subject: Subject, bands: usize) -> bool {
         self.look = None;
-        if self.subject != Some(subject) {
+        let is_new = self.subject != Some(subject);
+        if is_new {
             self.subject = Some(subject);
             self.form = Form::new();
             self.drawing = None;
@@ -614,6 +650,12 @@ impl Making {
         if self.form.bands.len() != bands {
             self.form.bands = (1..=bands).map(|band| (band, true)).collect();
         }
+        is_new
+    }
+
+    /// Puts a size in the field of the pixel size.
+    pub fn suggest_pixel_size(&mut self, size: String) {
+        self.form.pixel_size = size;
     }
 
     pub fn start_over(&mut self) {

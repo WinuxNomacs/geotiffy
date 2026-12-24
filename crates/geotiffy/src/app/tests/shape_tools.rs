@@ -136,6 +136,48 @@ fn the_options_of_the_panel_make_the_recipe_of_each_tool() {
     assert_eq!(offered(&mut window), Some((layer, Recipe::Outlines, false)));
 }
 
+#[test]
+fn delaunay_triangles_and_voronoi_polygons_join_the_corners_and_say_which_became_one() {
+    let (folder, mut window, layer) = open_fields_to_analyse();
+    choose(&mut window, "Make:", "Delaunay triangles");
+    assert_eq!(offered(&mut window), Some((layer, Recipe::Delaunay, false)));
+    let result = folder.path().join("triangles.gpkg");
+    make_shapes(&mut window, &result);
+    // The 8 corners of the fields lie on two lines, and the well on a corner of the north field.
+    let told = format!(
+        "Made 6 features from 3, saved in {}. 1 corner lies at the place of another feature's, and became one with it.",
+        result.display()
+    );
+    assert_eq!(app(&mut window).messages, [told]);
+    let made = |window: &mut Window, result: &Path| {
+        let app_now = app(window);
+        let made = (app_now.vectors.values()).find(|shown| shown.features.info().path == result);
+        made.unwrap().features.info().clone()
+    };
+    assert_eq!(made(&mut window, &result).polygons, 6);
+
+    app(&mut window).messages.clear();
+    choose(&mut window, "Make:", "Voronoi polygons");
+    write_in(&mut window, "Margin:", "wide");
+    window.get_by_label("The margin has to be a number.");
+    write_in(&mut window, "Margin:", "-1");
+    window.get_by_label("The margin cannot be less than 0.");
+    assert_eq!(offered(&mut window), None);
+    write_in(&mut window, "Margin:", "20");
+    assert_eq!(
+        offered(&mut window),
+        Some((layer, Recipe::Voronoi(20.0), false))
+    );
+    let result = folder.path().join("cells.gpkg");
+    make_shapes(&mut window, &result);
+    let info = made(&mut window, &result);
+    assert_eq!(info.polygons, 8);
+    // The corners, 150 m across and 50 m up, widened by a fifth on each side.
+    let area = info.extent.unwrap();
+    let edges = [area.west, area.south, area.east, area.north].map(|it| (it * 1e6).round() / 1e6);
+    assert_eq!(edges, [499_970.0, 4_982_940.0, 500_180.0, 4_983_010.0]);
+}
+
 /// GeoJSON of a square and a polygon whose outline crosses itself, in this order.
 fn write_crossing(path: &Path) {
     let ring = |corners: &[(f64, f64)]| {

@@ -26,12 +26,12 @@ pub struct ForFeatures {
     /// For a file of points, lines or polygons: the name of the layer in the file written, when it is not to be that of
     /// the layer read
     #[arg(long, value_name = "NAME")]
-    as_layer: Option<String>,
+    pub(crate) as_layer: Option<String>,
     #[command(flatten)]
     table: HowToRead,
     /// Print JSON, for scripts
     #[arg(long)]
-    json: bool,
+    pub(crate) json: bool,
 }
 
 /// The files of a command that makes shapes from shapes.
@@ -149,6 +149,16 @@ pub struct Plain {
     shaping: Shaping,
 }
 
+#[derive(Args)]
+pub struct Cells {
+    #[command(flatten)]
+    shaping: Shaping,
+    /// How far the polygons around the outside reach beyond the points, in percent of the width and of the height of
+    /// their bounds
+    #[arg(long, value_name = "PERCENT", default_value_t = geotiffy_core::VORONOI_MARGIN)]
+    margin: f64,
+}
+
 /// Whether the file, or its layer, holds points, lines or polygons rather than a raster.
 pub fn holds_features(file: &Path, layer: Option<&str>) -> Result<bool, Box<dyn Error>> {
     Ok(Features::is_vector_file(file) && !Contents::names_raster(file, layer)?)
@@ -202,8 +212,18 @@ impl ForFeatures {
         result: &Path,
         crs: Option<Crs>,
     ) -> Result<Taken, Box<dyn Error>> {
-        let expression = self.expression()?;
         self.read_into(result)?;
+        self.taken_from(source, layer, crs)
+    }
+
+    /// The features of a file that `--where` picks, for a result that is not a file of features.
+    pub fn taken_from(
+        &self,
+        source: &Path,
+        layer: Option<&str>,
+        crs: Option<Crs>,
+    ) -> Result<Taken, Box<dyn Error>> {
+        let expression = self.expression()?;
         let features = assuming(read(source, layer, &self.table)?, crs, "--crs");
         let among = match &expression {
             Some(expression) => {
@@ -484,6 +504,55 @@ pub fn parts(arguments: &Plain) -> Result<(), Box<dyn Error>> {
     (arguments.shaping).run("Taking parts apart", |taken, on_progress| {
         Ok((taken.features).parts(taken.among(), on_progress)?)
     })
+}
+
+pub fn delaunay(arguments: &Plain) -> Result<(), Box<dyn Error>> {
+    of_corners(
+        &arguments.shaping,
+        "Making triangles",
+        |taken, on_progress| Ok((taken.features).delaunay(taken.among(), on_progress)?),
+    )
+}
+
+pub fn voronoi(arguments: &Cells) -> Result<(), Box<dyn Error>> {
+    of_corners(
+        &arguments.shaping,
+        "Making polygons",
+        |taken, on_progress| {
+            Ok((taken.features).voronoi(arguments.margin, taken.among(), on_progress)?)
+        },
+    )
+}
+
+/// Shapes made over the corners of features, where `left_out` counts the corners that became one with another's.
+fn of_corners(
+    shaping: &Shaping,
+    doing: &'static str,
+    make: impl FnOnce(
+        &Taken,
+        &mut dyn FnMut(f64) -> std::ops::ControlFlow<()>,
+    ) -> Result<ShapesMade, Box<dyn Error>>,
+) -> Result<(), Box<dyn Error>> {
+    let taken = shaping.taken()?;
+    let made = {
+        let mut progress = Progress::new(doing);
+        make(&taken, &mut |done| progress.update(done))?
+    };
+    if !shaping.features.json {
+        match made.left_out {
+            0 => {}
+            1 => note("1 corner lies at the place of another feature's, and became one with it"),
+            many => note(format_args!(
+                "{many} corners lie at the places of other features', and became one with them"
+            )),
+        }
+    }
+    let merged = made.left_out;
+    let made = ShapesMade {
+        features: made.features,
+        left_out: 0,
+    };
+    shaping.save(&taken, &made, json!({ "merged": merged }))
 }
 
 /// A feature it cannot fix is kept as it was, and said.

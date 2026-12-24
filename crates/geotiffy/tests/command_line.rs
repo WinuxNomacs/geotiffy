@@ -6408,3 +6408,132 @@ fn features_are_cut_joined_counted_and_selected_with_those_of_another_file() {
         "{errors}"
     );
 }
+
+#[test]
+fn triangles_polygons_and_rasters_are_made_from_the_corners_of_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let point =
+        |x: u32, y: u32, z: u32| format!(r#"{{"type": "Point", "coordinates": [{x}, {y}, {z}]}}"#);
+    let points = [
+        (point(0, 0, 1), r#"{"level": 1}"#),
+        (point(10, 0, 2), r#"{"level": 2}"#),
+        (point(10, 10, 3), r#"{"level": 3}"#),
+        (point(0, 10, 4), r#"{"level": 4}"#),
+        (point(5, 5, 15), r#"{"level": 5}"#),
+        (point(5, 5, 15), r#"{"level": 6}"#),
+    ];
+    let points: Vec<(&str, &str)> = (points.iter())
+        .map(|(geometry, properties)| (geometry.as_str(), *properties))
+        .collect();
+    let source = geojson(folder.path(), "points.geojson", 32632, &points);
+
+    let triangles = run_json(&["delaunay", &source, &at("triangles.gpkg"), "--json"]);
+    assert_eq!(
+        (
+            &triangles["made"],
+            &triangles["merged"],
+            &triangles["left_out"]
+        ),
+        (&json!(4), &json!(1), &json!(0))
+    );
+    assert_eq!(layer_info(&at("triangles.gpkg"))["polygons"], json!(4));
+    let (code, printed, errors) = exit_out_and_errors(&["delaunay", &source, &at("again.gpkg")]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        printed.starts_with("4 features made from 6, saved in "),
+        "{printed}"
+    );
+    assert!(
+        errors.contains("1 corner lies at the place of another feature's, and became one with it"),
+        "{errors}"
+    );
+
+    let cells = run_json(&[
+        "voronoi",
+        &source,
+        &at("cells.gpkg"),
+        "--margin",
+        "0",
+        "--json",
+    ]);
+    assert_eq!(cells["made"], json!(5));
+    let extent = &layer_info(&at("cells.gpkg"))["extent"];
+    let sides = ["west", "south", "east", "north"].map(|side| extent[side].as_f64().unwrap());
+    assert_eq!(sides, [0.0, 0.0, 10.0, 10.0]);
+
+    let surface = at("surface.tif");
+    let made = run_json(&[
+        "interpolate",
+        &source,
+        &surface,
+        "--pixel-size",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(
+        (
+            &made["points"],
+            &made["merged"],
+            &made["width"],
+            &made["height"]
+        ),
+        (&json!(5), &json!(1), &json!(10), &json!(10))
+    );
+    let info = run_json(&["info", &surface, "--json"]);
+    assert_eq!((&info["width"], &info["height"]), (&json!(10), &json!(10)));
+    let (code, printed, errors) = exit_out_and_errors(&[
+        "interpolate",
+        &source,
+        &at("near.tif"),
+        "--like",
+        &surface,
+        "--by",
+        "distance",
+        "--values",
+        "level",
+        "--power",
+        "3",
+        "--points",
+        "4",
+        "--within",
+        "20",
+    ]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        printed.starts_with("10 x 10 pixels made from 5 points, saved in "),
+        "{printed}"
+    );
+    // The levels, which go up to 6, rather than the heights, up to 15.
+    let highest = |file: &str| {
+        run_json(&["stats", file, "--json"])["bands"][0]["highest"]
+            .as_f64()
+            .unwrap()
+    };
+    assert!(highest(&surface) > 10.0 && highest(&at("near.tif")) < 6.0);
+
+    let refused = |options: &[&str]| {
+        let mut arguments = vec!["interpolate", &source];
+        let result = at("refused.tif");
+        arguments.push(&result);
+        arguments.extend(options);
+        let (code, _, errors) = exit_out_and_errors(&arguments);
+        (code, errors)
+    };
+    let (code, errors) = refused(&["--pixel-size", "1", "--power", "3"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--power is for --by distance"), "{errors}");
+    let (code, errors) = refused(&[]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--pixel-size"), "{errors}");
+    let (code, errors) = refused(&["--pixel-size", "1", "--as-layer", "x"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("interpolate writes a raster"), "{errors}");
+    let (code, errors) = refused(&["--pixel-size", "1", "--values", "depth"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--values depth: the layer has no such column, and it has level"),
+        "{errors}"
+    );
+    assert!(!Path::new(&at("refused.tif")).exists());
+}

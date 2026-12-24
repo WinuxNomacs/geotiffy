@@ -910,10 +910,7 @@ impl Computing {
         egui::CollapsingHeader::new("Area, cells and storage")
             .id_salt("the new file")
             .show(ui, |ui| {
-                let model = Model {
-                    name: raster.name,
-                    info: raster.info,
-                };
+                let model = Model::of(raster.name, raster.info);
                 self.making.show_area(ui, model, around, actions);
                 note(ui, "The mask has the pixels of the file.");
                 let hint = "The ground is worked out on cells of this many metres, from the lowest pixel in each";
@@ -1428,10 +1425,7 @@ impl Computing {
         actions: &mut Vec<Action>,
         offers_like: bool,
     ) {
-        let model = Model {
-            name: model.name,
-            info: model.info,
-        };
+        let model = Model::of(model.name, model.info);
         self.making.show_area(ui, model, around, actions);
         self.making.show_grid(ui, model, around, offers_like);
     }

@@ -173,7 +173,7 @@ mod _engine {
     use super::raster::Raster;
     #[pymodule_export]
     use super::shapes::{
-        check_shapes, make_shapes, merge_vectors, pair_shapes, select_by_location,
+        check_shapes, interpolate, make_shapes, merge_vectors, pair_shapes, select_by_location,
     };
     #[pymodule_export]
     use super::vector_editing::VectorEdits;

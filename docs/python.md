@@ -545,6 +545,27 @@ points.save_picture("points.png", 500, style=geotiffy.VectorStyle("#e6194b", poi
 - In a project it is a layer with the same options: `geotiffy.Layer("survey.csv", columns=("x", "y"), crs=25833)`. The project file
   keeps how the table is read, with the names of the header, so that the layer still finds its columns when the table gets more.
 
+Points, and the corners of lines and polygons, make triangles, polygons and rasters. `delaunay(path)` and `voronoi(path, margin=10)`
+make what the [commands of the same names](command-line.md#delaunay) make, as the shape tools do, and count in `merged` the corners
+at the place of another feature's, which became one with it. `interpolate(path, ...)` makes a GeoTIFF of the values between them, as
+the command [interpolate](command-line.md#interpolate) does, and returns a `geotiffy.Interpolated`: the raster opened, how many
+`points` it was made from, and how many corners were `merged`, had no value (`without_value`) or lay `outside` the coordinate system
+of the result:
+
+```python
+between = points.interpolate("survey.tif", pixel_size=10)
+print(between.points, between.raster.width, between.raster.height)
+near = points.interpolate("near.tif", by="distance", within=500, like=between.raster)
+```
+
+- `by="triangles"` (the default), on the triangles that `delaunay` makes, or `by="distance"`, from the nearest `points` (12 unless
+  told), each counting by 1 over its distance to `power` (2 unless told), only those `within` a distance if it is given. Distances are
+  in metres for pixels in longitudes and latitudes.
+- `values` names a column of numbers that holds the values, instead of the heights.
+- The pixels and how they are stored are a `geotiffy.Grid`: `pixel_size` or `like`, and `crs`, `area` or `polygons`, `compression`,
+  `layout`, `overwrite`, `record` and `progress` as for `convert`. The pixels cover the points, or the area, rounded out to whole
+  pixels.
+
 `edit` changes the values, the columns and the shapes of the features, step by step, with undo, and `save` writes them into the file,
 in its own format:
 

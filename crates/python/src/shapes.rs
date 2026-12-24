@@ -5,12 +5,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Ends, Features, Grouping, Hull, LineFile, LocationJoin,
-    Matches, Nearest, Overlay, Relation, ShapeProblem, ShapesMade,
+    Buffering, ColumnJoin, Corners, Ends, Features, Grouping, Hull, Interpolating, Interpolation,
+    LineFile, LocationJoin, Matches, Nearest, Overlay, PointValues, Relation, ShapeProblem,
+    ShapesMade,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::options::{Options, unknown};
 use crate::vectors::{Placed, checked, select};
 use crate::{crs, job};
 
@@ -24,6 +26,8 @@ use crate::{crs, job};
 /// - `("reproject", None, [PROJJSON], False)`
 /// - `("fix" | "outlines" | "parts", None, [], False)`
 /// - `("polygons", None, [], enclosed)`
+/// - `("delaunay", None, [], False)` and `("voronoi", margin, [], False)`, whose `left_out` counts the corners made one with
+///   another feature's
 type Tool = (String, Option<f64>, Vec<String>, bool);
 
 /// What a tool made: how many features were saved, how many gave no shape, what "fix" could not mend, each feature
@@ -86,6 +90,8 @@ pub fn make_shapes(
         "outlines",
         "parts",
         "polygons",
+        "delaunay",
+        "voronoi",
     ];
     if !tools.contains(&name.as_str()) {
         return Err(wrong(format!("there is no tool {name:?}")));
@@ -137,7 +143,7 @@ pub fn make_shapes(
         _ => None,
     };
     let number = match name.as_str() {
-        "simplify" | "densify" => needed()?,
+        "simplify" | "densify" | "voronoi" => needed()?,
         _ => f64::NAN,
     };
     let hull = match given {
@@ -170,6 +176,8 @@ pub fn make_shapes(
                 }
                 "outlines" => features.outlines(among, on_progress)?,
                 "parts" => features.parts(among, on_progress)?,
+                "delaunay" => features.delaunay(among, on_progress)?,
+                "voronoi" => features.voronoi(number, among, on_progress)?,
                 _ if flag => features.enclosed(among, on_progress)?,
                 _ => features.lines_to_polygons(among, on_progress)?,
             };
@@ -178,6 +186,66 @@ pub fn make_shapes(
             let saved = features.save(&file, layer.as_deref(), None, overwrite, on_progress)?;
             Ok((saved, left_out, told(left), notes))
         })
+    })
+}
+
+/// How to find the values of pixels, as `_vector.py` gives it: "triangles" or "distance", the power, how many points and
+/// how near they must be.
+type By = (String, f64, usize, Option<f64>);
+
+/// What `interpolate` made: from how many points, and how many corners were made one with another, had no value, or lay
+/// outside the coordinate system of the result.
+type Interpolated = (usize, usize, usize, usize);
+
+/// Makes a raster of the values of the features, or of those of `rows`, between their points and corners: of their heights,
+/// or of the column of `values`.
+#[pyfunction]
+#[pyo3(signature = (placed, file, by, values, options, rows=None, progress=None, assumed=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn interpolate(
+    py: Python,
+    placed: PyRef<Placed>,
+    file: PathBuf,
+    by: By,
+    values: Option<String>,
+    options: Options,
+    rows: Option<Vec<usize>>,
+    progress: Option<Py<PyAny>>,
+    assumed: Option<String>,
+) -> PyResult<Interpolated> {
+    let features = features_of(&placed, assumed)?;
+    drop(placed);
+    let rows = checked(&features, rows)?;
+    let (name, power, points, within) = by;
+    let by = match name.as_str() {
+        "triangles" => Interpolation::Triangles,
+        "distance" => Interpolation::Distance {
+            power,
+            points,
+            within,
+        },
+        other => {
+            return Err(unknown(
+                "way to interpolate",
+                other,
+                "triangles or distance",
+            ));
+        }
+    };
+    let values = match values {
+        Some(name) => PointValues::Column(columns(&features, &[name])?[0]),
+        None => PointValues::Heights,
+    };
+    py.detach(|| {
+        let how = Interpolating {
+            by,
+            values,
+            options: options.read()?,
+        };
+        let made = job::run(progress, |on_progress| {
+            features.interpolate(&how, rows.as_deref(), &file, on_progress)
+        })?;
+        Ok((made.points, made.merged, made.without_value, made.outside))
     })
 }
 

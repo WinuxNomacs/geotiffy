@@ -2,7 +2,7 @@
 //! and the rest, and saves them as a new file, which becomes a layer (through `selection.rs`). And the check of its shapes, whose
 //! problems lead to their features.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Buffering, ColumnJoin, Corners, Crs, Ends, Features, Grouping, Holds, Hull, LayerData, LayerId,
     LocationJoin, Map, Matches, Nearest, OnProgress, Overlay, Relation, ShapeProblem, ShapesMade,
+    VORONOI_MARGIN,
 };
 
 use super::jobs::{Job, Progress};
@@ -23,12 +24,15 @@ use super::vectors::VectorShown;
 const MOST_LISTED: usize = 200;
 
 /// A layer of points, lines or polygons, as the panel offers it.
-pub struct FeatureLayer {
+pub struct FeatureLayer<'a> {
     pub layer: LayerId,
     pub name: String,
     pub features: Arc<Features>,
     /// How many of its features are selected.
     pub selected: usize,
+    pub selection: &'a BTreeSet<usize>,
+    /// The system the tools take its features in, as [`system_of`] says.
+    pub system: Option<Crs>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -38,6 +42,8 @@ enum Tool {
     Dissolve,
     Hull,
     Centroids,
+    Delaunay,
+    Voronoi,
     Simplify,
     Densify,
     Outlines,
@@ -56,11 +62,13 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 23] = [
+    const ALL: [Tool; 25] = [
         Tool::Buffer,
         Tool::Dissolve,
         Tool::Hull,
         Tool::Centroids,
+        Tool::Delaunay,
+        Tool::Voronoi,
         Tool::Simplify,
         Tool::Densify,
         Tool::Outlines,
@@ -103,6 +111,8 @@ impl Tool {
             Tool::Dissolve => "Dissolve",
             Tool::Hull => "Hull",
             Tool::Centroids => "Centroids",
+            Tool::Delaunay => "Delaunay triangles",
+            Tool::Voronoi => "Voronoi polygons",
             Tool::Simplify => "Simplify",
             Tool::Densify => "Densify",
             Tool::Outlines => "Polygons to lines",
@@ -135,6 +145,12 @@ impl Tool {
             }
             Tool::Hull => "A polygon around the features, without inward corners.",
             Tool::Centroids => "A point at the middle of each feature.",
+            Tool::Delaunay => {
+                "Triangles between all corners of the features, as close to even as they can be, with the heights of the corners. The edges of lines and polygons stay edges of triangles."
+            }
+            Tool::Voronoi => {
+                "A polygon around each corner of the features, the area nearer to it than to any other, with the values of its feature."
+            }
             Tool::Simplify => {
                 "Fewer corners, each line moving at most the tolerance. Borders that polygons share stay shared."
             }
@@ -255,6 +271,9 @@ pub enum Recipe {
     Centroids {
         inside: bool,
     },
+    Delaunay,
+    /// With the margin around the corners, in percent of their width and height.
+    Voronoi(f64),
     Simplify(f64),
     Densify(f64),
     Outlines,
@@ -300,6 +319,8 @@ impl Recipe {
             Recipe::Hull(..) => "hull",
             Recipe::Centroids { inside: false } => "centroids",
             Recipe::Centroids { inside: true } => "points",
+            Recipe::Delaunay => "triangles",
+            Recipe::Voronoi(_) => "voronoi",
             Recipe::Simplify(_) => "simplified",
             Recipe::Densify(_) => "densified",
             Recipe::Outlines => "outlines",
@@ -320,13 +341,33 @@ impl Recipe {
         }
     }
 
-    /// Why a feature is left out.
-    pub fn left_out_as(&self) -> &'static str {
-        match self {
+    /// What the user is told of the features left out, or of the corners that became one.
+    fn left_out_text(&self, left_out: usize) -> String {
+        let why = match self {
+            Recipe::Delaunay | Recipe::Voronoi(_) => {
+                return match left_out {
+                    0 => String::new(),
+                    1 => {
+                        " 1 corner lies at the place of another feature's, and became one with it."
+                            .into()
+                    }
+                    left_out => format!(
+                        " {left_out} corners lie at the places of other features', and became one with them."
+                    ),
+                };
+            }
             Recipe::JoinLocation(..) | Recipe::JoinColumn(..) | Recipe::Nearest(..) => {
                 "has no match"
             }
             _ => "gave no shape",
+        };
+        match left_out {
+            0 => String::new(),
+            1 => format!(" 1 {why}, and is left out."),
+            left_out => {
+                let why = why.replacen("has ", "have ", 1);
+                format!(" {left_out} {why}, and are left out.")
+            }
         }
     }
 
@@ -344,6 +385,8 @@ impl Recipe {
             Recipe::Dissolve(by) => features.dissolve(by, among, on_progress),
             Recipe::Hull(hull, grouping) => features.hulls(*hull, grouping, among, on_progress),
             Recipe::Centroids { inside } => features.centroids(*inside, among, on_progress),
+            Recipe::Delaunay => features.delaunay(among, on_progress),
+            Recipe::Voronoi(margin) => features.voronoi(*margin, among, on_progress),
             Recipe::Simplify(tolerance) => features.simplify(*tolerance, among, on_progress),
             Recipe::Densify(longest) => features.densify(*longest, among, on_progress),
             Recipe::Outlines => features.outlines(among, on_progress),
@@ -377,9 +420,9 @@ impl Recipe {
     }
 }
 
-/// What the user is told of shapes made from `used` features and saved in a file. `why` a feature is left out.
+/// What the user is told of shapes made from `used` features by `recipe`, and saved in a file.
 pub fn made_text(
-    (used, why): (usize, &str),
+    (used, recipe): (usize, &Recipe),
     made: &ShapesMade,
     problems: &[ShapeProblem],
     file: &Path,
@@ -394,14 +437,7 @@ pub fn made_text(
         used,
         file.display()
     );
-    match made.left_out {
-        0 => {}
-        1 => text.push_str(&format!(" 1 {why}, and is left out.")),
-        left_out => {
-            let why = why.replacen("has ", "have ", 1);
-            text.push_str(&format!(" {left_out} {why}, and are left out."))
-        }
-    }
+    text.push_str(&recipe.left_out_text(made.left_out));
     for problem in problems {
         text.push_str(&format!(
             " Feature {} cannot be fixed ({}), and is kept as it was.",
@@ -443,6 +479,8 @@ pub struct Shaping {
     concave: bool,
     concavity: String,
     inside: bool,
+    /// Of the rectangle that cuts Voronoi polygons, in percent.
+    margin: String,
     tolerance: String,
     longest: String,
     enclosed: bool,
@@ -487,6 +525,7 @@ impl Shaping {
             concave: false,
             concavity: "2".into(),
             inside: false,
+            margin: VORONOI_MARGIN.to_string(),
             tolerance: String::new(),
             longest: String::new(),
             enclosed: false,
@@ -636,6 +675,16 @@ impl Shaping {
                 Ok(Recipe::Centroids {
                     inside: self.inside,
                 })
+            }
+            Tool::Delaunay => Ok(Recipe::Delaunay),
+            Tool::Voronoi => {
+                let hint = "How far the rectangle that cuts the polygons around the outside reaches beyond the corners, in percent of their width and height";
+                field(ui, "Margin:", &mut self.margin, "", hint);
+                match number(&self.margin, "The margin") {
+                    Ok(margin) if margin >= 0.0 => Ok(Recipe::Voronoi(margin)),
+                    Ok(_) => Err("The margin cannot be less than 0.".into()),
+                    Err(problem) => Err(problem),
+                }
             }
             Tool::Simplify => {
                 let hint = "How far a line may move, in metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system";
@@ -1106,7 +1155,10 @@ impl Shaping {
 }
 
 /// The layers of the map with features, from the top down, hidden or not.
-pub fn feature_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec<FeatureLayer> {
+pub fn feature_layers<'a>(
+    map: &Map,
+    vectors: &'a HashMap<LayerId, VectorShown>,
+) -> Vec<FeatureLayer<'a>> {
     let layers = map.layers().iter().filter_map(|layer| {
         let LayerData::Vector(_) = &layer.data else {
             return None;
@@ -1117,6 +1169,8 @@ pub fn feature_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec
             name: layer.name.clone(),
             features: shown.features.clone(),
             selected: shown.selected.len(),
+            selection: shown.selected.rows(),
+            system: system_of(map, layer.id()),
         })
     });
     layers.collect()

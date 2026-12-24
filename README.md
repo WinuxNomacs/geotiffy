@@ -109,6 +109,8 @@ geotiffy validate fields.geojson                         # outlines that cross t
 geotiffy merge roads.shp paths.geojson all.gpkg          # files of features into one, with a column naming where each came from
 geotiffy clip roads.gpkg roads-in-town.gpkg --with town.gpkg   # also difference, intersection, symmetrical-difference, union, crossings, split
 geotiffy join fields.gpkg named.gpkg --with owners.csv --on parcel --with-column id   # also join-location, count-in, nearest
+geotiffy interpolate survey.gpkg surface.tif --pixel-size 0.5   # on the triangles between points and contours, or --by distance
+geotiffy delaunay survey.gpkg triangles.gpkg                    # and voronoi: a polygon around each point
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # cut and fill since an earlier survey, and where
 geotiffy colours ground.tif picture.tif               # as it looks on the map
@@ -228,6 +230,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   of lines in polygons" and "Nearest". The other layer is the lowest one other than the first, until one is chosen. In the panel
   "Table", "Those that" selects the features that intersect, touch, lie within, contain, cross, overlap, equal or lie apart from those of
   another layer, combined with the selection as features picked on the map are.
+- "Delaunay triangles" join the corners of the features, keeping the edges of lines and polygons, with the heights of the corners, and
+  "Voronoi polygons" are the areas nearest each corner. "Interpolate" in "Tool:" makes a raster of the values between the points of a
+  layer and the corners of its lines, from their heights or a column of numbers: on the triangles, with contours and breaklines as
+  their edges, or by the inverse distance to the nearest points. The pixels are chosen as for an export, or are those of a raster layer.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
@@ -395,7 +401,7 @@ geotiffy.merge(["west.tif", "east.tif"], "both.tif")
 Vector files open with `geotiffy.open_vector`: their features come with their shapes, which Shapely reads (`__geo_interface__`), are
 selected by an expression or by location and saved as a GeoPackage, GeoJSON or Shapefile. `Vector.edit()` changes their values and
 columns, with undo, and saves them into the file itself, as the window does. The shape tools are methods of `Vector` that write a new
-file: `buffer`, `clip`, `join`, `nearest` and the others.
+file: `buffer`, `clip`, `join`, `nearest` and the others, and `interpolate` makes a raster of the values between the points.
 
 Edits can be undone, and the file stays as it is until they are saved. Projects are those of the window:
 

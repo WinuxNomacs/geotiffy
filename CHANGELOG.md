@@ -73,6 +73,15 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `union`, `crossings`, `split`, `join`, `join-location`, `count-in` and `nearest`, each with `--with`, `select --location TEST --with`
   and `polygons --enclosed`; `--crs` and `--with-crs` give a system to a file that names none, as a table of points. In Python, a method
   of `geotiffy.Vector` for each (`fields.clip("fields-by-the-lake.gpkg", lake)`), and `select_by_location`.
+- **Triangles and interpolation:** "Delaunay triangles" join every corner of the features, with their heights, and keep the edges of
+  lines and polygons as edges of the triangles; "Voronoi polygons" are the areas nearest each corner, with the values of its feature,
+  cut by a rectangle around them ("Margin:"). "Interpolate", a new entry of "Tool:" in the panel "Analyse", makes a raster of the values
+  between the points of a layer and the corners of its lines and polygons, from their heights or from a column of numbers: on the
+  triangles (contours become a surface that keeps the height of each), or by the inverse distance to the nearest points ("Power:",
+  "Points:", "Within:"). Its pixels are chosen as for an export, or are those of a raster layer, and a layer in degrees is worked out in
+  metres. Corners at one place become one point with the mean of their values. On the command line: `geotiffy delaunay`, `voronoi
+  --margin` and `interpolate --by triangles|distance` with `--pixel-size` or `--like`; in Python, `Vector.delaunay`, `Vector.voronoi`
+  and `Vector.interpolate`, which returns a `geotiffy.Interpolated` with the raster opened.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

@@ -115,7 +115,7 @@ pub(super) struct Form {
     limits: [String; 4],
     pub(super) polygons: PolygonChoice,
     crs: Option<Crs>,
-    pixel_size: String,
+    pub(super) pixel_size: String,
     /// The layer whose pixels the result is to have, instead of a system and a size.
     pub(super) like: Option<Source>,
     resampling: Option<Resampling>,
@@ -298,15 +298,7 @@ impl Making {
         if form.keep != before {
             self.drawing = form.keep.drawn().map(Measuring::new);
             if form.keep == Keep::Limits && form.limits.iter().all(String::is_empty) {
-                // A file without a position is counted from 0, 0, as the map does.
-                let limits = match &model.info.placement {
-                    Some(place) => [place.west, place.south, place.east, place.north],
-                    None => {
-                        let (width, height) = (model.info.width, model.info.height);
-                        [0.0, -(height as f64), width as f64, 0.0]
-                    }
-                };
-                form.limits = limits.map(|limit| limit.to_string());
+                form.limits = model.limits.map(|limit| limit.to_string());
             }
         }
         let is_drawing = (self.drawing.as_ref()).is_some_and(|drawing| !drawing.is_finished());
@@ -399,7 +391,7 @@ impl Making {
     fn show_own_grid(&mut self, ui: &mut Ui, model: Model, around: Around) {
         let form = &mut self.form;
         let same = format!("Same as {}", model.name);
-        if let Some(own) = &model.info.crs {
+        if let Some(own) = model.crs {
             let chosen = (form.crs.as_ref()).map_or_else(|| same.clone(), |crs| crs.name.clone());
             let of_map = around.map.filter(|crs| *crs != own);
             choice(ui, "System:", &chosen, |ui| {
@@ -445,7 +437,7 @@ impl Making {
             ui,
             "Pixel size:",
             &mut form.pixel_size,
-            "as now",
+            if model.has_pixels { "as now" } else { "" },
             "The side of a pixel, in the units of the coordinate system of the result",
         );
     }

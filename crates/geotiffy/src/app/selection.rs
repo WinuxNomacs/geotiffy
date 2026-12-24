@@ -388,7 +388,6 @@ impl App {
                         None => (source.clone(), None),
                     };
                     let used = rows.as_ref().map_or(source.len(), Vec::len);
-                    let why = recipe.left_out_as();
                     let made = recipe.make(
                         &source,
                         rows.as_deref(),
@@ -399,7 +398,7 @@ impl App {
                         Err(error) if error.is_cancelled() => return Ok(None),
                         made => made.map_err(|error| cannot(&error))?,
                     };
-                    let told = made_text((used, why), &made, &problems, &file);
+                    let told = made_text((used, &recipe), &made, &problems, &file);
                     (Arc::new(made.features), None, Some(told))
                 }
             };

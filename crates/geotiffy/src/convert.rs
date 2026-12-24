@@ -380,7 +380,7 @@ impl Changes {
 }
 
 /// The pixels of a file, for a result that is to have them.
-fn like(file: &Path) -> Result<Like, String> {
+pub fn like(file: &Path) -> Result<Like, String> {
     Raster::open(file)
         .and_then(|raster| Like::of(&raster))
         .map_err(|error| format!("{}: {error}", file.display()))

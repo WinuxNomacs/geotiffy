@@ -19,6 +19,7 @@ mod handles;
 #[cfg(windows)]
 mod helper_window;
 mod identify;
+mod interpolating;
 mod jobs;
 mod labels;
 mod layers;
