@@ -183,7 +183,10 @@ After a change to the shape tools, `shape-tools.ps1` takes a file of `make_field
 tools" in the panel "Analyse" (`shapes-panel.png`), a buffer of 100 m (`shapes-buffer.png`) is saved through the dialog and becomes the layer
 "around" (`shapes-around.png`: rounded polygons around the fields, the path and the well, and "Made 5 features from 5"), hulls of the same
 "kind" (`shapes-hull.png`, `shapes-hulls.png`: 3 polygons, the two woods in one, and "1 gave no shape", the lone well), and "Check shapes"
-says "No problems found." (`shapes-checked.png`). Expect "around.gpkg exists: True" and "hulls.gpkg exists: True".
+says "No problems found." (`shapes-checked.png`). "Clip" takes "With: around", the lowest layer other than the fields (`shapes-clip.png`),
+and its result becomes the layer "clipped" (`shapes-clipped.png`: "Made 5 features from 5"). "Join by location" shows its tests, "Matches:"
+and "Leave out those without a match" (`shapes-join.png`), and in the panel "Table", the row "Those that intersect around" selects all 5
+features (`shapes-located.png`: "5 selected"). Expect "around.gpkg exists: True", "hulls.gpkg exists: True" and "clipped.gpkg exists: True".
 
 `polygon-layers.ps1` uses those fields as the polygons of a layer. The program opens one file from the command line, so make a project of
 the fields over the hills with the Python of `crates/python/.venv`:
