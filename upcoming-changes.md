@@ -812,8 +812,16 @@ Progress (on `vector-editing-4`):
   returns `ShapeProblem`s; `merge` joins layers. Each takes `where` or `rows`; a table of points keeps the system it was read in
   (`Features::assuming`). Four tests in `crates/python/tests/test_shape_tools.py`, an example in `docs/python.md`; each of the 13 breaks
   seen to fail at its assertion.
-- **Next:** step 6, the window: the tools in the panel "Analyse", for a layer of points, lines or polygons. `THIRD-PARTY.txt` needs
-  `cargo xtask notices` for the new crates before the merge.
+- **Built and tested, 2026-12-24: step 6, the window** (`crates/geotiffy/src/app/shaping.rs`). "Analyse" in the menu of a
+  vector layer opens "Shape tools" in the panel "Analyse" (the only tool there without rasters, and not offered without features):
+  "Make:" chooses the tool, with its options, "Only the selected features", and "Make a new file", which runs the tool in the thread of
+  the save-features flow (`selection.rs`, after the dialog, with a progress bar and "Stop making shapes"), then writes the result, which
+  becomes a layer, and says what was made. "Check shapes" lists the problems; a click selects the feature and zooms to it. Left out of
+  the window, on the command line and in Python only: reproject (a layer is shown in the map's system already: "Save as" after
+  `convert --crs`) and merging layers. A table of points without a system is worked on in the one the map takes it in. Five tests
+  in `app/tests/shape_tools.rs`, each of the 22 breaks seen to fail at its assertion. README and CHANGELOG written.
+- **Next:** step 7: `check-window`, `cargo xtask notices` for the new crates (needs cargo-about), the full suites on Windows and el9,
+  the merge.
 
 ### What can go wrong (each gets a test)
 

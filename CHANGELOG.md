@@ -51,6 +51,17 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   values do. `geotiffy edit wells.shp --in-place --move 12.5,-3 --where "..."` and `--remove-where "..."` move and remove features on the
   command line, and `VectorEditing.add`, `reshape`, `move`, `remove` and `merge` do it in Python, with shapes as GeoJSON or anything with
   `__geo_interface__`.
+- **Shapes from shapes:** "Analyse" in the menu of a vector layer opens the shape tools: "Buffer" (round, square or flat ends, round,
+  sharp or cut-off corners, a negative distance to shrink), "Dissolve" (by the values of columns, or all into one), "Hull" (convex or
+  concave, around each feature, all, or those of the same values), "Centroids" (or a point inside each shape), "Simplify", "Densify",
+  "Polygons to lines", "Lines to polygons", "Parts" and "Fix shapes" write a new file, of all the features or the selected ones, which
+  becomes a layer. Simplifying keeps the borders that polygons share shared. "Check shapes" lists the features whose outlines cross
+  themselves, whose holes lie outside them and the like, and a click on one selects it and shows it. A layer in longitudes and latitudes
+  is worked on in metres. On the command line: `geotiffy buffer`, `dissolve`, `hull`, `centroids`, `simplify`, `densify`, `fix`,
+  `outlines` and `parts`, each with `--where`; `geotiffy validate` checks the shapes of a file of features (exit code 1 on a problem),
+  `geotiffy polygons` takes a file of lines, `geotiffy convert --crs` converts one, and `geotiffy merge` joins several into one, with a
+  column naming where each feature came from. In Python, a method of `geotiffy.Vector` for each (`fields.buffer("verges.gpkg", 5)`), with
+  `check_shapes` and `merge`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

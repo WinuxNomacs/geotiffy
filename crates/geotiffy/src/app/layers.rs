@@ -16,6 +16,7 @@ use super::jobs::Build;
 use super::making::Maker;
 use super::panels::name;
 use super::polygon_choice::PolygonLayer;
+use super::shaping::Recipe;
 use super::vectors::VectorShown;
 use super::{Overviews, Shown, legend};
 
@@ -83,6 +84,12 @@ pub enum Action {
     Shade(LayerId, Option<(LayerId, Shade)>),
     /// Opens the panel to look into the values of a layer.
     ShowAnalysis(LayerId),
+    /// Asks where to save the shapes that a recipe makes from the features of a layer: all, or only the selected ones.
+    MakeShapes(LayerId, Recipe, bool),
+    /// Checks the shapes of the features of a layer: all, or only the selected ones.
+    CheckShapes(LayerId, bool),
+    /// Selects a feature of a layer, alone, and shows it whole.
+    ShowFeature(LayerId, usize),
     /// Puts two layers beside each other, the first one on the left.
     Compare(LayerId, LayerId),
     /// Opens the panel for charts, or closes it where a tool has none.
@@ -221,6 +228,7 @@ impl Panel<'_> {
                         "Zoom to layer",
                         "Style",
                         "Table",
+                        "Analyse",
                         "Edit",
                         "Save as",
                         "Move up",
@@ -234,7 +242,7 @@ impl Panel<'_> {
                         ("Actual size", file.map(Action::ActualSize)),
                         ("Style", any_file.map(Action::ShowStyle)),
                         ("Table", is_vector.then_some(Action::ShowTable(id))),
-                        ("Analyse", file.map(Action::ShowAnalysis)),
+                        ("Analyse", any_file.map(Action::ShowAnalysis)),
                         (
                             "Edit",
                             match is_vector {

@@ -1,4 +1,5 @@
-//! Selected features on the map: picking them, drawing around them, zooming to them, and saving features as a new file.
+//! Selected features on the map: picking them, drawing around them, zooming to them, and saving features as a new file, or
+//! the shapes that a tool of the panel "Analyse" makes from them.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use geotiffy_core::{Area, Features, LayerData, LayerId, LineFile, Reach, VectorS
 use super::identify::{Ring, draw_rings, rings};
 use super::jobs::{Job, Progress};
 use super::measuring::Measuring;
+use super::shaping::{Recipe, made_text};
 use super::table::{Combine, Outlined, PickBy};
 use super::view::{Placing, View};
 use super::{App, CLICK_REACH, open_dialog, saving};
@@ -20,6 +22,8 @@ const MOST_OUTLINED: usize = 200_000;
 /// Features being saved as a new file, which then becomes a layer.
 pub struct SavingFeatures {
     stage: Stage,
+    /// For shapes made from them, how far making them is, once the file is chosen.
+    making: Option<(Progress, Arc<AtomicBool>)>,
 }
 
 enum Stage {
@@ -30,7 +34,9 @@ enum Stage {
     Writing {
         job: Job<Result<PathBuf, String>>,
         is_writing: Arc<AtomicBool>,
-        look: VectorStyle,
+        look: Option<VectorStyle>,
+        /// What the user is told once the file is written.
+        told: Option<String>,
     },
 }
 
@@ -42,7 +48,9 @@ struct Planned {
     overwrite: bool,
     /// What the file does not keep.
     notes: Vec<String>,
-    look: VectorStyle,
+    /// That of the layer it comes from, unless its shapes are new.
+    look: Option<VectorStyle>,
+    told: Option<String>,
 }
 
 impl SavingFeatures {
@@ -54,6 +62,14 @@ impl SavingFeatures {
 
     pub fn is_writing(&self) -> bool {
         matches!(&self.stage, Stage::Writing { is_writing, .. } if is_writing.load(Ordering::Relaxed))
+    }
+
+    /// How far shapes are that are being made, once their file is chosen.
+    pub fn making(&self) -> Option<&Progress> {
+        match (&self.stage, &self.making) {
+            (Stage::Asked(_), _) | (_, None) => None,
+            (_, Some((progress, chosen))) => chosen.load(Ordering::Relaxed).then_some(progress),
+        }
     }
 
     /// Waits for a file being written, so that it is whole or gone when the program ends.
@@ -260,6 +276,57 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        self.save_new_features(layer, only_selected, None, context, ask);
+    }
+
+    /// Asks where to save the shapes that a recipe makes from the features of a layer, or from those selected.
+    pub(super) fn ask_where_to_make_shapes(
+        &mut self,
+        (layer, recipe, only_selected): (LayerId, Recipe, bool),
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+    ) {
+        let Some(shown) = self.vectors.get(&layer) else {
+            return;
+        };
+        let source = &shown.features.info().path;
+        let stem = source.file_stem().unwrap_or_default().to_string_lossy();
+        let name = format!("{stem}-{}.gpkg", recipe.file_name());
+        let mut dialog = rfd::FileDialog::new()
+            .set_file_name(saving::possible_name(&name))
+            .add_filter("GeoPackage", &["gpkg"])
+            .add_filter("GeoJSON", &["geojson", "json"])
+            .add_filter("Shapefile", &["shp"]);
+        if let Some(frame) = frame {
+            dialog = dialog.set_parent(frame);
+        }
+        let folders = self.folders.clone();
+        self.make_shapes(layer, recipe, only_selected, context, move || {
+            open_dialog::ask_where_to_save(dialog, "Save the new shapes", &folders)
+        });
+    }
+
+    /// Makes shapes from the features of a layer, or from those selected, and saves them where `ask` says, as `save_features`
+    /// does.
+    pub(super) fn make_shapes(
+        &mut self,
+        layer: LayerId,
+        recipe: Recipe,
+        only_selected: bool,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        self.save_new_features(layer, only_selected, Some(recipe), context, ask);
+    }
+
+    fn save_new_features(
+        &mut self,
+        layer: LayerId,
+        only_selected: bool,
+        recipe: Option<Recipe>,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
         let (Some(shown), Some(LayerData::Vector(vector))) = (
             self.vectors.get(&layer),
             self.map.layer(layer).map(|layer| &layer.data),
@@ -268,7 +335,13 @@ impl App {
         };
         let features = shown.features.clone();
         let rows = only_selected.then(|| shown.selected.rows().iter().copied().collect::<Vec<_>>());
-        let look = vector.style.clone();
+        let look = recipe.is_none().then(|| vector.style.clone());
+        // The tools work in the system the map takes the features in.
+        let crs = vector.crs().or(self.map.crs()).cloned();
+        let making: Option<(Progress, Arc<AtomicBool>)> = recipe
+            .is_some()
+            .then(|| (Progress::default(), Arc::default()));
+        let (progress, chosen_yet) = making.clone().unwrap_or_default();
         // No file that the map shows is replaced.
         let rasters = self
             .shown
@@ -288,6 +361,27 @@ impl App {
                 return Err(cannot(&"the map shows this file. Choose another name"));
             }
             let kind = LineFile::named(&file).map_err(|error| cannot(&error))?;
+            chosen_yet.store(true, Ordering::Relaxed);
+            let (features, rows, told) = match recipe {
+                None => (features, rows, None),
+                Some(recipe) => {
+                    let source = match crs {
+                        Some(crs) if features.info().crs.is_none() => {
+                            Arc::new((*features).clone().assuming(crs))
+                        }
+                        _ => features,
+                    };
+                    let used = rows.as_ref().map_or(source.len(), Vec::len);
+                    let made =
+                        recipe.make(&source, rows.as_deref(), &mut |done| progress.report(done));
+                    let (made, problems) = match made {
+                        Err(error) if error.is_cancelled() => return Ok(None),
+                        made => made.map_err(|error| cannot(&error))?,
+                    };
+                    let told = made_text(used, &made, &problems, &file);
+                    (Arc::new(made.features), None, Some(told))
+                }
+            };
             let notes = features.not_kept(kind, rows.as_deref());
             Ok(Some(Planned {
                 notes: notes.map_err(|error| cannot(&error))?,
@@ -296,14 +390,21 @@ impl App {
                 file,
                 overwrite,
                 look,
+                told,
             }))
         });
         self.saving_features = Some(SavingFeatures {
             stage: Stage::Asking(job),
+            making,
         });
     }
 
-    fn write_features(&mut self, planned: Planned, context: &egui::Context) {
+    fn write_features(
+        &mut self,
+        planned: Planned,
+        making: Option<(Progress, Arc<AtomicBool>)>,
+        context: &egui::Context,
+    ) {
         let is_writing = Arc::new(AtomicBool::new(true));
         let progress = Progress::default();
         let Planned {
@@ -312,6 +413,7 @@ impl App {
             file,
             overwrite,
             look,
+            told,
             ..
         } = planned;
         let job = Job::start(context, move || {
@@ -326,28 +428,32 @@ impl App {
                 job,
                 is_writing,
                 look,
+                told,
             },
+            making,
         });
     }
 
     /// Takes in what saving features has come to, and opens the new file as a layer, looking as the one it came from.
     pub(super) fn receive_saved_features(&mut self, context: &egui::Context) {
-        let Some(saving) = self.saving_features.take() else {
+        let Some(SavingFeatures { stage, making }) = self.saving_features.take() else {
             return;
         };
-        match saving.stage {
+        match stage {
             Stage::Asking(job) => match job.result() {
                 None => {
                     self.saving_features = Some(SavingFeatures {
                         stage: Stage::Asking(job),
+                        making,
                     })
                 }
                 Some(Some(Ok(Some(planned)))) if planned.notes.is_empty() => {
-                    self.write_features(planned, context);
+                    self.write_features(planned, making, context);
                 }
                 Some(Some(Ok(Some(planned)))) => {
                     self.saving_features = Some(SavingFeatures {
                         stage: Stage::Asked(planned),
+                        making,
                     });
                 }
                 Some(Some(Ok(None))) => {}
@@ -357,12 +463,14 @@ impl App {
             Stage::Asked(planned) => {
                 self.saving_features = Some(SavingFeatures {
                     stage: Stage::Asked(planned),
+                    making,
                 });
             }
             Stage::Writing {
                 job,
                 is_writing,
                 look,
+                told,
             } => match job.result() {
                 None => {
                     self.saving_features = Some(SavingFeatures {
@@ -370,11 +478,16 @@ impl App {
                             job,
                             is_writing,
                             look,
+                            told,
                         },
+                        making,
                     })
                 }
                 Some(Some(Ok(file))) => {
-                    self.vector_looks_waiting.insert(file.clone(), look);
+                    if let Some(look) = look {
+                        self.vector_looks_waiting.insert(file.clone(), look);
+                    }
+                    self.messages.extend(told);
                     self.waiting.push_back(file);
                 }
                 Some(Some(Err(problem))) => self.messages.push(problem),
@@ -387,6 +500,7 @@ impl App {
     pub(super) fn ask_about_saving_features(&mut self, context: &egui::Context) {
         let Some(SavingFeatures {
             stage: Stage::Asked(planned),
+            ..
         }) = &self.saving_features
         else {
             return;
@@ -418,12 +532,13 @@ impl App {
         };
         let Some(SavingFeatures {
             stage: Stage::Asked(planned),
+            making,
         }) = self.saving_features.take()
         else {
             return;
         };
         if answer {
-            self.write_features(planned, context);
+            self.write_features(planned, making, context);
         }
     }
 }

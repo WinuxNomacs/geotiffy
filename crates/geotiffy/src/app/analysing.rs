@@ -13,11 +13,12 @@ use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
 use super::flowing::Flowing;
-use super::jobs::Job;
+use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::Around;
 use super::measuring::{Kind, Measuring, length_text};
 use super::sectioning::Sectioning;
+use super::shaping::{FeatureLayer, Shaping};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::{band_name, choice};
 use super::summing::{self, Subject, Summing};
@@ -49,10 +50,12 @@ enum Tool {
     Polygons,
     LineUp,
     CutAndFill,
+    /// For layers of points, lines and polygons.
+    Shapes,
 }
 
 impl Tool {
-    const ALL: [Tool; 22] = [
+    const ALL: [Tool; 23] = [
         Tool::Histogram,
         Tool::Profile,
         Tool::Sections,
@@ -75,6 +78,7 @@ impl Tool {
         Tool::Polygons,
         Tool::LineUp,
         Tool::CutAndFill,
+        Tool::Shapes,
     ];
 
     fn makes_file(self) -> bool {
@@ -89,7 +93,8 @@ impl Tool {
             | Tool::Water
             | Tool::Viewshed
             | Tool::Compare
-            | Tool::CutAndFill => false,
+            | Tool::CutAndFill
+            | Tool::Shapes => false,
             Tool::Calculate
             | Tool::Reclassify
             | Tool::RemovePatches
@@ -141,6 +146,7 @@ impl Tool {
             Tool::Polygons => "Polygons",
             Tool::LineUp => "Line up",
             Tool::CutAndFill => "Cut and fill",
+            Tool::Shapes => "Shape tools",
         }
     }
 }
@@ -265,6 +271,7 @@ pub struct Analysing {
     pub flowing: Flowing,
     pub surveying: Surveying,
     pub computing: Computing,
+    pub shaping: Shaping,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
 }
@@ -292,12 +299,27 @@ impl Analysing {
             flowing: Flowing::new(),
             surveying: Surveying::new(),
             computing: Computing::new(),
+            shaping: Shaping::new(),
             marked: None,
         }
     }
 
     pub fn choose(&mut self, layer: LayerId) {
         self.pick.layer = Some(layer);
+        if self.tool == Tool::Shapes {
+            self.tool = Tool::default();
+        }
+    }
+
+    /// Opens the shape tools on a layer of points, lines or polygons.
+    pub fn choose_features(&mut self, layer: LayerId) {
+        self.shaping.layer = Some(layer);
+        if self.tool != Tool::Shapes {
+            self.computing.making.rest();
+            self.viewing.rest();
+            self.flowing.rest();
+            self.tool = Tool::Shapes;
+        }
     }
 
     pub fn has_chart(&self) -> bool {
@@ -413,6 +435,7 @@ impl Analysing {
         self.viewing.forget(layer);
         self.flowing.forget(layer);
         self.surveying.forget(layer);
+        self.shaping.forget(layer);
     }
 
     pub fn stop(&self) {
@@ -422,6 +445,7 @@ impl Analysing {
         self.flowing.stop();
         self.surveying.stop();
         self.computing.making.stop();
+        self.shaping.stop();
     }
 
     #[cfg(test)]
@@ -434,6 +458,7 @@ impl Analysing {
             && self.surveying.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
+            && self.shaping.is_idle()
     }
 
     fn is_answered(&self) -> bool {
@@ -509,21 +534,33 @@ impl Analysing {
         }
     }
 
+    /// `features` are the layers of points, lines and polygons, with how far shapes being made from one are.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         rasters: &[Candidate],
+        (features, making): (&[FeatureLayer], Option<&Progress>),
         around: Around,
         actions: &mut Vec<Action>,
     ) {
-        if rasters.is_empty() {
+        if rasters.is_empty() && features.is_empty() {
             self.computing.making.rest();
-            ui.weak("No raster layers yet.");
+            ui.weak("No layers yet.");
             return;
         }
         let before = self.tool;
+        // Only the shape tools are for points, lines and polygons, and only they are not for rasters.
+        if rasters.is_empty() {
+            self.tool = Tool::Shapes;
+        } else if features.is_empty() && self.tool == Tool::Shapes {
+            self.tool = Tool::default();
+        }
+        let is_offered = |tool| match tool {
+            Tool::Shapes => !features.is_empty(),
+            _ => !rasters.is_empty(),
+        };
         choice(ui, "Tool:", self.tool.name(), |ui| {
-            for tool in Tool::ALL {
+            for tool in Tool::ALL.into_iter().filter(|&tool| is_offered(tool)) {
                 ui.selectable_value(&mut self.tool, tool, tool.name());
             }
         });
@@ -694,6 +731,7 @@ impl Analysing {
                     None => self.computing.making.rest(),
                 }
             }
+            Tool::Shapes => self.shaping.show(ui, features, making, actions),
         }
     }
 

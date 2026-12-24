@@ -41,6 +41,7 @@ mod sectioning;
 mod selection;
 mod settings;
 mod settings_page;
+mod shaping;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
 mod sources;
@@ -707,8 +708,10 @@ impl App {
                     points: &points,
                     rasters: &rasters,
                 };
+                let features = shaping::feature_layers(&self.map, &self.vectors);
+                let making = (self.saving_features.as_ref()).and_then(|saving| saving.making());
                 let was_drawing = self.analysing.computing.making.is_drawing();
-                self.analysing.show(ui, &rasters, around, actions);
+                (self.analysing).show(ui, &rasters, (&features, making), around, actions);
                 if !was_drawing && self.analysing.computing.making.is_drawing() {
                     self.stop_drawing_but(Some(ANALYSE));
                 }
@@ -1560,6 +1563,29 @@ impl App {
             Action::Edit(layer, step) => self.edit(layer, step, context),
             Action::SaveEditsAs(layer) => self.ask_where_to_save_edits(layer, context, frame),
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),
+            Action::ShowAnalysis(layer) if self.vectors.contains_key(&layer) => {
+                self.analysing.choose_features(layer);
+                self.panels[ANALYSE].is_open = true;
+                self.panels[CHART].is_open = false;
+            }
+            Action::MakeShapes(layer, recipe, only_selected) => {
+                self.ask_where_to_make_shapes((layer, recipe, only_selected), context, frame);
+            }
+            Action::CheckShapes(layer, only_selected) => {
+                if let Some(shown) = self.vectors.get(&layer) {
+                    let rows =
+                        only_selected.then(|| shown.selected.rows().iter().copied().collect());
+                    let features = shown.features.clone();
+                    (self.analysing.shaping).check(context, layer, features, rows);
+                }
+            }
+            Action::ShowFeature(layer, row) => {
+                if let Some(shown) = self.vectors.get_mut(&layer) {
+                    let count = shown.features.len();
+                    shown.selected.set([row], count);
+                }
+                self.zoom_to_selected(layer);
+            }
             Action::ShowAnalysis(layer) => {
                 self.analysing.choose(layer);
                 self.panels[ANALYSE].is_open = true;

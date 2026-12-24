@@ -28,6 +28,7 @@ mod projects;
 mod scene3d;
 mod settings;
 mod shading;
+mod shape_tools;
 mod shapes;
 mod styling;
 mod table;

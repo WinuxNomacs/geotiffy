@@ -104,6 +104,9 @@ geotiffy around median ground.tif smooth.tif --within 5   # or mean, lowest, hig
 geotiffy not-ground dsm.tif mask.tif                   # marks buildings and trees with 1; then: edit dsm.tif ground.tif --marked-by mask.tif --fill
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
+geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
+geotiffy validate fields.geojson                         # outlines that cross themselves, holes outside their polygon and the like
+geotiffy merge roads.shp paths.geojson all.gpkg          # files of features into one, with a column naming where each came from
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # cut and fill since an earlier survey, and where
 geotiffy colours ground.tif picture.tif               # as it looks on the map
@@ -211,6 +214,12 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   into the layer being edited, this one or another, with the values of the columns of the same name. "New layer" in the "..." menu of the
   panel "Layers" makes an empty GeoPackage, GeoJSON (in degrees) or Shapefile (which starts with the column "id") for one kind of shape or
   any, in the coordinate system of the map, and opens it to be edited.
+- "Analyse" in the "..." menu of a vector layer opens the shape tools ("Tool: Shape tools"). "Buffer", "Dissolve" (by the values of
+  columns, or all into one), "Hull" (convex or concave, around each feature, all, or those of the same values), "Centroids" (or a point
+  inside each shape), "Simplify" (borders that polygons share stay shared), "Densify", "Polygons to lines", "Lines to polygons", "Parts"
+  and "Fix shapes" write a new file, from all the features or only the selected ones, that becomes a layer. Distances are in metres for a
+  layer in longitudes and latitudes, otherwise in the units of its coordinate system. "Check shapes" lists the features whose shapes
+  break the rules, and a click on one selects it and shows it.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
