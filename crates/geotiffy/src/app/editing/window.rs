@@ -6,18 +6,23 @@ use std::sync::Arc;
 use eframe::egui::{
     self, Color32, Id, Key, Modifiers, PointerButton, Rect, Stroke, Ui, ViewportCommand,
 };
-use geotiffy_core::LayerId;
+use geotiffy_core::{LayerData, LayerId};
 
 use super::{Brush, Place, Step};
 use crate::app::feature_editing::FeatureStep;
 use crate::app::layers::Action;
 use crate::app::polygon_choice::polygon_layers;
 use crate::app::sources::candidates;
+use crate::app::styling::choice;
 use crate::app::view::View;
 use crate::app::{ANALYSE, App, EDIT, EXPORT, Leaving, Overviews, open_dialog};
 
 impl App {
     pub(in crate::app) fn show_editor(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        if let Some(layer) = self.choose_in_editor(ui) {
+            self.show_feature_tools(ui, layer, actions);
+            return;
+        }
         let blocked: Vec<(LayerId, String)> = (self.shown.keys())
             .filter_map(|&layer| Some((layer, self.why_not_to_edit(layer)?)))
             .collect();
@@ -38,6 +43,65 @@ impl App {
         if !was_drawing && self.editing.is_drawing() {
             self.stop_drawing_but(Some(EDIT));
         }
+    }
+
+    /// The list of the layers of the panel, rasters and vector layers together. The vector layer chosen, if it is one.
+    fn choose_in_editor(&mut self, ui: &mut Ui) -> Option<LayerId> {
+        let vectors: Vec<(LayerId, String)> = (self.map.layers().iter())
+            .filter(|layer| matches!(layer.data, LayerData::Vector(_)))
+            .filter(|layer| self.vectors.contains_key(&layer.id()))
+            .map(|layer| (layer.id(), layer.name.clone()))
+            .collect();
+        let rasters = candidates(&self.map, &self.shown);
+        let is_there = |layer: &LayerId| vectors.iter().any(|(other, _)| other == layer);
+        // Without rasters, the panel is about the features of the top vector layer.
+        let features = match (self.editing.features.filter(is_there), vectors.first()) {
+            (None, Some((first, _))) if rasters.is_empty() => Some(*first),
+            (features, _) => features,
+        };
+        let raster = (self.editing.pick.chosen(&rasters, None)).map(|raster| raster.layer());
+        let name = match features {
+            Some(layer) => {
+                (vectors.iter().find(|(other, _)| *other == layer)).map(|it| it.1.as_str())
+            }
+            None => (rasters.iter().find(|it| Some(it.layer()) == raster)).map(|it| it.name),
+        };
+        let mut picked = None;
+        if vectors.is_empty() {
+            // The panel shows the list of rasters itself.
+        } else if rasters.len() + vectors.len() > 1 {
+            choice(ui, "Layer:", name.unwrap_or_default(), |ui| {
+                for other in &rasters {
+                    let is_it = features.is_none() && raster == Some(other.layer());
+                    if ui.selectable_label(is_it, other.name).clicked() {
+                        picked = Some((other.layer(), false));
+                    }
+                }
+                for (other, name) in &vectors {
+                    if ui
+                        .selectable_label(features == Some(*other), name)
+                        .clicked()
+                    {
+                        picked = Some((*other, true));
+                    }
+                }
+            });
+        }
+        drop(rasters);
+        match (picked, features) {
+            (Some((layer, true)), _) => {
+                self.editing.choose_features(layer);
+                self.begin_feature_edits(layer);
+            }
+            (Some((layer, false)), _) => self.editing.choose(layer),
+            (None, Some(layer)) => self.editing.choose_features(layer),
+            (None, None) if self.editing.features.is_some() => self.editing.features = None,
+            (None, None) => {}
+        }
+        if vectors.is_empty() {
+            return None;
+        }
+        self.editing.features
     }
 
     /// What the brush paints with, when it is chosen in the panel "Edit". Closing the panel or choosing another tool puts it
@@ -289,8 +353,15 @@ impl App {
         }
     }
 
+    /// Opens the panel on a layer. For a vector layer, the editing of its features begins.
     pub(in crate::app) fn show_editor_of(&mut self, layer: LayerId) {
-        self.editing.choose(layer);
+        match self.vectors.contains_key(&layer) {
+            true => {
+                self.editing.choose_features(layer);
+                self.begin_feature_edits(layer);
+            }
+            false => self.editing.choose(layer),
+        }
         self.panels[EDIT].is_open = true;
     }
 

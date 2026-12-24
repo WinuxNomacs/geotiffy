@@ -2,6 +2,7 @@
 //! into the file when the user saves them.
 
 mod about;
+pub mod shapes;
 mod window;
 mod work;
 
@@ -223,6 +224,10 @@ pub struct Finished {
 
 pub struct Editor {
     pick: Pick,
+    /// The vector layer whose features the panel is about, in place of a raster.
+    features: Option<LayerId>,
+    /// The tools for the shapes of features.
+    pub shapes: shapes::ShapeTools,
     place: Where,
     /// What is drawn on the map to be changed.
     pub drawing: Option<Measuring>,
@@ -276,6 +281,8 @@ impl Editor {
     pub fn new() -> Self {
         Editor {
             pick: Pick::default(),
+            features: None,
+            shapes: shapes::ShapeTools::default(),
             place: Where::Pixel,
             drawing: None,
             polygons: PolygonChoice::default(),
@@ -310,11 +317,34 @@ impl Editor {
 
     pub fn choose(&mut self, layer: LayerId) {
         self.pick.layer = Some(layer);
+        self.features = None;
+        self.shapes.stop();
     }
 
-    /// The layer that the panel is about.
+    /// Has the panel show the tools for the features of a vector layer. What was drawn for a raster goes.
+    pub fn choose_features(&mut self, layer: LayerId) {
+        if self.features != Some(layer) {
+            self.shapes.stop();
+        }
+        self.features = Some(layer);
+        self.drawing = None;
+        if self.place == Where::Brush {
+            self.place = Where::Pixel;
+        }
+        (self.brush, self.stroke) = (None, Vec::new());
+    }
+
+    /// The vector layer that the panel is about, when it is one.
+    pub fn features(&self) -> Option<LayerId> {
+        self.features
+    }
+
+    /// The raster layer that the panel is about. None while it is about a vector layer.
     pub fn chosen<'a, 'b>(&self, rasters: &'a [Candidate<'b>]) -> Option<&'a Candidate<'b>> {
-        self.pick.chosen(rasters, None)
+        match self.features {
+            Some(_) => None,
+            None => self.pick.chosen(rasters, None),
+        }
     }
 
     /// The polygons whose pixels change.
@@ -330,6 +360,7 @@ impl Editor {
 
     /// Another tool is used on the map, or the panel is closed. The brush is put down too.
     pub fn stop_drawing(&mut self) {
+        self.shapes.stop();
         if (self.drawing.as_ref()).is_some_and(|drawing| !drawing.is_finished()) {
             self.drawing = None;
         }
@@ -561,10 +592,11 @@ impl Editor {
             ui.weak("No raster layers yet.");
             return;
         }
-        self.pick.choose_layer(ui, "Layer:", rasters, None);
+        // The window shows the list of the layers.
         let Some(raster) = self.pick.chosen(rasters, None) else {
             return;
         };
+        self.pick.layer = Some(raster.layer());
         let layer = raster.layer();
         if let Some(reason) = blocked(layer) {
             note(ui, reason);

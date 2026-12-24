@@ -4,23 +4,96 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use eframe::egui::{self, Key, Modifiers};
+use eframe::egui::{self, Key, Modifiers, Ui};
 use geotiffy_core::{
-    Features, LayerData, LayerId, PointTable, TableReading, VectorEdit, VectorEditing,
+    Crs, FeatureCorner, Features, LayerData, LayerId, PlacedRaster, PointTable, TableReading,
+    VectorEdit, VectorEditing,
 };
 
+use super::files::LayerFile;
 use super::jobs::{Job, Progress};
 use super::layers::Action;
 use super::table::sentence;
-use super::{App, TABLE};
+use super::{App, EDIT, TABLE};
 
 /// A step of the edits to the features of a layer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum FeatureStep {
     Edit(VectorEdit),
+    /// An edit of shapes on the map, and the features selected once it is made, by their number then.
+    Shapes {
+        edit: VectorEdit,
+        select: Vec<usize>,
+        ground: Option<Box<Ground>>,
+    },
     Undo,
     Redo,
     Save,
+}
+
+/// Where the corners of new features take their heights from: a raster under them, at their places on the map, in the
+/// order of the corners of the edit. For a corner moved over the ground of the 3D view, its one place.
+#[derive(Clone)]
+pub struct Ground {
+    pub file: LayerFile,
+    pub map: Option<Crs>,
+    pub band: usize,
+    pub places: Vec<(f64, f64)>,
+    /// Where a corner was moved to, in the coordinates of the file: the corners of the feature reshaped there take the
+    /// height, which are both ends of a closed ring.
+    pub moved: Option<(f64, f64)>,
+}
+
+impl std::fmt::Debug for Ground {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Ground of {}", self.file.path().display())
+    }
+}
+
+/// The corners of the new features of an edit, in order.
+fn new_corners(edit: &mut VectorEdit) -> impl Iterator<Item = &mut FeatureCorner> {
+    let features = match edit {
+        VectorEdit::Add { features } => &mut features[..],
+        _ => &mut [],
+    };
+    (features.iter_mut())
+        .flat_map(|feature| &mut feature.shapes)
+        .flat_map(|shape| &mut shape.rings)
+        .flatten()
+}
+
+/// The corners of a feature reshaped at a place, in the coordinates of the file.
+fn corners_at(edit: &mut VectorEdit, at: (f64, f64)) -> impl Iterator<Item = &mut FeatureCorner> {
+    let features = match edit {
+        VectorEdit::Reshape { features } => &mut features[..],
+        _ => &mut [],
+    };
+    (features.iter_mut())
+        .flat_map(|(_, shapes)| shapes)
+        .flat_map(|shape| &mut shape.rings)
+        .flatten()
+        .filter(move |corner| (corner.x, corner.y) == at)
+}
+
+/// Gives the corners of new features, or the one moved, the heights of the ground under them, where it has one.
+fn lay_on(edit: &mut VectorEdit, ground: &Ground) -> Result<(), String> {
+    let (_in_use, raster) = ground.file.open()?;
+    let placed =
+        PlacedRaster::new(raster, ground.map.as_ref()).map_err(|error| error.to_string())?;
+    let heights = (placed.values_at_places(&ground.places, ground.band))
+        .map_err(|error| error.to_string())?
+        .values;
+    if let Some(at) = ground.moved {
+        let height = heights.first().copied().flatten().unwrap_or(f64::NAN);
+        for corner in corners_at(edit, at) {
+            corner.height = height;
+        }
+        return Ok(());
+    }
+    for (corner, height) in new_corners(edit).zip(heights) {
+        corner.height = height.unwrap_or(f64::NAN);
+    }
+    Ok(())
 }
 
 /// What can be done with the edits, as it was after the last step.
@@ -51,6 +124,53 @@ pub struct FeatureEdits {
     working: Option<Working>,
     /// What the last step did, or why it failed.
     pub said: Option<Result<String, String>>,
+    /// What to say too once the step being taken has been taken.
+    note: Option<String>,
+}
+
+/// The "Editing:" row of the panels "Table" and "Edit": undo, redo, save and stop.
+pub fn show_steps(ui: &mut Ui, layer: LayerId, edits: &FeatureEdits, actions: &mut Vec<Action>) {
+    let step = |step| Action::EditFeatures(layer, step);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Editing:");
+        let undo = ui
+            .add_enabled(edits.can_undo(), egui::Button::new("Undo"))
+            .on_hover_text("Take the last edit back (Ctrl+Z)");
+        if undo.clicked() {
+            actions.push(step(FeatureStep::Undo));
+        }
+        let redo = ui
+            .add_enabled(edits.can_redo(), egui::Button::new("Redo"))
+            .on_hover_text("Make the edit again that was taken back (Ctrl+Y)");
+        if redo.clicked() {
+            actions.push(step(FeatureStep::Redo));
+        }
+        let save = ui.add_enabled(edits.can_save(), egui::Button::new("Save"));
+        let save = match edits.why_not_into_file() {
+            Some(why) => save.on_disabled_hover_text(format!(
+                "{why}. \"Save as\" in the menu of the layer writes a new file."
+            )),
+            None => save
+                .on_hover_text("Write the edits into the file (Ctrl+S)")
+                .on_disabled_hover_text("Nothing to save yet, or an edit is still being made."),
+        };
+        if save.clicked() {
+            actions.push(step(FeatureStep::Save));
+        }
+        let done = ui
+            .add_enabled(
+                !edits.is_at_risk() || edits.is_lost(),
+                egui::Button::new("Done"),
+            )
+            .on_hover_text("Stop editing")
+            .on_disabled_hover_text("Save the edits, or take them back, first.");
+        if done.clicked() {
+            actions.push(Action::StopEditingFeatures(layer));
+        }
+        if edits.is_working() {
+            ui.spinner();
+        }
+    });
 }
 
 struct Working {
@@ -73,6 +193,8 @@ pub struct Outcome {
     /// How a table is read from now on: when it was saved, the columns of its place may have moved.
     pub table: Option<TableReading>,
     pub is_saved: bool,
+    /// The features to select now, when the step says.
+    pub select: Option<Vec<usize>>,
 }
 
 impl FeatureEdits {
@@ -85,6 +207,7 @@ impl FeatureEdits {
             not_into_file,
             working: None,
             said: None,
+            note: None,
         }
     }
 
@@ -137,7 +260,7 @@ impl FeatureEdits {
             return;
         };
         self.said = None;
-        let saves = step == FeatureStep::Save;
+        let saves = matches!(step, FeatureStep::Save);
         let progress = Progress::default();
         let watched = progress.clone();
         let job = Job::start(context, move || {
@@ -149,6 +272,11 @@ impl FeatureEdits {
             progress,
             job,
         });
+    }
+
+    /// Says this too, once the step being taken has been taken.
+    pub fn note_after(&mut self, note: String) {
+        self.note = Some(note);
     }
 
     /// Takes in what a step came to, when it is done. `None` while there is nothing new.
@@ -165,10 +293,15 @@ impl FeatureEdits {
                 self.editing = Some(editing);
                 match outcome {
                     Ok(outcome) => {
-                        self.said = outcome.said.clone().map(Ok);
+                        let said = match (outcome.said.clone(), self.note.take()) {
+                            (Some(said), Some(note)) => Some(format!("{said} {note}")),
+                            (said, note) => said.or(note),
+                        };
+                        self.said = said.map(Ok);
                         Some(outcome)
                     }
                     Err(problem) => {
+                        self.note = None;
                         self.said = Some(Err(problem));
                         None
                     }
@@ -207,6 +340,33 @@ fn take(
     let wrong = |error: geotiffy_core::Error| sentence(&error.to_string());
     let now = |editing: &VectorEditing| Some(Arc::new(editing.features().clone()));
     match step {
+        FeatureStep::Shapes {
+            mut edit,
+            select,
+            ground,
+        } => {
+            // Without the ground, new corners have no heights, and a moved one keeps its own.
+            let is_moved = ground.as_ref().is_some_and(|ground| ground.moved.is_some());
+            let laid = ground.map(|ground| lay_on(&mut edit, &ground));
+            let edited = editing.edit(&edit).map_err(wrong)?;
+            let said = match laid {
+                Some(Err(problem)) => Some(format!(
+                    "{}: the ground cannot be read: {}.",
+                    match is_moved {
+                        true => "The corner keeps its height",
+                        false => "The new corners have no heights",
+                    },
+                    sentence(&problem)
+                )),
+                _ => None,
+            };
+            Ok(Outcome {
+                said,
+                features: edited.is_different.then(|| now(editing)).flatten(),
+                select: edited.is_different.then_some(select),
+                ..Outcome::default()
+            })
+        }
         FeatureStep::Edit(edit) => {
             let edited = editing.edit(&edit).map_err(wrong)?;
             let mut said = match &edit {
@@ -266,6 +426,7 @@ fn take(
                 features: now(editing),
                 table,
                 is_saved: true,
+                select: None,
             })
         }
     }
@@ -281,14 +442,18 @@ fn features_count(count: usize) -> String {
 impl App {
     /// Begins to edit the features of a vector layer, in the panel "Table".
     pub(super) fn start_editing_features(&mut self, layer: LayerId) {
-        let Some(shown) = self.vectors.get_mut(&layer) else {
-            return;
-        };
-        if shown.edits.is_none() {
-            shown.edits = Some(FeatureEdits::new(&shown.features));
-        }
+        self.begin_feature_edits(layer);
         self.table.choose(layer);
         self.panels[TABLE].is_open = true;
+    }
+
+    /// Begins to edit the features of a vector layer, if that has not begun.
+    pub(super) fn begin_feature_edits(&mut self, layer: LayerId) {
+        if let Some(shown) = self.vectors.get_mut(&layer)
+            && shown.edits.is_none()
+        {
+            shown.edits = Some(FeatureEdits::new(&shown.features));
+        }
     }
 
     /// Stops editing, once nothing would be lost with it.
@@ -342,6 +507,10 @@ impl App {
             if let Some(features) = outcome.features
                 && let Some(shown) = self.vectors.get_mut(&layer)
             {
+                match outcome.select {
+                    Some(rows) => shown.selected.set(rows, features.len()),
+                    None => shown.selected.keep_within(features.len()),
+                }
                 shown.features = features;
                 // What was summed up inside its polygons may name its columns.
                 self.analysing.forget(layer);
@@ -377,12 +546,20 @@ impl App {
         }
     }
 
-    /// The keys for the layer whose features are edited in the panel "Table".
+    /// The keys for the layer whose features are edited in the panel "Edit", or else in the panel "Table".
     pub(super) fn feature_editing_key(&self, context: &egui::Context) -> Option<Action> {
-        if !self.panels_open[TABLE] || self.question.is_some() {
+        if self.question.is_some() {
             return None;
         }
-        let layer = self.table.layer?;
+        let in_editor = (self.panels_open[EDIT])
+            .then(|| self.editing.features())
+            .flatten();
+        let in_table = (self.panels_open[TABLE])
+            .then_some(self.table.layer)
+            .flatten();
+        let with_edits =
+            |layer: &LayerId| (self.vectors.get(layer)).is_some_and(|shown| shown.edits.is_some());
+        let layer = in_editor.filter(with_edits).or(in_table)?;
         let edits = self.vectors.get(&layer)?.edits.as_ref()?;
         let is_typing = context.memory(|memory| memory.focused().is_some());
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;

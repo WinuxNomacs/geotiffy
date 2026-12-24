@@ -1,14 +1,14 @@
-"""Edits to the values and columns of features, with undo."""
+"""Edits to the values, columns and shapes of features, with undo."""
 
 from __future__ import annotations
 
 import math
 import os
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -26,16 +26,24 @@ class VectorEdited:
     """What an edit of features did."""
 
     changed: int
-    """The features whose values changed."""
+    """The features whose values or shapes changed, or that were added or removed."""
     rounded: int
     """Numbers with a fraction put in a column of whole numbers, which were rounded."""
     is_different: bool
     """Whether anything is different now. If not, there is nothing new to undo."""
 
 
+Shapes = list[tuple[str, list[list[tuple[float, float, float]]]]]
+"""Shapes as the engine takes them: "points", "line" or "polygon", and rings of corners, with NaN for no height."""
+
+
 class VectorEditing:
-    """Edits to the values and columns of the features of a file, which can be undone. `Vector.edit` starts them. The file is
-    as it was until `save`."""
+    """Edits to the values, columns and shapes of the features of a file, which can be undone. `Vector.edit` starts them. The
+    file is as it was until `save`.
+
+    Shapes are given as GeoJSON has them, in the coordinates of the file, as `Feature.geometry` tells them: a dict such as
+    `{"type": "Polygon", "coordinates": [[(x, y), ...]]}`, each corner `(x, y)` or `(x, y, height)`, or anything with
+    `__geo_interface__`, such as a `Feature` or a Shapely shape."""
 
     def __init__(self, vector: Vector) -> None:
         self._vector = vector
@@ -58,9 +66,7 @@ class VectorEditing:
         where: only the features for which this expression is true, as the features are now.
         rows: only these features, by their numbers, counted from 0. Not with `where`.
         """
-        if where is not None and rows is not None:
-            raise ValueError("calculate takes the features of where or of rows, not both")
-        among = self.select(where) if where is not None else None if rows is None else [int(row) for row in rows]
+        among = self._among("calculate", where, rows)
         return self._edited(self._engine.calculate(to_name(column), to_text(expression, "an expression"), among))
 
     def set(self, feature: int, column: str, value: str | float | None) -> VectorEdited:
@@ -79,6 +85,42 @@ class VectorEditing:
     def rename_column(self, name: str, new: str) -> VectorEdited:
         """Gives a column another name."""
         return self._edited(self._engine.rename_column(to_name(name), to_name(new)))
+
+    def add(self, geometry: object, values: Mapping[str, str | float | None] | None = None) -> VectorEdited:
+        """Adds a feature after the others, with its shapes, or `None` for one without a place, and its values by the names of
+        their columns, as `set` takes them. The other columns are left empty.
+
+            edit.add({"type": "Point", "coordinates": (500_010.0, 4_983_020.0)}, {"name": "well"})
+            edit.add(other.features()[0], other.features()[0].values)
+        """
+        given = {} if values is None else values
+        if not isinstance(given, Mapping):
+            raise TypeError(f"values are given by the names of their columns, and not as {values!r}")
+        typed = [(to_name(name), to_entry(value)) for name, value in given.items()]
+        return self._edited(self._engine.add(to_shapes(geometry), typed))
+
+    def reshape(self, feature: int, geometry: object) -> VectorEdited:
+        """Gives a feature, counted from 0, other shapes, which take the place of all of its own."""
+        return self._edited(self._engine.reshape(int(feature), to_shapes(geometry)))
+
+    def move(
+        self, east: float, north: float, *, where: str | None = None, rows: Sequence[int] | None = None
+    ) -> VectorEdited:
+        """Moves features by so much east and north, in the units of the file's coordinate system: metres, say, or degrees in a
+        GeoJSON. All of them, or those of `where` or of `rows`, as `calculate` takes them."""
+        by = [to_number(east, "east"), to_number(north, "north")]
+        return self._edited(self._engine.move_by(self._among("move", where, rows), *by))
+
+    def remove(self, rows: int | Sequence[int] | None = None, *, where: str | None = None) -> VectorEdited:
+        """Removes features: those of `rows`, by their numbers counted from 0, or those for which `where` is true."""
+        if (rows is None) == (where is None):
+            raise ValueError("remove takes the features of where or of rows, one of them")
+        among = self._among("remove", where, [rows] if isinstance(rows, int) else rows)
+        return self._edited(self._engine.remove(among or []))
+
+    def merge(self, rows: Sequence[int]) -> VectorEdited:
+        """Makes features one, with the shapes of all and the values of the first of `rows`, which keeps its place."""
+        return self._edited(self._engine.merge([int(row) for row in rows]))
 
     def undo(self) -> bool:
         """Takes the last edit back. Returns whether there was one."""
@@ -168,6 +210,14 @@ class VectorEditing:
             message = f"the edits to {self._vector.path} are given up: save() or save_as() keeps them"
             warnings.warn(message, UnsavedEdits, stacklevel=2)
 
+    def _among(self, method: str, where: str | None, rows: Sequence[int] | None) -> list[int] | None:
+        """The features of `where` or of `rows`, or `None` for all."""
+        if where is not None and rows is not None:
+            raise ValueError(f"{method} takes the features of where or of rows, not both")
+        if where is not None:
+            return self.select(where)
+        return None if rows is None else [int(row) for row in rows]
+
     def _edited(self, told: tuple[int, int, bool]) -> VectorEdited:
         edited = VectorEdited(*told)
         self._is_kept &= not edited.is_different
@@ -193,6 +243,58 @@ def to_text(text: str, what: str) -> str:
     if not isinstance(text, str):
         raise TypeError(f"{what} is a text, and not {text!r}")
     return text
+
+
+def to_number(number: float, what: str) -> float:
+    if isinstance(number, (bool, np.bool_)) or not isinstance(number, (int, float, np.integer, np.floating)):
+        raise TypeError(f"{what} is a number, and not {number!r}")
+    return float(number)
+
+
+def to_shapes(geometry: object) -> Shapes:
+    """The shapes of a geometry as GeoJSON has it, or of anything with `__geo_interface__`. None for a feature without a
+    place."""
+    if geometry is None:
+        return []
+    told = getattr(geometry, "__geo_interface__", geometry)
+    if not isinstance(told, Mapping):
+        raise TypeError(f"a shape is a dict as GeoJSON has it, or has __geo_interface__, and is not {geometry!r}")
+    kind = told.get("type")
+    if kind == "Feature":
+        return to_shapes(told.get("geometry"))
+    if kind == "GeometryCollection":
+        return [shape for part in told.get("geometries", ()) for shape in to_shapes(part)]
+    coordinates: Any = told.get("coordinates")
+    if coordinates is None:
+        raise ValueError(f"a shape of the type {kind!r} needs its coordinates")
+    match kind:
+        case "Point":
+            return [("points", [[to_corner(coordinates)]])]
+        case "MultiPoint":
+            return [("points", [to_ring(coordinates)])]
+        case "LineString":
+            return [("line", [to_ring(coordinates)])]
+        case "MultiLineString":
+            return [("line", [to_ring(line)]) for line in coordinates]
+        case "Polygon":
+            return [("polygon", [to_ring(ring) for ring in coordinates])]
+        case "MultiPolygon":
+            return [("polygon", [to_ring(ring) for ring in polygon]) for polygon in coordinates]
+    raise ValueError(
+        f"{kind!r} is no type of shape: Point, LineString, Polygon, their Multi..., GeometryCollection and Feature are"
+    )
+
+
+def to_ring(corners: Any) -> list[tuple[float, float, float]]:
+    return [to_corner(corner) for corner in corners]
+
+
+def to_corner(corner: Any) -> tuple[float, float, float]:
+    """A corner as the engine takes it: east, north and its height, NaN when it has none."""
+    if isinstance(corner, (str, bytes)) or not hasattr(corner, "__len__") or len(corner) not in (2, 3):
+        raise ValueError(f"a corner is 2 or 3 numbers, east, north and its height, and not {corner!r}")
+    numbers = [to_number(number, "a coordinate") for number in corner]
+    return (numbers[0], numbers[1], numbers[2] if len(numbers) == 3 else math.nan)
 
 
 def to_entry(value: str | float | None) -> str:

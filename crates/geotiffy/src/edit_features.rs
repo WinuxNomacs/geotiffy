@@ -1,4 +1,4 @@
-//! `edit` for a file of points, lines or polygons: its values and columns.
+//! `edit` for a file of points, lines or polygons: its values and columns, moving features and removing them.
 
 use std::error::Error;
 use std::path::Path;
@@ -6,12 +6,13 @@ use std::path::Path;
 use clap::Args;
 use geotiffy_core::{Expression, Features, Holds, LineFile, PointTable, VectorEdit, VectorEditing};
 
+use crate::convert::{Numeric, wrong};
 use crate::output::{note, print};
 use crate::progress::Progress;
 use crate::table::HowToRead;
 
-/// Changes to the values and columns of a file of points, lines or polygons. They are made in this order: names, columns
-/// that go, columns that come, then values.
+/// Changes to the values and columns of a file of points, lines or polygons, and to its features. They are made in this
+/// order: names, columns that go, columns that come, values, features moved, then features removed.
 #[derive(Args)]
 pub struct ColumnEdits {
     /// For a file of points, lines or polygons: puts in a column what an expression gives for each feature, as in
@@ -19,9 +20,17 @@ pub struct ColumnEdits {
     /// gives. Can be given several times
     #[arg(long = "set", value_name = "COLUMN=EXPRESSION", value_parser = assignment)]
     set: Vec<(String, String)>,
-    /// Which features --set changes, such as "kind = 'roof'". Without it, all of them
-    #[arg(long = "where", value_name = "EXPRESSION", requires = "set")]
+    /// Which features --set and --move change, such as "kind = 'roof'". Without it, all of them
+    #[arg(long = "where", value_name = "EXPRESSION")]
     expression: Option<String>,
+    /// Moves features by so much east and north, in the units of the file's coordinate system (degrees in a GeoJSON), as
+    /// in "10,-5"
+    #[arg(long = "move", value_name = "DX,DY", allow_hyphen_values = true)]
+    by: Option<Numeric<2>>,
+    /// Removes the features for which an expression is true, such as "height < 2", once the values are set and the
+    /// features moved
+    #[arg(long, value_name = "EXPRESSION")]
+    remove_where: Option<String>,
     /// Adds an empty column of texts, whole numbers or numbers, as in "note:text" or "count:whole". Can be given several
     /// times
     #[arg(long, value_name = "NAME:text|whole|number", value_parser = column_of_kind)]
@@ -62,6 +71,9 @@ impl ColumnEdits {
     /// Whether any of them is given, which makes the file one of features.
     pub fn are_given(&self) -> bool {
         !self.set.is_empty()
+            || self.expression.is_some()
+            || self.by.is_some()
+            || self.remove_where.is_some()
             || !self.add_column.is_empty()
             || !self.remove_column.is_empty()
             || !self.rename.is_empty()
@@ -75,13 +87,16 @@ pub fn run(
     overwrite: bool,
     edits: &ColumnEdits,
 ) -> Result<(), Box<dyn Error>> {
-    // Before anything is read, since a mistake in it is quick to find.
-    let expression = (edits
-        .expression
-        .as_deref()
-        .map(Expression::parse)
-        .transpose())
-    .map_err(|mistake| format!("--where is wrong {mistake}"))?;
+    if edits.expression.is_some() && edits.set.is_empty() && edits.by.is_none() {
+        wrong("--where says which features --set and --move change: give one of them");
+    }
+    // Before anything is read, since a mistake in them is quick to find.
+    let parse = |text: &Option<String>, option: &str| {
+        (text.as_deref().map(Expression::parse).transpose())
+            .map_err(|mistake| format!("{option} is wrong {mistake}"))
+    };
+    let expression = parse(&edits.expression, "--where")?;
+    let remove_where = parse(&edits.remove_where, "--remove-where")?;
     let saved_as = match result {
         Some(result) => Some(
             (LineFile::named(result).ok())
@@ -173,6 +188,32 @@ pub fn run(
                 numbers_count(edited.rounded)
             ));
         }
+    }
+    if let Some(Numeric([east, north])) = edits.by {
+        let count = editing.features().len();
+        let features = among.clone().unwrap_or_else(|| (0..count).collect());
+        if !features.is_empty() {
+            let by = (east, north);
+            editing.edit(&VectorEdit::Move {
+                features: features.clone(),
+                by,
+            })?;
+        }
+        done.push(format!(
+            "{} moved by {east}, {north}",
+            features_count(features.len())
+        ));
+    }
+    // Over the features as they are now, so that it can name a value just set.
+    if let Some(expression) = &remove_where {
+        let mut progress = Progress::new("Selecting");
+        let features = editing.features();
+        let features = features.select(expression, None, &mut |done| progress.update(done))?;
+        let count = features.len();
+        if count > 0 {
+            editing.edit(&VectorEdit::Remove { features })?;
+        }
+        done.push(format!("{} removed", features_count(count)));
     }
     match (result, saved_as) {
         (Some(result), Some(file)) => {

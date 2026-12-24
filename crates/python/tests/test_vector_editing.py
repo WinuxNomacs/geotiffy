@@ -126,3 +126,120 @@ def test_edits_that_cannot_be_made_say_why_and_change_nothing(tmp_path):
     edit.close()
     with pytest.raises(geotiffy.Error, match="the file is closed"):
         edit.undo()
+
+
+class Square:
+    """Stands for a shape of another library, which tells itself through `__geo_interface__`."""
+
+    def __init__(self, x, y):
+        corners = [(x, y), (x + 1.0, y), (x + 1.0, y + 1.0), (x, y + 1.0), (x, y)]
+        self.__geo_interface__ = {"type": "Polygon", "coordinates": (tuple(corners),)}
+
+
+def test_shapes_are_added_reshaped_moved_merged_and_removed_and_saved_into_the_file(tmp_path):
+    path = tmp_path / "buildings.geojson"
+    write_buildings(path)
+    buildings = geotiffy.open_vector(path)
+
+    with buildings.edit() as edit:
+        square = Square(5.0, 40.0)
+        assert edit.add(square, {"kind": "shed", "height": 3.0}) == geotiffy.VectorEdited(1, 0, True)
+        assert edit.add({"type": "LineString", "coordinates": [[1.0, 2.0, 7.5], [3.0, 4.0, 8.5]]}).changed == 1
+        added = edit.features()
+        assert added[3].values == {"kind": "shed", "height": 3}
+        assert added[3].geometry == {"type": "Polygon", "coordinates": [[*square.__geo_interface__["coordinates"][0]]]}
+        assert added[4].geometry == {"type": "LineString", "coordinates": [(1.0, 2.0, 7.5), (3.0, 4.0, 8.5)]}
+        assert added[4].values == {"kind": None, "height": None}
+
+        # The tree is given the shape of a feature, as `features` tells it.
+        assert edit.reshape(1, added[4]).changed == 1
+        assert edit.features()[1].geometry == added[4].geometry
+        assert edit.move(0.5, -1.0, where="kind = 'roof'").changed == 2
+        assert [feature.geometry["coordinates"] for feature in edit.features(where="kind = 'roof'")] == [
+            (1.5, 44.0),
+            (3.5, 44.0),
+        ]
+        # The roof at 3 first: the merged one has its values, in its place.
+        assert edit.merge([2, 0]).changed == 2
+        merged = edit.features()
+        assert len(merged) == 4
+        assert merged[1].values == {"kind": "roof", "height": 5}
+        assert merged[1].geometry == {"type": "MultiPoint", "coordinates": [(3.5, 44.0), (1.5, 44.0)]}
+        assert edit.remove(where="height < 4").changed == 1
+        assert edit.remove(2).changed == 1
+        assert [feature.values["kind"] for feature in edit.features()] == ["tree", "roof"]
+        assert edit.undo()
+        assert len(edit.features()) == 3
+        assert edit.redo()
+        edit.save()
+
+    saved = json.loads(path.read_text())["features"]
+    assert [feature["geometry"]["type"] for feature in saved] == ["LineString", "MultiPoint"]
+    assert saved[1]["properties"] == {"kind": "roof", "height": 5}
+    assert buildings.feature_count == 2
+
+
+def test_shapes_that_cannot_be_used_say_why_and_change_nothing(tmp_path):
+    path = tmp_path / "buildings.geojson"
+    write_buildings(path)
+    edit = geotiffy.open_vector(path).edit()
+
+    with pytest.raises(geotiffy.Error, match="a polygon needs at least 3 corners in different places"):
+        edit.add({"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [0, 0]]]})
+    with pytest.raises(ValueError, match="'Circle' is no type of shape"):
+        edit.add({"type": "Circle", "coordinates": [0, 0]})
+    with pytest.raises(ValueError, match="needs its coordinates"):
+        edit.add({"type": "Point"})
+    with pytest.raises(ValueError, match="a corner is 2 or 3 numbers"):
+        edit.add({"type": "LineString", "coordinates": [[0, 0, 0, 0], [1, 1]]})
+    with pytest.raises(TypeError, match="a shape is a dict as GeoJSON has it"):
+        edit.add("POINT (1 2)")
+    with pytest.raises(TypeError, match="a coordinate is a number"):
+        edit.add({"type": "Point", "coordinates": ["1", 2]})
+    with pytest.raises(ValueError, match='there is no column "colour"'):
+        edit.add({"type": "Point", "coordinates": [1, 2]}, {"colour": "red"})
+    with pytest.raises(geotiffy.Error, match="there is no feature 7: there are 3"):
+        edit.reshape(7, Square(0.0, 0.0))
+    with pytest.raises(geotiffy.Error, match="at least 2 different features are needed"):
+        edit.merge([1, 1])
+    with pytest.raises(ValueError, match="remove takes the features of where or of rows, one of them"):
+        edit.remove()
+    with pytest.raises(ValueError, match="move takes the features of where or of rows, not both"):
+        edit.move(1, 1, where="height > 1", rows=[0])
+    with pytest.raises(TypeError, match="east is a number"):
+        edit.move(True, 1)
+    assert not edit.can_undo
+    edit.close()
+
+
+def test_a_feature_of_several_shapes_keeps_each_of_them(tmp_path):
+    path = tmp_path / "buildings.geojson"
+    write_buildings(path)
+    edit = geotiffy.open_vector(path).edit()
+    squares = [Square(0.0, 0.0).__geo_interface__["coordinates"], Square(5.0, 0.0).__geo_interface__["coordinates"]]
+    lines = [[(0.0, 9.0), (1.0, 9.0)], [(0.0, 8.0), (1.0, 8.0)]]
+    several = {
+        "type": "GeometryCollection",
+        "geometries": [
+            {"type": "MultiPolygon", "coordinates": squares},
+            {"type": "MultiLineString", "coordinates": lines},
+            {"type": "MultiPoint", "coordinates": [(7.0, 7.0), (8.0, 8.0, 2.5)]},
+        ],
+    }
+
+    edit.add(several)
+
+    told = edit.features()[3].geometry
+    assert told is not None and told["type"] == "GeometryCollection"
+    parts = [(part["type"], part["coordinates"]) for part in told["geometries"]]
+    assert parts == [
+        ("Polygon", [list(squares[0][0])]),
+        ("Polygon", [list(squares[1][0])]),
+        ("LineString", lines[0]),
+        ("LineString", lines[1]),
+        ("MultiPoint", [(7.0, 7.0), (8.0, 8.0, 2.5)]),
+    ]
+    # All of them, without where or rows.
+    assert edit.move(0.0, 10.0).changed == 4
+    assert [feature.geometry["coordinates"][1] for feature in edit.features()[:3]] == [55.0, 55.0, 55.0]
+    edit.close()

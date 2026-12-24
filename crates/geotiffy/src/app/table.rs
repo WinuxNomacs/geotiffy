@@ -9,7 +9,7 @@ use geotiffy_core::{
     ColumnSummary, Entry, Expression, Features, Holds, LayerData, LayerId, Map, VectorEdit,
 };
 
-use super::feature_editing::{FeatureEdits, FeatureStep};
+use super::feature_editing::{FeatureEdits, FeatureStep, show_steps};
 use super::identify::{Ring, shown};
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
@@ -58,6 +58,8 @@ impl Combine {
 #[derive(Default)]
 pub struct Selected {
     rows: BTreeSet<usize>,
+    /// The one selected first, which keeps its values when they are merged.
+    first: Option<usize>,
     /// Raised at each change, so that what follows from them is worked out again.
     version: u64,
 }
@@ -65,6 +67,34 @@ pub struct Selected {
 impl Selected {
     pub fn rows(&self) -> &BTreeSet<usize> {
         &self.rows
+    }
+
+    /// The one selected first while it stays selected, or else the first in the file.
+    pub fn first(&self) -> Option<usize> {
+        (self.first.filter(|row| self.rows.contains(row))).or_else(|| self.rows.first().copied())
+    }
+
+    /// The selected ones, the one selected first first, and the others in their order.
+    pub fn in_order(&self) -> Vec<usize> {
+        let first = self.first();
+        first
+            .into_iter()
+            .chain(self.rows.iter().copied().filter(|&row| Some(row) != first))
+            .collect()
+    }
+
+    /// Selects these in place of the others, after an edit, and forgets those that a layer of `count` no longer has.
+    pub fn set(&mut self, rows: impl IntoIterator<Item = usize>, count: usize) {
+        let rows: Vec<usize> = rows.into_iter().filter(|&row| row < count).collect();
+        self.first = rows.first().copied();
+        self.rows = rows.into_iter().collect();
+        self.version += 1;
+    }
+
+    /// After an edit that changed the features: those past the end go.
+    pub fn keep_within(&mut self, count: usize) {
+        self.rows.retain(|&row| row < count);
+        self.version += 1;
     }
 
     pub fn len(&self) -> usize {
@@ -80,8 +110,13 @@ impl Selected {
     }
 
     pub fn combine(&mut self, picked: impl IntoIterator<Item = usize>, how: Combine) {
+        let mut picked = picked.into_iter().peekable();
+        let is_new_first = how == Combine::Replace || self.first().is_none();
+        if let (true, Some(&first)) = (is_new_first, picked.peek()) {
+            self.first = Some(first);
+        }
         match how {
-            Combine::Replace => self.rows = picked.into_iter().collect(),
+            Combine::Replace => self.rows = picked.collect(),
             Combine::Add => self.rows.extend(picked),
             Combine::Remove => {
                 for row in picked {
@@ -95,6 +130,9 @@ impl Selected {
     /// Selects a feature that is not, and the reverse.
     pub fn toggle(&mut self, row: usize) {
         if !self.rows.remove(&row) {
+            if self.rows.is_empty() {
+                self.first = Some(row);
+            }
             self.rows.insert(row);
         }
         self.version += 1;
@@ -864,46 +902,7 @@ impl Table {
     ) {
         let step = |step| Action::EditFeatures(layer, step);
         let is_working = edits.is_working();
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Editing:");
-            let undo = ui
-                .add_enabled(edits.can_undo(), egui::Button::new("Undo"))
-                .on_hover_text("Take the last edit back (Ctrl+Z)");
-            if undo.clicked() {
-                actions.push(step(FeatureStep::Undo));
-            }
-            let redo = ui
-                .add_enabled(edits.can_redo(), egui::Button::new("Redo"))
-                .on_hover_text("Make the edit again that was taken back (Ctrl+Y)");
-            if redo.clicked() {
-                actions.push(step(FeatureStep::Redo));
-            }
-            let save = ui.add_enabled(edits.can_save(), egui::Button::new("Save"));
-            let save = match edits.why_not_into_file() {
-                Some(why) => save.on_disabled_hover_text(format!(
-                    "{why}. \"Save as\" in the menu of the layer writes a new file."
-                )),
-                None => save
-                    .on_hover_text("Write the edits into the file (Ctrl+S)")
-                    .on_disabled_hover_text("Nothing to save yet, or an edit is still being made."),
-            };
-            if save.clicked() {
-                actions.push(step(FeatureStep::Save));
-            }
-            let done = ui
-                .add_enabled(
-                    !edits.is_at_risk() || edits.is_lost(),
-                    egui::Button::new("Done"),
-                )
-                .on_hover_text("Stop editing")
-                .on_disabled_hover_text("Save the edits, or take them back, first.");
-            if done.clicked() {
-                actions.push(Action::StopEditingFeatures(layer));
-            }
-            if is_working {
-                ui.spinner();
-            }
-        });
+        show_steps(ui, layer, edits, actions);
         ui.horizontal_wrapped(|ui| {
             let typing = &mut self.typing;
             let field = egui::TextEdit::singleline(&mut typing.new_column)
@@ -1052,7 +1051,7 @@ fn type_in_cell(ui: &mut Ui, cell: Rect, text: &mut String) -> Option<bool> {
 }
 
 /// What a feature has in a column, as it is typed to change it.
-fn typed_text(features: &Features, row: usize, column: usize) -> String {
+pub fn typed_text(features: &Features, row: usize, column: usize) -> String {
     match features.entry(row, column) {
         Some(Entry::Text(text)) => text.to_owned(),
         Some(Entry::Whole(number)) => number.to_string(),

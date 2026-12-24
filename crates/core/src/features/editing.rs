@@ -9,6 +9,10 @@ use super::{Column, Entries, Features, Holds, MOST_COLUMNS, MOST_MEMORY, MOST_SH
 use crate::error::{Error, Result, printable};
 use crate::expression::{Expression, Kind, Value};
 
+mod shaping;
+
+pub use shaping::{FeatureCorner, NewFeature, ShapeCorners};
+
 /// How long the name of a column may be, in bytes. GeoPackages hold longer ones, but no one types them.
 const LONGEST_NAME: usize = 255;
 
@@ -39,6 +43,26 @@ pub enum VectorEdit {
         column: usize,
         name: String,
     },
+    /// Gives features, counted from 0, other shapes: all of each, in the coordinates of the file.
+    Reshape {
+        features: Vec<(usize, Vec<ShapeCorners>)>,
+    },
+    /// Moves features by so much east and north, in the units of the file.
+    Move {
+        features: Vec<usize>,
+        by: (f64, f64),
+    },
+    /// Adds features after the others.
+    Add {
+        features: Vec<NewFeature>,
+    },
+    Remove {
+        features: Vec<usize>,
+    },
+    /// Makes features one, with the shapes of all and the values of the first, which keeps its place.
+    Merge {
+        features: Vec<usize>,
+    },
 }
 
 /// What an edit did.
@@ -68,6 +92,12 @@ pub struct VectorEditing {
     first_ids: Vec<u32>,
     /// The one a new column gets.
     next_id: u32,
+    /// What each feature is called while it is edited, whatever its place. They are never given again.
+    features: Vec<u32>,
+    /// Those of the features of `first`.
+    first_features: Vec<u32>,
+    /// The one a new feature gets.
+    next_feature: u32,
     /// When the file was last changed, as it was when editing began or it was last saved.
     pub(super) modified: Option<SystemTime>,
 }
@@ -82,6 +112,11 @@ enum Step {
     },
     /// Columns added, removed or renamed.
     Columns { before: Layout, after: Layout },
+    /// Whole features taken out at their rows before, and others put in at their rows after.
+    Rows {
+        out: Vec<(u32, shaping::Piece)>,
+        put: Vec<(u32, shaping::Piece)>,
+    },
 }
 
 /// The columns, with what the features have in each.
@@ -97,6 +132,8 @@ impl VectorEditing {
     pub fn new(features: &Features) -> Self {
         // There are at most MOST_COLUMNS.
         let columns = features.info.columns.len() as u32;
+        // There are at most so many, by the memory they take.
+        let count = features.len() as u32;
         VectorEditing {
             first: features.clone(),
             now: features.clone(),
@@ -106,6 +143,9 @@ impl VectorEditing {
             ids: (0..columns).collect(),
             first_ids: (0..columns).collect(),
             next_id: columns,
+            features: (0..count).collect(),
+            first_features: (0..count).collect(),
+            next_feature: count,
             modified: modified(&features.info.path),
         }
     }
@@ -114,6 +154,15 @@ impl VectorEditing {
     pub(super) fn origins(&self) -> Vec<Option<usize>> {
         let first = |id: &u32| self.first_ids.iter().position(|it| it == id);
         self.ids.iter().map(first).collect()
+    }
+
+    /// For each feature, which feature of those as they were read (or last saved) it was, if any.
+    pub(super) fn feature_origins(&self) -> Vec<Option<usize>> {
+        let mut first: Vec<(u32, usize)> = (self.first_features.iter().copied()).zip(0..).collect();
+        first.sort_unstable();
+        let find =
+            |id: &u32| (first.binary_search_by_key(id, |it| it.0).ok()).map(|at| first[at].1);
+        self.features.iter().map(find).collect()
     }
 
     /// The features with the edits. A copy of them costs little.
@@ -144,11 +193,18 @@ impl VectorEditing {
         self.now.info.table = Some(table);
     }
 
+    /// From now on the file holds the features as they are, with these numbers of GDAL's, one for each feature.
+    pub(super) fn saved_with_numbers(&mut self, fids: Vec<i64>) {
+        self.now.fids = fids.into();
+        self.saved();
+    }
+
     /// From now on the file holds the features as they are.
     pub(super) fn saved(&mut self) {
         self.saved_at = Some(self.at);
         self.first = self.now.clone();
         self.first_ids = self.ids.clone();
+        self.first_features = self.features.clone();
         self.modified = modified(&self.now.info.path);
         let file_size = super::size_with_others(&self.now.info.path);
         self.first.info.file_size = file_size;
@@ -169,6 +225,11 @@ impl VectorEditing {
                 None
             }
             Step::Columns { before, .. } => Some(before.clone()),
+            Step::Rows { out, put } => {
+                let (put, out) = (put.clone(), out.clone());
+                self.swap(&put, &out);
+                None
+            }
         };
         if let Some(layout) = layout {
             self.lay_out(layout);
@@ -189,6 +250,11 @@ impl VectorEditing {
                 None
             }
             Step::Columns { after, .. } => Some(after.clone()),
+            Step::Rows { out, put } => {
+                let (out, put) = (out.clone(), put.clone());
+                self.swap(&out, &put);
+                None
+            }
         };
         if let Some(layout) = layout {
             self.lay_out(layout);
@@ -232,6 +298,11 @@ impl VectorEditing {
                 after.ids.remove(*column);
                 (Some(self.columns_step(after)), VectorEdited::default())
             }
+            VectorEdit::Reshape { features } => self.reshape(features)?,
+            VectorEdit::Move { features, by } => self.shift(features, *by)?,
+            VectorEdit::Add { features } => self.add(features)?,
+            VectorEdit::Remove { features } => self.remove(features)?,
+            VectorEdit::Merge { features } => self.merge(features)?,
             VectorEdit::RenameColumn { column, name } => {
                 self.check_column(*column)?;
                 let is_same = self.now.info.columns[*column].name == *name;
@@ -252,6 +323,10 @@ impl VectorEditing {
                 column, rows, new, ..
             } => put(&mut self.now.entries[*column], rows, new),
             Step::Columns { after, .. } => self.lay_out(after.clone()),
+            Step::Rows { out, put } => {
+                let (out, put) = (out.clone(), put.clone());
+                self.swap(&out, &put);
+            }
         }
         self.steps.truncate(self.at);
         if self.saved_at.is_some_and(|saved| saved > self.at) {
@@ -355,41 +430,7 @@ impl VectorEditing {
                 self.now.len()
             )));
         }
-        let Column { name, holds } = &self.now.info.columns[column];
-        let typed = value.trim();
-        let value = match holds {
-            _ if value.is_empty() => Value::Null,
-            Holds::Text => Value::Text(value.into()),
-            Holds::Whole => match typed.parse::<i64>() {
-                Ok(whole) => Value::Number(whole as f64),
-                Err(_) => {
-                    return Err(Error::new(format!(
-                        "\"{}\" is not a whole number, which the column \"{}\" holds",
-                        printable(value),
-                        printable(name)
-                    )));
-                }
-            },
-            Holds::Number => match typed.parse::<f64>() {
-                Ok(number) if number.is_finite() => Value::Number(number),
-                _ => {
-                    return Err(Error::new(format!(
-                        "\"{}\" is not a number, which the column \"{}\" holds",
-                        printable(value),
-                        printable(name)
-                    )));
-                }
-            },
-        };
-        let mut values = Entries::empty(*holds, 0);
-        let mut rounded = 0;
-        values.push(*holds, value, &mut Texts::default(), &mut rounded)?;
-        // A whole number typed is written as it is, not through a number with a fraction.
-        if let (Holds::Whole, Ok(whole), Entries::Whole(all)) =
-            (holds, typed.parse::<i64>(), &mut values)
-        {
-            all[0] = Some(whole);
-        }
+        let (values, rounded) = self.typed(column, value)?;
         self.values_step(column, &[feature], values, rounded)
     }
 

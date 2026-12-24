@@ -40,6 +40,17 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   place, and a file changed outside since it was read is refused. A DXF file is only read. `geotiffy edit buildings.gpkg --in-place --set
   "height=height * 0.3048"` does the same on the command line (`--where`, `--add-column`, `--remove-column`, `--rename`), and
   `Vector.edit()` in Python.
+- **Editing shapes:** the panel "Edit" of a vector layer has the tools "Add", "Corners" and "Move", on the flat map and over the ground of
+  the 3D view. "Add" draws points, lines and polygons; "Corners" drags a corner of a selected feature, adds one with a click on an edge and
+  removes the one under the pointer with Delete; "Move" drags the selected features. "Delete" and "Merge" act on the selected ones (a merged
+  feature keeps the values of the one selected first). Corners snap to the corners and edges of the layers seen. In a layer with heights,
+  a corner added on an edge gets the height between its ends, and other new corners, and corners moved in 3D, take that of the raster
+  under them. Ctrl+C copies the selected features and Ctrl+V puts them into the layer being edited, also another one, with the values of
+  the columns of the same name. "New layer" in the menu of the panel "Layers" makes an empty GeoPackage, GeoJSON or Shapefile for points,
+  lines, polygons or any kind (a new Shapefile starts with the column "id"), which opens to be edited. All of it saves into the file as
+  values do. `geotiffy edit wells.shp --in-place --move 12.5,-3 --where "..."` and `--remove-where "..."` move and remove features on the
+  command line, and `VectorEditing.add`, `reshape`, `move`, `remove` and `merge` do it in Python, with shapes as GeoJSON or anything with
+  `__geo_interface__`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

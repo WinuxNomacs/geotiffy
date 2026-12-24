@@ -72,6 +72,7 @@ geotiffy info points.geojson           # points, lines, polygons and their colum
 geotiffy info survey.csv               # a table as points: how it is read, and how many rows are no points
 geotiffy select buildings.gpkg roofs.gpkg --where "kind = 'roof' and height > 6"   # the features for which it is true, counted or saved
 geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048" --where "height > 0"   # values and columns of features; --add-column, --rename
+geotiffy edit wells.shp --in-place --move 12.5,-3 --remove-where "depth < 2"   # move features, and remove those for which it is true
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
@@ -193,13 +194,23 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
   that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
   a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
-- "Edit" in the "..." menu of a vector layer edits its features in the panel "Table": a double-click on a cell changes it, a right click on
+- "Edit" in the "..." menu of a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
+  share one undo. In the table, a double-click on a cell changes it, a right click on
   the title of a column renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
   what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
   "Redo" (Ctrl+Z, Ctrl+Y) and "Save" (Ctrl+S) work as for rasters, and so do the questions before edits are lost. Saving writes into the
   file itself, in its own format: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX, CSV or TXT file with all of its
   text that the edits do not touch, and every other file of a KMZ, kept. The new version is written beside it, read back and compared, then
   takes its place; a file that changed outside since it was read is refused. A DXF file is only read: "Save as" writes the edits to a new file.
+- The tools of the panel "Edit" for features work on the flat map and over the ground of the 3D view. "Add" draws a point with a click, or
+  a line or polygon corner by corner (a double-click or Enter ends it); "Corners" drags a corner of a selected feature, adds one with a
+  click on an edge, and Delete removes the one under the pointer; "Move" drags the selected features. "Delete" and "Merge" act on the
+  selected ones; a merged feature keeps the values of the one selected first. Corners snap to the corners and edges of the layers seen,
+  within 10 points. In a layer with heights, a corner added on an edge gets the height between its ends, and other new corners, and
+  corners moved in 3D, that of the raster of the 3D view, or of "Heights from:". Ctrl+C copies the selected features, and Ctrl+V puts them
+  into the layer being edited, this one or another, with the values of the columns of the same name. "New layer" in the "..." menu of the
+  panel "Layers" makes an empty GeoPackage, GeoJSON (in degrees) or Shapefile (which starts with the column "id") for one kind of shape or
+  any, in the coordinate system of the map, and opens it to be edited.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar

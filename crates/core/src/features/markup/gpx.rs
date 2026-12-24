@@ -1,10 +1,14 @@
 //! The waypoints, routes and tracks of a GPX file, each kind a layer, and the points of the tracks a layer of their own.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use quick_xml::events::BytesStart;
 
-use super::{Collector, Handler, Place, Progress, Ring, Spots, Tags, attribute, numeral, walk};
+use super::{
+    Collector, Handler, Place, PointSpot, Progress, Ring, Run, Spots, Tags, attribute, numeral,
+    walk,
+};
 use crate::error::Result;
 use crate::features::ShapeKind;
 
@@ -38,6 +42,8 @@ const OWNERS: [&[u8]; 9] = [
 struct Point {
     place: Place,
     corner: (f64, f64, f64),
+    /// Where it is in the text, when that is asked for, and how deep it is.
+    spot: Option<(usize, PointSpot)>,
 }
 
 struct Gpx<'c> {
@@ -51,6 +57,9 @@ struct Gpx<'c> {
     segments: usize,
     /// When the places in the text are asked for, those of the feature that is being read, and how deep it is.
     spotting: Option<(usize, Spots)>,
+    /// And the runs of points of the route or track that is being read, and the segment.
+    runs: Vec<Run>,
+    run: Option<Run>,
 }
 
 /// Reads the text of a GPX file, and gives the names of its layers.
@@ -68,6 +77,8 @@ pub(super) fn read(
         tracks: 0,
         segments: 0,
         spotting: None,
+        runs: Vec::new(),
+        run: None,
     };
     walk(text, "gpx", &mut gpx, &mut progress)?;
     Ok(NAMES.map(str::to_owned).to_vec())
@@ -81,6 +92,19 @@ fn corner(element: &BytesStart) -> (f64, f64, f64) {
             .unwrap_or(f64::NAN)
     };
     (number(b"lon"), number(b"lat"), f64::NAN)
+}
+
+/// Where the value of an attribute is in the text, between its quotes, for an element whose start tag is at `tag`.
+fn value_at(element: &BytesStart, tag: &Range<usize>, name: &[u8]) -> Option<Range<usize>> {
+    let mut attributes = element.attributes().filter_map(|it| it.ok());
+    let found = attributes.find(|it| it.key.local_name().as_ref() == name)?;
+    let Cow::Borrowed(value) = found.value else {
+        return None;
+    };
+    // The bytes of the element are those of its start tag after `<`.
+    let offset = (value.as_ptr() as usize).checked_sub(element.as_ptr() as usize)?;
+    let start = tag.start + 1 + offset;
+    (offset + value.len() <= element.len()).then_some(start..start + value.len())
 }
 
 impl Gpx<'_> {
@@ -121,11 +145,25 @@ impl<'a> Handler<'a> for Gpx<'_> {
         {
             self.spotting = Some((path.len(), Spots::new(tag.clone())));
         }
+        let spot = self.collector.spots().then(|| {
+            let spot = PointSpot {
+                element: Tags {
+                    start: tag.clone(),
+                    end: None,
+                },
+                corner: corner(element),
+                lat: value_at(element, tag, b"lat"),
+                lon: value_at(element, tag, b"lon"),
+                ele: None,
+            };
+            (path.len(), spot)
+        });
         match name {
             b"wpt" | b"rtept" => {
                 self.point = Some(Point {
                     place: Place::default(),
                     corner: corner(element),
+                    spot,
                 })
             }
             b"trkpt" => {
@@ -137,17 +175,41 @@ impl<'a> Handler<'a> for Gpx<'_> {
                 self.point = Some(Point {
                     place,
                     corner: corner(element),
+                    spot,
                 });
             }
-            b"rte" => self.route = Some((Place::default(), Ring::new())),
+            b"rte" => {
+                self.route = Some((Place::default(), Ring::new()));
+                if self.collector.spots() {
+                    let element = Tags {
+                        start: tag.clone(),
+                        end: None,
+                    };
+                    self.runs = vec![Run {
+                        element,
+                        points: Vec::new(),
+                    }];
+                }
+            }
             b"trk" => {
                 self.tracks += 1;
                 self.segments = 0;
                 self.track = Some((Place::default(), Vec::new()));
+                self.runs.clear();
             }
             b"trkseg" => {
                 self.segments += 1;
                 self.segment = Some(Ring::new());
+                if self.collector.spots() {
+                    let element = Tags {
+                        start: tag.clone(),
+                        end: None,
+                    };
+                    self.run = Some(Run {
+                        element,
+                        points: Vec::new(),
+                    });
+                }
             }
             _ => {}
         }
@@ -164,9 +226,29 @@ impl<'a> Handler<'a> for Gpx<'_> {
         {
             bag.end = tags.end.clone();
         }
-        let spots = self.spots(path, tags);
+        let mut spots = self.spots(path, tags);
+        // The run of points that a point that ends belongs to, and the point as it is in the text.
+        let point_spot = match (name, &mut self.point) {
+            (b"wpt" | b"rtept" | b"trkpt", Some(point)) => {
+                point.spot.take().map(|(_, mut spot)| {
+                    spot.element.end = tags.end.clone();
+                    spot.corner = point.corner;
+                    spot
+                })
+            }
+            _ => None,
+        };
+        let own_run = |spot: Option<PointSpot>, spots: &mut Option<Spots>| {
+            if let (Some(spot), Some(spots)) = (spot, spots) {
+                spots.shape.runs = vec![Run {
+                    element: spot.element.clone(),
+                    points: vec![spot],
+                }];
+            }
+        };
         match name {
             b"wpt" => {
+                own_run(point_spot, &mut spots);
                 if let Some(point) = self.point.take() {
                     let place = self.wants(WAYPOINTS).then(|| Place {
                         spots,
@@ -180,9 +262,16 @@ impl<'a> Handler<'a> for Gpx<'_> {
                 if let (Some(point), Some((_, ring))) = (self.point.take(), &mut self.route) {
                     ring.push(point.corner);
                 }
+                if let (Some(spot), Some(run)) = (point_spot, self.runs.last_mut()) {
+                    run.points.push(spot);
+                }
                 return Ok(());
             }
             b"trkpt" => {
+                if let (Some(spot), Some(run)) = (&point_spot, &mut self.run) {
+                    run.points.push(spot.clone());
+                }
+                own_run(point_spot, &mut spots);
                 if let Some(point) = self.point.take() {
                     if let Some(segment) = &mut self.segment {
                         segment.push(point.corner);
@@ -200,11 +289,20 @@ impl<'a> Handler<'a> for Gpx<'_> {
                 {
                     segments.push(segment);
                 }
+                if let Some(mut run) = self.run.take() {
+                    run.element.end = tags.end.clone();
+                    self.runs.push(run);
+                }
                 return Ok(());
             }
             b"rte" => {
                 if let Some((mut place, ring)) = self.route.take() {
                     place.shapes.push((ShapeKind::Line, vec![ring]));
+                    let mut runs = std::mem::take(&mut self.runs);
+                    if let (Some(spots), Some(run)) = (&mut spots, runs.first_mut()) {
+                        run.element.end = tags.end.clone();
+                        spots.shape.runs = runs;
+                    }
                     place.spots = spots;
                     let place = self.wants(ROUTES).then_some(place);
                     self.collector.add(ROUTES, LINES, place)?;
@@ -215,6 +313,10 @@ impl<'a> Handler<'a> for Gpx<'_> {
                 if let Some((mut place, segments)) = self.track.take() {
                     for segment in segments {
                         place.shapes.push((ShapeKind::Line, vec![segment]));
+                    }
+                    let runs = std::mem::take(&mut self.runs);
+                    if let Some(spots) = &mut spots {
+                        spots.shape.runs = runs;
                     }
                     place.spots = spots;
                     let place = self.wants(TRACKS).then_some(place);
@@ -243,6 +345,11 @@ impl<'a> Handler<'a> for Gpx<'_> {
             (Some(&(b"wpt" | b"rtept" | b"trkpt")), b"ele") => {
                 if let Some(point) = &mut self.point {
                     point.corner.2 = numeral(text.trim()).unwrap_or(f64::NAN);
+                    if let Some((depth, spot)) = &mut point.spot
+                        && path.len() == *depth + 1
+                    {
+                        spot.ele = Some(tags.spot(text));
+                    }
                 }
             }
             (Some(&(b"wpt" | b"trkpt")), _) => {

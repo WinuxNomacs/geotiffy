@@ -55,7 +55,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Next: part 3, editing shapes. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Next: plan part 4, shapes from shapes, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -598,6 +598,128 @@ Progress (on `vector-editing-2`):
 - **Done, 2026-12-23:** the documents (README, CHANGELOG, `docs/command-line.md`) and the check of the real window (`features-editing.ps1` in
   the skill `check-window`: adds and calculates columns, undoes, changes a cell by a double-click, and saves). Windows: 1365 Rust tests and
   223 Python tests pass; Linux (el9): 1362 and 231. clippy, fmt, ruff, mypy and cargo deny are clean. Merged into `main`.
+
+### Plan of part 3: editing shapes (drafted 2026-12-23)
+
+On branch `vector-editing-3`. From reading the code: `Features` keeps the shapes of a layer flat, in the file's coordinates, and
+`PlacedFeatures` places them again in the map's; `VectorEditing` matches the features as read with those edited by their row, which holds
+only while none is added or removed; drawing (`Measuring`) adds corners by clicks and cannot drag them; drawing a shape in 3D returns to the
+flat map; "Save as" already builds each kind of shape for GDAL (`writing.rs`, `geometry_kind`).
+
+- **Features that come and go.** Each feature gets an id while it is edited, as columns did in part 2, so saving knows which were changed,
+  added and removed, also after undo. New steps of `VectorEdit`: `Reshape` (a feature's shapes replaced, with its corners and heights),
+  `Add` (features with their shapes and values), `Remove` and `Merge`. A step keeps only the features it replaced. Limits are checked first.
+- **Saving shapes in each format:**
+  - GeoPackage, GeoJSON, Shapefile: through GDAL by FID (`SetGeometry`, `CreateFeature`, `DeleteFeature`), the kind of shape the layer
+    declares (a polygon into a layer of multipolygons is made one); a Shapefile refuses a kind other than its own, said before.
+  - KML and KMZ: our writer replaces the text of `coordinates` of a placemark, takes a removed placemark out with its lines, and adds a new
+    one at the end of its folder, with `name`, `description` and `ExtendedData` as part 2 writes them. The readers note where each
+    placemark and its coordinates lie (`Spots`).
+  - GPX: `lat`, `lon` and `ele` of waypoints and of the points of routes and tracks; a new waypoint, route or track at the end of the
+    file in the order GPX wants; the layer "track points" moves and removes points, and refuses new ones (they belong to a track).
+  - CSV and TXT: points only; the columns of the place are rewritten, a new row goes at the end, a removed row is taken out.
+  - DXF stays read only.
+- **Window.** "Edit" in the menu of a vector layer opens the panel "Edit" with the tools for its features, and the panel "Table" keeps its
+  row "Editing:"; both share one history of undo, Ctrl+Z and "Save". The tools:
+  - "Add": click corners on the map (a double-click or Enter ends, Backspace takes one back), a point by one click; a layer that holds
+    several kinds asks which; the new feature's values are typed in the table, where it is selected.
+  - "Corners": drag a corner of a selected feature; a click on an edge adds one, Delete removes the one under the pointer. The drag is drawn
+    over the map, and the layer changes when it ends.
+  - "Move": drag the selected features. "Copy": Ctrl+C copies the selected ones, Ctrl+V puts them into the layer being edited (also
+    another one), values by the names of columns, placed in its system.
+  - "Delete" the selected (also the Delete key while no corner is under the pointer), "Merge" the selected into one feature of several
+    parts. Overlapping parts are not united until part 4 brings `geo`'s union.
+  - "Snap to corners and edges" of the layers shown, within 10 pixels of the screen, on at first; the place snapped to is marked.
+  - "New layer" in the "..." menu of "Layers": a GeoPackage, GeoJSON or Shapefile by the ending chosen in the dialog, in the map's
+    system, with the kind of shapes (any, for a GeoPackage), no columns at first; it opens for editing.
+- **3D:** the edits show over the ground as they are made. Moving and adding corners in 3D comes last, as its own step: a corner is picked
+  in the scene, moved over the ground, and takes the height there.
+- **Command line and Python:** `edit` takes `--remove-where EXPRESSION` and `--move DX,DY` (with `--where`); Python's `VectorEditing`
+  gets `reshape`, `add`, `remove`, `move` and `merge`, with shapes as GeoJSON-like dicts (`__geo_interface__`), so Shapely's go in.
+- **What can go wrong:** a polygon left with fewer than 3 corners or a line with fewer than 2 is refused, with a message; a ring that
+  crosses itself is said (as "Measure area" says it) and allowed; moving the last corner of a point removes nothing; a merge of
+  different kinds (a point and a polygon) makes a collection where the format holds one (GeoPackage, GeoJSON) and is refused otherwise.
+
+Steps, each committed when tested: feature ids and the new steps; saving through GDAL; KML, KMZ and GPX; CSV; the window (add, corners,
+move, delete, merge, snapping); copy and paste; new layers; the command line and Python; 3D; the documents and the check of the real window.
+
+Decided by the user, 2026-12-23:
+
+- **A merged feature keeps the values of the feature selected first;** those of the others go (undo brings them back).
+- **A corner added on the flat map, in a layer with heights,** gets the height between the ends of the edge it is added on; any other new
+  corner takes the height of the raster under it named in the 3D view's "Heights from:" (or a raster chosen in the panel "Edit"), and
+  none where no raster is.
+
+Progress (on `vector-editing-3`):
+
+- **Built and tested, 2026-12-23: feature ids and the new steps** (`crates/core/src/features/editing/shaping.rs`; 3 unit tests, seen to fail
+  on eight breaks). `VectorEdit` has `Reshape`, `Move`, `Add`, `Remove` and `Merge`; a step takes whole features out at their rows and puts
+  others in, and keeps only those. Each feature has an id while edited, so `feature_origins` tells which feature of the file each one is.
+  Shapes are checked first (corners that are places, 2 different corners for a line, 3 for a polygon, whose outline is closed). Saving
+  refuses changed shapes until the writers learn them.
+- **Built and tested, 2026-12-23: saving shapes through GDAL** (`features/updating.rs`; 3 tests in `crates/core/tests/editing_shapes.rs`,
+  seen to fail on seven breaks). Features are found in the file by their FID through their ids, so a step undone after saving still finds
+  its feature; one that the file no longer has is added again. New features are created before the removed ones are deleted, since
+  GeoJSON would give a new one the number of one deleted and list it first. GDAL numbers the features of a GeoJSON or a Shapefile
+  again as it writes them, so the read-back check matches them by number, and the editing takes the new numbers. A GeoPackage layer
+  or Shapefile refuses a kind of shape it does not declare (a GeoPackage layer of points takes no multipoint, a Shapefile of lines or
+  polygons takes several in one); GeoJSON takes any. Points merged are one shape of several points, as files read them back.
+- **Built and tested, 2026-12-23: saving shapes into KML, KMZ and GPX** (`features/markup/rewriting/reshaping.rs`, the readers note where
+  shapes and points lie; 4 tests in `crates/core/tests/editing_shapes.rs`, seen to fail on fourteen breaks). Corners are written in the
+  text where they are while a shape keeps its kinds and runs, so the rest of the file stays as it was to the byte; a shape that changes
+  its kind or runs is written anew, which loses what KML says of it besides its corners and `altitudeMode` (such as `extrude`). Heights
+  say they are `absolute` or `relativeToGround`, and an altitudeMode that would drop them is refused. A removed feature goes with its
+  line; a new one goes beside the feature before it (or after it), so the file keeps the order of the edits. Points of a placemark are
+  now read as one shape of several, as other files keep them. In GPX the points of routes and tracks that did not move are left as they
+  are, those moved keep what else they hold, and a merged track gets a segment for each line; each layer refuses what it cannot hold (a
+  waypoint is one point, a route one line, a track point cannot be added), and heights above the ground. The read-back check now
+  compares shapes and heights too.
+- **Built and tested, 2026-12-23: saving points into CSV and TXT** (`features/table_writing.rs`; 2 tests in `editing_shapes.rs`, seen to
+  fail on seven breaks). A moved point is written into the columns of its place; a removed row goes with the end of its line; a new
+  row goes beside the feature before it (or after it), with the file's line ending. A table without a column of heights says that it
+  keeps none. Anything but one point per row is refused. The read-back check of a table no longer reads rows past the end of a shorter
+  file (one break made it panic).
+- **Built and tested, 2026-12-23: the window** (`crates/geotiffy/src/app/editing/shapes.rs`, finding corners and edges in
+  `placed_features.rs`, changing corners in `shaping.rs`; 2 unit tests and 3 window tests in `app/tests/shapes.rs`, seen to fail on
+  fifteen breaks). "Edit" in the menu of a vector layer opens the panel "Edit" on it, whose "Layer:" lists rasters and vector layers
+  together; it shares the row "Editing:" and one undo with the panel "Table". The tools "Add", "Corners" and "Move" take the clicks on the
+  flat map (they end the 3D view, until its own step); with "Corners" or "Move" a click selects (Ctrl adds or takes out), "Delete" and
+  "Merge" act on the selected, Delete over a corner removes it. Snapping finds the nearest corner, or else edge, of the layers seen within
+  10 points. A new feature is selected; after a merge, the merged one; the selection follows undo. New corners in a layer with heights
+  above the sea take those of the raster of the 3D view, or of "Heights from:" in the panel (read in the thread of the step); in one
+  with heights above the ground they lie on it. The one selected first is remembered, for "Merge".
+- **Built and tested, 2026-12-23: copy and paste** (`crates/geotiffy/src/app/feature_copying.rs`; 1 unit test and 1 window test, seen to
+  fail on five breaks). Ctrl+C copies the selected features of the layer of the panel "Edit" (or else "Table"), and puts a line saying so on
+  the clipboard: the system gives the window Ctrl+V only with text on the clipboard, and while it is that line, Ctrl+V puts the features
+  into the layer being edited, this one or another: corners converted into its coordinate system, values into the columns of the same
+  name (a value that does not fit the kind of its column is left out, and said). The pasted features are selected.
+- **Built and tested, 2026-12-23: new layers** (`Features::create` in `features/writing.rs`, `crates/geotiffy/src/app/new_layer.rs`; 1
+  engine test in `editing_shapes.rs` and 1 window test in `app/tests/shapes.rs`, seen to fail on nine breaks). "New layer" in the "..." menu
+  of "Layers" offers points, lines, polygons or any kind, asks where, and makes an empty GeoPackage, GeoJSON or Shapefile (by the ending;
+  a Shapefile needs one kind) in the map's system (GeoJSON in degrees), which opens in the panel "Edit". A file the map shows is not
+  replaced. A Shapefile starts with the column "id": GDAL otherwise adds "FID" with the first feature. A layer of a Shapefile or a
+  GeoPackage made for one kind now says so (`VectorInfo::declared`), and "Add" draws that kind without asking, even in an empty layer.
+  Not tested by a click: the menu itself, which opens the system's file dialog (left to `check-window`).
+- **Built and tested, 2026-12-23: the command line** (`crates/geotiffy/src/edit_features.rs`; a test in `command_line.rs`, seen to fail
+  on five breaks). `edit` takes `--move DX,DY` (the features `--where` picks, or all; in the file's units) and `--remove-where
+  EXPRESSION`, made after the values, so it can name one just set. `--where` alone is refused. Documented in `docs/command-line.md`.
+- **Built and tested, 2026-12-23: Python** (`crates/python/src/vector_editing.rs`, `geotiffy/_vector_editing.py`; 3 tests in
+  `test_vector_editing.py` and an example in `docs/python.md`, seen to fail on nine breaks). `VectorEditing` gets `add(shape, values)`,
+  `reshape(feature, shape)`, `move(east, north, where=, rows=)`, `remove(rows)` or `remove(where=)`, and `merge(rows)`. Shapes are GeoJSON
+  dicts or anything with `__geo_interface__` (a `Feature` too), read in Python into rings of corners. Not tested with Shapely itself,
+  which is no dependency: a class with `__geo_interface__` stands in for it.
+- **Built and tested, 2026-12-23: 3D** (`canvas.rs`, `editing/shapes.rs`, `feature_editing.rs`, `scene3d/mod.rs`; a window test in
+  `app/tests/scene3d.rs`, seen to fail on eight breaks). The tools of the panel "Edit" for shapes work over the ground of the 3D view
+  and no longer end it; starting the 3D view keeps the tool chosen. A drag of a corner or of features holds the camera still. A
+  corner moved over the ground, in a layer with heights above the sea, takes the height of the raster of the 3D view there (one in
+  a layer with heights above the ground keeps its own); new corners take theirs as on the flat map. Selected corners and the
+  previews are drawn on the ground, also for a layer drawn at its own heights, which is picked where `clicked` finds it.
+- **Built and tested, 2026-12-23: the documents** (README, CHANGELOG, `docs/command-line.md`, `docs/python.md`), and window tests for the
+  warning of an outline that crosses itself and for snapping to a layer in another coordinate system (two rows of "What can go wrong"),
+  each seen to fail on a break.
+- **Checked and merged, 2026-12-23:** `check-window` on Windows (both windows, the buttons, no console windows) and in WSL (both
+  still open, the same picture; WSLg's sockets had to be reached under `/mnt/wslg`, now in the skill). Full suites passed on Windows
+  (1390, Python 226) and in el9 (1387, Python 234).
 
 ### What can go wrong (each gets a test)
 

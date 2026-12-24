@@ -206,6 +206,24 @@ pub struct Found {
     pub more: usize,
 }
 
+/// A place on a feature, as [`PlacedFeatures::nearest`] finds it: a corner, or a place on the edge after a corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OnFeature {
+    /// Counted from 0, as in the file.
+    pub feature: usize,
+    /// The shape, ring and corner, counted in the feature as [`Features::shape_corners`] gives them. On an edge, the corner
+    /// it starts from.
+    pub shape: usize,
+    pub ring: usize,
+    pub corner: usize,
+    /// On an edge, how far along it, from 0 at its corner to 1 at the next. `None` at a corner.
+    pub along: Option<f64>,
+    /// Where it lies on the map.
+    pub place: (f64, f64),
+    /// How far from the place asked about, in the units of the map.
+    pub distance: f64,
+}
+
 /// Boxes in levels, each of which holds up to [`NODE`] of the level below. The first level holds the boxes it was made of.
 struct Boxes {
     levels: Vec<Vec<Area>>,
@@ -523,6 +541,89 @@ impl PlacedFeatures {
                 .filter(move |_| is_whole)
                 .map(move |ring| (kind, corners(ring)))
         })
+    }
+
+    /// A ring of a feature as it lies on the map, by its shape and ring as [`OnFeature`] counts them.
+    pub fn ring(&self, feature: usize, shape: usize, ring: usize) -> Option<&[(f64, f64)]> {
+        let features = &*self.features;
+        if feature >= features.ends.len() {
+            return None;
+        }
+        let (first, end) = between(&features.ends, feature, |&end| end);
+        if shape >= end - first {
+            return None;
+        }
+        self.rings_of(first + shape).nth(ring)
+    }
+
+    /// The corner nearest to a place on the map within `reach`, or else, with `edges`, the nearest place on an edge, of the
+    /// features that `keep` says yes to (by feature, shape, ring and corner, as [`OnFeature`] counts them). A shape that the
+    /// map cannot show whole is left out.
+    pub fn nearest(
+        &self,
+        at: (f64, f64),
+        reach: f64,
+        edges: bool,
+        keep: impl Fn(usize, usize, usize, usize) -> bool,
+    ) -> Option<OnFeature> {
+        if !is_a_place(at) || !reach.is_finite() || reach < 0.0 {
+            return None;
+        }
+        let near = Area {
+            west: at.0 - reach,
+            south: at.1 - reach,
+            east: at.0 + reach,
+            north: at.1 + reach,
+        };
+        let features = &*self.features;
+        let far = |point: (f64, f64)| (point.0 - at.0).hypot(point.1 - at.1);
+        let (mut corner, mut edge): (Option<OnFeature>, Option<OnFeature>) = (None, None);
+        let closer = |best: &Option<OnFeature>, distance: f64| {
+            distance <= reach && best.is_none_or(|best| distance < best.distance)
+        };
+        for shape in self.found(&near) {
+            let feature = features.ends.partition_point(|&end| end as usize <= shape);
+            let first_shape = between(&features.ends, feature, |&end| end).0;
+            let kind = features.shapes[shape].0;
+            for (ring, corners) in self.rings_of(shape).enumerate() {
+                let on = |corner: usize, along: Option<f64>, place: (f64, f64)| OnFeature {
+                    feature,
+                    shape: shape - first_shape,
+                    ring,
+                    corner,
+                    along,
+                    place,
+                    distance: far(place),
+                };
+                for (index, &place) in corners.iter().enumerate() {
+                    let distance = far(place);
+                    if closer(&corner, distance) && keep(feature, shape - first_shape, ring, index)
+                    {
+                        corner = Some(on(index, None, place));
+                    }
+                }
+                if !edges || kind == ShapeKind::Points || corner.is_some() {
+                    continue;
+                }
+                for (index, pair) in corners.windows(2).enumerate() {
+                    let (from, to) = (pair[0], pair[1]);
+                    let (along, up) = (to.0 - from.0, to.1 - from.1);
+                    let length = along * along + up * up;
+                    if length <= 0.0 {
+                        continue;
+                    }
+                    let part =
+                        (((at.0 - from.0) * along + (at.1 - from.1) * up) / length).clamp(0.0, 1.0);
+                    let place = (from.0 + part * along, from.1 + part * up);
+                    let keeps = keep(feature, shape - first_shape, ring, index)
+                        && keep(feature, shape - first_shape, ring, index + 1);
+                    if closer(&edge, far(place)) && keeps {
+                        edge = Some(on(index, Some(part), place));
+                    }
+                }
+            }
+        }
+        corner.or(edge)
     }
 
     /// Draws part of the map in `width` by `height` pixels. Where there is nothing, the picture is see-through.
@@ -1114,6 +1215,57 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn the_nearest_corner_comes_before_an_edge_and_what_is_left_out_is_not_found() {
+        let features = placed(&[
+            vec![(ShapeKind::Points, vec![vec![(50.0, 50.0)]])],
+            vec![
+                (ShapeKind::Line, vec![vec![(0.0, 0.0), (10.0, 0.0)]]),
+                (
+                    ShapeKind::Polygon,
+                    vec![
+                        vec![(20.0, 0.0), (30.0, 0.0), (30.0, 10.0), (20.0, 0.0)],
+                        vec![(24.0, 1.0), (28.0, 1.0), (28.0, 5.0), (24.0, 1.0)],
+                    ],
+                ),
+            ],
+        ]);
+        let all = |_, _, _, _| true;
+        let corner = features.nearest((29.0, 9.0), 2.0, true, all).unwrap();
+        assert_eq!(
+            (corner.feature, corner.shape, corner.ring, corner.corner),
+            (1, 1, 0, 2)
+        );
+        assert_eq!((corner.along, corner.place), (None, (30.0, 10.0)));
+        assert!((corner.distance - 2_f64.sqrt()).abs() < 1e-12);
+
+        // The hole's edge at the bottom, half way along it.
+        let edge = features.nearest((26.0, 1.4), 0.8, true, all).unwrap();
+        assert_eq!(
+            (edge.feature, edge.shape, edge.ring, edge.corner),
+            (1, 1, 1, 0)
+        );
+        assert_eq!((edge.along, edge.place), (Some(0.5), (26.0, 1.0)));
+        assert_eq!(features.nearest((26.0, 1.4), 0.8, false, all), None);
+
+        let point = features.nearest((51.0, 50.0), 1.5, true, all).unwrap();
+        assert_eq!(
+            (point.feature, point.corner, point.place),
+            (0, 0, (50.0, 50.0))
+        );
+        assert_eq!(
+            features.nearest((51.0, 50.0), 1.5, true, |feature, _, _, _| feature != 0),
+            None
+        );
+        // An edge is left out when either of its ends is.
+        let edge = features.nearest((5.0, 0.5), 1.0, true, |_, _, _, corner| corner != 1);
+        assert_eq!(edge, None);
+        assert_eq!(features.nearest((5.0, 3.0), 1.0, true, all), None);
+        assert_eq!(features.ring(1, 1, 1).unwrap()[1], (28.0, 1.0));
+        assert_eq!(features.ring(1, 2, 0), None);
+        assert_eq!(features.ring(2, 0, 0), None);
     }
 
     #[test]

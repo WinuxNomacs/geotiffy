@@ -15,6 +15,7 @@ geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
 geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --smooth-keeping-edges DEGREES [...] | --level plane|lowest | --copy-from FILE [--copy-bands ...] [--meet-edge] | --spikes HEIGHT --spikes-within METRES] [--polygons ... | --marked-by FILE | ...] [--nodata ...] ...
+geotiffy edit buildings.gpkg new.gpkg | --in-place [--rename OLD=NEW] [--remove-column NAME] [--add-column NAME:KIND] [--set COLUMN=EXPRESSION] [--where EXPRESSION] [--move DX,DY] [--remove-where EXPRESSION] [--layer NAME]
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
@@ -680,14 +681,17 @@ one.
 
 ### Features
 
-For a file of points, lines or polygons, `edit` changes the values and the columns of its features: in the file itself with
-`--in-place`, or into a new GeoPackage, GeoJSON or Shapefile, by its ending. These options cannot be given with those for rasters.
+For a file of points, lines or polygons, `edit` changes the values and the columns of its features, moves features and removes them:
+in the file itself with `--in-place`, or into a new GeoPackage, GeoJSON or Shapefile, by its ending. These options cannot be given with
+those for rasters.
 
 ```
 geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048"
 geotiffy edit buildings.gpkg --in-place --add-column note:text --set "note='tall'" --where "height > 30"
 geotiffy edit sites.kml --in-place --rename height=hgt --remove-column note
 geotiffy edit points.csv roofs.gpkg --set "kind=upper(kind)"
+geotiffy edit wells.shp --in-place --move 12.5,-3 --where "survey = 2019"
+geotiffy edit buildings.gpkg --in-place --remove-where "height < 2"
 ```
 
 | Option | Changes |
@@ -696,12 +700,15 @@ geotiffy edit points.csv roofs.gpkg --set "kind=upper(kind)"
 | `--remove-column NAME` | Takes a column away |
 | `--add-column NAME:KIND` | Adds an empty column of `text`, `whole` numbers or `number`s |
 | `--set COLUMN=EXPRESSION` | Puts in a column what an [expression](#expressions) gives for each feature. A column that is not there is added, of the kind the expression gives. Whole numbers are rounded, and the command says how many |
-| `--where EXPRESSION` | Which features `--set` changes. Without it, all of them |
+| `--where EXPRESSION` | Which features `--set` and `--move` change. Without it, all of them |
+| `--move DX,DY` | Moves features by so much east and north, in the units of the file's coordinate system: metres, say, or degrees in a GeoJSON |
+| `--remove-where EXPRESSION` | Removes the features for which an expression is true |
 
-Each can be given several times, and they are made in this order: names, columns that go, columns that come, then values, so that
-`--set` and `--where` can name a column just added or renamed. `--layer` picks the layer of a file that holds several, and
+The first four can be given several times. They are made in this order: names, columns that go, columns that come, values, features
+moved, then features removed, so that `--set` and `--where` can name a column just added or renamed, and `--remove-where` a value just
+set. `--where` picks the features before their values change. `--layer` picks the layer of a file that holds several, and
 `--columns`, `--separator` and `--decimal` say how a table of points (.csv, .txt) is read, as in [info](#info). The command says what
-it did, one line each, and how many features each `--set` changed.
+it did, one line each, and how many features each `--set` changed, how many moved and how many were removed.
 
 **In the file itself.** A GeoPackage, GeoJSON or Shapefile is changed through GDAL; a KML, KMZ, GPX or a table of points is written
 again by Geotiffy, which keeps all of the text that the edits do not touch, and in a KMZ every other file in it. A DXF file is only read.

@@ -77,13 +77,21 @@ impl App {
             self.follow_lifted();
         }
         if self.scene.is_some() {
+            // A drag of a corner or of features holds the camera still. The ground is as the last frame showed it.
+            let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());
+            let is_held = ground
+                .is_some_and(|ground| self.hold_shape(ui, &map, window, &Placing::Ground(ground)));
+            if let Some(scene) = &mut self.scene {
+                scene.is_held = is_held;
+            }
             self.show_scene(ui, &map, window);
             let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());
             if let Some(ground) = ground {
                 self.use_tools(ui, &map, window, &Placing::Ground(ground));
             }
         } else if let Some(mut view) = self.view {
-            let is_held = self.hold_line(ui, &map, window);
+            let is_held = self.hold_line(ui, &map, window)
+                || self.hold_shape(ui, &map, window, &Placing::Flat(view));
             self.follow_input(ui, &map, window, &mut view, is_held);
             self.view = Some(view);
             let now = context.input(|input| input.time);
@@ -173,6 +181,8 @@ impl App {
             if !map.dragged() {
                 self.use_escape(context, has_keys);
             }
+        } else if self.uses_shape_tools() {
+            self.use_shape_tools(ui, map, window, placing, has_keys);
         } else if self.panels_open[TABLE] && self.table.is_picking() {
             self.pick(ui, map, window, placing, has_keys);
         } else if let Some(measuring) = &mut self.measuring {
@@ -476,8 +486,13 @@ impl App {
         self.measuring.is_some() || self.is_drawing_for_panel()
     }
 
-    /// Whether clicks or drags on the map draw a shape for a panel, or paint with the brush.
+    /// Whether clicks or drags on the map draw a shape for a panel, change the shapes of features, or paint with the brush.
     fn is_drawing_for_panel(&self) -> bool {
+        self.uses_shape_tools() || self.draws_on_flat_map()
+    }
+
+    /// Whether clicks or drags on the map draw a shape for a panel, or paint with the brush, which the flat map takes.
+    fn draws_on_flat_map(&self) -> bool {
         let drawings = [
             (EXPORT, &self.exporting.making.drawing),
             (ANALYSE, &self.analysing.computing.making.drawing),
@@ -494,7 +509,7 @@ impl App {
     /// Whether a tool is in use that works on the flat map only: a shape drawn for a panel, the brush, or the line between
     /// two layers compared. Choosing one ends the 3D view.
     fn needs_flat_map(&self) -> bool {
-        self.is_drawing_for_panel() || self.comparing.is_some()
+        self.draws_on_flat_map() || self.comparing.is_some()
     }
 
     /// With `is_held`, dragging moves something on the map, and not the map.

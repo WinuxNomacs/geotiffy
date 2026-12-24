@@ -10,6 +10,7 @@ mod computing;
 mod downloads;
 mod editing;
 mod exporting;
+mod feature_copying;
 mod feature_editing;
 mod file_layers;
 mod files;
@@ -27,6 +28,7 @@ mod limits;
 mod macos;
 mod making;
 mod measuring;
+mod new_layer;
 mod open_dialog;
 mod overlay;
 mod panels;
@@ -277,6 +279,12 @@ struct App {
     question: Option<Leaving>,
     /// What to do once they are saved.
     after_saving: Option<Leaving>,
+    /// The features copied with Ctrl+C, to put into a layer with Ctrl+V.
+    copied_features: Option<feature_copying::CopiedFeatures>,
+    /// A new vector layer being made, from "New layer".
+    making_layer: Option<new_layer::MakingLayer>,
+    /// The files of new layers, which open in the panel "Edit".
+    edit_when_opened: Vec<PathBuf>,
     /// The user has said that the window may close.
     may_close: bool,
     /// The panel to take polygons for.
@@ -497,7 +505,7 @@ impl App {
             building: None,
             moving: None,
             panels: [
-                Panel::with_submenu("Layers", "Add a basemap"),
+                Panel::with_submenus("Layers", &["Add a basemap", "New layer"]),
                 Panel::new("Results"),
                 Panel::closed("Style"),
                 Panel::closed("Export"),
@@ -513,6 +521,9 @@ impl App {
             editing: Editor::new(),
             question: None,
             after_saving: None,
+            copied_features: None,
+            making_layer: None,
+            edit_when_opened: Vec::new(),
             may_close: false,
             choosing_polygons: None,
             polygon_layers_dialog: None,
@@ -587,7 +598,8 @@ impl App {
         if !self.panels_open[TABLE] {
             self.table.picking = None;
         }
-        panels[LAYERS].submenu.1 = self.basemap_choices();
+        panels[LAYERS].submenus[0].1 = self.basemap_choices();
+        panels[LAYERS].submenus[1].1 = new_layer::CHOICES.map(|(text, _)| text.to_owned()).to_vec();
         panels::show_docked(ui, &mut panels, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
         });
@@ -596,9 +608,13 @@ impl App {
             self.show_panel(index, ui, &mut actions);
         });
         self.panels = panels;
-        if let Some(chosen) = self.panels[LAYERS].chosen.take() {
-            self.choose_basemap(chosen);
-            context.request_repaint();
+        match self.panels[LAYERS].chosen.take() {
+            Some((0, chosen)) => {
+                self.choose_basemap(chosen);
+                context.request_repaint();
+            }
+            Some((_, chosen)) => self.ask_for_new_layer(chosen, &context, frame),
+            None => {}
         }
         // After the map, so that it belongs to the view that is seen.
         self.show_status(
@@ -623,6 +639,7 @@ impl App {
         self.show_basemap_windows(&context);
         actions.extend(self.editing_key(&context));
         actions.extend(self.feature_editing_key(&context));
+        self.use_clipboard(&context);
         for action in actions {
             self.act(action, &context, frame);
         }
@@ -843,6 +860,7 @@ impl App {
         self.receive_live(context);
         self.receive_vector_jobs(context);
         self.receive_saved_features(context);
+        self.receive_new_layer();
         self.receive_overviews(context);
         self.receive_edits(context);
         self.receive_feature_edits(context);
