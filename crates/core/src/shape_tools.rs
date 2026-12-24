@@ -8,7 +8,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::{ptr, thread};
 
 use gdal::spatial_ref::{AxisMappingStrategy, SpatialRef};
-use geo::{Coord, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon};
+use geo::orient::Direction;
+use geo::{Coord, LineString, MultiLineString, MultiPoint, MultiPolygon, Orient, Point, Polygon};
 
 use crate::compute::join_all;
 use crate::crs::{Conversion, Crs};
@@ -81,7 +82,8 @@ pub(crate) struct Parts {
 }
 
 impl Parts {
-    /// Heights are left behind: `geo` is flat.
+    /// Heights are left behind: `geo` is flat. The outlines of polygons turn counter-clockwise and their holes clockwise,
+    /// whichever way a file has them, since a union in `geo` takes the way the first one turns for all of them.
     pub(crate) fn of(shapes: &[ShapeCorners]) -> Parts {
         let line = |ring: &[FeatureCorner]| LineString::new(ring.iter().map(coord).collect());
         let mut parts = Parts {
@@ -98,7 +100,8 @@ impl Parts {
                 ShapeKind::Polygon => {
                     if let Some((outline, holes)) = shape.rings.split_first() {
                         let holes = holes.iter().map(|it| line(it)).collect();
-                        parts.polygons.0.push(Polygon::new(line(outline), holes));
+                        let polygon = Polygon::new(line(outline), holes);
+                        parts.polygons.0.push(polygon.orient(Direction::Default));
                     }
                 }
             }
@@ -371,7 +374,8 @@ mod tests {
             (0.0, 10.0),
             (-0.0, 0.0),
         ];
-        let hole: &[(f64, f64)] = &[(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 2.0)];
+        // Turning as they come out of `geo`: the outline counter-clockwise, the hole clockwise.
+        let hole: &[(f64, f64)] = &[(2.0, 2.0), (4.0, 4.0), (4.0, 2.0), (2.0, 2.0)];
         let shapes = [
             shape(ShapeKind::Polygon, &[outline, hole]),
             shape(ShapeKind::Line, &[&[(0.0, -0.0), (5.0, 5.0)]]),
