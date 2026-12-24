@@ -721,6 +721,61 @@ Progress (on `vector-editing-3`):
   still open, the same picture; WSLg's sockets had to be reached under `/mnt/wslg`, now in the skill). Full suites passed on Windows
   (1390, Python 226) and in el9 (1387, Python 234).
 
+### Plan of part 4: shapes from shapes (drafted 2026-12-23)
+
+Branch `vector-editing-4`. What `geo` 0.34.0 offers was read in its documentation on docs.rs that day (the trait pages of `Buffer`,
+`ConcaveHull`, `Simplify`, `SimplifyVwPreserve`, `Validation`, `MakeValid`, `BooleanOps`, `InteriorPoint`, and its `Cargo.toml`). Not read
+there, so to be checked when building: the signatures of `ConvexHull`, `Centroid`, `Densify` and `unary_union`, and whether any of them is
+behind a feature.
+
+- **`geo` comes in** as 0.34.0, pinned, `default-features = false`: that leaves out `spade` (as decided), `earcut` and `multithreading`.
+  `i_overlay` and `rstar` always come with it. `multithreading` stays off, since it hands `i_overlay` a thread pool of its own and the
+  rule for threads is that we join them ourselves: features are shared out over threads by `compute.rs`, each thread a share of them.
+- **One engine module, `crates/core/src/shaping.rs`** (with a folder for the tools), turns a feature into a `geo` shape and back: a
+  feature's shapes become a `MultiPoint`, `MultiLineString` or `MultiPolygon`, cleaned of -0.0 first, and each call into `geo` runs under
+  `catch_unwind`, so a panic is "the operation failed on feature N". Every tool takes a `Features`, the rows to use (`--where`, the
+  selection, or all) and its options, reports through `job.rs`, and gives a new `Features` that is saved with `Features::save` (GeoPackage,
+  GeoJSON, Shapefile), so writing, reading back and the checks are those of part 1. A result keeps the columns of its source unless the tool
+  says otherwise.
+- **Layers in degrees.** A distance (buffer, simplify, densify) is in metres: each feature is worked on in an azimuthal equidistant
+  projection centred on it, through PROJ as reprojecting does, and brought back. In a projected layer the distance is in its units.
+- **The tools:**
+  - **Buffer:** a distance (negative shrinks polygons), ends round, square or flat, corners round, mitred or bevelled, each feature on its
+    own or dissolved into one.
+  - **Dissolve:** all features into one, or one per value of a column (or of several). A dissolved feature keeps the values of the first
+    of its features, as "Merge" in the panel "Edit" does (the user's decision for merging, 2026-12-23). Polygons are joined with
+    `unary_union`; lines and points are gathered into one feature.
+  - **Hulls:** convex or concave (`geo`'s concavity, 2 by default, smaller is tighter), for each feature, all of them, or one per value of a
+    column.
+  - **Centroids** and **a point on each surface** (`InteriorPoint`, which always lies inside a polygon).
+  - **Simplify** with a tolerance, and **densify** with a longest edge. See the question below.
+  - **Check shapes:** `Validation` lists each feature's problems (a ring that crosses itself, too few corners, a hole outside its outline).
+    **Fix shapes:** without `spade` there is no `MakeValid`; a polygon is fixed by `i_overlay`'s union of it with itself, to be tried on the
+    problems `Validation` names, and a feature it cannot fix is said and kept as it was.
+  - **Polygons to lines** (each ring a line), **lines to polygons** (each line closed by joining its ends, as QGIS does; a line of fewer than
+    three corners is left out and counted), **parts to features** (each shape of a feature its own feature, with the values of its feature).
+    Polygons made from a network of lines that only together enclose an area need lines cut where they cross: left for part 5, which brings
+    that.
+  - **Reproject** a layer into another coordinate system, and **merge layers** into one: columns joined by name, a column "layer" naming the
+    source, each layer reprojected into the system of the first. Several kinds of shape go into a GeoPackage or GeoJSON; a Shapefile says
+    before saving that it holds one kind.
+- **Heights,** as the phase says: kept where a corner is kept (simplify, reproject, parts, polygons and lines), between the ends on a new
+  corner of an edge (densify), none for new shapes (buffer, hulls, dissolved polygons, fixed polygons, centroids).
+- **Window:** when the layer chosen in "Layers" is a vector layer, the panel "Analyse" lists these tools under the heading "Shapes", each
+  with its options, "Only the selected features" when some are selected, a file name and "Make"; the result becomes a layer, as with the
+  raster tools. "Check shapes" makes no file: it lists the problems in the panel, and a click on one selects its feature and zooms to it.
+- **Command line:** `buffer`, `dissolve`, `hull`, `centroids` (with `--inside` for a point on each surface), `simplify`, `densify`, `fix`,
+  `outlines` (polygons to lines), `parts`; `polygons` takes a file of lines as well as a raster, `convert --crs` and `merge` take vector files
+  as `edit` does, and `validate` checks the shapes of a vector file (exit code 1 when one has a problem, as damage is). Each has `--where`
+  and `--json`.
+- **Python:** a method of `Vector` for each tool, writing a result file as the raster tools do, with `where` and `rows`.
+- **3D:** results are layers like any other, at the heights above.
+
+What can go wrong, each with a test: a shape `geo` panics on (the -0.0 of #1663 and #1578); a buffer in degrees near a pole and across the
+date line; a negative buffer that makes a polygon vanish (left out and counted, not an empty feature); dissolving by a column with no value
+in some features (one group of its own); simplify with a tolerance larger than the feature; a fix that cannot fix (kept and said); merging
+layers whose columns share a name with different kinds (a text column); stopping a long tool (no file left behind).
+
 ### What can go wrong (each gets a test)
 
 | What | What happens |
