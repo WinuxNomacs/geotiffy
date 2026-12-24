@@ -3,9 +3,9 @@
 
 use std::ops::ControlFlow;
 
-use geotiffy_core::{Features, PointTable, Relation, transform_point};
+use geotiffy_core::{Entry, Features, Overlay, PointTable, Relation, ShapeKind, transform_point};
 
-use crate::shape_tools::{go_on, layer, read};
+use crate::shape_tools::{area, go_on, layer, read};
 
 fn point((x, y): (f64, f64)) -> String {
     format!(r#"{{"type": "Point", "coordinates": [{x}, {y}]}}"#)
@@ -189,4 +189,339 @@ fn many_features_are_each_tested_against_the_others_near_them_and_a_stop_is_hear
     };
     let stopped = points.related(&[Relation::Within], &other, None, None, &mut stop);
     assert!(stopped.unwrap_err().is_cancelled());
+}
+
+/// A line in three dimensions.
+fn line_with_heights(corners: &[(f64, f64, f64)]) -> String {
+    let corners: Vec<String> = (corners.iter())
+        .map(|(x, y, z)| format!("[{x}, {y}, {z}]"))
+        .collect();
+    format!(
+        r#"{{"type": "LineString", "coordinates": [{}]}}"#,
+        corners.join(", ")
+    )
+}
+
+/// A layer in UTM 32N of these shapes, each with its values as JSON.
+fn with_values(folder: &tempfile::TempDir, name: &str, shapes: &[(String, &str)]) -> Features {
+    let features: Vec<(&str, &str)> = shapes
+        .iter()
+        .map(|(it, values)| (it.as_str(), *values))
+        .collect();
+    read(&layer(folder.path(), name, Some(32632), &features))
+}
+
+/// The lines of a feature, each from west to east, as places and heights.
+fn lines(features: &Features, row: usize) -> Vec<Vec<(f64, f64, f64)>> {
+    let mut lines: Vec<Vec<(f64, f64, f64)>> = (features.shape_corners(row).iter())
+        .filter(|shape| shape.kind == ShapeKind::Line)
+        .flat_map(|shape| shape.rings.iter())
+        .map(|ring| {
+            let mut line: Vec<(f64, f64, f64)> =
+                ring.iter().map(|it| (it.x, it.y, it.height)).collect();
+            if line[0].0 > line[line.len() - 1].0 {
+                line.reverse();
+            }
+            line
+        })
+        .collect();
+    lines.sort_by(|a, b| a[0].0.total_cmp(&b[0].0));
+    lines
+}
+
+/// The ends of each line of a feature, as places and heights.
+fn ends(features: &Features, row: usize) -> Vec<[(f64, f64, f64); 2]> {
+    (lines(features, row).into_iter())
+        .map(|line| [line[0], line[line.len() - 1]])
+        .collect()
+}
+
+fn points(features: &Features, row: usize) -> Vec<(f64, f64)> {
+    (features.shape_corners(row).iter())
+        .filter(|shape| shape.kind == ShapeKind::Points)
+        .flat_map(|shape| shape.rings.iter().flatten())
+        .map(|it| (it.x, it.y))
+        .collect()
+}
+
+fn text(features: &Features, row: usize, column: &str) -> Option<String> {
+    let column = (features.info().columns.iter()).position(|it| it.name == column)?;
+    match features.entry(row, column) {
+        Some(Entry::Text(text)) => Some(text.to_owned()),
+        Some(Entry::Whole(whole)) => Some(whole.to_string()),
+        Some(Entry::Number(number)) => Some(number.to_string()),
+        None => None,
+    }
+}
+
+fn is_near(found: f64, expected: f64) -> bool {
+    (found - expected).abs() < 1e-6
+}
+
+/// Two squares side by side, from 0 to 20 and 0 to 10.
+fn two_squares(folder: &tempfile::TempDir) -> Features {
+    with_values(
+        folder,
+        "cutter.geojson",
+        &[
+            (square(0.0, 0.0, 10.0, 10.0), r#"{"name": "west", "n": 1}"#),
+            (square(10.0, 0.0, 20.0, 10.0), r#"{"name": "east", "n": 2}"#),
+        ],
+    )
+}
+
+#[test]
+fn clip_and_difference_cut_each_kind_of_shape_and_keep_its_own_values_and_heights() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = two_squares(&folder);
+    let features = with_values(
+        &folder,
+        "features.geojson",
+        &[
+            (square(5.0, 5.0, 25.0, 15.0), r#"{"name": "field"}"#),
+            (
+                line_with_heights(&[(-5.0, 5.0, 0.0), (25.0, 5.0, 30.0)]),
+                r#"{"name": "road"}"#,
+            ),
+            (point((5.0, 5.0)), r#"{"name": "inside"}"#),
+            (point((30.0, 30.0)), r#"{"name": "outside"}"#),
+            (point((10.0, 10.0)), r#"{"name": "on the outline"}"#),
+        ],
+    );
+    let clipped = (features.overlay(Overlay::Clip, &other, None, None, &mut go_on())).unwrap();
+    assert_eq!(clipped.features.len(), 4);
+    assert_eq!(clipped.left_out, 1);
+    let names: Vec<Option<String>> = (0..4)
+        .map(|row| text(&clipped.features, row, "name"))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            Some("field".into()),
+            Some("road".into()),
+            Some("inside".into()),
+            Some("on the outline".into())
+        ]
+    );
+    assert!(
+        is_near(area(&clipped.features, 0), 15.0 * 5.0),
+        "{}",
+        area(&clipped.features, 0)
+    );
+    // Cut at 0 and 20 of a line that rises by 1 m a metre from -5.
+    assert_eq!(
+        ends(&clipped.features, 1),
+        [[(0.0, 5.0, 5.0), (20.0, 5.0, 25.0)]]
+    );
+    assert_eq!(points(&clipped.features, 3), [(10.0, 10.0)]);
+    assert_eq!(
+        clipped.features.info().columns.len(),
+        1,
+        "its own columns only"
+    );
+
+    let outside =
+        (features.overlay(Overlay::Difference, &other, None, None, &mut go_on())).unwrap();
+    assert_eq!(outside.features.len(), 3);
+    assert_eq!(outside.left_out, 2);
+    assert!(
+        is_near(area(&outside.features, 0), 20.0 * 10.0 - 15.0 * 5.0),
+        "{}",
+        area(&outside.features, 0)
+    );
+    assert_eq!(
+        ends(&outside.features, 1),
+        [
+            [(-5.0, 5.0, 0.0), (0.0, 5.0, 5.0)],
+            [(20.0, 5.0, 25.0), (25.0, 5.0, 30.0)]
+        ]
+    );
+    assert_eq!(
+        text(&outside.features, 2, "name").as_deref(),
+        Some("outside")
+    );
+
+    // Polygons of the other that overlap each other cut as the place they cover together.
+    let overlapping = shapes(
+        &folder,
+        "overlapping.geojson",
+        &[square(0.0, 0.0, 10.0, 10.0), square(5.0, 0.0, 15.0, 10.0)],
+    );
+    let wide = shapes(&folder, "wide.geojson", &[square(0.0, 0.0, 15.0, 10.0)]);
+    let covered = (wide.overlay(Overlay::Clip, &overlapping, None, None, &mut go_on())).unwrap();
+    assert!(
+        is_near(area(&covered.features, 0), 150.0),
+        "{}",
+        area(&covered.features, 0)
+    );
+
+    // Only the western square, and only some features.
+    let west = features.overlay(
+        Overlay::Clip,
+        &other,
+        Some(&[1, 0]),
+        Some(&[0]),
+        &mut go_on(),
+    );
+    let west = west.unwrap();
+    assert_eq!(text(&west.features, 0, "name").as_deref(), Some("road"));
+    assert_eq!(
+        ends(&west.features, 0),
+        [[(0.0, 5.0, 5.0), (10.0, 5.0, 15.0)]]
+    );
+    assert!(
+        is_near(area(&west.features, 1), 5.0 * 5.0),
+        "{}",
+        area(&west.features, 1)
+    );
+}
+
+#[test]
+fn an_intersection_is_a_feature_for_each_pair_that_overlaps_with_the_values_of_both() {
+    let folder = tempfile::tempdir().unwrap();
+    let other = two_squares(&folder);
+    let features = with_values(
+        &folder,
+        "features.geojson",
+        &[
+            (
+                square(5.0, 5.0, 25.0, 15.0),
+                r#"{"name": "field", "crop": "wheat"}"#,
+            ),
+            (
+                line_with_heights(&[(-5.0, 5.0, 0.0), (25.0, 5.0, 30.0)]),
+                r#"{"name": "road"}"#,
+            ),
+            // Only touches the eastern square.
+            (square(20.0, 0.0, 30.0, 10.0), r#"{"name": "beside"}"#),
+        ],
+    );
+    let made = (features.overlay(Overlay::Intersection, &other, None, None, &mut go_on())).unwrap();
+    let columns: Vec<&str> = made
+        .features
+        .info()
+        .columns
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert_eq!(columns, ["name", "crop", "name_2", "n"]);
+    assert_eq!(made.features.len(), 4);
+    assert_eq!(made.left_out, 1);
+    let pairs: Vec<(Option<String>, Option<String>)> = (0..4)
+        .map(|row| {
+            (
+                text(&made.features, row, "name"),
+                text(&made.features, row, "name_2"),
+            )
+        })
+        .collect();
+    let pair = |first: &str, other: &str| (Some(first.to_owned()), Some(other.to_owned()));
+    assert_eq!(
+        pairs,
+        [
+            pair("field", "west"),
+            pair("field", "east"),
+            pair("road", "west"),
+            pair("road", "east")
+        ]
+    );
+    assert_eq!(text(&made.features, 0, "crop").as_deref(), Some("wheat"));
+    assert_eq!(text(&made.features, 1, "n").as_deref(), Some("2"));
+    assert!(
+        is_near(area(&made.features, 0), 25.0),
+        "{}",
+        area(&made.features, 0)
+    );
+    assert!(
+        is_near(area(&made.features, 1), 50.0),
+        "{}",
+        area(&made.features, 1)
+    );
+    assert_eq!(
+        ends(&made.features, 2),
+        [[(0.0, 5.0, 5.0), (10.0, 5.0, 15.0)]]
+    );
+    assert_eq!(
+        ends(&made.features, 3),
+        [[(10.0, 5.0, 15.0), (20.0, 5.0, 25.0)]]
+    );
+}
+
+#[test]
+fn a_symmetrical_difference_and_a_union_cover_each_place_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = with_values(
+        &folder,
+        "first.geojson",
+        &[(square(0.0, 0.0, 10.0, 10.0), r#"{"a": 1}"#)],
+    );
+    let other = with_values(
+        &folder,
+        "other.geojson",
+        &[(square(5.0, 0.0, 15.0, 10.0), r#"{"b": 2}"#)],
+    );
+    let values = |features: &Features| -> Vec<(Option<String>, Option<String>, f64)> {
+        (0..features.len())
+            .map(|row| {
+                (
+                    text(features, row, "a"),
+                    text(features, row, "b"),
+                    area(features, row),
+                )
+            })
+            .collect()
+    };
+    let one = Some("1".to_owned());
+    let two = Some("2".to_owned());
+    let only = (first.overlay(
+        Overlay::SymmetricalDifference,
+        &other,
+        None,
+        None,
+        &mut go_on(),
+    ))
+    .unwrap();
+    assert_eq!(
+        values(&only.features),
+        [(one.clone(), None, 50.0), (None, two.clone(), 50.0)]
+    );
+    let all = (first.overlay(Overlay::Union, &other, None, None, &mut go_on())).unwrap();
+    assert_eq!(
+        values(&all.features),
+        [
+            (one.clone(), two.clone(), 50.0),
+            (one.clone(), None, 50.0),
+            (None, two.clone(), 50.0)
+        ]
+    );
+    assert_eq!(all.left_out, 0);
+
+    // What two equal squares cover only one of is nothing (i_overlay's issue #110).
+    let same = with_values(
+        &folder,
+        "same.geojson",
+        &[(square(0.0, 0.0, 10.0, 10.0), r#"{"b": 3}"#)],
+    );
+    let nothing = (first.overlay(
+        Overlay::SymmetricalDifference,
+        &same,
+        None,
+        None,
+        &mut go_on(),
+    ))
+    .unwrap();
+    assert_eq!(nothing.features.len(), 0);
+    assert_eq!(nothing.left_out, 2);
+
+    let road = shapes(&folder, "road.geojson", &[line(&[(0.0, 0.0), (5.0, 5.0)])]);
+    let refused = road.overlay(Overlay::Union, &other, None, None, &mut go_on());
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "a union takes two layers of polygons, and the first has points or lines"
+    );
+    let no_polygons = other.overlay(Overlay::Clip, &road, None, None, &mut go_on());
+    assert_eq!(
+        no_polygons.unwrap_err().to_string(),
+        "the other layer has no polygons to cut with"
+    );
 }

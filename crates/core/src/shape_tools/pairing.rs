@@ -14,10 +14,6 @@ use crate::job::OnProgress;
 /// The features of the other layer that a tool uses.
 pub(crate) struct Other {
     /// In the coordinate system of the first layer.
-    #[expect(
-        dead_code,
-        reason = "the overlay and joins of the next steps take the values of the other's features"
-    )]
     pub(crate) features: Features,
     /// The rows of `features` that the tool uses, in their order.
     rows: Vec<usize>,
@@ -85,12 +81,13 @@ impl Other {
     }
 
     /// The row in [`Other::features`] of the feature at this place.
-    #[expect(
-        dead_code,
-        reason = "the overlay and joins of the next steps take the values of the other's features"
-    )]
     pub(crate) fn row(&self, place: usize) -> usize {
         self.rows[place]
+    }
+
+    /// How many features of the other the tool uses.
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
     }
 
     /// The shape of the feature at this place.

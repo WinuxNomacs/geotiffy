@@ -49,7 +49,7 @@ pub(crate) fn read(path: &Path) -> Features {
 }
 
 /// The area of the polygons of a feature, by the shoelace formula, less their holes.
-fn area(features: &Features, row: usize) -> f64 {
+pub(crate) fn area(features: &Features, row: usize) -> f64 {
     let ring = |corners: &[(f64, f64)]| {
         let twice: f64 = corners
             .windows(2)

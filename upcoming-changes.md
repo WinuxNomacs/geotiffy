@@ -900,6 +900,14 @@ Progress (on `vector-editing-5`):
   bounds. `shape_tools/location.rs`: `Relation` (intersects, touches, within, contains, crosses, overlaps, equals, apart from all) and
   `Features::related`, select by location, any of several tests passing. Three tests in `crates/core/tests/overlay_and_location.rs`,
   each of the 8 breaks seen to fail at its assertion.
+- **Fixed, 2026-12-24, on its own branch, merged into `main` and pushed:** dissolve (part 4) dropped a polygon whose outline turned the
+  other way from the first's, since `geo`'s union takes the first ring's way for all. `Parts::of` now turns outlines counter-clockwise
+  and holes clockwise; a test in `crates/core/tests/shape_tools.rs` failed before the fix.
+- **Built and tested, 2026-12-24: step 2, overlay** (`shape_tools/overlay.rs`, `Features::overlay` with `Overlay`): clip and difference by
+  the union of the other's polygons near each feature, intersection (a feature for each pair), symmetrical difference and union (two
+  layers of polygons). Points and the kept corners of lines keep their heights; a cut gets the height between the ends of its edge.
+  A layer of both layers' columns is made by `Features::paired` (`features/editing/shaping.rs`), a taken name getting `_2`. Three
+  tests, each of the 12 breaks seen to fail at its assertion.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

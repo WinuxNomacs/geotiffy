@@ -22,6 +22,7 @@ mod checking;
 mod conversions;
 mod groups;
 mod location;
+mod overlay;
 mod pairing;
 mod simplify;
 
@@ -29,6 +30,7 @@ pub use buffer::{Buffering, Corners, Ends};
 pub use checking::ShapeProblem;
 pub use groups::{Grouping, Hull};
 pub use location::Relation;
+pub use overlay::Overlay;
 
 /// How many features a thread takes at a time. Progress is said, and a stop is heard, after each round of them.
 const SHARE: usize = 256;
