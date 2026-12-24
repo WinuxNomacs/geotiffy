@@ -25,6 +25,7 @@ mod shapes;
 mod stats;
 mod table;
 mod terrain;
+mod two_layers;
 mod validate;
 mod viewshed;
 mod water;
@@ -147,6 +148,28 @@ enum Command {
     Outlines(shapes::Plain),
     /// Make each part of a feature a feature of its own, with the values of the feature
     Parts(shapes::Plain),
+    /// Keep the parts of features inside the polygons of another file, with their own values
+    Clip(two_layers::Paired),
+    /// Keep the parts of features outside the polygons of another file, with their own values
+    Difference(two_layers::Paired),
+    /// Make a feature of each place where a feature overlaps a polygon of another file, with the values of both
+    Intersection(two_layers::Paired),
+    /// Keep what only one of two files of polygons covers, with the values of that one
+    SymmetricalDifference(two_layers::Paired),
+    /// Cover the polygons of two files together, each place once, with the values of those that cover it
+    Union(two_layers::Paired),
+    /// Make a point where lines cross the lines of another file, or each other, with the values of both
+    Crossings(two_layers::Crossed),
+    /// Cut lines and polygons where the lines of another file cross them
+    Split(two_layers::Paired),
+    /// Give features the values of the rows of another file, or of a plain table, that hold the same in a column
+    Join(two_layers::ColumnJoined),
+    /// Give features the values of the features of another file that lie on them, such as those that intersect them
+    JoinLocation(two_layers::LocationJoined),
+    /// Count the points of another file in each polygon, or sum a column of them, or the lengths of its lines
+    CountIn(two_layers::Counted),
+    /// Give each feature the values of the nearest of another file's, and how far it is
+    Nearest(two_layers::Nearby),
     /// Build smaller copies of a file beside it, so that large files show quickly
     Overviews {
         file: PathBuf,
@@ -212,6 +235,19 @@ fn main() -> ExitCode {
         Some(Command::Fix(arguments)) => shapes::fix(&arguments),
         Some(Command::Outlines(arguments)) => shapes::outlines(&arguments),
         Some(Command::Parts(arguments)) => shapes::parts(&arguments),
+        Some(Command::Clip(arguments)) => two_layers::clip(&arguments),
+        Some(Command::Difference(arguments)) => two_layers::difference(&arguments),
+        Some(Command::Intersection(arguments)) => two_layers::intersection(&arguments),
+        Some(Command::SymmetricalDifference(arguments)) => {
+            two_layers::symmetrical_difference(&arguments)
+        }
+        Some(Command::Union(arguments)) => two_layers::union(&arguments),
+        Some(Command::Crossings(arguments)) => two_layers::crossings(&arguments),
+        Some(Command::Split(arguments)) => two_layers::split(&arguments),
+        Some(Command::Join(arguments)) => two_layers::join(&arguments),
+        Some(Command::JoinLocation(arguments)) => two_layers::join_location(&arguments),
+        Some(Command::CountIn(arguments)) => two_layers::count_in(&arguments),
+        Some(Command::Nearest(arguments)) => two_layers::nearest(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::View { file }) => view(file),

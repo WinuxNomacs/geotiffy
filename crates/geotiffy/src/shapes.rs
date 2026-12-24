@@ -191,9 +191,20 @@ impl ForFeatures {
         layer: Option<&str>,
         result: &Path,
     ) -> Result<Taken, Box<dyn Error>> {
+        self.read_as(source, layer, result, None)
+    }
+
+    /// The same, said to be in the system `crs` (of `--crs`) when their file names none.
+    pub fn read_as(
+        &self,
+        source: &Path,
+        layer: Option<&str>,
+        result: &Path,
+        crs: Option<Crs>,
+    ) -> Result<Taken, Box<dyn Error>> {
         let expression = self.expression()?;
         self.read_into(result)?;
-        let features = read(source, layer, &self.table)?;
+        let features = assuming(read(source, layer, &self.table)?, crs, "--crs");
         let among = match &expression {
             Some(expression) => {
                 let mut progress = Progress::new("Selecting");
@@ -315,6 +326,21 @@ pub fn read(
     })?)
 }
 
+/// The features said to be in the system given, unless their file names one, which counts instead, as `sample` does.
+pub fn assuming(features: Features, given: Option<Crs>, option: &str) -> Features {
+    let Some(given) = given else {
+        return features;
+    };
+    if let Some(own) = &features.info().crs {
+        note(format_args!(
+            "{} names its coordinate system, {}, which counts instead of {option}",
+            features.info().path.display(),
+            own.name
+        ));
+    }
+    features.assuming(given)
+}
+
 /// The features read, and those that `--where` picked.
 pub struct Taken {
     pub features: Features,
@@ -331,7 +357,11 @@ impl Taken {
     }
 
     /// The columns named, counted from 0.
-    fn columns(&self, names: &[String], option: &str) -> Result<Vec<usize>, Box<dyn Error>> {
+    pub(crate) fn columns(
+        &self,
+        names: &[String],
+        option: &str,
+    ) -> Result<Vec<usize>, Box<dyn Error>> {
         (names.iter())
             .map(|name| {
                 self.features.column_named(name).ok_or_else(|| {
@@ -350,7 +380,7 @@ impl Taken {
 
 impl Shaping {
     /// Reads the features, makes new ones of those taken, and saves them.
-    fn run(
+    pub(crate) fn run(
         &self,
         doing: &'static str,
         make: impl FnOnce(
@@ -366,11 +396,20 @@ impl Shaping {
         self.save(&taken, &made, json!({}))
     }
 
-    fn taken(&self) -> Result<Taken, Box<dyn Error>> {
-        (self.features).read(&self.source, self.layer.as_deref(), &self.result)
+    pub(crate) fn taken(&self) -> Result<Taken, Box<dyn Error>> {
+        self.taken_as(None)
     }
 
-    fn save(&self, taken: &Taken, made: &ShapesMade, more: Value) -> Result<(), Box<dyn Error>> {
+    pub(crate) fn taken_as(&self, crs: Option<Crs>) -> Result<Taken, Box<dyn Error>> {
+        (self.features).read_as(&self.source, self.layer.as_deref(), &self.result, crs)
+    }
+
+    pub(crate) fn save(
+        &self,
+        taken: &Taken,
+        made: &ShapesMade,
+        more: Value,
+    ) -> Result<(), Box<dyn Error>> {
         (self.features).save(taken, made, &self.result, self.overwrite, more)
     }
 }
@@ -474,19 +513,24 @@ pub fn problems(problems: &[ShapeProblem]) -> Value {
         .collect()
 }
 
-/// `polygons` for a file of lines: each line closed into a polygon.
+/// `polygons` for a file of lines: each line closed into a polygon, or with `enclosed`, each area that the lines enclose
+/// together.
 pub fn lines_to_polygons(
     source: &Path,
     result: &Path,
     layer: Option<&str>,
     overwrite: bool,
+    enclosed: bool,
     features: &ForFeatures,
 ) -> Result<(), Box<dyn Error>> {
     let taken = features.read(source, layer, result)?;
     let made = {
         let mut progress = Progress::new("Drawing polygons");
         let on_progress = &mut |done| progress.update(done);
-        (taken.features).lines_to_polygons(taken.among(), on_progress)?
+        match enclosed {
+            true => (taken.features).enclosed(taken.among(), on_progress)?,
+            false => (taken.features).lines_to_polygons(taken.among(), on_progress)?,
+        }
     };
     features.save(&taken, &made, result, overwrite, json!({}))
 }

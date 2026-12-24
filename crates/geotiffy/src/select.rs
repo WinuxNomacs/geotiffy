@@ -4,12 +4,14 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{Expression, Features, LineFile, PointTable};
+use geotiffy_core::{Crs, Expression, Features, LineFile, PointTable};
 use serde_json::json;
 
+use crate::convert::epsg;
 use crate::output;
 use crate::progress::Progress;
 use crate::table::HowToRead;
+use crate::two_layers::{self, Test};
 
 #[derive(Args)]
 pub struct Arguments {
@@ -25,6 +27,25 @@ pub struct Arguments {
     /// The layer of a GeoPackage, KML, KMZ or GPX file that holds several
     #[arg(long, value_name = "NAME")]
     layer: Option<String>,
+    /// Take the features that lie so against those of the file of --with. Can be given several times, or with commas: one
+    /// of them is enough. With --where, a feature must pass both
+    #[arg(long, value_enum, value_delimiter = ',', requires = "with")]
+    location: Vec<Test>,
+    /// The other file of points, lines or polygons, for --location, which may be the same file. It is only read
+    #[arg(long = "with", value_name = "FILE", requires = "location")]
+    with: Option<PathBuf>,
+    /// The layer of the other file, when it holds several
+    #[arg(long, value_name = "NAME", requires = "with")]
+    with_layer: Option<String>,
+    /// Which of the other's features to take, such as "kind = 'road'". Without it, all of them
+    #[arg(long, value_name = "EXPRESSION", requires = "with")]
+    with_where: Option<String>,
+    /// For --location: the EPSG code of the coordinate system of the file, when it names none, as a table of points does
+    #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "location")]
+    crs: Option<u32>,
+    /// The EPSG code of the coordinate system of the other file, when it names none
+    #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "with")]
+    with_crs: Option<u32>,
     /// The name of the layer in the file written, when it is not to be that of the layer read
     #[arg(long, value_name = "NAME", requires = "result")]
     as_layer: Option<String>,
@@ -46,6 +67,14 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         .map(Expression::parse)
         .transpose())
     .map_err(|mistake| format!("--where is wrong {mistake}"))?;
+    let with_where = (arguments
+        .with_where
+        .as_deref()
+        .map(Expression::parse)
+        .transpose())
+    .map_err(|mistake| format!("--with-where is wrong {mistake}"))?;
+    let crs = arguments.crs.map(Crs::from_epsg).transpose()?;
+    let with_crs = arguments.with_crs.map(Crs::from_epsg).transpose()?;
     if let Some(result) = &arguments.result {
         LineFile::named(result)
             .ok()
@@ -74,13 +103,26 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             Features::open_layer(&arguments.source, layer, &mut |done| progress.update(done))?
         }
     };
-    let selected = match &expression {
+    let features = two_layers::assuming(features, crs, "--crs");
+    let mut selected = match &expression {
         Some(expression) => {
             let mut progress = Progress::new("Selecting");
             Some(features.select(expression, None, &mut |done| progress.update(done))?)
         }
         None => None,
     };
+    if let Some(with) = &arguments.with {
+        let layer = arguments.with_layer.as_deref();
+        let other = two_layers::read_other(with, layer, with_where.as_ref(), with_crs, false)?;
+        let mut progress = Progress::new("Selecting by location");
+        selected = Some(features.related(
+            &two_layers::relations(&arguments.location),
+            &other.features,
+            selected.as_deref(),
+            other.among(),
+            &mut |done| progress.update(done),
+        )?);
+    }
     let count = selected.as_ref().map_or(features.len(), Vec::len);
     let mut not_kept = Vec::new();
     if let Some(result) = &arguments.result {
@@ -112,7 +154,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "not_kept": not_kept,
         }));
     }
-    let of = match &expression {
+    let of = match &selected {
         Some(_) => format!(" of {}", features.len()),
         None => String::new(),
     };

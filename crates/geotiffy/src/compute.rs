@@ -130,6 +130,10 @@ pub struct Polygonizing {
     /// For a file of lines: the layer of a GeoPackage, KML, KMZ or GPX file that holds several
     #[arg(long, value_name = "NAME")]
     layer: Option<String>,
+    /// For a file of lines: a polygon of each area that the lines enclose together, where they cross or meet, rather than
+    /// each line closed
+    #[arg(long)]
+    enclosed: bool,
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
@@ -306,7 +310,22 @@ pub fn polygonize(arguments: &Polygonizing) -> Result<(), Box<dyn Error>> {
             .into());
         }
         let (result, overwrite) = (&arguments.result, arguments.overwrite);
-        return shapes::lines_to_polygons(source, result, layer, overwrite, &arguments.features);
+        let enclosed = arguments.enclosed;
+        return shapes::lines_to_polygons(
+            source,
+            result,
+            layer,
+            overwrite,
+            enclosed,
+            &arguments.features,
+        );
+    }
+    if arguments.enclosed {
+        return Err(format!(
+            "--enclosed is for a file of lines, and {} is a raster",
+            source.display()
+        )
+        .into());
     }
     if layer.is_some() {
         return Err(format!(

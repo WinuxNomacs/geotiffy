@@ -928,8 +928,17 @@ Progress (on `vector-editing-5`):
   through `Features::open_table`: a CSV or TXT without places (`PointTable::open_values`, every column a value, each row a feature
   without a shape) or any layer of a GeoPackage, tables without shapes included; `Features::open` still refuses both. The rows of a table
   without shapes stay when it is the first layer of a join. The summaries are shared with the join by location. Two tests (a CSV, and a
-  GeoPackage table written by `test_files::write_database`); each of the 10 breaks seen to fail at its assertion. Next: step 5, the
-  command line.
+  GeoPackage table written by `test_files::write_database`); each of the 10 breaks seen to fail at its assertion.
+- **Built and tested, 2026-12-24: step 5, the command line** (`crates/geotiffy/src/two_layers.rs`, and `select.rs`, `compute.rs`,
+  `shapes.rs`). `clip`, `difference`, `intersection`, `symmetrical-difference`, `union`, `split` and `crossings` (`--with` optional:
+  the file with itself); `join` (`--on`, `--with-column`, `--matches each|first|summaries`); `join-location` (`--test`, several or with
+  commas, `--matches each|most|summaries`); `count-in` (`--weight`, or `--lengths` for lines); `nearest` (`--count`, `--within`); all
+  with `--with`, `--with-layer`, `--with-where`, `--only-matched` where it counts, and the options of the shape tools. `select` takes
+  `--location TEST --with FILE`, and `polygons --enclosed`. Added while building: `--crs EPSG` and `--with-crs EPSG` for a file that
+  names no coordinate system, as `sample`'s `--crs` does, since a table of points has none on the command line and would otherwise
+  always be refused against a file that has one; given before `--where`, so `$area` uses it. `--json` adds `with`, `with_features` and
+  `with_used`. One test in `tests/command_line.rs`; each of the 15 breaks seen to fail at its assertion. `docs/command-line.md` has the
+  commands (section "Tools that take two files"). Next: step 6, Python.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

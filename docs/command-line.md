@@ -32,8 +32,8 @@ geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
-geotiffy polygons fences.shp areas.gpkg [the options of the shape tools]
-geotiffy select buildings.gpkg [roofs.gpkg] [--where EXPRESSION] [--layer NAME] [--as-layer NAME] [--columns ...] [--overwrite] [--json]
+geotiffy polygons fences.shp areas.gpkg [--enclosed] [the options of the shape tools]
+geotiffy select buildings.gpkg [roofs.gpkg] [--where EXPRESSION] [--location TEST,... --with FILE [--with-layer NAME] [--with-where EXPRESSION] [--crs EPSG] [--with-crs EPSG]] [--layer NAME] [--as-layer NAME] [--columns ...] [--overwrite] [--json]
 geotiffy buffer roads.gpkg verges.gpkg --distance DISTANCE [--ends round|square|flat] [--corners round|mitred|bevelled] [--dissolve] [the options of the shape tools]
 geotiffy dissolve fields.gpkg farms.gpkg [--by COLUMN ...] [the options of the shape tools]
 geotiffy hull trees.gpkg stands.gpkg [--concave [CONCAVITY]] [--each | --by COLUMN ...] [the options of the shape tools]
@@ -41,6 +41,12 @@ geotiffy centroids fields.gpkg middles.gpkg [--inside] [the options of the shape
 geotiffy simplify fields.gpkg simple.gpkg --tolerance DISTANCE [the options of the shape tools]
 geotiffy densify fields.gpkg dense.gpkg --longest DISTANCE [the options of the shape tools]
 geotiffy fix|outlines|parts fields.gpkg new.gpkg [the options of the shape tools]
+geotiffy clip|difference|intersection|symmetrical-difference|union|split fields.gpkg new.gpkg --with FILE [the options of two files]
+geotiffy crossings roads.gpkg points.gpkg [--with FILE] [the options of two files]
+geotiffy join fields.gpkg new.gpkg --with FILE --on COLUMN [--with-column COLUMN] [--matches each|first|summaries] [--only-matched] [the options of two files]
+geotiffy join-location fields.gpkg new.gpkg --with FILE [--test intersects|touches|within|contains|crosses|overlaps|equals,...] [--matches each|most|summaries] [--only-matched] [the options of two files]
+geotiffy count-in fields.gpkg counts.gpkg --with FILE [--weight COLUMN | --lengths] [the options of two files]
+geotiffy nearest wells.gpkg new.gpkg --with FILE [--count N] [--within DISTANCE] [--only-matched] [the options of two files]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
@@ -1062,7 +1068,10 @@ GDAL draws the polygons, which takes memory for each of the pieces they are put 
 
 **A file of lines** becomes polygons: each line is closed by joining its ends, as QGIS does, with the values of its feature and the
 heights of its corners. A line of fewer than three corners makes none, and is counted in `left_out`. Lines that only enclose an area
-together are not joined. The options above, but `--overwrite`, are for rasters; those of the [shape tools](#shape-tools) work instead.
+together are not joined, unless `--enclosed` is given: then the lines are cut where they cross or meet, and each area that they
+enclose together becomes a polygon, as QGIS's "Polygonize" does, without values or heights. Lines that lead nowhere, or only join two
+areas, enclose none and are left out. The options above, but `--overwrite`, are for rasters; those of the
+[shape tools](#shape-tools) work instead.
 
 ## select
 
@@ -1082,7 +1091,18 @@ geotiffy select tracks.gpx tracks.gpkg
 - `--as-layer NAME`: the name of the layer written, when it is not to be that of the layer read (or of the file, for one without
   layers).
 - `--columns`, `--separator` and `--decimal`: how a table of points (.csv, .txt) is read, as in [info](#info).
+- `--location TEST`: takes the features that lie so against at least one of the features of the file of `--with`: `intersects` (a
+  point in common), `touches` (they meet only on their outlines or the ends of lines), `within` (inside it: a point on the outline is
+  not), `contains` (the other inside it), `crosses` (a line across another, or from inside a polygon to outside), `overlaps` (of the
+  same kind, sharing part of their inside, each with a part the other has not), `equals` (the same place, whatever the corners) or
+  `apart` (no point in common with any of them). Several, given with commas or one `--location` each, take those that pass one. With
+  `--where`, a feature must pass both. `--with-layer`, `--with-where`, `--crs` and `--with-crs` work as in
+  [the tools that take two files](#tools-that-take-two-files).
 - `--overwrite` replaces a result that exists, with all files of a Shapefile. The file read is never replaced.
+
+```
+geotiffy select buildings.gpkg --location within --with parcels.gpkg --with-where "owner = 'town'"
+```
 
 Every kind of shape, every column and the heights are written, and the new file is read back and compared before it takes its name.
 What the new file does not keep is said on stderr before it is written, one note each: a Shapefile names columns with at most 10
@@ -1229,6 +1249,101 @@ Makes a line of each ring of the polygons: the outline and each hole. Lines and 
 
 Makes each part of a feature a feature of its own, with the values of the feature: each polygon of a multipolygon, each line of a
 multiline, and each point of a set of points.
+
+### Tools that take two files
+
+These shape tools work on the features of a file with those of another, given with `--with`, which may be the same file. They take
+the options of the shape tools, and for the other file:
+
+- `--with FILE`: the other file of points, lines or polygons. It is only read.
+- `--with-layer NAME`: its layer, when it holds several.
+- `--with-where EXPRESSION`: which of its features to take, by an [expression](#expressions). Without it, all of them.
+- `--crs EPSG` and `--with-crs EPSG`: the coordinate system of the file, and of the other, when it names none, as a table of points
+  does. A file that names one keeps it, and a note says so. `join` takes neither, since places do not count in it.
+
+A table of points as the other file is read as [info](#info) guesses it, from the names of its columns.
+
+```
+geotiffy clip roads.gpkg roads-in-town.gpkg --with town.gpkg
+geotiffy intersection fields.gpkg soils-of-fields.gpkg --with soils.gpkg --where "crop = 'wheat'"
+geotiffy join fields.gpkg named.gpkg --with owners.csv --on parcel --with-column id
+geotiffy count-in parcels.gpkg trees-per-parcel.gpkg --with trees.gpkg --weight height
+geotiffy nearest wells.gpkg nearest-road.gpkg --with roads.gpkg --within 500
+```
+
+The other file is taken into the coordinate system of the first. A file without a coordinate system and one with are refused
+together, unless `--crs` or `--with-crs` gives it one. Shapes are cut in the coordinates of the first file, as QGIS does,
+since the edges of a file are straight in them. A result with the values of both files has the columns of the first, then those of
+the other: a name the first has already gets `_2`, or the next number that is free, as QGIS does. A piece left with no shape, such
+as where polygons only touch, or a feature left out for having no match, is counted in `left_out`.
+
+`--json` prints what the shape tools print, and:
+
+| Name | What it holds |
+|---|---|
+| `with` | The other file |
+| `with_features` | How many features it has |
+| `with_used` | How many of them were used: those `--with-where` picks, or all |
+
+#### clip, difference, intersection
+
+`clip` keeps the parts of the features inside the polygons of the other file, and `difference` the parts outside them, with their
+own values. `intersection` makes a feature of each part where a feature and a polygon of the other overlap, with the values of both.
+The first file may hold points, lines or polygons, and the other's points and lines are not used. Points on an outline are inside.
+Kept corners of lines and points keep their heights; a corner where a line is cut gets the height between the ends of its edge. The
+polygons made have no heights.
+
+#### symmetrical-difference, union
+
+Both take two files of polygons. `symmetrical-difference` keeps what only one of them covers, each piece with the values of the
+file it came from and none of the other's. `union` covers both together, each place once: the parts where they overlap with the
+values of both, and the rest with the values of one.
+
+#### crossings
+
+Makes a point where the lines of the file cross those of the other, with the values of both, or without `--with`, where its lines
+cross each other, between two features, once for each pair. A point takes the height between the ends of the first file's edge
+there.
+
+#### split
+
+Cuts the lines and polygons of the file where the lines of the other cross them, each piece a feature with the values of its own.
+A feature that no line crosses is kept as it is.
+
+#### join
+
+Gives each feature the values of the rows of the other file that hold the same in a column: `--on COLUMN` of this file, and
+`--with-column COLUMN` of the other when it is not named the same. Numbers match by their value, a whole number and a number alike;
+a text against a number is compared with the number as the table shows it; an empty value matches nothing. The other may be a plain
+table: a CSV or TXT file, whose columns are all values, even those of coordinates, or a table of a GeoPackage without shapes. A
+feature of the first file without a shape is joined too.
+
+- `--matches each|first|summaries`: what a feature gets that matches several rows: a feature for each, with its values (the
+  default, as QGIS does: nothing is lost); the first of them; or their count, in `count`, and the sum, mean, lowest and highest of
+  each column of numbers, in `<column>_sum`, `_mean`, `_min` and `_max`.
+- `--only-matched`: leaves out the features without a match, rather than keeping them with empty values.
+
+#### join-location
+
+Gives each feature the values of the other's features that pass `--test` against it: the tests of `select --location`, but `apart`,
+`intersects` by default. `--only-matched` is as in `join`, and `--matches` also: `each`, `most` (the one it overlaps most, by area
+where both are polygons, else by the length of its lines inside a polygon, else the first) or `summaries`.
+
+#### count-in
+
+Gives each polygon of the file the number of the other's points inside it, in `count`, or with `--weight COLUMN`, also the sum of
+that column of them, in `<column>_sum`. A point on the outline of two polygons counts for both. With `--lengths`, the length of the
+other's lines inside each polygon instead, in `length`, measured as `$length` does, and how many lines lie in it, in `count`.
+
+#### nearest
+
+Gives each feature the values of the nearest of the other's features, and in `distance` how far it is, between the closest points of
+the two shapes: in metres for a file in longitudes and latitudes, worked out in a projection centred on the feature as for buffers,
+otherwise in the units of its coordinate system. A feature inside a polygon is at 0.
+
+- `--count N`: the nearest N, each a feature of its own, the nearest first.
+- `--within DISTANCE`: only those within this distance.
+- `--only-matched`: leaves out the features with none within the distance.
 
 ## lineup
 
