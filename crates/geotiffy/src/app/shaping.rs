@@ -1,6 +1,6 @@
 //! The tools of the panel "Analyse" for a layer of points, lines or polygons: each makes shapes from its shapes, a buffer, hulls
-//! and the rest, and saves them as a new file, which becomes a layer (through `selection.rs`). And the check of its shapes, whose
-//! problems lead to their features.
+//! and the rest, or gives them the values of a raster, and saves them as a new file, which becomes a layer (through
+//! `selection.rs`). And the check of its shapes, whose problems lead to their features.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
@@ -9,14 +9,15 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Crs, Ends, Features, Grouping, Holds, Hull, LayerData, LayerId,
-    LocationJoin, Map, Matches, Nearest, OnProgress, Overlay, Relation, ShapeProblem, ShapesMade,
-    VORONOI_MARGIN,
+    Buffering, ColumnJoin, Corners, Crs, Draping, Ends, Features, Grouping, Holds, Hull, LayerData,
+    LayerId, LocationJoin, Map, Matches, Nearest, Numbers, OnProgress, Overlay, PolygonStatistic,
+    Raster, Relation, ShapeProblem, ShapesMade, StatisticsIn, VORONOI_MARGIN, ValuesAt,
 };
 
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::field;
+use super::sources::{Candidate, Pick};
 use super::styling::choice;
 use super::vectors::VectorShown;
 
@@ -59,10 +60,14 @@ enum Tool {
     CountIn,
     LengthsIn,
     Nearest,
+    /// For the tools below, of a raster.
+    ValuesAt,
+    StatisticsIn,
+    Drape,
 }
 
 impl Tool {
-    const ALL: [Tool; 25] = [
+    const ALL: [Tool; 28] = [
         Tool::Buffer,
         Tool::Dissolve,
         Tool::Hull,
@@ -88,7 +93,15 @@ impl Tool {
         Tool::CountIn,
         Tool::LengthsIn,
         Tool::Nearest,
+        Tool::ValuesAt,
+        Tool::StatisticsIn,
+        Tool::Drape,
     ];
+
+    /// Whether it takes the values of a raster.
+    fn takes_raster(self) -> bool {
+        matches!(self, Tool::ValuesAt | Tool::StatisticsIn | Tool::Drape)
+    }
 
     /// Whether it takes the features of another layer too.
     fn takes_other(self) -> bool {
@@ -132,6 +145,9 @@ impl Tool {
             Tool::CountIn => "Count points in polygons",
             Tool::LengthsIn => "Lengths of lines in polygons",
             Tool::Nearest => "Nearest",
+            Tool::ValuesAt => "Values at points",
+            Tool::StatisticsIn => "Statistics in polygons",
+            Tool::Drape => "Heights from a raster",
         }
     }
 
@@ -198,6 +214,13 @@ impl Tool {
             Tool::Nearest => {
                 "Each feature gets the values of the nearest of the other layer's features, and how far it is."
             }
+            Tool::ValuesAt => {
+                "Each point gets the value of a raster there, between the four nearest pixels, in a new column."
+            }
+            Tool::StatisticsIn => {
+                "Each polygon gets numbers about the pixels of a raster whose middle lies inside it, a column each."
+            }
+            Tool::Drape => "Each corner gets the height of a raster under it.",
         }
     }
 }
@@ -223,6 +246,22 @@ fn matches_name(matches: Matches, by_location: bool) -> &'static str {
         (Matches::Most, true) => "the one it overlaps most",
         (Matches::Most, false) => "the first",
         (Matches::Summaries, _) => "their count, sums, means, lowest and highest",
+    }
+}
+
+/// How a statistic of the pixels in polygons reads in the panel.
+fn statistic_name(statistic: PolygonStatistic) -> &'static str {
+    match statistic {
+        PolygonStatistic::Pixels => "pixels with data",
+        PolygonStatistic::Sum => "sum",
+        PolygonStatistic::Mean => "mean",
+        PolygonStatistic::Median => "median",
+        PolygonStatistic::Lowest => "lowest",
+        PolygonStatistic::Highest => "highest",
+        PolygonStatistic::Range => "range",
+        PolygonStatistic::Spread => "spread (the standard deviation)",
+        PolygonStatistic::MostCommon => "most common value",
+        PolygonStatistic::Shares => "share of each value",
     }
 }
 
@@ -293,6 +332,10 @@ pub enum Recipe {
     CountIn(Option<usize>, With),
     LengthsIn(With),
     Nearest(Nearest, With),
+    /// With the raster layer whose values they take.
+    ValuesAt(ValuesAt, LayerId),
+    StatisticsIn(StatisticsIn, LayerId),
+    Drape(Draping, LayerId),
 }
 
 impl Recipe {
@@ -307,6 +350,16 @@ impl Recipe {
             | Recipe::CountIn(_, with)
             | Recipe::LengthsIn(with)
             | Recipe::Nearest(_, with) => Some(with),
+            _ => None,
+        }
+    }
+
+    /// The raster layer whose values it gives the features, if any.
+    pub fn raster(&self) -> Option<LayerId> {
+        match self {
+            Recipe::ValuesAt(_, raster)
+            | Recipe::StatisticsIn(_, raster)
+            | Recipe::Drape(_, raster) => Some(*raster),
             _ => None,
         }
     }
@@ -338,6 +391,9 @@ impl Recipe {
             Recipe::CountIn(..) => "counted",
             Recipe::LengthsIn(_) => "lengths",
             Recipe::Nearest(..) => "nearest",
+            Recipe::ValuesAt(..) => "values",
+            Recipe::StatisticsIn(..) => "statistics",
+            Recipe::Drape(..) => "draped",
         }
     }
 
@@ -371,16 +427,78 @@ impl Recipe {
         }
     }
 
-    /// Makes shapes from those of the features, or of those among `among`, with the problems that could not be fixed.
-    /// `other` is the other layer of a tool that takes two, and its features to use; the others do not use it.
+    /// Makes shapes from those of the features, or of those among `among`, with the problems that could not be fixed and
+    /// what the user is told of the values they took. `other` is the other layer of a tool that takes two, and its features
+    /// to use; the others do not use it. `raster` is the raster of a tool that takes one, opened.
     pub fn make(
         &self,
         features: &Features,
         among: Option<&[usize]>,
         (other, other_among): (&Features, Option<&[usize]>),
+        raster: Option<&Raster>,
         on_progress: OnProgress,
-    ) -> geotiffy_core::Result<(ShapesMade, Vec<ShapeProblem>)> {
+    ) -> geotiffy_core::Result<(ShapesMade, Vec<ShapeProblem>, String)> {
+        let opened = || raster.expect("opened for the tools that take a raster");
+        let valued = |features, told: [Option<String>; 2]| {
+            let told = told.into_iter().flatten().collect::<Vec<_>>().concat();
+            (
+                ShapesMade {
+                    features,
+                    left_out: 0,
+                },
+                Vec::new(),
+                told,
+            )
+        };
         let made = match self {
+            Recipe::ValuesAt(how, _) => {
+                let made = features.values_at(opened(), how, among, on_progress)?;
+                let told = [
+                    counted(
+                        made.without_value,
+                        "point lies beside the raster or on a pixel without data, and has no value",
+                        "points lie beside the raster or on pixels without data, and have no value",
+                    ),
+                    counted(
+                        made.several,
+                        "feature has several points, and no value: \"Parts\" makes a feature of each",
+                        "features have several points, and no value: \"Parts\" makes a feature of each",
+                    ),
+                ];
+                return Ok(valued(made.features, told));
+            }
+            Recipe::StatisticsIn(how, _) => {
+                let made = features.statistics_in(opened(), how, among, on_progress)?;
+                let told = [
+                    counted(
+                        made.without_value,
+                        "polygon holds no pixel with data, and has no values",
+                        "polygons hold no pixel with data, and have no values",
+                    ),
+                    counted(
+                        made.too_small,
+                        "polygon is too small to hold the middle of a pixel, and took the pixel under it",
+                        "polygons are too small to hold the middle of a pixel, and took the pixels under them",
+                    ),
+                ];
+                return Ok(valued(made.features, told));
+            }
+            Recipe::Drape(how, _) => {
+                let made = features.drape(opened(), how, among, on_progress)?;
+                let told = [
+                    counted(
+                        made.kept,
+                        "feature keeps its own heights where the raster has no value",
+                        "features keep their own heights where the raster has no value",
+                    ),
+                    counted(
+                        made.between,
+                        "corner where the raster has no value took its height from the nearest corners that have one",
+                        "corners where the raster has no value took their height from the nearest corners that have one",
+                    ),
+                ];
+                return Ok(valued(made.features, told));
+            }
             Recipe::Buffer(how) => features.buffer(how, among, on_progress),
             Recipe::Dissolve(by) => features.dissolve(by, among, on_progress),
             Recipe::Hull(hull, grouping) => features.hulls(*hull, grouping, among, on_progress),
@@ -393,7 +511,10 @@ impl Recipe {
             Recipe::Polygons { enclosed: false } => features.lines_to_polygons(among, on_progress),
             Recipe::Polygons { enclosed: true } => features.enclosed(among, on_progress),
             Recipe::Parts => features.parts(among, on_progress),
-            Recipe::Fix => return features.fix_shapes(among, on_progress),
+            Recipe::Fix => {
+                let (made, problems) = features.fix_shapes(among, on_progress)?;
+                return Ok((made, problems, String::new()));
+            }
             Recipe::Overlay(how, _) => {
                 features.overlay(*how, other, among, other_among, on_progress)
             }
@@ -416,15 +537,23 @@ impl Recipe {
                 features.nearest(other, nearest, among, other_among, on_progress)
             }
         };
-        made.map(|made| (made, Vec::new()))
+        made.map(|made| (made, Vec::new(), String::new()))
     }
 }
 
-/// What the user is told of shapes made from `used` features by `recipe`, and saved in a file.
+/// A sentence on `count` of something, in the words for one or for several, led by a space, or none for 0.
+fn counted(count: usize, one: &str, several: &str) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(format!(" 1 {one}.")),
+        _ => Some(format!(" {count} {several}.")),
+    }
+}
+
+/// What the user is told of shapes made from `used` features by `recipe`, and saved in a file, with what `make` tells.
 pub fn made_text(
     (used, recipe): (usize, &Recipe),
-    made: &ShapesMade,
-    problems: &[ShapeProblem],
+    (made, problems, told): (&ShapesMade, &[ShapeProblem], &str),
     file: &Path,
 ) -> String {
     let features = |count: usize| match count {
@@ -444,6 +573,7 @@ pub fn made_text(
             problem.feature, problem.problem
         ));
     }
+    text.push_str(told);
     text
 }
 
@@ -503,6 +633,15 @@ pub struct Shaping {
     table: Option<Arc<Features>>,
     reading_table: Option<Job<Result<Option<Features>, String>>>,
     table_problem: Option<String>,
+    /// The raster, and its band, for the tools that take one.
+    raster: Pick,
+    all_bands: bool,
+    nearest: bool,
+    /// The name of the new column, or the start of those of the statistics. Empty for the name of the raster's file.
+    named: String,
+    statistics: Vec<PolygonStatistic>,
+    above: String,
+    along_edges: bool,
     checking: Option<Checking>,
     checked: Option<Checked>,
     /// What the button "Make a new file" makes, while it is shown.
@@ -542,6 +681,18 @@ impl Shaping {
             table: None,
             reading_table: None,
             table_problem: None,
+            raster: Pick::default(),
+            all_bands: false,
+            nearest: false,
+            named: String::new(),
+            statistics: vec![
+                PolygonStatistic::Pixels,
+                PolygonStatistic::Mean,
+                PolygonStatistic::Lowest,
+                PolygonStatistic::Highest,
+            ],
+            above: "0".into(),
+            along_edges: false,
             checking: None,
             checked: None,
             #[cfg(test)]
@@ -610,11 +761,11 @@ impl Shaping {
         }
     }
 
-    /// `making` is how far shapes being made are, while they are.
+    /// `making` is how far shapes being made are, while they are. `rasters` are those whose values the features can take.
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        layers: &[FeatureLayer],
+        (layers, rasters): (&[FeatureLayer], &[Candidate]),
         making: Option<&Progress>,
         actions: &mut Vec<Action>,
     ) {
@@ -652,6 +803,11 @@ impl Shaping {
         let only_selected = self.only_selected && chosen.selected > 0;
         let partner =
             (self.tool.takes_other()).then(|| self.show_with(ui, layers, chosen, actions));
+        if self.tool.takes_raster() {
+            self.raster.choose(ui, "Raster:", "Band:", rasters, None);
+        }
+        let raster = (self.raster.chosen(rasters, None))
+            .ok_or_else(|| "Open a raster whose values the features are to take.".to_owned());
         let with = || {
             (partner.as_ref().and_then(|(with, _)| with.clone()))
                 .ok_or_else(|| "Choose the other layer.".to_owned())
@@ -723,6 +879,9 @@ impl Shaping {
             Tool::Nearest => self
                 .show_nearest(ui)
                 .and_then(|nearest| with().map(|with| Recipe::Nearest(nearest, with))),
+            Tool::ValuesAt | Tool::StatisticsIn | Tool::Drape => {
+                raster.and_then(|raster| self.show_from_raster(ui, raster))
+            }
         };
         ui.separator();
         if let Some(progress) = making {
@@ -906,6 +1065,99 @@ impl Shaping {
                 (Some(with), table)
             }
             _ => (None, chosen.features.clone()),
+        }
+    }
+
+    /// The options of the tools that give the features the values of a raster.
+    fn show_from_raster(&mut self, ui: &mut Ui, raster: &Candidate) -> Result<Recipe, String> {
+        let band = self.raster.band(raster);
+        let file = raster.info.path.file_stem().unwrap_or_default();
+        let file = file.to_string_lossy();
+        let layer = raster.layer();
+        let named = |named: &str| Some(named.trim().to_owned()).filter(|it| !it.is_empty());
+        let nearest = |ui: &mut Ui, nearest: &mut bool| {
+            ui.checkbox(nearest, "From the nearest pixel")
+                .on_hover_text("Rather than between the four nearest. Whole numbers, which may be classes, always are");
+        };
+        match self.tool {
+            Tool::ValuesAt => {
+                if raster.info.bands.len() > 1 {
+                    ui.checkbox(&mut self.all_bands, "All bands, a column each");
+                }
+                nearest(ui, &mut self.nearest);
+                let hint = "The name of the new column, which the number of the band follows for all bands. A name that a column has already gets _2";
+                field(ui, "Column:", &mut self.named, &file, hint);
+                let bands = match self.all_bands && raster.info.bands.len() > 1 {
+                    true => (1..=raster.info.bands.len()).collect(),
+                    false => vec![band],
+                };
+                let how = ValuesAt {
+                    bands,
+                    nearest: self.nearest,
+                    name: named(&self.named),
+                };
+                Ok(Recipe::ValuesAt(how, layer))
+            }
+            Tool::StatisticsIn => {
+                ui.label("Of the pixels whose middle lies inside:");
+                let numbers = (raster.info.bands.get(band - 1))
+                    .and_then(|band| Numbers::named(&band.data_type));
+                let has_classes = numbers.is_some_and(Numbers::is_whole);
+                for statistic in PolygonStatistic::ALL {
+                    let mut is_chosen = self.statistics.contains(&statistic);
+                    let offered = has_classes || !statistic.is_of_classes();
+                    let shown = ui.add_enabled_ui(offered, |ui| {
+                        ui.checkbox(&mut is_chosen, statistic_name(statistic))
+                    });
+                    if !offered {
+                        shown
+                            .response
+                            .on_hover_text("For whole numbers, such as classes");
+                    }
+                    if is_chosen != self.statistics.contains(&statistic) {
+                        match is_chosen {
+                            true => self.statistics.push(statistic),
+                            false => self.statistics.retain(|it| *it != statistic),
+                        }
+                    }
+                }
+                let hint =
+                    "What the name of each column starts with, which _ and the statistic follow";
+                field(ui, "Columns start with:", &mut self.named, &file, hint);
+                let statistics: Vec<PolygonStatistic> = (PolygonStatistic::ALL.into_iter())
+                    .filter(|it| self.statistics.contains(it))
+                    .filter(|it| has_classes || !it.is_of_classes())
+                    .collect();
+                if statistics.is_empty() {
+                    return Err("Choose a statistic.".into());
+                }
+                let how = StatisticsIn {
+                    band,
+                    statistics,
+                    prefix: named(&self.named),
+                };
+                Ok(Recipe::StatisticsIn(how, layer))
+            }
+            _ => {
+                let hint = "Added to each height, in the unit of the band, such as for a flight over the ground";
+                field(ui, "Above the raster by:", &mut self.above, "0", hint);
+                ui.checkbox(&mut self.along_edges, "Along the edges, a pixel apart")
+                    .on_hover_text(
+                        "Puts corners along each edge first, so that lines follow the ground",
+                    );
+                nearest(ui, &mut self.nearest);
+                let above = match self.above.trim() {
+                    "" => 0.0,
+                    _ => number(&self.above, "The height above the raster")?,
+                };
+                let how = Draping {
+                    band,
+                    nearest: self.nearest,
+                    above,
+                    along_edges: self.along_edges,
+                };
+                Ok(Recipe::Drape(how, layer))
+            }
         }
     }
 

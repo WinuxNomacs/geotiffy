@@ -4,8 +4,8 @@
 use super::*;
 use crate::app::shaping::{Other, Recipe, With};
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Ends, Entry, Grouping, Hull, LocationJoin, Matches, Nearest,
-    Overlay, Relation,
+    Buffering, ColumnJoin, Corners, Draping, Ends, Entry, Features, Grouping, Hull, LocationJoin,
+    Matches, Nearest, Overlay, PolygonStatistic, Relation, StatisticsIn, ValuesAt,
 };
 
 /// Two fields and a well, with the panel "Analyse" on them. In the order of the file: north, east, well.
@@ -585,4 +585,220 @@ fn the_points_of_a_table_are_worked_on_in_the_system_they_were_read_in() {
     let area = info.extent.unwrap();
     let across = area.north - area.south;
     assert!((across - 20.0 / 111_030.0).abs() < 2e-6, "{across}");
+}
+
+/// The fields of `open_fields_to_analyse` on a raster of `test_files::write`, whose pixels of 10 m they cover whole: the north
+/// one 5 by 5 from the top left corner, the east one 5 by 5 from column 10. And a third beside the raster, which ends at column
+/// 300. The ids of the fields and the raster.
+fn open_fields_on_a_raster() -> (TempDir, Window, LayerId, LayerId) {
+    let folder = tempfile::tempdir().unwrap();
+    let raster = folder.path().join("map.tif");
+    test_files::write(&raster, "ZSTD");
+    let fields = folder.path().join("fields.geojson");
+    let beyond = ("beyond", 400.0, 0.0, 5.0);
+    write_fields(
+        &fields,
+        &[("north", 0.0, 0.0, 5.0), ("east", 10.0, 0.0, 5.0), beyond],
+    );
+    let mut window = open(&[&raster, &fields]);
+    analyse(&mut window, "fields");
+    let id = |window: &mut Window, name: &str| {
+        let layers = app(window).map.layers().iter();
+        let mut layers = layers.clone();
+        layers.find(|layer| layer.name == name).unwrap().id()
+    };
+    let (fields, raster) = (id(&mut window, "fields"), id(&mut window, "map"));
+    (folder, window, fields, raster)
+}
+
+/// The features of the layer made from a file.
+fn made_features(window: &mut Window, file: &Path) -> Arc<Features> {
+    let app_now = app(window);
+    let made = (app_now.vectors.values()).find(|shown| shown.features.info().path == file);
+    made.expect("no such layer").features.clone()
+}
+
+#[test]
+fn features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corners() {
+    let (folder, mut window, fields, raster) = open_fields_on_a_raster();
+    choose(&mut window, "Make:", "Values at points");
+    let values_at = |nearest, name: Option<&str>| ValuesAt {
+        bands: vec![1],
+        nearest,
+        name: name.map(str::to_owned),
+    };
+    let offered_values = |how| Some((fields, Recipe::ValuesAt(how, raster), true));
+    // The fields are polygons, which are refused: the well alone.
+    let result = folder.path().join("refused.gpkg");
+    make_shapes(&mut window, &result);
+    let refused = format!(
+        "Cannot save {}: feature 0 is a polygon: values are read at points, and statistics in polygons",
+        result.display()
+    );
+    assert_eq!(app(&mut window).messages, [refused]);
+    assert!(!result.exists());
+    app(&mut window).messages.clear();
+    select(&mut window, fields, &[3]);
+    click(&mut window, "Only the selected feature");
+    assert_eq!(offered(&mut window), offered_values(values_at(false, None)));
+    click(&mut window, "From the nearest pixel");
+    write_in(&mut window, "Column:", "ground");
+    assert_eq!(
+        offered(&mut window),
+        offered_values(values_at(true, Some("ground")))
+    );
+    click(&mut window, "From the nearest pixel");
+    let result = folder.path().join("well.gpkg");
+    make_shapes(&mut window, &result);
+    let told = format!("Made 1 feature from 1, saved in {}.", result.display());
+    assert_eq!(app(&mut window).messages, [told]);
+    // On the corner of four pixels, between the middles of columns and rows 4 and 5.
+    let expected = f64::from(3 * 9 + 7 * 9) / 8.0;
+    assert_eq!(
+        made_column(&mut window, &result, "ground"),
+        [Some(expected.to_string())]
+    );
+    app(&mut window).messages.clear();
+
+    // Of the three fields, the values of the pixels inside each, of which the band of fractions has no classes.
+    choose(&mut window, "Make:", "Statistics in polygons");
+    select(&mut window, fields, &[0, 1, 2]);
+    let most_common = window.get_by_label("most common value");
+    assert!(most_common.accesskit_node().is_disabled());
+    click(&mut window, "median");
+    write_in(&mut window, "Columns start with:", "v");
+    use PolygonStatistic::{Highest, Lowest, Mean, Median, Pixels};
+    let statistics = StatisticsIn {
+        band: 1,
+        statistics: vec![Pixels, Mean, Median, Lowest, Highest],
+        prefix: Some("v".into()),
+    };
+    let summed = Recipe::StatisticsIn(statistics, raster);
+    assert_eq!(offered(&mut window), Some((fields, summed, true)));
+    let result = folder.path().join("summed.gpkg");
+    make_shapes(&mut window, &result);
+    let told = format!(
+        "Made 3 features from 3, saved in {}. 1 polygon holds no pixel with data, and has no values.",
+        result.display()
+    );
+    assert_eq!(app(&mut window).messages, [told]);
+    // The field beside the raster has none.
+    let numbers = |numbers: &[f64]| {
+        let numbers = numbers.iter().map(|it| Some(it.to_string()));
+        numbers.chain([None]).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        made_column(&mut window, &result, "v_pixels"),
+        [
+            Some("25".to_owned()),
+            Some("25".to_owned()),
+            Some("0".to_owned())
+        ]
+    );
+    // (3 x + 7 y) / 4 over the columns and rows of each, 0 to 4 and 10 to 14.
+    // The mean is summed up as it goes, which rounds.
+    let means = made_column(&mut window, &result, "v_mean");
+    let means: Vec<Option<f64>> = (means.iter())
+        .map(|it| it.as_deref().map(|it| it.parse().unwrap()))
+        .collect();
+    let close =
+        |mean: Option<f64>, expected: f64| mean.is_some_and(|it| (it - expected).abs() < 1e-12);
+    assert!(close(means[0], 5.0) && close(means[1], 12.5) && means[2].is_none());
+    assert_eq!(
+        made_column(&mut window, &result, "v_median"),
+        numbers(&[5.0, 12.5])
+    );
+    assert_eq!(
+        made_column(&mut window, &result, "v_lowest"),
+        numbers(&[0.0, 7.5])
+    );
+    assert_eq!(
+        made_column(&mut window, &result, "v_highest"),
+        numbers(&[10.0, 17.5])
+    );
+    for statistic in ["pixels with data", "mean", "median", "lowest", "highest"] {
+        click(&mut window, statistic);
+    }
+    window.get_by_label("Choose a statistic.");
+    app(&mut window).messages.clear();
+
+    // All of them, the well too, 10 m above the raster.
+    choose(&mut window, "Make:", "Heights from a raster");
+    click(&mut window, "Only the 3 selected features");
+    let draping = |above, along_edges| Draping {
+        band: 1,
+        nearest: false,
+        above,
+        along_edges,
+    };
+    let draped = |how| Some((fields, Recipe::Drape(how, raster), false));
+    assert_eq!(offered(&mut window), draped(draping(0.0, false)));
+    write_in(&mut window, "Above the raster by:", "high");
+    window.get_by_label("The height above the raster has to be a number.");
+    write_in(&mut window, "Above the raster by:", "10");
+    click(&mut window, "Along the edges, a pixel apart");
+    assert_eq!(offered(&mut window), draped(draping(10.0, true)));
+    let result = folder.path().join("draped.gpkg");
+    make_shapes(&mut window, &result);
+    let told = format!(
+        "Made 4 features from 4, saved in {}. 1 feature keeps its own heights where the raster has no value.",
+        result.display()
+    );
+    assert_eq!(app(&mut window).messages, [told]);
+    let made = made_features(&mut window, &result);
+    assert_eq!(made.heights(3), Some((expected + 10.0, expected + 10.0)));
+    // A corner a pixel apart along each side of 50 m, and the first again at the end.
+    let [corners] = made
+        .shapes(0)
+        .flat_map(|shape| shape.rings().map(|(ring, _)| ring.len()))
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("the north field has one ring");
+    };
+    assert_eq!(corners, 21);
+}
+
+#[test]
+fn the_tools_of_a_raster_ask_for_one_when_the_map_has_none() {
+    let (_folder, mut window, _) = open_fields_to_analyse();
+    choose(&mut window, "Make:", "Statistics in polygons");
+    window.get_by_label("Open a raster whose values the features are to take.");
+    assert_eq!(offered(&mut window), None);
+}
+
+#[test]
+fn the_tools_of_a_raster_take_the_raster_and_the_band_chosen() {
+    let folder = tempfile::tempdir().unwrap();
+    let map = folder.path().join("map.tif");
+    test_files::write(&map, "ZSTD");
+    let satellite = folder.path().join("satellite.tif");
+    test_files::write_satellite(&satellite);
+    let fields = folder.path().join("fields.geojson");
+    write_fields(&fields, &[("north", 0.0, 0.0, 5.0)]);
+    let mut window = open(&[&map, &satellite, &fields]);
+    analyse(&mut window, "fields");
+    let layers = app(&mut window).map.layers().to_vec();
+    let id = |name: &str| layers.iter().find(|layer| layer.name == name).unwrap().id();
+    choose(&mut window, "Make:", "Statistics in polygons");
+    choose(&mut window, "Raster:", "satellite");
+    choose(&mut window, "Band:", "4: NIR");
+    // Of whole numbers, which may be classes.
+    let most_common = window.get_by_label("most common value");
+    assert!(!most_common.accesskit_node().is_disabled());
+    use PolygonStatistic::{Highest, Lowest, Mean, Pixels};
+    let statistics = StatisticsIn {
+        band: 4,
+        statistics: vec![Pixels, Mean, Lowest, Highest],
+        prefix: None,
+    };
+    let summed = Recipe::StatisticsIn(statistics, id("satellite"));
+    assert_eq!(offered(&mut window), Some((id("fields"), summed, false)));
+    choose(&mut window, "Raster:", "map");
+    let statistics = StatisticsIn {
+        band: 1,
+        statistics: vec![Pixels, Mean, Lowest, Highest],
+        prefix: None,
+    };
+    let summed = Recipe::StatisticsIn(statistics, id("map"));
+    assert_eq!(offered(&mut window), Some((id("fields"), summed, false)));
 }

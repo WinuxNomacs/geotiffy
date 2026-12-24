@@ -355,6 +355,17 @@ impl App {
                 }
             },
         };
+        let raster = match recipe.as_ref().and_then(Recipe::raster) {
+            None => None,
+            Some(raster) => match self.shown.get(&raster) {
+                Some(shown) => Some(shown.file.clone()),
+                None => {
+                    let gone = "The raster layer is no longer on the map.";
+                    self.messages.push(gone.into());
+                    return;
+                }
+            },
+        };
         let making: Option<(Progress, Arc<AtomicBool>)> = recipe
             .is_some()
             .then(|| (Progress::default(), Arc::default()));
@@ -388,17 +399,21 @@ impl App {
                         None => (source.clone(), None),
                     };
                     let used = rows.as_ref().map_or(source.len(), Vec::len);
+                    // Read while the map does not replace it.
+                    let opened = raster.map(|raster| raster.open()).transpose();
+                    let opened = opened.map_err(|error| cannot(&error))?;
                     let made = recipe.make(
                         &source,
                         rows.as_deref(),
                         (&other, other_rows.as_deref()),
+                        opened.as_ref().map(|(_, raster)| raster),
                         &mut |done| progress.report(done),
                     );
-                    let (made, problems) = match made {
+                    let (made, problems, told) = match made {
                         Err(error) if error.is_cancelled() => return Ok(None),
                         made => made.map_err(|error| cannot(&error))?,
                     };
-                    let told = made_text((used, &recipe), &made, &problems, &file);
+                    let told = made_text((used, &recipe), (&made, &problems, &told), &file);
                     (Arc::new(made.features), None, Some(told))
                 }
             };

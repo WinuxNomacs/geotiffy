@@ -1305,7 +1305,19 @@ Progress (on `vector-editing-8`):
   `docs/python.md`, whose new example runs in `test_readme.py`. Three tests in `test_shape_tools.py`: values between pixels and
   of the nearest, several bands, a path, the column's name; statistics with a prefix, of classes, a polygon too small and two
   beside; draping with a height above and along the edges, a line's end and points beside. Each of the 12 breaks of the Python
-  side seen to fail. ruff and mypy clean; the whole Python suite passes. Next: step 5, the window.
+  side seen to fail. ruff and mypy clean; the whole Python suite passes.
+- **Built and tested, 2026-12-24: step 5, the window** (`app/shaping.rs`, `app/selection.rs`): in the panel "Analyse", "Shape
+  tools", "Make:" offers "Values at points", "Statistics in polygons" and "Heights from a raster", after "Layer:" and "Only the
+  selected features": "Raster:" and "Band:" (the uppermost visible raster unless chosen), then for values "All bands, a column
+  each", "From the nearest pixel" and "Column:"; for statistics a box for each ("most common value" and "share of each value"
+  only for whole numbers) and "Columns start with:"; for heights "Above the raster by:", "Along the edges, a pixel apart" and "From
+  the nearest pixel". The empty name fields show the raster's file name, which the engine takes. "Make a new file" asks where, as
+  the other shape tools do, and the new file becomes a layer; the message adds what the tool counted. The raster is opened in the
+  job, while the map does not replace it. Three window tests in `app/tests/shape_tools.rs`: the recipes the options make, the
+  values read at the well, statistics in three fields (one beside the raster), the heights with corners along the edges, the
+  refusal of polygons, a map without a raster, and choosing the raster and the band. Each of the 10 breaks seen to fail.
+  `Numbers::named` is public now, for the panel to know whole numbers. Next: step 6 (README, CHANGELOG, check-window, the full
+  suites on Windows and el9, the merge).
 
 ### What can go wrong (each gets a test)
 
