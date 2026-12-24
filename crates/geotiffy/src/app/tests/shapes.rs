@@ -350,3 +350,55 @@ fn a_new_layer_opens_in_the_panel_edit_and_takes_the_line_drawn_into_its_file() 
     assert_eq!(corners.len(), 2);
     assert!(is_near(corners[0], at(7.0, 6.0), 1.0), "{corners:?}");
 }
+
+#[test]
+fn a_new_outline_that_crosses_itself_is_said_and_added_all_the_same() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    click(&mut window, "Add");
+    // A bow tie in the gap between the fields.
+    for place in [at(7.0, 6.0), at(9.0, 9.0), at(9.0, 6.0)] {
+        click_at(&mut window, place, Modifiers::NONE);
+    }
+    assert!(
+        window
+            .query_by_label("The outline crosses itself.")
+            .is_none()
+    );
+    click_at(&mut window, at(7.0, 9.0), Modifiers::NONE);
+    window.get_by_label("The outline crosses itself.");
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new feature", is_quiet);
+    assert_eq!(features(&mut window).len(), 6);
+    assert!(
+        window
+            .query_by_label("The outline crosses itself.")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_corner_snaps_to_one_of_a_layer_in_another_coordinate_system_where_it_is_drawn() {
+    let (folder, _path, mut window) = open_fields_to_edit();
+    // A well in degrees, in the gap between the fields.
+    let well = at(7.5, 7.5);
+    let (longitude, latitude) =
+        geotiffy_core::transform_point(32631, 4326, well.0, well.1).unwrap();
+    let wells = folder.path().join("wells.geojson");
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{{"type": "Feature", "properties": {{}},
+        "geometry": {{"type": "Point", "coordinates": [{longitude}, {latitude}]}}}}]}}"#
+    );
+    fs::write(&wells, text).unwrap();
+    app(&mut window).waiting.push_back(wells);
+    wait(&mut window, "the wells", is_quiet);
+    click(&mut window, "Add");
+
+    click_at(&mut window, (well.0 + 0.6, well.1 - 0.4), Modifiers::NONE);
+    click_at(&mut window, at(9.0, 6.0), Modifiers::NONE);
+    click_at(&mut window, at(9.0, 9.0), Modifiers::NONE);
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new feature", is_quiet);
+    let first = corners(&features(&mut window), 5)[0];
+    let (x, y) = geotiffy_core::transform_point(4326, 32631, longitude, latitude).unwrap();
+    assert!(is_near(first, (x, y), 1e-6), "{first:?} {x} {y}");
+}
