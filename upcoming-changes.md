@@ -650,6 +650,15 @@ Decided by the user, 2026-12-23:
   corner takes the height of the raster under it named in the 3D view's "Heights from:" (or a raster chosen in the panel "Edit"), and
   none where no raster is.
 
+Progress (on `vector-editing-3`):
+
+- **Built and tested, 2026-12-23: feature ids and the new steps** (`crates/core/src/features/editing/shaping.rs`; 3 unit tests, seen to fail
+  on eight breaks). `VectorEdit` has `Reshape`, `Move`, `Add`, `Remove` and `Merge`; a step takes whole features out at their rows and puts
+  others in, and keeps only those. Each feature has an id while edited, so `feature_origins` tells which feature of the file each one is.
+  Shapes are checked first (corners that are places, 2 different corners for a line, 3 for a polygon, whose outline is closed). Saving
+  refuses changed shapes until the writers learn them.
+- **Next:** saving shapes through GDAL.
+
 ### What can go wrong (each gets a test)
 
 | What | What happens |

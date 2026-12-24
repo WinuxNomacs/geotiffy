@@ -127,10 +127,10 @@ pub use feature_colours::{
     ColourBy, Key, Legend, MOST_FEATURE_CLASSES, MOST_FEATURE_VALUES, Quantity,
 };
 pub use features::{
-    Column, ColumnSummary, DecimalMark, Entry, FeatureShape, Features, FileLayer, FileLook,
-    GeometryKind, Holds, MOST_COMMON, NumberSummary, PointTable, Separator, ShapeKind, TableColumn,
-    TableGuess, TableLayout, TableReading, TableSample, VectorEdit, VectorEdited, VectorEditing,
-    VectorInfo,
+    Column, ColumnSummary, DecimalMark, Entry, FeatureCorner, FeatureShape, Features, FileLayer,
+    FileLook, GeometryKind, Holds, MOST_COMMON, NewFeature, NumberSummary, PointTable, Separator,
+    ShapeCorners, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample,
+    VectorEdit, VectorEdited, VectorEditing, VectorInfo,
 };
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,

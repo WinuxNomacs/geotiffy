@@ -124,6 +124,11 @@ impl VectorEditing {
     /// Writes the edits, and says how a table is read now.
     fn write(&self, on_progress: OnProgress) -> Result<Option<TableLayout>> {
         let saving = self.saved_as()?;
+        if self.has_new_shapes() {
+            return Err(Error::new(
+                "changed shapes cannot be saved into the file yet: save the features as a new file",
+            ));
+        }
         let first = self.first();
         let path = first.info.path.as_path();
         if size_with_others(path) != first.info.file_size || modified(path) != self.modified {
