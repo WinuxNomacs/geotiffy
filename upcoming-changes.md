@@ -1265,6 +1265,19 @@ Decided by the user, 2026-12-24:
   small to hold a middle takes the pixel under it (not weighed by the share covered, nor every pixel touched).
 - **The result is a new layer,** saved in a new file as every other tool's; not put into a layer being edited.
 
+Progress (on `vector-editing-8`):
+- **Built and tested, 2026-12-24: step 1, values at points and heights from a raster in the engine**
+  (`shape_tools/from_raster.rs`). `Features::values_at` with `ValuesAt { bands, nearest, name }`, giving `PointsValued { features,
+  without_value, several }`; `Features::drape` with `Draping { band, nearest, above, along_edges }`, giving `Draped { features, kept,
+  between }`. Both read through `sample_pixels` (`surveyed.rs`), the part of `PlacedRaster::sample` that reads places already in
+  pixels, now told whether to take the nearest pixel; `sample` uses it as before. A layer without a coordinate system is refused
+  against a raster with one, as in parts 6 and 7. Heights above the ground (KML's) are replaced by the heights given. One unit test
+  (corners between others, along a line and round a ring) and three engine tests (`crates/core/tests/rasters_into_features.rs`):
+  values on a plane between four pixels, a neighbour without data left out, the nearest pixel in two bands, classes as whole
+  numbers, names and `_2`; points in degrees on a raster in metres, the refusals and a stop; a line over a ridge with and without
+  corners along its edges and a height above, a corner beside the raster between its neighbours, a point beside it keeping its own.
+  Each of the 10 breaks seen to fail, at its assertion.
+
 ### What can go wrong (each gets a test)
 
 | What | What happens |
