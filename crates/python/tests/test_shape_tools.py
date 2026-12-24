@@ -3,6 +3,7 @@
 import json
 import warnings
 
+import numpy as np
 import pytest
 
 import geotiffy
@@ -289,3 +290,59 @@ def test_a_table_of_points_is_paired_in_the_coordinate_system_it_was_given(squar
     assert [feature.values["weight_sum"] for feature in counts.vector.features()] == [1, 5, 0]
     wells = geotiffy.open_points(table, crs=32632)
     assert wells.select_by_location(squares, ["within"], where="weight > 1") == [1, 2]
+
+
+def high(x, y, z):
+    return {"type": "Point", "coordinates": [x, y, z]}
+
+
+@pytest.fixture
+def heights(tmp_path):
+    """The corners of a square and its middle, twice, with heights and levels."""
+    return layer(
+        tmp_path / "heights.geojson",
+        (high(0, 0, 1), {"level": 1}),
+        (high(10, 0, 2), {"level": 2}),
+        (high(10, 10, 3), {"level": 3}),
+        (high(0, 10, 4), {"level": 4}),
+        (high(5, 5, 15), {"level": 5}),
+        (high(5, 5, 15), {"level": 6}),
+    )
+
+
+def test_triangles_and_polygons_are_made_over_the_corners_and_count_those_made_one(heights, tmp_path):
+    triangles = heights.delaunay(tmp_path / "triangles.gpkg")
+    assert (triangles.made, triangles.merged, triangles.left_out) == (4, 1, 0)
+    assert triangles.vector.with_polygons == 4
+    cells = heights.voronoi(tmp_path / "cells.gpkg", margin=0)
+    assert (cells.made, cells.merged) == (5, 1)
+    assert rounded(cells.vector.bounds) == (0, 0, 10, 10)
+    # Each keeps the values of the first feature at its place.
+    assert sorted(feature.values["level"] for feature in cells.vector.features()) == [1, 2, 3, 4, 5]
+
+
+def test_a_raster_is_made_of_the_values_between_the_points(heights, tmp_path):
+    made = heights.interpolate(tmp_path / "surface.tif", pixel_size=1)
+    assert (made.points, made.merged, made.without_value, made.outside) == (5, 1, 0, 0)
+    surface = made.raster
+    assert (surface.width, surface.height, surface.crs.epsg) == (10, 10, 32632)
+    values = surface.read()
+    # On the plane 1 + 0.1 x + 2.7 y through (0, 0), (10, 0) and (5, 5), at the middle of the pixel at (4.5, 0.5).
+    assert values[9, 4] == pytest.approx(1 + 0.1 * 4.5 + 2.7 * 0.5, abs=1e-5)
+
+    near = heights.interpolate(
+        tmp_path / "near.tif", by="distance", values="level", points=1, like=surface, area=(0, 0, 5, 10)
+    ).raster
+    levels = near.read()
+    assert (levels[9, 0], levels[4, 4]) == (1, 5.5)
+    assert np.isnan(levels[0, 9])
+
+    with pytest.raises(ValueError, match='power, points and within are for by="distance"'):
+        heights.interpolate(tmp_path / "wrong.tif", pixel_size=1, points=3)
+    with pytest.raises(TypeError, match="unexpected keyword argument 'resampling'"):
+        heights.interpolate(tmp_path / "wrong.tif", pixel_size=1, resampling="cubic")
+    with pytest.raises(geotiffy.Error, match="the pixels need a size, or to be those of another file"):
+        heights.interpolate(tmp_path / "wrong.tif")
+    with pytest.raises(ValueError, match='there is no column "depth"'):
+        heights.interpolate(tmp_path / "wrong.tif", pixel_size=1, values="depth")
+    assert not (tmp_path / "wrong.tif").exists()

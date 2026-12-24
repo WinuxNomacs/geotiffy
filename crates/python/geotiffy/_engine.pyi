@@ -38,6 +38,7 @@ __all__ = [
     "flow_field",
     "histogram",
     "index_formula",
+    "interpolate",
     "join",
     "kept_vector_style",
     "licences",
@@ -253,6 +254,16 @@ def make_shapes(
     progress: Callable[[float], None] | None = None,
     assumed: str | None = None,
 ) -> tuple[int, int, list[tuple[int, str]], list[str]]: ...
+def interpolate(
+    placed: Placed,
+    file: str,
+    by: tuple[str, float, int, float | None],
+    values: str | None,
+    options: _Options,
+    rows: list[int] | None = None,
+    progress: _Progress | None = None,
+    assumed: str | None = None,
+) -> tuple[int, int, int, int]: ...
 def check_shapes(placed: Placed, rows: list[int] | None = None) -> list[tuple[int, str]]: ...
 def pair_shapes(
     placed: Placed,

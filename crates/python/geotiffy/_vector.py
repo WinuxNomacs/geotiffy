@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from typing import Any, TypeAlias
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal, TypeAlias, Unpack
 
 import numpy as np
 import numpy.typing as npt
@@ -16,7 +16,10 @@ from ._basics import Bounds, Path, to_path
 from ._crs import AnyCrs, Crs, to_crs
 from ._crs import definition as _definition
 from ._looks import Basemap, VectorStyle
+from ._options import Grid, wanted
 from ._projects import Layer, Project, to_table
+from ._raster import Raster
+from ._raster import open as _open_raster
 from ._vector_editing import VectorEditing
 
 Tool: TypeAlias = tuple[str, float | None, list[str], bool]
@@ -59,6 +62,25 @@ class MadeShapes:
     """How many of the features worked on gave no shape, such as polygons that a negative buffer made vanish."""
     problems: tuple[ShapeProblem, ...] = ()
     """For `Vector.fix`: what it could not mend. Those features are kept as they were."""
+    merged: int = 0
+    """For `Vector.delaunay` and `Vector.voronoi`: how many corners lay at the place of a corner of another feature, and
+    became one with it."""
+
+
+@dataclass(frozen=True)
+class Interpolated:
+    """What `Vector.interpolate` made."""
+
+    raster: Raster
+    """The new file, opened."""
+    points: int
+    """How many places with a value the pixels have their values from."""
+    merged: int
+    """How many corners lay at the place of another, and became one with it, with the mean of their values."""
+    without_value: int
+    """How many places had no value, and were left out."""
+    outside: int
+    """How many corners the coordinate system of the result cannot hold, which were left out."""
 
 
 @dataclass(frozen=True)
@@ -413,6 +435,101 @@ class Vector:
     ) -> MadeShapes:
         """Makes a line of each ring of the polygons, the outline and each hole, into a new file as `buffer` writes one."""
         return self._make(("outlines", None, [], False), path, where, rows, layer, overwrite, progress)
+
+    def delaunay(
+        self,
+        path: Path,
+        *,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes the Delaunay triangles over every point and every corner of lines and polygons, into a new file as `buffer`
+        writes one: a polygon without values for each, whose corners have the heights of the points.
+
+        triangles = contours.delaunay("triangles.gpkg")
+
+        The edges of lines and polygons are kept as edges of the triangles, so that contours make a surface that follows
+        them. Where two lines cross, the corner there gets the height between the ends of the edge of the first feature.
+        Corners at one place are one, with the mean of their heights, and those of different features are counted in
+        `merged`. The triangles are worked out in the coordinates of the layer. Fewer than three points in different places,
+        or points that all lie on one line, are a `geotiffy.Error`."""
+        made = self._make(("delaunay", None, [], False), path, where, rows, layer, overwrite, progress)
+        return replace(made, left_out=0, merged=made.left_out)
+
+    def voronoi(
+        self,
+        path: Path,
+        *,
+        margin: float = 10.0,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> MadeShapes:
+        """Makes a polygon around every point and every corner of lines and polygons, into a new file as `buffer` writes one:
+        the area nearer to it than to any other, with the values of its feature, of the first for corners of several at one
+        place, which are counted in `merged`. Lines are no breaklines here.
+
+        margin: the polygons around the outside end at the bounds of the points, widened on each side by this percent of their
+            width and height."""
+        made = self._make(("voronoi", float(margin), [], False), path, where, rows, layer, overwrite, progress)
+        return replace(made, left_out=0, merged=made.left_out)
+
+    def interpolate(
+        self,
+        path: Path,
+        *,
+        by: Literal["triangles", "distance"] = "triangles",
+        values: str | None = None,
+        power: float | None = None,
+        points: int | None = None,
+        within: float | None = None,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        **options: Unpack[Grid],
+    ) -> Interpolated:
+        """Makes a GeoTIFF file of one band of 32-bit fractions with the values of the points, and of the corners of lines and
+        polygons, in between them, and returns it opened. Pixels without a value hold NaN. Each pixel takes the value at its
+        middle.
+
+        surface = contours.interpolate("ground.tif", pixel_size=0.5).raster
+        depths = wells.interpolate("depths.tif", by="distance", values="depth", within=200, like="ground.tif")
+
+        by: "triangles", on the plane through the three points of the Delaunay triangle the pixel lies in, with the edges of
+            lines and polygons kept as edges of the triangles as `delaunay` makes them; pixels outside the triangles have no
+            value. Or "distance": the mean of the values of the nearest `points` (12 unless told), each counting by 1 over its
+            distance to `power` (2 unless told), only those `within` this distance if it is given. A pixel on a point has its
+            value. Distances are in the units of the coordinate system of the result, and in metres where those are degrees.
+        values: the column of numbers that holds the values. Without it, the heights. Corners at one place are one, with the
+            mean of their values, and those without a value are left out.
+        where, rows: the features to take, as for `buffer`.
+        options: see `Grid`: `pixel_size` or `like` is needed. The pixels cover the points, or the area or the polygons,
+            rounded out to whole pixels."""
+        if by not in ("triangles", "distance"):
+            raise ValueError(f'by is "triangles" or "distance", and not {by!r}')
+        if by == "triangles" and (power, points, within) != (None, None, None):
+            raise ValueError('power, points and within are for by="distance"')
+        if points is not None and (isinstance(points, bool) or not isinstance(points, int)):
+            raise TypeError(f"points is a whole number, and not {points!r}")
+        if values is not None and not isinstance(values, str):
+            raise TypeError(f"a column is named by a text, and not by {values!r}")
+        request, progress = wanted("interpolate", options)
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        how = (
+            by,
+            2.0 if power is None else float(power),
+            12 if points is None else points,
+            None if within is None else float(within),
+        )
+        made = _engine.interpolate(
+            self._read(), file, how, values, request, chosen, progress, _definition(self._assumed)
+        )
+        return Interpolated(_open_raster(file), *made)
 
     def lines_to_polygons(
         self,

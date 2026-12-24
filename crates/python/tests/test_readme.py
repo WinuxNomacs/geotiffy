@@ -105,13 +105,13 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 30, **addresses)
+        script = run_examples("docs/python.md", 31, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
     assert tiles.asked
     results = ["basins.tif", "both.tif", "classes.tif", "contours.png", "detail.png", "directions.tif", "doubled.tif"]
-    results += ["drained.tif", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
+    results += ["drained.tif", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif", "near.tif"]
     results += [
         "fields.png",
         "fields-by-the-lake.gpkg",
@@ -140,7 +140,16 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "streams.gpkg",
         "surface.old.tif",
     ]
-    results += ["surface.png", "town.png", "verges.gpkg", "viridis.png", "watershed.gpkg", "web.tif", "well.gpkg"]
+    results += [
+        "surface.png",
+        "survey.tif",
+        "town.png",
+        "verges.gpkg",
+        "viridis.png",
+        "watershed.gpkg",
+        "web.tif",
+        "well.gpkg",
+    ]
     assert names(folder) == sorted([*before, *results])
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
@@ -166,6 +175,9 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "0 ('polygons',) {'field': 'south'} None" in printed
     assert "{'field': 'well'} 2" in printed and script["with_well"].feature_count == 2
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
+    # The three points with heights, from 391500 to 393500 east and 5817500 to 5818500 north, in pixels of 10.
+    assert "3 200 100" in printed
+    assert geotiffy.open("near.tif").width == 200
     assert "1 0 1\n[]\n" in printed
     assert "1 0\n[0]\n" in printed
     assert "['nr', 'checked', 'label'] True" in printed and "Column(name='label', kind='text')" in printed

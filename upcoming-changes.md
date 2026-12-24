@@ -1061,7 +1061,11 @@ Progress (on `vector-editing-6`):
   in their JSON and a note on stderr) and `interpolate` (`interpolate.rs`: `--by triangles|distance`, triangles by default, `--values`,
   `--power`, `--points`, `--within`, `--pixel-size` or `--like`, `--crs`, `--area` or `--polygons`, the storage options of `convert`,
   `--where`, `--json`), documented in `docs/command-line.md`. One test in `command_line.rs`; each of the 6 breaks seen to fail.
-  Next: step 5, Python.
+- **Built and tested, 2026-12-24: step 5, Python:** `Vector.delaunay`, `Vector.voronoi(margin=10)` (with `MadeShapes.merged`) and
+  `Vector.interpolate(path, by=, values=, power=, points=, within=, where=, rows=, **Grid)`, which returns a `geotiffy.Interpolated`
+  with the raster opened; `geotiffy.Grid` holds the options of the pixels and of storing. Documented in `docs/python.md`, with an
+  example that the guide's test runs. Two tests in `test_shape_tools.py`; each of the 6 breaks seen to fail.
+  Next: step 6, the window.
 
 Decided by the user, 2026-12-24:
 - **The corners of lines and polygons are points, and their edges breaklines,** so that contours make a surface whose triangles never
