@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 29, **addresses)
+        script = run_examples("docs/python.md", 30, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -114,6 +114,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     results += ["drained.tif", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
     results += [
         "fields.png",
+        "fields-by-the-lake.gpkg",
         "height.tif",
         "large.gpkg",
         "lines.dbf",
@@ -166,6 +167,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "{'field': 'well'} 2" in printed and script["with_well"].feature_count == 2
     assert "3 1 semicolon comma ('x', 'y', 'z')" in printed
     assert "1 0 1\n[]\n" in printed
+    assert "1 0\n[0]\n" in printed
     assert "['nr', 'checked', 'label'] True" in printed and "Column(name='label', kind='text')" in printed
     survey = (folder / "survey.csv").read_text().splitlines()
     assert survey[:2] == ["nr;x;y;z;checked;label", "1;391500,5;5817500;61,5;yes;point 1"]

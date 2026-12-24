@@ -49,6 +49,7 @@ __all__ = [
     "make_shapes",
     "merge_vectors",
     "not_ground",
+    "pair_shapes",
     "place_vector",
     "polygons",
     "profile",
@@ -59,6 +60,7 @@ __all__ = [
     "save_project_picture",
     "save_vector_style",
     "sections",
+    "select_by_location",
     "sieve",
     "stats",
     "terrain",
@@ -252,6 +254,31 @@ def make_shapes(
     assumed: str | None = None,
 ) -> tuple[int, int, list[tuple[int, str]], list[str]]: ...
 def check_shapes(placed: Placed, rows: list[int] | None = None) -> list[tuple[int, str]]: ...
+def pair_shapes(
+    placed: Placed,
+    other: Placed | tuple[str, str | None] | None,
+    tool: tuple[str, float | None, list[str], bool],
+    file: str,
+    rows: list[int] | None = None,
+    other_rows: list[int] | None = None,
+    other_where: str | None = None,
+    layer: str | None = None,
+    overwrite: bool = False,
+    progress: Callable[[float], None] | None = None,
+    assumed: str | None = None,
+    other_assumed: str | None = None,
+) -> tuple[int, int, list[tuple[int, str]], list[str]]: ...
+def select_by_location(
+    placed: Placed,
+    other: Placed,
+    tests: list[str],
+    rows: list[int] | None = None,
+    other_rows: list[int] | None = None,
+    other_where: str | None = None,
+    progress: Callable[[float], None] | None = None,
+    assumed: str | None = None,
+    other_assumed: str | None = None,
+) -> list[int]: ...
 def merge_vectors(
     layers: list[tuple[str, Placed, str | None]],
     file: str,

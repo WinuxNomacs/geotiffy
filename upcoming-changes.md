@@ -938,7 +938,16 @@ Progress (on `vector-editing-5`):
   names no coordinate system, as `sample`'s `--crs` does, since a table of points has none on the command line and would otherwise
   always be refused against a file that has one; given before `--where`, so `$area` uses it. `--json` adds `with`, `with_features` and
   `with_used`. One test in `tests/command_line.rs`; each of the 15 breaks seen to fail at its assertion. `docs/command-line.md` has the
-  commands (section "Tools that take two files"). Next: step 6, Python.
+  commands (section "Tools that take two files").
+- **Built and tested, 2026-12-24: step 6, Python** (`crates/python/src/shapes.rs`: `pair_shapes` and `select_by_location`;
+  `_vector.py`). `Vector.clip`, `difference`, `intersection`, `symmetrical_difference`, `union`, `split`, `crossings` (`other=None`
+  for the layer with itself), `join` (the other a `Vector` or the path of a plain table, `other_layer` for a GeoPackage table),
+  `join_location`, `count_in`, `nearest`, `lines_to_polygons(enclosed=True)` and `select_by_location`, which gives rows. Each takes
+  `path` first, as `buffer` does, then `other`, with `other_where` and `other_rows`. A table of points takes its system from
+  `open_points(crs=)`. Building it found a bug of step 3: crossings told a layer with itself by the address of its features, so the
+  same layer given as the other lost pairs; it now goes by whether another was given (a test added, seen to fail first). Four tests in
+  `test_shape_tools.py` and an example in `docs/python.md`; each of the 16 breaks seen to fail at its assertion. Next: step 7, the
+  window.
 
 Decided by the user, 2026-12-24:
 - **Join by a column also takes plain tables:** a CSV without columns of coordinates, and a table of a GeoPackage without shapes. Until

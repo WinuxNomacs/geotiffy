@@ -500,6 +500,30 @@ print(fields.check_shapes())
 - `merge(others, path)` makes one layer of this one and others, in the coordinate system of this one, with a column "layer" that names
   where each feature came from, and returns it opened.
 
+Other tools work on these features with those of another layer, given as a `Vector`, which may be this one. Each takes `other_where`
+and `other_rows` for the other's features, as `where` and `rows` are for these:
+
+```python
+lake = geotiffy.open_vector("lake.geojson")
+by_the_lake = fields.clip("fields-by-the-lake.gpkg", lake)
+print(by_the_lake.made, by_the_lake.left_out)
+print(fields.select_by_location(lake, ["within"]))
+```
+
+- `clip(path, other)`, `difference`, `intersection`, `symmetrical_difference`, `union`, `split(path, other)`,
+  `crossings(path, other=None)`, `join(path, other, on, other_column=..., matches="each"|"first"|"summaries", only_matched=...)`,
+  `join_location(path, other, tests=[...], matches="each"|"most"|"summaries", only_matched=...)`,
+  `count_in(path, other, weight=..., lengths=...)` and `nearest(path, other, count=..., within=..., only_matched=...)` do what the
+  [commands of the same names](command-line.md#tools-that-take-two-files) do, and `lines_to_polygons(path, enclosed=True)` what
+  `polygons --enclosed` does. A result with the values of both layers has the columns of this one, then those of the other, a name this
+  one has already getting `_2`.
+- `join` also takes the path of a plain table as `other`: a CSV or TXT file, whose columns are all values, or a table of a GeoPackage
+  without shapes, named by `other_layer`.
+- `select_by_location(other, tests=[...], where=..., rows=[...])` gives the numbers of the features that pass one of the tests, as
+  `select` does: "intersects" (the default), "touches", "within", "contains", "crosses", "overlaps", "equals" or "apart".
+- The other layer is taken into the coordinate system of this one. One without a coordinate system beside one with is a
+  `geotiffy.Error`: give a table of points one with `open_points(..., crs=...)`.
+
 `open_points` reads a table of text (`.csv`, `.txt`) as points, one for each row, with the other columns as the columns of the points.
 The result is the same kind of object, so it is drawn and asked in the same way:
 
