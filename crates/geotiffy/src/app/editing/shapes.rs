@@ -193,12 +193,14 @@ impl App {
         best.map(|it| it.place)
     }
 
-    /// The kind of shape that "Add" draws in a layer: the one chosen, or else the one most of its features have.
+    /// The kind of shape that "Add" draws in a layer: the only one its file takes, or else the one chosen, or else the one
+    /// most of its features have.
     fn adding_kind(&self, layer: LayerId) -> ShapeKind {
-        let kinds = (self.vectors.get(&layer)).map_or([0; 3], |shown| {
-            let info = shown.features.info();
-            [info.points, info.lines, info.polygons]
-        });
+        let info = (self.vectors.get(&layer)).map(|shown| shown.features.info());
+        if let Some(declared) = info.and_then(|info| info.declared) {
+            return declared;
+        }
+        let kinds = info.map_or([0; 3], |info| [info.points, info.lines, info.polygons]);
         let most = (KINDS.iter().zip(kinds))
             .filter(|(_, count)| *count > 0)
             .max_by_key(|(_, count)| *count)
@@ -237,6 +239,7 @@ impl App {
         }
         let (count, selected) = (shown.features.len(), shown.selected.in_order());
         let (has_heights, has_above) = shown.features.has_heights();
+        let declared = shown.features.info().declared;
         let kinds = shown
             .placed
             .as_ref()
@@ -256,7 +259,8 @@ impl App {
                 }
             }
         });
-        if tools.tool == Some(Tool::Add) && kinds.iter().filter(|it| **it > 0).count() != 1 {
+        let has_one_kind = declared.is_some() || kinds.iter().filter(|it| **it > 0).count() == 1;
+        if tools.tool == Some(Tool::Add) && !has_one_kind {
             let chosen = self.adding_kind(layer);
             let name = KINDS
                 .iter()

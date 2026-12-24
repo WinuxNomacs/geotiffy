@@ -101,6 +101,8 @@ pub struct VectorInfo {
     pub points: usize,
     pub lines: usize,
     pub polygons: usize,
+    /// The one kind of shape the layer takes, when its file says so: a Shapefile, or a layer of a GeoPackage made for one.
+    pub declared: Option<ShapeKind>,
     /// How many have no place on a map.
     pub without_place: usize,
     /// How many rows of a table were left out, since they could not be read as a point, and the line of the first.
@@ -543,6 +545,16 @@ pub(crate) fn refuse_unwritten_changes(file: &Path) -> Result<()> {
     }
 }
 
+/// The one kind of shape a layer of a Shapefile or a GeoPackage takes, when it says so.
+fn declared_of(kind: OGRwkbGeometryType::Type) -> Option<ShapeKind> {
+    match shapes_of(kind) {
+        "points" => Some(ShapeKind::Points),
+        "lines" => Some(ShapeKind::Line),
+        "polygons" => Some(ShapeKind::Polygon),
+        _ => None,
+    }
+}
+
 /// What the features of a layer are said to be.
 fn shapes_of(kind: OGRwkbGeometryType::Type) -> &'static str {
     use OGRwkbGeometryType as G;
@@ -688,6 +700,11 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
     };
     // Only a file that can hold several says which one this is.
     let layer_name = (driver == GEOPACKAGE).then(|| layer.name());
+    // Other files take any kind, whatever they say.
+    let declared = match driver.as_str() {
+        GEOPACKAGE | "ESRI Shapefile" => declared_of(layer.defn().geometry_type()),
+        _ => None,
+    };
 
     let definitions: Vec<_> = layer.defn().fields().collect();
     if definitions.len() > MOST_COLUMNS {
@@ -726,6 +743,7 @@ pub(crate) fn open(path: &Path, named: Option<&str>, on_progress: OnProgress) ->
                 points: 0,
                 lines: 0,
                 polygons: 0,
+                declared,
                 without_place: 0,
                 left_out: 0,
                 first_left_out: None,
@@ -902,6 +920,7 @@ impl Reading {
                     points: 0,
                     lines: 0,
                     polygons: 0,
+                    declared: None,
                     without_place: 0,
                     left_out: 0,
                     first_left_out: None,

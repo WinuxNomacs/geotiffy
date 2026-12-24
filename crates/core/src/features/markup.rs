@@ -422,6 +422,7 @@ pub(super) fn open(
         points: 0,
         lines: 0,
         polygons: 0,
+        declared: None,
         without_place: 0,
         left_out: 0,
         first_left_out: None,

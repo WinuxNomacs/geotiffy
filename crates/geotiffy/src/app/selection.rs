@@ -429,7 +429,7 @@ impl App {
 }
 
 /// Whether two names are of the same file. One that does not exist yet is the same only by its name.
-fn is_same_file(one: &Path, other: &Path) -> bool {
+pub(super) fn is_same_file(one: &Path, other: &Path) -> bool {
     match (std::fs::canonicalize(one), std::fs::canonicalize(other)) {
         (Ok(one), Ok(other)) => one == other,
         _ => one == other,

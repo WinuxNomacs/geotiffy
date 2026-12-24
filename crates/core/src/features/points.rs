@@ -640,6 +640,8 @@ impl PointTable {
                     points: 0,
                     lines: 0,
                     polygons: 0,
+                    // A table holds only points.
+                    declared: Some(ShapeKind::Points),
                     without_place: 0,
                     left_out: 0,
                     first_left_out: None,

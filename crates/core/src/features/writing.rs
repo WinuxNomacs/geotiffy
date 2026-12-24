@@ -219,6 +219,78 @@ impl Features {
         save().map_err(|error| error.context(format_args!("cannot save {}", result.display())))
     }
 
+    /// Writes a new file of the kind its name ends in, with one layer of no features and no columns (a Shapefile has "id"), named as the file, for
+    /// shapes of one kind or, in a GeoPackage or GeoJSON, of any. Its corners are in a coordinate system, or a GeoJSON's in
+    /// longitudes and latitudes.
+    pub fn create(
+        result: &Path,
+        kind: Option<ShapeKind>,
+        crs: Option<&crate::Crs>,
+        overwrite: bool,
+    ) -> Result<()> {
+        let create = || {
+            let file = LineFile::named(result)?;
+            let declared = match (file, kind) {
+                (LineFile::Dxf, _) => {
+                    return Err(Error::new(
+                        "a DXF keeps no columns: choose a GeoPackage, GeoJSON or a Shapefile",
+                    ));
+                }
+                (LineFile::Shapefile, None) => {
+                    return Err(Error::new(
+                        "a Shapefile holds one kind of shape: choose points, lines or polygons, or a GeoPackage",
+                    ));
+                }
+                (LineFile::Shapefile, Some(kind)) => base_of(kind),
+                // A feature of one shape and one of several go into the same layer.
+                (LineFile::GeoPackage, Some(kind)) => multi(base_of(kind)),
+                (_, _) => GeometryKind::Collection,
+            };
+            let new = NewFile::create_with(result, file.others(), &[], overwrite)?;
+            if file == LineFile::GeoPackage {
+                refuse_unwritten_changes(result)?;
+            }
+            let name = (result.file_stem()).map_or("features".to_owned(), |stem| {
+                stem.to_string_lossy().into_owned()
+            });
+            let written = file.written(new.path());
+            let (reference, _) = file.systems(crs)?;
+            engine::forget_error();
+            let mut dataset = DriverManager::get_driver_by_name(file.driver())?
+                .create_with_band_type::<u8, _>(&written, 0, 0, 0)
+                .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+            let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
+            {
+                let layer = dataset.create_layer(LayerOptions {
+                    name: &name,
+                    srs: reference.as_ref(),
+                    ty: ogr_kind(declared, false),
+                    options: (file == LineFile::GeoJson).then_some(&precise),
+                })?;
+                // The table of a Shapefile needs a column: without one, GDAL adds "FID" with the first feature.
+                if file == LineFile::Shapefile {
+                    FieldDefn::new("id", OGRFieldType::OFTInteger64)?.add_to_layer(&layer)?;
+                }
+            }
+            dataset.close()?;
+            engine::failure().map_or(Ok(()), Err)?;
+            let back = Features::open_layer(&written, Some(&name), &mut |_| {
+                std::ops::ControlFlow::Continue(())
+            })
+            .map_err(|error| error.context("the new file cannot be read back"))?;
+            if !back.is_empty() {
+                return Err(Error::new("the new file is not empty: it is not kept"));
+            }
+            drop(back);
+            if written != new.path() {
+                std::fs::rename(&written, new.path())
+                    .map_err(|error| Error::new(error.to_string()))?;
+            }
+            new.finish()
+        };
+        create().map_err(|error| error.context(format_args!("cannot make {}", result.display())))
+    }
+
     fn write(
         &self,
         file: LineFile,
@@ -519,6 +591,15 @@ fn base_kind(written: GeometryKind) -> GeometryKind {
         GeometryKind::MultiLine => GeometryKind::Line,
         GeometryKind::MultiPolygon => GeometryKind::Polygon,
         other => other,
+    }
+}
+
+/// One shape of a kind.
+fn base_of(kind: ShapeKind) -> GeometryKind {
+    match kind {
+        ShapeKind::Points => GeometryKind::Point,
+        ShapeKind::Line => GeometryKind::Line,
+        ShapeKind::Polygon => GeometryKind::Polygon,
     }
 }
 

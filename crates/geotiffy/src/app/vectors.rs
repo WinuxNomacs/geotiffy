@@ -219,6 +219,7 @@ impl App {
         context: &egui::Context,
     ) -> LayerId {
         let info = opened.features.info().clone();
+        let path = info.path.clone();
         // A layer of a file that holds several has its own name.
         let name = match &info.layer {
             Some(layer) => layer.clone(),
@@ -273,6 +274,11 @@ impl App {
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
+        let is_new = |file: &PathBuf| super::selection::is_same_file(file, &path);
+        if let Some(at) = self.edit_when_opened.iter().position(is_new) {
+            self.edit_when_opened.remove(at);
+            self.show_editor_of(layer);
+        }
         layer
     }
 

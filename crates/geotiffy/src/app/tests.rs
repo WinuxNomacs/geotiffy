@@ -110,6 +110,7 @@ fn is_quiet(app: &App) -> bool {
         && app.table.is_idle()
         && !(app.vectors.values()).any(|shown| shown.edits.as_ref().is_some_and(|edits| edits.is_working()))
         // A question about what a file does not keep waits for an answer.
+        && app.making_layer.is_none()
         && app.saving_features.as_ref().is_none_or(|saving| saving.is_asking_user())
         && !app.identified.as_ref().is_some_and(Identified::is_waiting)
         && app.loading_project.is_none()

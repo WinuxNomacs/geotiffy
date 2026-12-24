@@ -634,3 +634,94 @@ fn a_table_without_a_column_of_heights_says_that_it_keeps_none() {
         "x,y,name\n1,1,a\n2,2,b\n"
     );
 }
+
+#[test]
+fn a_new_layer_is_made_empty_in_its_system_and_takes_the_features_added_to_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let utm = geotiffy_core::Crs::from_epsg(32631).unwrap();
+    let at = |x: f64, y: f64| FeatureCorner::at(x, y);
+    let line = ShapeCorners {
+        kind: ShapeKind::Line,
+        rings: vec![vec![at(500_000.0, 4_983_000.0), at(500_100.0, 4_983_050.0)]],
+    };
+    let point = |x: f64, y: f64| ShapeCorners {
+        kind: ShapeKind::Points,
+        rings: vec![vec![at(x, y)]],
+    };
+    for (name, kind, shapes) in [
+        ("roads.gpkg", Some(ShapeKind::Line), vec![line.clone()]),
+        (
+            "any.gpkg",
+            None,
+            vec![line.clone(), point(500_000.0, 4_983_000.0)],
+        ),
+        (
+            "wells.shp",
+            Some(ShapeKind::Points),
+            vec![point(500_010.0, 4_983_020.0)],
+        ),
+        // In degrees, whatever the map has.
+        ("any.geojson", None, vec![point(3.0, 45.0)]),
+    ] {
+        let path = folder.path().join(name);
+        Features::create(&path, kind, Some(&utm), false).unwrap();
+        let made = read(&path);
+        // The table of a Shapefile needs a column.
+        let columns: Vec<&str> = (made.info().columns.iter())
+            .map(|it| it.name.as_str())
+            .collect();
+        let expected: &[&str] = match name.ends_with(".shp") {
+            true => &["id"],
+            false => &[],
+        };
+        assert!(
+            made.is_empty() && columns == expected,
+            "{name}: {columns:?}"
+        );
+        let epsg = made.info().crs.as_ref().and_then(|crs| crs.epsg);
+        let expected = match name.ends_with(".geojson") {
+            true => 4326,
+            false => 32631,
+        };
+        assert_eq!(epsg, Some(expected), "{name}");
+        // A file made for one kind says so, and takes only that kind.
+        let declared = match name {
+            "any.gpkg" | "any.geojson" => None,
+            _ => kind,
+        };
+        assert_eq!(made.info().declared, declared, "{name}");
+
+        let mut editing = VectorEditing::new(&made);
+        let added = NewFeature {
+            shapes: shapes.clone(),
+            values: Vec::new(),
+        };
+        editing
+            .edit(&VectorEdit::Add {
+                features: vec![added],
+            })
+            .unwrap();
+        editing.save(&mut go_on()).unwrap();
+        let back = read(&path);
+        assert_eq!(back.len(), 1, "{name}");
+        assert_eq!(back.shape_corners(0), shapes, "{name}");
+    }
+
+    let refused = |name: &str, kind: Option<ShapeKind>| {
+        let path = folder.path().join(name);
+        Features::create(&path, kind, Some(&utm), false)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(
+        refused("any.shp", None).ends_with(
+            "a Shapefile holds one kind of shape: choose points, lines or polygons, or a GeoPackage"
+        ),
+        "{}",
+        refused("any.shp", None)
+    );
+    assert!(!folder.path().join("any.shp").exists());
+    let again = refused("roads.gpkg", Some(ShapeKind::Line));
+    assert!(again.starts_with("cannot make "), "{again}");
+    assert_eq!(read(&folder.path().join("roads.gpkg")).len(), 1);
+}

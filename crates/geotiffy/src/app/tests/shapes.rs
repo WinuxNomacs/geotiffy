@@ -305,3 +305,48 @@ fn features_copied_are_pasted_into_a_layer_in_degrees_with_the_values_of_the_col
     }
     assert_eq!(selected(&mut window), [1]);
 }
+
+#[test]
+fn a_new_layer_opens_in_the_panel_edit_and_takes_the_line_drawn_into_its_file() {
+    let (folder, fields, mut window) = open_fields_to_edit();
+    let context = window.ctx.clone();
+    // The map shows this file: it is not replaced.
+    app(&mut window).make_layer(Some(ShapeKind::Polygon), &context, move || Ok(Some(fields)));
+    wait(&mut window, "the refusal", is_quiet);
+    let said = app(&mut window).messages.clone();
+    assert!(
+        said.iter()
+            .any(|it| it.ends_with("the map shows this file. Choose another name.")),
+        "{said:?}"
+    );
+
+    let path = folder.path().join("paths");
+    let chosen = path.clone();
+    app(&mut window).make_layer(Some(ShapeKind::Line), &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the new layer", is_quiet);
+    let path = path.with_extension("gpkg");
+    assert!(path.is_file());
+    let layer = app(&mut window).editing.features().unwrap();
+    assert_eq!(app(&mut window).map.layer(layer).unwrap().name, "paths");
+    assert!(features(&mut window).is_empty());
+
+    click(&mut window, "Add");
+    // Lines only, though it has none yet: no question which shape.
+    assert!(window.query_by_label("Shape:").is_none());
+    click_at(&mut window, at(7.0, 6.0), Modifiers::NONE);
+    click_at(&mut window, at(9.0, 6.0), Modifiers::NONE);
+    window.key_press(Key::Enter);
+    wait(&mut window, "the new feature", is_quiet);
+    click(&mut window, "Save");
+    wait(&mut window, "the saved file", is_quiet);
+    let saved = Features::open(&path, &mut |_| std::ops::ControlFlow::Continue(())).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved.shape_corners(0)[0].kind, ShapeKind::Line);
+    assert_eq!(
+        saved.info().crs.as_ref().and_then(|crs| crs.epsg),
+        Some(32631)
+    );
+    let corners = corners(&saved, 0);
+    assert_eq!(corners.len(), 2);
+    assert!(is_near(corners[0], at(7.0, 6.0), 1.0), "{corners:?}");
+}

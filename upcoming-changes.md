@@ -693,7 +693,14 @@ Progress (on `vector-editing-3`):
   the clipboard: the system gives the window Ctrl+V only with text on the clipboard, and while it is that line, Ctrl+V puts the features
   into the layer being edited, this one or another: corners converted into its coordinate system, values into the columns of the same
   name (a value that does not fit the kind of its column is left out, and said). The pasted features are selected.
-- **Next:** "New layer" in the "..." menu of "Layers".
+- **Built and tested, 2026-12-23: new layers** (`Features::create` in `features/writing.rs`, `crates/geotiffy/src/app/new_layer.rs`; 1
+  engine test in `editing_shapes.rs` and 1 window test in `app/tests/shapes.rs`, seen to fail on nine breaks). "New layer" in the "..." menu
+  of "Layers" offers points, lines, polygons or any kind, asks where, and makes an empty GeoPackage, GeoJSON or Shapefile (by the ending;
+  a Shapefile needs one kind) in the map's system (GeoJSON in degrees), which opens in the panel "Edit". A file the map shows is not
+  replaced. A Shapefile starts with the column "id": GDAL otherwise adds "FID" with the first feature. A layer of a Shapefile or a
+  GeoPackage made for one kind now says so (`VectorInfo::declared`), and "Add" draws that kind without asking, even in an empty layer.
+  Not tested by a click: the menu itself, which opens the system's file dialog (left to `check-window`).
+- **Next:** the command line: `edit --remove-where EXPRESSION` and `--move DX,DY` (with `--where`); then Python's `VectorEditing`.
 
 ### What can go wrong (each gets a test)
 
