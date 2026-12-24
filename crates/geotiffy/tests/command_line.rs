@@ -5619,3 +5619,378 @@ fn edit_moves_the_features_picked_and_removes_those_for_which_an_expression_is_t
     assert!(errors.contains("--remove-where is wrong"), "{errors}");
     assert_eq!(std::fs::read(&source).unwrap(), before);
 }
+
+/// What `info` says of the one layer of a file, named as the file is.
+fn layer_info(file: &str) -> Value {
+    let stem = Path::new(file).file_stem().unwrap().to_str().unwrap();
+    run_json(&["info", file, "--layer", stem, "--json"])
+}
+
+/// A GeoJSON file in the folder, of features given as a geometry and properties each, in a coordinate system by its EPSG code.
+fn geojson(folder: &Path, name: &str, epsg: u32, features: &[(&str, &str)]) -> String {
+    let features: Vec<String> = (features.iter())
+        .map(|(geometry, properties)| {
+            format!(r#"{{"type": "Feature", "geometry": {geometry}, "properties": {properties}}}"#)
+        })
+        .collect();
+    let path = folder.join(name);
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::{epsg}"}}}}, "features": [{}]}}"#,
+        features.join(",")
+    );
+    fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+/// Two squares side by side of kind "a", and one of kind "b" apart from them, in metres.
+fn three_squares(folder: &Path) -> String {
+    let square = |west: u32| {
+        let east = west + 10;
+        format!(
+            r#"{{"type": "Polygon", "coordinates": [[[{west}, 0], [{east}, 0], [{east}, 10], [{west}, 10], [{west}, 0]]]}}"#
+        )
+    };
+    let (a, b, c) = (square(0), square(10), square(30));
+    geojson(
+        folder,
+        "squares.geojson",
+        32632,
+        &[
+            (&a, r#"{"kind": "a", "height": 1}"#),
+            (&b, r#"{"kind": "a", "height": 2}"#),
+            (&c, r#"{"kind": "b", "height": 3}"#),
+        ],
+    )
+}
+
+fn exit_out_and_errors(arguments: &[&str]) -> (Option<i32>, String, String) {
+    let output = geotiffy().args(arguments).output().unwrap();
+    let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), printed, errors)
+}
+
+#[test]
+fn shapes_are_made_from_the_shapes_of_a_file_and_saved_as_a_new_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let source = three_squares(folder.path());
+    let made = |command: &[&str], result: &str| {
+        let mut arguments = vec![command[0], &source, result];
+        arguments.extend(&command[1..]);
+        arguments.push("--json");
+        let made = run_json(&arguments);
+        let info = layer_info(result);
+        assert_eq!(made["made"], info["features"], "{command:?}");
+        (made, info)
+    };
+    // To a micrometre, since corners worked out by geo can be off in the last digits.
+    let extent = |info: &Value| {
+        let extent = &info["extent"];
+        ["west", "south", "east", "north"]
+            .map(|side| (extent[side].as_f64().unwrap() * 1e6).round() / 1e6)
+    };
+
+    let (buffered, info) = made(&["buffer", "--distance", "1"], &at("buffered.gpkg"));
+    assert_eq!(
+        (&buffered["features"], &buffered["used"], &buffered["made"]),
+        (&json!(3), &json!(3), &json!(3))
+    );
+    assert_eq!(buffered["left_out"], json!(0));
+    assert_eq!(extent(&info), [-1.0, -1.0, 41.0, 11.0]);
+    assert_eq!(info["crs"]["epsg"], json!(32632));
+    let (dissolved, _) = made(
+        &[
+            "buffer",
+            "--distance",
+            "1",
+            "--dissolve",
+            "--ends",
+            "square",
+        ],
+        &at("one.gpkg"),
+    );
+    assert_eq!(dissolved["made"], json!(1));
+    // A shrunk square of kind "b" alone, and then all of them shrunk to nothing.
+    let (code, printed, errors) = exit_out_and_errors(&[
+        "buffer",
+        &source,
+        &at("shrunk.gpkg"),
+        "--distance",
+        "-2",
+        "--where",
+        "kind = 'b'",
+        "--corners",
+        "mitred",
+    ]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(
+        printed.starts_with("1 feature made from 1 of 3, saved in "),
+        "{printed}"
+    );
+    assert_eq!(
+        extent(&layer_info(&at("shrunk.gpkg"))),
+        [32.0, 2.0, 38.0, 8.0]
+    );
+    let (code, _, errors) =
+        exit_out_and_errors(&["buffer", &source, &at("gone.gpkg"), "--distance", "-6"]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        errors.contains("3 gave no shape, and are left out"),
+        "{errors}"
+    );
+
+    let (by_kind, _) = made(&["dissolve", "--by", "kind"], &at("kinds.gpkg"));
+    assert_eq!(by_kind["made"], json!(2));
+    assert_eq!(made(&["dissolve"], &at("all.gpkg")).0["made"], json!(1));
+    let (some, _) = made(
+        &["dissolve", "--by", "kind", "--where", "height < 3"],
+        &at("some-kinds.gpkg"),
+    );
+    assert_eq!((&some["used"], &some["made"]), (&json!(2), &json!(1)));
+    assert_eq!(made(&["hull"], &at("hull.gpkg")).0["made"], json!(1));
+    assert_eq!(
+        made(&["hull", "--each"], &at("hulls.gpkg")).0["made"],
+        json!(3)
+    );
+    assert_eq!(
+        made(&["hull", "--by", "kind"], &at("hull-kinds.gpkg")).0["made"],
+        json!(2)
+    );
+    let (concave, info) = made(&["hull", "--concave"], &at("concave.gpkg"));
+    assert_eq!(
+        (&concave["made"], &info["polygons"]),
+        (&json!(1), &json!(1))
+    );
+
+    let (_, info) = made(&["centroids"], &at("centroids.gpkg"));
+    assert_eq!(info["points"], json!(3));
+    assert_eq!(extent(&info), [5.0, 5.0, 35.0, 5.0]);
+    let (_, info) = made(&["centroids", "--inside"], &at("inside.gpkg"));
+    assert_eq!(info["points"], json!(3));
+    // A C shape: its centroid lies in the opening, at 9500 / 700 east, and a point on its surface does not.
+    let c = r#"{"type": "Polygon", "coordinates": [[[0, 0], [30, 0], [30, 10], [10, 10], [10, 20], [30, 20], [30, 30], [0, 30], [0, 0]]]}"#;
+    let c = geojson(folder.path(), "c.geojson", 32632, &[(c, "{}")]);
+    let point = |options: &[&str], name: &str| {
+        let mut arguments = vec!["centroids", &c, name];
+        arguments.extend(options);
+        assert_eq!(exit_out_and_errors(&arguments).0, Some(0));
+        let [x, y, _, _] = extent(&layer_info(name));
+        (x, y)
+    };
+    let (x, y) = point(&[], &at("c-centroid.gpkg"));
+    assert_eq!(((x * 1e3).round(), y), ((9500.0 / 0.7_f64).round(), 15.0));
+    let (x, y) = point(&["--inside"], &at("c-inside.gpkg"));
+    assert!(x < 10.0 || !(10.0..=20.0).contains(&y), "{x}, {y}");
+    // Its convex hull is a square, which a concave one cuts into.
+    let hull = |options: &[&str], name: &str| {
+        let mut arguments = vec!["hull", &c, name];
+        arguments.extend(options);
+        assert_eq!(exit_out_and_errors(&arguments).0, Some(0));
+        layer_info(name)["corners"].as_u64().unwrap()
+    };
+    assert_eq!(hull(&[], &at("c-convex.gpkg")), 5);
+    let concave = hull(&["--concave"], &at("c-concave.gpkg"));
+    assert!(concave > 5, "{concave}");
+    assert_eq!(
+        made(&["simplify", "--tolerance", "0.5"], &at("simple.gpkg")).0["made"],
+        json!(3)
+    );
+    assert_eq!(
+        made(&["densify", "--longest", "2"], &at("dense.gpkg")).0["made"],
+        json!(3)
+    );
+    let (_, info) = made(&["outlines"], &at("outlines.gpkg"));
+    assert_eq!((&info["lines"], &info["polygons"]), (&json!(3), &json!(0)));
+    assert_eq!(made(&["parts"], &at("parts.gpkg")).0["made"], json!(3));
+    let (fixed, _) = made(&["fix"], &at("fixed.gpkg"));
+    assert_eq!(fixed["problems"], json!([]));
+
+    let (code, _, errors) =
+        exit_out_and_errors(&["dissolve", &source, &at("x.gpkg"), "--by", "colour"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--by colour: the layer has no such column, and it has kind, height"),
+        "{errors}"
+    );
+    let (code, _, errors) =
+        exit_out_and_errors(&["buffer", &source, &at("x.gpkg"), "--distance", "0"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the distance must be a number other than 0"),
+        "{errors}"
+    );
+    let (code, _, errors) =
+        exit_out_and_errors(&["simplify", &source, &at("x.dxf"), "--tolerance", "1"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("must end in .gpkg, .geojson or .shp"),
+        "{errors}"
+    );
+    let (code, _, errors) =
+        exit_out_and_errors(&["outlines", &source, &at("x.gpkg"), "--where", "kind = b"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("A text goes in single quotes"), "{errors}");
+    // Never over the file read, and never over another without being asked.
+    assert_eq!(
+        exit_out_and_errors(&["parts", &source, &source, "--overwrite"]).0,
+        Some(1)
+    );
+    assert_eq!(
+        exit_out_and_errors(&["parts", &source, &at("parts.gpkg")]).0,
+        Some(1)
+    );
+}
+
+#[test]
+fn validate_names_the_shapes_that_break_the_rules_and_fix_mends_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let bowtie =
+        r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 10], [10, 0], [0, 10], [0, 0]]]}"#;
+    let triangle = r#"{"type": "Polygon", "coordinates": [[[20, 0], [30, 0], [30, 10], [20, 0]]]}"#;
+    let source = geojson(
+        folder.path(),
+        "bowtie.geojson",
+        32632,
+        &[(triangle, r#"{"n": 1}"#), (bowtie, r#"{"n": 2}"#)],
+    );
+
+    let (code, printed, errors) = exit_out_and_errors(&["validate", &source]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        printed,
+        "Feature 1: polygon 1: the outline crosses itself\n"
+    );
+    assert!(
+        errors.contains("features with problems: 1 of 2"),
+        "{errors}"
+    );
+    let checked = run_json(&["validate", &source, "--json"]);
+    assert_eq!(
+        (&checked["features"], &checked["checked"], &checked["wrong"]),
+        (&json!(2), &json!(2), &json!(1))
+    );
+    assert_eq!(
+        checked["problems"],
+        json!([{"feature": 1, "problem": "polygon 1: the outline crosses itself"}])
+    );
+    let (code, printed, _) = exit_out_and_errors(&["validate", &source, "--where", "n = 1"]);
+    assert_eq!(
+        (code, printed.as_str()),
+        (Some(0), "No problems found in 1 feature\n")
+    );
+
+    let fixed = at("fixed.gpkg");
+    let (code, printed, errors) = exit_out_and_errors(&["fix", &source, &fixed]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(
+        printed.starts_with("2 features made from 2, saved in "),
+        "{printed}"
+    );
+    let (code, printed, _) = exit_out_and_errors(&["validate", &fixed]);
+    assert_eq!(
+        (code, printed.as_str()),
+        (Some(0), "No problems found in 2 features\n")
+    );
+
+    // A raster is checked for damage as before, and takes no expression.
+    let (_raster_folder, raster) = sample("hills.tif");
+    let raster = raster.to_str().unwrap();
+    assert_eq!(exit_out_and_errors(&["validate", raster]).0, Some(0));
+    let (code, _, errors) = exit_out_and_errors(&["validate", raster, "--where", "n = 1"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--where is for files of points, lines or polygons"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn convert_merge_and_polygons_take_files_of_features_as_well_as_rasters() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let squares = three_squares(folder.path());
+    let lines = geojson(
+        folder.path(),
+        "lines.geojson",
+        32632,
+        &[
+            (
+                r#"{"type": "LineString", "coordinates": [[0, 20], [10, 20], [10, 30], [0, 30]]}"#,
+                r#"{"kind": "fence", "length": 30.5}"#,
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[0, 40], [10, 40]]}"#,
+                r#"{"kind": "wall", "length": 10}"#,
+            ),
+        ],
+    );
+    let (_raster_folder, raster) = sample("hills.tif");
+    let raster = raster.to_str().unwrap();
+
+    let converted = run_json(&[
+        "convert",
+        &squares,
+        &at("degrees.gpkg"),
+        "--crs",
+        "4326",
+        "--json",
+    ]);
+    assert_eq!(converted["made"], json!(3));
+    let info = layer_info(&at("degrees.gpkg"));
+    assert_eq!(info["crs"]["epsg"], json!(4326));
+    // 0 m east in zone 32 is west of 9 degrees east, and the equator stays where it is.
+    let west = info["extent"]["west"].as_f64().unwrap();
+    assert!((4.0..9.0).contains(&west), "{west}");
+    assert!(info["extent"]["south"].as_f64().unwrap().abs() < 1e-6);
+    let (code, printed, errors) =
+        exit_out_and_errors(&["convert", &squares, &at("a.shp"), "--where", "kind = 'a'"]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(
+        printed.starts_with("2 features made from 2 of 3, saved in "),
+        "{printed}"
+    );
+    let (code, _, errors) =
+        exit_out_and_errors(&["convert", &squares, &at("x.gpkg"), "--bands", "1"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--bands is for rasters, and "), "{errors}");
+    let (code, _, errors) =
+        exit_out_and_errors(&["convert", raster, &at("x.tif"), "--where", "a = 1"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("are for files of points, lines or polygons, and "),
+        "{errors}"
+    );
+
+    let merged = at("merged.gpkg");
+    let joined = run_json(&["merge", &squares, &lines, &merged, "--json"]);
+    assert_eq!(joined["features"], json!(5));
+    let info = layer_info(&merged);
+    assert_eq!(
+        (&info["features"], &info["lines"], &info["polygons"]),
+        (&json!(5), &json!(2), &json!(3))
+    );
+    let names: Vec<&str> = (info["columns"].as_array().unwrap().iter())
+        .map(|column| column["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["kind", "height", "length", "layer"]);
+    let (code, _, errors) = exit_out_and_errors(&["merge", raster, &squares, &at("x.gpkg")]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("merge rasters or files of features, not both"),
+        "{errors}"
+    );
+
+    let polygons = run_json(&["polygons", &lines, &at("closed.gpkg"), "--json"]);
+    assert_eq!(
+        (&polygons["made"], &polygons["left_out"]),
+        (&json!(1), &json!(1))
+    );
+    let info = layer_info(&at("closed.gpkg"));
+    assert_eq!(info["polygons"], json!(1));
+    let (code, _, errors) =
+        exit_out_and_errors(&["polygons", &lines, &at("x.gpkg"), "--band", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--band is for rasters, and "), "{errors}");
+}

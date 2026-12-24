@@ -13,10 +13,13 @@ geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE 
 geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
+geotiffy validate buildings.gpkg [--where EXPRESSION] [--layer NAME] [--json]
 geotiffy convert map.tif new.tif [--area ...] [--crs ...] [--numbers ...] [--compression ...] [--overwrite] [--record]
+geotiffy convert buildings.shp new.gpkg [--crs EPSG] [the options of the shape tools]
 geotiffy edit map.tif new.tif | --in-place [--keep-old] [--record] [--value ... | --no-data | --fill | --add ... | --multiply ... | --smooth ... | --smooth-keeping-edges DEGREES [...] | --level plane|lowest | --copy-from FILE [--copy-bands ...] [--meet-edge] | --spikes HEIGHT --spikes-within METRES] [--polygons ... | --marked-by FILE | ...] [--nodata ...] ...
 geotiffy edit buildings.gpkg new.gpkg | --in-place [--rename OLD=NEW] [--remove-column NAME] [--add-column NAME:KIND] [--set COLUMN=EXPRESSION] [--where EXPRESSION] [--move DX,DY] [--remove-where EXPRESSION] [--layer NAME]
 geotiffy merge below.tif above.tif ... new.tif [the options of convert]
+geotiffy merge roads.shp paths.geojson ... all.gpkg [--as-layer NAME] [--overwrite] [--json]
 geotiffy stack red.tif green.tif ... new.tif [the options of convert]
 geotiffy fill map.tif new.tif [--distance ...] [--smooth ...] [the options of convert]
 geotiffy calculate "A - B" surface.tif ground.tif new.tif [the options of convert]
@@ -29,7 +32,15 @@ geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
+geotiffy polygons fences.shp areas.gpkg [the options of the shape tools]
 geotiffy select buildings.gpkg [roofs.gpkg] [--where EXPRESSION] [--layer NAME] [--as-layer NAME] [--columns ...] [--overwrite] [--json]
+geotiffy buffer roads.gpkg verges.gpkg --distance DISTANCE [--ends round|square|flat] [--corners round|mitred|bevelled] [--dissolve] [the options of the shape tools]
+geotiffy dissolve fields.gpkg farms.gpkg [--by COLUMN ...] [the options of the shape tools]
+geotiffy hull trees.gpkg stands.gpkg [--concave [CONCAVITY]] [--each | --by COLUMN ...] [the options of the shape tools]
+geotiffy centroids fields.gpkg middles.gpkg [--inside] [the options of the shape tools]
+geotiffy simplify fields.gpkg simple.gpkg --tolerance DISTANCE [the options of the shape tools]
+geotiffy densify fields.gpkg dense.gpkg --longest DISTANCE [the options of the shape tools]
+geotiffy fix|outlines|parts fields.gpkg new.gpkg [the options of the shape tools]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
@@ -49,7 +60,7 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 | Exit code | Meaning |
 |---|---|
 | 0 | Done |
-| 1 | It failed, or `validate` found damage. One line on stderr says why |
+| 1 | It failed, or `validate` found damage or shapes that break the rules. One line on stderr says why |
 | 2 | The command line is wrong |
 | 3 | `compare` found that the files differ |
 | 130 | Stopped with Ctrl+C |
@@ -556,12 +567,24 @@ Reads every block (a tile or strip) of the bands, overviews and mask, and lists 
   go unnoticed.
 
 `blocks` and `damaged` are counts. `damage` describes the first 100: `band` (`null` when the block holds all bands),
-`overview` (0 for the band itself), `mask`, the pixels it holds (`x`, `y`, `width`, `height`), and a `message`.
+`overview` (0 for the band itself), `mask`, the pixels it holds (`x`, `y`, `width`, `height`), and a `message`. `--layer` picks the
+raster of a GeoPackage, KML or KMZ that holds several.
+
+**A file of points, lines or polygons** is checked for shapes that break the rules of simple features (OGC): rings that cross
+themselves or each other, holes outside their outline, polygons of a feature that overlap or touch along an edge, and rings and lines
+with too few corners. Each problem is a line, such as `Feature 3: polygon 1: the outline crosses itself`, features counted from 0, and
+any problem gives exit code 1. [fix](#fix) mends what it can. `--where` checks only the features it picks, `--layer` picks the layer, and
+`--columns`, `--separator` and `--decimal` say how a table of points is read, as in [info](#info). `--json` prints `file`, `features`
+(how many it has), `checked`, `wrong` (how many features have a problem) and `problems`, each with its `feature` and `problem`.
 
 ## convert
 
 Makes a new GeoTIFF from another. Without options it is a copy with Deflate compression. All changes happen in one go, so
 pixels are resampled once at most.
+
+A file of points, lines or polygons becomes a new GeoPackage, GeoJSON or Shapefile, by its ending, as the [shape tools](#shape-tools)
+write one: in the coordinate system of `--crs`, every corner converted by PROJ with its height kept, or in its own without it. Of the
+options below, only `--crs` and `--overwrite` work for it, and the others are refused.
 
 What to keep:
 
@@ -736,6 +759,14 @@ they show through. Whole pixels are taken: when any of its bands holds data, all
 
 All options of `convert` work here too. Before the result gets its name every block is read back, and its size, position,
 coordinate system, bands and nodata value are checked. Its pixels are not compared with the sources.
+
+**Files of points, lines or polygons** become one layer of a GeoPackage, GeoJSON or Shapefile, by the ending of the result. Their
+features are converted into the coordinate system of the first file, and columns of the same name become one: whole numbers and
+numbers make a column of numbers, and other kinds together one of texts. A new column `layer` names the file, or the layer of a file
+that holds several, that each feature came from (`source_layer` when a file has a column `layer` already). A file that holds several
+layers is refused: take one first with [select](#select). Rasters and files of features cannot be merged together. `--as-layer`,
+`--overwrite`, `--columns`, `--separator`, `--decimal` and `--json` work as for the [shape tools](#shape-tools); `--json` prints
+`files`, `features` (how many there are in all), `result` and `not_kept`.
 
 ## stack
 
@@ -1029,6 +1060,10 @@ in [contours](#contours); the layer of a GeoPackage is `polygons`.
 
 GDAL draws the polygons, which takes memory for each of the pieces they are put together from: more than 80 million is an error.
 
+**A file of lines** becomes polygons: each line is closed by joining its ends, as QGIS does, with the values of its feature and the
+heights of its corners. A line of fewer than three corners makes none, and is counted in `left_out`. Lines that only enclose an area
+together are not joined. The options above, but `--overwrite`, are for rasters; those of the [shape tools](#shape-tools) work instead.
+
 ## select
 
 Picks the features of a file of points, lines or polygons by an [expression](#expressions) over their columns, and counts them, or
@@ -1094,6 +1129,106 @@ An empty entry makes empty whatever it has part in, as in SQL: `height > 10` is 
 height. `and` is false when one side is false and `or` true when one side is true, whatever the other is. Division by zero is empty
 too. Parts that cannot work together are an error before any feature is looked at, such as a text compared with a number, which names
 the character where it is.
+
+## Shape tools
+
+These commands make new features from the points, lines and polygons of a file, and save them into a new GeoPackage, GeoJSON or
+Shapefile, by its ending. The new features keep the columns and values of those they come from, unless the command says otherwise.
+
+```
+geotiffy buffer roads.gpkg verges.gpkg --distance 5 --ends flat
+geotiffy dissolve fields.gpkg farms.gpkg --by farm
+geotiffy hull trees.gpkg stands.gpkg --concave --by stand
+geotiffy simplify fields.gpkg simple.gpkg --tolerance 0.5 --where "crop = 'wheat'"
+```
+
+They all take:
+
+- `--where EXPRESSION`: the features to work on, by an [expression](#expressions). Without it, all of them.
+- `--layer NAME`: the layer to read, of a GeoPackage, KML, KMZ or GPX file that holds several.
+- `--as-layer NAME`: the name of the layer written, as in [select](#select).
+- `--columns`, `--separator` and `--decimal`: how a table of points (.csv, .txt) is read, as in [info](#info).
+- `--overwrite` replaces a result that exists, with all files of a Shapefile. The file read is never replaced.
+
+A distance is in metres for a layer in longitudes and latitudes: each feature is worked on in a projection centred on it (azimuthal
+equidistant), which is off by less than 0.1% within 500 km of its middle. In any other layer it is in the units of its coordinate
+system. The new file is written, read back and checked as [select](#select) writes one, with the same notes on what it does not keep.
+A feature that gives no shape, such as a polygon that a negative buffer makes vanish, is left out, and a note says how many. Ctrl+C
+stops a long one, and leaves no file.
+
+The command prints how many features it made from how many, and where they are saved. `--json` prints:
+
+| Name | What it holds |
+|---|---|
+| `file` | The file read |
+| `features` | How many features it has |
+| `used` | How many were worked on: those `--where` picks, or all |
+| `made` | How many features were saved |
+| `left_out` | How many gave no shape |
+| `result` | The file written |
+| `not_kept` | The notes on what the new file does not keep, as texts |
+| `problems` | For `fix`: what it could not mend, each with its `feature`, counted from 0, and `problem` |
+
+### buffer
+
+Draws polygons around features, at `--distance` from them. A negative distance shrinks polygons, and makes nothing of lines and
+points.
+
+- `--ends round|square|flat`: the shape of the ends of lines, and of the polygons around points, `round` by default. Points have no
+  flat ends.
+- `--corners round|mitred|bevelled`: the shape of the corners, `round` by default. A mitred corner is cut off where its edges meet at
+  less than 60 degrees, as QGIS's mitre limit of 2 does.
+- `--dissolve`: one feature of all the polygons, with the values of the first feature.
+
+A round end or corner is drawn with 32 pieces to a circle. The new polygons have no heights.
+
+### dissolve
+
+Makes one feature of all the features, or with `--by COLUMN` one of those with the same value in that column (given several times, of
+the same values in all of them). Features without a value are a group of their own. A new feature keeps the values of the first of its
+features, as "Merge" in the panel "Edit" of the window does. Polygons are joined into one, without the borders between them; lines and
+points are gathered into the feature as they are, with their heights.
+
+### hull
+
+Draws the convex hull around all the features, or with `--each` around each one, or with `--by COLUMN` around those with each value of
+the column. `--concave` draws a concave hull, which follows the shapes inward: with a concavity of 2 when no number is given, a smaller
+one makes a tighter hull and a larger one a hull nearer the convex one. A group whose corners lie on one line, or a single point, has no
+hull and is left out. A hull keeps the values of the first feature of its group.
+
+### centroids
+
+Makes a point at the centroid of each feature, its centre of mass, which can lie outside a polygon shaped like a C. With `--inside`, a
+point on its surface instead, which always lies inside a polygon or on a line.
+
+### simplify
+
+Takes corners out of lines and polygons, by the method of Douglas and Peucker: a line moves by no more than `--tolerance`. Borders
+stay shared: a border that two polygons share is simplified once, so the polygons on both sides keep the same corners and no gap or
+overlap opens between them. A corner is kept where taking it out would make a ring cross itself or another, or make a feature that was
+right wrong (such as a hole left outside its outline), and each ring of a polygon keeps at least three corners. Corners that stay keep
+their heights.
+
+### densify
+
+Puts corners into the edges of lines and polygons, evenly, so that no edge is longer than `--longest`. In a layer in longitudes and
+latitudes, lengths are on the ellipsoid. A new corner gets a height between those of the ends of its edge.
+
+### fix
+
+Mends the polygons that [validate](#validate) finds wrong, by joining each feature's polygons with themselves: a ring that crosses
+itself becomes polygons that do not, polygons that overlap become one, and a hole outside its outline becomes a polygon of its own.
+Corners that stay where they were keep their heights. A feature that was right is kept as it is, and so is one that cannot be mended:
+a note says what is still wrong with it, and `--json` lists it in `problems`.
+
+### outlines
+
+Makes a line of each ring of the polygons: the outline and each hole. Lines and points make nothing.
+
+### parts
+
+Makes each part of a feature a feature of its own, with the values of the feature: each polygon of a multipolygon, each line of a
+multiline, and each point of a set of points.
 
 ## lineup
 

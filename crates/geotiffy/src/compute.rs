@@ -9,9 +9,10 @@ use geotiffy_core::{
     Task, compute, index_formula, preview_computed, preview_polygons, write_polygons,
 };
 
-use crate::convert::{Changes, Place, warn_about};
+use crate::convert::{Changes, Place, refuse_features_options, warn_about};
 use crate::output::note;
 use crate::progress::Progress;
+use crate::shapes::{self, ForFeatures};
 
 #[derive(Args)]
 pub struct Calculation {
@@ -108,7 +109,7 @@ pub struct Sieving {
 
 #[derive(Args)]
 pub struct Polygonizing {
-    /// The file with classes or other whole numbers. It is only read
+    /// The file with classes or other whole numbers; or a file of lines, each of which becomes a polygon. It is only read
     source: PathBuf,
     /// The file to write, ending in .geojson, .shp or .gpkg
     result: PathBuf,
@@ -126,9 +127,14 @@ pub struct Polygonizing {
     band: usize,
     #[command(flatten)]
     place: Place,
+    /// For a file of lines: the layer of a GeoPackage, KML, KMZ or GPX file that holds several
+    #[arg(long, value_name = "NAME")]
+    layer: Option<String>,
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
+    #[command(flatten)]
+    features: ForFeatures,
 }
 
 fn row(text: &str) -> Result<Row, String> {
@@ -281,6 +287,35 @@ fn run_on(
 }
 
 pub fn polygonize(arguments: &Polygonizing) -> Result<(), Box<dyn Error>> {
+    let (source, layer) = (&arguments.source, arguments.layer.as_deref());
+    if shapes::holds_features(source, layer)? {
+        let given = [
+            (arguments.corners, "--corners"),
+            (arguments.smallest != 1, "--smallest"),
+            (arguments.most != MOST_POLYGONS, "--most"),
+            (arguments.band != 1, "--band"),
+        ];
+        let given = given
+            .into_iter()
+            .find_map(|(given, name)| given.then_some(name));
+        if let Some(option) = given.or_else(|| arguments.place.raster_only(true)) {
+            return Err(format!(
+                "{option} is for rasters, and {} holds points, lines or polygons",
+                source.display()
+            )
+            .into());
+        }
+        let (result, overwrite) = (&arguments.result, arguments.overwrite);
+        return shapes::lines_to_polygons(source, result, layer, overwrite, &arguments.features);
+    }
+    if layer.is_some() {
+        return Err(format!(
+            "--layer is for a file of lines that holds several layers, and {} is a raster",
+            source.display()
+        )
+        .into());
+    }
+    refuse_features_options(&arguments.features, source)?;
     let how = Polygonize {
         with_corners: arguments.corners,
         smallest: arguments.smallest,

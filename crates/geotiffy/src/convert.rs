@@ -11,20 +11,32 @@ use geotiffy_core::{
 
 use crate::output::note;
 use crate::progress::Progress;
+use crate::shapes::{self, ForFeatures};
 
 #[derive(Args)]
 pub struct Arguments {
     /// The file to convert. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff; or for a file of points, lines or polygons, in .gpkg, .geojson or .shp
     result: PathBuf,
-    /// The raster to take of a GeoPackage that holds several, by its name
+    /// The raster or the layer to take of a GeoPackage, KML or KMZ that holds several, by its name
     #[arg(long, value_name = "NAME")]
     layer: Option<String>,
     #[command(flatten)]
     bands: Bands,
     #[command(flatten)]
     changes: Changes,
+    #[command(flatten)]
+    features: ForFeatures,
+}
+
+/// `merge`, which also takes files of points, lines or polygons.
+#[derive(Args)]
+pub struct Merging {
+    #[command(flatten)]
+    joined: Joined,
+    #[command(flatten)]
+    features: ForFeatures,
 }
 
 /// Several files that become one.
@@ -33,7 +45,7 @@ pub struct Joined {
     /// The files, two or more. They are only read
     #[arg(required = true, num_args = 2..)]
     sources: Vec<PathBuf>,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff; for merged files of points, lines or polygons, in .gpkg, .geojson or .shp
     result: PathBuf,
     #[command(flatten)]
     bands: Bands,
@@ -164,7 +176,7 @@ enum Compress {
     Lerc,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
 enum Arrange {
     /// Squares of pixels: quick to show any part of
     Tiles,
@@ -276,7 +288,60 @@ impl Storing {
     }
 }
 
+impl Place {
+    /// The first option given that is for rasters alone, by its name, but for `--crs` when it is let through.
+    pub fn raster_only(&self, crs_too: bool) -> Option<&'static str> {
+        [
+            (self.area.is_some(), "--area"),
+            (self.area_crs.is_some(), "--area-crs"),
+            (self.polygons.is_some(), "--polygons"),
+            (self.polygons_layer.is_some(), "--polygons-layer"),
+            (crs_too && self.crs.is_some(), "--crs"),
+            (self.pixel_size.is_some(), "--pixel-size"),
+            (self.resampling.is_some(), "--resampling"),
+        ]
+        .into_iter()
+        .find_map(|(given, name)| given.then_some(name))
+    }
+}
+
 impl Changes {
+    /// The first option given that is for rasters alone, by its name. `--crs` and `--overwrite` work for features too.
+    fn raster_only(&self) -> Option<&'static str> {
+        let storing = &self.storing;
+        (self.place.raster_only(false)).or_else(|| {
+            [
+                (self.like.is_some(), "--like"),
+                (self.numbers.is_some(), "--numbers"),
+                (self.fit != Fitting::Refuse, "--fit"),
+                (self.range.is_some(), "--range"),
+                (storing.compression != Compress::Deflate, "--compression"),
+                (storing.quality.is_some(), "--quality"),
+                (storing.tolerance.is_some(), "--tolerance"),
+                (storing.layout != Arrange::Tiles, "--layout"),
+                (storing.record, "--record"),
+            ]
+            .into_iter()
+            .find_map(|(given, name)| given.then_some(name))
+        })
+    }
+
+    /// Refuses the options for rasters alone, for a file of features.
+    fn refuse_for_features(&self, bands: &Bands, file: &Path) -> Result<(), Box<dyn Error>> {
+        let given = match bands.bands.is_empty() {
+            true => self.raster_only(),
+            false => Some("--bands"),
+        };
+        match given {
+            Some(option) => Err(format!(
+                "{option} is for rasters, and {} holds points, lines or polygons",
+                file.display()
+            )
+            .into()),
+            None => Ok(()),
+        }
+    }
+
     fn fit(&self) -> Fit {
         if self.range.is_some() && self.fit != Fitting::Stretch {
             wrong("--range is for --fit stretch");
@@ -377,7 +442,29 @@ impl Place {
     }
 }
 
+/// Refuses the options for features alone, for a raster.
+pub fn refuse_features_options(features: &ForFeatures, file: &Path) -> Result<(), Box<dyn Error>> {
+    match features.are_given() {
+        true => Err(format!(
+            "--where, --as-layer, --columns, --separator, --decimal and --json are for files of points, lines or polygons, and {} is a raster",
+            file.display()
+        )
+        .into()),
+        false => Ok(()),
+    }
+}
+
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    let (source, layer) = (&arguments.source, arguments.layer.as_deref());
+    if shapes::holds_features(source, layer)? {
+        let changes = &arguments.changes;
+        changes.refuse_for_features(&arguments.bands, source)?;
+        let crs = changes.place.crs.map(Crs::from_epsg).transpose()?;
+        let overwrite = changes.storing.overwrite;
+        let result = &arguments.result;
+        return shapes::convert(source, result, layer, crs, overwrite, &arguments.features);
+    }
+    refuse_features_options(&arguments.features, source)?;
     let options = ConvertOptions {
         bands: arguments.bands.bands.clone(),
         ..arguments.changes.options()?
@@ -412,6 +499,42 @@ fn make(
         warn_about(preview(&source, options));
     }
     Ok(())
+}
+
+/// Files of features become one layer, and rasters one raster.
+pub fn merge(arguments: &Merging) -> Result<(), Box<dyn Error>> {
+    let joined = &arguments.joined;
+    let mut holds = Vec::with_capacity(joined.sources.len());
+    for source in &joined.sources {
+        holds.push(shapes::holds_features(source, None)?);
+    }
+    if holds.iter().all(|&holds| holds) {
+        let changes = &joined.changes;
+        let first = &joined.sources[0];
+        changes.refuse_for_features(&joined.bands, first)?;
+        if changes.place.crs.is_some() {
+            return Err(
+                "--crs is for rasters: features are merged into the coordinate system of the first file, which convert can change"
+                    .into(),
+            );
+        }
+        let overwrite = changes.storing.overwrite;
+        return shapes::merge(
+            &joined.sources,
+            &joined.result,
+            overwrite,
+            &arguments.features,
+        );
+    }
+    if let Some(at) = holds.iter().position(|&holds| holds) {
+        return Err(format!(
+            "{} holds points, lines or polygons, and the others are rasters: merge rasters or files of features, not both",
+            joined.sources[at].display()
+        )
+        .into());
+    }
+    refuse_features_options(&arguments.features, &joined.sources[0])?;
+    join_files(joined, Joining::OnTop)
 }
 
 pub fn join_files(arguments: &Joined, joining: Joining) -> Result<(), Box<dyn Error>> {

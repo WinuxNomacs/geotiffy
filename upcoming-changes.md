@@ -801,7 +801,12 @@ Progress (on `vector-editing-4`):
   back until all hold: each polygon ring keeps 3 corners, no simplified edge crosses or touches another, and a feature that was right
   stays right (a hole that a shorter outline would leave outside, which no crossing tells: its arcs keep all their corners, so its
   neighbours keep the borders they share). Four tests, worked out by hand; each break of the seven seen to fail at its assertion.
-- **Next:** step 4, the command line. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
+- **Built and tested, 2026-12-23: step 4, the command line** (`crates/geotiffy/src/shapes.rs`): `buffer`, `dissolve`, `hull`,
+  `centroids`, `simplify`, `densify`, `fix`, `outlines` and `parts`, each with `--where`, `--layer`, `--as-layer`, the options for tables,
+  `--overwrite` and `--json`; `convert` (with `--crs` or without), `merge` and `polygons` take files of features, refusing the options for
+  rasters by name, and `validate` checks shapes (exit code 1 on a problem). `merge` takes no `--where`: select each file first. Three tests
+  in `crates/geotiffy/tests/command_line.rs`, and `docs/command-line.md` ("Shape tools", and the sections of the four commands).
+- **Next:** step 5, Python. `THIRD-PARTY.txt` needs `cargo xtask notices` for the new crates before the merge.
 
 ### What can go wrong (each gets a test)
 
