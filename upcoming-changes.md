@@ -575,7 +575,12 @@ Progress of part 4 (on `map-arranged-4`, committed):
 - Tiles of a look: a tile key names the map's look or a view's own (`Look` in `reader.rs`), so a 3D view's draped tiles and the
   features it leaves out (lifted) no longer touch the tiles a 2D view beside it shows (tests in `reader.rs`, seen to fail on two breaks).
   434 window tests pass.
-- Next: the second view itself (`App.other`, the split, the view's bar, following), then a theme per view, projects, docs.
+- The second view (`app/views.rs`, tests in `app/tests/views.rs` and one in `app/tests/scene3d.rs`, each seen to fail on its own
+  break): "Split" on the toolbar (Beside, Below) copies the view in use; a press or a scroll makes a view the one in use, which
+  alone takes the keys and the toolbar, framed in the colour of selection; each view's bar ("Follow the other view", "Close this
+  view") sits in its top right corner, below the toolbar where they would meet (leaving room for it instead made the toolbar a tall
+  column); the line between the views sets their shares; following is one switch for both views. 439 window tests pass.
+- Next: a theme per view, projects, docs, the check of the real window.
 
 ## Planning: vector layers, editing and analysis
 
