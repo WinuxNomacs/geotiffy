@@ -541,8 +541,13 @@ Progress (on `maps-for-print`):
   sketch made anew took 5.5 ms over UTM with a grid in degrees, a kept one 2.1 ms). Projects keep them, "Save picture" shows them and
   says what could not be drawn. A typed grid spacing goes back to automatic when the grid's system changes. Tests in
   `app/tests/decorations.rs`, each seen to fail with its code broken. Docs: `docs/command-line.md`, CHANGELOG, README.
-- **Next:** Python (`geotiffy.Decorations`, `ScaleBar`, `NorthArrow`, `MapGrid`, since `geotiffy.Grid` is taken, `Caption`), then
-  `check-window`, the full suites on Windows and el9, and the merge of part 1.
+- **Built and tested, 2026-12-25: Python.** `geotiffy.Decorations`, `ScaleBar`, `NorthArrow`, `MapGrid` (since `geotiffy.Grid` is
+  taken) and `Caption` (`crates/python/geotiffy/_decorations.py`), handed to the engine as JSON (`Decorations::from_json`, which checks
+  them as a project's are); `Project(decorations=)` and `project.decorations`; test in `test_maps.py`, example in `docs/python.md`.
+- **Seen in the real window, 2026-12-25** (`decorations.ps1` of `check-window`, new). It showed the toolbar over the title and north
+  arrow, and the scale bar's text over a grid label: `Decorator::sketch_in` now places the items in the room the window leaves below its
+  toolbar, and the grid leaves out labels under the items and under what covers the view around the room.
+- **Next:** `check-window` again on the optimised build, the full suites on Windows and el9, `cargo deny`, and the merge of part 1.
 
 ## Planning: the map, arranged
 
