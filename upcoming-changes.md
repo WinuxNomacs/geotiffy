@@ -565,6 +565,12 @@ besides `App`'s fields: the reader's one list of wanted tiles (`Reader::want` re
   in one view while the other moves; closing a view; tiles wanted by both views and by one; two 3D views on the software
   renderer; projects kept and read.
 
+Progress of part 4 (on `map-arranged-4`, committed):
+- Groundwork built and tested: `MapView` in `app/mod.rs`, held as `App.here`, with its number (all 430 window tests passed
+  unchanged); the reader and the basemaps keep what each view wants and take it in turn (`in_turn`), and a basemap keeps a seen
+  area and drapings per view (tests in `reader.rs` and `basemaps.rs`, each seen to fail on a break).
+- Next: the 3D renderer's buffers and target per view (`scene3d/gpu.rs`), the ids per view, then the second view itself.
+
 ## Planning: vector layers, editing and analysis
 
 Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
