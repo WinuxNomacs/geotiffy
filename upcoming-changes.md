@@ -569,7 +569,13 @@ Progress of part 4 (on `map-arranged-4`, committed):
 - Groundwork built and tested: `MapView` in `app/mod.rs`, held as `App.here`, with its number (all 430 window tests passed
   unchanged); the reader and the basemaps keep what each view wants and take it in turn (`in_turn`), and a basemap keeps a seen
   area and drapings per view (tests in `reader.rs` and `basemaps.rs`, each seen to fail on a break).
-- Next: the 3D renderer's buffers and target per view (`scene3d/gpu.rs`), the ids per view, then the second view itself.
+- The 3D renderer keeps a canvas per view (frame buffer, draws, lifts, target, shapes in use), drops a view's canvas once it is not
+  drawn, and forgets shapes no canvas uses (test in `scene3d/gpu.rs`, seen to fail on three breaks); the ids of the map, the 3D problem
+  and the compass carry the view's number.
+- Tiles of a look: a tile key names the map's look or a view's own (`Look` in `reader.rs`), so a 3D view's draped tiles and the
+  features it leaves out (lifted) no longer touch the tiles a 2D view beside it shows (tests in `reader.rs`, seen to fail on two breaks).
+  434 window tests pass.
+- Next: the second view itself (`App.other`, the split, the view's bar, following), then a theme per view, projects, docs.
 
 ## Planning: vector layers, editing and analysis
 
