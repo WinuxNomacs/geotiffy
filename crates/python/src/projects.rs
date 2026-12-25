@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Arranged, Camera, Channel, Contents, DecimalMark, Features, Formula, LEAST_SHARE, LayerContent,
-    MapPicture, PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene,
-    ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade,
-    Style, Styled, TableColumn, TableReading, ThemeLayer, VectorStyle,
+    Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Features, Formula, LEAST_SHARE,
+    LayerContent, MapPicture, PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow,
+    ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView,
+    Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -30,6 +30,7 @@ pub struct Given {
     rows: Vec<RowOf>,
     themes: Vec<GivenTheme>,
     views: ViewsOf,
+    bookmarks: Vec<BookmarkOf>,
 }
 
 /// The views of a project that the window saved, which Python keeps as they are: the map theme of the first, and the second
@@ -61,6 +62,73 @@ fn views_of(views: &ProjectViews) -> ViewsOf {
         )
     });
     (views.theme.clone(), second)
+}
+
+/// A bookmark: its name, the west, south, east and north of its place, the coordinate system of those, and the camera of a 3D
+/// view that the window kept, as `SceneOf` gives it.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct BookmarkOf {
+    name: String,
+    view: Corners,
+    crs: Option<String>,
+    camera: Option<CameraOf>,
+}
+
+/// The target's easting and northing, its height, the heading, the tilt and the distance.
+type CameraOf = (f64, f64, f64, f64, f64, f64);
+
+impl BookmarkOf {
+    fn bookmark(self) -> PyResult<Bookmark> {
+        Ok(Bookmark {
+            name: self.name,
+            area: area_of(self.view),
+            crs: read(self.crs)?,
+            camera: self.camera.map(camera_of),
+        })
+    }
+}
+
+/// A bookmark, as it is read.
+#[derive(IntoPyObject)]
+struct LoadedBookmark {
+    name: String,
+    view: Corners,
+    crs: Option<Described>,
+    camera: Option<CameraOf>,
+}
+
+impl LoadedBookmark {
+    fn of(bookmark: &Bookmark) -> LoadedBookmark {
+        let area = bookmark.area;
+        LoadedBookmark {
+            name: bookmark.name.clone(),
+            view: (area.west, area.south, area.east, area.north),
+            crs: bookmark.crs.as_ref().map(describe),
+            camera: bookmark.camera.as_ref().map(camera_tuple),
+        }
+    }
+}
+
+fn camera_tuple(camera: &Camera) -> CameraOf {
+    let Camera {
+        target,
+        height,
+        heading,
+        tilt,
+        distance,
+    } = *camera;
+    (target.0, target.1, height, heading, tilt, distance)
+}
+
+fn camera_of((east, north, height, heading, tilt, distance): CameraOf) -> Camera {
+    Camera {
+        target: (east, north),
+        height,
+        heading,
+        tilt,
+        distance,
+    }
 }
 
 /// A group: its name, whether it is shown, and whether it is open.
@@ -166,35 +234,21 @@ impl LoadedTheme {
 
 /// The 3D view of a project that the window saved, which Python keeps as it is: the place of the layer of its heights, the
 /// camera (its target's easting and northing, its height, heading, tilt and distance), the exaggeration and the light.
-type SceneOf = (usize, (f64, f64, f64, f64, f64, f64), f64, bool);
+type SceneOf = (usize, CameraOf, f64, bool);
 
 fn scene_of(scene: &ProjectScene) -> SceneOf {
-    let Camera {
-        target,
-        height,
-        heading,
-        tilt,
-        distance,
-    } = scene.camera;
     (
         scene.heights,
-        (target.0, target.1, height, heading, tilt, distance),
+        camera_tuple(&scene.camera),
         scene.exaggeration,
         scene.is_lit,
     )
 }
 
 fn project_scene((heights, camera, exaggeration, is_lit): SceneOf) -> ProjectScene {
-    let (east, north, height, heading, tilt, distance) = camera;
     ProjectScene {
         heights,
-        camera: Camera {
-            target: (east, north),
-            height,
-            heading,
-            tilt,
-            distance,
-        },
+        camera: camera_of(camera),
         exaggeration,
         is_lit,
     }
@@ -434,6 +488,7 @@ pub struct Loaded {
     rows: Vec<RowOf>,
     themes: Vec<LoadedTheme>,
     views: ViewsOf,
+    bookmarks: Vec<LoadedBookmark>,
 }
 
 #[derive(IntoPyObject)]
@@ -617,7 +672,9 @@ impl Given {
                 groups: groups.collect(),
                 rows: rows.collect(),
                 themes: themes.collect::<PyResult<_>>()?,
-                bookmarks: Vec::new(),
+                bookmarks: (self.bookmarks.into_iter())
+                    .map(BookmarkOf::bookmark)
+                    .collect::<PyResult<_>>()?,
             },
             scene,
             crs: read(self.crs)?,
@@ -628,11 +685,19 @@ impl Given {
         Ok((project, known))
     }
 
-    /// As a map theme shows it, when one is named.
-    fn draw(self, size: Size, theme: Option<&str>) -> PyResult<(Project, MapPicture)> {
+    /// As a map theme shows it, and at the place of a bookmark, when they are named.
+    fn draw(
+        self,
+        size: Size,
+        theme: Option<&str>,
+        bookmark: Option<&str>,
+    ) -> PyResult<(Project, MapPicture)> {
         let (mut project, known) = self.project()?;
         if let Some(theme) = theme {
             project = project.with_theme(theme).map_err(failed)?;
+        }
+        if let Some(bookmark) = bookmark {
+            project = project.at_bookmark(bookmark).map_err(failed)?;
         }
         let drawn = job::run(None, |on_progress| {
             project.draw(size, &web(), &known, on_progress)
@@ -655,6 +720,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         .collect();
     let themes = arranged.themes.iter().map(LoadedTheme::of);
     let themes = themes.collect::<PyResult<_>>()?;
+    let bookmarks = arranged.bookmarks.iter().map(LoadedBookmark::of).collect();
     let layers = project.layers.into_iter().map(|layer| {
         let (mut vector, mut assumed, mut table, mut named, mut live) =
             (None, None, None, None, None);
@@ -711,6 +777,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         rows,
         themes,
         views: views_of(&project.views),
+        bookmarks,
     };
     Ok((loaded, computers))
 }
@@ -724,20 +791,21 @@ pub fn save_project(py: Python, project: Given, file: PathBuf, overwrite: bool) 
 }
 
 #[pyfunction]
-#[pyo3(signature = (project, size, theme=None))]
+#[pyo3(signature = (project, size, theme=None, bookmark=None))]
 pub fn draw_project<'py>(
     py: Python<'py>,
     project: Given,
     size: Size,
     theme: Option<String>,
+    bookmark: Option<String>,
 ) -> PyResult<Shown<'py>> {
-    let (_, drawn) = py.detach(|| project.draw(size, theme.as_deref()))?;
+    let (_, drawn) = py.detach(|| project.draw(size, theme.as_deref(), bookmark.as_deref()))?;
     Ok(Shown::of(py, &drawn))
 }
 
 /// Returns whether the picture is rough, and what it lacks.
 #[pyfunction]
-#[pyo3(signature = (project, file, size, overwrite, theme=None))]
+#[pyo3(signature = (project, file, size, overwrite, theme=None, bookmark=None))]
 pub fn save_project_picture(
     py: Python,
     project: Given,
@@ -745,12 +813,13 @@ pub fn save_project_picture(
     size: Size,
     overwrite: bool,
     theme: Option<String>,
+    bookmark: Option<String>,
 ) -> PyResult<(bool, Vec<String>)> {
     py.detach(|| {
         let styles: Vec<PathBuf> = (project.layers.iter())
             .filter_map(|layer| layer.style.file().map(Path::to_owned))
             .collect();
-        let (project, drawn) = project.draw(size, theme.as_deref())?;
+        let (project, drawn) = project.draw(size, theme.as_deref(), bookmark.as_deref())?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         let sources: Vec<&Path> = files.chain(styles.iter().map(PathBuf::as_path)).collect();
         let picture = &drawn.drawing.picture;
