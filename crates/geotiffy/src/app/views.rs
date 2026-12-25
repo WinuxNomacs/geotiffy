@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use eframe::egui::{self, Id, Rect, Ui, vec2};
-use geotiffy_core::{LayerData, LayerId, Styled};
+use geotiffy_core::{LEAST_SHARE, LayerData, LayerId, Styled};
 
 use super::reader::{Look, Source, Version, What};
 use super::view::View;
@@ -30,9 +30,6 @@ pub struct Second {
     /// How wide the bars of the views were in the last frame.
     pub bar_width: f32,
 }
-
-/// Neither view takes less of the window than this.
-const LEAST_SHARE: f32 = 0.15;
 
 /// Between the views, in points.
 const GAP: f32 = 2.0;
@@ -153,8 +150,9 @@ impl App {
     pub(super) fn follow_view_styles(&mut self) {
         if (self.here.theme.as_ref())
             .is_some_and(|theme| !self.map.themes().iter().any(|it| &it.name == theme))
+            && !self.is_opening_project()
         {
-            // The theme has gone.
+            // The theme has gone. A project that opens gives the map its themes once its layers are there.
             self.set_view_theme(None);
         }
         let mut wanted: HashMap<LayerId, (Styled, Version)> = HashMap::new();
@@ -346,7 +344,7 @@ impl App {
     }
 
     /// The other view becomes `here`, and `here` the other.
-    fn swap_views(&mut self) {
+    pub(super) fn swap_views(&mut self) {
         if let Some(second) = &mut self.second {
             std::mem::swap(&mut self.here, &mut second.other);
         }

@@ -649,6 +649,102 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
 }
 
 #[test]
+fn a_project_keeps_two_views_with_their_split_themes_and_places_and_the_second_opens_in_3d() {
+    let (folder, mut window) = hills_in_3d();
+    super::themes::open_themes(&mut window);
+    super::themes::new_theme(&mut window, "All");
+    // A copy below, in 3D; the first, still in use, goes flat.
+    click(&mut window, "Split");
+    click(&mut window, "Below");
+    window.run_steps(4);
+    click(&mut window, "3D");
+    window
+        .get_all_by_label("Follow the other view")
+        .next()
+        .unwrap()
+        .click();
+    let state = app(&mut window);
+    state.here.theme = Some("All".into());
+    let second = state.second.as_mut().unwrap();
+    second.share = 0.3;
+    second.other.theme = Some("All".into());
+    wait(&mut window, "the views", |app| {
+        is_quiet(app) && app.here.scene.is_none()
+    });
+    let context = window.ctx.clone();
+    let file = folder.path().join("views.geotiffy");
+    let chosen = file.clone();
+    app(&mut window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(&mut window, "the project", is_quiet);
+    let saved = Project::load(&file).unwrap();
+    assert!(saved.scene.is_none());
+    assert_eq!(saved.views.theme.as_deref(), Some("All"));
+    let second = saved.views.second.clone().unwrap();
+    assert_eq!(
+        (second.split, second.share, second.follows),
+        (geotiffy_core::ProjectSplit::Below, 0.3, true)
+    );
+    assert_eq!(second.theme.as_deref(), Some("All"));
+    let camera = second.scene.unwrap().camera;
+    assert_eq!(second.scene.unwrap().heights, 0);
+    // How the window is shared is no change to the project.
+    assert!(!app(&mut window).project_has_changes());
+    app(&mut window).second.as_mut().unwrap().share = 0.6;
+    assert!(!app(&mut window).project_has_changes());
+
+    app(&mut window).new_map(&context);
+    assert!(app(&mut window).second.is_none());
+    // From one view, which takes a window of another shape.
+    window.set_size(vec2(1000.0, 500.0));
+    window.run_steps(2);
+    app(&mut window).waiting.push_back(file.clone());
+    wait(&mut window, "the project in two views", |app| {
+        let other = app
+            .second
+            .as_ref()
+            .and_then(|second| second.other.scene.as_ref());
+        is_quiet(app) && other.is_some_and(|scene| scene.has_tiles())
+    });
+    window.run_steps(2);
+    let state = app(&mut window);
+    assert!(state.here.scene.is_none());
+    assert_eq!(state.here.theme.as_deref(), Some("All"));
+    let opened = state.second.as_ref().unwrap();
+    assert_eq!(
+        (opened.split, opened.share, opened.follows),
+        (crate::app::views::Split::Below, 0.3, true)
+    );
+    assert_eq!(opened.other.theme.as_deref(), Some("All"));
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
+    let scene = opened.other.scene.as_ref().unwrap();
+    let opened_camera = scene.camera;
+    assert!(
+        near(opened_camera.target.0, camera.target.0)
+            && near(opened_camera.target.1, camera.target.1)
+            && near(opened_camera.heading, camera.heading)
+            && near(opened_camera.tilt, camera.tilt)
+            && near(opened_camera.distance, camera.distance),
+        "{opened_camera:?} {camera:?}"
+    );
+    // The first view shows the whole of the place it showed, and no more than its new shape needs.
+    let (seen, wanted) = (
+        state.here.view.unwrap().area(state.here.canvas),
+        saved.view.unwrap(),
+    );
+    let close = |one: f64, other: f64| (one - other).abs() < 1e-3 * other.abs();
+    let fits = |seen: f64, wanted: f64| seen >= wanted * (1.0 - 1e-3);
+    assert!(
+        close(seen.centre().0, wanted.centre().0)
+            && close(seen.centre().1, wanted.centre().1)
+            && fits(seen.width(), wanted.width())
+            && fits(seen.height(), wanted.height())
+            && (close(seen.width(), wanted.width()) || close(seen.height(), wanted.height())),
+        "{seen:?} {wanted:?}"
+    );
+    assert!(!state.project_has_changes());
+}
+
+#[test]
 fn a_click_on_the_compass_turns_north_up() {
     let (_folder, mut window) = hills_in_3d();
     window.get_by_label("Map").click();

@@ -331,6 +331,8 @@ struct App {
     waiting_shades: Vec<(LayerId, usize, Shade)>,
     /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
     waiting_scene: Option<geotiffy_core::ProjectScene>,
+    /// The same for the second view.
+    waiting_other_scene: Option<geotiffy_core::ProjectScene>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -574,6 +576,7 @@ impl App {
             project_groups: Vec::new(),
             waiting_shades: Vec::new(),
             waiting_scene: None,
+            waiting_other_scene: None,
             loading_project: None,
             next_project: None,
             project: None,

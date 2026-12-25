@@ -1860,7 +1860,13 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   1000. A theme says which layers are shown, with their opacity and the `style` of a raster or the `look` of points, lines and polygons
   (as `vector` has it, without `crs`, `table` and `layer`); without either, a layer keeps its own. A layer that a theme does not name is
   hidden by it, and a group that it does not name stays as it is. Each layer and group is named once, and the style suits the layer.
-- A project with a layer kept to some scales, groups or map themes is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- `views` is there when the window shows two views of the map: `"views": { "split": "below", "share": 0.3, "follows": true, "other": {
+  "view": {...}, "scene": {...}, "theme": "Ground" } }`. `split` is `beside` (the first view on the left) or `below` (the first on top),
+  `share` what the first view takes of the window, from 0.15 to 0.85, and `follows` whether the views keep to the same place. `other`
+  is the second view, with a `view`, a `scene` and a `theme` of its own, each as the ones of the project; `theme` beside `views` is that
+  of the first view, which `view` and `scene` show. A theme of a view is one of the project's. `picture` draws the map as it is, without
+  them, unless `--theme` says otherwise.
+- A project with a layer kept to some scales, groups, map themes or two views is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

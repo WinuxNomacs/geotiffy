@@ -496,6 +496,9 @@ class Project:
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
         self._scene: tuple[Layer, tuple[float, float, float, float, float, float], float, bool] | None = None
+        # The views that the window saved, kept as they are: the map theme of the first, and the second view, if any: how the
+        # two share the window, whether they follow each other, and its place, 3D view and map theme.
+        self._views: tuple[str | None, tuple[str, float, bool, Any, Any, str | None] | None] = (None, None)
 
     @property
     def crs(self) -> Crs | None:
@@ -553,6 +556,14 @@ class Project:
             place = next((place for place, layer in enumerate(layers) if layer is heights), None)
             # Without the layer of its heights, it is left out.
             scene = None if place is None else (place, camera, exaggeration, light)
+        first_theme, second = self._views
+        if second is not None:
+            split, share, follows, place_of_view, second_scene, theme = second
+            if second_scene is not None:
+                heights, camera, exaggeration, light = second_scene
+                place = next((place for place, layer in enumerate(layers) if layer is heights), None)
+                second_scene = None if place is None else (place, camera, exaggeration, light)
+            second = (split, share, follows, place_of_view, second_scene, theme)
         groups, rows = to_rows(layers, list(self.groups))
         return {
             "crs": definition(self.crs),
@@ -562,6 +573,7 @@ class Project:
             "groups": [(str(group.name), bool(group.visible), not group.folded) for group in groups],
             "rows": rows,
             "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
+            "views": (first_theme, second),
         }
 
 
@@ -715,6 +727,14 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
     if loaded["scene"] is not None:
         heights, camera, exaggeration, light = loaded["scene"]
         project._scene = (project.layers[heights], camera, exaggeration, light)
+    first_theme, second = loaded["views"]
+    if second is not None:
+        split, share, follows, place_of_view, second_scene, theme = second
+        if second_scene is not None:
+            heights, camera, exaggeration, light = second_scene
+            second_scene = (project.layers[heights], camera, exaggeration, light)
+        second = (split, share, follows, place_of_view, second_scene, theme)
+    project._views = (first_theme, second)
     groups = [Group(name, visible=visible, folded=not is_open) for name, visible, is_open in loaded["groups"]]
     inside: list[Group] = []
     for is_group, place, depth in loaded["rows"]:

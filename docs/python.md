@@ -730,6 +730,8 @@ grouped.save("survey.geotiffy")
   them. A layer that a theme does not name, added after it, is hidden by it; a group that it does not name stays as it is.
 - `picture(theme=...)` and `save_picture(theme=...)` draw the map as a theme shows it, and change nothing in the project. A name that it
   has no theme of is a `geotiffy.Error` that lists those it has. Earlier versions of Geotiffy refuse a project with groups or themes.
+- A project that the window saved with two views keeps them when Python saves it again: a view whose theme is no longer in
+  `project.themes` shows the map as it is, and a 3D view whose layer of heights is gone is flat.
 - A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
   such layer has another colour. For a file that
   names no coordinate system, `Layer("plan.dxf", crs=25833)` says what its numbers are in; without it they are taken to be in the system

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use geotiffy_core::{
     Area, Arranged, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d,
     Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
-    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectTheme,
-    Quantity, Raise, Ramp, Raster, Recipe, Scales, Separator, Service, Shade, Split, Statistic,
-    Style, Styled, TableColumn, TableReading, Terrain, ThemeLayer, Tiles, VectorStyle, Web,
-    convert_points, draw_map,
+    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit,
+    ProjectTheme, ProjectViews, Quantity, Raise, Ramp, Raster, Recipe, Scales, SecondView,
+    Separator, Service, Shade, Split, Statistic, Style, Styled, TableColumn, TableReading, Terrain,
+    ThemeLayer, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -33,6 +33,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
     };
     let project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(Area {
@@ -354,6 +355,114 @@ fn a_project_keeps_its_3d_view_and_only_then_older_programs_refuse_it() {
         (heading - 1.5 * std::f64::consts::PI).abs() < 1e-12,
         "{heading}"
     );
+}
+
+#[test]
+fn a_project_keeps_its_two_views_with_their_themes_and_only_then_needs_the_version_of_themes() {
+    let (folder, file, mut project) = survey();
+    let saved = |file: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    project.save(&file, false).unwrap();
+    let document = saved(&file);
+    assert!(document.get("views").is_none() && document.get("theme").is_none());
+    project.arranged.themes = vec![ProjectTheme {
+        name: "Lower only".into(),
+        layers: vec![ThemeLayer {
+            layer: 1,
+            is_visible: true,
+            opacity: 1.0,
+            style: None,
+        }],
+        groups: Vec::new(),
+    }];
+    let other = Area {
+        west: 500_100.0,
+        south: 4_499_600.0,
+        east: 500_300.0,
+        north: 4_499_800.0,
+    };
+    let scene = ProjectScene {
+        heights: 1,
+        camera: Camera {
+            target: (500_200.0, 4_499_700.0),
+            height: 12.5,
+            heading: 0.0,
+            tilt: 0.0,
+            distance: 800.0,
+        },
+        exaggeration: 2.0,
+        is_lit: true,
+    };
+    project.views = ProjectViews {
+        theme: Some("Lower only".into()),
+        second: Some(SecondView {
+            split: ProjectSplit::Below,
+            share: 0.25,
+            follows: true,
+            view: Some(other),
+            scene: Some(scene),
+            theme: Some("Lower only".into()),
+        }),
+    };
+    project.save(&file, true).unwrap();
+    let document = saved(&file);
+    assert_eq!(document["geotiffy_project"], 7);
+    assert_eq!(document["theme"], "Lower only");
+    let views = &document["views"];
+    assert_eq!(
+        (&views["split"], &views["share"], &views["follows"]),
+        (&"below".into(), &0.25.into(), &true.into())
+    );
+    assert_eq!(views["other"]["scene"]["layer"], 2, "counted from 1");
+    assert_eq!(views["other"]["theme"], "Lower only");
+    assert_eq!(Project::load(&file).unwrap(), project);
+    // Without its themes, a project with two views still needs the version that has them.
+    project.views.theme = None;
+    project.views.second.as_mut().unwrap().theme = None;
+    project.arranged.themes.clear();
+    project.save(&file, true).unwrap();
+    assert_eq!(saved(&file)["geotiffy_project"], 7);
+    assert_eq!(Project::load(&file).unwrap(), project);
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    let shares = "it is damaged: its views share the window in a way that makes no sense";
+    for share in [0.0, 0.1, 0.9, 1.0] {
+        let error = refused(&|it| it["views"]["share"] = share.into());
+        assert!(error.ends_with(shares), "{share}: {error}");
+    }
+    let unknown = "a view of it is drawn with a map theme that it does not have";
+    assert!(refused(&|it| it["theme"] = "Elsewhere".into()).ends_with(unknown));
+    assert!(refused(&|it| it["views"]["other"]["theme"] = "Elsewhere".into()).ends_with(unknown));
+    let nonsense = "it is damaged: some of its numbers make no sense";
+    assert!(refused(&|it| it["views"]["other"]["view"]["east"] = 0.0.into()).ends_with(nonsense));
+    let not_a_raster =
+        "its 3D view takes its heights from a layer that is not a raster of the project";
+    assert!(
+        refused(&|it| it["views"]["other"]["scene"]["layer"] = 3.into()).ends_with(not_a_raster)
+    );
+    for (place, change) in [
+        (
+            "split",
+            &(|it: &mut serde_json::Value| it["views"]["split"] = "across".into())
+                as &dyn Fn(&mut serde_json::Value),
+        ),
+        ("views", &|it: &mut serde_json::Value| {
+            it["views"]["fly"] = true.into()
+        }),
+        ("other", &|it: &mut serde_json::Value| {
+            it["views"]["other"]["fly"] = true.into()
+        }),
+    ] {
+        let error = refused(change);
+        assert!(error.contains("it is damaged: unknown"), "{place}: {error}");
+    }
 }
 
 #[test]
@@ -1302,6 +1411,7 @@ fn a_project_draws_its_vector_layers_among_the_others_in_the_system_of_the_map()
     // Alone and without a view, it sets the system of the map, and all of it is drawn.
     let alone = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1348,6 +1458,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
     fs::write(&file, r#"{"type": "Point", "coordinates": [3.5, 45.25]}"#).unwrap();
     let project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1376,6 +1487,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
 fn one_vector_layer(file: PathBuf) -> Project {
     Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1481,6 +1593,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
     };
     let mut project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1790,6 +1903,7 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         layers.push(project.layers[2].clone());
         Project {
             arranged: Default::default(),
+            views: Default::default(),
             scene: None,
             crs: project.crs.clone(),
             view: project.view,
@@ -1824,6 +1938,7 @@ fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_o
     hidden.is_visible = false;
     let project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: survey.crs.clone(),
         view: survey.view,

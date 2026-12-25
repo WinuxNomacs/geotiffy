@@ -113,6 +113,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   opacity and style. A click brings a theme back, and the theme in use is marked; "Update", "Rename" and "Delete" are in its "..." menu.
   A layer added after a theme is hidden by it. Projects keep themes, `geotiffy picture --theme NAME` draws one, and Python has
   `project.themes`, `project.theme()` and `picture(theme=...)`.
+- **Two views:** "Split" on the toolbar shows a second view of the map beside or below the first, as a copy of the one in use, and
+  either can be in 2D or in 3D. A press or a scroll in a view puts it in use, and it alone takes the keys and the toolbar. Each view's
+  bar has "Theme:", which draws it as a map theme shows the map while the map itself stays as it is, "Follow the other view", which
+  keeps both on the same place (a flat view beside a 3D one marks its camera), and "Close this view". The line between them is dragged
+  to share the window. Projects keep both views (version 7), and Python keeps them in the projects it saves.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

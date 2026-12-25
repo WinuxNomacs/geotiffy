@@ -4,13 +4,13 @@ use super::groups::{new_group, open_three, rows};
 use super::*;
 use geotiffy_core::ContourLines;
 
-fn open_themes(window: &mut Window) {
+pub(super) fn open_themes(window: &mut Window) {
     click(window, "More for the panel Layers");
     click(window, "Themes");
 }
 
 /// Keeps the map as it looks now as a new theme, and types its name, which can be typed at once.
-fn new_theme(window: &mut Window, name: &str) {
+pub(super) fn new_theme(window: &mut Window, name: &str) {
     click(window, "New theme");
     window.key_press_modifiers(Modifiers::COMMAND, Key::A);
     window.event(egui::Event::Text(name.into()));

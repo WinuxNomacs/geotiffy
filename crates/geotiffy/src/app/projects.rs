@@ -5,16 +5,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use eframe::egui::{self, Id, Ui, ViewportCommand};
+use eframe::egui::{self, Id, Rect, Ui, ViewportCommand};
 use geotiffy_core::{
-    Arranged, BasemapLayer, Layer, LayerContent, LayerData, LayerId, Listed, LiveOf, Map,
+    Area, Arranged, BasemapLayer, Layer, LayerContent, LayerData, LayerId, Listed, LiveOf, Map,
     MissingLayer, MissingLook, PROJECT_ENDING, Project, ProjectGroup, ProjectLayer, ProjectRow,
-    ProjectScene, ProjectTheme, RowAt, Shade, Style, Theme, ThemeLayer,
+    ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, RowAt, SecondView, Shade, Style, Theme,
+    ThemeLayer,
 };
 
 use super::jobs::{self, Job};
 use super::view::View;
-use super::{App, LayerFile, Leaving, open_dialog, saving};
+use super::views::Split;
+use super::{App, LayerFile, Leaving, MapView, open_dialog, saving};
 
 /// A project that is about to replace the map.
 pub struct Next {
@@ -348,6 +350,21 @@ impl App {
     /// The map of a project is seen in 3D, as it was saved, once the layer of the heights is on it. Without a graphics card,
     /// or when that layer cannot be opened, it stays flat.
     pub(super) fn start_waiting_scene(&mut self) {
+        self.start_waiting_scene_here();
+        if self.second.is_none() {
+            self.waiting_other_scene = None;
+        }
+        if self.waiting_other_scene.is_some() {
+            // The second view's, as `here`.
+            self.swap_views();
+            std::mem::swap(&mut self.waiting_scene, &mut self.waiting_other_scene);
+            self.start_waiting_scene_here();
+            std::mem::swap(&mut self.waiting_scene, &mut self.waiting_other_scene);
+            self.swap_views();
+        }
+    }
+
+    fn start_waiting_scene_here(&mut self) {
         let Some(waiting) = self.waiting_scene else {
             return;
         };
@@ -674,8 +691,15 @@ impl App {
                 Some((find(&entries, heights)?, *shade))
             })
             .collect();
-        // The 3D view, or that of the project while it opens, with the place its heights have now.
-        let scene = match (&self.here.scene, &self.waiting_scene) {
+        // The 3D view of each, or that of the project while it opens, with the place its heights have now.
+        let (first, second) = self.views_in_order();
+        let other_is_here = second.is_some_and(|second| std::ptr::eq(second, &self.here));
+        let (waiting, other_waiting) = match other_is_here {
+            true => (&self.waiting_other_scene, &self.waiting_scene),
+            false => (&self.waiting_scene, &self.waiting_other_scene),
+        };
+        let scene_of = |view: &MapView, waiting: &Option<ProjectScene>| match (&view.scene, waiting)
+        {
             (Some(scene), _) => {
                 (find(&entries, &Read::Layer(scene.layer))).map(|heights| ProjectScene {
                     heights,
@@ -691,6 +715,24 @@ impl App {
                 })
             }
             (None, None) => None,
+        };
+        let scene = scene_of(first, waiting);
+        let place = |view: &MapView| view.view.map(|it| it.area(view.canvas));
+        let views = ProjectViews {
+            theme: first.theme.clone().filter(|_| second.is_some()),
+            second: (self.second.as_ref())
+                .zip(second)
+                .map(|(split, other)| SecondView {
+                    split: match split.split {
+                        Split::Beside => ProjectSplit::Beside,
+                        Split::Below => ProjectSplit::Below,
+                    },
+                    share: split.share,
+                    follows: split.follows,
+                    view: place(other),
+                    scene: scene_of(other, other_waiting),
+                    theme: other.theme.clone(),
+                }),
         };
         let arranged = match self.is_opening_project() {
             // Its groups and themes name the layers by their places in it.
@@ -714,9 +756,47 @@ impl App {
             arranged,
             scene,
             crs: self.map.crs().cloned(),
-            view: self.here.view.map(|view| view.area(self.here.canvas)),
+            view: place(first),
             layers: layers.collect(),
+            views,
         }
+    }
+
+    /// The first view, on the left or at the top, and the second, if any.
+    fn views_in_order(&self) -> (&MapView, Option<&MapView>) {
+        match &self.second {
+            Some(second) if second.first != self.here.number => (&second.other, Some(&self.here)),
+            Some(second) => (&self.here, Some(&second.other)),
+            None => (&self.here, None),
+        }
+    }
+
+    /// The views of a project that opens: the first one is `here`, which shows the project's place.
+    fn open_views(&mut self, views: &ProjectViews, place: Option<Area>) {
+        let Some(saved) = &views.second else {
+            return;
+        };
+        let window = self.here.canvas;
+        self.split(match saved.split {
+            ProjectSplit::Beside => Split::Beside,
+            ProjectSplit::Below => Split::Below,
+        });
+        let Some(second) = &mut self.second else {
+            return;
+        };
+        second.share = saved.share;
+        second.follows = saved.follows;
+        let places = second.places(window);
+        let view_in = |area: Area, place: Rect| View {
+            centre: area.centre(),
+            scale: (area.width() / f64::from(place.width().max(1.0)))
+                .max(area.height() / f64::from(place.height().max(1.0))),
+        };
+        second.other.view = saved.view.map(|area| view_in(area, places[1]));
+        second.other.theme = saved.theme.clone();
+        self.here.view = place.map(|area| view_in(area, places[0]));
+        self.here.theme = views.theme.clone();
+        self.waiting_other_scene = saved.scene;
     }
 
     /// Whether the map differs from the project it was opened from or saved as. Moving the view is no change, and neither
@@ -879,6 +959,7 @@ impl App {
         self.project_places.clear();
         self.waiting_shades.clear();
         self.waiting_scene = None;
+        self.waiting_other_scene = None;
         self.here.scene = None;
         // A new map starts in one view.
         if let Some(other) = self.second.as_ref().map(|second| second.other.number) {
@@ -929,6 +1010,7 @@ impl App {
         };
         let saved = next.project.clone();
         self.waiting_scene = next.project.scene;
+        self.open_views(&saved.views, saved.view);
         // Empty at first: the layers go into them as they open.
         for group in &saved.arranged.groups {
             let id = self.map.add_group(group.name.clone());

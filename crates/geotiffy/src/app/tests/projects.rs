@@ -36,6 +36,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
     };
     let project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(Area {

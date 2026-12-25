@@ -580,7 +580,17 @@ Progress of part 4 (on `map-arranged-4`, committed):
   alone takes the keys and the toolbar, framed in the colour of selection; each view's bar ("Follow the other view", "Close this
   view") sits in its top right corner, below the toolbar where they would meet (leaving room for it instead made the toolbar a tall
   column); the line between the views sets their shares; following is one switch for both views. 439 window tests pass.
-- Next: a theme per view, projects, docs, the check of the real window.
+- A theme per view ("Theme:" in its bar, only when the map has themes): while a themed view is drawn, the map takes the theme's shown,
+  opacity and groups and gets its own back afterwards; styles of the theme that differ from the map's are drawn from the view's own
+  look; "Save picture" takes the theme of the view in use; renaming and deleting a theme in the panel "Layers" follow in the views
+  at once; a view that is left alone drops its theme (tests in `app/tests/themes.rs` and core `theme.rs`, each seen to fail on its
+  own break). 440 window tests pass.
+- Projects keep the views (version 7): the top-level `"theme"` of the first view, and `"views"` with `split`, `share`, `follows` and
+  `other` (its `view`, `scene` and `theme`); `follows` sits beside the split rather than inside `other`. How the window is shared is
+  no change of the project, like the view and the 3D view; a first view's theme is kept only beside a second view. The second
+  view opens in 3D once its heights are on the map. Python keeps the views, dropping a theme that is gone and a 3D view whose
+  heights are gone (tests: core `projects.rs`, window `scene3d.rs`, Python `test_maps.py`, each seen to fail on its own break).
+- Next: docs, the check of the real window, the full suites, the merge.
 
 ## Planning: vector layers, editing and analysis
 
