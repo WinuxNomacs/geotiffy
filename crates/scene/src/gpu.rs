@@ -8,7 +8,6 @@ use std::hash::Hash;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use eframe::wgpu;
 use geotiffy_core::{CELLS, HeightGrid, Picture, PointShape, Shapes3d, Sight};
 
 /// The format of what is drawn, which egui shows as it is.
@@ -1279,11 +1278,10 @@ impl Shower {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui_wgpu;
     use geotiffy_core::{Area, Camera, Ground};
 
-    use super::super::card;
     use super::*;
+    use crate::card;
 
     const GROUND: Ground = Ground {
         metres_per_unit: (1.0, 1.0),
@@ -1333,7 +1331,7 @@ mod tests {
 
     /// Heights and a picture of the same key.
     fn upload(
-        state: &egui_wgpu::RenderState,
+        state: &crate::Card,
         renderer: &mut Renderer<u32>,
         key: u32,
         picture: &Picture,
@@ -1346,7 +1344,7 @@ mod tests {
 
     /// Draws the tiles and reads the picture back, row after row from the top. The colours are as the pictures have them.
     fn draw(
-        state: &egui_wgpu::RenderState,
+        state: &crate::Card,
         renderer: &mut Renderer<u32>,
         camera: &Camera,
         tiles: &[Placed<u32>],
@@ -1356,7 +1354,7 @@ mod tests {
     }
 
     fn draw_lit(
-        state: &egui_wgpu::RenderState,
+        state: &crate::Card,
         renderer: &mut Renderer<u32>,
         camera: &Camera,
         tiles: &[Placed<u32>],
@@ -1367,7 +1365,7 @@ mod tests {
     }
 
     fn draw_all(
-        state: &egui_wgpu::RenderState,
+        state: &crate::Card,
         renderer: &mut Renderer<u32>,
         camera: &Camera,
         tiles: &[Placed<u32>],
@@ -1383,7 +1381,7 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_before(
-        state: &egui_wgpu::RenderState,
+        state: &crate::Card,
         renderer: &mut Renderer<u32>,
         camera: &Camera,
         tiles: &[Placed<u32>],
@@ -1456,7 +1454,7 @@ mod tests {
      {
         use geotiffy_core::Corner3d;
 
-        let state = card();
+        let state = card(true).unwrap();
         let (device, queue) = (&state.device, &state.queue);
         let mut renderer = Renderer::new(device);
         let camera = Camera {
@@ -1572,7 +1570,7 @@ mod tests {
 
     #[test]
     fn the_sky_is_above_the_ground_and_a_near_ridge_hides_a_far_tile() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let camera = Camera {
             target: (0.0, 0.0),
@@ -1630,7 +1628,7 @@ mod tests {
 
     #[test]
     fn no_pinholes_of_sky_show_between_tiles_of_one_level_without_skirts() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         // Numbers that f32 cannot hold, far from the corners of the tiles, seen at a slant.
         let camera = Camera {
@@ -1690,7 +1688,7 @@ mod tests {
 
     #[test]
     fn no_sky_shows_where_a_coarser_tile_meets_finer_ones_with_other_heights_along_the_edge() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         // Coarser tiles of 2 000 m west of x 0, and finer ones of 1 000 m east of it, far enough around for the ground to
         // fill the lower half of the picture. The coarser have other heights along the edge, up to 8 m above and below, as
@@ -1777,7 +1775,7 @@ mod tests {
 
     #[test]
     fn a_finer_tile_takes_the_heights_of_a_coarser_one_along_their_edge() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         // Looking east across the line between them.
         let camera = Camera {
@@ -1843,7 +1841,7 @@ mod tests {
 
     #[test]
     fn a_surface_far_from_the_origin_of_its_map_is_drawn_as_one_near_it() {
-        let state = card();
+        let state = card(true).unwrap();
         let device = &state.device;
         // A UTM place in the north of France, in metres with millimetres.
         let mut pictures = Vec::new();
@@ -1906,7 +1904,7 @@ mod tests {
 
     #[test]
     fn each_background_lies_behind_the_ground_and_shows_where_there_is_none() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let (camera, area) = looking_north();
         upload(
@@ -1955,7 +1953,7 @@ mod tests {
 
     #[test]
     fn from_straight_above_the_floor_of_the_grid_shows_around_the_ground_and_never_over_it() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let camera = Camera {
             target: (0.0, 0.0),
@@ -2015,7 +2013,7 @@ mod tests {
 
     #[test]
     fn the_stars_of_deep_space_turn_with_the_camera_and_are_the_same_each_time() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let (camera, area) = looking_north();
         upload(
@@ -2065,7 +2063,7 @@ mod tests {
 
     #[test]
     fn a_frame_is_drawn_at_the_size_asked_for_and_leaves_out_tiles_not_on_the_card() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let camera = Camera {
             target: (0.0, 0.0),
@@ -2113,7 +2111,7 @@ mod tests {
 
     #[test]
     fn no_skirt_hangs_alone_where_the_ground_beside_an_edge_between_tiles_is_missing() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let (camera, west, east) = across();
         // The edge between them has heights, but the cells on both sides of it have none: a hole across the line.
@@ -2142,7 +2140,7 @@ mod tests {
 
     #[test]
     fn pictures_lie_over_the_ground_from_the_bottom_up_with_their_opacity_and_a_part_stands_in() {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let (device, queue) = (&state.device, &state.queue);
         let camera = Camera {
@@ -2217,7 +2215,7 @@ mod tests {
     #[test]
     fn the_light_brightens_slopes_that_face_it_darkens_the_others_and_leaves_level_ground_as_it_is()
     {
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let camera = Camera {
             target: (0.0, 0.0),
@@ -2267,7 +2265,7 @@ mod tests {
      {
         use geotiffy_core::{Corner3d, Piece3d, Point3d};
 
-        let state = card();
+        let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let camera = Camera {
             target: (0.0, 0.0),

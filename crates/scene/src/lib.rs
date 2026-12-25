@@ -1,0 +1,72 @@
+//! The 3D view of a map: the heights of one raster layer, with the pictures of the layers of the 2D map over them and
+//! vector layers at their heights. The window draws it with the device it has; the command line and Python ask for one.
+
+pub mod gpu;
+
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+pub use wgpu;
+
+/// A graphics adapter, with what draws on it.
+pub struct Card {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub info: wgpu::AdapterInfo,
+}
+
+/// Asks for a graphics adapter: a software one first where there is one and `software` is true, else a graphics card
+/// first. The name in `WGPU_ADAPTER_NAME`, when it is set, chooses among them. On Windows, only DirectX 12 is started,
+/// as in the window: starting the others can crash inside a driver.
+pub fn card(software: bool) -> Result<Card, String> {
+    let backends = match cfg!(windows) {
+        true => wgpu::Backends::DX12,
+        false => wgpu::Backends::all() - wgpu::Backends::BROWSER_WEBGPU,
+    };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+    });
+    let mut adapters = now(instance.enumerate_adapters(backends));
+    let named = std::env::var("WGPU_ADAPTER_NAME").ok();
+    if let Some(name) = named.as_deref().filter(|name| !name.is_empty()) {
+        let name = name.to_lowercase();
+        adapters.retain(|adapter| adapter.get_info().name.to_lowercase().contains(&name));
+    }
+    adapters.sort_by_key(|adapter| {
+        let is_software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+        is_software != software
+    });
+    let Some(adapter) = adapters.into_iter().next() else {
+        return Err(NO_ADAPTER.to_owned());
+    };
+    let descriptor = wgpu::DeviceDescriptor {
+        label: Some("geotiffy 3D"),
+        required_limits: adapter.limits(),
+        ..Default::default()
+    };
+    let (device, queue) = now(adapter.request_device(&descriptor))
+        .map_err(|error| format!("the graphics adapter cannot be used: {error}"))?;
+    Ok(Card {
+        device,
+        queue,
+        info: adapter.get_info(),
+    })
+}
+
+/// What is said when there is no graphics adapter.
+pub const NO_ADAPTER: &str = "the 3D view needs a graphics adapter, and none was found: on Linux without a graphics card, \
+                              install Mesa, whose software drivers draw without one";
+
+/// What a future of wgpu gives. Without a browser, they are ready when they are made, or soon after.
+fn now<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::yield_now();
+    }
+}

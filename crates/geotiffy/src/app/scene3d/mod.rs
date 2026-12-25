@@ -1,7 +1,5 @@
 //! The 3D view: the heights of one raster layer, with the pictures of the layers of the 2D map over them.
 
-mod gpu;
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -13,6 +11,8 @@ use geotiffy_core::{
     Ruler, Service, ShapeKind, Shapes3d, Sight, Styled, Surface, TileGrid, TilePlace, VectorStyle,
     hit, tiles_in_sight,
 };
+
+use geotiffy_scene::gpu;
 
 use super::App;
 use super::background::{self, Background, Kind};
