@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use geotiffy_core::{
-    CELLS, Crs, HeightGrid, LayerId, Picture, PlacedFeatures, PlacedRaster, Shade, Style,
+    Area, CELLS, Crs, HeightGrid, LayerId, Picture, PlacedFeatures, PlacedRaster, Shade, Style,
     VectorStyle,
 };
 
+use geotiffy_scene::draw_raster_tiles;
 pub use geotiffy_scene::{Drawn, Look, TILE, TileKey, Version, Wanted};
 
 use super::files::LayerFile;
@@ -487,40 +488,10 @@ fn draw(
             PlacedRaster::new(heights, map.as_ref()).map_err(|error| error.to_string())?;
         opened.heights = Some((shading.version, heights, shading.file.clone()));
     }
-    let raster = &opened.raster;
-    let area = tiles
-        .iter()
-        .map(|tile| tile.area)
-        .reduce(|all, area| all.with(&area))
-        .expect("there is a tile");
-    let mut drawing = raster
-        .draw(style, area, TILE * tiles.len(), TILE)
-        .map_err(|error| error.to_string())?;
-    if let (Some(shading), Some((_, heights, _))) = (shading, &opened.heights) {
-        let shaded = heights.shade(&mut drawing.picture, &shading.shade, area);
-        shaded.map_err(|error| format!("its heights cannot shade it: {error}"))?;
-    }
-    (raster.draw_contours(&mut drawing.picture, style, area))
-        .map_err(|error| format!("its contour lines cannot be drawn: {error}"))?;
-    if tiles.len() == 1 {
-        return Ok(vec![drawing.picture]);
-    }
-    let row = drawing.picture.width * 4;
-    let cut = |index: usize| {
-        let rgba = drawing
-            .picture
-            .rgba
-            .chunks_exact(row)
-            .flat_map(|pixels| &pixels[index * TILE * 4..(index + 1) * TILE * 4])
-            .copied()
-            .collect();
-        Picture {
-            width: TILE,
-            height: TILE,
-            rgba,
-        }
-    };
-    Ok((0..tiles.len()).map(cut).collect())
+    let shading = shading.as_ref().zip(opened.heights.as_ref());
+    let shading = shading.map(|(shading, (_, heights, _))| (heights, &shading.shade));
+    let areas: Vec<Area> = tiles.iter().map(|tile| tile.area).collect();
+    draw_raster_tiles(&opened.raster, style, shading, &areas)
 }
 
 #[cfg(test)]

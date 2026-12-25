@@ -1,6 +1,6 @@
 //! What names the tiles of the 3D view and of the 2D map, and what is drawn for them.
 
-use geotiffy_core::{Area, HeightGrid, LayerId, Picture};
+use geotiffy_core::{Area, HeightGrid, LayerId, Picture, PlacedRaster, Shade, Style};
 
 /// The side of a tile, in pixels.
 pub const TILE: usize = 512;
@@ -53,4 +53,45 @@ pub struct Drawn {
     pub heights: Option<HeightGrid>,
     /// Whether it is shown smoothed when it is enlarged.
     pub is_smooth: bool,
+}
+
+/// Draws tiles of a raster that lie next to each other from west to east, as the map shows it: in its style, lit by the
+/// heights that shade it, with its contour lines. They are drawn as one picture, then cut.
+pub fn draw_raster_tiles(
+    raster: &PlacedRaster,
+    style: &Style,
+    shading: Option<(&PlacedRaster, &Shade)>,
+    areas: &[Area],
+) -> Result<Vec<Picture>, String> {
+    let area = (areas.iter().copied())
+        .reduce(|all, area| all.with(&area))
+        .ok_or("there is no tile to draw")?;
+    let mut drawing = raster
+        .draw(style, area, TILE * areas.len(), TILE)
+        .map_err(|error| error.to_string())?;
+    if let Some((heights, shade)) = shading {
+        let shaded = heights.shade(&mut drawing.picture, shade, area);
+        shaded.map_err(|error| format!("its heights cannot shade it: {error}"))?;
+    }
+    (raster.draw_contours(&mut drawing.picture, style, area))
+        .map_err(|error| format!("its contour lines cannot be drawn: {error}"))?;
+    if areas.len() == 1 {
+        return Ok(vec![drawing.picture]);
+    }
+    let row = drawing.picture.width * 4;
+    let cut = |index: usize| {
+        let rgba = drawing
+            .picture
+            .rgba
+            .chunks_exact(row)
+            .flat_map(|pixels| &pixels[index * TILE * 4..(index + 1) * TILE * 4])
+            .copied()
+            .collect();
+        Picture {
+            width: TILE,
+            height: TILE,
+            rgba,
+        }
+    };
+    Ok((0..areas.len()).map(cut).collect())
 }

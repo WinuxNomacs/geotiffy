@@ -13,7 +13,7 @@ pub use scene::{
     Draped, Frame, Key, LabelAt, Lifting, Made, MadeOf, OnCard, OpenGround, Scene, Text3d, grid,
     make_shapes,
 };
-pub use tiles::{Drawn, Look, TILE, TileKey, Version, Wanted};
+pub use tiles::{Drawn, Look, TILE, TileKey, Version, Wanted, draw_raster_tiles};
 pub use wgpu;
 
 /// A graphics adapter, with what draws on it.

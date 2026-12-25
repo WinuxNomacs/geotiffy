@@ -115,6 +115,9 @@ fn fs_sky(whole: Whole) -> @location(0) vec4<f32> {
     let towards = normalize(frame.forward.xyz + whole.at.x * half * frame.right.w * frame.right.xyz
         + whole.at.y * half * frame.up.xyz);
     let kind = u32(frame.background.x + 0.5);
+    if kind == 4u {
+        return vec4(0.0);
+    }
 
     // Everything that takes the change from pixel to pixel is worked out for every pixel, as derivatives need.
     // The floor: where the ray of this pixel meets it, with squares of a power of 10 that suits the height of the eye

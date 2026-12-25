@@ -101,6 +101,8 @@ pub enum Backdrop {
     },
     Space,
     Colour([u8; 3]),
+    /// Nothing: see-through, as a picture of a map is around it.
+    Clear,
 }
 
 /// A layer whose points, lines and polygons are drawn at their heights.
@@ -1104,6 +1106,7 @@ fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>, backdrop: Backdrop) -> Ve
         } => (1.0, height as f32, floor, lines, strong),
         Backdrop::Space => (2.0, 0.0, none, none, none),
         Backdrop::Colour(paint) => (3.0, 0.0, paint, none, none),
+        Backdrop::Clear => (4.0, 0.0, none, none, none),
     };
     bytes.extend(floats(&[kind, height, 0.0, 0.0]));
     for part in [paint, lines, strong] {
@@ -1903,7 +1906,8 @@ mod tests {
     }
 
     #[test]
-    fn each_background_lies_behind_the_ground_and_shows_where_there_is_none() {
+    fn each_background_lies_behind_the_ground_and_shows_where_there_is_none_and_a_clear_one_is_see_through()
+     {
         let state = card(true).unwrap();
         let mut renderer = Renderer::new(&state.device);
         let (camera, area) = looking_north();
@@ -1948,6 +1952,10 @@ mod tests {
         let blue = [30, 40, 220];
         for seen in draw(&mut renderer, Backdrop::Colour(blue)) {
             assert_eq!(seen, [30, 40, 220, 255]);
+        }
+        // Around the ground of a picture, nothing.
+        for seen in draw(&mut renderer, Backdrop::Clear) {
+            assert_eq!(seen, [0, 0, 0, 0]);
         }
     }
 
