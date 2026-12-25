@@ -9,7 +9,7 @@ use eframe::egui::{self, Id, Ui, ViewportCommand};
 use geotiffy_core::{
     Arranged, BasemapLayer, Layer, LayerContent, LayerData, LayerId, Listed, LiveOf, Map,
     MissingLayer, MissingLook, PROJECT_ENDING, Project, ProjectGroup, ProjectLayer, ProjectRow,
-    ProjectScene, RowAt, Shade, Style,
+    ProjectScene, ProjectTheme, RowAt, Shade, Style, Theme, ThemeLayer,
 };
 
 use super::jobs::{self, Job};
@@ -693,12 +693,10 @@ impl App {
             (None, None) => None,
         };
         let arranged = match self.is_opening_project() {
+            // Its groups and themes name the layers by their places in it.
             true => (self.project.as_ref())
+                .filter(|current| current.saved.layers.len() == entries.len())
                 .map(|current| current.saved.arranged.clone())
-                .filter(|arranged| {
-                    let layers = arranged.rows.iter().filter(|row| !row.is_group).count();
-                    arranged.rows.is_empty() || layers == entries.len()
-                })
                 .unwrap_or_default(),
             false => arranged_of(&self.map, &entries),
         };
@@ -899,6 +897,7 @@ impl App {
             self.map.remove_group(group);
         }
         self.project_groups.clear();
+        self.map.set_themes(Vec::new());
         self.set_project(None, context);
     }
 
@@ -961,6 +960,7 @@ impl App {
 
     /// Groups the layers of the project being opened as it does, those that are open so far, below any others.
     fn arrange_as_project(&mut self) {
+        self.themes_as_project();
         let Some(current) = &self.project else {
             return;
         };
@@ -992,6 +992,32 @@ impl App {
             });
         let rows: Vec<RowAt> = others.collect::<Vec<_>>().into_iter().chain(rows).collect();
         self.map.set_rows(rows);
+    }
+
+    /// The map themes of the project being opened, with its layers and groups that are open so far.
+    fn themes_as_project(&mut self) {
+        let Some(current) = &self.project else {
+            return;
+        };
+        let themes = current.saved.arranged.themes.iter().map(|theme| {
+            let layers = theme.layers.iter().filter_map(|kept| {
+                Some(ThemeLayer {
+                    layer: *self.project_places.get(&kept.layer)?,
+                    is_visible: kept.is_visible,
+                    opacity: kept.opacity,
+                    style: kept.style.clone(),
+                })
+            });
+            let groups = (theme.groups.iter())
+                .filter_map(|(group, shown)| Some((*self.project_groups.get(*group)?, *shown)));
+            Theme {
+                name: theme.name.clone(),
+                layers: layers.collect(),
+                groups: groups.collect(),
+            }
+        });
+        let themes = themes.collect();
+        self.map.set_themes(themes);
     }
 
     fn set_project(&mut self, project: Option<Current>, context: &egui::Context) {
@@ -1212,13 +1238,34 @@ pub fn raster_endings() -> Vec<String> {
         .collect()
 }
 
-/// How the layers of a map are grouped, for a project of these entries.
+/// How the layers of a map are grouped, and its map themes, for a project of these entries.
 fn arranged_of(map: &Map, entries: &[Entry]) -> Arranged {
-    if map.groups().next().is_none() {
-        return Arranged::default();
-    }
     let place_of = |id: LayerId| entries.iter().position(|entry| entry.id == Some(id));
-    let mut arranged = Arranged::default();
+    let groups: Vec<geotiffy_core::GroupId> = map.groups().map(|group| group.id()).collect();
+    let themes = map.themes().iter().map(|theme| {
+        let layers = theme.layers.iter().filter_map(|kept| {
+            Some(ThemeLayer {
+                layer: place_of(kept.layer)?,
+                is_visible: kept.is_visible,
+                opacity: kept.opacity,
+                style: kept.style.clone(),
+            })
+        });
+        let shown = (theme.groups.iter())
+            .filter_map(|(group, shown)| Some((groups.iter().position(|it| it == group)?, *shown)));
+        ProjectTheme {
+            name: theme.name.clone(),
+            layers: layers.collect(),
+            groups: shown.collect(),
+        }
+    });
+    let mut arranged = Arranged {
+        themes: themes.collect(),
+        ..Arranged::default()
+    };
+    if groups.is_empty() {
+        return arranged;
+    }
     for at in map.rows() {
         match at.row {
             Listed::Layer(id) => {

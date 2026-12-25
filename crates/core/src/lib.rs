@@ -90,6 +90,7 @@ mod table;
 mod task;
 mod terrain;
 mod text;
+mod theme;
 mod tile_cache;
 mod translate;
 mod triangles;
@@ -179,7 +180,7 @@ pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, w
 pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{
     Arranged, LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize, Project,
-    ProjectGroup, ProjectLayer, ProjectRow, ProjectScene,
+    ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectTheme,
 };
 pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
@@ -212,6 +213,7 @@ pub use surveyed::{Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, Sur
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
+pub use theme::{Styled, Theme, ThemeLayer};
 pub use viewshed::{EYE_HEIGHT, REFRACTION, Seeing, SeenGrid, Sighting, Viewshed};
 pub use volumes::{Base, Between, Rim, Volume, Volumes};
 pub use water::{CURVE_STEPS, DepthGrid, Filling, LEAST_DEPTH, Outlet, Spill, Stage, Water};

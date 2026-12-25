@@ -42,6 +42,8 @@ pub enum Action {
     Ungroup(GroupId),
     /// Takes a group away with its layers.
     RemoveGroup(GroupId),
+    /// Shows the map as a map theme keeps it.
+    UseTheme(String),
     Reload(LayerId),
     BuildAgain(LayerId),
     StopBuilding,
@@ -148,6 +150,9 @@ pub enum Action {
 /// The layer or group whose name is being changed, and the new name.
 pub type Renaming = Option<(Listed, String)>;
 
+/// The map theme whose name is being changed, and the new name.
+pub type ThemeRenaming = Option<(String, String)>;
+
 /// How far the rows inside a group are moved to the right, for each group they are in.
 const INDENT: f32 = 14.0;
 
@@ -169,11 +174,18 @@ pub struct Panel<'a> {
     /// How many times smaller than the earth the map is shown now, if that is known.
     pub scale: Option<f64>,
     pub scales_typed: &'a mut ScalesTyped,
+    /// Whether the map themes are listed above the layers.
+    pub themes_open: &'a mut bool,
+    pub theme_renaming: &'a mut ThemeRenaming,
     pub actions: &'a mut Vec<Action>,
 }
 
 impl Panel<'_> {
     pub fn show(mut self, ui: &mut Ui) {
+        if *self.themes_open {
+            self.show_themes(ui);
+            ui.separator();
+        }
         for (index, file) in self.opening.iter().enumerate() {
             if index > 0 {
                 ui.weak(format!("Next: {file}"));
@@ -225,6 +237,91 @@ impl Panel<'_> {
             self.accept_dropped(ui, &row.response, *at);
         }
         self.accept_at_bottom(ui);
+    }
+
+    /// The map themes: each brings back which layers and groups are shown, with their opacities and styles.
+    fn show_themes(&mut self, ui: &mut Ui) {
+        ui.strong("Map themes");
+        let in_use = self.map.theme_in_use().map(str::to_owned);
+        let names: Vec<String> = (self.map.themes().iter())
+            .map(|theme| theme.name.clone())
+            .collect();
+        if names.is_empty() {
+            let text = "None yet. A theme keeps which layers and groups are shown, with their opacity and style.";
+            ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
+        }
+        for theme in names {
+            ui.horizontal(|ui| {
+                if let Some((_, text)) = self
+                    .theme_renaming
+                    .as_mut()
+                    .filter(|(old, _)| *old == theme)
+                {
+                    let edit = egui::TextEdit::singleline(text).id(Id::unique(("theme", &theme)));
+                    let edit = ui.add(edit);
+                    name_field(&edit, &format!("New name of {theme}"), text);
+                    if edit.lost_focus() {
+                        let is_given_up = ui.input(|input| input.key_pressed(egui::Key::Escape));
+                        let new = text.trim().to_owned();
+                        if !is_given_up && !new.is_empty() {
+                            self.map.rename_theme(&theme, new);
+                        }
+                        *self.theme_renaming = None;
+                    } else if !edit.has_focus() {
+                        edit.request_focus();
+                    }
+                    return;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let menu = ui.menu_button("...", |ui| {
+                        let update = ui
+                            .button("Update")
+                            .on_hover_text("Keeps in it the map as it looks now");
+                        if update.clicked() {
+                            self.map.save_theme(theme.clone());
+                            ui.close();
+                        }
+                        if ui.button("Rename").clicked() {
+                            *self.theme_renaming = Some((theme.clone(), theme.clone()));
+                            ui.close();
+                        }
+                        if ui.button("Delete").clicked() {
+                            self.map.remove_theme(&theme);
+                            ui.close();
+                        }
+                    });
+                    name(&menu.response, &format!("More for the theme {theme}"));
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let is_in_use = in_use.as_ref() == Some(&theme);
+                        let chosen = ui.selectable_label(is_in_use, &theme);
+                        chosen.widget_info(|| {
+                            let label = format!("Theme {theme}");
+                            egui::WidgetInfo::selected(egui::Role::Button, true, is_in_use, label)
+                        });
+                        if chosen
+                            .on_hover_text("Shows the map as the theme keeps it")
+                            .clicked()
+                        {
+                            self.actions.push(Action::UseTheme(theme.clone()));
+                        }
+                    });
+                });
+            });
+        }
+        ui.horizontal(|ui| {
+            let new = ui.button("New theme").on_hover_text(
+                "Keeps which layers and groups are shown now, with their opacity and style",
+            );
+            if new.clicked() {
+                let name = self.map.new_theme_name();
+                self.map.save_theme(name.clone());
+                *self.theme_renaming = Some((name.clone(), name));
+            }
+            if ui.button("Done").clicked() {
+                *self.themes_open = false;
+                *self.theme_renaming = None;
+            }
+        });
     }
 
     /// A group: what it is called, whether it is shown, and whether its rows are.

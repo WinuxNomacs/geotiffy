@@ -5,7 +5,7 @@ use super::*;
 use geotiffy_core::Listed;
 
 /// Three rasters, high on top, then middle and low.
-fn open_three() -> (TempDir, Window) {
+pub(super) fn open_three() -> (TempDir, Window) {
     let folder = tempfile::tempdir().unwrap();
     let files = ["low", "middle", "high"].map(|name| {
         let path = folder.path().join(format!("{name}.tif"));
@@ -18,7 +18,7 @@ fn open_three() -> (TempDir, Window) {
 }
 
 /// The rows of the list of layers, each with a dot for each group it is in, and groups in brackets.
-fn rows(window: &mut Window) -> String {
+pub(super) fn rows(window: &mut Window) -> String {
     let map = &app(window).map;
     let rows = map.rows().iter().map(|at| {
         let name = match at.row {
@@ -31,7 +31,7 @@ fn rows(window: &mut Window) -> String {
 }
 
 /// Makes a group with the panel's menu, and types its name, which can be typed at once.
-fn new_group(window: &mut Window, name: &str) {
+pub(super) fn new_group(window: &mut Window, name: &str) {
     click(window, "More for the panel Layers");
     click(window, "New group");
     window.key_press_modifiers(Modifiers::COMMAND, Key::A);

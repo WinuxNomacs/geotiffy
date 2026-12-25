@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use geotiffy_core::{
     Area, Arranged, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d,
     Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
-    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, Quantity, Raise,
-    Ramp, Raster, Recipe, Scales, Separator, Service, Shade, Split, Statistic, Style, TableColumn,
-    TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
+    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectTheme,
+    Quantity, Raise, Ramp, Raster, Recipe, Scales, Separator, Service, Shade, Split, Statistic,
+    Style, Styled, TableColumn, TableReading, Terrain, ThemeLayer, Tiles, VectorStyle, Web,
+    convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -446,6 +447,170 @@ fn a_project_draws_its_shown_layers_in_order_over_its_view() {
 }
 
 #[test]
+fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_does_not_name() {
+    let (folder, file, mut project) = survey();
+    let web = Web::new(None);
+    let draw = |project: &Project| {
+        let drawn = project.draw(PictureSize::Exactly(100, 100), &web, &[], &mut go_on);
+        drawn.unwrap().drawing.picture
+    };
+    // hills [below] .lower
+    project.arranged = Arranged {
+        groups: vec![ProjectGroup {
+            name: "below".into(),
+            is_visible: true,
+            is_open: true,
+        }],
+        rows: vec![
+            ProjectRow {
+                is_group: false,
+                place: 0,
+                depth: 0,
+            },
+            ProjectRow {
+                is_group: true,
+                place: 0,
+                depth: 0,
+            },
+            ProjectRow {
+                is_group: false,
+                place: 1,
+                depth: 1,
+            },
+        ],
+        themes: Vec::new(),
+    };
+    let mut other = project.layers[0].style().unwrap().clone();
+    let Colours::Ramp { ramp, .. } = &mut other.colours else {
+        panic!("{other:?}")
+    };
+    *ramp = Ramp::Viridis;
+    let theme = ProjectTheme {
+        name: "Ground".into(),
+        layers: vec![ThemeLayer {
+            layer: 0,
+            is_visible: true,
+            opacity: 0.5,
+            style: Some(Styled::Raster(Box::new(other.clone()))),
+        }],
+        groups: vec![(0, false)],
+    };
+    project.arranged.themes = vec![theme.clone()];
+    let themed = project.with_theme("Ground").unwrap();
+    assert_eq!(themed.layers[0].opacity, 0.5);
+    assert_eq!(themed.layers[0].style(), Some(&other));
+    assert!(!themed.layers[1].is_visible, "the theme does not name it");
+    assert!(!themed.arranged.groups[0].is_visible);
+    let mut by_hand = project.clone();
+    by_hand.layers[0].opacity = 0.5;
+    let LayerContent::File { style, .. } = &mut by_hand.layers[0].content else {
+        panic!("a raster")
+    };
+    *style = other;
+    by_hand.layers[1].is_visible = false;
+    assert_eq!(draw(&themed).rgba, draw(&by_hand).rgba);
+    assert_ne!(draw(&themed).rgba, draw(&project).rgba);
+    let error = project.with_theme("Sky").unwrap_err().to_string();
+    assert!(
+        error.contains("the project has no map theme called Sky: it has Ground"),
+        "{error}"
+    );
+
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 7);
+    let saved = &document["themes"][0];
+    assert_eq!(saved["name"], "Ground");
+    assert_eq!(saved["layers"][0]["layer"], 1);
+    assert_eq!(saved["layers"][0]["opacity"], 0.5);
+    assert!(saved["layers"][0]["style"]["geotiffy_style"].is_number());
+    assert_eq!(
+        saved["groups"],
+        serde_json::json!([{ "group": 1, "shown": false }])
+    );
+    assert_eq!(Project::load(&file).unwrap(), project);
+    // A theme alone needs the version that has them.
+    let mut flat = project.clone();
+    flat.arranged = Arranged {
+        themes: vec![ProjectTheme {
+            groups: Vec::new(),
+            ..theme.clone()
+        }],
+        ..Default::default()
+    };
+    flat.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 7);
+    assert_eq!(Project::load(&file).unwrap(), flat);
+
+    // In a file.
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let hostile = folder.path().join("hostile.geotiffy");
+    let changed = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["themes"]);
+        changed
+    };
+    for (changed, message) in [
+        (
+            changed(&|themes| themes[0]["layers"][0]["layer"] = 3.into()),
+            "map theme 1 names a layer that the project does not have, or one twice",
+        ),
+        (
+            changed(&|themes| themes[0]["layers"][0]["layer"] = 0.into()),
+            "map theme 1 names a layer that the project does not have, or one twice",
+        ),
+        (
+            changed(&|themes| themes[0]["groups"][0]["group"] = 2.into()),
+            "map theme 1 names a group that the project does not have, or one twice",
+        ),
+        (
+            changed(&|themes| {
+                let layer = &mut themes[0]["layers"][0];
+                layer["look"] = serde_json::json!({"colour": "#ff0000", "line_width": 1.0, "point_size": 4.0, "fill": 0.5});
+                layer.as_object_mut().unwrap().remove("style");
+            }),
+            "map theme 1 gives layer 1 an opacity or a style that does not suit it",
+        ),
+        (
+            changed(&|themes| themes[0]["layers"][0]["opacity"] = 2.into()),
+            "map theme 1 gives layer 1 an opacity or a style that does not suit it",
+        ),
+        (
+            changed(&|themes| {
+                let again = themes[0].clone();
+                themes.as_array_mut().unwrap().push(again);
+            }),
+            "map theme 2 has the name of another one",
+        ),
+        (
+            changed(&|themes| themes[0]["name"] = " ".into()),
+            "map theme 1 has no name, or too long a one",
+        ),
+        (
+            changed(&|themes| themes[0]["layers"][0]["style"]["geotiffy_style"] = 99.into()),
+            "map theme 1 has a style made by a later version of Geotiffy",
+        ),
+    ] {
+        fs::write(&hostile, changed.to_string()).unwrap();
+        let error = Project::load(&hostile).unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+    // Given.
+    let mut wrong = project.clone();
+    wrong.arranged.themes[0].layers[0].layer = 2;
+    let error = wrong.save(&hostile, true).unwrap_err().to_string();
+    assert!(
+        error.contains("map theme 1 names a layer that the project does not have, or one twice"),
+        "{error}"
+    );
+}
+
+#[test]
 fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other() {
     let (folder, file, mut project) = survey();
     let web = Web::new(None);
@@ -478,6 +643,7 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
             row(false, 1, 0),
             row(true, 2, 0),
         ],
+        ..Default::default()
     };
     assert_eq!(draw(&project).rgba, with.rgba);
     project.arranged.groups[1].is_visible = false;

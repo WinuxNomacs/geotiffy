@@ -308,6 +308,9 @@ struct App {
     to_find: VecDeque<(LayerId, Option<Area>)>,
     renaming: layers::Renaming,
     scales_typed: layers::ScalesTyped,
+    /// Whether the panel "Layers" lists the map themes.
+    themes_open: bool,
+    theme_renaming: layers::ThemeRenaming,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -547,6 +550,8 @@ impl App {
             to_find: VecDeque::new(),
             renaming: None,
             scales_typed: None,
+            themes_open: false,
+            theme_renaming: None,
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -631,10 +636,14 @@ impl App {
             Some((_, chosen)) => self.ask_for_new_layer(chosen, &context, frame),
             None => {}
         }
-        if self.panels[LAYERS].pressed.take() == Some("New group") {
-            let name = self.map.new_group_name();
-            let group = self.map.add_group(name.clone());
-            self.renaming = Some((geotiffy_core::Listed::Group(group), name));
+        match self.panels[LAYERS].pressed.take() {
+            Some("New group") => {
+                let name = self.map.new_group_name();
+                let group = self.map.add_group(name.clone());
+                self.renaming = Some((geotiffy_core::Listed::Group(group), name));
+            }
+            Some("Themes") => self.themes_open = true,
+            _ => {}
         }
         // After the map, so that it belongs to the view that is seen.
         self.show_status(
@@ -764,6 +773,8 @@ impl App {
             lent,
             scale,
             scales_typed: &mut self.scales_typed,
+            themes_open: &mut self.themes_open,
+            theme_renaming: &mut self.theme_renaming,
             opening: opening
                 .chain(of_project)
                 .chain(self.waiting.iter().map(PathBuf::as_path))
@@ -1536,6 +1547,16 @@ impl App {
                 self.map.move_row(row, to);
             }
             Action::Ungroup(group) => self.map.ungroup(group),
+            Action::UseTheme(theme) => {
+                for (layer, style) in self.map.use_theme(&theme) {
+                    match style {
+                        geotiffy_core::Styled::Raster(style) => self.change_style(layer, *style),
+                        geotiffy_core::Styled::Vector(style) => {
+                            self.change_vector_style(layer, *style, context);
+                        }
+                    }
+                }
+            }
             Action::RemoveGroup(group) => {
                 let layers = self.map.layers_in(group);
                 self.leave(Leaving::RemoveGroup(group), context);

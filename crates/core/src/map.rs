@@ -24,6 +24,8 @@ pub struct Map {
     /// The rows of the list of layers from the top down: each group's row comes right before its own rows, one deeper.
     rows: Vec<RowAt>,
     groups: Vec<Group>,
+    /// Map themes, in the order they were made.
+    pub(crate) themes: Vec<crate::theme::Theme>,
     last_id: u64,
 }
 
@@ -378,8 +380,15 @@ impl Map {
     }
 
     /// Live layers worked out from one layer are worked out from another from now on, which takes its place, and the layers
-    /// that it shaded are shaded by the other.
+    /// that it shaded are shaded by the other. Map themes show the other as they showed the one.
     pub fn replace_source(&mut self, old: LayerId, new: LayerId) {
+        for theme in &mut self.themes {
+            for kept in &mut theme.layers {
+                if kept.layer == old {
+                    kept.layer = new;
+                }
+            }
+        }
         for layer in &mut self.layers {
             if let Some((heights, _)) = &mut layer.shade
                 && *heights == old
