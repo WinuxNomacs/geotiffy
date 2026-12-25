@@ -795,6 +795,14 @@ impl App {
         {
             self.toggling = Some(super::BOOKMARKS);
         }
+        let is_open = self.panels_open[super::WHOLE_MAP];
+        let whole = egui::Button::new("Whole map").selected(is_open);
+        if (ui.add(whole))
+            .on_hover_text("Every layer, small, with the place of each view on it")
+            .clicked()
+        {
+            self.toggling = Some(super::WHOLE_MAP);
+        }
         ui.separator();
         for (text, kind, hint) in [
             (
