@@ -602,7 +602,13 @@ Progress (on `maps-for-print-2`):
   printed 256 rows at a time). The window draws the placed labels with egui; `picture_on` prints them; the window's "Save picture" in 3D
   places them at pixel size and prints them too. Tests: placement and printing in the core, a raised point labelled and a hidden one
   not in `picture_on`, the window's saved picture has the letters it shows; each seen to fail on a break.
-- **Next:** `picture --view` and `--bookmark` with a 3D camera; Python.
+- **Built and tested, 2026-12-25: `picture --view 1|2`, and `--bookmark` with a camera.** `Project::as_drawn(view, theme, bookmark)`
+  in the core says what a picture draws: as it is from above; a view as the window kept it, from above or in 3D, with its map theme
+  (`--theme` takes its place); at a bookmark, its place from above, or its camera when it was kept in 3D, over the heights of the view's
+  3D view, or else of the top raster layer. A picture in 3D is `--size` wide and two thirds of that high, on a graphics card where there
+  is one (`scene::card(false)`); decorations are left out of it, with a note. Tests: `as_drawn` in the core, and the command, each seen
+  to fail on a break (the test of the command was made stronger when the camera's break passed it).
+- **Next:** Python (`project.picture(path, view=)` and bookmarks); then the measurements (wheel size, a fork, el9 Mesa) and the documents.
 
 ## Planning: the map, arranged
 

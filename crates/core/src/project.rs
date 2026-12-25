@@ -1148,6 +1148,73 @@ impl Project {
         }
         Ok(project)
     }
+
+    /// The project as a picture draws it, with its 3D view when it is seen in 3D. Without a `view`, as it is from above; with
+    /// one, 1 or 2, as that view of the window was kept, from above or in 3D, with its map theme. A `theme` takes the place
+    /// of that of the view. At a `bookmark`, the place it keeps from above, or its camera when it was kept in 3D, over the
+    /// heights of the view's 3D view, or else of the top raster layer.
+    pub fn as_drawn(
+        &self,
+        view: Option<usize>,
+        theme: Option<&str>,
+        bookmark: Option<&str>,
+    ) -> Result<(Project, Option<ProjectScene>)> {
+        let mut project = self.clone();
+        let (scene, kept_theme) = match view {
+            None => (None, None),
+            Some(1) => (self.scene, self.views.theme.clone()),
+            Some(2) => {
+                let Some(second) = &self.views.second else {
+                    return Err(Error::new("the project has one view, and no view 2"));
+                };
+                project.view = second.view;
+                (second.scene, second.theme.clone())
+            }
+            Some(view) => {
+                return Err(Error::new(format!(
+                    "a project has views 1 and 2, and no view {view}"
+                )));
+            }
+        };
+        if let Some(theme) = theme.or(kept_theme.as_deref()) {
+            project = project.with_theme(theme)?;
+        }
+        let Some(name) = bookmark else {
+            return Ok((project, scene));
+        };
+        let at = project.at_bookmark(name)?;
+        let kept = (self.arranged.bookmarks.iter()).find(|bookmark| bookmark.name == name);
+        let camera = match kept {
+            Some(kept) => kept.camera_in(at.crs.as_ref())?,
+            None => None,
+        };
+        let Some(camera) = camera else {
+            return Ok((at, None));
+        };
+        let scene = match scene {
+            Some(scene) => ProjectScene { camera, ..scene },
+            None => {
+                let is_raster = |layer: &ProjectLayer| {
+                    matches!(
+                        layer.content,
+                        LayerContent::File { .. } | LayerContent::Live { .. }
+                    )
+                };
+                let Some(heights) = at.layers.iter().position(is_raster) else {
+                    return Err(Error::new(format!(
+                        "the bookmark {name} was kept in 3D, and the project has no raster layer for its heights"
+                    )));
+                };
+                ProjectScene {
+                    heights,
+                    camera,
+                    exaggeration: 1.0,
+                    is_lit: true,
+                }
+            }
+        };
+        Ok((at, Some(scene)))
+    }
 }
 
 impl PlacedRaster {

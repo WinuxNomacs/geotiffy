@@ -47,9 +47,12 @@ pub struct Arguments {
     /// The map theme of a project to draw, by its name: which layers and groups it shows, with their opacities and styles
     #[arg(long, value_name = "NAME")]
     theme: Option<String>,
-    /// A bookmark of a project, by its name: the place to draw, seen from above
+    /// A bookmark of a project, by its name: the place to draw, seen from above, or with its camera when it was kept in 3D
     #[arg(long, value_name = "NAME")]
     bookmark: Option<String>,
+    /// A view of a project, 1 or 2, drawn as it was kept: from above, or in 3D
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=2))]
+    view: Option<u8>,
     /// A scale bar at the bottom left, in metric units, or as given after an equals sign: --scale-bar=imperial or nautical
     #[arg(long, value_name = "UNITS", num_args = 0..=1, require_equals = true, default_missing_value = "metric")]
     scale_bar: Option<String>,
@@ -168,6 +171,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if arguments.bookmark.is_some() && !is_project {
         return Err("--bookmark is for a project only".into());
     }
+    if arguments.view.is_some() && !is_project {
+        return Err("--view is for a project only".into());
+    }
     let is_raster = !is_project && Contents::names_raster(&arguments.file, named)?;
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
@@ -175,7 +181,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 "a project has the styles of its layers, so --style is for a file only".into(),
             );
         }
-        let mut project = Project::load(&arguments.file)?;
+        let project = Project::load(&arguments.file)?;
         let computers = project.other_computers(&std::path::absolute(&arguments.file)?);
         if !computers.is_empty() && !arguments.other_computers {
             return Err(format!(
@@ -185,17 +191,26 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             )
             .into());
         }
-        if let Some(theme) = &arguments.theme {
-            project = project.with_theme(theme)?;
-        }
-        if let Some(bookmark) = &arguments.bookmark {
-            project = project.at_bookmark(bookmark)?;
-        }
+        let view = arguments.view.map(usize::from);
+        let (theme, bookmark) = (arguments.theme.as_deref(), arguments.bookmark.as_deref());
+        let (mut project, scene) = project.as_drawn(view, theme, bookmark)?;
         project.arranged.decorations = arguments.decorations(&project.arranged.decorations)?;
         if let Some(basemap) = basemap {
             project.add_below(below(basemap));
         }
-        let picture = project.draw(size, &web(), &own, &mut |_| ControlFlow::Continue(()))?;
+        let go_on = &mut |_| ControlFlow::Continue(());
+        let picture = match scene {
+            None => project.draw(size, &web(), &own, go_on)?,
+            Some(scene) => {
+                if !project.arranged.decorations.is_empty() {
+                    output::note("decorations are drawn on maps seen from above, and not in 3D");
+                }
+                // Three wide for two high.
+                let size = (size, (size * 2 / 3).max(1));
+                let card = geotiffy_scene::card(false)?;
+                geotiffy_scene::picture_on(&card, &project, &scene, size, &web(), &own, go_on)?
+            }
+        };
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         (picture, files.map(Path::to_path_buf).collect())
     } else if Features::is_vector_file(&arguments.file) && !is_raster {
