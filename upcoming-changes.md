@@ -491,6 +491,32 @@ Progress (on `map-arranged`):
   before the cache (1512, Python 250) and after it (1512); Python on Windows 242. Merged into `main`.
   Next: part 3, groups and map themes, on branch `map-arranged-3`.
 
+Plan of part 3, groups and map themes (drafted 2026-12-24, on `map-arranged-3`), within the user's decisions above:
+- **The core keeps the tree.** `Map` keeps its flat list of layers from the top down, which everything that draws reads, and beside
+  it the rows of "Layers" in order: a group's row comes before its own rows, layers and groups, which follow it without a gap. The
+  flat list always follows the rows. A group has a name, is shown or hidden, open or folded, and may be empty, as in QGIS. A layer in
+  a hidden group, at any depth, is not drawn: `Layer::is_seen_at` asks it, so every place that draws follows without a change.
+  Moving a row moves a group with all its rows; a drop decides the group the row lands in (that of the row it lands under, or the
+  group itself when it lands right under an open group's row). A group cannot go into itself. Removing a group removes its layers
+  too, after the same question about edits as removing a layer.
+- **The window.** "New group" in the menu of "Layers" puts an empty group on top, named "Group", "Group 2"..., renamed by a
+  double click as a layer is. A group's row: the drag handle, its box (shown), a triangle (open or folded), its name, and its "..."
+  menu: "Rename", "Remove group and its layers", "Ungroup" (its rows take its place). The rows of a group are indented under it.
+- **Map themes.** A theme keeps, for each layer, shown, opacity and style, and for each group, shown. "Themes" in the menu of
+  "Layers" lists them: choosing one brings it back; "Save as a theme..." names a new one; each theme has "Update" (from the map as
+  it is now), "Rename" and "Delete". A layer that a theme does not know, added after it, is hidden when the theme is chosen, as in
+  QGIS; a layer that is gone is left out of it. The menu shows the theme in use while the map matches it.
+- **Projects** (version 7): `layers` may hold a group, `{ "group": { "name": "Survey", "shown": true, "open": true, "layers": [...] } }`,
+  at any depth; `layer` in sources, shading and the scene still counts the layers from the top, from 1, inside groups too.
+  `"themes": [{ "name": "Ground", "layers": [{ "layer": 1, "shown": true, "opacity": 1, "style": {...} }], "groups": [{ "group": 1,
+  "shown": false }] }]`, groups counted from the top, from 1. `geotiffy picture project.geotiffy --theme Ground` draws a theme.
+- **Python:** `geotiffy.Group("Survey", [layer, ...], visible=True)` inside `Project([...])` and inside other groups; `project.layers`
+  stays the flat list, `project.groups` the groups; `project.themes` a dictionary of name to `geotiffy.Theme`, made with
+  `project.theme()` from the layers as they are, and `project.picture(theme="Ground")`.
+- **Tests:** drawing with a group hidden, nested too; moves into, out of and between groups, a group moved as one, never into
+  itself; a group removed with its layers; themes saved, chosen, updated, renamed, deleted, with a layer added after and one gone;
+  projects kept and read, older programs refusing; `picture --theme`, and a theme not in the project named in the error; Python.
+
 ## Planning: vector layers, editing and analysis
 
 Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
