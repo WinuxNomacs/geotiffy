@@ -125,8 +125,8 @@ pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use decorations::{
-    Caption, DEGREES, Decorations, Degrees, Grid, LONGEST_CAPTION, Mark, North, NorthArrow, Place,
-    ScaleBar, Sketch, Units,
+    Caption, DEGREES, Decorations, Decorator, Degrees, Grid, LONGEST_CAPTION, Mark, North,
+    NorthArrow, Place, ScaleBar, Sketch, Units,
 };
 pub use description::{BandDescription, Description};
 pub use distance::{DistanceToCells, MadeDistance};

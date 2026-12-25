@@ -294,6 +294,35 @@ impl Decorations {
 
     /// Where everything goes over a view of `area` on a map in `crs`, `size` points wide and high.
     pub fn sketch(&self, area: Area, crs: Option<&Crs>, size: (f32, f32)) -> Sketch {
+        Decorator::new(crs).sketch(self, area, size)
+    }
+}
+
+/// What sketches need of a map's coordinate system, made once for many of them: making it takes longer than placing
+/// everything.
+pub struct Decorator {
+    crs: Option<Crs>,
+    ruler: Ruler,
+    /// The system of a grid by its code, once one was asked for.
+    grid: Option<(Option<u32>, Result<GridSystem, String>)>,
+}
+
+impl Decorator {
+    pub fn new(crs: Option<&Crs>) -> Decorator {
+        Decorator {
+            crs: crs.cloned(),
+            ruler: Ruler::new(crs).unwrap_or_else(|_| Ruler::new(None).expect("a flat ruler")),
+            grid: None,
+        }
+    }
+
+    /// Whether it is for a map in this system.
+    pub fn is_for(&self, crs: Option<&Crs>) -> bool {
+        self.crs.as_ref() == crs
+    }
+
+    /// Where everything goes over a view of `area`, `size` points wide and high.
+    pub fn sketch(&mut self, decorations: &Decorations, area: Area, size: (f32, f32)) -> Sketch {
         let mut sketch = Sketch::default();
         let is_real = size.0 >= 1.0
             && size.1 >= 1.0
@@ -301,26 +330,37 @@ impl Decorations {
             && size.1.is_finite()
             && area.width() > 0.0
             && area.height() > 0.0;
-        if self.is_empty() || !is_real {
+        if decorations.is_empty() || !is_real {
             return sketch;
         }
         let view = View { area, size };
-        let ruler = Ruler::new(crs).unwrap_or_else(|_| Ruler::new(None).expect("a flat ruler"));
-        if let Some(grid) = &self.grid {
-            grid.sketch(&view, crs, &mut sketch);
+        if let Some(grid) = &decorations.grid {
+            let is_known = (self.grid.as_ref()).is_some_and(|(epsg, _)| *epsg == grid.epsg);
+            if !is_known {
+                self.grid = Some((grid.epsg, grid.system(self.crs.as_ref())));
+            }
+            match &self.grid.as_ref().expect("made above").1 {
+                Ok(system) => grid.sketch(&view, system, &mut sketch),
+                Err(note) => sketch.notes.push(note.clone()),
+            }
         }
+        let ruler = &self.ruler;
         // From the edge inwards, in this order.
         let mut items: Vec<(Place, Item)> = Vec::new();
-        if let Some(title) = self.title.as_ref().filter(|it| !it.text.trim().is_empty()) {
+        if let Some(title) = decorations
+            .title
+            .as_ref()
+            .filter(|it| !it.text.trim().is_empty())
+        {
             items.push((title.place, Item::caption(&title.text, TITLE_SIZE)));
         }
-        if let Some(arrow) = &self.north_arrow {
-            let (turn, note) = arrow.turn(&view, &ruler);
+        if let Some(arrow) = &decorations.north_arrow {
+            let (turn, note) = arrow.turn(&view, ruler);
             sketch.notes.extend(note);
             items.push((arrow.place, Item::north_arrow(turn)));
         }
-        if let Some(bar) = &self.scale_bar {
-            match bar.item(&view, &ruler) {
+        if let Some(bar) = &decorations.scale_bar {
+            match bar.item(&view, ruler) {
                 Ok((item, note)) => {
                     sketch.notes.extend(note);
                     items.push((bar.place, item));
@@ -328,7 +368,11 @@ impl Decorations {
                 Err(note) => sketch.notes.push(note),
             }
         }
-        if let Some(note) = self.note.as_ref().filter(|it| !it.text.trim().is_empty()) {
+        if let Some(note) = decorations
+            .note
+            .as_ref()
+            .filter(|it| !it.text.trim().is_empty())
+        {
             items.push((note.place, Item::caption(&note.text, SMALL_SIZE)));
         }
         let mut reached = [MARGIN; 6];
@@ -709,15 +753,8 @@ struct Lines {
 }
 
 impl Grid {
-    fn sketch(&self, view: &View, crs: Option<&Crs>, sketch: &mut Sketch) {
-        let system = match self.system(crs) {
-            Ok(system) => system,
-            Err(note) => {
-                sketch.notes.push(note);
-                return;
-            }
-        };
-        let Some(range) = range(view, &system) else {
+    fn sketch(&self, view: &View, system: &GridSystem, sketch: &mut Sketch) {
+        let Some(range) = range(view, system) else {
             sketch.notes.push(
                 "there is no grid: its coordinate system does not reach this part of the map"
                     .to_owned(),
@@ -820,7 +857,7 @@ impl Grid {
             }
         }
         if self.coordinates {
-            self.label(&meridians, &parallels, &system, size, sketch);
+            self.label(&meridians, &parallels, system, size, sketch);
         }
     }
 

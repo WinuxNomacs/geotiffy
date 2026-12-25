@@ -4,8 +4,8 @@
 use std::ops::ControlFlow;
 
 use geotiffy_core::{
-    Area, Caption, Crs, DEGREES, Decorations, Degrees, Grid, LayerContent, Mark, North, NorthArrow,
-    Place, Project, ProjectLayer, Raster, ScaleBar, Sketch, Units, Web, convert_points,
+    Area, Caption, Crs, DEGREES, Decorations, Decorator, Degrees, Grid, LayerContent, Mark, North,
+    NorthArrow, Place, Project, ProjectLayer, Raster, ScaleBar, Sketch, Units, Web, convert_points,
 };
 
 /// UTM zone 31 north, whose middle is at 3 degrees east.
@@ -616,4 +616,38 @@ fn a_project_keeps_its_decorations_and_only_then_is_of_version_8() {
     let mut expected = project.arranged.decorations.clone();
     expected.title.as_mut().unwrap().text = "Hills".to_owned();
     assert_eq!(opened.arranged.decorations, expected);
+}
+
+#[test]
+fn a_decorator_kept_for_many_views_draws_what_a_new_one_would() {
+    let crs = Crs::from_epsg(ZONE).unwrap();
+    let size = (800.0, 600.0);
+    let mut decorator = Decorator::new(Some(&crs));
+    assert!(decorator.is_for(Some(&crs)));
+    assert!(!decorator.is_for(None));
+    let everything = |epsg| Decorations {
+        grid: Some(Grid {
+            epsg,
+            ..Default::default()
+        }),
+        ..scale_bar(Units::Metric)
+    };
+    // The grid's system changes between views, and changes back.
+    for (epsg, units_per_point) in [
+        (None, 2.0),
+        (Some(DEGREES), 5.0),
+        (Some(DEGREES), 3.0),
+        (None, 4.0),
+    ] {
+        let decorations = everything(epsg);
+        let area = around(MIDDLE, units_per_point, size);
+        let kept = decorator.sketch(&decorations, area, size);
+        assert_eq!(kept, decorations.sketch(area, Some(&crs), size));
+        assert!(
+            texts(&kept)
+                .iter()
+                .any(|text| text.ends_with('°') || text.ends_with("°E"))
+                == epsg.is_some()
+        );
+    }
 }
