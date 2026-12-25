@@ -787,6 +787,14 @@ impl App {
         {
             self.here.history.forward(view);
         }
+        let is_open = self.panels_open[super::BOOKMARKS];
+        let bookmarks = egui::Button::new("Bookmarks").selected(is_open);
+        if (ui.add(bookmarks))
+            .on_hover_text("Places kept under names, to go back to")
+            .clicked()
+        {
+            self.toggling = Some(super::BOOKMARKS);
+        }
         ui.separator();
         for (text, kind, hint) in [
             (

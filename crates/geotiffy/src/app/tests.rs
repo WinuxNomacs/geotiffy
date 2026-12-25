@@ -16,6 +16,7 @@ use super::*;
 
 mod analysing;
 mod basemaps;
+mod bookmarks;
 mod comparing;
 mod contours;
 mod densities;

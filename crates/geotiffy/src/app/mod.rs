@@ -3,6 +3,7 @@ mod about_file;
 mod analysing;
 mod background;
 mod basemaps;
+mod bookmarks;
 mod canvas;
 mod chart;
 mod comparing;
@@ -363,6 +364,8 @@ struct App {
     panels: [Panel; PANELS],
     /// Those of the last frame, for what is drawn while they are being shown.
     panels_open: [bool; PANELS],
+    /// A panel that a button of the toolbar opens or closes, once the panels are back from being drawn.
+    toggling: Option<usize>,
     styling: Styling,
     exporting: Exporting,
     analysing: Analysing,
@@ -394,6 +397,9 @@ struct App {
     /// Whether the panel "Layers" lists the map themes.
     themes_open: bool,
     theme_renaming: layers::ThemeRenaming,
+    /// Places kept under names, which the project keeps.
+    bookmarks: Vec<geotiffy_core::Bookmark>,
+    bookmark_renaming: bookmarks::BookmarkRenaming,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -458,7 +464,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 8;
+const PANELS: usize = 9;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -468,6 +474,7 @@ const ANALYSE: usize = 4;
 const CHART: usize = 5;
 const EDIT: usize = 6;
 const TABLE: usize = 7;
+const BOOKMARKS: usize = 8;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -604,8 +611,10 @@ impl App {
                 Panel::for_chart("Chart"),
                 Panel::closed("Edit"),
                 Panel::for_chart("Table"),
+                Panel::closed("Bookmarks"),
             ],
             panels_open: [false; PANELS],
+            toggling: None,
             styling: Styling::default(),
             exporting: Exporting::new(),
             analysing: Analysing::new(),
@@ -626,6 +635,8 @@ impl App {
             scales_typed: None,
             themes_open: false,
             theme_renaming: None,
+            bookmarks: Vec::new(),
+            bookmark_renaming: None,
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -696,6 +707,9 @@ impl App {
             self.show_panel(index, ui, &mut actions);
         });
         self.panels = panels;
+        if let Some(index) = self.toggling.take() {
+            self.panels[index].is_open = !self.panels[index].is_open;
+        }
         match self.panels[LAYERS].chosen.take() {
             Some((0, chosen)) => {
                 self.choose_basemap(chosen);
@@ -814,6 +828,7 @@ impl App {
                 return;
             }
             EDIT => return self.show_editor(ui, actions),
+            BOOKMARKS => return self.show_bookmarks(ui),
             TABLE => {
                 let was_picking = self.table.is_picking();
                 (self.table).show(ui, &self.map, &mut self.vectors, actions);
