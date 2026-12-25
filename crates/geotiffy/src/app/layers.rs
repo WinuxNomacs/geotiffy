@@ -617,22 +617,25 @@ fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut S
     let Some((_, [closest, farthest])) = typed.as_mut() else {
         return;
     };
-    ui.label("Drawn only from 1:");
+    ui.label("Drawn only at the scales from:");
     let mut is_changed = false;
-    egui::Grid::new("scales").num_columns(3).show(ui, |ui| {
-        for (label, hint, field) in [
-            (
-                "Closest:",
-                "Hidden when zoomed in closer. Empty for no limit",
-                &mut *closest,
-            ),
-            (
-                "Farthest:",
-                "Hidden when zoomed out farther. Empty for no limit",
-                &mut *farthest,
-            ),
-        ] {
-            ui.label(label).on_hover_text(hint);
+    for (label, hint, field) in [
+        (
+            "Closest:",
+            "Hidden when zoomed in closer. Empty for no limit",
+            &mut *closest,
+        ),
+        (
+            "Farthest:",
+            "Hidden when zoomed out farther. Empty for no limit",
+            &mut *farthest,
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            let height = ui.spacing().interact_size.y;
+            ui.add_sized([64.0, height], egui::Label::new(label))
+                .on_hover_text(hint);
+            ui.label("1:");
             let edit = egui::TextEdit::singleline(field).desired_width(90.0);
             let response = ui.add(edit);
             name_field(&response, &format!("{label} 1:"), field);
@@ -648,9 +651,8 @@ fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut S
                 *field = three_digits(now);
                 is_changed = true;
             }
-            ui.end_row();
-        }
-    });
+        });
+    }
     let wanted = match (typed_scale(closest), typed_scale(farthest)) {
         (Ok(closest), Ok(farthest)) => Ok(Scales { closest, farthest }),
         _ => Err("A scale is a number, such as 25000 for 1:25000."),

@@ -480,7 +480,13 @@ Progress (on `map-arranged`):
   `the_scale_is_that_on_the_ground_in_any_projection` (map_tools.rs), `a_layer_is_drawn_only_at_its_scales...` (projects.rs), the
   window's `a_layer_is_drawn_only_between_the_scales_typed_in_its_menu` (map.rs) and `the_scale_of_the_3d_view...` (scene3d.rs),
   Python `test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps` and a live layer's scales kept. 14 breaks seen to fail at
-  their own assertions. clippy, fmt, ruff and mypy clean. Next: check-window, the full suites, merge.
+  their own assertions. clippy, fmt, ruff and mypy clean. `check-window` passed on Windows (exit 0x0); its pictures showed the
+  fields cut "95000" short in a grid, so each end now has a row of its own ("Closest: 1:" and a field 90 points wide), and
+  `press-buttons.ps1` now types a closest scale that hides the hills (`scales-out.png`). Full suite on Windows: 1514 of 1515
+  passed. The one failure, `overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round` (editing.rs, "Build
+  overviews" not found), passed 5 times alone and in 4 more runs of the window tests; it touches nothing of this part, but is not
+  yet seen on `main`, so it stays open: it ended at 1.4 s against 2.9 s for a pass, before the long build, which points at the
+  press after "Reload" (line 856). Next: the el9 suites, merge.
 
 ## Planning: vector layers, editing and analysis
 

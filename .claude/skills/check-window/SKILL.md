@@ -32,7 +32,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/
 
 Expect `console windows: none` and `exit code 0x0`. `0xC0000005` is a crash: the Application event log names the module.
 Then read the pictures: two bright hills, the grid around them and through a round hole at the top right, the panels
-"Layers" and "Results" on the left. `press-buttons.ps1` clicks on the map (`values.png`), gives the hills the ramp
+"Layers" and "Results" on the left. `press-buttons.ps1` clicks on the map (`values.png`), keeps the hills to the scales up to the one the map is at, with "Closest: 1:" and "Farthest: 1:" in their row, each a whole number (`scales.png`), then from 1:1000000, where the hills are not drawn and their row says "Not drawn at this scale" (`scales-out.png`), gives the hills the ramp
 batlow in the panel "Style" (`style.png`, and the lists it opens in `list-*.png`), shades them (`shaded.png`), shows
 them as classes, unique values (grey, since nearly every pixel has its own) and relief (`as-*.png`), opens "Finishing" (`finishing.png`), saves
 the style beside the file (`kept.png`) and elsewhere, loads it again (`loaded.png`, the relief), exports a drawn rectangle
