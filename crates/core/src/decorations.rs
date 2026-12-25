@@ -412,7 +412,14 @@ impl Decorator {
         let [left, top, right, bottom] = room;
         let mut reached = [MARGIN; 6];
         let mut placed = Vec::new();
-        let mut taken = Vec::new();
+        // What covers the view around the room, where the labels of the grid could not be read.
+        let mut taken = vec![
+            [0.0, 0.0, size.0, top],
+            [0.0, bottom, size.0, size.1],
+            [0.0, 0.0, left, size.1],
+            [right, 0.0, size.0, size.1],
+        ];
+        taken.retain(|[left, top, right, bottom]| right > left && bottom > top);
         for (place, item) in items {
             let index = Place::ALL.iter().position(|it| *it == place).unwrap_or(0);
             let x = match place {

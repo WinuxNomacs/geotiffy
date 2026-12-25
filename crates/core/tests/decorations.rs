@@ -545,6 +545,8 @@ fn the_grid_leaves_out_labels_under_other_decorations_which_keep_to_the_room_the
         .find(|it| it[1] < 100.0 && it[0] > 200.0)
         .unwrap();
     assert!((title[1] - 70.0).abs() < 1e-3, "{title:?}");
+    // No label of the grid under what covers the top, though a parallel lies there.
+    assert!(boxes.iter().all(|it| it[1] >= 60.0), "{boxes:?}");
     // The grid still covers the whole view.
     assert!(
         lines(&sketch)
