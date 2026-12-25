@@ -888,13 +888,14 @@ impl App {
     /// side of the window must be left to it.
     pub(super) fn show_credits(&self, context: &egui::Context, window: Rect) -> f32 {
         let mut credits: Vec<(&str, Option<&str>)> = Vec::new();
+        let scale = self.scale_now();
         for layer in self.map.layers() {
             let LayerData::Basemap(basemap) = &layer.data else {
                 continue;
             };
             let service = &basemap.service;
             let hidden = (self.basemaps).hidden(layer.id(), service, self.shown_crs());
-            let is_shown = layer.is_visible && layer.opacity > 0.0 && hidden.is_none();
+            let is_shown = layer.is_seen_at(scale) && hidden.is_none();
             let credit = (service.credit.as_str(), service.link.as_deref());
             if is_shown && !credit.0.is_empty() && !credits.contains(&credit) {
                 credits.push(credit);

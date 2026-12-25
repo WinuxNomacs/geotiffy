@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Area, Crs, Drawn, Number, PlacedRaster, Raster, Ruler, draw_map};
+use geotiffy_core::{
+    Area, Crs, Drawn, Number, POINTS_PER_METRE, PlacedRaster, Raster, Ruler, draw_map,
+};
 use tempfile::TempDir;
 use test_files::{HEIGHT, Hiding, WIDTH, value};
 
@@ -89,6 +91,24 @@ fn lengths_and_areas_are_those_on_the_ellipsoid() {
             "EPSG:{epsg}: {x}, {y}"
         );
     }
+}
+
+#[test]
+fn the_scale_is_that_on_the_ground_in_any_projection() {
+    // 45 degrees north, where Mercator's projection stretches by 1.41.
+    for (epsg, centre, unit) in [
+        (32631, (500_000.0, 4_982_950.4), 1.0004),
+        (3857, (333_958.5, 5_621_521.5), 1.415),
+    ] {
+        let ruler = Ruler::new(Some(&Crs::from_epsg(epsg).unwrap())).unwrap();
+        // One metre on the ground for each point.
+        let scale = ruler.scale(centre, unit).unwrap();
+        assert!(
+            (scale / POINTS_PER_METRE - 1.0).abs() < 0.005,
+            "EPSG:{epsg}: {scale}"
+        );
+    }
+    assert_eq!(Ruler::new(None).unwrap().scale((0.0, 0.0), 1.0), None);
 }
 
 #[test]

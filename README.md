@@ -246,6 +246,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   others), or the height of the ground on each corner, with corners along the edges so that a line follows it.
 - Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
   the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
+- "Scales" in the "..." menu of a layer draws it only between a closest and a farthest scale, typed or taken from the map as it is shown;
+  projects keep them.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in

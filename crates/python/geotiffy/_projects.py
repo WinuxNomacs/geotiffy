@@ -61,6 +61,7 @@ class Layer:
         within: float | None = None,
         shade: Layer | None = None,
         strength: float | None = None,
+        scales: tuple[float | None, float | None] = (None, None),
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -94,6 +95,9 @@ class Layer:
             they are. A hillshade that is shaded has the same light.
         strength: how much a shade lights and darkens the colours, from 0 to 1, where 1 is as much as a hillshade.
             Without it, 0.6, so that shadows do not hide what is shaded.
+        scales: the closest and the farthest scale the layer is drawn at, by how many times smaller than the earth the map
+            is: `(1000, 50000)` draws it from 1:1000 out to 1:50000, and either may be `None`. The scale of a picture is
+            that in its middle, with a pixel as long as a point of the window, 1/96 of an inch.
         """
         ways = [way for way in (formula, terrain, around) if way is not None]
         live = bool(ways)
@@ -187,6 +191,7 @@ class Layer:
         self.name = name if name is not None else self._usual_name()
         self.visible = visible
         self.opacity = opacity
+        self.scales = scales
         self.style = style
         self.crs = None if crs is None else to_crs(crs)
         self.columns = None if columns is None else tuple(columns)
@@ -214,7 +219,8 @@ class Layer:
             shows = repr(self.file) if self.basemap is None else f"basemap={self.basemap.name!r}"
         hidden = "" if self.visible else ", visible=False"
         shaded = "" if self.shade is None else f", shade={self.shade.name!r}"
-        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden}{shaded})"
+        scales = "" if tuple(self.scales) == (None, None) else f", scales={tuple(self.scales)!r}"
+        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden}{shaded}{scales})"
 
     @property
     def of(self) -> list[tuple[str, Layer]]:
@@ -291,6 +297,7 @@ class Layer:
             "name": str(self.name),
             "visible": bool(self.visible),
             "opacity": opacity,
+            "scales": to_scales(self.scales),
             "file": self._file,
             "style": to_look(None if isinstance(style, VectorStyle) else style),
             "basemap": to_service(self._basemap),
@@ -504,6 +511,14 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
     return project
 
 
+def to_scales(scales: tuple[float | None, float | None]) -> tuple[float | None, float | None]:
+    """The closest and the farthest scale, each a number or `None`."""
+    if not isinstance(scales, tuple | list) or len(scales) != 2:
+        raise TypeError(f"scales are the closest and the farthest, such as (1000, 50000), and not {scales!r}")
+    closest, farthest = (None if end is None else float(end) for end in scales)
+    return closest, farthest
+
+
 def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
     basemap = about["basemap"]
     style: Style | VectorStyle | None = None if about["style"] is None else json.loads(about["style"])
@@ -528,6 +543,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
             over=live["over"],
             around=live["around"],
             within=live["within"],
+            scales=tuple(about["scales"]),
         )._named([name for name, _ in live["sources"]])
     if about["vector"] is not None:
         style = VectorStyle._of(about["vector"])
@@ -538,6 +554,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
         opacity=about["opacity"],
         style=style,
         basemap=None if basemap is None else Basemap._of(basemap),
+        scales=tuple(about["scales"]),
     )
     layer.crs = None if about["assumed"] is None else Crs(*about["assumed"])
     layer.layer = about["layer"]

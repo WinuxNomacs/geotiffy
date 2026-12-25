@@ -5,6 +5,10 @@ param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 try {
   Start-Sleep -Seconds 2
   Click 1200 700; [Shot]::Save($h,"$Out\values.png"); 'clicked on the map'
+  # Drawn up to the scale it is at, then hidden from a closest scale farther than that, and drawn again at every scale.
+  Press 'More for hills'; Press 'Scales'; Press 'Farthest: now'; Start-Sleep 1; [Shot]::Save($h,"$Out\scales.png")
+  Press 'Every scale'; Enter-Number 'Closest: 1:' '1000000'; Start-Sleep 1; [Shot]::Save($h,"$Out\scales-out.png")
+  Press 'Every scale'; Press 'Done'
   Press 'More for hills'; Press 'Style'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
   Press 'Shade the relief'; [Shot]::Save($h,"$Out\shaded.png")
   foreach($kind in 'Classes','Unique values','Relief (hillshade)'){ Choose 'Show as:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\as-$kind.png") }

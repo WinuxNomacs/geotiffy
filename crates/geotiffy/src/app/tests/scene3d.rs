@@ -646,6 +646,21 @@ fn a_click_on_the_compass_turns_north_up() {
 }
 
 #[test]
+fn the_scale_of_the_3d_view_is_that_at_the_camera_target_and_follows_its_distance() {
+    let (_folder, mut window) = hills_in_3d();
+    let near = app(&mut window).scale_now().expect("a scale in 3D");
+    let shown = format!("1:{}", crate::app::status::three_digits(near));
+    window.get_by_label(&shown);
+    app(&mut window).scene.as_mut().unwrap().camera.distance *= 2.0;
+    window.run_steps(3);
+    let far = app(&mut window).scale_now().unwrap();
+    // The camera looks down at a slant, so twice as far is about, not exactly, twice the scale.
+    assert!((far / near - 2.0).abs() < 0.1, "{near} then {far}");
+    let shown = format!("1:{}", crate::app::status::three_digits(far));
+    window.get_by_label(&shown);
+}
+
+#[test]
 fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     let (_folder, path) = hills();
     let server = TileServer::of_tiles();

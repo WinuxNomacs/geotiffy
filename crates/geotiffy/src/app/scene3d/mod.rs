@@ -1398,7 +1398,8 @@ impl App {
     /// The layers that lie over the ground of the 3D view, from the bottom up, as the 2D map shows them.
     fn draped(&self) -> Vec<Draped> {
         let layers = self.map.layers().iter().rev();
-        let seen = layers.filter(|layer| layer.is_visible && layer.opacity > 0.0);
+        let scale = self.scale_now();
+        let seen = layers.filter(|layer| layer.is_seen_at(scale));
         let draped = seen.filter_map(|layer| {
             let (id, opacity) = (layer.id(), layer.opacity);
             match &layer.data {
@@ -1457,7 +1458,8 @@ impl App {
     /// The vector layers that the 3D view may draw above the ground, from the bottom up: those shown that do not lie on it.
     fn liftings(&self, scene: &Scene) -> Vec<Lifting> {
         let layers = self.map.layers().iter().rev();
-        let seen = layers.filter(|layer| layer.is_visible && layer.opacity > 0.0);
+        let scale = self.scale_now();
+        let seen = layers.filter(|layer| layer.is_seen_at(scale));
         let heights = self.shown.get(&scene.layer);
         let liftings = seen.filter_map(|layer| {
             let LayerData::Vector(vector) = &layer.data else {

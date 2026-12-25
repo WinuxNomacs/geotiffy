@@ -711,6 +711,9 @@ lit.save_picture("lit.png", 1000)
   such layer has another colour. For a file that
   names no coordinate system, `Layer("plan.dxf", crs=25833)` says what its numbers are in; without it they are taken to be in the system
   of the map.
+- `Layer("roads.geojson", scales=(None, 50000))` draws a layer only at the scales from the closest to the farthest, here up to 1:50000,
+  both included; `None` leaves an end open. The scale is that in the middle of the picture, where a pixel counts as a point of a window
+  (1/96 inch). The window does the same with "Scales" in the "..." menu of a layer. Earlier versions of Geotiffy refuse a project with them.
 - A project file names its files and holds their styles, not their pixels or shapes.
 - A project that someone gives you can name any address and any computer. A basemap that Geotiffy does not know is left out, with a
   warning, until your script puts its own `Basemap` into the layers. Files on other computers are refused unless you open the project with

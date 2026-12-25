@@ -148,6 +148,7 @@ fn project_with(service: Service) -> (TempDir, PathBuf) {
     let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let raster = geotiffy_core::Raster::open(&path).unwrap();
     let layer = |name: &str, content| ProjectLayer {
+        scales: Default::default(),
         shade: None,
         name: name.into(),
         is_visible: true,
@@ -375,6 +376,7 @@ fn a_basemap_in_a_hidden_place_of_a_project_is_not_asked_about() {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            scales: Default::default(),
             shade: None,
             name: "Below".into(),
             is_visible,

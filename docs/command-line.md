@@ -1839,13 +1839,18 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   `layer` counts from the top, from 1, and is another raster or live layer, also a hidden one; `band` is that of its heights; `strength`
   goes from 0 to 1, where 1 lights and darkens as much as a hillshade; `light` is as for a live hillshade. Where the heights have no data
   or do not reach, the colours stay as they are.
+- `scales` keeps a layer to some scales of the map: `"scales": { "closest": 1000, "farthest": 50000 }` draws it from 1:1000 to
+  1:50000, both included. Either may be left out, which leaves that end open. A scale is how many times smaller than the ground the map
+  is, in the middle of what is drawn, above 0 and at most a million million; the closest is not the larger number. The map of a picture
+  counts a pixel as a point of a window, 1/96 inch. A layer not drawn at a scale still counts for the part of the map a picture shows.
+  On a map whose scale is not known, as one without a coordinate system, a layer is drawn at every scale.
 - `scene` is there when the map is seen in 3D: `"scene": { "layer": 2, "target": [500250, 4499700], "height": 85.5, "heading": 30,
   "tilt": 55, "distance": 900, "exaggeration": 1.5, "light": true }`. `layer` gives the heights and counts from the top, from 1, a raster or
   a live layer, also a hidden one. The camera looks at `target`, in the coordinate system of the map, at `height` in the units of the
   heights, from `distance` metres away, `heading` degrees clockwise from north, and `tilt` degrees from straight down (at most about 83).
   `exaggeration` (0.1 to 20) raises the heights, and `light` lights the ground as a relief. The window opens such a project in 3D;
   `picture` draws its map from above.
-- A project with a live terrain over a distance, a live curvature or a live statistic around each pixel is version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- A project with a layer kept to some scales is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

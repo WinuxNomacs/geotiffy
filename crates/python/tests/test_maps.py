@@ -338,6 +338,36 @@ def test_a_project_is_saved_and_opened_again(tiles, hills, island, tmp_path, mon
         geotiffy.open_project(again).picture()
 
 
+def test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps(hills, tmp_path):
+    # The hills are 3000 m wide: on 300 pixels, of a window's points, the map is at about 1:37800; on 150, at 1:75600.
+    layer = geotiffy.Layer(hills, scales=(None, 50000))
+    assert layer.scales == (None, 50000) and repr(layer).endswith("scales=(None, 50000))")
+    project = geotiffy.Project([layer])
+    assert project.picture(300)[..., 3].any() and not project.picture(150)[..., 3].any()
+    layer.scales = [50000, None]
+    assert not project.picture(300)[..., 3].any() and project.picture(150)[..., 3].any()
+    path = tmp_path / "site.geotiffy"
+    project.save(path)
+    assert json.loads(path.read_text("utf-8"))["geotiffy_project"] == 7
+    assert geotiffy.open_project(path).layers[0].scales == (50000, None)
+    # Only a project with scales needs a program that knows them.
+    layer.scales = (None, None)
+    project.save(path, overwrite=True)
+    assert json.loads(path.read_text("utf-8"))["geotiffy_project"] < 7
+    assert "scales" not in repr(geotiffy.open_project(path).layers[0])
+
+    for scales, error, message in [
+        ((0, None), geotiffy.Error, "not a number above 0"),
+        ((None, float("nan")), geotiffy.Error, "not a number above 0"),
+        ((5000, 1000), geotiffy.Error, "closest scale that is farther than its farthest"),
+        ("1:1000", TypeError, "the closest and the farthest"),
+        ((1000,), TypeError, "the closest and the farthest"),
+    ]:
+        layer.scales = scales
+        with pytest.raises(error, match=message):
+            project.picture()
+
+
 def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights(hills, island, tmp_path):
     file = tmp_path / "site.geotiffy"
     geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)]).save(file)
@@ -453,7 +483,9 @@ def test_live_layers_of_a_project_are_drawn_saved_and_opened_again(hills, tmp_pa
     ground = geotiffy.Layer(hills, visible=False)
     slope = geotiffy.Layer(terrain="slope", of=ground, visible=False)
     difference = geotiffy.Layer(formula='"hills@1" - slope', of={"hills": ground, "slope": slope})
-    shade = geotiffy.Layer(terrain="hillshade", of=ground, several_sides=True, height=30, visible=False)
+    shade = geotiffy.Layer(
+        terrain="hillshade", of=ground, several_sides=True, height=30, visible=False, scales=(1000, 5000)
+    )
     # Each lies above what it is worked out from, which a project allows.
     project = geotiffy.Project([difference, shade, slope, ground])
     assert (slope.name, difference.name) == ("Slope of hills", '"hills@1" - slope')
@@ -478,6 +510,7 @@ def test_live_layers_of_a_project_are_drawn_saved_and_opened_again(hills, tmp_pa
     [difference, shade, slope, ground] = opened.layers
     assert difference.of == [("hills", ground), ("slope", slope)] and slope.of == [("hills", ground)]
     assert (shade.terrain, shade.name, shade.visible) == ("hillshade", "Hillshade of hills", False)
+    assert shade.scales == (1000, 5000) and slope.scales == (None, None)
     assert np.array_equal(opened.picture(300), expected)
     again = tmp_path / "again.geotiffy"
     opened.save(again)

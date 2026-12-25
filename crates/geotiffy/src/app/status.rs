@@ -9,9 +9,6 @@ use super::view::View;
 
 pub const HEIGHT: f32 = 24.0;
 
-/// Screens differ. This is what map programs agree on: 96 points to an inch.
-const POINTS_PER_METRE: f64 = 96.0 / 0.0254;
-
 pub struct Status<'a> {
     /// The place under the pointer.
     pub pointer: Option<(f64, f64)>,
@@ -68,15 +65,6 @@ impl Status<'_> {
     }
 }
 
-/// How many times smaller the map is than the earth, in the middle of the view.
-pub fn scale(ruler: &Ruler, view: View) -> Option<f64> {
-    const HALF: f64 = 50.0;
-    let (x, y) = view.centre;
-    let ends = [(x - HALF * view.scale, y), (x + HALF * view.scale, y)];
-    let length = ruler.length(&ends).filter(|length| length.in_metres)?;
-    (length.value > 0.0).then(|| length.value / (2.0 * HALF) * POINTS_PER_METRE)
-}
-
 /// With as many decimals as a point of the window can tell apart.
 pub fn place_text((x, y): (f64, f64), scale: f64) -> String {
     let decimals = (-scale.log10()).ceil().clamp(0.0, 9.0) as usize;
@@ -93,7 +81,7 @@ pub fn degrees_text((longitude, latitude): (f64, f64)) -> String {
     )
 }
 
-fn three_digits(value: f64) -> String {
+pub fn three_digits(value: f64) -> String {
     let step = 10_f64.powf(value.log10().floor() - 2.0).max(1.0);
     format!("{:.0}", (value / step).round() * step)
 }
@@ -112,36 +100,8 @@ mod tests {
     }
 
     #[test]
-    fn the_scale_is_that_on_the_ground_in_any_projection() {
-        // 45 degrees north, where Mercator's projection stretches by 1.41.
-        for (epsg, centre, unit) in [
-            (32631, (500_000.0, 4_982_950.4), 1.0004),
-            (3857, (333_958.5, 5_621_521.5), 1.415),
-        ] {
-            let ruler = Ruler::new(Some(&Crs::from_epsg(epsg).unwrap())).unwrap();
-            // One metre on the ground for each point.
-            let view = View {
-                centre,
-                scale: unit,
-            };
-            let scale = scale(&ruler, view).unwrap();
-            assert!(
-                (scale / POINTS_PER_METRE - 1.0).abs() < 0.005,
-                "EPSG:{epsg}: {scale}"
-            );
-        }
+    fn scales_are_rounded_to_three_digits() {
         assert_eq!(three_digits(25_123.0), "25100");
         assert_eq!(three_digits(37.4), "37");
-        let flat = Ruler::new(None).unwrap();
-        assert_eq!(
-            scale(
-                &flat,
-                View {
-                    centre: (0.0, 0.0),
-                    scale: 1.0
-                }
-            ),
-            None
-        );
     }
 }

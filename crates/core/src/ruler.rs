@@ -27,6 +27,9 @@ pub struct Measure {
     pub in_metres: bool,
 }
 
+/// Points of a window to the metre. Screens differ: this is what map programs agree on, 96 points to an inch.
+pub const POINTS_PER_METRE: f64 = 96.0 / 0.0254;
+
 /// A direction, in degrees clockwise from north, from 0 up to 360.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bearing {
@@ -94,6 +97,19 @@ impl Ruler {
         let line = line(map, places.iter().copied())?;
         // SAFETY: the line outlives the call.
         in_metres(unsafe { gdal_sys::OGR_G_GeodesicLength(line.c_geometry()) })
+    }
+
+    /// How many times smaller than the earth a map is, at a place where a point of the window is this long in units of
+    /// the map: by the length on the ellipsoid of 100 points across. `None` without a known place on the earth.
+    pub fn scale(&self, place: (f64, f64), units_per_point: f64) -> Option<f64> {
+        const HALF: f64 = 50.0;
+        let (x, y) = place;
+        let ends = [
+            (x - HALF * units_per_point, y),
+            (x + HALF * units_per_point, y),
+        ];
+        let length = self.length(&ends).filter(|length| length.in_metres)?;
+        (length.value > 0.0).then(|| length.value / (2.0 * HALF) * POINTS_PER_METRE)
     }
 
     /// Which way the shortest line from one place to another sets off. `None` when they are the same place, or one of

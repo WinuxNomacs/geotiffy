@@ -171,7 +171,8 @@ impl App {
             return None;
         }
         let reach = f64::from(SNAP) * scale;
-        let seen = (self.map.layers().iter()).filter(|it| it.is_visible && it.opacity > 0.0);
+        let shown_at = self.scale_now();
+        let seen = (self.map.layers().iter()).filter(|it| it.is_seen_at(shown_at));
         let mut best: Option<OnFeature> = None;
         for other in seen {
             let Some(Ok(placed)) = self.vectors.get(&other.id()).map(|it| &it.placed) else {

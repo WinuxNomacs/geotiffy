@@ -255,9 +255,10 @@ impl App {
             self.use_escape(context, has_keys);
         }
         if let Some(identified) = &self.identified {
+            let scale = self.scale_now();
             let is_shown = |layer: LayerId| {
                 let layer = self.map.layer(layer);
-                layer.is_some_and(|layer| layer.is_visible && layer.opacity > 0.0)
+                layer.is_some_and(|layer| layer.is_seen_at(scale))
             };
             identified.draw(&painter, window, placing, is_shown);
         }
@@ -360,7 +361,8 @@ impl App {
         let mut basemaps = Vec::new();
         let mut labelled = Vec::new();
         let layers = self.map.layers().iter().rev();
-        for layer in layers.filter(|layer| layer.is_visible && layer.opacity > 0.0) {
+        let scale = self.scale_now();
+        for layer in layers.filter(|layer| layer.is_seen_at(scale)) {
             let (id, opacity) = (layer.id(), layer.opacity);
             if let LayerData::Basemap(basemap) = &layer.data {
                 let (service, place) = (&basemap.service, (window, view));
