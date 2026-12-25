@@ -12,6 +12,7 @@ use crate::placed::PlacedRaster;
 use crate::profile::{ProfileValues, read_pixels, together};
 use crate::raster::Raster;
 use crate::relief::metres_of;
+use crate::ruler::compass;
 use crate::table::{Cell, Table};
 
 /// The most points that are checked at once.
@@ -217,21 +218,6 @@ impl Hint {
             ),
         }
     }
-}
-
-/// One of the eight directions of the compass.
-fn compass(bearing: f64) -> &'static str {
-    const NAMES: [&str; 8] = [
-        "north",
-        "north-east",
-        "east",
-        "south-east",
-        "south",
-        "south-west",
-        "west",
-        "north-west",
-    ];
-    NAMES[((bearing.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
 }
 
 impl SurveyedPoints {

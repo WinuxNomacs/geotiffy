@@ -333,7 +333,7 @@ impl App {
             painter.circle_stroke(at, 7.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
         }
         if let (Some(measuring), Some(measured)) = (&self.measuring, &self.measured) {
-            let text = super::measuring::text(measuring.kind, measured);
+            let text = super::measuring::label(measuring.kind, measured);
             measuring.draw(&painter, window, placing, self.pointer, &text);
             if context.input(|input| input.pointer.is_moving() || input.pointer.any_released()) {
                 // The panel with the results was drawn before this.

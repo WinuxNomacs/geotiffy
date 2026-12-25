@@ -1616,6 +1616,7 @@ dependencies = [
  "gdal-src",
  "gdal-sys",
  "geo",
+ "geographiclib-rs",
  "png",
  "quick-xml",
  "robust",

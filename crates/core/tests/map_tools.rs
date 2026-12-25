@@ -92,6 +92,67 @@ fn lengths_and_areas_are_those_on_the_ellipsoid() {
 }
 
 #[test]
+fn bearings_and_angles_are_those_on_the_ellipsoid() {
+    // The bearings from PROJ 9.8.1 (pyproj 3.8.0, `Geod(ellps="WGS84").inv`), and from its conversion out of UTM.
+    let degrees = Ruler::new(Some(&Crs::from_epsg(4326).unwrap())).unwrap();
+    let cases = [
+        ((3.0, 45.0), (3.1, 45.05), 54.779_201_405_8),
+        ((179.9, -16.0), (-179.9, -16.1), 117.369_375_994_1),
+        ((0.0, 89.9), (90.0, 89.9), 45.000_043_633_3),
+        ((10.0, 0.0), (10.0, 1.0), 0.0),
+        ((10.0, 1.0), (10.0, 0.0), 180.0),
+        ((10.0, 0.0), (9.0, 0.0), 270.0),
+    ];
+    for (from, to, expected) in cases {
+        let bearing = degrees.bearing(from, to).unwrap();
+        assert!(bearing.from_true_north);
+        assert!(
+            (bearing.degrees - expected).abs() < 1e-9,
+            "{from:?} to {to:?}: {bearing:?}"
+        );
+    }
+    assert_eq!(
+        degrees
+            .bearing((3.0, 45.0), (3.1, 45.05))
+            .unwrap()
+            .compass(),
+        "north-east"
+    );
+    assert_eq!(
+        degrees.bearing((10.0, 0.0), (9.0, 0.0)).unwrap().compass(),
+        "west"
+    );
+    assert_eq!(degrees.bearing((3.0, 45.0), (3.0, 45.0)), None);
+
+    // North on the grid of UTM is not true north away from the middle of the zone.
+    let utm = Ruler::new(Some(&Crs::from_epsg(32631).unwrap())).unwrap();
+    let [a, b, c] = [
+        (700_000.0, 5_000_000.0),
+        (700_000.0, 5_001_000.0),
+        (701_000.0, 5_001_000.0),
+    ];
+    let near = |measured: f64, expected: f64| (measured - expected).abs() < 1e-7;
+    let north = utm.bearing(a, b).unwrap().degrees;
+    assert!(near(north, 1.802_919_722_4), "{north}");
+    let east = utm.bearing(b, c).unwrap().degrees;
+    assert!(near(east, 91.803_344_084_0), "{east}");
+    let corner = utm.angle(a, b, c).unwrap();
+    assert!(near(corner, 89.999_859_064_1), "{corner}");
+    // A line straight on the grid bends a little on the earth, but not along the middle of the zone.
+    let on_grid = utm.angle(a, b, (700_000.0, 5_002_000.0)).unwrap();
+    assert!(near(on_grid, 179.999_718_188_1), "{on_grid}");
+    let middle = [
+        (500_000.0, 5_000_000.0),
+        (500_000.0, 5_001_000.0),
+        (500_000.0, 5_002_000.0),
+    ];
+    let straight = utm.angle(middle[0], middle[1], middle[2]).unwrap();
+    assert!(near(straight, 180.0), "{straight}");
+    assert_eq!(utm.bearing(a, (1e30, 1e30)), None);
+    assert_eq!(utm.angle(a, b, (1e30, 1e30)), None);
+}
+
+#[test]
 fn a_place_that_is_not_on_the_earth_has_no_length_and_no_longitude() {
     let ruler = Ruler::new(Some(&Crs::from_epsg(32631).unwrap())).unwrap();
     let nowhere = (1e30, 1e30);

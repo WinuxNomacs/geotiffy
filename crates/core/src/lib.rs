@@ -186,7 +186,7 @@ pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, W
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
 pub use report::{Block, Chart, ChartLine, Figure, Report, ReportTable};
-pub use ruler::{Measure, Ruler, crosses_itself};
+pub use ruler::{Bearing, Measure, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{
     CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT,

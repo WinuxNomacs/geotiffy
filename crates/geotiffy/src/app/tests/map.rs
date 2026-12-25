@@ -421,6 +421,48 @@ fn a_line_is_measured_while_it_is_drawn_and_survives_another_coordinate_system()
 }
 
 #[test]
+fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_corner() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    let measured = |window: &mut Window| {
+        window.run_steps(2);
+        let measured = app(window).measured.as_ref().unwrap();
+        (measured.bearing, measured.angle)
+    };
+    click(&mut window, "Measure length");
+    click_map(&mut window, 0.0, 0.0);
+    assert_eq!(measured(&mut window), (None, None));
+    assert!(window.query_by_label("Bearing").is_none());
+    // Towards the east, then down the window towards the south: near the middle of the zone, north is up.
+    click_map(&mut window, 100.0, 0.0);
+    let (bearing, angle) = measured(&mut window);
+    let east = bearing.unwrap();
+    assert!(
+        east.from_true_north && (east.degrees - 90.0).abs() < 0.05,
+        "{east:?}"
+    );
+    assert_eq!(angle, None);
+    let middle = app(&mut window).canvas.center();
+    window.hover_at(middle + vec2(100.0, 100.0));
+    let (bearing, angle) = measured(&mut window);
+    let south = bearing.unwrap().degrees;
+    assert!((south - 180.0).abs() < 0.05, "{south}");
+    let angle = angle.unwrap();
+    assert!((angle - 90.0).abs() < 0.05, "{angle}");
+    window.get_by_label("Bearing");
+    window.get_by_label_contains("°, south");
+    window.get_by_label("Angle");
+    window.get_by_label(&format!("{angle:.2}°"));
+    // A measured area has neither.
+    click(&mut window, "Measure area");
+    for (x, y) in [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)] {
+        click_map(&mut window, x, y);
+    }
+    assert_eq!(measured(&mut window), (None, None));
+    assert!(window.query_by_label("Bearing").is_none());
+}
+
+#[test]
 fn an_area_is_measured_and_an_outline_that_crosses_itself_is_pointed_out() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
