@@ -21,7 +21,8 @@ impl App {
         let window = ui.max_rect();
         self.here.canvas = window;
         let context = ui.ctx().clone();
-        let map = ui.interact(window, Id::unique("map"), egui::Sense::click_and_drag());
+        let id = Id::unique(("map", self.here.number));
+        let map = ui.interact(window, id, egui::Sense::click_and_drag());
         map.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Map"));
         if map.clicked() || map.dragged() {
             // Ends typing elsewhere, so that the keys move the map again.

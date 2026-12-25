@@ -125,6 +125,8 @@ struct KeptShapes {
 
 /// The 3D view of the map, over the heights of one raster layer.
 pub struct Scene {
+    /// The number of the view that it is shown in.
+    pub number: usize,
     /// The layer of the heights.
     pub layer: LayerId,
     band: usize,
@@ -199,6 +201,7 @@ impl Scene {
             exaggeration: 1.0,
         };
         Scene {
+            number: 0,
             layer,
             band,
             version,
@@ -855,6 +858,7 @@ impl Scene {
             backdrop: self.backdrop(background, ui.visuals().dark_mode),
             size: (size.0 as u32, size.1 as u32),
             read: self.to_read.take(),
+            number: self.number,
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
@@ -866,7 +870,7 @@ impl Scene {
                 true => format!("Part of it cannot be shown: {problem}"),
                 false => problem.clone(),
             };
-            egui::Area::new(egui::Id::unique("problem in 3D"))
+            egui::Area::new(egui::Id::unique(("problem in 3D", self.number)))
                 .fixed_pos(window.left_bottom() + egui::vec2(8.0, -40.0))
                 .show(&context, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -1051,7 +1055,7 @@ impl Scene {
         let response = ui
             .interact(
                 rect,
-                egui::Id::unique("compass in 3D"),
+                egui::Id::unique(("compass in 3D", self.number)),
                 egui::Sense::click(),
             )
             .on_hover_text("North. Click to turn north up");
@@ -1536,6 +1540,7 @@ impl App {
             .collect();
         scene.follow(shown.version, draped);
         scene.water = water;
+        scene.number = self.here.number;
         let wanted = scene.show(ui, map, window, self.background);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
@@ -1773,6 +1778,8 @@ struct Paint {
     size: (u32, u32),
     /// Where to put the picture of the frame, when it is wanted.
     read: Option<PictureSlot>,
+    /// The number of the view it is drawn in.
+    number: usize,
 }
 
 impl egui_wgpu::CallbackTrait for Paint {
@@ -1812,20 +1819,22 @@ impl egui_wgpu::CallbackTrait for Paint {
             tiles: &self.tiles,
             lifted: &self.lifted,
         };
+        let number = self.number;
         match &self.read {
-            None => renderer.draw(device, queue, encoder, &view),
+            None => renderer.draw_in(number, device, queue, encoder, &view),
             // Drawn at once, so that it can be read back before the window is.
             Some(slot) => {
                 let mut own =
                     device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                renderer.draw(device, queue, &mut own, &view);
-                let picture = renderer.read(device, queue, own);
+                renderer.draw_in(number, device, queue, &mut own, &view);
+                let picture = renderer.read_in(number, device, queue, own);
                 *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
             }
         }
-        if let Some((_, drawn)) = renderer.drawn() {
-            shower.show(device, drawn);
+        if let Some((_, drawn)) = renderer.drawn_in(number) {
+            shower.show(number, device, drawn);
         }
+        shower.keep_only(&renderer.views());
         Vec::new()
     }
 
@@ -1836,7 +1845,7 @@ impl egui_wgpu::CallbackTrait for Paint {
         resources: &egui_wgpu::CallbackResources,
     ) {
         if let Some(resources) = resources.get::<Resources>() {
-            resources.shower.paint(pass);
+            resources.shower.paint(self.number, pass);
         }
     }
 }

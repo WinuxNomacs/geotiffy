@@ -1,7 +1,7 @@
 //! Two layers beside each other on the map, on the two sides of a line that can be dragged.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
+    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
 };
 use geotiffy_core::{
     Area, Channel, Colours, LayerData, LayerId, Map, Range, RasterLayer, Rule, Style,
@@ -204,7 +204,7 @@ impl Comparing {
         };
         let middle = line[0].lerp(line[1], 0.5);
         let reach = Rect::from_center_size(middle, Vec2::splat(2.0 * GRIP));
-        let id = Id::unique("line between the layers");
+        let id = ui.scope_id().with("line between the layers");
         let handle = ui.interact(reach, id, Sense::drag());
         name(&handle, "Line between the layers");
         if handle.hovered() || handle.dragged() {

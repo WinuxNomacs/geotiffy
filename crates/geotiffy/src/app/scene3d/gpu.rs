@@ -157,6 +157,20 @@ struct Target {
     depth_view: wgpu::TextureView,
 }
 
+/// What a view draws with of its own: the uniforms of its frame and of its drawings, and what it is drawn into. Writes to
+/// the card's buffers all land before the frame is drawn, so two views that shared them would both be drawn as the last.
+struct Canvas<K> {
+    frame_buffer: wgpu::Buffer,
+    frame_group: wgpu::BindGroup,
+    draws: Draws,
+    lifts: Draws,
+    target: Option<Target>,
+    /// The layers drawn at their heights in its last frame, which stay on the card while a view draws them.
+    used: HashSet<K>,
+    /// The frame it was last drawn in. One not drawn in this frame nor the one before is gone, with its view.
+    last_frame: u64,
+}
+
 pub struct Renderer<K> {
     sky: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
@@ -166,22 +180,23 @@ pub struct Renderer<K> {
     glass: wgpu::RenderPipeline,
     lines: wgpu::RenderPipeline,
     points: wgpu::RenderPipeline,
-    frame_buffer: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
+    frame_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     heights_layout: wgpu::BindGroupLayout,
     picture_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
-    draws: Draws,
     lift_layout: wgpu::BindGroupLayout,
-    lifts: Draws,
+    /// Of each view, by its number.
+    canvases: HashMap<usize, Canvas<K>>,
     indices: wgpu::Buffer,
     index_count: u32,
     held: HashMap<Held<K>, OnCard>,
     shapes: HashMap<K, ShapesOnCard>,
     /// What is on the card, for whoever holds the heights and pictures until they are.
     on_card: Arc<Mutex<HashSet<Held<K>>>>,
-    target: Option<Target>,
     frame: u64,
+    /// The views drawn in this frame of the window. A view drawn again begins the next frame.
+    drawn_now: Vec<usize>,
 }
 
 /// The uniforms of the drawings of a frame, one after the other.
@@ -245,38 +260,16 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             label: Some("3D view: drawing of a tile"),
             entries: &[uniform(0, DRAW_BYTES, true)],
         });
-        let frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("3D view: frame"),
-            size: FRAME_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("3D view"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("3D view: frame"),
-            layout: &frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: frame_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
-        let draws = Draws::new(device, &draw_layout, MOST_DRAWN * 4, DRAW_BYTES);
         let lift_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("3D view: a layer at its heights"),
             entries: &[uniform(0, LIFT_BYTES, true)],
         });
-        let lifts = Draws::new(device, &lift_layout, 16, LIFT_BYTES);
         let layout = |layouts: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3D view"),
@@ -445,21 +438,52 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             glass,
             lines,
             points,
-            frame_buffer,
-            frame_group,
+            frame_layout,
+            sampler,
             heights_layout,
             picture_layout,
             draw_layout,
-            draws,
             lift_layout,
-            lifts,
+            canvases: HashMap::new(),
             indices,
             index_count: index_list.len() as u32,
             held: HashMap::new(),
             shapes: HashMap::new(),
             on_card: Arc::default(),
-            target: None,
             frame: 0,
+            drawn_now: Vec::new(),
+        }
+    }
+
+    fn canvas(&self, device: &wgpu::Device) -> Canvas<K> {
+        let frame_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("3D view: frame"),
+            size: FRAME_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("3D view: frame"),
+            layout: &self.frame_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Canvas {
+            frame_buffer,
+            frame_group,
+            draws: Draws::new(device, &self.draw_layout, MOST_DRAWN * 4, DRAW_BYTES),
+            lifts: Draws::new(device, &self.lift_layout, 16, LIFT_BYTES),
+            target: None,
+            used: HashSet::new(),
+            last_frame: 0,
         }
     }
 
@@ -595,7 +619,8 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         self.on_card.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Draws a frame into the texture that [`Renderer::drawn`] gives. Tiles that are not on the card are left out.
+    /// Draws a frame of the first view.
+    #[cfg(test)]
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -603,17 +628,35 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         encoder: &mut wgpu::CommandEncoder,
         view: &View<'_, K>,
     ) {
-        self.frame += 1;
+        self.draw_in(0, device, queue, encoder, view);
+    }
+
+    /// Draws a frame of a view, the one of that number, into the texture that [`Renderer::drawn_in`] gives. Tiles that
+    /// are not on the card are left out.
+    pub fn draw_in(
+        &mut self,
+        number: usize,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &View<'_, K>,
+    ) {
+        if self.drawn_now.contains(&number) {
+            self.frame += 1;
+            self.drawn_now.clear();
+        }
+        self.drawn_now.push(number);
+        if !self.canvases.contains_key(&number) {
+            let canvas = self.canvas(device);
+            self.canvases.insert(number, canvas);
+        }
+        let canvas = self.canvases.get_mut(&number).expect("made above");
         let size = (view.size.0.max(1), view.size.1.max(1));
-        if self
-            .target
-            .as_ref()
-            .is_none_or(|target| target.size != size)
-        {
-            self.target = Some(target(device, size));
+        if (canvas.target.as_ref()).is_none_or(|target| target.size != size) {
+            canvas.target = Some(target(device, size));
         }
         queue.write_buffer(
-            &self.frame_buffer,
+            &canvas.frame_buffer,
             0,
             &frame_bytes(view.sight, view.light, view.backdrop),
         );
@@ -638,11 +681,11 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
             }
             drawn.push((placed.heights, drapes));
         }
-        if uniforms.len() > self.draws.room {
+        if uniforms.len() > canvas.draws.room {
             let room = uniforms.len().next_power_of_two();
-            self.draws = Draws::new(device, &self.draw_layout, room, DRAW_BYTES);
+            canvas.draws = Draws::new(device, &self.draw_layout, room, DRAW_BYTES);
         }
-        self.draws.write(queue, &uniforms);
+        canvas.draws.write(queue, &uniforms);
         // Then the layers at their heights whose shapes are on the card.
         let lifted: Vec<(Lifted<K>, Vec<u8>)> = (view.lifted.iter())
             .filter_map(|lifted| {
@@ -651,13 +694,15 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 Some((*lifted, lift_bytes(lifted, kept.shape, view)))
             })
             .collect();
-        if lifted.len() > self.lifts.room {
+        if lifted.len() > canvas.lifts.room {
             let room = lifted.len().next_power_of_two();
-            self.lifts = Draws::new(device, &self.lift_layout, room, LIFT_BYTES);
+            canvas.lifts = Draws::new(device, &self.lift_layout, room, LIFT_BYTES);
         }
         let lift_uniforms: Vec<Vec<u8>> = lifted.iter().map(|(_, bytes)| bytes.clone()).collect();
-        self.lifts.write(queue, &lift_uniforms);
-        let target = self.target.as_ref().expect("made above");
+        canvas.lifts.write(queue, &lift_uniforms);
+        canvas.used = lifted.iter().map(|(lifted, _)| lifted.shapes).collect();
+        canvas.last_frame = frame;
+        let target = canvas.target.as_ref().expect("made above");
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3D view"),
@@ -681,7 +726,7 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 ..Default::default()
             });
             pass.set_pipeline(&self.sky);
-            pass.set_bind_group(0, &self.frame_group, &[]);
+            pass.set_bind_group(0, &canvas.frame_group, &[]);
             pass.draw(0..3, 0..1);
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
             let mut offset = 0;
@@ -695,14 +740,14 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                             pass.set_bind_group(3, &self.held[&Held::Picture(*picture)].group, &[]);
                         }
                     }
-                    pass.set_bind_group(2, &self.draws.group, &[offset]);
+                    pass.set_bind_group(2, &canvas.draws.group, &[offset]);
                     pass.draw_indexed(0..self.index_count, 0, 0..1);
-                    offset += self.draws.stride as u32;
+                    offset += canvas.draws.stride as u32;
                 }
             }
             // Those that hide what lies behind them first, of all layers, then those that let it show through, then the
             // lines and points over them.
-            let stride = self.lifts.stride as u32;
+            let stride = canvas.lifts.stride as u32;
             for pass_of in [Pass::Solid, Pass::Glass, Pass::Lines, Pass::Points] {
                 for (index, (lifted, _)) in lifted.iter().enumerate() {
                     let kept = &self.shapes[&lifted.shapes];
@@ -725,7 +770,7 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                         continue;
                     }
                     pass.set_pipeline(pipeline);
-                    pass.set_bind_group(1, &self.lifts.group, &[index as u32 * stride]);
+                    pass.set_bind_group(1, &canvas.lifts.group, &[index as u32 * stride]);
                     pass.set_vertex_buffer(0, buffer.slice(..));
                     pass.draw(drawn, instances);
                 }
@@ -734,15 +779,26 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         self.forget_oldest();
     }
 
-    /// What the last frame drew: [`COLOUR`], of the size it was asked for.
-    /// Runs the commands of `encoder`, which draw a frame, and reads the frame back. Waits for the graphics card.
+    /// Runs the commands of `encoder`, which draw a frame of the first view, and reads the frame back.
+    #[cfg(test)]
     pub fn read(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        encoder: wgpu::CommandEncoder,
+    ) -> Result<Picture, String> {
+        self.read_in(0, device, queue, encoder)
+    }
+
+    /// Runs the commands of `encoder`, which draw a frame of a view, and reads the frame back. Waits for the graphics card.
+    pub fn read_in(
+        &self,
+        number: usize,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         mut encoder: wgpu::CommandEncoder,
     ) -> Result<Picture, String> {
-        let (texture, _) = self.drawn().ok_or("nothing is drawn")?;
+        let (texture, _) = self.drawn_in(number).ok_or("nothing is drawn")?;
         let (width, height) = (texture.width(), texture.height());
         let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -797,8 +853,15 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         })
     }
 
-    pub fn drawn(&self) -> Option<(&wgpu::Texture, &wgpu::TextureView)> {
-        (self.target.as_ref()).map(|target| (&target.colour, &target.colour_view))
+    /// The numbers of the views that are drawn.
+    pub fn views(&self) -> HashSet<usize> {
+        self.canvases.keys().copied().collect()
+    }
+
+    /// What the last frame of a view drew: [`COLOUR`], of the size it was asked for.
+    pub fn drawn_in(&self, number: usize) -> Option<(&wgpu::Texture, &wgpu::TextureView)> {
+        let target = self.canvases.get(&number)?.target.as_ref()?;
+        Some((&target.colour, &target.colour_view))
     }
 
     /// What has been out of view longest goes, when there is more than the card should keep.
@@ -821,11 +884,15 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
                 (is_heights(held) == heights && is_old).then_some(*held)
             }));
         }
-        // What a layer draws at its heights is large, and goes as soon as a frame leaves it out.
+        // What a layer draws at its heights is large, and goes as soon as no view draws it.
         let frame = self.frame;
-        (self.shapes.iter())
-            .filter(|(_, kept)| kept.last_seen < frame)
-            .for_each(|(key, _)| forgotten.push(Held::Shapes(*key)));
+        (self.canvases).retain(|_, canvas| canvas.last_frame + 1 >= frame);
+        let used: HashSet<K> = (self.canvases.values())
+            .flat_map(|canvas| canvas.used.iter().copied())
+            .collect();
+        (self.shapes.keys())
+            .filter(|key| !used.contains(key))
+            .for_each(|key| forgotten.push(Held::Shapes(*key)));
         let mut on_card = self.lock();
         for held in &forgotten {
             on_card.remove(held);
@@ -1103,7 +1170,8 @@ pub struct Shower {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    group: Option<wgpu::BindGroup>,
+    /// What each view shows, by its number.
+    groups: HashMap<usize, wgpu::BindGroup>,
 }
 
 impl Shower {
@@ -1172,13 +1240,13 @@ impl Shower {
             pipeline,
             layout,
             sampler,
-            group: None,
+            groups: HashMap::new(),
         }
     }
 
-    /// Shows this from now on.
-    pub fn show(&mut self, device: &wgpu::Device, drawn: &wgpu::TextureView) {
-        self.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+    /// Shows this in a view, the one of that number, from now on.
+    pub fn show(&mut self, number: usize, device: &wgpu::Device, drawn: &wgpu::TextureView) {
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("3D view: shown"),
             layout: &self.layout,
             entries: &[
@@ -1191,11 +1259,17 @@ impl Shower {
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
             ],
-        }));
+        });
+        self.groups.insert(number, group);
     }
 
-    pub fn paint(&self, pass: &mut wgpu::RenderPass<'static>) {
-        if let Some(group) = &self.group {
+    /// Lets go of what views that are gone showed.
+    pub fn keep_only(&mut self, views: &HashSet<usize>) {
+        self.groups.retain(|number, _| views.contains(number));
+    }
+
+    pub fn paint(&self, number: usize, pass: &mut wgpu::RenderPass<'static>) {
+        if let Some(group) = self.groups.get(&number) {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
@@ -1368,12 +1442,132 @@ mod tests {
     const ORANGE: [u8; 4] = [240, 140, 20, 255];
 
     fn is_reddish(pixel: [u8; 4]) -> bool {
-        pixel[0] > 2 * pixel[1] && pixel[0] > 2 * pixel[2]
+        let [red, green, blue, _] = pixel.map(u16::from);
+        red > 2 * green && red > 2 * blue
     }
 
     fn is_sky(pixel: [u8; 4]) -> bool {
         // Blue above the horizon, grey below it: never more red than blue.
         pixel[2] >= pixel[0]
+    }
+
+    #[test]
+    fn two_views_drawn_in_one_frame_look_as_each_alone_and_keep_a_layer_that_only_one_of_them_draws()
+     {
+        use geotiffy_core::Corner3d;
+
+        let state = card();
+        let (device, queue) = (&state.device, &state.queue);
+        let mut renderer = Renderer::new(device);
+        let camera = Camera {
+            target: (0.0, 0.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 1.0,
+            distance: 800.0,
+        };
+        // Far to the east, where there is no ground.
+        let elsewhere = Camera {
+            target: (50_000.0, 0.0),
+            ..camera
+        };
+        let area = Area {
+            west: -500.0,
+            south: -500.0,
+            east: 500.0,
+            north: 500.0,
+        };
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(RED),
+            &heights(area, |_, _| 0.0),
+        );
+        let wall = [[-50.0, 0.0, 0.0], [50.0, 0.0, 0.0], [50.0, 0.0, 80.0]];
+        let shapes = Shapes3d {
+            origin: (0.0, 0.0),
+            triangles: wall.map(|at| Corner3d { at, colour: ORANGE }).to_vec(),
+            opaque: 3,
+            pieces: Vec::new(),
+            points: Vec::new(),
+            shape: PointShape::Square,
+            lifted: vec![true],
+            anchors: Vec::new(),
+            heights: Some((0.0, 80.0)),
+        };
+        renderer.upload_shapes(device, queue, 7, &shapes);
+        let lifted = [Lifted {
+            shapes: 7,
+            shift: [0.0, 0.0],
+            metres_per_unit: [1.0, 1.0],
+            opacity: 1.0,
+        }];
+        let tiles = [placed(&camera, 1, area)];
+        let alone = draw_all(&state, &mut renderer, &camera, &tiles, &lifted, SIZE, None);
+        let middle = pixel(&camera, [0.0, -200.0, 0.0], SIZE);
+        assert!(is_reddish(at(&alone, middle)), "{:?}", at(&alone, middle));
+
+        let aspect = f64::from(SIZE.0) / f64::from(SIZE.1);
+        let (sight, other_sight) = (camera.sight(aspect), elsewhere.sight(aspect));
+        let other_tiles = [placed(&elsewhere, 1, area)];
+        fn view<'a>(
+            sight: &'a Sight,
+            tiles: &'a [Placed<u32>],
+            lifted: &'a [Lifted<u32>],
+        ) -> View<'a, u32> {
+            View {
+                sight,
+                base: 0.0,
+                exaggeration: GROUND.exaggeration,
+                light: None,
+                backdrop: Backdrop::Sky,
+                size: SIZE,
+                tiles,
+                lifted,
+            }
+        }
+        let frame = |renderer: &mut Renderer<u32>, lifted: &[Lifted<u32>]| {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            renderer.draw_in(
+                0,
+                device,
+                queue,
+                &mut encoder,
+                &view(&sight, &tiles, lifted),
+            );
+            renderer.draw_in(
+                1,
+                device,
+                queue,
+                &mut encoder,
+                &view(&other_sight, &other_tiles, &[]),
+            );
+            let first = renderer.read_in(0, device, queue, encoder).unwrap();
+            let encoder = device.create_command_encoder(&Default::default());
+            let second = renderer.read_in(1, device, queue, encoder);
+            (first.rgba, second.map(|second| second.rgba))
+        };
+        // The second view is drawn after the first, in the same frame, with another camera.
+        let (first, second) = frame(&mut renderer, &lifted);
+        assert!(
+            first == alone.as_flattened(),
+            "the first view is not drawn as it is alone"
+        );
+        let second = second.unwrap().as_chunks::<4>().0.to_vec();
+        assert!(is_sky(at(&second, middle)), "{:?}", at(&second, middle));
+        assert!(renderer.has(&Held::Shapes(7)));
+        assert_eq!(renderer.views(), HashSet::from([0, 1]));
+        // Neither draws the layer: it goes.
+        let (_, second) = frame(&mut renderer, &[]);
+        assert!(second.is_ok() && !renderer.has(&Held::Shapes(7)));
+        // A view that is no longer drawn goes after a frame without it.
+        for _ in 0..2 {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            renderer.draw_in(0, device, queue, &mut encoder, &view(&sight, &tiles, &[]));
+            queue.submit([encoder.finish()]);
+        }
+        assert_eq!(renderer.views(), HashSet::from([0]));
     }
 
     #[test]
