@@ -490,7 +490,8 @@ Progress (on `map-arranged`):
   1515 of 1515 passed in 4 runs, in 59 s. A cache that misses a zoom is caught by the window's scale tests (seen). el9 passed
   before the cache (1512, Python 250) and after it (1512); Python on Windows 242. Merged into `main`.
   Part 3, groups and map themes, is done and merged (its plan and progress below). Part 4, several views, is done and merged
-  (its plan and progress below). Next: part 5, bookmarks and a "Whole map" panel.
+  (its plan and progress below). Part 5, bookmarks and a "Whole map" panel, is being built on `map-arranged-5` (its plan and
+  progress below).
 
 Plan of part 3, groups and map themes (drafted 2026-12-24, on `map-arranged-3`), within the user's decisions above:
 - **The core keeps the tree.** `Map` keeps its flat list of layers from the top down, which everything that draws reads, and beside
@@ -625,6 +626,12 @@ are kept in the project only:
   bookmark of a map without a coordinate system on a map with one, and the reverse, is used as its numbers; a camera whose target lies
   outside the heights still goes there; a whole map of a map whose layers lie far apart is small but drawn; the drawing is never started
   while one is still being drawn.
+
+Progress of part 5 (branch `map-arranged-5`):
+- Built and tested: the engine and `picture --bookmark` (commit 1aa23f8); the panel "Bookmarks" in the window, with its toolbar button,
+  in 2D and 3D, kept in projects (commit 92ac3b0, `app/bookmarks.rs`, tests in `app/tests/bookmarks.rs`, each seen to fail on a break).
+  "Back" after going to a bookmark comes from the view's history, which keeps a view once it has settled.
+- Next: the panel "Whole map", then Python, the documents, the full suites and the merge.
 
 ## Planning: vector layers, editing and analysis
 
