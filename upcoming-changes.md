@@ -552,6 +552,34 @@ Progress (on `maps-for-print`):
   `press-buttons.ps1`). Full suites passed on Windows (1578, Python 247) and in el9 (1575, Python 255); clippy, fmt, deny, ruff and mypy
   are clean.
 
+### Plan of part 2: 3D outside the window (2026-12-25)
+
+What the code has (read 2026-12-25): `app/scene3d/gpu.rs` (the `Renderer`, on wgpu 30.0.2) uses only wgpu and the core; `Scene` in
+`app/scene3d/mod.rs` chooses tiles (`tiles_in_sight` of the core, with coarser tiles standing in while finer ones come) and makes the
+renderer's frame, mixed with egui input and painting; the reader threads (`app/reader.rs`) draw each layer's picture of a tile at 512
+pixels and read its 64-cell heights; vectors at their heights come from `PlacedFeatures::shapes_3d_within`; labels in 3D are placed and
+drawn with egui (`show_labels`), so "Save picture" in 3D has none. `picture --bookmark` ignores a bookmark's camera. A project keeps
+`ProjectScene` (heights layer, camera, exaggeration, light) for each view; the background is a setting of the window, not of the project.
+
+- **`crates/scene`** (new): `gpu.rs` and its shaders moved as they are, and the part of `Scene` without egui: following the layers,
+  choosing tiles, taking drawn tiles and made shapes, and making a frame (`Scene::frame(size, backdrop)`, out of `Scene::show`). The
+  window keeps input, the compass, the `Paint` callback and its jobs, and `app::scene3d` re-exports what its tests name. wgpu stays
+  pinned to eframe's version. First step: every existing 3D test passes unchanged.
+- **The core draws a tile as the reader does** (`Project`'s layer opening shared by `draw` and a new tile drawing: raster with its
+  shading and contours, vectors leaving out what is lifted, basemaps), so the reader threads and pictures make the same tiles. A test
+  checks the two agree.
+- **Labels in 3D placed in `crates/scene`** (nearest first, hidden behind the ground, no overlaps, at most 200), drawn by the window with
+  egui as now and printed by the core into pictures, so "Save picture" in 3D gets them too. The compass stays a control of the window.
+- **`scene::picture`**: asks wgpu for an adapter (a software one too); with none, an error naming Mesa (the user's decision). Reads every
+  tile in sight before one render, then reads the texture back. A picture larger than the adapter's largest texture (or its largest
+  buffer) is drawn in tiles, each with its own part of the camera's frustum. The sky is see-through, as a 2D picture is around the map.
+- **`picture`**: `--view 1|2` draws a view as the project keeps it, 2D or 3D; `--bookmark` draws a bookmark kept in 3D with its camera
+  (heights from the view's scene, else the first layer of heights). **Python:** `project.picture(path, view=)`, and bookmarks as above.
+- **To measure:** the Python wheel before (34,294,946 bytes on Windows, 2026-12-25) and after; a 3D picture in a forked Python process
+  (the fork rule); the el9 container draws with Mesa's software adapter.
+- **Tests:** the window's "Save picture" in 3D and `scene::picture` of the same camera agree; a picture drawn in tiles equals one drawn
+  whole; no adapter gives the message; a view or bookmark that names a removed layer of heights is an error that says so.
+
 ## Planning: the map, arranged
 
 Drafted 2026-12-24, on branch `map-arranged`. What the code has today (read 2026-12-24):
