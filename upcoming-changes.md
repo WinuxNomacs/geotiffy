@@ -537,6 +537,34 @@ Progress of part 3 (on `map-arranged-3`, committed):
   and a theme (`groups.png`, `themes.png`); the project it saved kept both. Full suite on Windows 1532 of 1532, Python 244 (9
   skipped), cargo deny clean; el9 1529 of 1529, Python 252 (1 skipped). Merged into `main`.
 
+Plan of part 4, several views (drafted 2026-12-24, on `map-arranged-4`), within the user's decisions above (two at most, beside or
+below, each 2D or 3D). Read in the code first: `App` holds one `View`, `History`, map rectangle (`canvas`), scale cache, pointer,
+measurement, 3D `Scene`, labels and compare line; the tile cache (`tiles.rs`) is keyed by tile and shared as it is; what is per view
+besides `App`'s fields: the reader's one list of wanted tiles (`Reader::want` replaces it), each basemap's one seen area and its
+3D drapings (`basemaps.rs`), the 3D card's one target (`scene3d/gpu.rs`), and the ids `"map"`, `"compass in 3D"` and
+`"problem in 3D"`.
+- **Groundwork, with nothing seen to change.** A `MapView` holds what a view has: its view and history, its rectangle, scale cache,
+  pointer, measuring, 3D scene and camera, labels and compare line. `App.here` is the view in use (the last one clicked) and
+  `App.other` the second one, if any: the other is drawn by swapping it in, drawing, and swapping back, so all the code that draws
+  and takes clicks keeps working on `here`, for either view. What is shared takes what each view wants: the reader and the
+  basemaps gather the wishes of both views in a frame (each view's most urgent first, in turn) and drop what neither wants; a
+  basemap keeps a seen area and drapings per view; the 3D card a target per view; the ids take the view's number. Every existing
+  test passes unchanged.
+- **The views.** "Split" in the toolbar, a menu with "Beside" and "Below", opens a second view as a copy of the one in use (same
+  place, 2D or 3D); a drag on the line between them sets their shares. Each view has a small bar in its top right corner: "2D"/"3D",
+  "Follow the other view", and "Close this view". The toolbar, the panels and the status bar act on the view in use, which a click
+  or a drag in a view makes it; a thin line in the colour of selection frames it. Following: two 2D views keep the same middle
+  and scale; a 2D and a 3D view keep the 2D middle on the 3D target, and the 2D view marks the camera. Tools work in the view
+  where they start.
+- **A map theme per view.** A view's bar gets "Theme:" (all layers, or a theme of the map), which draws the view with the theme's
+  shown and opacity, and its styles.
+- **Projects** (still version 7, unreleased): `"views": { "split": "beside" | "below", "share": 0.5, "other": { "view": ...,
+  "scene": ..., "theme": "Ground", "follows": true } }`, the first view staying where it is now (`view`, `scene`); `theme` for the
+  first view too. `picture` draws the first view, as now.
+- **Tests:** the groundwork with every test unchanged; two views drawn, each with its theme; following both ways; a measurement
+  in one view while the other moves; closing a view; tiles wanted by both views and by one; two 3D views on the software
+  renderer; projects kept and read.
+
 ## Planning: vector layers, editing and analysis
 
 Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
