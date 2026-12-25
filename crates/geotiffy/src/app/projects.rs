@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{self, Id, Ui, ViewportCommand};
 use geotiffy_core::{
-    BasemapLayer, Layer, LayerContent, LayerData, LayerId, LiveOf, MissingLayer, MissingLook,
-    PROJECT_ENDING, Project, ProjectLayer, ProjectScene, Shade, Style,
+    Arranged, BasemapLayer, Layer, LayerContent, LayerData, LayerId, Listed, LiveOf, Map,
+    MissingLayer, MissingLook, PROJECT_ENDING, Project, ProjectGroup, ProjectLayer, ProjectRow,
+    ProjectScene, ProjectTheme, RowAt, Shade, Style, Theme, ThemeLayer,
 };
 
 use super::jobs::{self, Job};
@@ -279,14 +280,9 @@ impl App {
             }
         }
         if let Some(missing) = queued.replaces {
-            let place = self
-                .map
-                .layers()
-                .iter()
-                .position(|layer| layer.id() == missing);
-            if let Some(place) = place {
-                self.map.move_to(id, place);
-            }
+            // In its place, in its group.
+            let above = geotiffy_core::MoveTo::Above(Listed::Layer(missing));
+            self.map.move_row(Listed::Layer(id), above);
             let shade = self.map.layer(missing).and_then(|it| it.shade);
             if let Some(layer) = self.map.layer_mut(id) {
                 layer.shade = shade;
@@ -313,6 +309,7 @@ impl App {
                 .count();
             self.map.move_to(id, above);
             self.project_places.insert(place, id);
+            self.arrange_as_project();
             if let Some((heights, shade)) = queued.layer.shade {
                 self.waiting_shades.push((id, heights, shade));
             }
@@ -695,6 +692,14 @@ impl App {
             }
             (None, None) => None,
         };
+        let arranged = match self.is_opening_project() {
+            // Its groups and themes name the layers by their places in it.
+            true => (self.project.as_ref())
+                .filter(|current| current.saved.layers.len() == entries.len())
+                .map(|current| current.saved.arranged.clone())
+                .unwrap_or_default(),
+            false => arranged_of(&self.map, &entries),
+        };
         let layers = entries.into_iter().zip(places).zip(shades);
         let layers = layers.map(|((entry, places), shade)| {
             let mut layer = entry.layer;
@@ -706,6 +711,7 @@ impl App {
             layer
         });
         Project {
+            arranged,
             scene,
             crs: self.map.crs().cloned(),
             view: self.view.map(|view| view.area(self.canvas)),
@@ -760,7 +766,17 @@ impl App {
                 && one.opacity == other.opacity
                 && one.scales == other.scales
         };
+        // Folding a group is no change, as moving the view is not.
+        let unfolded = |arranged: &Arranged| {
+            let mut arranged = arranged.clone();
+            arranged
+                .groups
+                .iter_mut()
+                .for_each(|group| group.is_open = true);
+            arranged
+        };
         now.crs != saved.crs
+            || unfolded(&now.arranged) != unfolded(&saved.arranged)
             || now.layers.len() != saved.layers.len()
             || !now.layers.iter().zip(&saved.layers).all(is_same)
     }
@@ -876,6 +892,12 @@ impl App {
         for layer in layers {
             self.remove(layer);
         }
+        let groups: Vec<_> = self.map.groups().map(|group| group.id()).collect();
+        for group in groups {
+            self.map.remove_group(group);
+        }
+        self.project_groups.clear();
+        self.map.set_themes(Vec::new());
         self.set_project(None, context);
     }
 
@@ -903,6 +925,15 @@ impl App {
         };
         let saved = next.project.clone();
         self.waiting_scene = next.project.scene;
+        // Empty at first: the layers go into them as they open.
+        for group in &saved.arranged.groups {
+            let id = self.map.add_group(group.name.clone());
+            if let Some(made) = self.map.group_mut(id) {
+                made.is_open = group.is_open;
+            }
+            self.map.show_group(id, group.is_visible);
+            self.project_groups.push(id);
+        }
         for (place, layer) in next.project.layers.into_iter().enumerate().rev() {
             let is_far =
                 (layer.computer()).is_some_and(|name| computers.contains(&name.to_lowercase()));
@@ -924,6 +955,69 @@ impl App {
             follows_layers,
         };
         self.set_project(Some(current), context);
+        self.arrange_as_project();
+    }
+
+    /// Groups the layers of the project being opened as it does, those that are open so far, below any others.
+    fn arrange_as_project(&mut self) {
+        self.themes_as_project();
+        let Some(current) = &self.project else {
+            return;
+        };
+        if self.project_groups.is_empty() {
+            return;
+        }
+        let mut rows = Vec::new();
+        for row in &current.saved.arranged.rows {
+            let listed = match row.is_group {
+                true => (self.project_groups.get(row.place))
+                    .filter(|id| self.map.group(**id).is_some())
+                    .map(|id| Listed::Group(*id)),
+                false => (self.project_places.get(&row.place))
+                    .filter(|id| self.map.layer(**id).is_some())
+                    .map(|id| Listed::Layer(*id)),
+            };
+            if let Some(listed) = listed {
+                rows.push(RowAt {
+                    row: listed,
+                    depth: row.depth,
+                });
+            }
+        }
+        let others = (self.map.rows().iter())
+            .filter(|at| !rows.iter().any(|row| row.row == at.row))
+            .map(|at| RowAt {
+                row: at.row,
+                depth: 0,
+            });
+        let rows: Vec<RowAt> = others.collect::<Vec<_>>().into_iter().chain(rows).collect();
+        self.map.set_rows(rows);
+    }
+
+    /// The map themes of the project being opened, with its layers and groups that are open so far.
+    fn themes_as_project(&mut self) {
+        let Some(current) = &self.project else {
+            return;
+        };
+        let themes = current.saved.arranged.themes.iter().map(|theme| {
+            let layers = theme.layers.iter().filter_map(|kept| {
+                Some(ThemeLayer {
+                    layer: *self.project_places.get(&kept.layer)?,
+                    is_visible: kept.is_visible,
+                    opacity: kept.opacity,
+                    style: kept.style.clone(),
+                })
+            });
+            let groups = (theme.groups.iter())
+                .filter_map(|(group, shown)| Some((*self.project_groups.get(*group)?, *shown)));
+            Theme {
+                name: theme.name.clone(),
+                layers: layers.collect(),
+                groups: groups.collect(),
+            }
+        });
+        let themes = themes.collect();
+        self.map.set_themes(themes);
     }
 
     fn set_project(&mut self, project: Option<Current>, context: &egui::Context) {
@@ -1045,7 +1139,7 @@ impl App {
                     next.is_asking = true;
                 }
             }
-            Leaving::Remove(_) | Leaving::Reload(_) => {}
+            Leaving::Remove(_) | Leaving::RemoveGroup(_) | Leaving::Reload(_) => {}
         }
     }
 }
@@ -1142,4 +1236,63 @@ pub fn raster_endings() -> Vec<String> {
     (geotiffy_core::Raster::endings())
         .flat_map(|ending| [ending.to_owned(), ending.to_uppercase()])
         .collect()
+}
+
+/// How the layers of a map are grouped, and its map themes, for a project of these entries.
+fn arranged_of(map: &Map, entries: &[Entry]) -> Arranged {
+    let place_of = |id: LayerId| entries.iter().position(|entry| entry.id == Some(id));
+    let groups: Vec<geotiffy_core::GroupId> = map.groups().map(|group| group.id()).collect();
+    let themes = map.themes().iter().map(|theme| {
+        let layers = theme.layers.iter().filter_map(|kept| {
+            Some(ThemeLayer {
+                layer: place_of(kept.layer)?,
+                is_visible: kept.is_visible,
+                opacity: kept.opacity,
+                style: kept.style.clone(),
+            })
+        });
+        let shown = (theme.groups.iter())
+            .filter_map(|(group, shown)| Some((groups.iter().position(|it| it == group)?, *shown)));
+        ProjectTheme {
+            name: theme.name.clone(),
+            layers: layers.collect(),
+            groups: shown.collect(),
+        }
+    });
+    let mut arranged = Arranged {
+        themes: themes.collect(),
+        ..Arranged::default()
+    };
+    if groups.is_empty() {
+        return arranged;
+    }
+    for at in map.rows() {
+        match at.row {
+            Listed::Layer(id) => {
+                if let Some(place) = place_of(id) {
+                    arranged.rows.push(ProjectRow {
+                        is_group: false,
+                        place,
+                        depth: at.depth,
+                    });
+                }
+            }
+            Listed::Group(id) => {
+                let Some(group) = map.group(id) else {
+                    continue;
+                };
+                arranged.rows.push(ProjectRow {
+                    is_group: true,
+                    place: arranged.groups.len(),
+                    depth: at.depth,
+                });
+                arranged.groups.push(ProjectGroup {
+                    name: group.name.clone(),
+                    is_visible: group.is_visible(),
+                    is_open: group.is_open,
+                });
+            }
+        }
+    }
+    arranged
 }

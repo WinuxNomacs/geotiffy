@@ -6,6 +6,7 @@ import json
 import operator
 import os
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
@@ -391,6 +392,71 @@ def to_table(
     }
 
 
+class Group:
+    """Layers of a project, and groups of them, that are shown or hidden together, as in the panel "Layers" of the window.
+
+    geotiffy.Group("Survey", [geotiffy.Layer("dsm.tif"), geotiffy.Layer("dtm.tif")], visible=False)
+    """
+
+    def __init__(
+        self, name: str, layers: Iterable[Layer | Group] = (), *, visible: bool = True, folded: bool = False
+    ) -> None:
+        """
+        layers: what is inside it, from the top down: layers and other groups. A hidden group hides all of them.
+        folded: whether the window lists it without what is inside it.
+        """
+        self.name = name
+        self.layers = list(layers)
+        self.visible = visible
+        self.folded = folded
+
+    def __repr__(self) -> str:
+        hidden = "" if self.visible else ", visible=False"
+        return f"geotiffy.Group({self.name!r}, {len(self.layers)} inside{hidden})"
+
+    def _all_layers(self) -> list[Layer]:
+        """Those inside it, also inside its groups, from the top down."""
+        layers: list[Layer] = []
+        for inside in self.layers:
+            layers.extend(inside._all_layers() if isinstance(inside, Group) else [inside])
+        return layers
+
+
+@dataclass(frozen=True)
+class ThemeLayer:
+    """How a map theme shows a layer.
+
+    style: a `Style` of a raster, or a `VectorStyle`. Without it, the layer keeps its own.
+    """
+
+    visible: bool = True
+    opacity: float = 1.0
+    style: Style | VectorStyle | None = None
+
+
+class Theme:
+    """A map theme: which layers and groups of a project are shown, with their opacities and styles, as the window keeps them
+    under a name. A layer that it does not name, added after it, is hidden by it. Make one with `Project.theme`.
+
+    project.themes["Ground"] = project.theme()
+    project.save_picture("ground.png", theme="Ground")
+    """
+
+    def __init__(
+        self, layers: Mapping[Layer, ThemeLayer] | None = None, groups: Mapping[Group, bool] | None = None
+    ) -> None:
+        """
+        layers: how it shows each layer of the project that it names.
+        groups: whether it shows each group that it names. Those that it does not name stay as they are.
+        """
+        self.layers: dict[Layer, ThemeLayer] = dict(layers or {})
+        self.groups: dict[Group, bool] = dict(groups or {})
+
+    def __repr__(self) -> str:
+        shown = sum(look.visible for look in self.layers.values())
+        return f"<geotiffy.Theme: {shown} of {len(self.layers)} layers shown>"
+
+
 class Project:
     """A map: layers over each other. The window opens what `save` writes, and saves what `geotiffy.open_project` reads.
 
@@ -401,19 +467,31 @@ class Project:
 
     def __init__(
         self,
-        layers: Iterable[Layer] = (),
+        layers: Iterable[Layer | Group] = (),
         *,
         crs: AnyCrs | None = None,
         view: tuple[float, float, float, float] | None = None,
+        themes: Mapping[str, Theme] | None = None,
     ) -> None:
         """
-        layers: from the top down.
+        layers: from the top down, and groups of them. `layers` is then the list of all layers, also those in groups, and
+            `groups` the groups that are in no other one. The order of `layers` is that of the map, and a group says which of
+            them are inside it: those inside one follow each other. An empty group goes below the layers of the group it is in.
         crs: the coordinate system of the map. Without it, that of the lowest raster that has one, or else of the lowest file
             of points, lines and polygons.
         view: the west, south, east and north of the part that it shows, in the coordinates of the map. Without it, all that the
             rasters and the points, lines and polygons cover.
+        themes: map themes by their names, as `themes` keeps them.
         """
-        self.layers = list(layers)
+        self.layers: list[Layer] = []
+        self.groups: list[Group] = []
+        for item in layers:
+            if isinstance(item, Group):
+                self.groups.append(item)
+                self.layers.extend(item._all_layers())
+            else:
+                self.layers.append(item)
+        self.themes: dict[str, Theme] = dict(themes or {})
         self._crs = None if crs is None else to_crs(crs)
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
@@ -435,25 +513,34 @@ class Project:
     def view(self, view: tuple[float, float, float, float] | None) -> None:
         self._view = None if view is None else to_bounds(view)
 
-    def picture(self, size: int | tuple[int, int] = 1024) -> npt.NDArray[np.uint8]:
+    def theme(self) -> Theme:
+        """A map theme of the layers and groups as they are now."""
+        layers = {layer: ThemeLayer(bool(layer.visible), float(layer.opacity), layer.style) for layer in self.layers}
+        return Theme(layers, {group: bool(group.visible) for group in all_groups(self.groups)})
+
+    def picture(self, size: int | tuple[int, int] = 1024, *, theme: str | None = None) -> npt.NDArray[np.uint8]:
         """Draws the shown layers over each other. The result has rows, columns, and red, green, blue and opacity.
 
         size: the longer side in pixels, or the width and height. The longer side is never finer than the finest layer.
+        theme: the name of a map theme in `themes` to draw the map as, without changing the project.
         """
-        width, height, pixels, is_rough, notes = _engine.draw_project(self._given(), to_sides(size))
+        width, height, pixels, is_rough, notes = _engine.draw_project(self._given(), to_sides(size), theme)
         warn_of(is_rough, notes)
         return to_pixels(width, height, pixels)
 
-    def save_picture(self, path: Path, size: int | tuple[int, int] = 1024, *, overwrite: bool = False) -> None:
+    def save_picture(
+        self, path: Path, size: int | tuple[int, int] = 1024, *, overwrite: bool = False, theme: str | None = None
+    ) -> None:
         """Writes what `picture` draws to a PNG file, with the credits of its basemaps as its copyright."""
-        warn_of(*_engine.save_project_picture(self._given(), to_path(path), to_sides(size), overwrite))
+        warn_of(*_engine.save_project_picture(self._given(), to_path(path), to_sides(size), overwrite, theme))
 
     def save(self, path: Path, *, overwrite: bool = False) -> None:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""
         _engine.save_project(self._given(), to_path(path), overwrite)
 
     def __repr__(self) -> str:
-        return f"<geotiffy.Project: {len(self.layers)} layers, {self.crs}>"
+        groups = f", {len(self.groups)} groups" if self.groups else ""
+        return f"<geotiffy.Project: {len(self.layers)} layers{groups}, {self.crs}>"
 
     def _given(self) -> dict[str, Any]:
         layers = list(self.layers)
@@ -466,12 +553,132 @@ class Project:
             place = next((place for place, layer in enumerate(layers) if layer is heights), None)
             # Without the layer of its heights, it is left out.
             scene = None if place is None else (place, camera, exaggeration, light)
+        groups, rows = to_rows(layers, list(self.groups))
         return {
             "crs": definition(self.crs),
             "view": self.view,
             "layers": [layer._given(layers) for layer in layers],
             "scene": scene,
+            "groups": [(str(group.name), bool(group.visible), not group.folded) for group in groups],
+            "rows": rows,
+            "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
         }
+
+
+def all_groups(groups: Iterable[Group]) -> list[Group]:
+    """These, and those inside them, from the top down."""
+    found: list[Group] = []
+    for group in groups:
+        found.append(group)
+        found.extend(all_groups(inside for inside in group.layers if isinstance(inside, Group)))
+    return found
+
+
+def to_rows(layers: list[Layer], groups: list[Group]) -> tuple[list[Group], list[tuple[bool, int, int]]]:
+    """The groups in the order of their rows, and the rows of the list of layers: whether each is a group, its place among the
+    groups or the layers, and how many groups it is in."""
+    chains: dict[int, list[Group]] = {}
+    seen: set[int] = set()
+
+    def walk(group: Group, chain: list[Group]) -> None:
+        if not isinstance(group, Group):
+            raise TypeError(f"groups hold layers and other groups, and not {type(group).__name__}")
+        if id(group) in seen:
+            raise ValueError(f"the group {group.name} is in the project twice, or inside itself")
+        seen.add(id(group))
+        for inside in group.layers:
+            if isinstance(inside, Group):
+                walk(inside, [*chain, inside])
+            elif not isinstance(inside, Layer):
+                raise TypeError(f"groups hold layers and other groups, and not {type(inside).__name__}")
+            elif id(inside) in chains:
+                raise ValueError(f"the layer {inside.name} is in two groups")
+            else:
+                chains[id(inside)] = chain
+
+    for group in groups:
+        walk(group, [group])
+    places = {id(layer) for layer in layers}
+    for group in all_groups(groups):
+        for inside in group.layers:
+            if isinstance(inside, Layer) and id(inside) not in places:
+                raise ValueError(
+                    f"the group {group.name} holds {inside.name}, which is not in the layers of the project"
+                )
+    if not groups:
+        return [], []
+    ordered: list[Group] = []
+    rows: list[tuple[bool, int, int]] = []
+
+    def is_empty(group: Group) -> bool:
+        return not group._all_layers()
+
+    def add_group(group: Group, depth: int) -> None:
+        if any(other is group for other in ordered):
+            raise ValueError(
+                f"the layers of the group {group.name} do not follow each other in the layers of the project"
+            )
+        rows.append((True, len(ordered), depth))
+        ordered.append(group)
+
+    def add_empty(group: Group, depth: int) -> None:
+        add_group(group, depth)
+        for inside in group.layers:
+            if isinstance(inside, Group):
+                add_empty(inside, depth + 1)
+
+    def close(group: Group, depth: int) -> None:
+        """The empty groups inside it go below its layers."""
+        for inside in group.layers:
+            if isinstance(inside, Group) and is_empty(inside):
+                add_empty(inside, depth + 1)
+
+    open_chain: list[Group] = []
+    for place, layer in enumerate(layers):
+        chain = chains.get(id(layer), [])
+        common = 0
+        while common < min(len(chain), len(open_chain)) and chain[common] is open_chain[common]:
+            common += 1
+        for depth in range(len(open_chain) - 1, common - 1, -1):
+            close(open_chain[depth], depth)
+        for depth in range(common, len(chain)):
+            add_group(chain[depth], depth)
+        open_chain = chain
+        rows.append((False, place, len(chain)))
+    for depth in range(len(open_chain) - 1, -1, -1):
+        close(open_chain[depth], depth)
+    for group in groups:
+        if is_empty(group):
+            add_empty(group, 0)
+    return ordered, rows
+
+
+def to_theme(name: str, theme: Theme, layers: list[Layer], groups: list[Group]) -> dict[str, Any]:
+    """A map theme, with its layers and groups by their places. Those that are not in the project are left out."""
+    if not isinstance(theme, Theme):
+        raise TypeError(f"a project keeps map themes, and not {type(theme).__name__}: make one with Project.theme")
+    kept = []
+    for place, layer in enumerate(layers):
+        look = theme.layers.get(layer)
+        if look is None:
+            continue
+        if not isinstance(look, ThemeLayer):
+            raise TypeError(f"a theme shows a layer as a ThemeLayer, and not as {type(look).__name__}")
+        opacity = float(look.opacity)
+        if not 0 <= opacity <= 1:
+            raise ValueError(f"an opacity goes from 0 to 1, and is not {opacity}")
+        style = look.style
+        kept.append(
+            {
+                "layer": place,
+                "visible": bool(look.visible),
+                "opacity": opacity,
+                "style": to_look(None if isinstance(style, VectorStyle) else style),
+                "vector": style._given() if isinstance(style, VectorStyle) else None,
+            }
+        )
+    shown = [(place, bool(theme.groups[group])) for place, group in enumerate(groups) if group in theme.groups]
+    return {"name": str(name), "layers": kept, "groups": shown}
 
 
 def open_project(path: Path, *, other_computers: bool = False) -> Project:
@@ -508,6 +715,27 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
     if loaded["scene"] is not None:
         heights, camera, exaggeration, light = loaded["scene"]
         project._scene = (project.layers[heights], camera, exaggeration, light)
+    groups = [Group(name, visible=visible, folded=not is_open) for name, visible, is_open in loaded["groups"]]
+    inside: list[Group] = []
+    for is_group, place, depth in loaded["rows"]:
+        del inside[depth:]
+        item: Layer | Group = groups[place] if is_group else project.layers[place]
+        if inside:
+            inside[-1].layers.append(item)
+        elif isinstance(item, Group):
+            project.groups.append(item)
+        if isinstance(item, Group):
+            inside.append(item)
+    for about in loaded["themes"]:
+        layers = {}
+        for kept in about["layers"]:
+            style: Style | VectorStyle | None = None
+            if kept["style"] is not None:
+                style = json.loads(kept["style"])
+            elif kept["vector"] is not None:
+                style = VectorStyle._of(kept["vector"])
+            layers[project.layers[kept["layer"]]] = ThemeLayer(kept["visible"], kept["opacity"], style)
+        project.themes[about["name"]] = Theme(layers, {groups[place]: shown for place, shown in about["groups"]})
     return project
 
 

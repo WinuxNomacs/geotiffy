@@ -9,6 +9,11 @@ try {
   Press 'More for hills'; Press 'Scales'; Press 'Farthest: now'; Start-Sleep 1; [Shot]::Save($h,"$Out\scales.png")
   Press 'Every scale'; Enter-Number 'Closest: 1:' '1000000'; Start-Sleep 1; [Shot]::Save($h,"$Out\scales-out.png")
   Press 'Every scale'; Press 'Done'
+  # A new group, named at once (Enter keeps its name), folded and opened; then a map theme, kept as the map is now.
+  Press 'More for the panel Layers'; Press 'New group'; Start-Sleep -Milliseconds 300; [Shot]::Key($h,0x0D); Start-Sleep 1
+  [Shot]::Save($h,"$Out\groups.png"); Press 'Fold Group'; Press 'Open Group'
+  Press 'More for the panel Layers'; Press 'Themes'; Press 'New theme'; Start-Sleep -Milliseconds 300; [Shot]::Key($h,0x0D)
+  Start-Sleep 1; [Shot]::Save($h,"$Out\themes.png"); Press 'Theme Theme 1'; Press 'Done'
   Press 'More for hills'; Press 'Style'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
   Press 'Shade the relief'; [Shot]::Save($h,"$Out\shaded.png")
   foreach($kind in 'Classes','Unique values','Relief (hillshade)'){ Choose 'Show as:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\as-$kind.png") }

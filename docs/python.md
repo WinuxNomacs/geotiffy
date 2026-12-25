@@ -707,6 +707,29 @@ lit.save_picture("lit.png", 1000)
 - The window shows the same: "Shade with:" in the panel "Style". Only a project keeps which layer shades another; a style file does not.
 - `crs` is the coordinate system of the map. Without it, the map has that of the lowest raster, or else of the lowest file of points,
   lines and polygons.
+
+Layers can be put in groups, which can hold groups too, and a map theme keeps which layers and groups are shown, with their opacities
+and styles, as "Themes" in the panel "Layers" of the window does:
+
+```python
+fields = geotiffy.Layer("fields.geojson")
+survey = geotiffy.Group("Survey", [geotiffy.Layer("surface.tif"), geotiffy.Layer("ground.tif")])
+grouped = geotiffy.Project([fields, survey])
+grouped.themes["Everything"] = grouped.theme()
+survey.visible = False
+grouped.themes["Fields"] = grouped.theme()
+grouped.save_picture("everything.png", 1000, theme="Everything")
+grouped.save("survey.geotiffy")
+```
+
+- `project.layers` is the list of all layers from the top down, also those in groups, and its order is that of the map; `project.groups`
+  the groups that are in no other one, each saying which layers are inside it, in `group.layers`. The layers inside a group follow each
+  other in `project.layers`. A hidden group hides all that is inside it, and `folded=True` lists it folded in the window.
+- `project.themes` holds the themes by their names. `project.theme()` makes one of the map as it is; `geotiffy.Theme({layer:
+  geotiffy.ThemeLayer(visible=True, opacity=0.5, style=style)}, {group: False})` gives each layer and group that it names how it shows
+  them. A layer that a theme does not name, added after it, is hidden by it; a group that it does not name stays as it is.
+- `picture(theme=...)` and `save_picture(theme=...)` draw the map as a theme shows it, and change nothing in the project. A name that it
+  has no theme of is a `geotiffy.Error` that lists those it has. Earlier versions of Geotiffy refuse a project with groups or themes.
 - A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
   such layer has another colour. For a file that
   names no coordinate system, `Layer("plan.dxf", crs=25833)` says what its numbers are in; without it they are taken to be in the system

@@ -105,6 +105,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Layers shown by scale:** "Scales" in the "..." menu of a layer keeps it to the scales between a closest and a farthest, typed or taken
   from the map as it is; outside them the layer is not drawn, and its row says so. The 3D view goes by the scale at the point it looks at.
   Projects and their pictures keep them (`"scales"`, version 7), and so does `geotiffy.Layer(..., scales=(None, 50000))` in Python.
+- **Groups:** "New group" in the "..." menu of the panel "Layers" makes a group, and groups hold layers and other groups. Layers are
+  dragged into an open group, or stepped in and out of groups with "Move up" and "Move down". A group's box shows or hides all inside it,
+  its triangle folds it, and its "..." menu renames it, ungroups it or removes it with its layers, after asking about unsaved edits.
+  Projects keep groups inside each other (version 7), and Python has `geotiffy.Group`.
+- **Map themes:** "Themes" in the same menu keeps the map as it looks under a name: which layers and groups are shown, with their
+  opacity and style. A click brings a theme back, and the theme in use is marked; "Update", "Rename" and "Delete" are in its "..." menu.
+  A layer added after a theme is hidden by it. Projects keep themes, `geotiffy picture --theme NAME` draws one, and Python has
+  `project.themes`, `project.theme()` and `picture(theme=...)`.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

@@ -244,6 +244,8 @@ struct App {
     waiting_live: Vec<projects::Queued>,
     /// The layers of the project that was opened last, by their places in it.
     project_places: HashMap<usize, LayerId>,
+    /// The groups of the project being opened, by their places in it.
+    project_groups: Vec<geotiffy_core::GroupId>,
     /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
     waiting_shades: Vec<(LayerId, usize, Shade)>,
     /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
@@ -306,6 +308,9 @@ struct App {
     to_find: VecDeque<(LayerId, Option<Area>)>,
     renaming: layers::Renaming,
     scales_typed: layers::ScalesTyped,
+    /// Whether the panel "Layers" lists the map themes.
+    themes_open: bool,
+    theme_renaming: layers::ThemeRenaming,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -395,6 +400,8 @@ const TABLE: usize = 7;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Leaving {
     Remove(LayerId),
+    /// Removes a group with its layers.
+    RemoveGroup(geotiffy_core::GroupId),
     Reload(LayerId),
     Close,
     /// Empties the map.
@@ -493,6 +500,7 @@ impl App {
             opening_layer: None,
             waiting_live: Vec::new(),
             project_places: HashMap::new(),
+            project_groups: Vec::new(),
             waiting_shades: Vec::new(),
             waiting_scene: None,
             loading_project: None,
@@ -513,7 +521,8 @@ impl App {
             building: None,
             moving: None,
             panels: [
-                Panel::with_submenus("Layers", &["Add a basemap", "New layer"]),
+                Panel::with_submenus("Layers", &["Add a basemap", "New layer"])
+                    .with_buttons(&["New group", "Themes"]),
                 Panel::new("Results"),
                 Panel::closed("Style"),
                 Panel::closed("Export"),
@@ -541,6 +550,8 @@ impl App {
             to_find: VecDeque::new(),
             renaming: None,
             scales_typed: None,
+            themes_open: false,
+            theme_renaming: None,
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -624,6 +635,15 @@ impl App {
             }
             Some((_, chosen)) => self.ask_for_new_layer(chosen, &context, frame),
             None => {}
+        }
+        match self.panels[LAYERS].pressed.take() {
+            Some("New group") => {
+                let name = self.map.new_group_name();
+                let group = self.map.add_group(name.clone());
+                self.renaming = Some((geotiffy_core::Listed::Group(group), name));
+            }
+            Some("Themes") => self.themes_open = true,
+            _ => {}
         }
         // After the map, so that it belongs to the view that is seen.
         self.show_status(
@@ -753,6 +773,8 @@ impl App {
             lent,
             scale,
             scales_typed: &mut self.scales_typed,
+            themes_open: &mut self.themes_open,
+            theme_renaming: &mut self.theme_renaming,
             opening: opening
                 .chain(of_project)
                 .chain(self.waiting.iter().map(PathBuf::as_path))
@@ -1521,7 +1543,27 @@ impl App {
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::AboutFile(layer) => self.open_about_file(layer),
-            Action::Move(layer, place) => self.map.move_to(layer, place),
+            Action::MoveRow(row, to) => {
+                self.map.move_row(row, to);
+            }
+            Action::Ungroup(group) => self.map.ungroup(group),
+            Action::UseTheme(theme) => {
+                for (layer, style) in self.map.use_theme(&theme) {
+                    match style {
+                        geotiffy_core::Styled::Raster(style) => self.change_style(layer, *style),
+                        geotiffy_core::Styled::Vector(style) => {
+                            self.change_vector_style(layer, *style, context);
+                        }
+                    }
+                }
+            }
+            Action::RemoveGroup(group) => {
+                let layers = self.map.layers_in(group);
+                self.leave(Leaving::RemoveGroup(group), context);
+                if layers.iter().any(|layer| self.map.layer(*layer).is_none()) {
+                    self.identify_again(context);
+                }
+            }
             Action::Remove(layer) => {
                 self.leave(Leaving::Remove(layer), context);
                 // What the layers that are left hold at the clicked place, of which fewer may have been told.

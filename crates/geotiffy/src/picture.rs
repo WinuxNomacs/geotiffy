@@ -43,6 +43,9 @@ pub struct Arguments {
     /// The layer or the raster to draw of a GeoPackage, KML, KMZ or GPX file that holds several, by its name
     #[arg(long, value_name = "NAME")]
     layer: Option<String>,
+    /// The map theme of a project to draw, by its name: which layers and groups it shows, with their opacities and styles
+    #[arg(long, value_name = "NAME")]
+    theme: Option<String>,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -79,6 +82,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     }
     let named = arguments.layer.as_deref();
     let is_project = Project::is_project(&arguments.file);
+    if arguments.theme.is_some() && !is_project {
+        return Err("--theme is for a project only".into());
+    }
     let is_raster = !is_project && Contents::names_raster(&arguments.file, named)?;
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
@@ -96,7 +102,12 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             )
             .into());
         }
-        project.layers.extend(basemap.map(below));
+        if let Some(theme) = &arguments.theme {
+            project = project.with_theme(theme)?;
+        }
+        if let Some(basemap) = basemap {
+            project.add_below(below(basemap));
+        }
         let picture = project.draw(size, &web(), &own, &mut |_| ControlFlow::Continue(()))?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         (picture, files.map(Path::to_path_buf).collect())
@@ -126,6 +137,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             },
         };
         let project = Project {
+            arranged: Default::default(),
             scene: None,
             crs: None,
             view: None,
@@ -169,6 +181,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 };
                 drop(raster);
                 let project = Project {
+                    arranged: Default::default(),
                     scene: None,
                     crs: Some(crs),
                     view: None,

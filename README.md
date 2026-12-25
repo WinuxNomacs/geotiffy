@@ -120,6 +120,7 @@ geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # 
 geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
+geotiffy picture survey.geotiffy ground.png --theme Ground   # as one of its map themes shows it
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
@@ -248,6 +249,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Scales" in the "..." menu of a layer draws it only between a closest and a farthest scale, typed or taken from the map as it is shown;
   projects keep them.
+- "New group" in the "..." menu of the panel "Layers" makes a group, which layers and other groups are dragged into or moved into with
+  "Move up" and "Move down". A group is shown or hidden with all that is inside it, folded, renamed, ungrouped or removed with its
+  layers. "Themes" in the same menu keeps the map as it looks under a name, a map theme: which layers and groups are shown, with their
+  opacity and style, to be brought back with a click. Projects keep both, and `geotiffy picture --theme NAME` draws a theme.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in

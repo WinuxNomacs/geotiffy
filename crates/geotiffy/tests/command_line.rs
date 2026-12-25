@@ -1611,6 +1611,58 @@ fn picture_draws_a_project_with_the_styles_of_its_layers() {
 }
 
 #[test]
+fn picture_draws_a_map_theme_of_a_project_by_its_name() {
+    let (folder, path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name);
+    let draw = |source: &Path, result: &str, more: &[&str]| {
+        let output = (geotiffy()
+            .arg("picture")
+            .arg(source)
+            .arg(at(result))
+            .args(more))
+        .output()
+        .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let relief = json!({"geotiffy_style": 1, "show": {"relief": {"band": 1, "light": {"direction": 315, "height": 45, "exaggeration": 1}}}});
+    fs::write(at("relief.style.json"), relief.to_string()).unwrap();
+    let style = at("relief.style.json");
+    assert_eq!(
+        draw(&path, "file.png", &["--style", style.to_str().unwrap()]).0,
+        Some(0)
+    );
+    // Half see-through in the project, and whole in its theme, in a group that the theme shows.
+    let project = json!({
+        "geotiffy_project": 7,
+        "crs": null,
+        "view": null,
+        "layers": [{"group": {"name": "Ground", "shown": false, "open": true, "layers": [
+            {"file": "sample.tif", "name": "Sample", "shown": true, "opacity": 0.5, "style": relief},
+        ]}}],
+        "themes": [{"name": "Whole", "layers": [{"layer": 1, "shown": true, "opacity": 1.0}], "groups": [{"group": 1, "shown": true}]}],
+    });
+    let file = at("map.geotiffy");
+    fs::write(&file, project.to_string()).unwrap();
+    assert_eq!(
+        draw(&file, "whole.png", &["--theme", "Whole"]),
+        (Some(0), String::new())
+    );
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    assert_eq!(read("whole.png"), read("file.png"));
+    let (code, errors) = draw(&file, "no.png", &["--theme", "Sky"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the project has no map theme called Sky: it has Whole"),
+        "{errors}"
+    );
+    let (code, errors) = draw(&path, "no.png", &["--theme", "Whole"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--theme is for a project only"), "{errors}");
+    assert!(!at("no.png").exists());
+}
+
+#[test]
 fn merge_stack_fill_and_overviews_make_what_they_say() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

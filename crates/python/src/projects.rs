@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Camera, Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture,
-    PointTable, Project, ProjectLayer, ProjectScene, Recipe, Rule, Scales, Separator, Shade, Style,
-    TableColumn, TableReading, VectorStyle,
+    Arranged, Camera, Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture,
+    PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectTheme,
+    Recipe, Rule, Scales, Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer,
+    VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -24,6 +25,111 @@ pub struct Given {
     view: Option<Corners>,
     layers: Vec<GivenLayer>,
     scene: Option<SceneOf>,
+    /// Each with its name, whether it is shown, and whether it is open.
+    groups: Vec<GroupOf>,
+    rows: Vec<RowOf>,
+    themes: Vec<GivenTheme>,
+}
+
+/// A group: its name, whether it is shown, and whether it is open.
+type GroupOf = (String, bool, bool);
+
+/// A row of the list of layers: whether it is a group, its place among the groups or among the layers, and how many groups it
+/// is in.
+type RowOf = (bool, usize, usize);
+
+/// A map theme, with the layers and groups by their places.
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct GivenTheme {
+    name: String,
+    layers: Vec<GivenThemeLayer>,
+    groups: Vec<(usize, bool)>,
+}
+
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct GivenThemeLayer {
+    layer: usize,
+    visible: bool,
+    opacity: f32,
+    /// Of a raster. Without it and `vector`, the layer keeps its own.
+    style: Look,
+    /// Of points, lines and polygons, as the text of a style file.
+    vector: Option<String>,
+}
+
+impl GivenTheme {
+    fn theme(self) -> PyResult<ProjectTheme> {
+        let layers = self.layers.into_iter().map(|kept| {
+            let style = match (kept.style.given()?, kept.vector) {
+                (Some(_), Some(_)) => {
+                    return Err(Error::new_err(
+                        "a theme gives a layer either a Style or a VectorStyle",
+                    ));
+                }
+                (Some(style), None) => Some(Styled::Raster(Box::new(style))),
+                (None, Some(text)) => Some(Styled::Vector(Box::new(
+                    VectorStyle::from_json(&text).map_err(failed)?,
+                ))),
+                (None, None) => None,
+            };
+            Ok(ThemeLayer {
+                layer: kept.layer,
+                is_visible: kept.visible,
+                opacity: kept.opacity,
+                style,
+            })
+        });
+        Ok(ProjectTheme {
+            name: self.name,
+            layers: layers.collect::<PyResult<_>>()?,
+            groups: self.groups,
+        })
+    }
+}
+
+/// A map theme of a project, as it is read.
+#[derive(IntoPyObject)]
+struct LoadedTheme {
+    name: String,
+    layers: Vec<LoadedThemeLayer>,
+    groups: Vec<(usize, bool)>,
+}
+
+#[derive(IntoPyObject)]
+struct LoadedThemeLayer {
+    layer: usize,
+    visible: bool,
+    opacity: f32,
+    /// As the text of a style file.
+    style: Option<String>,
+    /// As the text of a style file for points, lines and polygons.
+    vector: Option<String>,
+}
+
+impl LoadedTheme {
+    fn of(theme: &ProjectTheme) -> PyResult<LoadedTheme> {
+        let layers = theme.layers.iter().map(|kept| {
+            let (style, vector) = match &kept.style {
+                Some(Styled::Raster(style)) => (Some(style.to_json().map_err(failed)?), None),
+                Some(Styled::Vector(style)) => (None, Some(style.to_json().map_err(failed)?)),
+                None => (None, None),
+            };
+            Ok(LoadedThemeLayer {
+                layer: kept.layer,
+                visible: kept.is_visible,
+                opacity: kept.opacity,
+                style,
+                vector,
+            })
+        });
+        Ok(LoadedTheme {
+            name: theme.name.clone(),
+            layers: layers.collect::<PyResult<_>>()?,
+            groups: theme.groups.clone(),
+        })
+    }
 }
 
 /// The 3D view of a project that the window saved, which Python keeps as it is: the place of the layer of its heights, the
@@ -292,6 +398,9 @@ pub struct Loaded {
     view: Option<Corners>,
     layers: Vec<LoadedLayer>,
     scene: Option<SceneOf>,
+    groups: Vec<GroupOf>,
+    rows: Vec<RowOf>,
+    themes: Vec<LoadedTheme>,
 }
 
 #[derive(IntoPyObject)]
@@ -435,7 +544,26 @@ impl Given {
         let scene = (self.scene)
             .filter(|scene| gives_heights(scene.0))
             .map(project_scene);
+        let groups = self
+            .groups
+            .into_iter()
+            .map(|(name, is_visible, is_open)| ProjectGroup {
+                name,
+                is_visible,
+                is_open,
+            });
+        let rows = (self.rows.into_iter()).map(|(is_group, place, depth)| ProjectRow {
+            is_group,
+            place,
+            depth,
+        });
+        let themes = self.themes.into_iter().map(GivenTheme::theme);
         let project = Project {
+            arranged: Arranged {
+                groups: groups.collect(),
+                rows: rows.collect(),
+                themes: themes.collect::<PyResult<_>>()?,
+            },
             scene,
             crs: read(self.crs)?,
             view: self.view.map(area_of),
@@ -444,8 +572,12 @@ impl Given {
         Ok((project, known))
     }
 
-    fn draw(self, size: Size) -> PyResult<(Project, MapPicture)> {
-        let (project, known) = self.project()?;
+    /// As a map theme shows it, when one is named.
+    fn draw(self, size: Size, theme: Option<&str>) -> PyResult<(Project, MapPicture)> {
+        let (mut project, known) = self.project()?;
+        if let Some(theme) = theme {
+            project = project.with_theme(theme).map_err(failed)?;
+        }
         let drawn = job::run(None, |on_progress| {
             project.draw(size, &web(), &known, on_progress)
         })?;
@@ -458,6 +590,15 @@ impl Given {
 pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)> {
     let project = py.detach(|| Project::load(&file)).map_err(failed)?;
     let computers = project.other_computers(&std::path::absolute(&file)?);
+    let arranged = &project.arranged;
+    let groups = (arranged.groups.iter())
+        .map(|group| (group.name.clone(), group.is_visible, group.is_open))
+        .collect();
+    let rows = (arranged.rows.iter())
+        .map(|row| (row.is_group, row.place, row.depth))
+        .collect();
+    let themes = arranged.themes.iter().map(LoadedTheme::of);
+    let themes = themes.collect::<PyResult<_>>()?;
     let layers = project.layers.into_iter().map(|layer| {
         let (mut vector, mut assumed, mut table, mut named, mut live) =
             (None, None, None, None, None);
@@ -510,6 +651,9 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         view: (project.view).map(|it| (it.west, it.south, it.east, it.north)),
         layers: layers.collect::<PyResult<_>>()?,
         scene: project.scene.as_ref().map(scene_of),
+        groups,
+        rows,
+        themes,
     };
     Ok((loaded, computers))
 }
@@ -523,25 +667,33 @@ pub fn save_project(py: Python, project: Given, file: PathBuf, overwrite: bool) 
 }
 
 #[pyfunction]
-pub fn draw_project<'py>(py: Python<'py>, project: Given, size: Size) -> PyResult<Shown<'py>> {
-    let (_, drawn) = py.detach(|| project.draw(size))?;
+#[pyo3(signature = (project, size, theme=None))]
+pub fn draw_project<'py>(
+    py: Python<'py>,
+    project: Given,
+    size: Size,
+    theme: Option<String>,
+) -> PyResult<Shown<'py>> {
+    let (_, drawn) = py.detach(|| project.draw(size, theme.as_deref()))?;
     Ok(Shown::of(py, &drawn))
 }
 
 /// Returns whether the picture is rough, and what it lacks.
 #[pyfunction]
+#[pyo3(signature = (project, file, size, overwrite, theme=None))]
 pub fn save_project_picture(
     py: Python,
     project: Given,
     file: PathBuf,
     size: Size,
     overwrite: bool,
+    theme: Option<String>,
 ) -> PyResult<(bool, Vec<String>)> {
     py.detach(|| {
         let styles: Vec<PathBuf> = (project.layers.iter())
             .filter_map(|layer| layer.style.file().map(Path::to_owned))
             .collect();
-        let (project, drawn) = project.draw(size)?;
+        let (project, drawn) = project.draw(size, theme.as_deref())?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         let sources: Vec<&Path> = files.chain(styles.iter().map(PathBuf::as_path)).collect();
         let picture = &drawn.drawing.picture;

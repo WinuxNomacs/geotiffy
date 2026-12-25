@@ -368,6 +368,118 @@ def test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps(hills, tmp_
             project.picture()
 
 
+def test_groups_hide_what_is_inside_them_and_the_project_keeps_them_inside_each_other(hills, island, tmp_path):
+    lower, upper = geotiffy.Layer(hills, name="lower"), geotiffy.Layer(island, name="upper")
+    inner = geotiffy.Group("Inner", [upper], folded=True)
+    empty = geotiffy.Group("Empty")
+    outer = geotiffy.Group("Outer", [inner, empty])
+    project = geotiffy.Project([outer, lower])
+    assert project.layers == [upper, lower] and project.groups == [outer]
+    shown = project.picture(200)
+    alone = geotiffy.Project([geotiffy.Layer(hills)]).picture(200)
+    assert not np.array_equal(shown, alone)
+    inner.visible = False
+    assert np.array_equal(project.picture(200), alone)
+    path = tmp_path / "site.geotiffy"
+    project.save(path)
+    document = json.loads(path.read_text("utf-8"))
+    assert document["geotiffy_project"] == 7
+    saved = document["layers"][0]["group"]
+    assert (saved["name"], saved["layers"][0]["group"]["name"], saved["layers"][1]["group"]["name"]) == (
+        "Outer",
+        "Inner",
+        "Empty",
+    )
+    assert saved["layers"][0]["group"]["open"] is False
+    opened = geotiffy.open_project(path)
+    assert [layer.name for layer in opened.layers] == ["upper", "lower"]
+    (outer_again,) = opened.groups
+    inner_again, empty_again = outer_again.layers
+    assert (inner_again.name, inner_again.visible, inner_again.folded, empty_again.layers) == ("Inner", False, True, [])
+    assert inner_again.layers == [opened.layers[0]]
+    assert np.array_equal(opened.picture(200), alone)
+
+    for groups, error, message in [
+        ([geotiffy.Group("Twice", [upper]), geotiffy.Group("Again", [upper])], ValueError, "is in two groups"),
+        ([geotiffy.Group("Gone", [geotiffy.Layer(hills)])], ValueError, "not in the layers of the project"),
+        ([geotiffy.Group("Wrong", ["upper"])], TypeError, "groups hold layers and other groups"),
+    ]:
+        project.groups = groups
+        with pytest.raises(error, match=message):
+            project.picture()
+    project.groups = [outer]
+    outer.layers.append(outer)
+    with pytest.raises(ValueError, match="twice, or inside itself"):
+        project.save(path, overwrite=True)
+    outer.layers.pop()
+    # Apart in the list of layers.
+    third = geotiffy.Layer(hills, name="third")
+    project.layers = [upper, lower, third]
+    project.groups = [geotiffy.Group("Apart", [upper, third])]
+    with pytest.raises(ValueError, match="do not follow each other"):
+        project.picture()
+
+
+def test_a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_the_project_keeps_it(hills, island, tmp_path):
+    lower, upper = geotiffy.Layer(hills, name="lower"), geotiffy.Layer(island, name="upper")
+    group = geotiffy.Group("Island", [upper])
+    project = geotiffy.Project([group, lower])
+    project.themes["All"] = project.theme()
+    alone = geotiffy.Project([geotiffy.Layer(hills)]).picture(200)
+    both = project.picture(200)
+    group.visible = False
+    project.themes["Hills"] = project.theme()
+    assert repr(project.themes["Hills"]) == "<geotiffy.Theme: 2 of 2 layers shown>"
+    group.visible = True
+    assert np.array_equal(project.picture(200, theme="Hills"), alone)
+    assert group.visible, "drawing a theme changes nothing"
+    lower.opacity = 0.5
+    assert np.array_equal(project.picture(200, theme="All"), both)
+    # A layer that the theme does not name is hidden by it; one that is gone is left out.
+    added = geotiffy.Layer(island, name="added")
+    project.layers.insert(0, added)
+    assert np.array_equal(project.picture(200, theme="All"), both)
+    project.layers.remove(added)
+    with pytest.raises(geotiffy.Error, match="no map theme called Sky: it has All, Hills"):
+        project.picture(theme="Sky")
+    ramp = {
+        "geotiffy_style": 1,
+        "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}},
+    }
+    project.themes["Ramp"] = geotiffy.Theme({lower: geotiffy.ThemeLayer(style=ramp)})
+    styled = geotiffy.Project([geotiffy.Layer(hills, style=ramp)]).picture(200)
+    assert np.array_equal(project.picture(200, theme="Ramp"), styled)
+
+    path = tmp_path / "site.geotiffy"
+    project.save(path)
+    document = json.loads(path.read_text("utf-8"))
+    assert [theme["name"] for theme in document["themes"]] == ["All", "Hills", "Ramp"]
+    assert document["themes"][1]["groups"] == [{"group": 1, "shown": False}]
+    opened = geotiffy.open_project(path)
+    assert list(opened.themes) == ["All", "Hills", "Ramp"]
+    hills_theme = opened.themes["Hills"]
+    assert hills_theme.groups == {opened.groups[0]: False}
+    assert hills_theme.layers[opened.layers[1]] == geotiffy.ThemeLayer(True, 1.0, None)
+    assert np.array_equal(opened.picture(200, theme="Hills"), alone)
+    assert np.array_equal(opened.picture(200, theme="Ramp"), styled)
+    opened.save_picture(tmp_path / "ramp.png", 200, theme="Ramp")
+    assert (tmp_path / "ramp.png").exists()
+
+    for theme, error, message in [
+        ("Ground", TypeError, "a project keeps map themes"),
+        (geotiffy.Theme({lower: 0.5}), TypeError, "as a ThemeLayer"),
+        (geotiffy.Theme({lower: geotiffy.ThemeLayer(opacity=2)}), ValueError, "an opacity goes from 0 to 1"),
+        (
+            geotiffy.Theme({lower: geotiffy.ThemeLayer(style=geotiffy.VectorStyle("#ff0000"))}),
+            geotiffy.Error,
+            "does not suit it",
+        ),
+    ]:
+        project.themes["Wrong"] = theme
+        with pytest.raises(error, match=message):
+            project.save(path, overwrite=True)
+
+
 def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights(hills, island, tmp_path):
     file = tmp_path / "site.geotiffy"
     geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)]).save(file)

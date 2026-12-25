@@ -395,8 +395,13 @@ impl App {
     /// The layers whose edits would be lost.
     fn at_risk(&self, leaving: Leaving) -> Vec<LayerId> {
         let layers = self.map.layers().iter().map(|layer| layer.id());
+        let in_group = match leaving {
+            Leaving::RemoveGroup(group) => self.map.layers_in(group),
+            _ => Vec::new(),
+        };
         let is_meant = |layer: &LayerId| match leaving {
             Leaving::Remove(only) | Leaving::Reload(only) => *layer == only,
+            Leaving::RemoveGroup(_) => in_group.contains(layer),
             Leaving::Close | Leaving::New | Leaving::OpenProject => true,
         };
         (layers.filter(is_meant))
@@ -415,6 +420,12 @@ impl App {
     pub(in crate::app) fn leave_at_once(&mut self, leaving: Leaving, context: &egui::Context) {
         match leaving {
             Leaving::Remove(layer) => self.remove_chosen(layer),
+            Leaving::RemoveGroup(group) => {
+                for layer in self.map.layers_in(group) {
+                    self.remove_chosen(layer);
+                }
+                self.map.remove_group(group);
+            }
             Leaving::Reload(layer) => {
                 self.give_up_edits(layer);
                 self.give_up_feature_edits(layer);
@@ -475,7 +486,7 @@ impl App {
             .filter_map(|layer| Some(self.map.layer(*layer)?.name.clone()))
             .collect();
         let (doing, without) = match leaving {
-            Leaving::Remove(_) => ("", "Remove without saving"),
+            Leaving::Remove(_) | Leaving::RemoveGroup(_) => ("", "Remove without saving"),
             Leaving::Reload(_) => (
                 " Reloading shows the file as it is on the disk.",
                 "Reload without saving",

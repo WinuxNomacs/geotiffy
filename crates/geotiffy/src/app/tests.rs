@@ -22,6 +22,7 @@ mod densities;
 mod editing;
 mod exporting;
 mod file_layers;
+mod groups;
 mod indices;
 mod interpolating;
 mod live;
@@ -35,6 +36,7 @@ mod shapes;
 mod styling;
 mod table;
 mod tables;
+mod themes;
 mod vectors;
 
 /// The app is made in the first frame, since its threads need the context of the window.
