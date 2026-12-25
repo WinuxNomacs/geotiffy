@@ -32,6 +32,8 @@ flate2 = "=1.1.11"
 # The operations on shapes of vector layers (buffer, union, hulls). Without its defaults: "spade", which the user left out
 # (2026-12-23), "earcut", which our ear clipping replaces, and "multithreading", a thread pool of its own.
 geo = { version = "=0.34.0", default-features = false }
+# Directions on the ellipsoid, for bearings. The version `geo` brings in, also without its defaults ("accurate").
+geographiclib-rs = { version = "=0.2.7", default-features = false }
 # The index of where the features of a layer lie, for tools that take two layers. The version `geo` brings in.
 rstar = "=0.14.0"
 # Exact tests of which side of a line a point lies on and whether it lies in a circle, for triangles of our own. The version

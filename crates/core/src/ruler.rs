@@ -1,5 +1,6 @@
 use gdal::spatial_ref::SpatialRef;
 use gdal::vector::{Geometry, OGRwkbGeometryType};
+use geographiclib_rs::{Geodesic, InverseGeodesic};
 
 use crate::crs::{Conversion, Crs};
 use crate::engine;
@@ -24,6 +25,21 @@ pub struct Measure {
     pub value: f64,
     /// Metres, or square metres. If not, it is in the units of the map, which has no known place on the earth.
     pub in_metres: bool,
+}
+
+/// A direction, in degrees clockwise from north, from 0 up to 360.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bearing {
+    pub degrees: f64,
+    /// From true north, on the ellipsoid of WGS 84. If not, from the top of a map that has no known place on the earth.
+    pub from_true_north: bool,
+}
+
+impl Bearing {
+    /// The nearest of the eight directions of the compass, such as "north-east".
+    pub fn compass(&self) -> &'static str {
+        compass(self.degrees)
+    }
 }
 
 impl Ruler {
@@ -80,6 +96,39 @@ impl Ruler {
         in_metres(unsafe { gdal_sys::OGR_G_GeodesicLength(line.c_geometry()) })
     }
 
+    /// Which way the shortest line from one place to another sets off. `None` when they are the same place, or one of
+    /// them is nowhere on the earth.
+    pub fn bearing(&self, from: (f64, f64), to: (f64, f64)) -> Option<Bearing> {
+        if from == to {
+            return None;
+        }
+        let degrees = match &self.map {
+            None => (to.0 - from.0).atan2(to.1 - from.1).to_degrees(),
+            Some(_) => {
+                let (from, to) = (self.longitude_latitude(from)?, self.longitude_latitude(to)?);
+                let (azimuth, _, _): (f64, f64, f64) =
+                    Geodesic::wgs84().inverse(from.1, from.0, to.1, to.0);
+                azimuth
+            }
+        };
+        // A little below 0 would be 360 once turned.
+        let degrees = Some(degrees.rem_euclid(360.0))
+            .filter(|degrees| degrees.is_finite())
+            .map(|degrees| if degrees >= 360.0 { 0.0 } else { degrees })?;
+        Some(Bearing {
+            degrees,
+            from_true_north: self.map.is_some(),
+        })
+    }
+
+    /// The angle between the lines from a corner to the places before and after it, in degrees from 0 to 180: 180 where
+    /// the line goes straight on.
+    pub fn angle(&self, before: (f64, f64), corner: (f64, f64), after: (f64, f64)) -> Option<f64> {
+        let (back, on) = (self.bearing(corner, before)?, self.bearing(corner, after)?);
+        let between = (on.degrees - back.degrees).abs();
+        Some(between.min(360.0 - between))
+    }
+
     /// The size of the area inside these corners. Parts of an outline that crosses itself count against each other, see
     /// [`crosses_itself`].
     pub fn area(&self, corners: &[(f64, f64)]) -> Option<Measure> {
@@ -93,6 +142,21 @@ impl Ruler {
         // SAFETY: the outline outlives the call.
         in_metres(unsafe { gdal_sys::OGR_G_GeodesicArea(outline.c_geometry()) })
     }
+}
+
+/// One of the eight directions of the compass.
+pub(crate) fn compass(bearing: f64) -> &'static str {
+    const NAMES: [&str; 8] = [
+        "north",
+        "north-east",
+        "east",
+        "south-east",
+        "south",
+        "south-west",
+        "west",
+        "north-west",
+    ];
+    NAMES[((bearing.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
 }
 
 fn line(map: &SpatialRef, places: impl Iterator<Item = (f64, f64)>) -> Option<Geometry> {
@@ -186,6 +250,22 @@ mod tests {
         assert_eq!(ruler.area(&SQUARE), flat(6.0));
         assert_eq!(ruler.area(&SQUARE[..1]), flat(0.0));
         assert_eq!(ruler.longitude_latitude((3.0, 45.0)), None);
+        let grid = |degrees| {
+            Some(Bearing {
+                degrees,
+                from_true_north: false,
+            })
+        };
+        let [a, b, c, d] = SQUARE;
+        assert_eq!(ruler.bearing(a, b), grid(90.0));
+        assert_eq!(ruler.bearing(c, b), grid(180.0));
+        assert_eq!(ruler.bearing(d, a), grid(180.0));
+        assert_eq!(ruler.bearing(c, d), grid(270.0));
+        assert_eq!(ruler.bearing(b, c), grid(0.0));
+        assert_eq!(ruler.bearing(a, a), None);
+        assert_eq!(ruler.angle(a, b, c), Some(90.0));
+        assert_eq!(ruler.angle(a, b, (1e6 + 9.0, 1e6)), Some(180.0));
+        assert_eq!(ruler.angle(a, b, a), Some(0.0));
     }
 
     #[test]

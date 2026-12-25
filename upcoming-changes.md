@@ -53,7 +53,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Next: part 2, layers shown by scale. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -390,6 +390,84 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: the map, arranged
+
+Drafted 2026-12-24, on branch `map-arranged`. What the code has today (read 2026-12-24):
+- **One view of the map.** `App` holds one `View { centre, scale }` (`app/view.rs`, north up, no rotation), one `History` for "Back"
+  and "Forward", one map rectangle (`App.canvas`), one pointer and one measurement. The 3D view (`scene3d`) is drawn in place of the
+  map, never beside it, with its own `Camera { target, height, heading, tilt, distance }` (`core/scene.rs`); the flat view is not
+  kept up while in 3D.
+- **Things made for one view:** the tile reader and the basemaps each keep one list of what is wanted, which each call replaces
+  (`Reader::want`, `Basemaps::want`); labels keep one drawing per layer; the 3D renderer has one target of the view's size
+  (`scene3d/gpu.rs`); several egui ids are fixed (`"map"`, `"tools"`, the compass). The 2D tiles (`tiles.rs`) are keyed by tile and can
+  be shared.
+- **Layers:** `core::Map { layers: Vec<Layer> }`, flat, from the top down, each with shown, opacity, name; no groups, no scales.
+- **Projects:** JSON, version 6, every part `deny_unknown_fields`, so a new field is a new version; the view is saved as a rectangle
+  and the 3D camera as `SceneEntry`. `geotiffy picture` and Python's `Project.picture` draw a project.
+- **Measuring:** length, area and rectangle (`app/measuring.rs`, numbers from `core::Ruler` on the ellipsoid), in 2D and on the ground in
+  3D. No bearings. The scale in the status bar is worked out in the app (`app/status.rs`: 100 points across the middle, on the
+  ellipsoid, 96 points to the inch).
+- "Overviews" already names raster pyramids, and "Compare" (`comparing.rs`) already shows two layers on either side of a line: the
+  new names must not clash with them.
+
+Design, in five parts, each merged on its own. Projects go to version 7 once, for the whole phase (nothing is released between the
+parts). Every saved addition reaches the command line and Python, as the rule "One engine" asks.
+
+1. **Bearings and angles.** "Measure length" also gives the bearing of each segment from true north (the forward azimuth on the
+   ellipsoid, through `Ruler`, from PROJ's `geod_inverse`, which should be linked in already: checked when building) and, at each corner between two segments, the angle turned. In the
+   "Results" panel and beside the line on the map, in degrees, with the compass name (NNE), in 2D and in 3D. The map itself is not
+   turned in 2D (the 3D view turns already). Tests: bearings against GeographicLib's values for known pairs (written in the test),
+   on a UTM grid and in degrees, across the date line, near a pole; angles at a right turn and a straight line.
+2. **Layers shown by scale.** In the layer's "..." menu, "Show between scales..." with "Smallest:" and "Largest:" (1:N, each may be
+   empty) and "Use the current scale". A layer outside its scales is skipped when drawing, in 2D, in 3D (by the distance of the
+   camera) and in `picture`, and its name greyed in "Layers" with a hint. The scale's sum moves into the core (`Map::scale_of`), so
+   that the window, `picture` and Python agree. Saved in projects (`scales`), `geotiffy.Layer(..., scales=(None, 50000))`. Tests: drawn
+   and skipped either side of each limit, in the window and in `picture`, a project kept and read, the greyed name.
+3. **Groups and map themes.** "Layers" gets groups: "New group" in its menu, a group's name, its box to show or hide all its layers,
+   folded or open, its layers dragged in and out, groups dragged as one. A layer in a hidden group is not drawn. The core's `Map`
+   keeps the tree, the draw order still from the top down. **Map themes**: "Themes" in the menu of "Layers" saves the current state
+   under a name, and choosing a theme brings it back; a theme changed afterwards can be updated or deleted. Saved in projects;
+   `geotiffy picture project.geotiffy --theme NAME`; Python `Group(...)` in `Project` and `project.themes`. Tests: drawing with groups
+   hidden, drags into, out of and between groups, themes saved, chosen, updated, missing layers in a theme, older programs refusing.
+4. **Several views.** First the groundwork, with no change seen: what a view needs moves from `App` into a `MapView` (view, history,
+   rectangle, pointer, measuring, 3D scene and camera), the reader and the basemaps take what each view wants (by view, and drop what
+   no view wants), labels and the 3D renderer keep one drawing and one target per view, the fixed ids take the view's. Then the
+   views: "Split" in the toolbar puts a second view beside or below (a drag between them sets the share), each 2D or 3D with its own
+   small bar (2D or 3D, "Follow the other view", close). Following: two 2D views keep the same middle and scale; a 2D and a 3D view
+   keep the 2D middle on the 3D target, and the 2D view shows where the camera looks from. Each view shows all layers, or a map theme
+   (part 3). The tools work in the view where they start; the toolbar acts on the last view clicked; the status bar follows the
+   pointer. Saved in projects. Tests: the groundwork with every existing test passing unchanged; two views drawn, each with its
+   theme; following both ways; a measurement in one while the other moves; closing a view; tiles wanted by both and by one; two 3D
+   views on the software renderer; projects.
+5. **Bookmarks and the overview panel.** A panel "Bookmarks": "Add" keeps the view in the last view clicked (its rectangle and CRS
+   in 2D, its camera in 3D) under a name; a click goes back to it, renaming and deleting as in "Layers". A panel "Whole map" (not
+   "Overview", which names pyramids) shows every layer shown, small, with the views' rectangles on it; a click or a drag there moves
+   the last view clicked. Bookmarks saved in projects; `geotiffy picture project.geotiffy --bookmark NAME`; Python
+   `project.bookmarks`. Tests: a bookmark in 2D and in 3D, one in another CRS than the map's, the panel's drag, projects.
+
+The later phases: "Maps for print" places views (part 4) and bookmarks on a page; "Coming from QGIS" reads groups, themes, scales and
+bookmarks from QGIS projects into what parts 2, 3 and 5 build.
+
+Decided by the user, 2026-12-24:
+- **Two views at most,** beside or below each other, each 2D or 3D (not a grid, nor views as panels).
+- **A map theme keeps each layer's shown, opacity and style,** as QGIS's do (not only shown and opacity).
+- **Groups can hold groups,** as in QGIS (not one level only).
+- **Bookmarks are kept in the project,** not also in this computer's settings.
+
+Progress (on `map-arranged`):
+- **Built and tested, 2026-12-24: part 1, bearings and angles.** `Ruler::bearing` and `Ruler::angle` (`crates/core/src/ruler.rs`),
+  on the ellipsoid of WGS 84 with `geographiclib-rs` (0.2.7, which `geo` brought in already; without its defaults, as `geo` takes
+  it), rather than PROJ's `geod_inverse`, which needs no binding of our own this way. On a map without a coordinate system, from the
+  top of the map. The angle is the one between the two parts at the corner (180 straight on), rather than the angle turned.
+  "Measure length" shows "Bearing" (of the last part, with the compass name) and "Angle" (at the corner before it) in "Results",
+  and the bearing under the length beside the line, in 2D and in 3D. Measuring stays in the window only, as before. Tests: the
+  bearings against PROJ 9.8.1's (pyproj 3.8.0), across the date line, near the pole, north on a UTM grid away from the middle of
+  the zone, and angles there (a line straight on the grid bends by 0.0003 degrees on the earth, and not along the middle); the grid
+  bearings; the window's rows, the label, an area with neither, and the same in 3D. Each of the 13 breaks seen to fail.
+  `check-window` passed on Windows (exit 0x0; `press-buttons.ps1` now measures a line that turns, which showed "Bearing 180.13°,
+  south" and "Angle 90.00°"). Full suites passed on Windows (1510, Python 241) and in el9 (1507, Python 249). Merged into `main`.
+  Next: part 2, layers shown by scale, on branch `map-arranged-2`.
 
 ## Planning: vector layers, editing and analysis
 

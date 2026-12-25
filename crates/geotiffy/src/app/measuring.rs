@@ -3,7 +3,7 @@
 use eframe::egui::{
     self, Align2, Color32, FontId, Key, Painter, Rect, Response, Stroke, Ui, pos2, vec2,
 };
-use geotiffy_core::{Area, Crs, Measure, Ruler, Shape, convert_points, crosses_itself};
+use geotiffy_core::{Area, Bearing, Crs, Measure, Ruler, Shape, convert_points, crosses_itself};
 
 use super::view::Placing;
 
@@ -30,6 +30,10 @@ pub struct Measured {
     /// The last side of a line, or the length of the whole outline.
     pub length: Option<Measure>,
     pub crosses_itself: bool,
+    /// Which way the last side of a line sets off.
+    pub bearing: Option<Bearing>,
+    /// Between the last two sides of a line, at the corner where they meet: 180 where it goes straight on.
+    pub angle: Option<f64>,
 }
 
 impl Measuring {
@@ -161,17 +165,30 @@ impl Measuring {
     pub fn measured(&self, ruler: &Ruler, pointer: Option<(f64, f64)>) -> Measured {
         let places = self.with_pointer(pointer);
         match self.kind {
-            Kind::Length => Measured {
-                whole: ruler.length(&places),
-                length: ruler.length(&places[places.len().saturating_sub(2)..]),
-                crosses_itself: false,
-            },
+            Kind::Length => {
+                let last = |count: usize| places.get(places.len().saturating_sub(count)..);
+                Measured {
+                    whole: ruler.length(&places),
+                    length: ruler.length(last(2).unwrap_or_default()),
+                    crosses_itself: false,
+                    bearing: match last(2) {
+                        Some(&[from, to]) => ruler.bearing(from, to),
+                        _ => None,
+                    },
+                    angle: match last(3) {
+                        Some(&[before, corner, after]) => ruler.angle(before, corner, after),
+                        _ => None,
+                    },
+                }
+            }
             Kind::Area | Kind::Rectangle => {
                 let outline: Vec<_> = places.iter().chain(places.first()).copied().collect();
                 Measured {
                     whole: ruler.area(&places),
                     length: ruler.length(&outline),
                     crosses_itself: crosses_itself(&places),
+                    bearing: None,
+                    angle: None,
                 }
             }
         }
@@ -252,6 +269,23 @@ pub fn area_text(area: Option<Measure>) -> String {
     }
 }
 
+/// In degrees, and the direction of the compass when it is known where north is.
+pub fn bearing_text(bearing: Bearing) -> String {
+    match bearing.from_true_north {
+        true => format!("{:.2}°, {}", bearing.degrees, bearing.compass()),
+        false => format!("{:.2}° from the top of the map", bearing.degrees),
+    }
+}
+
+/// Beside the line on the map: the length, and which way its last side goes.
+pub fn label(kind: Kind, measured: &Measured) -> String {
+    let text = text(kind, measured);
+    match measured.bearing {
+        Some(bearing) => format!("{text}\n{:.1}°", bearing.degrees),
+        None => text,
+    }
+}
+
 pub fn text(kind: Kind, measured: &Measured) -> String {
     match kind {
         Kind::Length => length_text(measured.whole),
@@ -271,6 +305,19 @@ pub fn show(ui: &mut Ui, measuring: &Measuring, measured: &Measured) {
         ui.label(other);
         ui.label(length_text(measured.length));
         ui.end_row();
+        if let Some(bearing) = measured.bearing {
+            ui.label("Bearing")
+                .on_hover_text("Of the last part, clockwise from north");
+            ui.label(bearing_text(bearing));
+            ui.end_row();
+        }
+        if let Some(angle) = measured.angle {
+            ui.label("Angle").on_hover_text(
+                "Between the last two parts, where they meet: 180° where the line goes straight on",
+            );
+            ui.label(format!("{angle:.2}°"));
+            ui.end_row();
+        }
     });
     if measured.crosses_itself {
         super::layers::warning(
@@ -312,5 +359,25 @@ mod tests {
             "3.00 units of the map"
         );
         assert_eq!(area_text(None), "not known here");
+        let bearing = |degrees, from_true_north| Bearing {
+            degrees,
+            from_true_north,
+        };
+        assert_eq!(bearing_text(bearing(54.779, true)), "54.78°, north-east");
+        assert_eq!(bearing_text(bearing(359.0, true)), "359.00°, north");
+        assert_eq!(
+            bearing_text(bearing(90.0, false)),
+            "90.00° from the top of the map"
+        );
+        let mut measured = Measured {
+            whole: metres(12.345),
+            length: metres(2.0),
+            crosses_itself: false,
+            bearing: Some(bearing(54.779, true)),
+            angle: Some(90.0),
+        };
+        assert_eq!(label(Kind::Length, &measured), "12.35 m\n54.8°");
+        measured.bearing = None;
+        assert_eq!(label(Kind::Length, &measured), "12.35 m");
     }
 }

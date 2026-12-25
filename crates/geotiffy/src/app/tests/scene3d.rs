@@ -330,6 +330,15 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
         app(&mut window).ruler.as_ref().unwrap().1.length(&places)
     );
     assert!(length.in_metres && length.value > 100.0, "{length:?}");
+    let (bearing, angle) = {
+        let app = app(&mut window);
+        let measured = app.measured.as_ref().unwrap();
+        let ruler = &app.ruler.as_ref().unwrap().1;
+        assert_eq!(measured.bearing, ruler.bearing(places[1], places[2]));
+        assert_eq!(measured.angle, ruler.angle(places[0], places[1], places[2]));
+        (measured.bearing, measured.angle)
+    };
+    assert!(bearing.is_some() && angle.is_some());
     // It is drawn over the ground, through the places that were clicked.
     assert!(is_white(&mut window, corners[0]));
     // On the flat map, it goes on as it was.
