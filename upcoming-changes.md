@@ -585,7 +585,18 @@ Progress (on `maps-for-print-2`):
   (`scene.rs`: following layers, choosing tiles, `Scene::frame`, `Scene::lift` and `Scene::made`, `make_shapes`), the names of tiles
   (`tiles.rs`), and `scene::card`, which asks wgpu for an adapter itself (software first, or a card; DirectX 12 only on Windows; with
   none, a message naming Mesa). The window's `Scene` wraps it and derefs to it. All 532 tests of the app and the moved ones pass as before.
-- **Next:** the core draws a tile as the reader threads do, then `scene::picture`.
+- **Built and tested, 2026-12-25: `scene::picture_on`** (`crates/scene/src/picture.rs`): opens a project's shown layers with
+  `Project::open_shown` (shared with `Project::draw`), reads every tile in sight round by round (rasters through `draw_raster_tiles`,
+  which the reader threads use too; vectors leaving out what is lifted; basemaps through `Web`), lifts vectors with `shapes_with`, then
+  draws one frame over a clear sky (`Backdrop::Clear`) and reads it back. Tests: its ground equals that of the window's "Save picture" in
+  3D (within 2 of 255 per channel), the sky is see-through, a missing or non-raster layer of heights and a size beyond the adapter are
+  errors that say so; each seen to fail on a break.
+- **Built and tested, 2026-12-25: pictures in parts.** A picture is drawn in squares of the largest side the adapter both draws in and
+  reads back in one buffer (`largest_part`), each with its part of the camera's frustum (`gpu::Part`: a matrix after the projection,
+  and the sky's directions from the whole picture). Up to 10,000 pixels a side (`MOST_SIDE`), as `picture --size`. Tests: parts of 128
+  pixels equal the picture drawn whole, in the renderer (sky, floor of squares, deep space, lines and points sized in pixels) and in
+  `picture_on`; each seen to fail on a break.
+- **Next:** labels in 3D in `crates/scene`; `picture --view` and `--bookmark`; Python.
 
 ## Planning: the map, arranged
 

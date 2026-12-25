@@ -8,7 +8,7 @@ use std::hash::Hash;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use geotiffy_core::{CELLS, HeightGrid, Picture, PointShape, Shapes3d, Sight};
+use geotiffy_core::{CELLS, HeightGrid, Matrix, Picture, PointShape, Shapes3d, Sight};
 
 /// The format of what is drawn, which egui shows as it is.
 pub const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -116,6 +116,41 @@ pub struct Lifted<K> {
     pub opacity: f32,
 }
 
+/// The part of the whole picture that a target holds, from 0 to 1 across and down from the top left. A picture larger than the
+/// card draws is drawn in parts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub corner: (f64, f64),
+    pub size: (f64, f64),
+}
+
+impl Part {
+    pub const WHOLE: Part = Part {
+        corner: (0.0, 0.0),
+        size: (1.0, 1.0),
+    };
+
+    /// Its middle and half its width and height, from -1 to 1 as the card counts across and up the whole picture.
+    fn on_card(&self) -> [f64; 4] {
+        let middle_x = (self.corner.0 + self.size.0 / 2.0) * 2.0 - 1.0;
+        let middle_y = 1.0 - (self.corner.1 + self.size.1 / 2.0) * 2.0;
+        [middle_x, middle_y, self.size.0, self.size.1]
+    }
+
+    /// What takes the whole picture to this part.
+    fn matrix(&self) -> Matrix {
+        let [x, y, half_width, half_height] = self.on_card();
+        #[rustfmt::skip]
+        let matrix = Matrix([
+            1.0 / half_width, 0.0, 0.0, 0.0,
+            0.0, 1.0 / half_height, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            -x / half_width, -y / half_height, 0.0, 1.0,
+        ]);
+        matrix
+    }
+}
+
 /// What a frame shows.
 pub struct View<'a, K> {
     pub sight: &'a Sight,
@@ -125,8 +160,10 @@ pub struct View<'a, K> {
     /// Towards the light that lights the surface, or `None` to show the colours as they are.
     pub light: Option<[f64; 3]>,
     pub backdrop: Backdrop,
-    /// In pixels.
+    /// In pixels: those of the part.
     pub size: (u32, u32),
+    /// Of the whole picture that `sight` sees.
+    pub part: Part,
     pub tiles: &'a [Placed<K>],
     /// Drawn after the ground.
     pub lifted: &'a [Lifted<K>],
@@ -659,7 +696,7 @@ impl<K: Copy + Eq + Hash> Renderer<K> {
         queue.write_buffer(
             &canvas.frame_buffer,
             0,
-            &frame_bytes(view.sight, view.light, view.backdrop),
+            &frame_bytes(view.sight, view.part, view.light, view.backdrop),
         );
         // The ground of each tile whose heights are on the card, then the pictures over it that are.
         let mut drawn = Vec::new();
@@ -1078,17 +1115,19 @@ fn floats(values: &[f32]) -> impl Iterator<Item = u8> + '_ {
     values.iter().flat_map(|value| value.to_le_bytes())
 }
 
-fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>, backdrop: Backdrop) -> Vec<u8> {
+fn frame_bytes(sight: &Sight, part: Part, light: Option<[f64; 3]>, backdrop: Backdrop) -> Vec<u8> {
     let half = (geotiffy_core::FIELD_OF_VIEW / 2.0).tan();
     let axis = |axis: [f64; 3], w: f64| [axis[0], axis[1], axis[2], w].map(|value| value as f32);
     let towards = light.map_or([0.0, 0.0, 1.0], |light| {
         let length = (light[0] * light[0] + light[1] * light[1] + light[2] * light[2]).sqrt();
         light.map(|value| value / length)
     });
-    let mut bytes: Vec<u8> = floats(&sight.view_projection.to_f32()).collect();
+    let [middle_x, middle_y, half_width, half_height] = part.on_card();
+    let view_projection = part.matrix().times(&sight.view_projection);
+    let mut bytes: Vec<u8> = floats(&view_projection.to_f32()).collect();
     bytes.extend(floats(&axis(sight.forward, half)));
     bytes.extend(floats(&axis(sight.right, sight.aspect)));
-    bytes.extend(floats(&axis(sight.up, 0.0)));
+    bytes.extend(floats(&axis(sight.up, half_width)));
     bytes.extend(floats(&axis(
         towards,
         if light.is_some() { 1.0 } else { 0.0 },
@@ -1108,11 +1147,11 @@ fn frame_bytes(sight: &Sight, light: Option<[f64; 3]>, backdrop: Backdrop) -> Ve
         Backdrop::Colour(paint) => (3.0, 0.0, paint, none, none),
         Backdrop::Clear => (4.0, 0.0, none, none, none),
     };
-    bytes.extend(floats(&[kind, height, 0.0, 0.0]));
+    bytes.extend(floats(&[kind, height, middle_x as f32, middle_y as f32]));
     for part in [paint, lines, strong] {
         bytes.extend(floats(&colour(part)));
     }
-    bytes.extend(floats(&axis(sight.eye, 0.0)));
+    bytes.extend(floats(&axis(sight.eye, half_height)));
     debug_assert_eq!(bytes.len() as u64, FRAME_BYTES);
     bytes
 }
@@ -1402,6 +1441,7 @@ mod tests {
             light,
             backdrop,
             size,
+            part: Part::WHOLE,
             tiles,
             lifted,
         };
@@ -1524,6 +1564,7 @@ mod tests {
                 light: None,
                 backdrop: Backdrop::Sky,
                 size: SIZE,
+                part: Part::WHOLE,
                 tiles,
                 lifted,
             }
@@ -2425,6 +2466,113 @@ mod tests {
             None,
         );
         assert_eq!(at_pixel(&picture, wall), GREEN);
+    }
+
+    #[test]
+    fn a_frame_drawn_in_parts_is_the_one_drawn_whole_with_each_background_and_lines_as_wide_in_pixels()
+     {
+        use geotiffy_core::{Piece3d, Point3d};
+
+        let state = card(true).unwrap();
+        let (device, queue) = (&state.device, &state.queue);
+        let mut renderer = Renderer::new(device);
+        let (camera, area) = looking_north();
+        upload(
+            &state,
+            &mut renderer,
+            1,
+            &plain(GREEN),
+            &heights(area, |x, _| x / 10.0),
+        );
+        let shapes = Shapes3d {
+            origin: (0.0, 0.0),
+            triangles: Vec::new(),
+            opaque: 0,
+            pieces: vec![Piece3d {
+                from: [-400.0, -100.0, 30.0],
+                to: [400.0, 300.0, 30.0],
+                colour: RED,
+                width: 5.0,
+            }],
+            points: vec![Point3d {
+                at: [60.0, 50.0, 30.0],
+                colour: BLUE,
+                size: 14.0,
+            }],
+            shape: PointShape::Square,
+            lifted: vec![true, true],
+            anchors: Vec::new(),
+            heights: Some((0.0, 30.0)),
+        };
+        renderer.upload_shapes(device, queue, 7, &shapes);
+        let lifted = [Lifted {
+            shapes: 7,
+            shift: [0.0, 0.0],
+            metres_per_unit: [1.0, 1.0],
+            opacity: 1.0,
+        }];
+        let tiles = [placed(&camera, 1, area)];
+        let size = SIZE;
+        let sight = camera.sight(f64::from(size.0) / f64::from(size.1));
+        for backdrop in [Backdrop::Sky, DARK_GRID, Backdrop::Space] {
+            let view = |size, part| View {
+                sight: &sight,
+                base: camera.height,
+                exaggeration: GROUND.exaggeration,
+                light: None,
+                backdrop,
+                size,
+                part,
+                tiles: &tiles,
+                lifted: &lifted,
+            };
+            let mut encoder = device.create_command_encoder(&Default::default());
+            renderer.draw(device, queue, &mut encoder, &view(size, Part::WHOLE));
+            let whole = renderer.read(device, queue, encoder).unwrap();
+            // Parts of 128 pixels at most: 3 across and 2 down.
+            let mut parts = vec![[0; 4]; (size.0 * size.1) as usize];
+            for top in (0..size.1).step_by(128) {
+                for left in (0..size.0).step_by(128) {
+                    let (across, down) = (128.min(size.0 - left), 128.min(size.1 - top));
+                    let part = Part {
+                        corner: (
+                            f64::from(left) / f64::from(size.0),
+                            f64::from(top) / f64::from(size.1),
+                        ),
+                        size: (
+                            f64::from(across) / f64::from(size.0),
+                            f64::from(down) / f64::from(size.1),
+                        ),
+                    };
+                    let mut encoder = device.create_command_encoder(&Default::default());
+                    renderer.draw(device, queue, &mut encoder, &view((across, down), part));
+                    let drawn = renderer.read(device, queue, encoder).unwrap();
+                    for (row, line) in drawn
+                        .rgba
+                        .as_chunks::<4>()
+                        .0
+                        .chunks_exact(across as usize)
+                        .enumerate()
+                    {
+                        let start = ((top as usize + row) * size.0 as usize) + left as usize;
+                        parts[start..start + across as usize].copy_from_slice(line);
+                    }
+                }
+            }
+            let whole = whole.rgba.as_chunks::<4>().0.to_vec();
+            keep("whole", &whole, size);
+            keep("parts", &parts, size);
+            let far = (whole.iter().zip(&parts))
+                .filter(|(one, other)| {
+                    (0..4).any(|channel| one[channel].abs_diff(other[channel]) > 1)
+                })
+                .count();
+            assert_eq!(far, 0, "{backdrop:?}");
+            assert!(
+                whole.contains(&RED) && whole.contains(&BLUE),
+                "{backdrop:?}"
+            );
+        }
     }
 
     fn at_pixel(picture: &[[u8; 4]], place: (usize, usize)) -> [u8; 4] {

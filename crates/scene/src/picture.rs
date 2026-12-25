@@ -8,7 +8,7 @@ use geotiffy_core::{
 };
 
 use crate::Card;
-use crate::gpu::{Backdrop, Renderer};
+use crate::gpu::{Backdrop, Part, Renderer};
 use crate::scene::{Draped, Key, Lifting, MadeOf, Scene, grid, shapes_with};
 use crate::tiles::{Drawn, TILE, Version, Wanted, draw_raster_tiles};
 
@@ -18,6 +18,9 @@ const VERSION: Version = Version { file: 1, style: 1 };
 /// Rounds of reading at most: each reads what the heights read before show to be in sight.
 const MOST_ROUNDS: usize = 32;
 
+/// The longest side of a picture in 3D, in pixels.
+pub const MOST_SIDE: usize = 10_000;
+
 /// Draws the 3D view of a project as `scene` says, `size` pixels wide and high, on `card`. Basemaps are downloaded through
 /// `web`, as [`Project::draw`] does, and a service that a user added is drawn only when it is among `own`. Around the ground
 /// the picture is see-through.
@@ -25,16 +28,39 @@ pub fn picture_on(
     card: &Card,
     project: &Project,
     scene: &ProjectScene,
-    (width, height): (usize, usize),
+    size: (usize, usize),
     web: &Web,
     own: &[Service],
     on_progress: OnProgress,
 ) -> Result<MapPicture, String> {
-    let limits = card.device.limits();
-    let largest = limits.max_texture_dimension_2d as usize;
-    if width == 0 || height == 0 || width > largest || height > largest {
+    let side = largest_part(&card.device.limits());
+    picture_in_parts(card, project, scene, size, web, own, on_progress, side)
+}
+
+/// The side of the largest square that the card draws in and reads back at once, in pixels: a whole number of the rows that a
+/// copy takes.
+fn largest_part(limits: &wgpu::Limits) -> usize {
+    let row = (wgpu::COPY_BYTES_PER_ROW_ALIGNMENT / 4) as usize;
+    let read = ((limits.max_buffer_size / 4) as f64).sqrt() as usize;
+    let side = (limits.max_texture_dimension_2d as usize).min(read);
+    (side / row * row).max(row)
+}
+
+/// As [`picture_on`], in squares of `side` pixels at most.
+#[allow(clippy::too_many_arguments)]
+fn picture_in_parts(
+    card: &Card,
+    project: &Project,
+    scene: &ProjectScene,
+    (width, height): (usize, usize),
+    web: &Web,
+    own: &[Service],
+    on_progress: OnProgress,
+    side: usize,
+) -> Result<MapPicture, String> {
+    if width == 0 || height == 0 || width > MOST_SIDE || height > MOST_SIDE {
         return Err(format!(
-            "cannot draw {width} x {height} pixels in 3D: the graphics adapter draws at most {largest} x {largest}"
+            "cannot draw {width} x {height} pixels in 3D: each side has from 1 to {MOST_SIDE}"
         ));
     }
     let place = scene.heights;
@@ -211,9 +237,30 @@ pub fn picture_on(
     let frame = view.frame(size);
     let (device, queue) = (&card.device, &card.queue);
     frame.upload(&mut renderer, device, queue);
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    renderer.draw_in(0, device, queue, &mut encoder, &frame.view(Backdrop::Clear));
-    let mut picture = renderer.read_in(0, device, queue, encoder)?;
+    let mut picture = Picture {
+        width,
+        height,
+        rgba: vec![0; width * height * 4],
+    };
+    for top in (0..height).step_by(side) {
+        for left in (0..width).step_by(side) {
+            let (across, down) = (side.min(width - left), side.min(height - top));
+            let mut part = frame.view(Backdrop::Clear);
+            part.size = (across as u32, down as u32);
+            part.part = Part {
+                corner: (left as f64 / width as f64, top as f64 / height as f64),
+                size: (across as f64 / width as f64, down as f64 / height as f64),
+            };
+            let mut encoder =
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            renderer.draw_in(0, device, queue, &mut encoder, &part);
+            let drawn = renderer.read_in(0, device, queue, encoder)?;
+            for (row, line) in drawn.rgba.chunks_exact(across * 4).enumerate() {
+                let start = ((top + row) * width + left) * 4;
+                picture.rgba[start..start + across * 4].copy_from_slice(line);
+            }
+        }
+    }
     unpremultiply(&mut picture);
     Ok(MapPicture {
         drawing: Drawing {
@@ -449,17 +496,59 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_larger_than_the_adapter_draws_is_an_error_that_says_how_large_it_can_be() {
+    fn a_side_beyond_the_most_is_an_error_that_says_how_long_one_can_be() {
         let folder = tempfile::tempdir().unwrap();
         let project = hills(folder.path());
-        let largest = card(true).unwrap().device.limits().max_texture_dimension_2d as usize;
-        let error = picture(&project, &project.scene.unwrap(), (largest + 1, 10)).unwrap_err();
+        let error = picture(&project, &project.scene.unwrap(), (MOST_SIDE + 1, 10)).unwrap_err();
         assert_eq!(
             error,
-            format!(
-                "cannot draw {} x 10 pixels in 3D: the graphics adapter draws at most {largest} x {largest}",
-                largest + 1
-            )
+            "cannot draw 10001 x 10 pixels in 3D: each side has from 1 to 10000"
         );
+    }
+
+    #[test]
+    fn a_picture_drawn_in_parts_is_the_one_drawn_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = hills(folder.path());
+        let scene = project.scene.unwrap();
+        let card = card(true).unwrap();
+        let web = Web::new(None);
+        let drawn = |side| {
+            let go_on = &mut |_| ControlFlow::Continue(());
+            picture_in_parts(&card, &project, &scene, (400, 300), &web, &[], go_on, side)
+                .unwrap()
+                .drawing
+                .picture
+        };
+        let whole = drawn(1024);
+        // Parts of 128 pixels: 4 across, the last of 16, and 3 down, the last of 44.
+        let parts = drawn(128);
+        let far = (whole.rgba.as_chunks::<4>().0.iter())
+            .zip(parts.rgba.as_chunks::<4>().0)
+            .filter(|(one, other)| (0..4).any(|channel| one[channel].abs_diff(other[channel]) > 1))
+            .count();
+        assert_eq!(far, 0);
+        assert!(
+            whole
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 255)
+        );
+    }
+
+    #[test]
+    fn the_largest_part_is_a_square_the_card_holds_and_reads_back_in_whole_rows() {
+        let limits = |texture, buffer| wgpu::Limits {
+            max_texture_dimension_2d: texture,
+            max_buffer_size: buffer,
+            ..wgpu::Limits::default()
+        };
+        assert_eq!(largest_part(&limits(8192, 1 << 40)), 8192);
+        // 256 MiB holds 8192 x 8192 pixels of 4 bytes.
+        assert_eq!(largest_part(&limits(16384, 1 << 28)), 8192);
+        assert_eq!(largest_part(&limits(16384, (1 << 28) - 1)), 8128);
+        assert_eq!(largest_part(&limits(100, 1 << 28)), 64);
     }
 }

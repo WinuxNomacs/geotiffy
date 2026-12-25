@@ -216,6 +216,7 @@ impl Frame {
             light: self.light,
             backdrop,
             size: self.size,
+            part: gpu::Part::WHOLE,
             tiles: &self.tiles,
             lifted: &self.lifted,
         }
