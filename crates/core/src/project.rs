@@ -962,6 +962,9 @@ impl Project {
     /// The project as one of its map themes shows it: which layers and groups are shown, with which opacities and styles. A
     /// layer that the theme does not name, added after it, is hidden.
     pub fn with_theme(&self, name: &str) -> Result<Project> {
+        if let Some(mistake) = self.arranged.theme_mistake(&self.layers) {
+            return Err(Error::new(mistake));
+        }
         let Some(theme) = self.arranged.themes.iter().find(|theme| theme.name == name) else {
             let names: Vec<&str> = (self.arranged.themes.iter())
                 .map(|theme| theme.name.as_str())

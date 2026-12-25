@@ -24,7 +24,7 @@ from ._engine import Error, engine_version, licences
 from ._flow import FlowField
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place
-from ._projects import Layer, Project, open_project
+from ._projects import Group, Layer, Project, Theme, ThemeLayer, open_project
 from ._raster import Band, Distances, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
     BandComparison,
@@ -126,6 +126,7 @@ __all__ = [
     "Flow",
     "FlowField",
     "Grid",
+    "Group",
     "Hint",
     "Histogram",
     "HollowOnTheWay",
@@ -160,6 +161,8 @@ __all__ = [
     "ShapeProblem",
     "Shift",
     "Stats",
+    "Theme",
+    "ThemeLayer",
     "UnsavedEdits",
     "ValueCounts",
     "Vector",
