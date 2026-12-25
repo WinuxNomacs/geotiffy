@@ -186,6 +186,10 @@ fn choose_graphics(options: &mut eframe::NativeOptions) {
     }
 }
 
+/// A scale, with the place and the length of a point in units of the map that it is for.
+#[derive(Clone, Copy)]
+struct KnownScale((f64, f64), f64, Option<f64>);
+
 struct App {
     map: Map,
     /// What the window knows about each raster layer of the map.
@@ -316,6 +320,8 @@ struct App {
     ruler: Option<(Option<Crs>, Ruler)>,
     /// What the coordinate system beside it is made for, which a basemap can show.
     world: Option<(Crs, Option<Area>)>,
+    /// The scale last worked out: working it out reprojects.
+    scale: std::cell::Cell<Option<KnownScale>>,
     /// The place on the map under the pointer, in the last frame.
     pointer: Option<(f64, f64)>,
     /// Whether something else than the map got the keys in the last frame.
@@ -543,6 +549,7 @@ impl App {
             about_file: None,
             ruler: None,
             world: None,
+            scale: std::cell::Cell::new(None),
             pointer: None,
             had_keys: false,
             measuring: None,
@@ -797,14 +804,23 @@ impl App {
     /// the 3D view looks. `None` on a map without a place on the earth.
     pub(super) fn scale_now(&self) -> Option<f64> {
         let ruler = &self.ruler.as_ref()?.1;
-        if let Some(scene) = &self.scene {
-            let camera = scene.camera;
-            let units =
-                (scene.in_sight.as_ref())?.scale_at(self.canvas, camera.target, camera.height);
-            return ruler.scale(camera.target, units);
+        let (place, units) = match &self.scene {
+            Some(scene) => {
+                let camera = scene.camera;
+                let units =
+                    (scene.in_sight.as_ref())?.scale_at(self.canvas, camera.target, camera.height);
+                (camera.target, units)
+            }
+            None => (self.view?.centre, self.view?.scale),
+        };
+        if let Some(KnownScale(known_place, known_units, scale)) = self.scale.get()
+            && (known_place, known_units) == (place, units)
+        {
+            return scale;
         }
-        let view = self.view?;
-        ruler.scale(view.centre, view.scale)
+        let scale = ruler.scale(place, units);
+        self.scale.set(Some(KnownScale(place, units, scale)));
+        scale
     }
 
     fn show_status(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -828,6 +844,7 @@ impl App {
             // A system that is incomplete has no place on the earth: then the map is flat.
             let ruler = Ruler::new(crs.as_ref()).or_else(|_| Ruler::new(None));
             self.ruler = ruler.ok().map(|ruler| (crs, ruler));
+            self.scale.set(None);
         }
         let has_basemap =
             |layer: &geotiffy_core::Layer| matches!(layer.data, LayerData::Basemap(_));

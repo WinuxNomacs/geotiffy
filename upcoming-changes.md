@@ -482,11 +482,13 @@ Progress (on `map-arranged`):
   Python `test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps` and a live layer's scales kept. 14 breaks seen to fail at
   their own assertions. clippy, fmt, ruff and mypy clean. `check-window` passed on Windows (exit 0x0); its pictures showed the
   fields cut "95000" short in a grid, so each end now has a row of its own ("Closest: 1:" and a field 90 points wide), and
-  `press-buttons.ps1` now types a closest scale that hides the hills (`scales-out.png`). Full suite on Windows: 1514 of 1515
-  passed. The one failure, `overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round` (editing.rs, "Build
-  overviews" not found), passed 5 times alone and in 4 more runs of the window tests; it touches nothing of this part, but is not
-  yet seen on `main`, so it stays open: it ended at 1.4 s against 2.9 s for a pass, before the long build, which points at the
-  press after "Reload" (line 856). Next: the el9 suites, merge.
+  `press-buttons.ps1` now types a closest scale that hides the hills (`scales-out.png`). The full suite on Windows then failed
+  `overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round` in 2 of 3 runs, never alone, and passed 4 of 4 on
+  `main`: the window worked the scale out afresh about 13 times a frame, each through GDAL's geodesic length, which reprojects, so
+  frames were slower (the suite took 70 s against 58 s) and the overviews were built before "Stop" reached them. `App::scale_now`
+  now keeps the last scale with its place and the length of a point (`KnownScale`), as the status bar's cache did before; then
+  1515 of 1515 passed in 4 runs, in 59 s. A cache that misses a zoom is caught by the window's scale tests (seen). el9 passed
+  before the cache (1512, Python 250); Python on Windows 242. Next: el9 once more, merge.
 
 ## Planning: vector layers, editing and analysis
 
