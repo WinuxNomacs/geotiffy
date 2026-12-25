@@ -29,7 +29,7 @@ impl Crs {
     }
 
     /// Whether its coordinates are longitudes and latitudes.
-    pub(crate) fn is_geographic(&self) -> bool {
+    pub fn is_geographic(&self) -> bool {
         self.reference()
             .is_ok_and(|reference| reference.is_geographic())
     }

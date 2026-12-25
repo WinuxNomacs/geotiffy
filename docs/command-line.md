@@ -64,8 +64,8 @@ geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
-geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
-geotiffy picture map.geotiffy map.png [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [--other-computers] [--overwrite]
+geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--scale-bar[=UNITS]] [--north-arrow[=NORTH]] [--grid[=SYSTEM] [--grid-spacing NUMBER]] [--title TEXT] [--note TEXT] [--overwrite]
+geotiffy picture map.geotiffy map.png [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
@@ -1750,7 +1750,25 @@ the project itself lies on does not count.
 - `--bookmark NAME`: draws the place of one of a project's bookmarks, seen from above, in place of its `view`, without changing the file;
   with `--theme`, as that theme shows it. A name that the project has no bookmark of is an error that lists those it has. For a file it
   is an error.
+- `--scale-bar[=UNITS]`: a scale bar at the bottom left, of a round length on the ground in the middle of the picture: `metric` (metres
+  and kilometres, also without a word), `imperial` (feet and miles) or `nautical` (nautical miles). On a map without a coordinate system
+  it is in the map's units, and a note says so.
+- `--north-arrow[=NORTH]`: an arrow at the top right that points to `true` north (also without a word), or to `grid` north, up along
+  the map's own grid.
+- `--grid[=SYSTEM]`: lines of equal coordinates, with the coordinates along the left and bottom edges: in the map's coordinate system
+  (`map`, also without a word), in `degrees`, or in another system by its EPSG code (`--grid=32631`). Each way has its lines 1, 2 or 5
+  times a power of ten apart (or a number of minutes or seconds, when they are written with them), the least that keeps them 100
+  pixels apart or more. A grid in
+  another system is drawn only where that system is meant to be used, and a note says when that leaves none.
+- `--grid-spacing NUMBER`: how far apart the lines of the grid are, in the units of its system. It needs `--grid`. Lines that would be
+  closer than 6 pixels are drawn farther apart, and a note says how far.
+- `--title TEXT`: a title at the top. `--note TEXT`: a line of small text at the bottom left. Each is at most 500 characters.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
+
+The scale bar, north arrow, grid, title and note are the decorations of the map. A project keeps its own (see `decorations` in
+[Projects](#projects)), which the picture shows; each option replaces the one of its kind, without changing the file. Their sizes count a
+pixel as a point of a window. A decoration that cannot be drawn as asked is drawn as it can be or left out, with a note on stderr, and the
+exit code is still 0.
 
 Tiles of a basemap are kept on the disk and used again while their service says they are fresh, so a tile is downloaded once:
 in `%LOCALAPPDATA%\geotiffy\tiles` on Windows, `~/Library/Caches/geotiffy/tiles` on macOS and `$XDG_CACHE_HOME/geotiffy/tiles`
@@ -1874,7 +1892,17 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   1000, each name once. `view` is the place, in `crs`, the coordinate system of the map when it was kept (without it, the numbers are
   those of the map); a map in another system shows the place where it lies there. `camera` is there for one kept in 3D, as `scene`
   has it, its target in `crs`.
-- A project with a layer kept to some scales, groups, map themes, two views or bookmarks is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- `decorations` are drawn over the map, as the panel "Decorations" of the window places them, and `picture` too:
+  `"decorations": { "title": { "text": "Hills", "place": "top" }, "north_arrow": { "north": "true", "place": "top-right" },
+  "scale_bar": { "units": "metric", "place": "bottom-left" }, "grid": { "epsg": 4326, "spacing": 0.25, "crosses": false, "degrees":
+  "minutes", "coordinates": true }, "note": { "text": "Survey of 2026", "place": "bottom-left" } }`, each of them only when it is drawn.
+  A `place` is `top-left`, `top`, `top-right`, `bottom-left`, `bottom` or `bottom-right`; those in the same place are stacked from the
+  edge in the order title, north arrow, scale bar, note. `units` are `metric`, `imperial` or `nautical`, and `north` is `true` or
+  `grid`, as for `picture`. In `grid`, `epsg` is the code of its coordinate system (without it, that of the map), `spacing` how far
+  apart its lines are in its units (without it, as suits the view, and above 0), `crosses` draws small crosses where the lines meet in
+  the place of the lines, `degrees` writes degrees as `decimal` ones or with `minutes` (and seconds), and `coordinates` (true when left
+  out) writes them along the left and bottom edges. A title or a note is at most 500 characters.
+- A project with decorations is version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

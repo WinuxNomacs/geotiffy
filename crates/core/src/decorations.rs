@@ -223,6 +223,8 @@ pub struct Sketch {
     pub marks: Vec<Mark>,
     /// What could not be drawn as asked, and why.
     pub notes: Vec<String>,
+    /// How far apart the lines of the grid are across and up, in the units of its system, where there is one.
+    pub spacing: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -793,6 +795,7 @@ impl Grid {
             spacing_of(range.width(), size.0),
             spacing_of(range.height(), size.1),
         );
+        sketch.spacing = Some(spacings);
         let along = |from: f64, to: f64, spacing: f64| {
             let first = (from / spacing).ceil() as i64;
             let last = (to / spacing).floor() as i64;

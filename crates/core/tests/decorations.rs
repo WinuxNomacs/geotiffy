@@ -246,6 +246,7 @@ fn a_spacing_too_fine_for_the_view_is_made_coarser_and_says_so() {
     // From 499 500 to 500 500 across, 101 lines, and from 4 982 710 to 4 983 200 down, 50: never the million that a step of a
     // millimetre would be.
     assert_eq!(lines(&sketch).len(), 101 + 50);
+    assert_eq!(sketch.spacing, Some((10.0, 10.0)));
     let typed = grid(Grid {
         spacing: Some(250.0),
         ..Grid::default()
@@ -254,6 +255,13 @@ fn a_spacing_too_fine_for_the_view_is_made_coarser_and_says_so() {
     assert!(sketch.notes.is_empty());
     // 499 500 to 500 500, and 4 982 750 and 4 983 000.
     assert_eq!(lines(&sketch).len(), 5 + 2);
+    assert_eq!(sketch.spacing, Some((250.0, 250.0)));
+    assert_eq!(
+        scale_bar(Units::Metric)
+            .sketch(area, Some(&crs), size)
+            .spacing,
+        None
+    );
 }
 
 /// The longitudes and latitudes of the points of every line of a sketch of `area`, in a map of `crs`.

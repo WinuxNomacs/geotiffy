@@ -19,6 +19,7 @@ mod basemaps;
 mod bookmarks;
 mod comparing;
 mod contours;
+mod decorations;
 mod densities;
 mod editing;
 mod exporting;

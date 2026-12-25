@@ -8,6 +8,7 @@ mod canvas;
 mod chart;
 mod comparing;
 mod computing;
+mod decorating;
 mod downloads;
 mod editing;
 mod exporting;
@@ -250,6 +251,8 @@ struct MapView {
     theme: Option<String>,
     /// The layers that its theme gives styles of their own.
     styled: HashMap<LayerId, views::ViewStyle>,
+    /// Where the decorations go in it, as last placed.
+    decorated: Option<decorating::Decorated>,
 }
 
 impl Default for MapView {
@@ -268,6 +271,7 @@ impl Default for MapView {
             scene: None,
             theme: None,
             styled: HashMap::new(),
+            decorated: None,
         }
     }
 }
@@ -402,6 +406,8 @@ struct App {
     bookmarks: Vec<geotiffy_core::Bookmark>,
     bookmark_renaming: bookmarks::BookmarkRenaming,
     whole_map: whole_map::WholeMap,
+    /// The scale bar, north arrow, grid, title and note, which the project keeps.
+    decorating: decorating::Decorating,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -466,7 +472,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 10;
+const PANELS: usize = 11;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -478,6 +484,7 @@ const EDIT: usize = 6;
 const TABLE: usize = 7;
 const BOOKMARKS: usize = 8;
 const WHOLE_MAP: usize = 9;
+const DECORATIONS: usize = 10;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -616,6 +623,7 @@ impl App {
                 Panel::for_chart("Table"),
                 Panel::closed("Bookmarks"),
                 Panel::closed("Whole map"),
+                Panel::closed("Decorations"),
             ],
             panels_open: [false; PANELS],
             toggling: None,
@@ -642,6 +650,7 @@ impl App {
             bookmarks: Vec::new(),
             bookmark_renaming: None,
             whole_map: whole_map::WholeMap::default(),
+            decorating: decorating::Decorating::default(),
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -838,6 +847,7 @@ impl App {
             EDIT => return self.show_editor(ui, actions),
             BOOKMARKS => return self.show_bookmarks(ui),
             WHOLE_MAP => return self.show_whole_map(ui),
+            DECORATIONS => return self.show_decorations(ui),
             TABLE => {
                 let was_picking = self.table.is_picking();
                 (self.table).show(ui, &self.map, &mut self.vectors, actions);
@@ -2622,6 +2632,7 @@ impl App {
             height,
             line,
             scale: pixels_per_point,
+            decorations: self.decorating.decorations.clone(),
         })
     }
 
