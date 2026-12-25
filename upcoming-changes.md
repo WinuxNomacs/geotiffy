@@ -52,7 +52,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user: drafted ([planning](#planning-maps-for-print)), on branch `maps-for-print`, waiting for the user's decisions. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -394,6 +394,97 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: maps for print
+
+Drafted 2026-12-25, on branch `maps-for-print`. The feature list gives it "Scale bar, north arrow, grid and title" and "Print layouts"
+(a page designer with legends and PDF output), with "A 3D view on a page"; the user added pictures of the 3D view from the command line
+and Python (2026-12-20).
+
+### What the code has today (read 2026-12-25)
+
+- **Pictures:** `map_picture::draw_map` draws rasters, basemaps, vector layers and their labels into RGBA pixels, in strips of 4 million
+  pixels, at most 100 million in all. Text is written by `text.rs` (Ubuntu Light, the window's font, its outlines filled by `ink.rs`).
+- **Labels in the window** are a picture the core draws for the view at the pixels of the screen, which the window shows
+  (`app/labels.rs`): the way to draw anything that must look the same on the screen and in a picture.
+- **Legend:** only in the window, with egui (`app/legend.rs`). The core has `feature_colours::Legend` for vector styles only.
+- **3D:** the renderer is in the app (`app/scene3d/`), on wgpu 30.0.2 through eframe's `egui_wgpu::RenderState`. The tests draw it with
+  no window, on software adapters (WARP on Windows, Mesa in the el9 container). `picture --bookmark` draws a bookmark seen from above,
+  also one kept in 3D.
+- **Pages:** the page "Settings" takes the place of the map while it is open (`app/settings_page.rs`).
+- **No PDF writer.** The stockpile report (`report.rs`) writes HTML with PNG pictures and SVG charts inside.
+- **Projects** are of version 7 (views, themes, groups, bookmarks).
+
+### Design
+
+- **Drawn by the core, once.** Every decoration, legend and page is placed and drawn by the core. The window shows what the core
+  draws, as it does labels, so the screen, `picture`, `print` and Python give the same result.
+- **Decorations on the map**, as QGIS's: a scale bar, a north arrow, a grid with its coordinates at the edges, a title and a line of
+  small text (author, date, source). They are kept per map and shown in every 2D view, in "Save picture", and by `picture` of a project.
+  - Scale bar: metres and kilometres, feet and miles, or nautical miles; a length rounded to 1, 2 or 5 times a power of ten; its
+    corner. On a map without a coordinate system it measures in map units and says so.
+  - North arrow: true north, worked out at the middle of the view (geographiclib, as bearings), or grid north; its corner. On a
+    map without a coordinate system it points up, and its tooltip says why.
+  - Grid: in the map's system, in degrees, or another EPSG code. Its spacing follows the zoom (1, 2 or 5 times a power of ten, as
+    contour lines do) or is typed; lines or crosses; degrees as decimals or as degrees, minutes and seconds. In another system
+    than the map's, the lines bend: each is drawn through enough points to stay within a pixel.
+  - The 3D view keeps its compass and shows no other decoration: a scale bar means nothing in perspective. A grid draped over the
+    ground is for later.
+- **Legends** move to the core: what `app/legend.rs` shows today (bands, ramps, classes, unique values, vector styles) becomes a list of
+  entries that the window, pictures and pages draw alike.
+- **3D outside the window:** the renderer moves out of the app into a crate of its own (`crates/scene`), on wgpu directly (the same
+  pinned version), which the window, the command line and Python share. The window gives it eframe's device; the others ask wgpu for
+  one, a software one included. `picture` of a project draws a bookmark kept in 3D with its camera, and `--view 1` or `--view 2` draws a
+  view as the project keeps it, 2D or 3D. A picture larger than the card takes is drawn in tiles, each with its own part of the camera's
+  frustum, so the joins do not show. To measure: how much larger the Python package becomes.
+- **Print layouts**, kept in the project (version 8), each under a name, at most 100.
+  - **Page:** A5 to A0, Letter, Legal, Tabloid, or a size of one's own; portrait or landscape; a margin. Sizes in millimetres.
+  - **Items,** each a rectangle on the page with an optional frame and background:
+    - **Map:** a view of the map with its theme, the place of a bookmark, or a place of its own; a scale typed (1:N) or fitted to the
+      place; 2D or 3D (with a camera); a grid on its frame with coordinates on its edges, with the decoration grid's settings.
+    - **Legend** of the layers a map item shows: a title, columns, and layers left out.
+    - **Scale bar** and **north arrow**, each of a map item.
+    - **Text**, with fields filled in when printed: `{date}`, `{project}`, and `{scale}` and `{crs}` of a map item.
+    - **Picture** from a PNG or JPEG file (a logo), kept by its path as layers are.
+  - **The designer** (decision 1): a list of layouts (add, duplicate, rename, delete), the page in the middle with items moved and
+    resized by handles that snap to the margins and to other items' edges, the settings of the item chosen beside it, and a bar with
+    "Add:" (Map, Legend, Scale bar, North arrow, Text, Picture), "Export", and the way back to the map. Ctrl+Z undoes changes to the page.
+  - **Output:** PDF and PNG. Rasters, basemaps and 3D views are pictures at the resolution chosen (300 dots per inch at first, 72 to
+    600). The layout's own items are lines and text: frames, scale bars, north arrows, legends, grids and their coordinates, texts.
+    Vector layers inside a map item: decision 2. Text is written with the built-in font inside the PDF (360 KB, whole), so it can be
+    searched and copied. A map item larger than the 100-million-pixel bound goes into the PDF as several pictures side by side; a PNG
+    that large is refused, with the largest resolution that fits.
+  - **PDF writer:** `pdf-writer` (typst's: 0.16.0 of 2026-12-14, MIT or Apache-2.0, 12.7 million downloads, no RustSec advisory,
+    no maintenance notice; it needs `bitflags`, `itoa`, `memchr` and `ryu`, of which only `ryu` is new to the build). It only writes
+    PDF objects; the pages are ours. Weighed against: `krilla` (0.8.2 of 2026-06-04, higher level, but it brings a second skrifa (0.42
+    beside our 0.49), a font subsetter and more), `printpdf` (0.14.0 of 2026-12-19, MIT and BSD-3-Clause, brings lopdf, allsorts and
+    more), and a writer of our own (the object, cross-reference and font tables that pdf-writer already writes, for nothing gained).
+    Read from crates.io, GitHub and RustSec on 2026-12-25.
+  - **Command line:** `geotiffy print project.geotiffy --layout NAME out.pdf` (or `.png`), with `--dpi`. **Python:** `project.layouts`, a
+    class for the page and for each kind of item (as `Bookmark`), and `project.print(layout, path, dpi=)`.
+- **Atlas** (decision 3): one page per feature of a vector layer, the map item following each feature, and text fields taking its
+  columns (`{feature.name}`); one PDF of all the pages, or one file per feature.
+
+### Parts (proposed order)
+
+1. **Decorations** on the map: the panel "Decorations" (opened by a button on the toolbar, after "Whole map"), drawn by the core, kept in
+   projects (version 8), in "Save picture", `picture` (`--scale-bar`, `--north-arrow`, `--grid`, `--title` for a file) and Python.
+2. **3D outside the window:** the renderer in `crates/scene`, `picture --view` and bookmarks with their camera, Python's
+   `picture(view=)`. Every existing 3D test passes unchanged first.
+3. **Legends in the core,** drawn by the window from the core's entries (the window looks as before), and the layout model: pages,
+   items, the file format, `geotiffy print` to PNG, Python.
+4. **The designer** in the window.
+5. **PDF**, from the designer, `print` and Python.
+6. **Atlas**, if the user takes it.
+
+### What can go wrong (each gets a test)
+
+- A map without a coordinate system (scale bar in map units, north up); a grid in degrees over a pole or across the date line; a grid
+  in a system that does not reach the whole view; a spacing that would draw millions of lines (bounded).
+- A layout whose map item names a view, theme or bookmark that was removed; a picture item whose file is missing; a page with no items.
+- A 3D map item with its heights layer missing; no graphics adapter (decision 4); a picture larger than the card's largest texture.
+- A PDF of a page larger than the pixel bound; text with letters the font lacks; names with characters PDF must escape.
+- A project of version 7 opens as before.
 
 ## Planning: the map, arranged
 
