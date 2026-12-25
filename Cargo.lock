@@ -1636,6 +1636,7 @@ name = "geotiffy-python"
 version = "0.1.0"
 dependencies = [
  "geotiffy-core",
+ "geotiffy-scene",
  "pyo3",
  "pyo3-build-config",
 ]

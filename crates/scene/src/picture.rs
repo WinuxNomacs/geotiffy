@@ -81,6 +81,9 @@ fn picture_in_parts(
     let opened = (project.open_shown(&[place], own, &mut *on_progress))
         .map_err(|error| error.to_string())?;
     let mut notes = opened.notes.clone();
+    if !project.arranged.decorations.is_empty() {
+        notes.push("decorations are drawn on maps seen from above, and not in 3D".to_owned());
+    }
     let mut credits = Vec::new();
     let heights = &opened.also[&place];
     let ruler = Ruler::new(opened.crs.as_ref()).ok();

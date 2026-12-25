@@ -572,16 +572,26 @@ class Project:
         return Theme(layers, {group: bool(group.visible) for group in all_groups(self.groups)})
 
     def picture(
-        self, size: int | tuple[int, int] = 1024, *, theme: str | None = None, bookmark: str | None = None
+        self,
+        size: int | tuple[int, int] = 1024,
+        *,
+        theme: str | None = None,
+        bookmark: str | None = None,
+        view: int | None = None,
     ) -> npt.NDArray[np.uint8]:
         """Draws the shown layers over each other. The result has rows, columns, and red, green, blue and opacity.
 
-        size: the longer side in pixels, or the width and height. The longer side is never finer than the finest layer.
-        theme: the name of a map theme in `themes` to draw the map as, without changing the project.
-        bookmark: the name of a place in `bookmarks` to draw, seen from above, in place of `view`.
+        size: the longer side in pixels, or the width and height. From above, the longer side is never finer than the finest
+            layer; in 3D, a longer side is the width, and the height is two thirds of it.
+        theme: the name of a map theme in `themes` to draw the map as, without changing the project. It takes the place of
+            that of a view.
+        bookmark: the name of a place in `bookmarks` to draw, seen from above in place of `view`, or with its camera when it
+            was kept in 3D.
+        view: 1 or 2, to draw a view of the window as it was kept, from above or in 3D, with its map theme. In 3D, the sky
+            around the ground is see-through.
         """
         given = self._given()
-        width, height, pixels, is_rough, notes = _engine.draw_project(given, to_sides(size), theme, bookmark)
+        width, height, pixels, is_rough, notes = _engine.draw_project(given, to_sides(size), theme, bookmark, view)
         warn_of(is_rough, notes)
         return to_pixels(width, height, pixels)
 
@@ -593,10 +603,11 @@ class Project:
         overwrite: bool = False,
         theme: str | None = None,
         bookmark: str | None = None,
+        view: int | None = None,
     ) -> None:
         """Writes what `picture` draws to a PNG file, with the credits of its basemaps as its copyright."""
         given = self._given()
-        warn_of(*_engine.save_project_picture(given, to_path(path), to_sides(size), overwrite, theme, bookmark))
+        warn_of(*_engine.save_project_picture(given, to_path(path), to_sides(size), overwrite, theme, bookmark, view))
 
     def save(self, path: Path, *, overwrite: bool = False) -> None:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""

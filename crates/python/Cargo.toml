@@ -18,6 +18,7 @@ doctest = false
 
 [dependencies]
 geotiffy-core.workspace = true
+geotiffy-scene.workspace = true
 pyo3.workspace = true
 
 [build-dependencies]

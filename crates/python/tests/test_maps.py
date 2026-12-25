@@ -606,6 +606,43 @@ def test_a_project_keeps_its_bookmarks_and_draws_the_place_of_one_seen_from_abov
         opened.save(again, overwrite=True)
 
 
+def test_a_view_kept_in_3d_and_a_bookmark_kept_in_3d_are_drawn_with_their_cameras(hills, tmp_path):
+    file = tmp_path / "in-3d.geotiffy"
+    geotiffy.Project([geotiffy.Layer(hills)]).save(file)
+    # As the window keeps them.
+    document = json.loads(file.read_text("utf-8"))
+
+    def camera(heading):
+        # Standing on the ground, as the window keeps it: (3 x 150 + 7 x 100) / 4 high there.
+        return {"target": [501500.0, 4982500.0], "height": 287.5, "heading": heading, "tilt": 60.0, "distance": 4000.0}
+
+    document["geotiffy_project"] = 7
+    document["scene"] = {**camera(0.0), "layer": 1, "exaggeration": 1.0, "light": True}
+    place = {"west": 501000.0, "south": 4982200.0, "east": 502000.0, "north": 4982800.0}
+    document["bookmarks"] = [{"name": "East", "view": place, "camera": camera(90.0)}]
+    file.write_text(json.dumps(document), "utf-8")
+    project = geotiffy.open_project(file)
+    # Three wide for two high, around the ground see-through.
+    seen = project.picture(300, view=1)
+    assert seen.shape == (200, 300, 4)
+    assert seen[100, 150, 3] == 255
+    assert list(seen[2, 2]) == [0, 0, 0, 0]
+    assert project.picture(300).shape == (100, 300, 4), "from above without the view"
+    east = project.picture(300, bookmark="East")
+    assert east.shape == (200, 300, 4) and list(east[2, 2]) == [0, 0, 0, 0]
+    assert not np.array_equal(east, seen)
+    project.save_picture(tmp_path / "east.png", (240, 120), bookmark="East")
+    header = (tmp_path / "east.png").read_bytes()[16:24]
+    assert (int.from_bytes(header[:4], "big"), int.from_bytes(header[4:], "big")) == (240, 120), (
+        "as wide and high as asked"
+    )
+    with pytest.raises(geotiffy.Error, match="the project has one view, and no view 2"):
+        project.picture(view=2)
+    project.decorations = geotiffy.Decorations(title="Hills")
+    with pytest.warns(geotiffy.IncompletePicture, match="decorations are drawn on maps seen from above, and not in 3D"):
+        project.picture(300, view=1)
+
+
 def test_a_project_draws_its_decorations_over_the_map_and_keeps_them(hills, tmp_path):
     file = tmp_path / "decorated.geotiffy"
     plain = geotiffy.Project([geotiffy.Layer(hills)]).picture(400)

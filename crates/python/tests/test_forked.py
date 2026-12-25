@@ -1,6 +1,7 @@
 """On Linux, Python's `multiprocessing` and many background workers copy ("fork") a process that is already running."""
 
 import gc
+import json
 import os
 import signal
 import sys
@@ -191,3 +192,22 @@ def test_a_fork_downloads_tiles_after_its_parent_did(tmp_path, tiles):
     work(5)
     assert in_forks(work) == [0, 0, 0, 0]
     work(6)
+
+
+def test_a_fork_draws_in_3d_after_its_parent_did(tmp_path, source):
+    # The graphics adapter, and the threads of its drivers, are the parent's.
+    file = tmp_path / "in-3d.geotiffy"
+    geotiffy.Project([geotiffy.Layer(source)]).save(file)
+    document = json.loads(file.read_text("utf-8"))
+    document["geotiffy_project"] = 7
+    camera = {"target": [500750.0, 4982250.0], "height": 0.0, "heading": 0.0, "tilt": 60.0, "distance": 2000.0}
+    document["scene"] = {**camera, "layer": 1, "exaggeration": 1.0, "light": True}
+    file.write_text(json.dumps(document), "utf-8")
+    expected = geotiffy.open_project(file).picture(120, view=1)
+    assert expected[40, 60, 3] == 255
+
+    def work(_):
+        assert np.array_equal(geotiffy.open_project(file).picture(120, view=1), expected)
+
+    assert in_forks(work) == [0, 0, 0, 0]
+    assert np.array_equal(geotiffy.open_project(file).picture(120, view=1), expected)

@@ -65,7 +65,7 @@ geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged 
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--scale-bar[=UNITS]] [--north-arrow[=NORTH]] [--grid[=SYSTEM] [--grid-spacing NUMBER]] [--title TEXT] [--note TEXT] [--overwrite]
-geotiffy picture map.geotiffy map.png [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
+geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
@@ -1747,9 +1747,18 @@ the project itself lies on does not count.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
 - `--theme NAME`: draws a project as one of its map themes shows it (see [Projects](#projects)), without changing the file. A name that
   the project has no theme of is an error that lists those it has. For a file it is an error.
+- `--view N`: draws view 1 or 2 of a project as the window kept it, without changing the file: its place, its map theme (unless `--theme`
+  names another) and, when it was seen in 3D, its 3D view. A project with one view has no view 2, which is an error. For a file it is an
+  error. Without `--view`, a project is drawn from above at its `view`, as before.
 - `--bookmark NAME`: draws the place of one of a project's bookmarks, seen from above, in place of its `view`, without changing the file;
-  with `--theme`, as that theme shows it. A name that the project has no bookmark of is an error that lists those it has. For a file it
-  is an error.
+  with `--theme`, as that theme shows it. A bookmark that the window kept in 3D is drawn in 3D with its camera, over the heights of the 3D
+  view of `--view`, or else of the top raster layer. A name that the project has no bookmark of is an error that lists those it has. For
+  a file it is an error.
+- **In 3D**, the picture is `--size` pixels wide and two thirds of that high. Every tile in sight is read before it is drawn, and the
+  labels of features above the ground are written over it, the nearest first, where the ground does not hide them. Around the ground it
+  is see-through. Decorations are left out, with a note. It is drawn on a graphics card where there is one, and else on a software
+  adapter; without either, it is an error that says so (on Linux without a graphics card, install Mesa, whose software drivers draw
+  without one). `WGPU_ADAPTER_NAME` chooses the adapter by a part of its name, as for the window.
 - `--scale-bar[=UNITS]`: a scale bar at the bottom left, of a round length on the ground in the middle of the picture: `metric` (metres
   and kilometres, also without a word), `imperial` (feet and miles) or `nautical` (nautical miles). On a map without a coordinate system
   it is in the map's units, and a note says so.

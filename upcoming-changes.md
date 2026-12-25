@@ -608,7 +608,12 @@ Progress (on `maps-for-print-2`):
   3D view, or else of the top raster layer. A picture in 3D is `--size` wide and two thirds of that high, on a graphics card where there
   is one (`scene::card(false)`); decorations are left out of it, with a note. Tests: `as_drawn` in the core, and the command, each seen
   to fail on a break (the test of the command was made stronger when the camera's break passed it).
-- **Next:** Python (`project.picture(path, view=)` and bookmarks); then the measurements (wheel size, a fork, el9 Mesa) and the documents.
+- **Built and tested, 2026-12-25: Python and the documents.** `project.picture(..., view=)` and `save_picture(..., view=)` draw a view
+  as kept, and a bookmark kept in 3D with its camera, through `as_drawn` and `picture_on` (Ctrl+C still interrupts). The note about
+  decorations moved into `picture_on`, so the command and Python both give it. A test in `test_forked.py` draws in 3D in a fork after its
+  parent did (Linux and macOS). Python 248 passed, 10 skipped; ruff and mypy clean. README, CHANGELOG, `docs/command-line.md` and
+  `docs/python.md` updated.
+- **Next:** the measurements (wheel size, the fork test and Mesa drawing in el9), then the checks before the merge.
 
 ## Planning: the map, arranged
 

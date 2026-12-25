@@ -360,9 +360,17 @@ def merge_vectors(
 ) -> tuple[int, list[str]]: ...
 def load_project(file: str) -> tuple[_Project, list[str]]: ...
 def save_project(project: _Project, file: str, overwrite: bool) -> None: ...
-def draw_project(project: _Project, size: _Size, theme: str | None = None, bookmark: str | None = None) -> _Shown: ...
+def draw_project(
+    project: _Project, size: _Size, theme: str | None = None, bookmark: str | None = None, view: int | None = None
+) -> _Shown: ...
 def save_project_picture(
-    project: _Project, file: str, size: _Size, overwrite: bool, theme: str | None = None, bookmark: str | None = None
+    project: _Project,
+    file: str,
+    size: _Size,
+    overwrite: bool,
+    theme: str | None = None,
+    bookmark: str | None = None,
+    view: int | None = None,
 ) -> tuple[bool, list[str]]: ...
 
 # Those that make a raster return a sentence when places in it can be off.

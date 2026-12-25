@@ -202,9 +202,6 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let picture = match scene {
             None => project.draw(size, &web(), &own, go_on)?,
             Some(scene) => {
-                if !project.arranged.decorations.is_empty() {
-                    output::note("decorations are drawn on maps seen from above, and not in 3D");
-                }
                 // Three wide for two high.
                 let size = (size, (size * 2 / 3).max(1));
                 let card = geotiffy_scene::card(false)?;
