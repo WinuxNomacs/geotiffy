@@ -147,6 +147,20 @@ It makes `made.tif` with `convert --record` first. Expect the page "Settings" wi
 (`settings-on.png`), "About made" with the file's size, compression, coordinate system and band, and under "How it was made" the line of
 `convert`, its settings and "Read hills.tif" (`about-file.png`), and "record shown: True".
 
+After a change to the views of the map ("Split", the bar of each view, following), with the hills of `make_sample.py`:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/views.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect "maps: 2, bars: 2" and two views of the hills side by side, a line between them, each with "Follow the other view" and "Close this
+view" in its top right corner, and the left one framed as the one in use (`views-beside.png`); the left one in 3D over the hills, the right
+one flat (`views-3d.png`); with following on, a dot and a line on the flat map where the camera is and what it looks at (`views-following.png`);
+the frame on the right view after a click there (`views-in-use.png`); the views one above the other, the upper one still in 3D
+(`views-below.png`); "theme lists: 2", the lower view with "Theme:" in its bar showing "Theme 1" and without the hills, the upper one as before
+(`views-theme.png`); and after the upper view closes, one flat view of the whole window with the hills again and "maps after closing: 1"
+(`views-closed.png`). Run it again with `-Warp` into another `-Out` folder.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >
