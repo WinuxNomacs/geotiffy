@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Area, Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Scales, Shade,
-    Style, Table, VectorInfo, VectorStyle, number_text,
+    Area, Crs, GroupId, LayerData, LayerId, Listed, LiveOf, Map, MissingLook, MoveTo, Part,
+    RasterInfo, RowAt, Scales, Shade, Style, Table, VectorInfo, VectorStyle, number_text,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -36,7 +36,12 @@ pub enum Action {
     ActualSize(LayerId),
     AboutFile(LayerId),
     Remove(LayerId),
-    Move(LayerId, usize),
+    /// Moves a layer or a group in the list of layers.
+    MoveRow(Listed, MoveTo),
+    /// Takes a group away and leaves what was inside it in its place.
+    Ungroup(GroupId),
+    /// Takes a group away with its layers.
+    RemoveGroup(GroupId),
     Reload(LayerId),
     BuildAgain(LayerId),
     StopBuilding,
@@ -140,8 +145,11 @@ pub enum Action {
     SaveReport(std::sync::Arc<super::summing::Reported>),
 }
 
-/// The layer whose name is being changed, and the new name.
-pub type Renaming = Option<(LayerId, String)>;
+/// The layer or group whose name is being changed, and the new name.
+pub type Renaming = Option<(Listed, String)>;
+
+/// How far the rows inside a group are moved to the right, for each group they are in.
+const INDENT: f32 = 14.0;
 
 /// The layer whose scales are being typed, and the closest and farthest as typed.
 pub type ScalesTyped = Option<(LayerId, [String; 2])>;
@@ -179,24 +187,131 @@ impl Panel<'_> {
                 ui.add(egui::Label::new(format!("Opening {file}")).truncate());
             });
         }
-        let ids: Vec<LayerId> = self.map.layers().iter().map(|layer| layer.id()).collect();
-        if ids.is_empty() {
+        let rows: Vec<RowAt> = self.map.rows().to_vec();
+        if rows.is_empty() {
             if self.opening.is_empty() {
                 ui.weak("No layers yet.");
             }
             return;
         }
-        for (place, &id) in ids.iter().enumerate() {
+        // The depth of a folded group, whose rows are not shown.
+        let mut folded: Option<usize> = None;
+        for (place, at) in rows.iter().enumerate() {
+            if folded.is_some_and(|depth| at.depth > depth) {
+                continue;
+            }
+            folded = None;
             if place > 0 {
                 ui.separator();
             }
-            let row = ui.push_id(id, |ui| self.row(ui, place, id)).response;
-            self.accept_dropped(ui, &row, place);
+            let mut show = |ui: &mut Ui| match at.row {
+                Listed::Layer(id) => self.row(ui, id),
+                Listed::Group(id) => self.group_row(ui, id),
+            };
+            let row = ui.push_id(at.row, |ui| match at.depth {
+                0 => show(ui),
+                depth => {
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(INDENT * depth.min(8) as f32);
+                        ui.vertical(show);
+                    });
+                }
+            });
+            if let Listed::Group(id) = at.row
+                && self.map.group(id).is_some_and(|group| !group.is_open)
+            {
+                folded = Some(at.depth);
+            }
+            self.accept_dropped(ui, &row.response, *at);
+        }
+        self.accept_at_bottom(ui);
+    }
+
+    /// A group: what it is called, whether it is shown, and whether its rows are.
+    fn group_row(&mut self, ui: &mut Ui, id: GroupId) {
+        let row = Listed::Group(id);
+        let up = self.map.step_to(row, true);
+        let down = self.map.step_to(row, false);
+        let layers = self.map.layers_in(id).len();
+        let Some(group) = self.map.group(id) else {
+            return;
+        };
+        let (mut is_visible, is_open) = (group.is_visible(), group.is_open);
+        let mut group_name = group.name.clone();
+        ui.horizontal(|ui| {
+            let handle = Id::unique(("handle", row));
+            let dragged = ui.dnd_drag_source(handle, row, show_handle).response;
+            name(&dragged, &format!("Drag {group_name}"));
+            dragged.on_hover_text("Drag to change the order");
+            let fold = show_fold(ui, is_open);
+            let fold_text = match is_open {
+                true => "Fold",
+                false => "Open",
+            };
+            name(&fold, &format!("{fold_text} {group_name}"));
+            if fold.clicked()
+                && let Some(group) = self.map.group_mut(id)
+            {
+                group.is_open = !is_open;
+            }
+            let label = format!("Show {group_name}");
+            let check = ui.checkbox(&mut is_visible, "");
+            check.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_visible, &label)
+            });
+            if check.changed() {
+                self.map.show_group(id, is_visible);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let menu = ui.menu_button("...", |ui| {
+                    for (text, to) in [("Move up", up), ("Move down", down)] {
+                        if ui
+                            .add_enabled(to.is_some(), egui::Button::new(text))
+                            .clicked()
+                        {
+                            self.actions.extend(to.map(|to| Action::MoveRow(row, to)));
+                            ui.close();
+                        }
+                    }
+                    if ui.button("Rename").clicked() {
+                        *self.renaming = Some((row, group_name.clone()));
+                        ui.close();
+                    }
+                    let ungroup = ui
+                        .button("Ungroup")
+                        .on_hover_text("Takes the group away and leaves its layers in its place");
+                    if ungroup.clicked() {
+                        self.actions.push(Action::Ungroup(id));
+                        ui.close();
+                    }
+                    if ui.button("Remove with its layers").clicked() {
+                        self.actions.push(Action::RemoveGroup(id));
+                        ui.close();
+                    }
+                });
+                name(&menu.response, &format!("More for {group_name}"));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    show_name(ui, row, &mut group_name, self.renaming);
+                });
+            });
+        });
+        if let Some(group) = self.map.group_mut(id) {
+            group.name = group_name;
+        }
+        let text = match layers {
+            0 => "No layers yet: drag them here".to_owned(),
+            1 => "1 layer".to_owned(),
+            count => format!("{count} layers"),
+        };
+        if layers == 0 || !is_open {
+            ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
         }
     }
 
-    fn row(&mut self, ui: &mut Ui, place: usize, id: LayerId) {
-        let is_last = place + 1 == self.map.layers().len();
+    fn row(&mut self, ui: &mut Ui, id: LayerId) {
+        let row = Listed::Layer(id);
+        let up = self.map.step_to(row, true);
+        let down = self.map.step_to(row, false);
         let crs = match basemaps::is_bare(self.map) {
             true => self.map.crs().or(basemaps::mercator()).cloned(),
             false => self.map.crs().cloned(),
@@ -216,10 +331,10 @@ impl Panel<'_> {
             false => "Export",
         };
         ui.horizontal(|ui| {
-            let handle = Id::unique(("handle", id));
-            ui.dnd_drag_source(handle, id, show_handle)
-                .response
-                .on_hover_text("Drag to change the order");
+            let handle = Id::unique(("handle", row));
+            let dragged = ui.dnd_drag_source(handle, row, show_handle).response;
+            name(&dragged, &format!("Drag {}", layer.name));
+            dragged.on_hover_text("Drag to change the order");
             let label = format!("Show {}", layer.name);
             let check = ui.checkbox(&mut layer.is_visible, "");
             check.widget_info(|| {
@@ -227,8 +342,8 @@ impl Panel<'_> {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let menu = ui.menu_button("...", |ui| {
-                    let up = place.checked_sub(1).map(|place| Action::Move(id, place));
-                    let down = (!is_last).then_some(Action::Move(id, place + 1));
+                    let up = up.map(|to| Action::MoveRow(row, to));
+                    let down = down.map(|to| Action::MoveRow(row, to));
                     let file = is_raster.then_some(id);
                     let any_file = (is_raster || is_vector).then_some(id);
                     let has_file = is_raster || is_missing || is_vector;
@@ -301,7 +416,7 @@ impl Panel<'_> {
                         }
                     }
                     if ui.button("Rename").clicked() {
-                        *self.renaming = Some((id, layer.name.clone()));
+                        *self.renaming = Some((row, layer.name.clone()));
                         ui.close();
                     }
                     let text = |end: Option<f64>| end.map(number_text).unwrap_or_default();
@@ -316,7 +431,7 @@ impl Panel<'_> {
                 });
                 name(&menu.response, &format!("More for {}", layer.name));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    show_name(ui, id, &mut layer.name, self.renaming);
+                    show_name(ui, row, &mut layer.name, self.renaming);
                 });
             });
         });
@@ -327,7 +442,12 @@ impl Panel<'_> {
         {
             show_scales(ui, &mut layer.scales, self.scale, self.scales_typed);
         }
-        if !layer.scales.contains(self.scale) {
+        if layer.is_in_hidden_group() {
+            let text = RichText::new("Not drawn: its group is hidden")
+                .weak()
+                .small();
+            ui.add(egui::Label::new(text).wrap());
+        } else if !layer.scales.contains(self.scale) {
             let text = format!(
                 "Not drawn at this scale: only {}",
                 scales_text(layer.scales)
@@ -535,11 +655,11 @@ impl Panel<'_> {
         }
     }
 
-    /// Moves a layer that is dropped on this row, above or below it.
-    fn accept_dropped(&mut self, ui: &Ui, row: &egui::Response, place: usize) {
+    /// Moves a layer or a group that is dropped on this row: above it, below it, or into it when it is an open group.
+    fn accept_dropped(&mut self, ui: &Ui, row: &egui::Response, at: RowAt) {
         let context = ui.ctx();
         let (Some(dragged), Some(pointer)) = (
-            DragAndDrop::payload::<LayerId>(context),
+            DragAndDrop::payload::<Listed>(context),
             context.pointer_interact_pos(),
         ) else {
             return;
@@ -547,23 +667,55 @@ impl Panel<'_> {
         if !row.rect.expand2(egui::vec2(0.0, 4.0)).contains(pointer) {
             return;
         }
-        let is_above = pointer.y < row.rect.center().y;
-        let line = if is_above {
-            row.rect.top()
-        } else {
-            row.rect.bottom()
+        // Nothing goes beside itself, and a group never goes inside itself.
+        let mut outer = Some(at.row);
+        while let Some(one) = outer {
+            if one == *dragged {
+                return;
+            }
+            outer = self.map.group_of(one).map(Listed::Group);
+        }
+        let is_open_group = match at.row {
+            Listed::Group(group) => self.map.group(group).is_some_and(|group| group.is_open),
+            Listed::Layer(_) => false,
+        };
+        let (to, line, from_left) = match (pointer.y < row.rect.center().y, at.row) {
+            (true, _) => (MoveTo::Above(at.row), row.rect.top(), 0.0),
+            (false, Listed::Group(group)) if is_open_group => {
+                (MoveTo::Into(group), row.rect.bottom(), INDENT)
+            }
+            (false, _) => (MoveTo::Below(at.row), row.rect.bottom(), 0.0),
         };
         let stroke = egui::Stroke::new(2.0, ui.visuals().selection.stroke.color);
-        ui.painter().hline(row.rect.x_range(), line, stroke);
+        let left = row.rect.left() + from_left + INDENT * at.depth.min(8) as f32;
+        ui.painter()
+            .hline(left.min(row.rect.right())..=row.rect.right(), line, stroke);
         if context.input(|input| input.pointer.any_released()) {
-            let gap = place + usize::from(!is_above);
-            let from = (self.map.layers().iter()).position(|layer| layer.id() == *dragged);
-            if let Some(from) = from {
-                // The place it has once it is taken out of its old one.
-                let to = if from < gap { gap - 1 } else { gap };
-                self.actions.push(Action::Move(*dragged, to));
-            }
+            self.actions.push(Action::MoveRow(*dragged, to));
             DragAndDrop::clear_payload(context);
+        }
+    }
+
+    /// Below the last row, while something is dragged: a place to drop it at the bottom of the list, outside every group.
+    fn accept_at_bottom(&mut self, ui: &mut Ui) {
+        let context = ui.ctx().clone();
+        let Some(dragged) = DragAndDrop::payload::<Listed>(&context) else {
+            return;
+        };
+        let size = egui::vec2(ui.available_width(), 16.0);
+        let (rect, zone) = ui.allocate_exact_size(size, egui::Sense::hover());
+        name(&zone, "The bottom of the list");
+        let Some(pointer) = context.pointer_interact_pos() else {
+            return;
+        };
+        if !rect.contains(pointer) {
+            return;
+        }
+        let stroke = egui::Stroke::new(2.0, ui.visuals().selection.stroke.color);
+        ui.painter().hline(rect.x_range(), rect.top(), stroke);
+        if context.input(|input| input.pointer.any_released()) {
+            self.actions.push(Action::MoveRow(*dragged, MoveTo::Bottom));
+            DragAndDrop::clear_payload(&context);
         }
     }
 }
@@ -579,6 +731,35 @@ fn show_handle(ui: &mut Ui) {
             ui.painter().circle_filled(dot, 1.2, colour);
         }
     }
+}
+
+/// A triangle that points down when the rows of a group are shown, and right when they are folded.
+fn show_fold(ui: &mut Ui, is_open: bool) -> egui::Response {
+    let size = egui::vec2(12.0, 16.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let colour = match response.hovered() {
+        true => ui.visuals().strong_text_color(),
+        false => ui.visuals().text_color(),
+    };
+    let centre = rect.center();
+    let points = match is_open {
+        true => [
+            centre + egui::vec2(-4.0, -2.5),
+            centre + egui::vec2(4.0, -2.5),
+            centre + egui::vec2(0.0, 3.5),
+        ],
+        false => [
+            centre + egui::vec2(-2.5, -4.0),
+            centre + egui::vec2(3.5, 0.0),
+            centre + egui::vec2(-2.5, 4.0),
+        ],
+    };
+    let triangle = egui::Shape::convex_polygon(points.to_vec(), colour, egui::Stroke::NONE);
+    ui.painter().add(triangle);
+    response.on_hover_text(match is_open {
+        true => "Fold the group",
+        false => "Show what is in the group",
+    })
 }
 
 /// Where a layer is drawn, as "from 1:1000 to 1:50000", "closer than 1:50000" or "farther than 1:1000".
@@ -682,20 +863,20 @@ fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut S
     }
 }
 
-/// The name of a layer, or a field to change it in.
-fn show_name(ui: &mut Ui, id: LayerId, layer_name: &mut String, renaming: &mut Renaming) {
-    let Some((_, text)) = renaming.as_mut().filter(|(renamed, _)| *renamed == id) else {
+/// The name of a layer or a group, or a field to change it in.
+fn show_name(ui: &mut Ui, row: Listed, layer_name: &mut String, renaming: &mut Renaming) {
+    let Some((_, text)) = renaming.as_mut().filter(|(renamed, _)| *renamed == row) else {
         let text = RichText::new(layer_name.as_str()).strong();
         let label = egui::Label::new(text)
             .truncate()
             .sense(egui::Sense::click());
         let label = ui.add(label).on_hover_text("Double-click to rename");
         if label.double_clicked() {
-            *renaming = Some((id, layer_name.clone()));
+            *renaming = Some((row, layer_name.clone()));
         }
         return;
     };
-    let edit = ui.add(egui::TextEdit::singleline(text).id(Id::unique(("name", id))));
+    let edit = ui.add(egui::TextEdit::singleline(text).id(Id::unique(("name", row))));
     if edit.lost_focus() {
         let is_given_up = ui.input(|input| input.key_pressed(egui::Key::Escape));
         if !is_given_up && !text.trim().is_empty() {

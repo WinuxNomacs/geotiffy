@@ -20,14 +20,14 @@ pub(super) fn edit(window: &mut Window, layer: &str) {
     wait(window, "the file to be looked at", is_quiet);
 }
 
-fn open_to_edit(path: &Path) -> Window {
+pub(super) fn open_to_edit(path: &Path) -> Window {
     let mut window = open(&[path]);
     edit(&mut window, "map");
     window
 }
 
 /// Presses a button and waits until what it does is done.
-fn press(window: &mut Window, button: &str) {
+pub(super) fn press(window: &mut Window, button: &str) {
     click(window, button);
     wait(window, "the edit", is_quiet);
 }
@@ -57,7 +57,7 @@ fn own(pixel: (usize, usize)) -> f64 {
 }
 
 /// Gives the pixel in the middle of the map a value.
-fn change_pixel(window: &mut Window, value: &str) -> (usize, usize) {
+pub(super) fn change_pixel(window: &mut Window, value: &str) -> (usize, usize) {
     let pixel = click_pixel(window, 0.0, 0.0);
     write_in(window, "Value:", value);
     press(window, "Change the pixels");

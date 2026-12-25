@@ -1113,7 +1113,7 @@ impl App {
                     next.is_asking = true;
                 }
             }
-            Leaving::Remove(_) | Leaving::Reload(_) => {}
+            Leaving::Remove(_) | Leaving::RemoveGroup(_) | Leaving::Reload(_) => {}
         }
     }
 }

@@ -397,6 +397,8 @@ const TABLE: usize = 7;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Leaving {
     Remove(LayerId),
+    /// Removes a group with its layers.
+    RemoveGroup(geotiffy_core::GroupId),
     Reload(LayerId),
     Close,
     /// Empties the map.
@@ -628,6 +630,11 @@ impl App {
             }
             Some((_, chosen)) => self.ask_for_new_layer(chosen, &context, frame),
             None => {}
+        }
+        if self.panels[LAYERS].pressed.take() == Some("New group") {
+            let name = self.map.new_group_name();
+            let group = self.map.add_group(name.clone());
+            self.renaming = Some((geotiffy_core::Listed::Group(group), name));
         }
         // After the map, so that it belongs to the view that is seen.
         self.show_status(
@@ -1525,7 +1532,17 @@ impl App {
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::AboutFile(layer) => self.open_about_file(layer),
-            Action::Move(layer, place) => self.map.move_to(layer, place),
+            Action::MoveRow(row, to) => {
+                self.map.move_row(row, to);
+            }
+            Action::Ungroup(group) => self.map.ungroup(group),
+            Action::RemoveGroup(group) => {
+                let layers = self.map.layers_in(group);
+                self.leave(Leaving::RemoveGroup(group), context);
+                if layers.iter().any(|layer| self.map.layer(*layer).is_none()) {
+                    self.identify_again(context);
+                }
+            }
             Action::Remove(layer) => {
                 self.leave(Leaving::Remove(layer), context);
                 // What the layers that are left hold at the clicked place, of which fewer may have been told.

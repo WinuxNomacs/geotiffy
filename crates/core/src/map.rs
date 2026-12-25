@@ -556,39 +556,35 @@ impl Map {
 
     /// Moves a row one step up: into the bottom of a group above it, or out of the top of its own.
     pub fn move_up(&mut self, row: Listed) -> bool {
-        let Some(place) = self.place_of(row) else {
-            return false;
-        };
-        let Some(above) = place.checked_sub(1).map(|above| self.rows[above]) else {
-            return false;
-        };
-        let depth = self.rows[place].depth;
-        let to = match (above.depth.cmp(&depth), above.row) {
-            (std::cmp::Ordering::Greater, _) => MoveTo::Below(above.row),
-            (std::cmp::Ordering::Equal, Listed::Group(group)) => MoveTo::Into(group),
-            _ => MoveTo::Above(above.row),
-        };
-        self.move_row(row, to)
+        self.step_to(row, true)
+            .is_some_and(|to| self.move_row(row, to))
     }
 
     /// Moves a row one step down: into the top of a group below it, or out of the bottom of its own.
     pub fn move_down(&mut self, row: Listed) -> bool {
-        let Some(place) = self.place_of(row) else {
-            return false;
-        };
+        self.step_to(row, false)
+            .is_some_and(|to| self.move_row(row, to))
+    }
+
+    /// Where a row goes one step up or down, or `None` at the top or the bottom of the list.
+    pub fn step_to(&self, row: Listed, is_up: bool) -> Option<MoveTo> {
+        let place = self.place_of(row)?;
         let depth = self.rows[place].depth;
-        let below = self.rows.get(self.block(place).end).copied();
-        let to = match below {
-            Some(below) if below.depth == depth => match below.row {
+        if is_up {
+            let above = self.rows[place.checked_sub(1)?];
+            return Some(match (above.depth.cmp(&depth), above.row) {
+                (std::cmp::Ordering::Greater, _) => MoveTo::Below(above.row),
+                (std::cmp::Ordering::Equal, Listed::Group(group)) => MoveTo::Into(group),
+                _ => MoveTo::Above(above.row),
+            });
+        }
+        match self.rows.get(self.block(place).end).copied() {
+            Some(below) if below.depth == depth => Some(match below.row {
                 Listed::Group(group) => MoveTo::Into(group),
                 Listed::Layer(_) => MoveTo::Below(below.row),
-            },
-            _ => match self.group_of(row) {
-                Some(group) => MoveTo::Below(Listed::Group(group)),
-                None => return false,
-            },
-        };
-        self.move_row(row, to)
+            }),
+            _ => Some(MoveTo::Below(Listed::Group(self.group_of(row)?))),
+        }
     }
 
     /// A name for a new group that no other group has: "Group", "Group 2"...

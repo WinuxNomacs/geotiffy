@@ -22,6 +22,7 @@ mod densities;
 mod editing;
 mod exporting;
 mod file_layers;
+mod groups;
 mod indices;
 mod interpolating;
 mod live;
