@@ -1722,6 +1722,96 @@ fn picture_draws_the_place_of_a_bookmark_of_a_project_by_its_name() {
 }
 
 #[test]
+fn picture_draws_a_view_of_a_project_in_3d_as_it_was_kept_and_a_bookmark_kept_in_3d_with_its_camera()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write_hills(
+        &at("hills.tif"),
+        32631,
+        (500_000.0, 4_983_000.0),
+        (10.0, -10.0),
+    );
+    let draw = |source: &Path, result: &str, more: &[&str]| {
+        let output = (geotiffy().arg("picture").arg(source).arg(at(result)))
+            .args(["--size", "300"])
+            .args(more)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let camera = |heading: f64| json!({"target": [501_500.0, 4_982_000.0], "height": 0.0, "heading": heading, "tilt": 60.0, "distance": 4000.0});
+    let mut scene = camera(0.0);
+    scene["layer"] = 1.into();
+    scene["exaggeration"] = 1.0.into();
+    scene["light"] = true.into();
+    let project = json!({
+        "geotiffy_project": 7,
+        "crs": null,
+        "view": {"west": 500_000.0, "south": 4_981_000.0, "east": 503_000.0, "north": 4_983_000.0},
+        "layers": [{"file": "hills.tif", "name": "Hills", "shown": true, "opacity": 1.0, "style": {"geotiffy_style": 1, "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}}}}],
+        "scene": scene,
+        "bookmarks": [{"name": "East", "view": {"west": 501_000.0, "south": 4_981_500.0, "east": 502_000.0, "north": 4_982_500.0},
+            "camera": camera(90.0)}],
+    });
+    let file = at("hills.geotiffy");
+    fs::write(&file, project.to_string()).unwrap();
+    // Three wide for two high, the hills in the middle and around them see-through.
+    assert_eq!(
+        draw(&file, "view.png", &["--view", "1"]),
+        (Some(0), String::new())
+    );
+    let (width, height, rgba) = pixels(&at("view.png"));
+    assert_eq!((width, height), (300, 200));
+    let pixel = |x: usize, y: usize| &rgba[(y * width + x) * 4..][..4];
+    assert_eq!(pixel(150, 100)[3], 255);
+    assert_eq!(pixel(2, 2), [0, 0, 0, 0]);
+    // From above without the view, and from the east at the bookmark, over the heights of the view.
+    assert_eq!(draw(&file, "above.png", &[]).0, Some(0));
+    let (_, _, above) = pixels(&at("above.png"));
+    assert_eq!(above[3], 255, "the raster reaches the corner");
+    assert_eq!(
+        draw(&file, "east.png", &["--bookmark", "East"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        draw(
+            &file,
+            "east-view.png",
+            &["--view", "1", "--bookmark", "East"]
+        )
+        .0,
+        Some(0)
+    );
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    assert_ne!(read("east.png"), read("view.png"));
+    assert_eq!(read("east.png"), read("east-view.png"));
+    let (_, _, east) = pixels(&at("east.png"));
+    assert_eq!(east[..4], [0, 0, 0, 0], "in 3D, with the sky see-through");
+    // Decorations are for maps from above.
+    let (code, errors) = draw(&file, "titled.png", &["--view", "1", "--title", "Hills"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        errors.contains("decorations are drawn on maps seen from above, and not in 3D"),
+        "{errors}"
+    );
+    // What it does not have.
+    let (code, errors) = draw(&file, "no.png", &["--view", "2"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the project has one view, and no view 2"),
+        "{errors}"
+    );
+    let (code, errors) = draw(&at("hills.tif"), "no.png", &["--view", "1"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--view is for a project only"), "{errors}");
+    let (code, _) = draw(&file, "no.png", &["--view", "3"]);
+    assert_eq!(code, Some(2));
+    assert!(!at("no.png").exists());
+}
+
+#[test]
 fn picture_draws_decorations_asked_for_or_kept_in_a_project_and_refuses_ones_that_make_no_sense() {
     let (folder, path) = sample("sample.tif");
     let at = |name: &str| folder.path().join(name);

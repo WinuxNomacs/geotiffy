@@ -12,6 +12,7 @@ publish.workspace = true
 clap.workspace = true
 eframe.workspace = true
 geotiffy-core.workspace = true
+geotiffy-scene.workspace = true
 libc.workspace = true
 rfd.workspace = true
 serde.workspace = true

@@ -1,5 +1,5 @@
 //! What shows behind the layers where the map has nothing to show: on the 2D map here, in the 3D view by `fs_sky` in
-//! `scene3d/scene.wgsl`. It belongs to the window, not to the map: it stays still when the map moves.
+//! `crates/scene/src/scene.wgsl`. It belongs to the window, not to the map: it stays still when the map moves.
 
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
 

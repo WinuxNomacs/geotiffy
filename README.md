@@ -121,7 +121,8 @@ geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
 geotiffy picture survey.geotiffy ground.png --theme Ground   # as one of its map themes shows it
-geotiffy picture survey.geotiffy site.png --bookmark Site     # the place of one of its bookmarks
+geotiffy picture survey.geotiffy site.png --bookmark Site     # the place of one of its bookmarks, or its camera if kept in 3D
+geotiffy picture survey.geotiffy view.png --view 1   # a view as the window kept it, from above or in 3D
 geotiffy picture elevation.tif print.png --scale-bar --north-arrow --grid=degrees --title "Hills"   # decorations over the map
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
@@ -191,7 +192,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
   turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
   Home work too. "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
-  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, and projects keep it. A click on the ground
+  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, labels included, and projects keep it;
+  `geotiffy picture --view` draws it without the window. A click on the ground
   tells the values there, and "Measure length" and "Measure area" take their corners from the ground, with the results of the flat map for
   the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
 - In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them

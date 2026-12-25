@@ -693,24 +693,40 @@ impl Given {
         Ok((project, known))
     }
 
-    /// As a map theme shows it, and at the place of a bookmark, when they are named.
+    /// As [`Project::as_drawn`] says: a view as it was kept, from above or in 3D, as a map theme shows it, and at the place
+    /// of a bookmark, when they are named. In 3D, a longest side is the width, and the height two thirds of it.
     fn draw(
         self,
         size: Size,
+        view: Option<usize>,
         theme: Option<&str>,
         bookmark: Option<&str>,
     ) -> PyResult<(Project, MapPicture)> {
-        let (mut project, known) = self.project()?;
-        if let Some(theme) = theme {
-            project = project.with_theme(theme).map_err(failed)?;
-        }
-        if let Some(bookmark) = bookmark {
-            project = project.at_bookmark(bookmark).map_err(failed)?;
-        }
+        let (project, known) = self.project()?;
+        let (project, scene) = project.as_drawn(view, theme, bookmark).map_err(failed)?;
+        let Some(scene) = scene else {
+            let drawn = job::run(None, |on_progress| {
+                project.draw(size, &web(), &known, on_progress)
+            })?;
+            return Ok((project, drawn));
+        };
+        let size = match size {
+            Size::LongestSide(longest) => (longest, (longest * 2 / 3).max(1)),
+            Size::Exactly(width, height) => (width, height),
+        };
+        let card = geotiffy_scene::card(false).map_err(Error::new_err)?;
         let drawn = job::run(None, |on_progress| {
-            project.draw(size, &web(), &known, on_progress)
+            Ok(geotiffy_scene::picture_on(
+                &card,
+                &project,
+                &scene,
+                size,
+                &web(),
+                &known,
+                on_progress,
+            ))
         })?;
-        Ok((project, drawn))
+        Ok((project, drawn.map_err(Error::new_err)?))
     }
 }
 
@@ -800,21 +816,24 @@ pub fn save_project(py: Python, project: Given, file: PathBuf, overwrite: bool) 
 }
 
 #[pyfunction]
-#[pyo3(signature = (project, size, theme=None, bookmark=None))]
+#[pyo3(signature = (project, size, theme=None, bookmark=None, view=None))]
 pub fn draw_project<'py>(
     py: Python<'py>,
     project: Given,
     size: Size,
     theme: Option<String>,
     bookmark: Option<String>,
+    view: Option<usize>,
 ) -> PyResult<Shown<'py>> {
-    let (_, drawn) = py.detach(|| project.draw(size, theme.as_deref(), bookmark.as_deref()))?;
+    let (theme, bookmark) = (theme.as_deref(), bookmark.as_deref());
+    let (_, drawn) = py.detach(|| project.draw(size, view, theme, bookmark))?;
     Ok(Shown::of(py, &drawn))
 }
 
 /// Returns whether the picture is rough, and what it lacks.
 #[pyfunction]
-#[pyo3(signature = (project, file, size, overwrite, theme=None, bookmark=None))]
+#[pyo3(signature = (project, file, size, overwrite, theme=None, bookmark=None, view=None))]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
 pub fn save_project_picture(
     py: Python,
     project: Given,
@@ -823,12 +842,13 @@ pub fn save_project_picture(
     overwrite: bool,
     theme: Option<String>,
     bookmark: Option<String>,
+    view: Option<usize>,
 ) -> PyResult<(bool, Vec<String>)> {
     py.detach(|| {
         let styles: Vec<PathBuf> = (project.layers.iter())
             .filter_map(|layer| layer.style.file().map(Path::to_owned))
             .collect();
-        let (project, drawn) = project.draw(size, theme.as_deref(), bookmark.as_deref())?;
+        let (project, drawn) = project.draw(size, view, theme.as_deref(), bookmark.as_deref())?;
         let files = project.layers.iter().filter_map(ProjectLayer::file);
         let sources: Vec<&Path> = files.chain(styles.iter().map(PathBuf::as_path)).collect();
         let picture = &drawn.drawing.picture;

@@ -484,6 +484,147 @@ fn a_project_keeps_its_two_views_with_their_themes_and_only_then_needs_the_versi
 }
 
 #[test]
+fn a_project_is_drawn_as_a_view_kept_it_from_above_or_in_3d_and_at_a_bookmark_kept_in_3d_with_its_camera()
+ {
+    let (_folder, _file, mut project) = survey();
+    let camera = |heading: f64| Camera {
+        target: (500_200.0, 4_499_700.0),
+        height: 12.5,
+        heading,
+        tilt: 0.9,
+        distance: 800.0,
+    };
+    let scene = |heights: usize| ProjectScene {
+        heights,
+        camera: camera(0.0),
+        exaggeration: 2.0,
+        is_lit: false,
+    };
+    let place = Area {
+        west: 500_100.0,
+        south: 4_499_600.0,
+        east: 500_300.0,
+        north: 4_499_800.0,
+    };
+    project.arranged.themes = vec![ProjectTheme {
+        name: "Lower only".into(),
+        layers: vec![ThemeLayer {
+            layer: 1,
+            is_visible: true,
+            opacity: 1.0,
+            style: None,
+        }],
+        groups: Vec::new(),
+    }];
+    project.arranged.bookmarks = vec![
+        Bookmark {
+            name: "Above".into(),
+            area: place,
+            crs: project.crs.clone(),
+            camera: None,
+        },
+        Bookmark {
+            name: "South".into(),
+            area: place,
+            crs: project.crs.clone(),
+            camera: Some(camera(3.0)),
+        },
+    ];
+    project.scene = Some(scene(1));
+    project.views.second = Some(SecondView {
+        split: ProjectSplit::Beside,
+        share: 0.5,
+        follows: false,
+        view: Some(place),
+        scene: None,
+        theme: Some("Lower only".into()),
+    });
+    let shown = |project: &Project| -> Vec<bool> {
+        project
+            .layers
+            .iter()
+            .map(|layer| layer.is_visible)
+            .collect()
+    };
+    // As it is, from above; view 1 in 3D; view 2 from above, at its place, with its theme.
+    let (drawn, seen) = project.as_drawn(None, None, None).unwrap();
+    assert_eq!((drawn, seen), (project.clone(), None));
+    let (drawn, seen) = project.as_drawn(Some(1), None, None).unwrap();
+    assert_eq!((drawn.view, seen), (project.view, Some(scene(1))));
+    let (drawn, seen) = project.as_drawn(Some(2), None, None).unwrap();
+    assert_eq!(
+        (drawn.view, seen, shown(&drawn)),
+        (Some(place), None, vec![false, true])
+    );
+    // A theme asked for takes the place of that of the view.
+    project.arranged.themes.push(ProjectTheme {
+        name: "Upper only".into(),
+        layers: vec![ThemeLayer {
+            layer: 0,
+            is_visible: true,
+            opacity: 1.0,
+            style: None,
+        }],
+        groups: Vec::new(),
+    });
+    let (drawn, _) = project.as_drawn(Some(2), Some("Upper only"), None).unwrap();
+    assert_eq!(shown(&drawn), [true, false]);
+    // A bookmark kept from above is drawn from above, also in a view in 3D; one kept in 3D with its camera, over the heights
+    // of the view's 3D view, or else of the top raster.
+    let (drawn, seen) = project.as_drawn(Some(1), None, Some("Above")).unwrap();
+    assert_eq!((drawn.view, seen), (Some(place), None));
+    let (_, seen) = project.as_drawn(Some(1), None, Some("South")).unwrap();
+    assert_eq!(
+        seen,
+        Some(ProjectScene {
+            camera: camera(3.0),
+            ..scene(1)
+        })
+    );
+    let (_, seen) = project.as_drawn(None, None, Some("South")).unwrap();
+    let top = ProjectScene {
+        heights: 0,
+        camera: camera(3.0),
+        exaggeration: 1.0,
+        is_lit: true,
+    };
+    assert_eq!(seen, Some(top));
+    // What it does not have.
+    let error = |view, bookmark| {
+        project
+            .as_drawn(view, None, bookmark)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        error(Some(3), None),
+        "a project has views 1 and 2, and no view 3"
+    );
+    assert_eq!(
+        error(None, Some("Sky")),
+        "the project has no bookmark called Sky: it has Above, South"
+    );
+    let mut alone = project.clone();
+    alone.views.second = None;
+    assert_eq!(
+        alone.as_drawn(Some(2), None, None).unwrap_err().to_string(),
+        "the project has one view, and no view 2"
+    );
+    alone
+        .layers
+        .retain(|layer| !matches!(layer.content, LayerContent::File { .. }));
+    alone.scene = None;
+    alone.arranged.themes.clear();
+    assert_eq!(
+        alone
+            .as_drawn(None, None, Some("South"))
+            .unwrap_err()
+            .to_string(),
+        "the bookmark South was kept in 3D, and the project has no raster layer for its heights"
+    );
+}
+
+#[test]
 fn a_project_keeps_its_bookmarks_and_a_bookmark_shows_its_place_in_another_system_too() {
     let (folder, file, mut project) = survey();
     let place = Area {

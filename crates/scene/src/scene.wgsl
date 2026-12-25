@@ -4,21 +4,22 @@
 struct Frame {
     view_projection: mat4x4<f32>,
     // xyz: the camera's axes around the place it looks at. forward.w: the tangent of half the field of view;
-    // right.w: width over height.
+    // right.w: width over height. up.w: half the width of the part of the whole picture in the target, from -1 to 1
+    // across the whole picture.
     forward: vec4<f32>,
     right: vec4<f32>,
     up: vec4<f32>,
     // xyz: towards the light. w: 1 when the surface is lit by it, 0 when colours are shown as they are.
     light: vec4<f32>,
-    // What lies behind the ground. x: 0 the sky, 1 a floor of squares under the sky, 2 deep space, 3 one colour. y: the
-    // height of the floor, as those of the ground are drawn.
+    // What lies behind the ground. x: 0 the sky, 1 a floor of squares under the sky, 2 deep space, 3 one colour, 4 none.
+    // y: the height of the floor, as those of the ground are drawn. zw: the middle of the part in the target.
     background: vec4<f32>,
     // The one colour, or that of the floor.
     paint: vec4<f32>,
     // The colours of the lines of the floor: those of the smaller squares, and of the larger ones.
     lines: vec4<f32>,
     strong: vec4<f32>,
-    // xyz: the eye, in metres around the place the camera looks at.
+    // xyz: the eye, in metres around the place the camera looks at. w: half the height of the part.
     eye: vec4<f32>,
 }
 
@@ -112,9 +113,13 @@ fn random(cell: vec2<f32>, side: f32) -> vec4<f32> {
 @fragment
 fn fs_sky(whole: Whole) -> @location(0) vec4<f32> {
     let half = frame.forward.w;
-    let towards = normalize(frame.forward.xyz + whole.at.x * half * frame.right.w * frame.right.xyz
-        + whole.at.y * half * frame.up.xyz);
+    let at = frame.background.zw + whole.at * vec2(frame.up.w, frame.eye.w);
+    let towards = normalize(frame.forward.xyz + at.x * half * frame.right.w * frame.right.xyz
+        + at.y * half * frame.up.xyz);
     let kind = u32(frame.background.x + 0.5);
+    if kind == 4u {
+        return vec4(0.0);
+    }
 
     // Everything that takes the change from pixel to pixel is worked out for every pixel, as derivatives need.
     // The floor: where the ray of this pixel meets it, with squares of a power of 10 that suits the height of the eye

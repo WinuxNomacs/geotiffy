@@ -533,13 +533,66 @@ impl Project {
         own: &[Service],
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
-        /// Heights whose light falls on a raster.
-        type Shading = Option<(Box<PlacedRaster>, Shade)>;
-        enum Shown {
-            Raster(Style, f32, Box<PlacedRaster>, Shading),
-            Basemap(Basemap, f32),
-            Vector(VectorStyle, f32, Arc<PlacedFeatures>),
+        let opened = self.open_shown(&[], own, on_progress)?;
+        let mut notes = opened.notes.clone();
+        let crs = opened.crs.clone();
+        let cannot = |file: &Path, error: Error| {
+            error.context(format_args!("cannot draw {}", file.display()))
+        };
+        let placed: Vec<Placed> = (opened.layers.iter())
+            .map(|layer| match &layer.content {
+                Shown::Raster(style, raster, shading) => {
+                    let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
+                    Placed::Raster(raster, style, layer.opacity, shade)
+                }
+                Shown::Basemap(basemap) => Placed::Basemap(basemap, layer.opacity),
+                Shown::Vector(style, features) => Placed::Vector(features, style, layer.opacity),
+            })
+            .collect();
+        let scales: Vec<Scales> = opened.layers.iter().map(|layer| layer.scales).collect();
+        let empty = opened
+            .empty
+            .as_ref()
+            .map(|(file, missing)| (file.as_path(), *missing));
+        // Without a view, the picture shows all that the layers cover: say which file covers nothing.
+        let covers = |placed: &Placed| match placed {
+            Placed::Raster(..) => true,
+            Placed::Vector(features, ..) => features.extent().is_some(),
+            Placed::Basemap(..) => false,
+        };
+        if let (None, Some((file, missing))) = (self.view, empty)
+            && !placed.iter().any(covers)
+        {
+            return Err(cannot(
+                file,
+                Error::new(match missing {
+                    0 => "it holds no points, lines or polygons",
+                    _ => "the coordinate system of the map can show none of its features",
+                }),
+            ));
         }
+        // Without one, every layer is drawn.
+        let ruler = Ruler::new(crs.as_ref()).ok();
+        let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
+        let (mut drawn, area) = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
+        notes.append(&mut drawn.notes);
+        let picture = &mut drawn.drawing.picture;
+        // A pixel of the picture counts as a point of the window.
+        let size = (picture.width as f32, picture.height as f32);
+        let sketch = self.arranged.decorations.sketch(area, crs.as_ref(), size);
+        sketch.print_over(picture, 1.0);
+        notes.extend(sketch.notes);
+        Ok(MapPicture { notes, ..drawn })
+    }
+
+    /// Opens the shown layers to draw them, from the bottom up, with the coordinate system of the map, as
+    /// [`Project::draw`] does, and the rasters at the places in `also`, which may be hidden.
+    pub fn open_shown(
+        &self,
+        also: &[usize],
+        own: &[Service],
+        on_progress: OnProgress,
+    ) -> Result<OpenedProject> {
         let mut notes = Vec::new();
         if let Some(mistake) = self.arranged.mistake(self.layers.len()) {
             return Err(Error::new(mistake));
@@ -558,7 +611,11 @@ impl Project {
         // Before the rasters opened from them, which have to be closed first.
         let shown_places = layers.iter().map(|(place, _)| *place);
         let shading = layers.iter().filter_map(|(_, layer)| Some(layer.shade?.0));
-        let lives = self.lives(&shown_places.chain(shading).collect::<Vec<_>>())?;
+        let wanted: Vec<usize> = shown_places
+            .chain(shading)
+            .chain(also.iter().copied())
+            .collect();
+        let lives = self.lives(&wanted)?;
         let mut rasters = Vec::new();
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
@@ -652,14 +709,9 @@ impl Project {
         // Placed once too, when layers show the same file in the same way.
         let mut placed_before: Vec<(Arc<Features>, Option<&Crs>, Arc<PlacedFeatures>)> = Vec::new();
         let mut shown = Vec::new();
-        // Of each shown layer.
-        let mut scales = Vec::new();
         let mut empty = None;
-        // The heights that shade a layer, which may be hidden.
-        let shading = |layer: &ProjectLayer| -> Result<Shading> {
-            let Some((source, shade)) = layer.shade else {
-                return Ok(None);
-            };
+        // A raster, which may be hidden.
+        let open_at = |source: usize| -> Result<PlacedRaster> {
             let heights = &self.layers[source];
             let raster = match &heights.content {
                 LayerContent::File { file, layer, .. } => {
@@ -670,37 +722,38 @@ impl Project {
                     .open()
                     .map_err(|error| cannot_live(heights, error))?,
             };
-            let placed = PlacedRaster::new(raster, crs.as_ref())
-                .map_err(|error| cannot_live(heights, error))?;
-            Ok(Some((placed.into(), shade)))
+            PlacedRaster::new(raster, crs.as_ref()).map_err(|error| cannot_live(heights, error))
         };
-        for (_, layer) in layers {
+        // The heights that shade a layer.
+        let shading = |layer: &ProjectLayer| -> Result<Shading> {
+            let Some((source, shade)) = layer.shade else {
+                return Ok(None);
+            };
+            Ok(Some((open_at(source)?.into(), shade)))
+        };
+        for (place, layer) in layers {
+            let mut show = |content: Shown| {
+                shown.push(ShownLayer {
+                    place,
+                    opacity: layer.opacity,
+                    scales: layer.scales,
+                    content,
+                });
+            };
             match &layer.content {
                 LayerContent::File { file, style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot(file, error))?;
                     let shading = shading(layer)?;
-                    scales.push(layer.scales);
-                    shown.push(Shown::Raster(
-                        style.clone(),
-                        layer.opacity,
-                        placed.into(),
-                        shading,
-                    ));
+                    show(Shown::Raster(style.clone(), placed.into(), shading));
                 }
                 LayerContent::Live { style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot_live(layer, error))?;
                     let shading = shading(layer)?;
-                    scales.push(layer.scales);
-                    shown.push(Shown::Raster(
-                        style.clone(),
-                        layer.opacity,
-                        placed.into(),
-                        shading,
-                    ));
+                    show(Shown::Raster(style.clone(), placed.into(), shading));
                 }
                 LayerContent::Vector { file, style, .. } => {
                     let (features, assumed) = vectors.next().expect("each has been opened above");
@@ -729,7 +782,7 @@ impl Project {
                         }
                     };
                     if placed.extent().is_none() {
-                        empty.get_or_insert((file, placed.missing()));
+                        empty.get_or_insert((file.clone(), placed.missing()));
                     }
                     if placed.missing() > 0 {
                         notes.push(format!(
@@ -738,8 +791,7 @@ impl Project {
                             file.display()
                         ));
                     }
-                    scales.push(layer.scales);
-                    shown.push(Shown::Vector(style.clone(), layer.opacity, placed));
+                    show(Shown::Vector(style.clone(), placed));
                 }
                 LayerContent::Basemap(kept) => {
                     let known = own.iter().find(|known| known.is_same(kept));
@@ -761,55 +813,21 @@ impl Project {
                             service.name
                         ))
                     })?;
-                    scales.push(layer.scales);
-                    shown.push(Shown::Basemap(
-                        Basemap::new(service.clone(), crs)?,
-                        layer.opacity,
-                    ));
+                    show(Shown::Basemap(Basemap::new(service.clone(), crs)?));
                 }
             }
         }
-        let placed: Vec<Placed> = (shown.iter())
-            .map(|shown| match shown {
-                Shown::Raster(style, opacity, raster, shading) => {
-                    let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
-                    Placed::Raster(raster, style, *opacity, shade)
-                }
-                Shown::Basemap(basemap, opacity) => Placed::Basemap(basemap, *opacity),
-                Shown::Vector(style, opacity, features) => {
-                    Placed::Vector(features, style, *opacity)
-                }
-            })
-            .collect();
-        // Without a view, the picture shows all that the layers cover: say which file covers nothing.
-        let covers = |placed: &Placed| match placed {
-            Placed::Raster(..) => true,
-            Placed::Vector(features, ..) => features.extent().is_some(),
-            Placed::Basemap(..) => false,
-        };
-        if let (None, Some((file, missing))) = (self.view, empty)
-            && !placed.iter().any(covers)
-        {
-            return Err(cannot(
-                file,
-                Error::new(match missing {
-                    0 => "it holds no points, lines or polygons",
-                    _ => "the coordinate system of the map can show none of its features",
-                }),
-            ));
-        }
-        // Without one, every layer is drawn.
-        let ruler = Ruler::new(crs.as_ref()).ok();
-        let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
-        let (mut drawn, area) = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
-        notes.append(&mut drawn.notes);
-        let picture = &mut drawn.drawing.picture;
-        // A pixel of the picture counts as a point of the window.
-        let size = (picture.width as f32, picture.height as f32);
-        let sketch = self.arranged.decorations.sketch(area, crs.as_ref(), size);
-        sketch.print_over(picture, 1.0);
-        notes.extend(sketch.notes);
-        Ok(MapPicture { notes, ..drawn })
+        let also = (also.iter())
+            .map(|&place| Ok((place, open_at(place)?)))
+            .collect::<Result<_>>()?;
+        Ok(OpenedProject {
+            crs,
+            layers: shown,
+            notes,
+            empty,
+            also,
+            _lives: lives,
+        })
     }
 
     /// Works out the live layers at these places, after those that they are worked out from, each once.
@@ -1130,6 +1148,73 @@ impl Project {
         }
         Ok(project)
     }
+
+    /// The project as a picture draws it, with its 3D view when it is seen in 3D. Without a `view`, as it is from above; with
+    /// one, 1 or 2, as that view of the window was kept, from above or in 3D, with its map theme. A `theme` takes the place
+    /// of that of the view. At a `bookmark`, the place it keeps from above, or its camera when it was kept in 3D, over the
+    /// heights of the view's 3D view, or else of the top raster layer.
+    pub fn as_drawn(
+        &self,
+        view: Option<usize>,
+        theme: Option<&str>,
+        bookmark: Option<&str>,
+    ) -> Result<(Project, Option<ProjectScene>)> {
+        let mut project = self.clone();
+        let (scene, kept_theme) = match view {
+            None => (None, None),
+            Some(1) => (self.scene, self.views.theme.clone()),
+            Some(2) => {
+                let Some(second) = &self.views.second else {
+                    return Err(Error::new("the project has one view, and no view 2"));
+                };
+                project.view = second.view;
+                (second.scene, second.theme.clone())
+            }
+            Some(view) => {
+                return Err(Error::new(format!(
+                    "a project has views 1 and 2, and no view {view}"
+                )));
+            }
+        };
+        if let Some(theme) = theme.or(kept_theme.as_deref()) {
+            project = project.with_theme(theme)?;
+        }
+        let Some(name) = bookmark else {
+            return Ok((project, scene));
+        };
+        let at = project.at_bookmark(name)?;
+        let kept = (self.arranged.bookmarks.iter()).find(|bookmark| bookmark.name == name);
+        let camera = match kept {
+            Some(kept) => kept.camera_in(at.crs.as_ref())?,
+            None => None,
+        };
+        let Some(camera) = camera else {
+            return Ok((at, None));
+        };
+        let scene = match scene {
+            Some(scene) => ProjectScene { camera, ..scene },
+            None => {
+                let is_raster = |layer: &ProjectLayer| {
+                    matches!(
+                        layer.content,
+                        LayerContent::File { .. } | LayerContent::Live { .. }
+                    )
+                };
+                let Some(heights) = at.layers.iter().position(is_raster) else {
+                    return Err(Error::new(format!(
+                        "the bookmark {name} was kept in 3D, and the project has no raster layer for its heights"
+                    )));
+                };
+                ProjectScene {
+                    heights,
+                    camera,
+                    exaggeration: 1.0,
+                    is_lit: true,
+                }
+            }
+        };
+        Ok((at, Some(scene)))
+    }
 }
 
 impl PlacedRaster {
@@ -1168,6 +1253,43 @@ impl PlacedRaster {
         )?;
         Ok(picture)
     }
+}
+
+/// Heights whose light falls on a raster.
+pub type Shading = Option<(Box<PlacedRaster>, Shade)>;
+
+/// What a shown layer of a project is, opened to be drawn.
+pub enum Shown {
+    /// With the heights that shade it.
+    Raster(Style, Box<PlacedRaster>, Shading),
+    Basemap(Basemap),
+    Vector(VectorStyle, Arc<PlacedFeatures>),
+}
+
+/// A shown layer of a project, opened to be drawn.
+pub struct ShownLayer {
+    /// In the list of layers, counted from 0.
+    pub place: usize,
+    /// From 0 to 1.
+    pub opacity: f32,
+    pub scales: Scales,
+    pub content: Shown,
+}
+
+/// The shown layers of a project, opened to be drawn.
+pub struct OpenedProject {
+    /// That of the map.
+    pub crs: Option<Crs>,
+    /// From the bottom up.
+    pub layers: Vec<ShownLayer>,
+    /// What could not be drawn.
+    pub notes: Vec<String>,
+    /// A vector file that shows nothing, and how many of its features the coordinate system of the map cannot show.
+    pub empty: Option<(PathBuf, usize)>,
+    /// The rasters that were asked for besides, by their places.
+    pub also: HashMap<usize, PlacedRaster>,
+    /// Goes after the rasters opened from them.
+    _lives: HashMap<usize, Live>,
 }
 
 /// A layer of a picture, with its opacity.

@@ -548,6 +548,40 @@ fn a_picture_of_the_3d_view_is_what_the_window_shows() {
 }
 
 #[test]
+fn a_picture_drawn_in_3d_without_a_window_shows_the_ground_as_the_window_saves_it() {
+    let (folder, mut window) = hills_in_3d();
+    let file = folder.path().join("view.png");
+    let (pixels, (width, height), _, _) = save_3d(&mut window, &file);
+    let project = app(&mut window).current_project();
+    let scene = project.scene.unwrap();
+    let card = geotiffy_scene::card(true).unwrap();
+    let size = (width as usize, height as usize);
+    let web = geotiffy_core::Web::new(None);
+    let mut on_progress = |_| std::ops::ControlFlow::Continue(());
+    let made =
+        geotiffy_scene::picture_on(&card, &project, &scene, size, &web, &[], &mut on_progress)
+            .unwrap();
+    let drawn = made.drawing.picture.rgba;
+    // Where the ground is, the colours the window saved; around it, see-through.
+    let (mut ground, mut far) = (0, 0);
+    for (saved, drawn) in pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(drawn.as_chunks::<4>().0)
+    {
+        if drawn[3] == 255 {
+            ground += 1;
+            far += usize::from((0..3).any(|channel| saved[channel].abs_diff(drawn[channel]) > 2));
+        } else {
+            assert_eq!(*drawn, [0, 0, 0, 0]);
+        }
+    }
+    assert!(ground > pixels.len() / 4 / 4, "{ground}");
+    assert!(far == 0, "{far} of {ground} differ");
+}
+
+#[test]
 fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     let (folder, path) = hills();
     let lower = folder.path().join("lower.tif");
@@ -1038,6 +1072,30 @@ fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_a
         .unwrap();
     let (_, at) = shown.iter().find(|(text, _)| text == "high").unwrap();
     assert!(at.distance(high) < 1.0, "{at:?} {high:?}");
+
+    // A picture saved of the view has the labels too, in black letters to the right of the point, as the window shows them.
+    let rendered = window.render().unwrap();
+    let scale = rendered.width() as f32 / 1000.0;
+    let (pixels, (width, _), _, _) = save_3d(&mut window, &folder.path().join("labels.png"));
+    let beside = |is_dark: &dyn Fn(f32, f32) -> bool| {
+        let (x, y) = (at.x - canvas.min.x, at.y - canvas.min.y);
+        let columns = ((x + 4.0) * scale) as usize..((x + 40.0) * scale) as usize;
+        let rows = ((y - 8.0) * scale) as usize..((y + 8.0) * scale) as usize;
+        (rows.flat_map(|row| columns.clone().map(move |column| (column, row))))
+            .filter(|&(column, row)| is_dark(column as f32, row as f32))
+            .count()
+    };
+    let saved = beside(&|column, row| {
+        let start = (row as usize * width as usize + column as usize) * 4;
+        pixels[start..start + 3].iter().all(|&part| part < 60)
+    });
+    let seen = beside(&|column, row| {
+        let left = (canvas.min.x * scale) as u32;
+        let top = (canvas.min.y * scale) as u32;
+        let pixel = rendered.get_pixel(left + column as u32, top + row as u32).0;
+        pixel[..3].iter().all(|&part| part < 60)
+    });
+    assert!(saved > 10 && seen > 10, "{saved} {seen}");
 
     // A click on the roof names the place on the roof, not the ground behind it.
     let (_, roof) = *shown.iter().find(|(text, _)| text == "roof").unwrap();

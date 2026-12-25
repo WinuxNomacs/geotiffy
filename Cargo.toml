@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/gdal-src", "crates/geotiffy", "crates/python", "crates/test-files", "crates/xtask"]
+members = ["crates/core", "crates/gdal-src", "crates/geotiffy", "crates/python", "crates/scene", "crates/test-files", "crates/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,12 +12,16 @@ publish = false
 
 [workspace.dependencies]
 geotiffy-core = { path = "crates/core" }
+geotiffy-scene = { path = "crates/scene" }
 test-files = { path = "crates/test-files" }
 gdal = "=0.19.0"
 gdal-src = "=0.3.100"
 gdal-sys = { version = "=0.12.0", features = ["bundled"] }
 eframe = { version = "=0.38.0", features = ["persistence"] }
 egui_kittest = { version = "=0.38.0", features = ["wgpu"] }
+# The graphics of the 3D view, also without a window. The version eframe brings in, with the same features, so that the
+# window can hand it its device.
+wgpu = "=30.0.2"
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_System_Console",

@@ -734,7 +734,12 @@ grouped.save("survey.geotiffy")
 - `project.bookmarks` holds places by their names, as the panel "Bookmarks" of the window keeps them: `geotiffy.Bookmark((west, south,
   east, north), crs=None)`, in the coordinates of `crs`, or of the map without it. `picture(bookmark=...)` and
   `save_picture(bookmark=...)` draw the place of one, seen from above, in place of `view`; with `theme=` too, as that theme shows it. A
-  bookmark that the window kept in 3D keeps its camera when Python saves the project again, until its `view` or `crs` is changed.
+  bookmark that the window kept in 3D keeps its camera when Python saves the project again, until its `view` or `crs` is changed, and is
+  drawn in 3D with it, over the heights of the 3D view of `view=`, or else of the top raster layer.
+- `picture(view=1)` and `save_picture(view=1)` (or 2) draw a view as the window kept it: its place, its theme (unless `theme=` names
+  another) and, when it was seen in 3D, its 3D view. In 3D, a longer side given as `size` is the width and the height two thirds of it,
+  and the sky around the ground is see-through. Decorations are left out of a picture in 3D, with an `IncompletePicture` warning. It is
+  drawn on a graphics card or else a software adapter; without either, it is a `geotiffy.Error` that says so.
 - `project.decorations` is what is drawn over the map, as the panel "Decorations" of the window draws it, and the project keeps it. See
   below.
 - A project that the window saved with two views keeps them when Python saves it again: a view whose theme is no longer in
@@ -818,4 +823,7 @@ warnings.simplefilter("ignore", geotiffy.InexactConversion)
 - Threads can share a raster. They take turns with it, so open the file once for each thread to read at the same time.
 - A process that was forked (as `multiprocessing` does on some systems) opens its files itself. A raster that is sent to another process is
   opened again there.
+- On Linux, a forked process draws in 3D with Vulkan. A process forked from one that had drawn in 3D with other graphics drivers (OpenGL,
+  where Vulkan has none, or Metal on macOS) cannot, and says so, since those do not start again in a fork: start the processes that draw in
+  3D with `multiprocessing`'s "spawn" or "forkserver", or draw in 3D only after forking.
 - It works beside rasterio and GDAL in one script: each has its own copy of GDAL, and neither changes the settings of the other.

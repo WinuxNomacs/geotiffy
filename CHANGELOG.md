@@ -132,6 +132,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   projects keep them (version 8). `geotiffy picture` draws those of a project, and `--scale-bar`, `--north-arrow`, `--grid`,
   `--grid-spacing`, `--title` and `--note` add or replace them. In Python, `project.decorations` holds a `geotiffy.Decorations` of a
   `ScaleBar`, a `NorthArrow`, a `MapGrid` and a `Caption` for each of the title and the note.
+- **Pictures in 3D without the window:** `geotiffy picture map.geotiffy view.png --view 1` draws a view of a project as the window kept it,
+  from above or in 3D, with its map theme, and `--bookmark` draws a bookmark kept in 3D with its camera. Every tile in sight is read before
+  the picture is drawn, labels included, and the sky around the ground is see-through. A picture in 3D is `--size` wide and two thirds
+  of that high, drawn on a graphics card or, where there is none, a software adapter (on Linux without a graphics card, Mesa's).
+  In Python, `project.picture(view=1)` and `save_picture(view=1)` do the same, in forked processes too where Vulkan draws (on Linux).
+  The window's "Save picture" in 3D has the labels too.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

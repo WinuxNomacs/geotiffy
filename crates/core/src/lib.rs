@@ -163,7 +163,7 @@ pub use indices::{
     part_of,
 };
 pub use job::OnProgress;
-pub use labels::{Label, Labels, PlacedLabel};
+pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
 pub use licences::LICENCES;
 pub use lines::LineFile;
 pub use lineup::{LineUp, LinedUp, MOST_FARTHEST, Shift, line_up};
@@ -186,9 +186,9 @@ pub use placed_features::{Found, OnFeature, PlacedFeatures, PointShape, Reach, V
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
 pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{
-    Arranged, LEAST_SHARE, LayerContent, MOST_LAYERS, MapPicture, PROJECT_ENDING, PictureSize,
-    Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit, ProjectTheme,
-    ProjectViews, SecondView,
+    Arranged, LEAST_SHARE, LayerContent, MOST_LAYERS, MapPicture, OpenedProject, PROJECT_ENDING,
+    PictureSize, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit,
+    ProjectTheme, ProjectViews, SecondView, Shading, Shown, ShownLayer,
 };
 pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};

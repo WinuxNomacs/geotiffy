@@ -14,56 +14,17 @@ use geotiffy_core::{
     VectorStyle,
 };
 
+use geotiffy_scene::draw_raster_tiles;
+pub use geotiffy_scene::{Drawn, Look, TILE, TileKey, Version, Wanted};
+
 use super::files::LayerFile;
 use super::{VIEWS, in_turn};
-
-/// The side of a tile, in pixels.
-pub const TILE: usize = 512;
 
 /// More threads than this mostly wait for the same disk.
 const MOST_THREADS: usize = 6;
 
 /// Tiles of one row that are drawn together at most, when the file is stored in wide blocks.
 const MOST_TOGETHER: usize = 32;
-
-/// Which picture of a layer a tile is of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Look {
-    /// As the map shows the layer, which every 2D view that shows it so shares.
-    #[default]
-    Map,
-    /// For one view alone, by its number: a 3D view, which leaves out of the pictures over the ground what it shows at its
-    /// heights, and takes its tiles itself.
-    View(usize),
-}
-
-/// Names a tile. Those of the next higher level are twice as wide and high.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TileKey {
-    pub layer: LayerId,
-    pub look: Look,
-    pub level: i32,
-    /// Counted to the east and to the south.
-    pub x: i64,
-    pub y: i64,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct Wanted {
-    pub key: TileKey,
-    pub area: Area,
-    /// The band whose heights the 3D view wants with the picture, of [`CELLS`] cells.
-    pub heights: Option<usize>,
-}
-
-/// Tells what was drawn before a change from what was drawn after it. Each change gets a higher number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Version {
-    /// The file is opened again when this changes.
-    pub file: u64,
-    /// The file stays open when only this changes, with what has been read of it.
-    pub style: u64,
-}
 
 /// How to draw a layer.
 pub struct Source {
@@ -106,17 +67,6 @@ impl Source {
     fn is_smooth(&self) -> bool {
         matches!(self.what, What::Vector { .. })
     }
-}
-
-pub struct Drawn {
-    pub key: TileKey,
-    /// Of the [`Source`] it was drawn from.
-    pub version: Version,
-    pub result: Result<Picture, String>,
-    /// When they were wanted and the picture could be drawn.
-    pub heights: Option<HeightGrid>,
-    /// Whether it is shown smoothed when it is enlarged.
-    pub is_smooth: bool,
 }
 
 pub struct Reader {
@@ -538,46 +488,16 @@ fn draw(
             PlacedRaster::new(heights, map.as_ref()).map_err(|error| error.to_string())?;
         opened.heights = Some((shading.version, heights, shading.file.clone()));
     }
-    let raster = &opened.raster;
-    let area = tiles
-        .iter()
-        .map(|tile| tile.area)
-        .reduce(|all, area| all.with(&area))
-        .expect("there is a tile");
-    let mut drawing = raster
-        .draw(style, area, TILE * tiles.len(), TILE)
-        .map_err(|error| error.to_string())?;
-    if let (Some(shading), Some((_, heights, _))) = (shading, &opened.heights) {
-        let shaded = heights.shade(&mut drawing.picture, &shading.shade, area);
-        shaded.map_err(|error| format!("its heights cannot shade it: {error}"))?;
-    }
-    (raster.draw_contours(&mut drawing.picture, style, area))
-        .map_err(|error| format!("its contour lines cannot be drawn: {error}"))?;
-    if tiles.len() == 1 {
-        return Ok(vec![drawing.picture]);
-    }
-    let row = drawing.picture.width * 4;
-    let cut = |index: usize| {
-        let rgba = drawing
-            .picture
-            .rgba
-            .chunks_exact(row)
-            .flat_map(|pixels| &pixels[index * TILE * 4..(index + 1) * TILE * 4])
-            .copied()
-            .collect();
-        Picture {
-            width: TILE,
-            height: TILE,
-            rgba,
-        }
-    };
-    Ok((0..tiles.len()).map(cut).collect())
+    let shading = shading.as_ref().zip(opened.heights.as_ref());
+    let shading = shading.map(|(shading, (_, heights, _))| (heights, &shading.shade));
+    let areas: Vec<Area> = tiles.iter().map(|tile| tile.area).collect();
+    draw_raster_tiles(&opened.raster, style, shading, &areas)
 }
 
 #[cfg(test)]
 mod tests {
     use geotiffy_core::{
-        ContourLines, Drawn, LayerData, Light, Map, Raster, RasterLayer, draw_map,
+        Area, ContourLines, Drawn, LayerData, Light, Map, Raster, RasterLayer, draw_map,
     };
 
     use super::*;

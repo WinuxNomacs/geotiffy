@@ -47,6 +47,7 @@ cache-keys = [
     { file = "geotiffy/**/*" },
     { file = "src/**/*.rs" },
     { file = "../core/src/**/*.rs" },
+    { file = "../scene/src/**/*" },
     { file = "../gdal-src/*.rs" },
     { file = "../../Cargo.lock" },
 ]

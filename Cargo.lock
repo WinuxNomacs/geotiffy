@@ -1593,6 +1593,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "geotiffy-core",
+ "geotiffy-scene",
  "libc",
  "log",
  "objc2 0.6.5",
@@ -1635,8 +1636,20 @@ name = "geotiffy-python"
 version = "0.1.0"
 dependencies = [
  "geotiffy-core",
+ "geotiffy-scene",
  "pyo3",
  "pyo3-build-config",
+]
+
+[[package]]
+name = "geotiffy-scene"
+version = "0.1.0"
+dependencies = [
+ "geotiffy-core",
+ "png",
+ "tempfile",
+ "test-files",
+ "wgpu",
 ]
 
 [[package]]
