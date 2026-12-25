@@ -112,8 +112,8 @@ fn without_a_coordinate_system_the_bar_is_in_map_units_and_the_arrow_points_up()
     assert_eq!(
         sketch.notes,
         [
-            "The north arrow points up: the map has no coordinate system.",
-            "The scale bar is in map units: the map has no coordinate system."
+            "the north arrow points up: the map has no coordinate system",
+            "the scale bar is in map units: the map has no coordinate system"
         ]
     );
 }
@@ -241,7 +241,7 @@ fn a_spacing_too_fine_for_the_view_is_made_coarser_and_says_so() {
     let sketch = fine.sketch(area, Some(&crs), size);
     assert_eq!(
         sketch.notes,
-        ["The grid is drawn every 10 here: lines every 1 would be closer than 6 points."]
+        ["the grid is drawn every 10 here: lines every 1 would be closer than 6 points"]
     );
     // From 499 500 to 500 500 across, 101 lines, and from 4 982 710 to 4 983 200 down, 50: never the million that a step of a
     // millimetre would be.
@@ -432,7 +432,7 @@ fn where_the_grid_s_system_does_not_reach_there_is_no_grid_and_it_says_so() {
     assert!(sketch.marks.is_empty());
     assert_eq!(
         sketch.notes,
-        ["There is no grid: its coordinate system does not reach this part of the map."]
+        ["there is no grid: its coordinate system does not reach this part of the map"]
     );
     let sketch = grid(Grid {
         epsg: Some(ZONE),
@@ -441,7 +441,7 @@ fn where_the_grid_s_system_does_not_reach_there_is_no_grid_and_it_says_so() {
     .sketch(area, None, size);
     assert_eq!(
         sketch.notes,
-        ["There is no grid in another coordinate system: the map has none."]
+        ["there is no grid in another coordinate system: the map has none"]
     );
 }
 
@@ -549,7 +549,7 @@ fn a_picture_of_a_project_shows_its_decorations_and_says_what_could_not_be_drawn
         decorated
             .notes
             .iter()
-            .any(|note| note.starts_with("The grid is drawn every")),
+            .any(|note| note.starts_with("the grid is drawn every")),
         "{:?}",
         decorated.notes
     );

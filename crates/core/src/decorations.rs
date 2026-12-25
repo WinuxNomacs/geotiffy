@@ -526,12 +526,12 @@ impl NorthArrow {
             Some(bearing) if bearing.from_true_north => (-bearing.degrees.to_radians(), None),
             Some(_) => (
                 0.0,
-                Some("The north arrow points up: the map has no coordinate system.".to_owned()),
+                Some("the north arrow points up: the map has no coordinate system".to_owned()),
             ),
             None => (
                 0.0,
                 Some(
-                    "The north arrow points up: the middle of the view is nowhere on the earth."
+                    "the north arrow points up: the middle of the view is nowhere on the earth"
                         .to_owned(),
                 ),
             ),
@@ -549,7 +549,7 @@ impl ScaleBar {
         let measured = ruler.length(&ends).filter(|it| it.value > 0.0);
         let Some(measured) = measured else {
             return Err(
-                "There is no scale bar: the middle of the view is nowhere on the earth.".to_owned(),
+                "there is no scale bar: the middle of the view is nowhere on the earth".to_owned(),
             );
         };
         let per_point = measured.value / ACROSS;
@@ -567,7 +567,7 @@ impl ScaleBar {
         };
         let points = (length * unit / per_point) as f32;
         let note = (!measured.in_metres)
-            .then(|| "The scale bar is in map units: the map has no coordinate system.".to_owned());
+            .then(|| "the scale bar is in map units: the map has no coordinate system".to_owned());
         Ok((bar(points, &format!("{} {words}", number(length))), note))
     }
 }
@@ -719,7 +719,7 @@ impl Grid {
         };
         let Some(range) = range(view, &system) else {
             sketch.notes.push(
-                "There is no grid: its coordinate system does not reach this part of the map."
+                "there is no grid: its coordinate system does not reach this part of the map"
                     .to_owned(),
             );
             return;
@@ -741,7 +741,7 @@ impl Grid {
                 Some(spacing) if spacing >= closest * (1.0 - 1e-9) => spacing,
                 Some(spacing) => {
                     let note = format!(
-                        "The grid is drawn every {} here: lines every {} would be closer than {CLOSEST_LINES} points.",
+                        "the grid is drawn every {} here: lines every {} would be closer than {CLOSEST_LINES} points",
                         words(closest),
                         words(spacing),
                     );
@@ -836,12 +836,12 @@ impl Grid {
         };
         let Some(map) = crs else {
             return Err(
-                "There is no grid in another coordinate system: the map has none.".to_owned(),
+                "there is no grid in another coordinate system: the map has none".to_owned(),
             );
         };
         let grid = Crs::from_epsg(epsg)
-            .map_err(|_| format!("There is no grid: there is no coordinate system EPSG:{epsg}."))?;
-        let cannot = |_| format!("There is no grid: the map cannot be converted to EPSG:{epsg}.");
+            .map_err(|_| format!("there is no grid: there is no coordinate system EPSG:{epsg}"))?;
+        let cannot = |_| format!("there is no grid: the map cannot be converted to EPSG:{epsg}");
         Ok(GridSystem {
             to_grid: Conversion::between(map, &grid).map_err(cannot)?,
             to_map: Conversion::between(&grid, map).map_err(cannot)?,
