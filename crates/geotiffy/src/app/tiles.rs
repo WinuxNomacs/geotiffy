@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke, TextureHandle, pos2};
 use geotiffy_core::{Area, LayerId};
 
-use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
+use super::reader::{Drawn, Look, TILE, TileKey, Version, Wanted};
 use super::view::View;
 
 /// Pictures kept in the memory of the graphics card, of 1 MB each. Those in view always are.
@@ -241,6 +241,7 @@ impl Tiles {
                 for x in span.x.0..=span.x.1 {
                     let key = TileKey {
                         layer: seen.layer,
+                        look: Look::Map,
                         level,
                         x,
                         y,
@@ -419,6 +420,7 @@ mod tests {
         let layer = Map::default().add("map", data);
         let key = TileKey {
             layer,
+            look: Look::Map,
             level: 0,
             x: 0,
             y: 0,

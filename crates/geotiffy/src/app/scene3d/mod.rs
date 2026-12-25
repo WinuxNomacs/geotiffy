@@ -19,7 +19,7 @@ use super::background::{self, Background, Kind};
 use super::basemaps::Basemaps;
 use super::files::LayerFile;
 use super::jobs::Job;
-use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
+use super::reader::{Drawn, Look, TILE, TileKey, Version, Wanted};
 
 pub use gpu::Held;
 
@@ -410,6 +410,7 @@ impl Scene {
     fn key(&self, layer: LayerId, place: TilePlace) -> TileKey {
         TileKey {
             layer,
+            look: Look::View(self.number),
             level: place.level,
             x: place.x,
             y: place.y,
@@ -810,7 +811,7 @@ impl Scene {
             if made.size() == 0 {
                 continue;
             }
-            let key = (shapes_key(*layer), *version);
+            let key = (shapes_key(*layer, self.number), *version);
             shapes.push((key, made.clone()));
             let target = self.camera.target;
             let (across, down) = self.ground.metres_per_unit;
@@ -834,7 +835,7 @@ impl Scene {
                 file: 0,
                 style: number,
             };
-            let key = (water_key(self.layer), version);
+            let key = (water_key(self.layer, self.number), version);
             shapes.push((key, water.clone()));
             let target = self.camera.target;
             let (across, down) = self.ground.metres_per_unit;
@@ -1325,6 +1326,7 @@ impl App {
             scene.ground.exaggeration = before.ground.exaggeration;
             scene.is_lit = before.is_lit;
         }
+        scene.number = self.here.number;
         self.here.scene = Some(scene);
         // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
         let tool = self.editing.shapes.tool;
@@ -1573,9 +1575,10 @@ pub(super) fn keep_together(ui: &mut Ui, width: f32) {
 }
 
 /// What the card knows the shapes of a vector layer by, with their version: no tile has this place.
-fn shapes_key(layer: LayerId) -> TileKey {
+fn shapes_key(layer: LayerId, number: usize) -> TileKey {
     TileKey {
         layer,
+        look: Look::View(number),
         level: i32::MAX,
         x: 0,
         y: 0,
@@ -1583,9 +1586,10 @@ fn shapes_key(layer: LayerId) -> TileKey {
 }
 
 /// What the card knows the surface of water by: neither a tile nor a vector layer has this place.
-fn water_key(layer: LayerId) -> TileKey {
+fn water_key(layer: LayerId, number: usize) -> TileKey {
     TileKey {
         layer,
+        look: Look::View(number),
         level: i32::MAX,
         x: 1,
         y: 0,

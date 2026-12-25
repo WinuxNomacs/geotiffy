@@ -26,10 +26,22 @@ const MOST_THREADS: usize = 6;
 /// Tiles of one row that are drawn together at most, when the file is stored in wide blocks.
 const MOST_TOGETHER: usize = 32;
 
+/// Which picture of a layer a tile is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Look {
+    /// As the map shows the layer, which every 2D view that shows it so shares.
+    #[default]
+    Map,
+    /// For one view alone, by its number: a 3D view, which leaves out of the pictures over the ground what it shows at its
+    /// heights, and takes its tiles itself.
+    View(usize),
+}
+
 /// Names a tile. Those of the next higher level are twice as wide and high.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TileKey {
     pub layer: LayerId,
+    pub look: Look,
     pub level: i32,
     /// Counted to the east and to the south.
     pub x: i64,
@@ -120,7 +132,11 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
+    /// How the map shows each layer. Its file is open while it is here.
     sources: HashMap<LayerId, Arc<Source>>,
+    /// How a view shows a layer otherwise, for the tiles of its look. A tile of a look without one is drawn as the map
+    /// shows the layer.
+    looks: HashMap<(LayerId, Look), Arc<Source>>,
     /// The most urgent first. Replaced whenever a view changes, so what is no longer seen is never drawn.
     wanted: Vec<Wanted>,
     /// What each view of the map wants, which `wanted` takes in turn.
@@ -164,14 +180,28 @@ impl Reader {
         }
     }
 
-    /// `None` when the layer is not to be read any more.
+    /// `None` when the layer is not to be read any more, in any look.
     pub fn set_source(&self, layer: LayerId, source: Option<Source>) {
         let mut state = self.shared.lock();
         match source {
             Some(source) => state.sources.insert(layer, Arc::new(source)),
-            None => state.sources.remove(&layer),
+            None => {
+                state.looks.retain(|(of, _), _| *of != layer);
+                state.sources.remove(&layer)
+            }
         };
         // Those that have its file open close it.
+        self.shared.changed.notify_all();
+    }
+
+    /// How a view shows a layer otherwise than the map does, for the tiles of its look. `None` when it shows it as the map
+    /// does.
+    pub fn set_look(&self, layer: LayerId, look: Look, source: Option<Source>) {
+        let mut state = self.shared.lock();
+        match source {
+            Some(source) => state.looks.insert((layer, look), Arc::new(source)),
+            None => state.looks.remove(&(layer, look)),
+        };
         self.shared.changed.notify_all();
     }
 
@@ -204,7 +234,7 @@ impl Reader {
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         let state = self.shared.lock();
-        let has_source = |wanted: &Wanted| state.sources.contains_key(&wanted.key.layer);
+        let has_source = |wanted: &Wanted| state.source_of(&wanted.key).is_some();
         let is_closed = state
             .open
             .keys()
@@ -239,6 +269,7 @@ impl Closer {
     pub fn close(&self, layer: LayerId, within: Duration) -> bool {
         let mut state = self.0.lock();
         state.sources.remove(&layer);
+        state.looks.retain(|(of, _), _| *of != layer);
         self.0.changed.notify_all();
         let is_open = |state: &mut State| state.open.contains_key(&layer);
         let (state, _) = self
@@ -368,17 +399,23 @@ fn work(shared: &Shared, sender: &Sender<Drawn>, context: &egui::Context, draw: 
 }
 
 impl State {
+    /// What a tile is drawn from: the source of its look, else that of the map.
+    fn source_of(&self, key: &TileKey) -> Option<&Arc<Source>> {
+        let source = self.sources.get(&key.layer)?;
+        Some(self.looks.get(&(key.layer, key.look)).unwrap_or(source))
+    }
+
     /// The most urgent tile, with others of its row if they are best drawn together.
     fn take(&mut self) -> Option<(Arc<Source>, Vec<Wanted>)> {
         let is_free = |state: &State, wanted: &Wanted| {
-            state.sources.contains_key(&wanted.key.layer) && !state.in_work.contains(&wanted.key)
+            state.source_of(&wanted.key).is_some() && !state.in_work.contains(&wanted.key)
         };
         let first = self
             .wanted
             .iter()
             .position(|wanted| is_free(self, wanted))?;
         let first = self.wanted[first];
-        let source = self.sources.get(&first.key.layer)?.clone();
+        let source = self.source_of(&first.key)?.clone();
         let mut tiles = vec![first];
         if matches!(
             source.what,
@@ -388,14 +425,20 @@ impl State {
             }
         ) {
             let TileKey {
-                layer, level, y, ..
+                layer,
+                look,
+                level,
+                y,
+                ..
             } = first.key;
             let mut row: Vec<Wanted> = self
                 .wanted
                 .iter()
                 .filter(|wanted| {
                     let key = wanted.key;
-                    (key.layer, key.level, key.y) == (layer, level, y) && is_free(self, wanted)
+                    let is_of_row =
+                        (key.layer, key.look, key.level, key.y) == (layer, look, level, y);
+                    is_of_row && is_free(self, wanted)
                 })
                 .copied()
                 .collect();
@@ -576,7 +619,13 @@ mod tests {
         // More panics than there are threads, so that none can be left if a panic ends one.
         for x in [0; MOST_THREADS + 2].into_iter().chain([1]) {
             let (level, y) = (0, 0);
-            let key = TileKey { layer, level, x, y };
+            let key = TileKey {
+                layer,
+                look: Look::Map,
+                level,
+                x,
+                y,
+            };
             reader.want(
                 0,
                 vec![Wanted {
@@ -625,6 +674,7 @@ mod tests {
         let wanted = |x: i64, heights: Option<usize>| Wanted {
             key: TileKey {
                 layer,
+                look: Look::Map,
                 level: 0,
                 x,
                 y: 0,
@@ -697,6 +747,7 @@ mod tests {
         let layer = layer(&raster);
         let key = TileKey {
             layer,
+            look: Look::Map,
             level: 0,
             x: 0,
             y: 0,
@@ -761,6 +812,7 @@ mod tests {
         let area = placed.extent();
         let key = TileKey {
             layer: layer(&raster),
+            look: Look::Map,
             level: 0,
             x: 0,
             y: 0,
@@ -816,6 +868,7 @@ mod tests {
         let tile = |x: i64| Wanted {
             key: TileKey {
                 layer,
+                look: Look::Map,
                 level: 0,
                 x,
                 y: 1,
@@ -863,6 +916,7 @@ mod tests {
         let tile = |x: i64| Wanted {
             key: TileKey {
                 layer,
+                look: Look::Map,
                 level: 0,
                 x,
                 y: 0,
@@ -891,6 +945,66 @@ mod tests {
         assert!(wanted(&reader).is_empty());
         reader.want(1, vec![tile(5)]);
         assert_eq!(wanted(&reader), [5]);
+        assert!(reader.stop(Duration::from_secs(20)));
+    }
+    #[test]
+    fn a_tile_is_drawn_as_its_view_shows_the_layer_or_else_as_the_map_does() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("small.tif");
+        test_files::write(&file, "ZSTD");
+        let raster = Raster::open(&file).unwrap();
+        let layer = layer(&raster);
+        let source = |style: u64| Source {
+            version: Version { file: 1, style },
+            what: What::Raster {
+                style: Box::new(raster.first_style().unwrap()),
+                file: LayerFile::new(file.clone()),
+                map: None,
+                has_wide_blocks: false,
+                shading: None,
+            },
+        };
+        let tile = |look: Look| Wanted {
+            key: TileKey {
+                layer,
+                look,
+                level: 0,
+                x: 0,
+                y: 0,
+            },
+            area: Area {
+                west: 0.0,
+                east: 1.0,
+                north: 1.0,
+                south: 0.0,
+            },
+            heights: None,
+        };
+        let looks = [Look::View(1), Look::View(0), Look::Map];
+        let mut state = State {
+            sources: HashMap::from([(layer, Arc::new(source(1)))]),
+            looks: HashMap::from([((layer, Look::View(1)), Arc::new(source(2)))]),
+            wanted: looks.map(tile).to_vec(),
+            ..State::default()
+        };
+        let mut taken = || {
+            let (source, tiles) = state.take().unwrap();
+            (tiles[0].key.look, source.version.style)
+        };
+        assert_eq!(
+            [taken(), taken(), taken()],
+            [(Look::View(1), 2), (Look::View(0), 1), (Look::Map, 1)]
+        );
+
+        // Nothing of a layer that the map no longer shows is drawn, in any look.
+        let reader = Reader::new(&egui::Context::default());
+        reader.set_source(layer, Some(source(1)));
+        reader.set_look(layer, Look::View(1), Some(source(2)));
+        reader.set_source(layer, None);
+        let state = reader.shared.lock();
+        assert!(state.looks.is_empty() && state.source_of(&tile(Look::View(1)).key).is_none());
+        drop(state);
+        let mut reader = reader;
         assert!(reader.stop(Duration::from_secs(20)));
     }
 }

@@ -819,7 +819,7 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
     assert_eq!(pixels_of(&mut window, MAGENTA), 0);
     let left_out = |window: &mut Window| {
         let shown = &app(window).vectors[&layer];
-        shown.left_out.as_deref().cloned()
+        shown.left_out[0].as_deref().cloned()
     };
     assert_eq!(left_out(&mut window), Some(vec![true, false]));
     let first = shapes_on_card(&mut window, layer);
@@ -981,7 +981,7 @@ fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
         [1000.0, 700.0],
     );
     let layer = app(&mut window).map.layers()[0].id();
-    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out.clone();
+    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out[0].clone();
     assert!(left_out(&mut window).is_some());
     assert!(
         window

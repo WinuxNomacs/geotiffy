@@ -91,7 +91,7 @@ use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
 use polygon_choice::{LayerKey, PolygonChoice, Polygons, point_layers, polygon_layers};
-use reader::{Reader, Shading, Source, Version, What};
+use reader::{Look, Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
 use tiles::{Division, Tiles};
@@ -192,6 +192,13 @@ struct KnownScale((f64, f64), f64, Option<f64>);
 
 /// How many views of the map the window shows at most.
 const VIEWS: usize = 2;
+
+impl App {
+    /// The scenes of the views in 3D.
+    fn scenes(&self) -> impl Iterator<Item = &scene3d::Scene> {
+        self.here.scene.iter()
+    }
+}
 
 /// What the views want, one at a time from each in turn: the first of each, then the second of each... What two want is
 /// taken once, where it comes first.
@@ -930,11 +937,15 @@ impl App {
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
         let (reader, scene) = (&self.reader, &mut self.here.scene);
-        // Those of the layers in 3D go to its scene.
+        // Those of a 3D view go to its scene, which takes those of the layers it shows.
         let next = || loop {
             let drawn = reader.next_drawn()?;
             match scene {
-                Some(scene) if scene.uses(drawn.key.layer) => scene.take(drawn),
+                Some(scene) if drawn.key.look == Look::View(scene.number) => {
+                    if scene.uses(drawn.key.layer) {
+                        scene.take(drawn);
+                    }
+                }
                 _ => return Some(drawn),
             }
         };

@@ -11,8 +11,11 @@ use geotiffy_core::{
 };
 
 use super::jobs::{Job, Progress};
-use super::reader::{Source, Version, What};
-use super::{App, PLACING, basemaps};
+use super::reader::{Look, Source, Version, What};
+use super::{App, PLACING, VIEWS, basemaps};
+
+/// The features that tiles leave out, by their number, if any.
+pub type LeftOut = Option<Arc<Vec<bool>>>;
 
 /// What the window knows about a vector layer of the map.
 pub struct VectorShown {
@@ -27,8 +30,9 @@ pub struct VectorShown {
     pub style_problem: Option<String>,
     /// The look in which it would have opened with nothing kept and nothing chosen.
     pub first: VectorStyle,
-    /// The features that its tiles leave out, by their number: those that the 3D view shows at their heights.
-    pub left_out: Option<Arc<Vec<bool>>>,
+    /// The features that the tiles of each 3D view leave out, by their number: those that it shows at their heights. By the
+    /// number of the view.
+    pub left_out: [LeftOut; VIEWS],
     pub selected: super::table::Selected,
     /// What is drawn around the selected features.
     pub outlined: Option<super::table::Outlined>,
@@ -267,7 +271,7 @@ impl App {
             problem: None,
             style_problem,
             first,
-            left_out: None,
+            left_out: Default::default(),
             selected: Default::default(),
             outlined: None,
             edits: None,
@@ -538,32 +542,44 @@ impl App {
         self.last_number += 1;
         shown.version.style = self.last_number;
         let style = for_tiles(style, self.pixels_per_point);
-        let source = shown.placed.as_ref().ok().map(|features| Source {
-            version: shown.version,
-            what: What::Vector {
-                features: features.clone(),
-                style,
-                left_out: shown.left_out.clone(),
-            },
-        });
-        self.reader.set_source(layer, source);
+        let source = |left_out: Option<Arc<Vec<bool>>>| {
+            let features = shown.placed.as_ref().ok()?;
+            Some(Source {
+                version: shown.version,
+                what: What::Vector {
+                    features: features.clone(),
+                    style: style.clone(),
+                    left_out,
+                },
+            })
+        };
+        self.reader.set_source(layer, source(None));
+        for (number, left_out) in shown.left_out.iter().enumerate() {
+            let look = left_out
+                .as_ref()
+                .and_then(|left_out| source(Some(left_out.clone())));
+            self.reader.set_look(layer, Look::View(number), look);
+        }
     }
 
-    /// Leaves out of the tiles of each vector layer the features that the 3D view shows at their heights, and puts back
-    /// those it no longer shows so.
+    /// Leaves out of the tiles of each vector layer in a 3D view the features that the view shows at their heights, and puts
+    /// back those it no longer shows so.
     pub(super) fn follow_lifted(&mut self) {
         let layers: Vec<LayerId> = self.vectors.keys().copied().collect();
         for layer in layers {
-            let wanted = (self.here.scene.as_ref()).and_then(|scene| scene.left_out(layer));
+            let wanted: [LeftOut; VIEWS] = std::array::from_fn(|number| {
+                let scene = self.scenes().find(|scene| scene.number == number)?;
+                scene.left_out(layer)
+            });
             let Some(shown) = self.vectors.get_mut(&layer) else {
                 continue;
             };
-            let is_same = match (&shown.left_out, &wanted) {
+            let is_same = |(before, now): (&LeftOut, &LeftOut)| match (before, now) {
                 (None, None) => true,
                 (Some(before), Some(now)) => Arc::ptr_eq(before, now),
                 _ => false,
             };
-            if !is_same {
+            if !shown.left_out.iter().zip(&wanted).all(is_same) {
                 shown.left_out = wanted;
                 self.draw_vector_anew(layer);
             }
