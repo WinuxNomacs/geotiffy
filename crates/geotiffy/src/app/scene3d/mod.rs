@@ -710,6 +710,7 @@ impl Scene {
         response: &egui::Response,
         window: Rect,
         background: Background,
+        has_keys: bool,
     ) -> Vec<Wanted> {
         let context = ui.ctx().clone();
         let pixels_per_point = f64::from(context.pixels_per_point());
@@ -721,7 +722,7 @@ impl Scene {
                 .round()
                 .max(1.0),
         );
-        self.follow_input(ui, response, window);
+        self.follow_input(ui, response, window, has_keys);
         // Those that the renderer has let go are read again.
         let on_card = self
             .on_card
@@ -889,7 +890,8 @@ impl Scene {
     /// Dragging moves the ground with the pointer, dragging with the other button turns and tilts the camera, and the
     /// wheel goes nearer to or further from the place under the pointer. The keys do the same as on the 2D map, and turn
     /// and tilt.
-    fn follow_input(&mut self, ui: &Ui, response: &egui::Response, window: Rect) {
+    /// Without `has_keys`, the keys are for the other view.
+    fn follow_input(&mut self, ui: &Ui, response: &egui::Response, window: Rect, has_keys: bool) {
         let aspect = f64::from(window.width()) / f64::from(window.height().max(1.0));
         let sight = self.camera.sight(aspect);
         if response.dragged_by(egui::PointerButton::Primary) && !self.is_held {
@@ -926,7 +928,7 @@ impl Scene {
                 self.zoom(factor, self.pointed);
             }
         }
-        if ui.memory(|memory| memory.focused().is_some()) {
+        if !has_keys || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
         let pressed = |key: egui::Key| ui.input(|input| input.key_pressed(key));
@@ -1298,10 +1300,29 @@ impl App {
     /// Shows the map in 3D over the heights of a layer, in place of the 2D map. A 3D view that is shown already keeps its
     /// camera and its settings.
     pub(super) fn start_scene(&mut self, layer: LayerId) {
+        let number = self.here.number;
+        let Some(scene) = self.new_scene(layer, self.here.scene.as_ref(), number) else {
+            return;
+        };
+        self.here.scene = Some(scene);
+        // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
+        let tool = self.editing.shapes.tool;
+        self.stop_drawing_but(None);
+        self.editing.shapes.tool = tool;
+        self.end_comparing();
+    }
+
+    /// A 3D view over the heights of a layer, for the view with `number`, with the camera and the settings of `like`.
+    pub(super) fn new_scene(
+        &self,
+        layer: LayerId,
+        like: Option<&Scene>,
+        number: usize,
+    ) -> Option<Scene> {
         let (Some(position), Some(shown), Some(division)) =
             (self.position(layer), self.shown.get(&layer), self.division)
         else {
-            return;
+            return None;
         };
         let band = match self.map.layer(layer).map(|layer| &layer.data) {
             Some(LayerData::Raster(raster)) => raster.style.bands().first().copied(),
@@ -1318,7 +1339,7 @@ impl App {
             ruler,
             on_card,
         );
-        if let Some(before) = &self.here.scene {
+        if let Some(before) = like {
             scene.camera = Camera {
                 height: scene.camera.height,
                 ..before.camera
@@ -1326,13 +1347,8 @@ impl App {
             scene.ground.exaggeration = before.ground.exaggeration;
             scene.is_lit = before.is_lit;
         }
-        scene.number = self.here.number;
-        self.here.scene = Some(scene);
-        // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
-        let tool = self.editing.shapes.tool;
-        self.stop_drawing_but(None);
-        self.editing.shapes.tool = tool;
-        self.end_comparing();
+        scene.number = number;
+        Some(scene)
     }
 
     /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
@@ -1543,7 +1559,7 @@ impl App {
         scene.follow(shown.version, draped);
         scene.water = water;
         scene.number = self.here.number;
-        let wanted = scene.show(ui, map, window, self.background);
+        let wanted = scene.show(ui, map, window, self.background, !self.drawing_other);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
             .partition(|wanted| basemaps.iter().any(|(layer, _)| *layer == wanted.key.layer));

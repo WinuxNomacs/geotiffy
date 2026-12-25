@@ -1305,3 +1305,88 @@ fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_ne
     let tool = app(&mut window).editing.shapes.tool;
     assert_eq!(tool, Some(crate::app::editing::shapes::Tool::Add));
 }
+
+#[test]
+fn a_map_beside_a_3d_view_follows_it_both_ways_and_marks_its_camera() {
+    let (_folder, mut window) = hills_in_3d();
+    click(&mut window, "Split");
+    click(&mut window, "Beside");
+    window.run_steps(4);
+    // The copy is in 3D too, with the same camera. Its height follows the ground as each view has read it.
+    let copied = (app(&mut window).second.as_ref())
+        .and_then(|second| Some(second.other.scene.as_ref()?.camera));
+    let without_height = |camera: geotiffy_core::Camera| geotiffy_core::Camera {
+        height: 0.0,
+        ..camera
+    };
+    assert_eq!(
+        copied.map(without_height),
+        Some(without_height(camera(&mut window)))
+    );
+    // The view in use becomes a map, and the views follow each other.
+    click(&mut window, "3D");
+    assert!(app(&mut window).here.scene.is_none());
+    window
+        .get_all_by_label("Follow the other view")
+        .next()
+        .unwrap()
+        .click();
+    window.run_steps(4);
+    let other_place = |window: &mut Window| app(window).second.as_ref().unwrap().other.canvas;
+    let map_place = app(&mut window).here.canvas;
+
+    // A drag in the 3D view moves where it looks, and the map has its middle there.
+    let before = copied.unwrap().target;
+    let from = other_place(&mut window).center();
+    drag_at(&mut window, from, PointerButton::Primary, vec2(80.0, 40.0));
+    let app_now = app(&mut window);
+    assert_eq!(app_now.here.number, 1);
+    let target = app_now.here.scene.as_ref().unwrap().camera.target;
+    assert_ne!(target, before);
+    let map = app_now.second.as_ref().unwrap().other.view.unwrap();
+    assert_eq!(map.centre, target);
+
+    // A drag on the map moves where the 3D view looks, and the map marks its camera, behind the place it looks at.
+    drag_at(
+        &mut window,
+        map_place.center(),
+        PointerButton::Primary,
+        vec2(-50.0, 0.0),
+    );
+    let app_now = app(&mut window);
+    assert_eq!(app_now.here.number, 0);
+    let centre = app_now.here.view.unwrap().centre;
+    let scene = app_now
+        .second
+        .as_ref()
+        .unwrap()
+        .other
+        .scene
+        .as_ref()
+        .unwrap();
+    assert_eq!(scene.camera.target, centre);
+    let (eye, looked_at) = app_now.camera_of_other().unwrap();
+    assert_eq!(looked_at, centre);
+    // Seen from the south, tilted: the eye is south of the place.
+    assert!(eye.1 < centre.1 - 1.0, "{eye:?} {centre:?}");
+}
+
+/// Drags from a place of the window by `by`, in steps, with a button.
+fn drag_at(window: &mut Window, from: egui::Pos2, button: PointerButton, by: egui::Vec2) {
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    window.hover_at(from);
+    window.step();
+    window.event(press(from, true));
+    window.step();
+    for step in 1..=4 {
+        window.hover_at(from + by * step as f32 / 4.0);
+        window.step();
+    }
+    window.event(press(from + by, false));
+    window.run_steps(2);
+}

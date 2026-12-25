@@ -11,38 +11,17 @@ use super::about::About;
 use super::measuring::{Kind, Measuring};
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
+use super::views::Split;
 use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
 
 impl App {
+    /// The views of the map, with what lies over them all: the toolbar, the credits, the messages.
     pub(super) fn show_map(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let window = ui.max_rect();
-        self.here.canvas = window;
         let context = ui.ctx().clone();
-        let id = Id::unique(("map", self.here.number));
-        let map = ui.interact(window, id, egui::Sense::click_and_drag());
-        map.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Map"));
-        if map.clicked() || map.dragged() {
-            // Ends typing elsewhere, so that the keys move the map again.
-            context.memory_mut(|memory| {
-                if let Some(focused) = memory.focused() {
-                    memory.surrender_focus(focused);
-                }
-            });
-        }
-        background::draw(
-            ui.painter(),
-            window,
-            self.background,
-            ui.visuals().dark_mode,
-        );
-        self.here.pointer = None;
-
-        if self.here.view.is_none() {
-            self.here.view = (self.everything()).map(|area| View::of(&area, window.size()));
-        }
         let has_raster = |app: &Self| {
             let mut layers = app.map.layers().iter();
             layers.any(|layer| app.position(layer.id()).is_some())
@@ -67,6 +46,60 @@ impl App {
                 });
                 self.division_is_of_vectors = true;
             }
+        }
+        match self.second.is_some() {
+            true => self.show_views(ui, window),
+            false => self.show_view(ui),
+        }
+        let is_opening = self.opening.is_some()
+            || self.opening_vector.is_some()
+            || !self.waiting.is_empty()
+            || !self.project_layers.is_empty()
+            || !self.waiting_live.is_empty()
+            || self.loading_project.is_some();
+        if self.map.layers().is_empty() && !is_opening {
+            let chosen = show_hint(&context, window, &self.recent);
+            self.waiting.extend(chosen);
+        }
+        self.show_tools(&context, window, frame);
+        let credits = self.show_credits(&context, window);
+        let above = window.with_max_y(window.bottom() - credits);
+        self.show_messages(&context, above);
+        if context.input(|input| !input.raw.hovered_files.is_empty()) {
+            let stroke = egui::Stroke::new(4.0, ui.visuals().selection.stroke.color);
+            let painter = context.layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                Id::unique("drop here"),
+            ));
+            painter.rect_stroke(window, 0.0, stroke, egui::StrokeKind::Inside);
+        }
+    }
+
+    /// The view `here`, in the place of `ui`.
+    pub(super) fn show_view(&mut self, ui: &mut Ui) {
+        let window = ui.max_rect();
+        self.here.canvas = window;
+        let context = ui.ctx().clone();
+        let id = Id::unique(("map", self.here.number));
+        let map = ui.interact(window, id, egui::Sense::click_and_drag());
+        map.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Map"));
+        if map.clicked() || map.dragged() {
+            // Ends typing elsewhere, so that the keys move the map again.
+            context.memory_mut(|memory| {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            });
+        }
+        background::draw(
+            ui.painter(),
+            window,
+            self.background,
+            ui.visuals().dark_mode,
+        );
+        self.here.pointer = None;
+        if self.here.view.is_none() {
+            self.here.view = (self.everything()).map(|area| View::of(&area, window.size()));
         }
         // Also when the last layer has gone, and the view with it.
         self.check_comparing();
@@ -119,33 +152,12 @@ impl App {
             if let Some(found) = self.flow_shown() {
                 found.draw_picture(&painter, window, view);
             }
+            self.draw_camera_of_other(ui, &painter, window, view);
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
         } else {
             self.reader.want(self.here.number, Vec::new());
             self.basemaps.want(self.here.number, &[], &context);
-        }
-        let is_opening = self.opening.is_some()
-            || self.opening_vector.is_some()
-            || !self.waiting.is_empty()
-            || !self.project_layers.is_empty()
-            || !self.waiting_live.is_empty()
-            || self.loading_project.is_some();
-        if self.map.layers().is_empty() && !is_opening {
-            let chosen = show_hint(&context, window, &self.recent);
-            self.waiting.extend(chosen);
-        }
-        self.show_tools(&context, window, frame);
-        let credits = self.show_credits(&context, window);
-        let above = window.with_max_y(window.bottom() - credits);
-        self.show_messages(&context, above);
-        if context.input(|input| !input.raw.hovered_files.is_empty()) {
-            let stroke = egui::Stroke::new(4.0, ui.visuals().selection.stroke.color);
-            let painter = context.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                Id::unique("drop here"),
-            ));
-            painter.rect_stroke(window, 0.0, stroke, egui::StrokeKind::Inside);
         }
     }
 
@@ -549,7 +561,8 @@ impl App {
                 view.zoom(window, pointer, factor, scales);
             }
         }
-        if ui.memory(|memory| memory.focused().is_some()) {
+        // The keys are for the view in use.
+        if self.drawing_other || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
         let pressed = |key: Key| ui.input(|input| input.key_pressed(key));
@@ -635,6 +648,7 @@ impl App {
         if let Some(comparing) = &mut self.here.comparing {
             comparing.covered = tools.response.rect.bottom() - window.top();
         }
+        self.toolbar = tools.response.rect;
     }
 
     fn show_file_menu(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
@@ -778,6 +792,32 @@ impl App {
         }
         ui.separator();
         background::choose(ui, &mut self.background);
+        ui.separator();
+        let hint = "Show a second view of the map, beside or below this one";
+        let menu = ui.add_enabled_ui(self.here.view.is_some(), |ui| {
+            ui.menu_button("Split", |ui| {
+                for (text, split, hint) in [
+                    (
+                        "Beside",
+                        Split::Beside,
+                        "Two views of the map, side by side",
+                    ),
+                    (
+                        "Below",
+                        Split::Below,
+                        "Two views of the map, one above the other",
+                    ),
+                ] {
+                    let is_chosen = (self.second.as_ref()).is_some_and(|it| it.split == split);
+                    let button = egui::Button::new(text).selected(is_chosen);
+                    if ui.add(button).on_hover_text(hint).clicked() {
+                        self.split(split);
+                        ui.close();
+                    }
+                }
+            })
+        });
+        menu.inner.response.on_hover_text(hint);
         ui.separator();
         self.show_3d_tools(ui);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);

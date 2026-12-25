@@ -59,6 +59,7 @@ mod tiles;
 mod vector_styling;
 mod vectors;
 mod view;
+mod views;
 mod viewshed;
 mod water;
 
@@ -196,7 +197,11 @@ const VIEWS: usize = 2;
 impl App {
     /// The scenes of the views in 3D.
     fn scenes(&self) -> impl Iterator<Item = &scene3d::Scene> {
-        self.here.scene.iter()
+        let other = self
+            .second
+            .iter()
+            .filter_map(|second| second.other.scene.as_ref());
+        self.here.scene.iter().chain(other)
     }
 }
 
@@ -279,6 +284,12 @@ struct App {
     division: Option<Division>,
     /// The view in use: the one drawn or clicked now, else the one clicked last.
     here: MapView,
+    /// The second view of the map, while the window shows two.
+    second: Option<views::Second>,
+    /// While the view that is not in use is drawn, which takes no keys.
+    drawing_other: bool,
+    /// Where the toolbar of the map was in the last frame, which the bars of the views keep clear of.
+    toolbar: Rect,
     last_number: u64,
 
     waiting: VecDeque<PathBuf>,
@@ -543,6 +554,9 @@ impl App {
             basemaps: Basemaps::new(),
             division: None,
             here: MapView::default(),
+            second: None,
+            drawing_other: false,
+            toolbar: Rect::NOTHING,
             last_number: 0,
             waiting: VecDeque::new(),
             looks_waiting: HashMap::new(),
@@ -728,7 +742,7 @@ impl App {
     /// Whether Escape, Enter and Backspace are for the map. A field that they end, or a list that they close, has let go of them
     /// by the time the map is drawn, so it counts who had them in the last frame too.
     fn map_has_keys(&self, context: &egui::Context) -> bool {
-        !self.had_keys && context.memory(|memory| memory.focused().is_none())
+        !self.drawing_other && !self.had_keys && context.memory(|memory| memory.focused().is_none())
     }
 
     fn show_panel(&mut self, index: usize, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -899,11 +913,18 @@ impl App {
 
     fn show_status(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
+        // The view under the pointer.
+        let pointed = match &self.second {
+            Some(second) if self.here.pointer.is_none() && second.other.pointer.is_some() => {
+                &second.other
+            }
+            _ => &self.here,
+        };
         let status = status::Status {
-            pointer: self.here.pointer,
-            height: (self.here.scene.as_ref())
+            pointer: pointed.pointer,
+            height: (pointed.scene.as_ref())
                 .and_then(|scene| scene.pointed.map(|(_, height)| height)),
-            view: self.here.view,
+            view: pointed.view,
             crs: self.shown_crs(),
             ruler,
             scale: self.scale_now(),
@@ -920,6 +941,9 @@ impl App {
             let ruler = Ruler::new(crs.as_ref()).or_else(|_| Ruler::new(None));
             self.ruler = ruler.ok().map(|ruler| (crs, ruler));
             self.here.scale.set(None);
+            if let Some(second) = &self.second {
+                second.other.scale.set(None);
+            }
         }
         let has_basemap =
             |layer: &geotiffy_core::Layer| matches!(layer.data, LayerData::Basemap(_));
@@ -936,12 +960,19 @@ impl App {
 
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
-        let (reader, scene) = (&self.reader, &mut self.here.scene);
+        let reader = &self.reader;
+        let other = (self.second.iter_mut()).filter_map(|second| second.other.scene.as_mut());
+        let mut scenes: Vec<&mut scene3d::Scene> =
+            self.here.scene.iter_mut().chain(other).collect();
         // Those of a 3D view go to its scene, which takes those of the layers it shows.
         let next = || loop {
             let drawn = reader.next_drawn()?;
-            match scene {
-                Some(scene) if drawn.key.look == Look::View(scene.number) => {
+            let look = drawn.key.look;
+            match scenes
+                .iter_mut()
+                .find(|scene| look == Look::View(scene.number))
+            {
+                Some(scene) => {
                     if scene.uses(drawn.key.layer) {
                         scene.take(drawn);
                     }
@@ -1060,7 +1091,7 @@ impl App {
             return;
         }
         if self.layers_waiting.is_empty() && std::mem::take(&mut self.is_whole_view_waiting) {
-            self.here.view = None;
+            self.each_view(|app| app.here.view = None);
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
@@ -1342,10 +1373,17 @@ impl App {
     /// Takes the view, and what was drawn or clicked on the map, from the coordinate system that the map was shown in to
     /// the one it has now.
     fn follow_crs(&mut self, old: Option<Crs>, crs: &Crs, context: &egui::Context) {
-        if let Some(old) = &old {
-            if let Some(measuring) = &mut self.here.measuring {
+        self.each_view(|app| {
+            if let (Some(old), Some(measuring)) = (&old, &mut app.here.measuring) {
                 measuring.move_to(old, crs);
             }
+            app.here.view = app
+                .here
+                .view
+                .and_then(|view| view.moved(old.as_ref()?, crs));
+            app.here.history = History::default();
+        });
+        if let Some(old) = &old {
             for maker in Maker::ALL {
                 if let Some(drawing) = &mut self.making(maker).drawing {
                     drawing.move_to(old, crs);
@@ -1360,7 +1398,6 @@ impl App {
             let identified = self.identified.take();
             self.identified = identified.and_then(|it| it.moved(old, crs));
         }
-        self.here.view = self.here.view.and_then(|view| view.moved(&old?, crs));
         // Without a view, the scale at which the place was clicked has no meaning in the new system.
         if self.here.view.is_none() {
             self.identified = None;
@@ -1368,7 +1405,6 @@ impl App {
         if let Some((identified, view)) = self.identified.as_mut().zip(self.here.view) {
             identified.name_place(view.scale);
         }
-        self.here.history = History::default();
         context.request_repaint();
     }
 
@@ -1902,11 +1938,15 @@ impl App {
         if self.map.layers().is_empty() {
             self.start_over();
         } else if basemaps::is_bare(&self.map) && self.shown_crs() != old.as_ref() {
-            // The basemap goes on showing the same place.
-            let view = self.here.view.zip(old.as_ref()).zip(self.shown_crs());
-            let view = view.and_then(|((view, old), new)| view.moved(old, new));
+            // The basemap goes on showing the same place, in each view.
+            let mut views = Vec::new();
+            self.each_view(|app| {
+                let view = app.here.view.zip(old.as_ref()).zip(app.shown_crs());
+                views.push(view.and_then(|((view, old), new)| view.moved(old, new)));
+            });
             self.start_over();
-            self.here.view = view;
+            let mut views = views.into_iter();
+            self.each_view(|app| app.here.view = views.next().flatten());
         } else if !self.division_is_of_vectors
             && !self.vectors.is_empty()
             && !(self.map.layers().iter()).any(|layer| self.position(layer.id()).is_some())
@@ -1919,10 +1959,12 @@ impl App {
 
     /// Forgets what belongs to the places of a map whose coordinate system is gone.
     fn start_over(&mut self) {
-        self.here.view = None;
+        self.each_view(|app| {
+            app.here.view = None;
+            app.here.history = History::default();
+            app.here.measuring = None;
+        });
         self.division = None;
-        self.here.history = History::default();
-        self.here.measuring = None;
         self.editing.drawing = None;
         for drawing in self.analysing.drawings() {
             *drawing = None;

@@ -880,6 +880,10 @@ impl App {
         self.waiting_shades.clear();
         self.waiting_scene = None;
         self.here.scene = None;
+        // A new map starts in one view.
+        if let Some(other) = self.second.as_ref().map(|second| second.other.number) {
+            self.close_view(other, context);
+        }
         self.layers_waiting.clear();
         self.is_whole_view_waiting = false;
         self.basemaps.forget_question();

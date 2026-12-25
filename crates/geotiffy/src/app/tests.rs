@@ -38,6 +38,7 @@ mod table;
 mod tables;
 mod themes;
 mod vectors;
+mod views;
 
 /// The app is made in the first frame, since its threads need the context of the window.
 type Window = Harness<'static, Option<App>>;
@@ -125,6 +126,9 @@ fn is_quiet(app: &App) -> bool {
         && app.finding_file.is_none()
         && app.basemaps.is_idle()
         && !app.here.scene.as_ref().is_some_and(|scene| scene.is_lifting())
+        && app.second.as_ref().is_none_or(|second| {
+            second.other.labels.is_idle() && !second.other.scene.as_ref().is_some_and(|scene| scene.is_lifting())
+        })
         // A project waits for an answer, or for nothing.
         && (app.next_project.is_none() || app.question.is_some() || app.project_question.is_some()
             || app.next_project.as_ref().is_some_and(|next| next.is_asking))

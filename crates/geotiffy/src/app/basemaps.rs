@@ -391,6 +391,15 @@ impl Basemaps {
         self.ask(number, wanted, context);
     }
 
+    /// Forgets what a view that has closed asked for, saw and draped.
+    pub fn forget_view(&mut self, number: usize, context: &egui::Context) {
+        for placed in self.placed.values_mut() {
+            placed.seen[number] = None;
+            placed.draping[number].clear();
+        }
+        self.ask(number, Vec::new(), context);
+    }
+
     /// What a view asks the services for now, in place of what it asked before. The views take turns, and a tile that both
     /// ask for is asked for once.
     fn ask(&mut self, number: usize, asked: Vec<Asked>, context: &egui::Context) {

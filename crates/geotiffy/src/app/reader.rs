@@ -205,7 +205,12 @@ impl Reader {
         self.shared.changed.notify_all();
     }
 
-    /// Replaces what was wanted before.
+    /// Forgets the sources of a look, which a view that has closed had.
+    pub fn forget_look(&self, look: Look) {
+        let mut state = self.shared.lock();
+        state.looks.retain(|(_, of), _| *of != look);
+    }
+
     /// What a view of the map wants now, in place of what it wanted before. The views take turns: the most urgent tile of
     /// each, then the next of each, and a tile that both want is asked for once.
     pub fn want(&self, view: usize, wanted: Vec<Wanted>) {
@@ -1003,6 +1008,19 @@ mod tests {
         reader.set_source(layer, None);
         let state = reader.shared.lock();
         assert!(state.looks.is_empty() && state.source_of(&tile(Look::View(1)).key).is_none());
+        drop(state);
+
+        // A view that closes forgets its looks, and the other keeps its own.
+        reader.set_source(layer, Some(source(1)));
+        reader.set_look(layer, Look::View(0), Some(source(3)));
+        reader.set_look(layer, Look::View(1), Some(source(2)));
+        reader.forget_look(Look::View(1));
+        let state = reader.shared.lock();
+        let style = |look| (state.source_of(&tile(look).key)).map(|source| source.version.style);
+        assert_eq!(
+            [style(Look::View(1)), style(Look::View(0))],
+            [Some(1), Some(3)]
+        );
         drop(state);
         let mut reader = reader;
         assert!(reader.stop(Duration::from_secs(20)));
