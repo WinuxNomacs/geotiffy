@@ -675,6 +675,7 @@ impl Given {
                 bookmarks: (self.bookmarks.into_iter())
                     .map(BookmarkOf::bookmark)
                     .collect::<PyResult<_>>()?,
+                decorations: Default::default(),
             },
             scene,
             crs: read(self.crs)?,

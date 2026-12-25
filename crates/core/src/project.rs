@@ -13,6 +13,7 @@ use crate::around::Statistic;
 use crate::basemap::{Basemap, Service, Tiles};
 use crate::bookmark::Bookmark;
 use crate::crs::Crs;
+use crate::decorations::Decorations;
 use crate::error::{Error, Result, printable};
 use crate::features::{
     DecimalMark, Features, MOST_MEMORY, PointTable, Separator, TableColumn, TableReading,
@@ -45,9 +46,10 @@ pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
-/// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, and 6
-/// without the scales of layers, groups, map themes, a second view and bookmarks.
-const VERSION: u32 = 7;
+/// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
+/// without the scales of layers, groups, map themes, a second view and bookmarks, and 7 without decorations.
+const VERSION: u32 = 8;
+const VERSION_WITHOUT_DECORATIONS: u32 = 7;
 const VERSION_WITHOUT_ARRANGING: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
 const VERSION_WITHOUT_SCENE: u32 = 4;
@@ -137,6 +139,8 @@ pub struct Arranged {
     pub themes: Vec<ProjectTheme>,
     /// In the order they were made.
     pub bookmarks: Vec<Bookmark>,
+    /// What lies over the map to read it by.
+    pub decorations: Decorations,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -797,8 +801,14 @@ impl Project {
         // Without one, every layer is drawn.
         let ruler = Ruler::new(crs.as_ref()).ok();
         let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
-        let mut drawn = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
+        let (mut drawn, area) = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
         notes.append(&mut drawn.notes);
+        let picture = &mut drawn.drawing.picture;
+        // A pixel of the picture counts as a point of the window.
+        let size = (picture.width as f32, picture.height as f32);
+        let sketch = self.arranged.decorations.sketch(area, crs.as_ref(), size);
+        sketch.print_over(picture, 1.0);
+        notes.extend(sketch.notes);
         Ok(MapPicture { notes, ..drawn })
     }
 
@@ -866,6 +876,9 @@ impl Project {
             return Err(Error::new(mistake));
         }
         if let Some(mistake) = self.arranged.bookmark_mistake() {
+            return Err(Error::new(mistake));
+        }
+        if let Some(mistake) = self.arranged.decorations.mistake() {
             return Err(Error::new(mistake));
         }
         if let Some(view) = self.view
@@ -974,13 +987,15 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open())
+            geotiffy_project: if !self.arranged.decorations.is_empty() {
+                VERSION
+            } else if self.layers.iter().any(|layer| !layer.scales.is_open())
                 || !self.arranged.groups.is_empty()
                 || !self.arranged.themes.is_empty()
                 || !self.arranged.bookmarks.is_empty()
                 || self.views != ProjectViews::default()
             {
-                VERSION
+                VERSION_WITHOUT_DECORATIONS
             } else if self.layers.iter().any(|layer| {
                 match &layer.content {
                     LayerContent::Live { recipe: Recipe::Terrain { terrain, over, .. }, .. } => {
@@ -1029,6 +1044,8 @@ impl Project {
                     camera: bookmark.camera.as_ref().map(CameraEntry::of),
                 })
                 .collect(),
+            decorations: (!self.arranged.decorations.is_empty())
+                .then(|| self.arranged.decorations.clone()),
         })
     }
 
@@ -1141,14 +1158,15 @@ impl PlacedRaster {
             Placed::Basemap(&basemap, 1.0),
             Placed::Raster(self, style, 1.0, None),
         ];
-        draw_placed(
+        let (picture, _) = draw_placed(
             &layers,
             None,
             Some(area),
             PictureSize::Exactly(width, height),
             web,
             on_progress,
-        )
+        )?;
+        Ok(picture)
     }
 }
 
@@ -1176,7 +1194,7 @@ fn draw_placed(
     size: PictureSize,
     web: &Web,
     on_progress: OnProgress,
-) -> Result<MapPicture> {
+) -> Result<(MapPicture, Area)> {
     let rasters = || {
         layers.iter().filter_map(|layer| match layer {
             Placed::Raster(raster, ..) => Some(*raster),
@@ -1310,11 +1328,12 @@ fn draw_placed(
             _ => None,
         })
         .collect();
-    Ok(MapPicture {
+    let picture = MapPicture {
         drawing: draw_map(&drawn, area, width, height)?,
         credits,
         notes,
-    })
+    };
+    Ok((picture, area))
 }
 
 fn read(file: &Path) -> Result<Project> {
@@ -1515,6 +1534,18 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         .collect::<Result<_>>()?;
     if let Some(mistake) = arranged.bookmark_mistake() {
         return Err(Error::new(mistake));
+    }
+    if let Some(mut decorations) = document.decorations {
+        for caption in [&mut decorations.title, &mut decorations.note]
+            .into_iter()
+            .flatten()
+        {
+            caption.text = printable(&caption.text);
+        }
+        if let Some(mistake) = decorations.mistake() {
+            return Err(Error::new(mistake));
+        }
+        arranged.decorations = decorations;
     }
     Ok(Project {
         arranged,
@@ -1917,6 +1948,8 @@ struct ProjectFile {
     views: Option<ViewsEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bookmarks: Vec<BookmarkEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decorations: Option<Decorations>,
 }
 
 /// A bookmark in a project file.

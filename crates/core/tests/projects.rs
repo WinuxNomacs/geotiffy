@@ -141,7 +141,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 8.into()),
+            changed(&|it| it["geotiffy_project"] = 9.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -238,6 +238,24 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
                 it["crs"]["epsg"] = (-1).into();
             }),
             "its coordinate system is not one that can be read",
+        ),
+        (
+            changed(&|it| it["decorations"] = serde_json::json!({"grid": {"spacing": -1.0}})),
+            "the spacing of the grid must be a number above 0",
+        ),
+        (
+            changed(&|it| {
+                it["decorations"] =
+                    serde_json::json!({"scale_bar": {"units": "furlongs", "place": "top"}})
+            }),
+            "it is damaged: unknown variant `furlongs`",
+        ),
+        (
+            changed(&|it| {
+                it["decorations"] =
+                    serde_json::json!({"title": {"text": "a".repeat(501), "place": "top"}})
+            }),
+            "the title is longer than 500 characters",
         ),
     ];
     let hostile = folder.path().join("hostile.geotiffy");
@@ -755,6 +773,7 @@ fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_doe
         ],
         themes: Vec::new(),
         bookmarks: Vec::new(),
+        decorations: Default::default(),
     };
     let mut other = project.layers[0].style().unwrap().clone();
     let Colours::Ramp { ramp, .. } = &mut other.colours else {

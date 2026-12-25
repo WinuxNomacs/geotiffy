@@ -18,6 +18,7 @@ mod counting;
 mod crs;
 mod cut;
 mod damage;
+mod decorations;
 mod description;
 mod distance;
 mod edges;
@@ -123,6 +124,10 @@ pub use counting::{Counted, Histogram, MOST_COUNTED, MOST_STEPS, ValueCount};
 pub use crs::{Crs, convert_points, geoid_height, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
+pub use decorations::{
+    Caption, DEGREES, Decorations, Degrees, Grid, LONGEST_CAPTION, Mark, North, NorthArrow, Place,
+    ScaleBar, Sketch, Units,
+};
 pub use description::{BandDescription, Description};
 pub use distance::{DistanceToCells, MadeDistance};
 pub use edges::{MOST_ROUNDS, WIDEST_KEEPING_EDGES};
