@@ -780,6 +780,138 @@ impl Labels {
     }
 }
 
+/// Labels at pixels of a picture, each with its own look, and none over another: those of the 3D view, placed nearest first.
+pub struct LabelsAt {
+    pub placed: Vec<LabelAtPixel>,
+    width: usize,
+    height: usize,
+    /// One for each size of letters.
+    writers: Vec<(f32, Writer)>,
+}
+
+/// A label written at a pixel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LabelAtPixel {
+    pub text: String,
+    /// The pixel it belongs to.
+    pub at: (f32, f32),
+    /// The top left corner of its line of text, and the width and height of that line, in pixels.
+    pub corner: (f32, f32),
+    pub size: (f32, f32),
+    pub label: Label,
+    written: Written,
+    /// Where the line that the text stands on begins.
+    from: (f32, f32),
+    /// What it covers with its edge and the room around it: left, top, right and bottom.
+    around: [f32; 4],
+}
+
+/// The rows of a picture that labels are printed over at a time.
+const ROWS_AT_A_TIME: usize = 256;
+
+impl LabelsAt {
+    pub fn new(width: usize, height: usize) -> LabelsAt {
+        LabelsAt {
+            placed: Vec::new(),
+            width,
+            height,
+            writers: Vec::new(),
+        }
+    }
+
+    /// Writes `text` at the pixel `at`: to the right of a point that is `point` pixels wide, or around the pixel for other
+    /// features. It is left out when it would lie over a label written before, its pixel is outside the picture, or its
+    /// letters are too small or too large. Says whether it was written.
+    pub fn add(&mut self, text: &str, label: &Label, at: (f32, f32), point: Option<f32>) -> bool {
+        let is_inside = |value: f32, length: usize| value >= 0.0 && value < length as f32;
+        if !(is_inside(at.0, self.width) && is_inside(at.1, self.height)) || !label.can_be_drawn() {
+            return false;
+        }
+        let place = match self
+            .writers
+            .iter()
+            .position(|(size, _)| *size == label.size)
+        {
+            Some(place) => place,
+            None => {
+                self.writers.push((label.size, Writer::new(label.size)));
+                self.writers.len() - 1
+            }
+        };
+        let writer = &self.writers[place].1;
+        let written = writer.write(text);
+        if written.width <= 0.0 {
+            return false;
+        }
+        let size = (written.width, writer.rise + writer.fall);
+        let left = match point {
+            Some(point) => at.0 + point.max(0.0) / 2.0 + 3.0,
+            None => at.0 - size.0 / 2.0,
+        };
+        let corner = (left.round(), (at.1 - size.1 / 2.0).round());
+        let room = ROOM + label.edge_width() / 2.0;
+        let around = [
+            corner.0 - room,
+            corner.1 - room,
+            corner.0 + size.0 + room,
+            corner.1 + size.1 + room,
+        ];
+        let overlaps = |other: &[f32; 4]| {
+            around[0] < other[2]
+                && other[0] < around[2]
+                && around[1] < other[3]
+                && other[1] < around[3]
+        };
+        if self.placed.iter().any(|placed| overlaps(&placed.around)) {
+            return false;
+        }
+        self.placed.push(LabelAtPixel {
+            text: text.to_owned(),
+            at,
+            corner,
+            size,
+            label: label.clone(),
+            from: (corner.0, corner.1 + writer.rise.round()),
+            written,
+            around,
+        });
+        true
+    }
+
+    /// Draws the labels over a picture of the size they were placed in.
+    pub fn print(&self, rgba: &mut [u8]) {
+        let rows_of = |rows: usize| rows * self.width * 4;
+        if self.placed.is_empty() || rgba.len() < rows_of(self.height) {
+            return;
+        }
+        let mut ink = Ink::new(self.width, ROWS_AT_A_TIME.min(self.height));
+        for top in (0..self.height).step_by(ROWS_AT_A_TIME) {
+            let rows = ROWS_AT_A_TIME.min(self.height - top);
+            if rows < ROWS_AT_A_TIME {
+                ink = Ink::new(self.width, rows);
+            }
+            let strip = &mut rgba[rows_of(top)..rows_of(top + rows)];
+            let (first, end) = (top as f32, (top + rows) as f32);
+            // Labels lie apart with their edges, so each can be drawn whole, edge and letters, before the next.
+            for placed in (self.placed.iter())
+                .filter(|placed| placed.around[1] < end && placed.around[3] > first)
+            {
+                let Some((_, writer)) =
+                    (self.writers.iter()).find(|(size, _)| *size == placed.label.size)
+                else {
+                    continue;
+                };
+                let from = (placed.from.0, placed.from.1 - first);
+                let label = &placed.label;
+                for (edge, colour) in [(label.edge_width(), label.edge()), (WEIGHT, label.colour)] {
+                    writer.draw(&placed.written, &mut ink, from, (1.0, 0.0), edge);
+                    ink.print(strip, colour);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1374,6 +1506,81 @@ mod tests {
         );
         assert_eq!(label(13.0, [0, 0, 120]).edge(), [255; 3]);
         assert_eq!(label(13.0, [255, 255, 0]).edge(), [0; 3]);
+    }
+
+    #[test]
+    fn labels_at_pixels_go_beside_points_and_around_other_places_and_never_over_another() {
+        let label = Label::new(Quantity::Height);
+        let mut labels = LabelsAt::new(300, 200);
+        assert!(labels.add("Summit", &label, (100.0, 50.0), Some(8.0)));
+        let summit = labels.placed[0].clone();
+        // To the right of the point, with room for half of it and 3 pixels, and its middle at the height of the point.
+        assert_eq!(summit.corner.0, 107.0);
+        assert!(
+            (summit.corner.1 + summit.size.1 / 2.0 - 50.0).abs() <= 0.5,
+            "{summit:?}"
+        );
+        assert!(summit.size.0 > 30.0 && summit.size.1 > 10.0, "{summit:?}");
+        assert!(labels.add("Lake", &label, (200.0, 150.0), None));
+        let lake = &labels.placed[1];
+        assert!(
+            (lake.corner.0 + lake.size.0 / 2.0 - 200.0).abs() <= 0.5,
+            "{lake:?}"
+        );
+        // Over the first one, or too near it for its edge; outside the picture.
+        assert!(!labels.add("Ridge", &label, (110.0, 52.0), None));
+        assert!(!labels.add(
+            "Ridge",
+            &label,
+            (100.0, 50.0 + summit.size.1 + 2.0),
+            Some(8.0)
+        ));
+        assert!(!labels.add("Ridge", &label, (-1.0, 50.0), None));
+        assert!(!labels.add("Ridge", &label, (100.0, 200.0), None));
+        // Below it with room to spare, and larger.
+        let large = Label {
+            size: 26.0,
+            ..label
+        };
+        assert!(labels.add("Ridge", &large, (100.0, 120.0), Some(8.0)));
+        assert!(labels.placed[2].size.1 > summit.size.1 * 1.8);
+        assert_eq!(labels.placed.len(), 3);
+    }
+
+    #[test]
+    fn labels_at_pixels_are_printed_in_their_colours_and_alike_wherever_they_lie() {
+        let label = Label {
+            colour: [200, 30, 30],
+            ..Label::new(Quantity::Height)
+        };
+        // One across the rows where printing goes on to the next ones, and the same higher up.
+        let (width, height) = (200, 400);
+        let mut labels = LabelsAt::new(width, height);
+        assert!(labels.add("Hill 42", &label, (60.0, ROWS_AT_A_TIME as f32), None));
+        assert!(labels.add("Hill 42", &label, (60.0, 100.0), None));
+        let mut rgba = vec![0; width * height * 4];
+        labels.print(&mut rgba);
+        let (low, upper) = (&labels.placed[0], &labels.placed[1]);
+        let shift = (low.corner.1 - upper.corner.1) as usize;
+        let pixel = |row: usize, column: usize| -> [u8; 4] {
+            rgba[(row * width + column) * 4..][..4].try_into().unwrap()
+        };
+        let (mut letters, mut edges) = (0, 0);
+        for row in 60..160 {
+            for column in 0..width {
+                assert_eq!(
+                    pixel(row, column),
+                    pixel(row + shift, column),
+                    "{row} {column}"
+                );
+                let [red, green, blue, alpha] = pixel(row, column);
+                letters += usize::from(alpha == 255 && red > 150 && green < 90 && blue < 90);
+                edges += usize::from(alpha == 255 && red.min(green).min(blue) > 230);
+            }
+        }
+        assert!(letters > 20 && edges > 20, "{letters} {edges}");
+        // Nothing beyond the label and its edge.
+        assert!((0..width).all(|column| pixel(30, column)[3] == 0 && pixel(399, column)[3] == 0));
     }
 }
 

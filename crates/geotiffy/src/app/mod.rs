@@ -2764,7 +2764,12 @@ impl App {
             Some(Err(problem)) => self.messages.push(format!(
                 "The 3D view cannot be read from the graphics card: {problem}"
             )),
-            Some(Ok(picture)) => {
+            Some(Ok(mut picture)) => {
+                // The labels, which the window writes over the frame.
+                let labels = (self.here.scene.as_mut()).and_then(|scene| scene.labels_read.take());
+                if let Some(labels) = labels {
+                    labels.print(&mut picture.rgba);
+                }
                 let Picturing {
                     ask,
                     sources,

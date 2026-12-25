@@ -596,7 +596,13 @@ Progress (on `maps-for-print-2`):
   and the sky's directions from the whole picture). Up to 10,000 pixels a side (`MOST_SIDE`), as `picture --size`. Tests: parts of 128
   pixels equal the picture drawn whole, in the renderer (sky, floor of squares, deep space, lines and points sized in pixels) and in
   `picture_on`; each seen to fail on a break.
-- **Next:** labels in 3D in `crates/scene`; `picture --view` and `--bookmark`; Python.
+- **Built and tested, 2026-12-25: labels in 3D.** `place_labels` in `crates/scene/src/seen.rs` (nearest first, hidden behind the
+  ground, none over another, 200 at most) over `Seen` (the ground of a frame in pixels, which the window's `InSight` now wraps), into
+  the core's `LabelsAt` (labels at pixels, each with its own look, measured and printed with the core's font, which is the window's;
+  printed 256 rows at a time). The window draws the placed labels with egui; `picture_on` prints them; the window's "Save picture" in 3D
+  places them at pixel size and prints them too. Tests: placement and printing in the core, a raised point labelled and a hidden one
+  not in `picture_on`, the window's saved picture has the letters it shows; each seen to fail on a break.
+- **Next:** `picture --view` and `--bookmark` with a 3D camera; Python.
 
 ## Planning: the map, arranged
 

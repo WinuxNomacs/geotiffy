@@ -4,6 +4,7 @@
 pub mod gpu;
 mod picture;
 mod scene;
+mod seen;
 mod tiles;
 
 use std::future::Future;
@@ -15,6 +16,7 @@ pub use scene::{
     Draped, Frame, Key, LabelAt, Lifting, Made, MadeOf, OnCard, OpenGround, Scene, Text3d, grid,
     make_shapes,
 };
+pub use seen::{MOST_LABELS, Seen, place_labels};
 pub use tiles::{Drawn, Look, TILE, TileKey, Version, Wanted, draw_raster_tiles};
 pub use wgpu;
 

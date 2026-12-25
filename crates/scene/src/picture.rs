@@ -10,6 +10,7 @@ use geotiffy_core::{
 use crate::Card;
 use crate::gpu::{Backdrop, Part, Renderer};
 use crate::scene::{Draped, Key, Lifting, MadeOf, Scene, grid, shapes_with};
+use crate::seen::place_labels;
 use crate::tiles::{Drawn, TILE, Version, Wanted, draw_raster_tiles};
 
 /// What every tile is drawn in: nothing changes while a picture is made.
@@ -262,6 +263,7 @@ fn picture_in_parts(
         }
     }
     unpremultiply(&mut picture);
+    place_labels(view.labels(), &view.seen(&frame), (width, height), 1.0).print(&mut picture.rgba);
     Ok(MapPicture {
         drawing: Drawing {
             picture,
@@ -378,7 +380,10 @@ mod tests {
     use std::ops::ControlFlow;
     use std::path::Path;
 
-    use geotiffy_core::{Camera, Crs, Ground, LayerContent, ProjectLayer, Raster};
+    use geotiffy_core::{
+        Camera, Crs, Ground, In3d, Label, LayerContent, ProjectLayer, Quantity, Raise, Raster,
+        VectorStyle,
+    };
 
     use super::*;
     use crate::card;
@@ -468,6 +473,78 @@ mod tests {
         assert_eq!(middle[3], 255, "{middle:?}");
         assert_ne!(middle[..3], [0, 0, 0], "{middle:?}");
         assert_eq!(pixel(drawn, (5, 5)), [0, 0, 0, 0]);
+    }
+
+    /// The hills with a point above them, labelled with its name, and the hills its layer of heights.
+    fn hills_with_a_point(
+        folder: &Path,
+        name: &str,
+        (x, y, z): (f64, f64, f64),
+        label: bool,
+    ) -> Project {
+        let mut project = hills(folder);
+        let file = folder.join(format!("{name}.geojson"));
+        let crs =
+            r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
+        let text = format!(
+            r#"{{"type": "FeatureCollection", {crs}, "features": [{{"type": "Feature", "properties": {{"name": "{name}"}},
+            "geometry": {{"type": "Point", "coordinates": [{x}, {y}, {z}]}}}}]}}"#
+        );
+        std::fs::write(&file, text).unwrap();
+        let mut style = VectorStyle::of_layer(&file, None, None).unwrap();
+        style.in_3d = In3d::Raised(Raise::By(50.0));
+        style.label = label.then(|| Label::new(Quantity::Column("name".into())));
+        project.layers.insert(
+            0,
+            ProjectLayer {
+                content: LayerContent::Vector {
+                    file,
+                    style,
+                    assumed: None,
+                    table: None,
+                    layer: None,
+                },
+                name: name.into(),
+                ..project.layers[0].clone()
+            },
+        );
+        project.scene.as_mut().unwrap().heights = 1;
+        project
+    }
+
+    #[test]
+    fn a_picture_has_the_label_of_a_point_above_the_ground_and_none_of_one_the_hills_hide() {
+        let folder = tempfile::tempdir().unwrap();
+        let labelled = |name: &str, place| {
+            let drawn = |label| {
+                let project = hills_with_a_point(folder.path(), name, place, label);
+                let made = picture(&project, &project.scene.unwrap(), (600, 400)).unwrap();
+                assert!(made.notes.is_empty(), "{:?}", made.notes);
+                made.drawing.picture
+            };
+            let (with, without) = (drawn(true), drawn(false));
+            if let Some(folder) = std::env::var_os("GEOTIFFY_TEST_PICTURES") {
+                with.save_png(&Path::new(&folder).join(format!("{name}.png")), &[], true)
+                    .unwrap();
+            }
+            let pairs = with
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(without.rgba.as_chunks::<4>().0);
+            let differ: Vec<(&[u8; 4], &[u8; 4])> =
+                pairs.filter(|(one, other)| one != other).collect();
+            let black = differ
+                .iter()
+                .filter(|(pixel, _)| pixel[..3].iter().all(|&part| part < 40))
+                .count();
+            (differ.len(), black)
+        };
+        // High above the hills, and deep under them, in front of the camera.
+        let (differ, black) = labelled("high", (502_400.0, 4_981_400.0, 400.0));
+        assert!(differ > 100 && black > 20, "{differ} {black}");
+        assert_eq!(labelled("deep", (501_500.0, 4_982_000.0, -300.0)), (0, 0));
     }
 
     #[test]

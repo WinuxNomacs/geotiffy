@@ -1073,6 +1073,30 @@ fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_a
     let (_, at) = shown.iter().find(|(text, _)| text == "high").unwrap();
     assert!(at.distance(high) < 1.0, "{at:?} {high:?}");
 
+    // A picture saved of the view has the labels too, in black letters to the right of the point, as the window shows them.
+    let rendered = window.render().unwrap();
+    let scale = rendered.width() as f32 / 1000.0;
+    let (pixels, (width, _), _, _) = save_3d(&mut window, &folder.path().join("labels.png"));
+    let beside = |is_dark: &dyn Fn(f32, f32) -> bool| {
+        let (x, y) = (at.x - canvas.min.x, at.y - canvas.min.y);
+        let columns = ((x + 4.0) * scale) as usize..((x + 40.0) * scale) as usize;
+        let rows = ((y - 8.0) * scale) as usize..((y + 8.0) * scale) as usize;
+        (rows.flat_map(|row| columns.clone().map(move |column| (column, row))))
+            .filter(|&(column, row)| is_dark(column as f32, row as f32))
+            .count()
+    };
+    let saved = beside(&|column, row| {
+        let start = (row as usize * width as usize + column as usize) * 4;
+        pixels[start..start + 3].iter().all(|&part| part < 60)
+    });
+    let seen = beside(&|column, row| {
+        let left = (canvas.min.x * scale) as u32;
+        let top = (canvas.min.y * scale) as u32;
+        let pixel = rendered.get_pixel(left + column as u32, top + row as u32).0;
+        pixel[..3].iter().all(|&part| part < 60)
+    });
+    assert!(saved > 10 && seen > 10, "{saved} {seen}");
+
     // A click on the roof names the place on the roof, not the ground behind it.
     let (_, roof) = *shown.iter().find(|(text, _)| text == "roof").unwrap();
     let behind = ground_at(&mut window, roof);

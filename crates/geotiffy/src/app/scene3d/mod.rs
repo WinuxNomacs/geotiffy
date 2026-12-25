@@ -1,18 +1,16 @@
 //! The 3D view: the heights of one raster layer, with the pictures of the layers of the 2D map over them. What it shows
 //! and which tiles it wants is in `crates/scene`; the window adds the pointer, the keys, the labels and the compass.
 
-use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use eframe::egui::{self, Pos2, Rect, Ui, pos2};
+use eframe::egui::{self, Pos2, Rect, Ui};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, In3d,
-    LayerData, LayerId, MOST_TILT, Picture, Ruler, Service, Shapes3d, Sight, Styled, TileGrid,
-    TilePlace, hit,
+    Area, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, In3d, LabelsAt, LayerData, LayerId,
+    MOST_TILT, Picture, Ruler, Service, Shapes3d, Styled, TileGrid, TilePlace,
 };
-use geotiffy_scene::{Frame, Made, OpenGround, gpu, make_shapes};
+use geotiffy_scene::{Frame, Made, OpenGround, Seen, gpu, make_shapes, place_labels};
 
 use super::App;
 use super::background::{self, Background, Kind};
@@ -58,6 +56,8 @@ pub struct Scene {
     to_read: Option<PictureSlot>,
     /// The labels written in the last frame, with their places in the window.
     pub labels_shown: Vec<(String, Pos2)>,
+    /// Those of the frame that is read, in its pixels.
+    pub labels_read: Option<LabelsAt>,
     /// What is being made of the vector layers drawn above the ground, by layer.
     jobs: Vec<(LayerId, Job<Result<Made, String>>)>,
 }
@@ -94,6 +94,7 @@ impl Scene {
             is_held: false,
             to_read: None,
             labels_shown: Vec::new(),
+            labels_read: None,
             jobs: Vec::new(),
         }
     }
@@ -188,21 +189,25 @@ impl Scene {
         let mut frame = self.scene.frame(size);
         let wanted = std::mem::take(&mut frame.wanted);
         let in_sight = InSight {
-            camera: self.camera,
-            ground: self.ground,
-            sight: frame.sight,
+            seen: self.scene.seen(&frame),
             grid: self.grid,
             coarsest: self.grid.coarsest(&self.extent),
-            tiles: frame.ground.iter().cloned().collect(),
             lifted: self.scene.lifted_shapes(),
         };
         self.pointed = (response.hover_pos()).and_then(|pointer| in_sight.place(window, pointer));
         let in_sight = Arc::new(in_sight);
         self.in_sight = Some(in_sight.clone());
+        let read = self.to_read.take();
+        if read.is_some() {
+            let pixels = (size.0 as usize, size.1 as usize);
+            let labels = self.scene.labels();
+            let scale = pixels_per_point as f32;
+            self.labels_read = Some(place_labels(labels, &in_sight.seen, pixels, scale));
+        }
         let paint = Paint {
             backdrop: self.backdrop(background, ui.visuals().dark_mode),
             frame,
-            read: self.to_read.take(),
+            read,
             number: self.number,
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
@@ -323,54 +328,19 @@ impl Scene {
     /// out those that the ground is in front of and those that would lie over another.
     fn show_labels(&mut self, ui: &Ui, window: Rect, in_sight: &InSight) {
         self.labels_shown.clear();
-        let mut near = Vec::new();
-        // From the top layer down, so that its labels win between two at the same distance.
-        for geotiffy_scene::LabelAt {
-            place,
-            height,
-            text,
-            label,
-            point_size,
-        } in self.scene.labels()
-        {
-            let Some(at) = in_sight.to_window(window, place, height) else {
-                continue;
-            };
-            if window.contains(at) {
-                let distance = in_sight.distance(place, height);
-                near.push((distance, at, text, label, point_size));
-            }
-        }
-        near.sort_by(|one, other| one.0.total_cmp(&other.0));
+        let size = (
+            window.width().round() as usize,
+            window.height().round() as usize,
+        );
+        let placed = place_labels(self.scene.labels(), &in_sight.seen, size, 1.0);
         let painter = ui.painter().with_clip_rect(window);
-        let mut taken: Vec<Rect> = Vec::new();
-        for (distance, at, text, label, point_size) in near {
-            if taken.len() >= MOST_LABELS_IN_3D {
-                break;
-            }
-            let ground = in_sight.place(window, at);
-            let is_behind = ground
-                .is_some_and(|(place, height)| in_sight.distance(place, height) < distance * 0.99);
-            if is_behind {
-                continue;
-            }
+        for placed in &placed.placed {
+            let label = &placed.label;
             let font = egui::FontId::proportional(label.size);
-            let [red, green, blue] = label.colour;
-            let colour = egui::Color32::from_rgb(red, green, blue);
-            let galley = painter.layout_no_wrap(text.text.clone(), font.clone(), colour);
-            let size = galley.size();
-            let corner = match text.is_point {
-                true => at + egui::vec2(point_size / 2.0 + 3.0, -size.y / 2.0),
-                false => at - size / 2.0,
-            };
-            let around = Rect::from_min_size(corner, size).expand(2.0);
-            if taken.iter().any(|other| other.intersects(around)) {
-                continue;
-            }
-            taken.push(around);
+            let corner = window.min + egui::vec2(placed.corner.0, placed.corner.1);
             let [red, green, blue] = label.edge();
             let edge = egui::Color32::from_rgb(red, green, blue);
-            let edged = painter.layout_no_wrap(text.text.clone(), font, edge);
+            let edged = painter.layout_no_wrap(placed.text.clone(), font.clone(), edge);
             for (x, y) in [
                 (-1, -1),
                 (0, -1),
@@ -384,8 +354,12 @@ impl Scene {
                 let offset = egui::vec2(x as f32, y as f32);
                 painter.galley(corner + offset, edged.clone(), edge);
             }
+            let [red, green, blue] = label.colour;
+            let colour = egui::Color32::from_rgb(red, green, blue);
+            let galley = painter.layout_no_wrap(placed.text.clone(), font, colour);
             painter.galley(corner, galley, colour);
-            self.labels_shown.push((text.text.clone(), at));
+            let at = window.min + egui::vec2(placed.at.0, placed.at.1);
+            self.labels_shown.push((placed.text.clone(), at));
         }
     }
 
@@ -442,13 +416,9 @@ impl Scene {
 /// The ground of the 3D view as the last frame showed it: where a point of the window lies on it, and where a place on it
 /// shows in the window.
 pub struct InSight {
-    camera: Camera,
-    ground: Ground,
-    sight: Sight,
+    seen: Seen,
     grid: TileGrid,
     coarsest: i32,
-    /// The heights of the tiles that were drawn.
-    tiles: HashMap<TilePlace, Arc<HeightGrid>>,
     /// What was drawn above the ground.
     lifted: Vec<Arc<Shapes3d>>,
 }
@@ -456,9 +426,8 @@ pub struct InSight {
 impl InSight {
     /// The place on the ground under a point of the window, with its height. `None` over the sky.
     pub fn place(&self, window: Rect, point: Pos2) -> Option<((f64, f64), f64)> {
-        let ray = Camera::ray(&self.sight, ndc(window, point));
-        let tiles = self.tiles.values().map(|heights| &**heights);
-        hit(&self.camera, &self.ground, &ray, tiles)
+        let at = point - window.min;
+        (self.seen).ground_at(size_of(window), (f64::from(at.x), f64::from(at.y)))
     }
 
     /// The height of the ground at a place, from the tile drawn there. `None` where none is, or it has no height.
@@ -476,36 +445,25 @@ impl InSight {
             };
             (both(row).into_iter())
                 .flat_map(|y| both(column).map(|x| TilePlace { level, x, y }))
-                .find_map(|tile| self.tiles.get(&tile)?.height_at((x, y)))
+                .find_map(|tile| self.seen.tiles.get(&tile)?.height_at((x, y)))
         })
     }
 
     /// Where a place at a height shows in the window. `None` behind the camera, or too near it to be drawn.
     pub fn to_window(&self, window: Rect, place: (f64, f64), height: f64) -> Option<Pos2> {
-        let local = self.camera.local(&self.ground, place, height);
-        let [x, y, _, w] = self.sight.view_projection.apply(local);
-        // Not a number too.
-        if w.is_nan() || w < self.sight.near {
-            return None;
-        }
-        let centre = window.center();
-        Some(pos2(
-            centre.x + (x / w) as f32 * window.width() / 2.0,
-            centre.y - (y / w) as f32 * window.height() / 2.0,
-        ))
+        let (x, y) = self.seen.to_pixel(size_of(window), place, height)?;
+        Some(window.min + egui::vec2(x as f32, y as f32))
     }
 
     /// How far a place at a height is from the eye, in metres as the view has them.
     pub fn distance(&self, place: (f64, f64), height: f64) -> f64 {
-        let local = self.camera.local(&self.ground, place, height);
-        let squares = (0..3).map(|axis| (local[axis] - self.sight.eye[axis]).powi(2));
-        squares.sum::<f64>().sqrt()
+        self.seen.distance(place, height)
     }
 
     /// What is drawn above the ground under a point of the window: its place on the map and its height. Surfaces are met by
     /// the ray through the point, lines and points where they are drawn within a few points of it. The nearest counts.
     pub fn lifted_at(&self, window: Rect, point: Pos2) -> Option<((f64, f64), f64)> {
-        let ray = Camera::ray(&self.sight, ndc(window, point));
+        let ray = Camera::ray(&self.seen.sight, ndc(window, point));
         let mut nearest: Option<(f64, (f64, f64), f64)> = None;
         let mut take = |distance: f64, place: (f64, f64), height: f64| {
             if nearest.is_none_or(|(before, _, _)| distance < before) {
@@ -523,11 +481,11 @@ impl InSight {
             for corners in shapes.triangles.as_chunks::<3>().0 {
                 let local = |index: usize| {
                     let (place, height) = on_map(corners[index].at);
-                    self.camera.local(&self.ground, place, height)
+                    self.seen.camera.local(&self.seen.ground, place, height)
                 };
                 if let Some(t) = through_triangle(&ray, [local(0), local(1), local(2)]) {
                     let at = std::array::from_fn(|axis| ray.origin[axis] + t * ray.direction[axis]);
-                    let (place, height) = self.camera.on_map(&self.ground, at);
+                    let (place, height) = self.seen.camera.on_map(&self.seen.ground, at);
                     take(t, place, height);
                 }
             }
@@ -567,12 +525,12 @@ impl InSight {
 
     /// How long a point of the window is, in units of the map, at a place on the ground at a height.
     pub fn scale_at(&self, window: Rect, place: (f64, f64), height: f64) -> f64 {
-        let local = self.camera.local(&self.ground, place, height);
-        let squares = (0..3).map(|axis| (local[axis] - self.sight.eye[axis]).powi(2));
+        let local = self.seen.camera.local(&self.seen.ground, place, height);
+        let squares = (0..3).map(|axis| (local[axis] - self.seen.sight.eye[axis]).powi(2));
         let distance = squares.sum::<f64>().sqrt();
         let metres =
             distance * 2.0 * (FIELD_OF_VIEW / 2.0).tan() / f64::from(window.height().max(1.0));
-        let (across, down) = self.ground.metres_per_unit;
+        let (across, down) = self.seen.ground.metres_per_unit;
         metres / ((across + down) / 2.0)
     }
 }
@@ -908,6 +866,11 @@ pub(super) fn keep_together(ui: &mut Ui, width: f32) {
 }
 
 /// From -1 at the left and bottom of the window to 1 at its right and top.
+/// The size of a part of the window, in points.
+fn size_of(window: Rect) -> (f64, f64) {
+    (f64::from(window.width()), f64::from(window.height()))
+}
+
 fn ndc(window: Rect, at: egui::Pos2) -> (f64, f64) {
     let centre = window.center();
     (
@@ -954,9 +917,6 @@ fn through_triangle(ray: &geotiffy_core::Ray, [a, b, c]: [[f64; 3]; 3]) -> Optio
     let t = dot(second, turned) / determinant;
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > 0.0).then_some(t)
 }
-
-/// The most labels the 3D view writes at once.
-const MOST_LABELS_IN_3D: usize = 200;
 
 /// How near a line or a point a click names it, in points of the window, beyond its width.
 const PICK: f32 = 4.0;
@@ -1050,7 +1010,7 @@ pub fn card_of(software: bool) -> egui_wgpu::RenderState {
 
 #[cfg(test)]
 mod tests {
-    use geotiffy_core::CELLS;
+    use geotiffy_core::{CELLS, Ground, HeightGrid};
 
     use super::*;
 
@@ -1088,15 +1048,17 @@ mod tests {
             (place, Arc::new(heights_of(grid.area(place), &at)))
         });
         let ground = InSight {
-            camera,
-            ground: Ground {
-                metres_per_unit: (1.0, 1.0),
-                exaggeration: 1.0,
+            seen: Seen {
+                camera,
+                ground: Ground {
+                    metres_per_unit: (1.0, 1.0),
+                    exaggeration: 1.0,
+                },
+                sight: camera.sight(1.5),
+                tiles: tiles.collect(),
             },
-            sight: camera.sight(1.5),
             grid,
             coarsest: 1,
-            tiles: tiles.collect(),
             lifted: Vec::new(),
         };
         (ground, window)
@@ -1248,7 +1210,7 @@ mod tests {
             y: 0,
         };
         let tile = heights_of(coarser.grid.area(place), |_, _| Some(7.0));
-        coarser.tiles.insert(place, Arc::new(tile));
+        coarser.seen.tiles.insert(place, Arc::new(tile));
         assert_eq!(coarser.height_at((900.0, 100.0)), Some(7.0));
     }
 
