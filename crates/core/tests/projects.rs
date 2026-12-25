@@ -651,6 +651,12 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
     project.arranged.groups[1].is_visible = true;
     project.arranged.groups[0].is_visible = false;
     assert_eq!(draw(&project).rgba, without.rgba);
+    // A layer added under all, as the command picture adds a basemap, has a row of its own.
+    let mut added = project.clone();
+    added.add_below(added.layers[1].clone());
+    assert_eq!(added.arranged.rows.last(), Some(&row(false, 2, 0)));
+    let drawn = added.draw(PictureSize::Exactly(100, 100), &web, &[], &mut go_on);
+    assert!(drawn.is_ok(), "{:?}", drawn.err());
 
     project.save(&file, true).unwrap();
     let document: serde_json::Value =

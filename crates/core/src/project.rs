@@ -947,6 +947,18 @@ impl Project {
         })
     }
 
+    /// Adds a layer under all the others, in no group.
+    pub fn add_below(&mut self, layer: ProjectLayer) {
+        if !self.arranged.rows.is_empty() {
+            self.arranged.rows.push(ProjectRow {
+                is_group: false,
+                place: self.layers.len(),
+                depth: 0,
+            });
+        }
+        self.layers.push(layer);
+    }
+
     /// The project as one of its map themes shows it: which layers and groups are shown, with which opacities and styles. A
     /// layer that the theme does not name, added after it, is hidden.
     pub fn with_theme(&self, name: &str) -> Result<Project> {
