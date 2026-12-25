@@ -100,6 +100,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   gets the height of the raster under it, plus a height above it if typed, with corners a pixel apart along the edges if chosen, so that
   a line follows the ground. On the command line: `geotiffy values-at`, `stats-in` and `drape`; in Python, `Vector.values_at`,
   `stats_in` and `drape`.
+- "Measure length" also gives the bearing of the last part of the line, clockwise from true north on the ellipsoid, and the angle at
+  the corner before it, in the panel "Results", and the bearing beside the line on the map, in 2D and in 3D.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

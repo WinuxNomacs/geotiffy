@@ -455,6 +455,18 @@ Decided by the user, 2026-12-24:
 - **Groups can hold groups,** as in QGIS (not one level only).
 - **Bookmarks are kept in the project,** not also in this computer's settings.
 
+Progress (on `map-arranged`):
+- **Built and tested, 2026-12-24: part 1, bearings and angles.** `Ruler::bearing` and `Ruler::angle` (`crates/core/src/ruler.rs`),
+  on the ellipsoid of WGS 84 with `geographiclib-rs` (0.2.7, which `geo` brought in already; without its defaults, as `geo` takes
+  it), rather than PROJ's `geod_inverse`, which needs no binding of our own this way. On a map without a coordinate system, from the
+  top of the map. The angle is the one between the two parts at the corner (180 straight on), rather than the angle turned.
+  "Measure length" shows "Bearing" (of the last part, with the compass name) and "Angle" (at the corner before it) in "Results",
+  and the bearing under the length beside the line, in 2D and in 3D. Measuring stays in the window only, as before. Tests: the
+  bearings against PROJ 9.8.1's (pyproj 3.8.0), across the date line, near the pole, north on a UTM grid away from the middle of
+  the zone, and angles there (a line straight on the grid bends by 0.0003 degrees on the earth, and not along the middle); the grid
+  bearings; the window's rows, the label, an area with neither, and the same in 3D. Each of the 13 breaks seen to fail. Next:
+  `check-window` (`press-buttons.ps1` now measures a line too), then the merge of part 1.
+
 ## Planning: vector layers, editing and analysis
 
 Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
