@@ -14,3 +14,5 @@ wgpu.workspace = true
 
 [dev-dependencies]
 png.workspace = true
+tempfile.workspace = true
+test-files.workspace = true

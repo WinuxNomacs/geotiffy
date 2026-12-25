@@ -1646,6 +1646,8 @@ version = "0.1.0"
 dependencies = [
  "geotiffy-core",
  "png",
+ "tempfile",
+ "test-files",
  "wgpu",
 ]
 

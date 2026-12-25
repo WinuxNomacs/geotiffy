@@ -2,11 +2,18 @@
 //! vector layers at their heights. The window draws it with the device it has; the command line and Python ask for one.
 
 pub mod gpu;
+mod scene;
+mod tiles;
 
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+pub use scene::{
+    Draped, Frame, Key, LabelAt, Lifting, Made, MadeOf, OnCard, OpenGround, Scene, Text3d, grid,
+    make_shapes,
+};
+pub use tiles::{Drawn, Look, TILE, TileKey, Version, Wanted};
 pub use wgpu;
 
 /// A graphics adapter, with what draws on it.
