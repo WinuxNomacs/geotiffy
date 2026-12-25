@@ -527,6 +527,15 @@ and Python (2026-12-20).
 - **Python:** `geotiffy.Decorations`, `ScaleBar`, `NorthArrow`, `Grid`, `Caption`; `project.decorations` and
   `Project(..., decorations=)`.
 
+Progress (on `maps-for-print`):
+- **Built and tested, 2026-12-25: the engine.** `crates/core/src/decorations.rs`, kept in `Arranged::decorations` and drawn by
+  `Project::draw`; tests in `crates/core/tests/decorations.rs` (scale bar against UTM's scale on its middle meridian, the north arrow
+  against PROJ's meridian convergence at 6 degrees east, grids in the map's system, in degrees over UTM, across the date line and around
+  the pole, coarsened spacing, stacking, pictures, the file) and `projects.rs`. Each was seen to fail with the code broken. Found on the
+  way: PROJ gives numbers for UTM 92 degrees from its middle, so a grid keeps to the area of use of its system; and a clipped piece
+  ended a rounding away from where the next began, which split lines.
+- **Next:** `picture`'s options, then the window, Python, documents and `check-window`.
+
 ## Planning: the map, arranged
 
 Drafted 2026-12-24, on branch `map-arranged`. What the code has today (read 2026-12-24):
