@@ -107,7 +107,7 @@ fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
     // The keys move a handle that has been taken, as often as they are pressed: they don't move the focus to the
     // other handle, nor then the map.
     drag_handle(&mut window, LOWER, 0.0);
-    let view = app(&mut window).view;
+    let view = app(&mut window).here.view;
     let mut ends = vec![dragged.0];
     for _ in 0..3 {
         window.key_press(Key::ArrowRight);
@@ -116,7 +116,7 @@ fn the_ends_of_a_range_are_dragged_on_its_histogram_and_the_map_follows() {
         ends.push(range(&mut window, 0).0);
     }
     assert!(ends.windows(2).all(|it| it[1] > it[0]), "{ends:?}");
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
     // Not past the other end.
     drag_handle(&mut window, LOWER, 2000.0);
     let (low, high) = range(&mut window, 0);
@@ -272,12 +272,12 @@ fn a_range_from_the_view_stays_until_it_is_asked_for_again() {
     choose(&mut window, "Range:", "Lowest to highest");
     let whole = range(&mut window, 0);
     click(&mut window, "Actual size");
-    app(&mut window).view.as_mut().unwrap().scale /= 10.0;
+    app(&mut window).here.view.as_mut().unwrap().scale /= 10.0;
     click(&mut window, "In what the map shows");
     wait(&mut window, "the range", is_quiet);
     let seen = range(&mut window, 0);
     assert!(seen.0 > whole.0 && seen.1 < whole.1, "{seen:?}");
-    app(&mut window).view.as_mut().unwrap().centre.0 += 300.0;
+    app(&mut window).here.view.as_mut().unwrap().centre.0 += 300.0;
     window.run_steps(3);
     wait(&mut window, "the tiles", is_quiet);
     assert_eq!(range(&mut window, 0), seen);
@@ -285,7 +285,7 @@ fn a_range_from_the_view_stays_until_it_is_asked_for_again() {
     wait(&mut window, "the range", is_quiet);
     assert!(range(&mut window, 0).0 > seen.0);
 
-    app(&mut window).view.as_mut().unwrap().centre.0 += 1e6;
+    app(&mut window).here.view.as_mut().unwrap().centre.0 += 1e6;
     window.run_steps(2);
     click(&mut window, "Look again");
     wait(&mut window, "the range", is_quiet);

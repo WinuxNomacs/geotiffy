@@ -59,6 +59,7 @@ mod tiles;
 mod vector_styling;
 mod vectors;
 mod view;
+mod views;
 mod viewshed;
 mod water;
 
@@ -91,7 +92,7 @@ use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
 use polygon_choice::{LayerKey, PolygonChoice, Polygons, point_layers, polygon_layers};
-use reader::{Reader, Shading, Source, Version, What};
+use reader::{Look, Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
 use tiles::{Division, Tiles};
@@ -190,14 +191,91 @@ fn choose_graphics(options: &mut eframe::NativeOptions) {
 #[derive(Clone, Copy)]
 struct KnownScale((f64, f64), f64, Option<f64>);
 
+/// How many views of the map the window shows at most.
+const VIEWS: usize = 2;
+
+impl App {
+    /// The scenes of the views in 3D.
+    fn scenes(&self) -> impl Iterator<Item = &scene3d::Scene> {
+        let other = self
+            .second
+            .iter()
+            .filter_map(|second| second.other.scene.as_ref());
+        self.here.scene.iter().chain(other)
+    }
+}
+
+/// What the views want, one at a time from each in turn: the first of each, then the second of each... What two want is
+/// taken once, where it comes first.
+fn in_turn<T: Clone, K: std::hash::Hash + Eq>(lists: &[Vec<T>], key: impl Fn(&T) -> K) -> Vec<T> {
+    let mut taken = std::collections::HashSet::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    let mut all = Vec::new();
+    for place in 0..longest {
+        for list in lists {
+            if let Some(item) = list.get(place)
+                && taken.insert(key(item))
+            {
+                all.push(item.clone());
+            }
+        }
+    }
+    all
+}
+
+/// What a view of the map has of its own: where it looks, its place in the window, and the tools in use in it.
+struct MapView {
+    /// Which of the views it is, from 0, which what is shared by the views keeps their wishes by.
+    number: usize,
+    /// `None` until there is something to show.
+    view: Option<View>,
+    history: History,
+    /// The place of the view in the window, in the last frame.
+    canvas: Rect,
+    /// The scale last worked out: working it out reprojects.
+    scale: std::cell::Cell<Option<KnownScale>>,
+    /// The place on the map under the pointer, in the last frame.
+    pointer: Option<(f64, f64)>,
+    measuring: Option<Measuring>,
+    measured: Option<Measured>,
+    /// The labels of the vector layers, as they are drawn in this view.
+    labels: labels::MapLabels,
+    /// Two layers that are beside each other on the map.
+    comparing: Option<Comparing>,
+    /// The 3D view, in place of the map.
+    scene: Option<scene3d::Scene>,
+    /// The map theme it is drawn with, by its name: `None` for the map as it is.
+    theme: Option<String>,
+    /// The layers that its theme gives styles of their own.
+    styled: HashMap<LayerId, views::ViewStyle>,
+}
+
+impl Default for MapView {
+    fn default() -> Self {
+        MapView {
+            number: 0,
+            view: None,
+            history: History::default(),
+            canvas: Rect::ZERO,
+            scale: std::cell::Cell::new(None),
+            pointer: None,
+            measuring: None,
+            measured: None,
+            labels: labels::MapLabels::default(),
+            comparing: None,
+            scene: None,
+            theme: None,
+            styled: HashMap::new(),
+        }
+    }
+}
+
 struct App {
     map: Map,
     /// What the window knows about each raster layer of the map.
     shown: HashMap<LayerId, Shown>,
     /// And about each layer of points, lines and polygons.
     vectors: HashMap<LayerId, vectors::VectorShown>,
-    /// The labels of the vector layers, as they are drawn on the map.
-    labels: labels::MapLabels,
     /// Vector layers that are being read again, or placed again on the map.
     vector_jobs: Vec<vectors::VectorJob>,
     /// Files that tools wrote without a word of their coordinate system in them, such as contours in DXF.
@@ -210,11 +288,14 @@ struct App {
     tiles: Tiles,
     basemaps: Basemaps,
     division: Option<Division>,
-    /// `None` until there is something to show.
-    view: Option<View>,
-    history: History,
-    /// The place of the map in the window, in the last frame.
-    canvas: Rect,
+    /// The view in use: the one drawn or clicked now, else the one clicked last.
+    here: MapView,
+    /// The second view of the map, while the window shows two.
+    second: Option<views::Second>,
+    /// While the view that is not in use is drawn, which takes no keys.
+    drawing_other: bool,
+    /// Where the toolbar of the map was in the last frame, which the bars of the views keep clear of.
+    toolbar: Rect,
     last_number: u64,
 
     waiting: VecDeque<PathBuf>,
@@ -250,6 +331,8 @@ struct App {
     waiting_shades: Vec<(LayerId, usize, Shade)>,
     /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
     waiting_scene: Option<geotiffy_core::ProjectScene>,
+    /// The same for the second view.
+    waiting_other_scene: Option<geotiffy_core::ProjectScene>,
     loading_project: Option<(PathBuf, Job<Result<Project, String>>)>,
     /// A project that replaces the map once the user agrees.
     next_project: Option<projects::Next>,
@@ -325,17 +408,9 @@ struct App {
     ruler: Option<(Option<Crs>, Ruler)>,
     /// What the coordinate system beside it is made for, which a basemap can show.
     world: Option<(Crs, Option<Area>)>,
-    /// The scale last worked out: working it out reprojects.
-    scale: std::cell::Cell<Option<KnownScale>>,
-    /// The place on the map under the pointer, in the last frame.
-    pointer: Option<(f64, f64)>,
     /// Whether something else than the map got the keys in the last frame.
     had_keys: bool,
-    measuring: Option<Measuring>,
-    measured: Option<Measured>,
     identified: Option<Identified>,
-    /// Two layers that are beside each other on the map.
-    comparing: Option<Comparing>,
     saving: Option<Saving>,
     picturing: Option<Picturing>,
     /// Styles and tables.
@@ -349,8 +424,6 @@ struct App {
 
     /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
     scene_card: Option<scene3d::OnCard>,
-    /// The 3D view, in place of the map.
-    scene: Option<scene3d::Scene>,
     /// The panel "Table", with what is chosen in it.
     table: table::Table,
     /// Features being saved as a new file.
@@ -473,7 +546,6 @@ impl App {
             map: Map::default(),
             shown: HashMap::new(),
             vectors: HashMap::new(),
-            labels: labels::MapLabels::default(),
             vector_jobs: Vec::new(),
             written_in: Vec::new(),
             division_is_of_vectors: false,
@@ -489,9 +561,10 @@ impl App {
             tiles: Tiles::default(),
             basemaps: Basemaps::new(),
             division: None,
-            view: None,
-            history: History::default(),
-            canvas: Rect::ZERO,
+            here: MapView::default(),
+            second: None,
+            drawing_other: false,
+            toolbar: Rect::NOTHING,
             last_number: 0,
             waiting: VecDeque::new(),
             looks_waiting: HashMap::new(),
@@ -503,6 +576,7 @@ impl App {
             project_groups: Vec::new(),
             waiting_shades: Vec::new(),
             waiting_scene: None,
+            waiting_other_scene: None,
             loading_project: None,
             next_project: None,
             project: None,
@@ -560,13 +634,8 @@ impl App {
             about_file: None,
             ruler: None,
             world: None,
-            scale: std::cell::Cell::new(None),
-            pointer: None,
             had_keys: false,
-            measuring: None,
-            measured: None,
             identified: None,
-            comparing: None,
             saving: None,
             picturing: None,
             saving_files: Vec::new(),
@@ -574,7 +643,6 @@ impl App {
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
             scene_card: None,
-            scene: None,
             table: table::Table::new(),
             saving_features: None,
         }
@@ -683,7 +751,7 @@ impl App {
     /// Whether Escape, Enter and Backspace are for the map. A field that they end, or a list that they close, has let go of them
     /// by the time the map is drawn, so it counts who had them in the last frame too.
     fn map_has_keys(&self, context: &egui::Context) -> bool {
-        !self.had_keys && context.memory(|memory| memory.focused().is_none())
+        !self.drawing_other && !self.had_keys && context.memory(|memory| memory.focused().is_none())
     }
 
     fn show_panel(&mut self, index: usize, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -703,7 +771,7 @@ impl App {
                 return self.styling.show(
                     ui,
                     &self.map,
-                    (&self.vectors, &self.labels),
+                    (&self.vectors, &self.here.labels),
                     (&finding, &file),
                     actions,
                 );
@@ -713,7 +781,7 @@ impl App {
                 let polygons = polygon_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
-                    view: self.view.map(|view| view.area(self.canvas)),
+                    view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
                     points: &[],
                     rasters: &rasters,
@@ -731,7 +799,7 @@ impl App {
                 let points = point_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
-                    view: self.view.map(|view| view.area(self.canvas)),
+                    view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
                     points: &points,
                     rasters: &rasters,
@@ -775,6 +843,9 @@ impl App {
             scales_typed: &mut self.scales_typed,
             themes_open: &mut self.themes_open,
             theme_renaming: &mut self.theme_renaming,
+            view_themes: std::iter::once(&mut self.here.theme)
+                .chain(self.second.as_mut().map(|second| &mut second.other.theme))
+                .collect(),
             opening: opening
                 .chain(of_project)
                 .chain(self.waiting.iter().map(PathBuf::as_path))
@@ -803,7 +874,11 @@ impl App {
             (self.analysing.summing).show_results(ui, &rasters, actions);
             ui.separator();
         }
-        let measured = self.measuring.as_ref().zip(self.measured.as_ref());
+        let measured = self
+            .here
+            .measuring
+            .as_ref()
+            .zip(self.here.measured.as_ref());
         if let Some((measuring, measured)) = measured {
             measuring::show(ui, measuring, measured);
         }
@@ -811,7 +886,7 @@ impl App {
             if measured.is_some() {
                 ui.separator();
             }
-            let compared = (self.comparing.as_ref()).map(|it| [it.left, it.right]);
+            let compared = (self.here.comparing.as_ref()).map(|it| [it.left, it.right]);
             identified.show(ui, &self.map, compared);
         } else if measured.is_none() {
             let hint = match self.map.layers().is_empty() {
@@ -826,31 +901,42 @@ impl App {
     /// the 3D view looks. `None` on a map without a place on the earth.
     pub(super) fn scale_now(&self) -> Option<f64> {
         let ruler = &self.ruler.as_ref()?.1;
-        let (place, units) = match &self.scene {
+        let (place, units) = match &self.here.scene {
             Some(scene) => {
                 let camera = scene.camera;
-                let units =
-                    (scene.in_sight.as_ref())?.scale_at(self.canvas, camera.target, camera.height);
+                let units = (scene.in_sight.as_ref())?.scale_at(
+                    self.here.canvas,
+                    camera.target,
+                    camera.height,
+                );
                 (camera.target, units)
             }
-            None => (self.view?.centre, self.view?.scale),
+            None => (self.here.view?.centre, self.here.view?.scale),
         };
-        if let Some(KnownScale(known_place, known_units, scale)) = self.scale.get()
+        if let Some(KnownScale(known_place, known_units, scale)) = self.here.scale.get()
             && (known_place, known_units) == (place, units)
         {
             return scale;
         }
         let scale = ruler.scale(place, units);
-        self.scale.set(Some(KnownScale(place, units, scale)));
+        self.here.scale.set(Some(KnownScale(place, units, scale)));
         scale
     }
 
     fn show_status(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
+        // The view under the pointer.
+        let pointed = match &self.second {
+            Some(second) if self.here.pointer.is_none() && second.other.pointer.is_some() => {
+                &second.other
+            }
+            _ => &self.here,
+        };
         let status = status::Status {
-            pointer: self.pointer,
-            height: (self.scene.as_ref()).and_then(|scene| scene.pointed.map(|(_, height)| height)),
-            view: self.view,
+            pointer: pointed.pointer,
+            height: (pointed.scene.as_ref())
+                .and_then(|scene| scene.pointed.map(|(_, height)| height)),
+            view: pointed.view,
             crs: self.shown_crs(),
             ruler,
             scale: self.scale_now(),
@@ -866,7 +952,10 @@ impl App {
             // A system that is incomplete has no place on the earth: then the map is flat.
             let ruler = Ruler::new(crs.as_ref()).or_else(|_| Ruler::new(None));
             self.ruler = ruler.ok().map(|ruler| (crs, ruler));
-            self.scale.set(None);
+            self.here.scale.set(None);
+            if let Some(second) = &self.second {
+                second.other.scale.set(None);
+            }
         }
         let has_basemap =
             |layer: &geotiffy_core::Layer| matches!(layer.data, LayerData::Basemap(_));
@@ -883,12 +972,23 @@ impl App {
 
     /// Takes in what the threads have finished, and starts what is next.
     fn receive(&mut self, context: &egui::Context) {
-        let (reader, scene) = (&self.reader, &mut self.scene);
-        // Those of the layers in 3D go to its scene.
+        let reader = &self.reader;
+        let other = (self.second.iter_mut()).filter_map(|second| second.other.scene.as_mut());
+        let mut scenes: Vec<&mut scene3d::Scene> =
+            self.here.scene.iter_mut().chain(other).collect();
+        // Those of a 3D view go to its scene, which takes those of the layers it shows.
         let next = || loop {
             let drawn = reader.next_drawn()?;
-            match scene {
-                Some(scene) if scene.uses(drawn.key.layer) => scene.take(drawn),
+            let look = drawn.key.look;
+            match scenes
+                .iter_mut()
+                .find(|scene| look == Look::View(scene.number))
+            {
+                Some(scene) => {
+                    if scene.uses(drawn.key.layer) {
+                        scene.take(drawn);
+                    }
+                }
                 _ => return Some(drawn),
             }
         };
@@ -1003,7 +1103,7 @@ impl App {
             return;
         }
         if self.layers_waiting.is_empty() && std::mem::take(&mut self.is_whole_view_waiting) {
-            self.view = None;
+            self.each_view(|app| app.here.view = None);
         }
         if let Some(queued) = self.project_layers.pop_front() {
             self.open_queued(queued, context);
@@ -1285,10 +1385,17 @@ impl App {
     /// Takes the view, and what was drawn or clicked on the map, from the coordinate system that the map was shown in to
     /// the one it has now.
     fn follow_crs(&mut self, old: Option<Crs>, crs: &Crs, context: &egui::Context) {
-        if let Some(old) = &old {
-            if let Some(measuring) = &mut self.measuring {
+        self.each_view(|app| {
+            if let (Some(old), Some(measuring)) = (&old, &mut app.here.measuring) {
                 measuring.move_to(old, crs);
             }
+            app.here.view = app
+                .here
+                .view
+                .and_then(|view| view.moved(old.as_ref()?, crs));
+            app.here.history = History::default();
+        });
+        if let Some(old) = &old {
             for maker in Maker::ALL {
                 if let Some(drawing) = &mut self.making(maker).drawing {
                     drawing.move_to(old, crs);
@@ -1303,15 +1410,13 @@ impl App {
             let identified = self.identified.take();
             self.identified = identified.and_then(|it| it.moved(old, crs));
         }
-        self.view = self.view.and_then(|view| view.moved(&old?, crs));
         // Without a view, the scale at which the place was clicked has no meaning in the new system.
-        if self.view.is_none() {
+        if self.here.view.is_none() {
             self.identified = None;
         }
-        if let Some((identified, view)) = self.identified.as_mut().zip(self.view) {
+        if let Some((identified, view)) = self.identified.as_mut().zip(self.here.view) {
             identified.name_place(view.scale);
         }
-        self.history = History::default();
         context.request_repaint();
     }
 
@@ -1537,7 +1642,7 @@ impl App {
         match action {
             Action::ZoomTo(layer) => {
                 if let Some(extent) = self.extent(layer) {
-                    self.view = Some(View::of(&extent, self.canvas.size()));
+                    self.here.view = Some(View::of(&extent, self.here.canvas.size()));
                 }
             }
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
@@ -1845,11 +1950,15 @@ impl App {
         if self.map.layers().is_empty() {
             self.start_over();
         } else if basemaps::is_bare(&self.map) && self.shown_crs() != old.as_ref() {
-            // The basemap goes on showing the same place.
-            let view = self.view.zip(old.as_ref()).zip(self.shown_crs());
-            let view = view.and_then(|((view, old), new)| view.moved(old, new));
+            // The basemap goes on showing the same place, in each view.
+            let mut views = Vec::new();
+            self.each_view(|app| {
+                let view = app.here.view.zip(old.as_ref()).zip(app.shown_crs());
+                views.push(view.and_then(|((view, old), new)| view.moved(old, new)));
+            });
             self.start_over();
-            self.view = view;
+            let mut views = views.into_iter();
+            self.each_view(|app| app.here.view = views.next().flatten());
         } else if !self.division_is_of_vectors
             && !self.vectors.is_empty()
             && !(self.map.layers().iter()).any(|layer| self.position(layer.id()).is_some())
@@ -1862,10 +1971,12 @@ impl App {
 
     /// Forgets what belongs to the places of a map whose coordinate system is gone.
     fn start_over(&mut self) {
-        self.view = None;
+        self.each_view(|app| {
+            app.here.view = None;
+            app.here.history = History::default();
+            app.here.measuring = None;
+        });
         self.division = None;
-        self.history = History::default();
-        self.measuring = None;
         self.editing.drawing = None;
         for drawing in self.analysing.drawings() {
             *drawing = None;
@@ -2283,7 +2394,7 @@ impl App {
 
     fn find_ranges(&mut self, layer: LayerId) {
         self.to_find.retain(|(other, _)| *other != layer);
-        let view = self.view.map(|view| view.area(self.canvas));
+        let view = self.here.view.map(|view| view.area(self.here.canvas));
         self.to_find.push_back((layer, view));
     }
 
@@ -2378,7 +2489,7 @@ impl App {
             east: area.east + margin,
             north: area.north + margin,
         };
-        self.view = Some(View::of(&around.with_a_size(), self.canvas.size()));
+        self.here.view = Some(View::of(&around.with_a_size(), self.here.canvas.size()));
     }
 
     fn extent(&self, layer: LayerId) -> Option<Area> {
@@ -2455,21 +2566,28 @@ impl App {
     }
 
     /// What the map shows now, to be drawn again for a picture.
-    fn order(&self, pixels_per_point: f32) -> Option<saving::Order> {
-        let view = self.view?;
-        let (area, width, height) = saving::frame(view, self.canvas.size(), pixels_per_point);
-        let line = (self.comparing.as_ref()).and_then(|it| it.line(self.canvas));
-        let line = line.map(|ends| ends.map(|end| view.to_map(self.canvas, end)));
+    fn order(&mut self, pixels_per_point: f32) -> Option<saving::Order> {
+        self.in_view_theme(|app| app.order_now(pixels_per_point))
+    }
+
+    fn order_now(&self, pixels_per_point: f32) -> Option<saving::Order> {
+        let view = self.here.view?;
+        let (area, width, height) = saving::frame(view, self.here.canvas.size(), pixels_per_point);
+        let line = (self.here.comparing.as_ref()).and_then(|it| it.line(self.here.canvas));
+        let line = line.map(|ends| ends.map(|end| view.to_map(self.here.canvas, end)));
         let part = |layer: &geotiffy_core::Layer| {
-            let within = match &self.comparing {
-                Some(comparing) => Some(comparing.part_of(layer.id(), self.canvas, &area)?),
+            let within = match &self.here.comparing {
+                Some(comparing) => Some(comparing.part_of(layer.id(), self.here.canvas, &area)?),
                 None => None,
             };
             let content = match &layer.data {
                 LayerData::Raster(_) => {
                     let shown = self.shown.get(&layer.id())?;
                     shown.position.as_ref().ok()?;
-                    let style = self.drawn_style(layer.id())?;
+                    let style = match self.style_in_view(layer.id()) {
+                        Some(geotiffy_core::Styled::Raster(style)) => (**style).clone(),
+                        _ => self.drawn_style(layer.id())?,
+                    };
                     let shading = self.shading_of(layer.id());
                     let shading = shading.map(|shading| Box::new((shading.file, shading.shade)));
                     saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
@@ -2478,14 +2596,18 @@ impl App {
                     let hidden =
                         self.basemaps
                             .hidden(layer.id(), &basemap.service, self.shown_crs());
-                    let (service, level) = self.basemaps.in_view(layer.id())?;
+                    let (service, level) = self.basemaps.in_view(self.here.number, layer.id())?;
                     hidden
                         .is_none()
                         .then_some(saving::Content::Basemap(service, level))?
                 }
                 LayerData::Vector(vector) => {
                     let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-                    let style = vectors::in_pixels(vector.style.clone(), pixels_per_point);
+                    let style = match self.style_in_view(layer.id()) {
+                        Some(geotiffy_core::Styled::Vector(style)) => (**style).clone(),
+                        _ => vector.style.clone(),
+                    };
+                    let style = vectors::in_pixels(style, pixels_per_point);
                     saving::Content::Vector(placed.clone(), style)
                 }
                 _ => return None,
@@ -2532,7 +2654,7 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
-        if self.scene.is_some() {
+        if self.here.scene.is_some() {
             let sources = (self.shown.values())
                 .map(|shown| shown.file.path().to_owned())
                 .chain(self.vector_files().map(|(_, path)| path))
@@ -2552,7 +2674,7 @@ impl App {
                     credits.push(credit.clone());
                 }
             }
-            let Some(scene) = &mut self.scene else {
+            let Some(scene) = &mut self.here.scene else {
                 return;
             };
             self.picturing = Some(Picturing {
@@ -2582,7 +2704,7 @@ impl App {
             .take();
         match read {
             // Unless the map is flat again.
-            None if self.scene.is_some() => {
+            None if self.here.scene.is_some() => {
                 self.picturing = Some(picturing);
                 context.request_repaint();
             }

@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Arranged, Camera, Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture,
-    PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectTheme,
-    Recipe, Rule, Scales, Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer,
-    VectorStyle,
+    Arranged, Camera, Channel, Contents, DecimalMark, Features, Formula, LEAST_SHARE, LayerContent,
+    MapPicture, PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene,
+    ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade,
+    Style, Styled, TableColumn, TableReading, ThemeLayer, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -29,6 +29,38 @@ pub struct Given {
     groups: Vec<GroupOf>,
     rows: Vec<RowOf>,
     themes: Vec<GivenTheme>,
+    views: ViewsOf,
+}
+
+/// The views of a project that the window saved, which Python keeps as they are: the map theme of the first, and the second
+/// view, if any: "beside" or "below", the share of the window of the first, whether they follow each other, and its place, 3D
+/// view and map theme.
+type ViewsOf = (Option<String>, Option<SecondOf>);
+type SecondOf = (
+    String,
+    f32,
+    bool,
+    Option<Corners>,
+    Option<SceneOf>,
+    Option<String>,
+);
+
+fn views_of(views: &ProjectViews) -> ViewsOf {
+    let second = views.second.as_ref().map(|second| {
+        let split = match second.split {
+            ProjectSplit::Beside => "beside",
+            ProjectSplit::Below => "below",
+        };
+        (
+            split.to_owned(),
+            second.share,
+            second.follows,
+            (second.view).map(|it| (it.west, it.south, it.east, it.north)),
+            second.scene.as_ref().map(scene_of),
+            second.theme.clone(),
+        )
+    });
+    (views.theme.clone(), second)
 }
 
 /// A group: its name, whether it is shown, and whether it is open.
@@ -401,6 +433,7 @@ pub struct Loaded {
     groups: Vec<GroupOf>,
     rows: Vec<RowOf>,
     themes: Vec<LoadedTheme>,
+    views: ViewsOf,
 }
 
 #[derive(IntoPyObject)]
@@ -544,6 +577,27 @@ impl Given {
         let scene = (self.scene)
             .filter(|scene| gives_heights(scene.0))
             .map(project_scene);
+        // A view keeps a map theme that the project still has.
+        let names: Vec<String> = self.themes.iter().map(|theme| theme.name.clone()).collect();
+        let has_theme = |theme: &String| names.contains(theme);
+        let (first_theme, second) = self.views;
+        let second = second.map(|(split, share, follows, view, scene, theme)| SecondView {
+            split: match split.as_str() {
+                "below" => ProjectSplit::Below,
+                _ => ProjectSplit::Beside,
+            },
+            share: share.clamp(LEAST_SHARE, 1.0 - LEAST_SHARE),
+            follows,
+            view: view.map(area_of),
+            scene: scene
+                .filter(|scene| gives_heights(scene.0))
+                .map(project_scene),
+            theme: theme.filter(has_theme),
+        });
+        let views = ProjectViews {
+            theme: first_theme.filter(has_theme),
+            second,
+        };
         let groups = self
             .groups
             .into_iter()
@@ -568,6 +622,7 @@ impl Given {
             crs: read(self.crs)?,
             view: self.view.map(area_of),
             layers,
+            views,
         };
         Ok((project, known))
     }
@@ -654,6 +709,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         groups,
         rows,
         themes,
+        views: views_of(&project.views),
     };
     Ok((loaded, computers))
 }

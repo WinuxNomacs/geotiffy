@@ -136,6 +136,7 @@ fn a_project_keeps_the_labels_of_its_layers_and_draws_them() {
     let file = wells(folder.path(), &[(10.0, 10.0), (90.0, 90.0)]);
     let project = |style: VectorStyle| Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: None,
         view: None,

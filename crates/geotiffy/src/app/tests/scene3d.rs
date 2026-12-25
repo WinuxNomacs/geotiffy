@@ -39,18 +39,22 @@ fn in_3d(paths: &[&Path], state: eframe::egui_wgpu::RenderState, size: [f32; 2])
     wait(&mut window, "the files", is_quiet);
     click(&mut window, "3D");
     wait(&mut window, "tiles with heights", |app| {
-        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+        app.here
+            .scene
+            .as_ref()
+            .is_some_and(|scene| scene.has_tiles())
+            && is_quiet(app)
     });
     window
 }
 
 fn camera(window: &mut Window) -> geotiffy_core::Camera {
-    app(window).scene.as_ref().unwrap().camera
+    app(window).here.scene.as_ref().unwrap().camera
 }
 
 /// Drags from the middle of the map by `by`, in steps, with a button.
 fn drag(window: &mut Window, button: PointerButton, by: egui::Vec2) {
-    let middle = app(window).canvas.center();
+    let middle = app(window).here.canvas.center();
     let press = |pos, pressed| Event::PointerButton {
         pos,
         button,
@@ -87,7 +91,7 @@ fn the_3d_button_needs_a_graphics_card_and_a_raster_of_heights() {
 #[test]
 fn the_scene_shows_the_heights_under_a_sky_and_says_how_high_the_pointer_is() {
     let (_folder, mut window) = hills_in_3d();
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     let beyond = canvas.left_top() + vec2(20.0, 150.0);
     let pixel = |window: &mut Window, at: egui::Pos2| {
         let picture = window.render().unwrap();
@@ -117,7 +121,13 @@ fn the_scene_shows_the_heights_under_a_sky_and_says_how_high_the_pointer_is() {
     assert_eq!(pixel(&mut window, beyond).0, [120, 40, 40, 255]);
     window.hover_at(canvas.center());
     window.run_steps(2);
-    let ((x, y), height) = app(&mut window).scene.as_ref().unwrap().pointed.unwrap();
+    let ((x, y), height) = app(&mut window)
+        .here
+        .scene
+        .as_ref()
+        .unwrap()
+        .pointed
+        .unwrap();
     // The ground under the middle of the window is where the camera looks, near its height.
     let target = camera(&mut window).target;
     assert!(
@@ -144,7 +154,7 @@ fn the_scene_follows_drags_the_wheel_and_the_keys_and_ends_with_its_layer() {
         turned.heading != moved.heading && turned.tilt > moved.tilt,
         "{turned:?}"
     );
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle);
     window.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -194,12 +204,12 @@ fn the_scene_follows_drags_the_wheel_and_the_keys_and_ends_with_its_layer() {
     let layer = app(&mut window).map.layers()[0].id();
     app(&mut window).map.layer_mut(layer).unwrap().is_visible = false;
     window.run_steps(2);
-    assert!(app(&mut window).scene.is_some());
+    assert!(app(&mut window).here.scene.is_some());
     app(&mut window).map.layer_mut(layer).unwrap().is_visible = true;
     click(&mut window, "3D");
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).here.scene.is_none());
     click(&mut window, "3D");
-    assert!(app(&mut window).scene.is_some());
+    assert!(app(&mut window).here.scene.is_some());
 }
 
 /// Clicks on the map at a point of the window, as a person does: the pointer comes there first. Long enough after the last
@@ -217,8 +227,8 @@ fn click_at(window: &mut Window, at: egui::Pos2) {
 /// The place on the ground under a point of the window, as the last frame showed it.
 fn ground_at(window: &mut Window, at: egui::Pos2) -> (f64, f64) {
     let app = app(window);
-    let ground = app.scene.as_ref().unwrap().in_sight.clone().unwrap();
-    ground.place(app.canvas, at).unwrap().0
+    let ground = app.here.scene.as_ref().unwrap().in_sight.clone().unwrap();
+    ground.place(app.here.canvas, at).unwrap().0
 }
 
 /// Whether the window is white at a point, as the marks of the tools are in their middle.
@@ -234,7 +244,7 @@ fn is_white(window: &mut Window, at: egui::Pos2) -> bool {
 #[test]
 fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none() {
     let (_folder, mut window) = hills_in_3d();
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     // Below the middle, on the hills.
     let at = canvas.center() + vec2(-60.0, 90.0);
     window.hover_at(at);
@@ -259,6 +269,7 @@ fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none()
         other => panic!("{other:?}"),
     };
     let ground = app(&mut window)
+        .here
         .scene
         .as_ref()
         .unwrap()
@@ -276,6 +287,7 @@ fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none()
     let sky = canvas.left_top() + vec2(20.0, 150.0);
     assert!(
         app(&mut window)
+            .here
             .scene
             .as_ref()
             .unwrap()
@@ -290,7 +302,7 @@ fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none()
     assert_eq!(app(&mut window).identified.as_ref().unwrap().place(), place);
     // On the flat map, the mark is at the same place.
     click(&mut window, "3D");
-    let view = app(&mut window).view.unwrap();
+    let view = app(&mut window).here.view.unwrap();
     let flat = view.to_window(canvas, place);
     assert!(is_white(&mut window, flat));
 }
@@ -298,7 +310,7 @@ fn a_click_on_the_ground_asks_for_the_values_there_and_one_on_the_sky_for_none()
 #[test]
 fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
     let (_folder, mut window) = hills_in_3d();
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     let measure = |window: &mut Window, tool: &str| {
         click(window, tool);
         let corners = [vec2(-120.0, 60.0), vec2(30.0, 130.0), vec2(150.0, 40.0)];
@@ -309,6 +321,7 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
         window.key_press(Key::Enter);
         window.run_steps(2);
         let places = app(window)
+            .here
             .measuring
             .as_ref()
             .unwrap()
@@ -322,7 +335,7 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
         }
         (corners, places)
     };
-    let whole = |window: &mut Window| app(window).measured.as_ref().unwrap().whole.unwrap();
+    let whole = |window: &mut Window| app(window).here.measured.as_ref().unwrap().whole.unwrap();
     let (corners, places) = measure(&mut window, "Measure length");
     let length = whole(&mut window);
     assert_eq!(
@@ -332,7 +345,7 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
     assert!(length.in_metres && length.value > 100.0, "{length:?}");
     let (bearing, angle) = {
         let app = app(&mut window);
-        let measured = app.measured.as_ref().unwrap();
+        let measured = app.here.measured.as_ref().unwrap();
         let ruler = &app.ruler.as_ref().unwrap().1;
         assert_eq!(measured.bearing, ruler.bearing(places[1], places[2]));
         assert_eq!(measured.angle, ruler.angle(places[0], places[1], places[2]));
@@ -343,15 +356,19 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
     assert!(is_white(&mut window, corners[0]));
     // On the flat map, it goes on as it was.
     click(&mut window, "3D");
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).here.scene.is_none());
     assert_eq!(whole(&mut window), length);
-    let view = app(&mut window).view.unwrap();
+    let view = app(&mut window).here.view.unwrap();
     assert!(is_white(&mut window, view.to_window(canvas, places[0])));
 
     // And back in 3D, so does an area.
     click(&mut window, "3D");
     wait(&mut window, "tiles with heights", |app| {
-        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+        app.here
+            .scene
+            .as_ref()
+            .is_some_and(|scene| scene.has_tiles())
+            && is_quiet(app)
     });
     assert_eq!(whole(&mut window), length);
     let (_, places) = measure(&mut window, "Measure area");
@@ -373,7 +390,7 @@ fn a_tool_that_works_on_the_flat_map_ends_the_3d_view_and_the_3d_view_ends_it() 
         crate::app::scene3d::card(),
         [1000.0, 700.0],
     );
-    let is_3d = |window: &mut Window| app(window).scene.is_some();
+    let is_3d = |window: &mut Window| app(window).here.scene.is_some();
     // The rectangle of Export, drawn first and drawn again.
     click(&mut window, "More for map");
     click(&mut window, "Export");
@@ -401,14 +418,14 @@ fn a_tool_that_works_on_the_flat_map_ends_the_3d_view_and_the_3d_view_ends_it() 
     assert!(!is_3d(&mut window));
     click(&mut window, "3D");
     window.run_steps(4);
-    assert!(is_3d(&mut window) && app(&mut window).comparing.is_none());
+    assert!(is_3d(&mut window) && app(&mut window).here.comparing.is_none());
 }
 
 /// The colour in the middle of the map, as it is drawn now.
 fn middle(window: &mut Window) -> [u8; 4] {
     wait(window, "the tiles", is_quiet);
     window.run_steps(2);
-    let canvas = app(window).canvas;
+    let canvas = app(window).here.canvas;
     let picture = window.render().unwrap();
     if let Some(folder) = std::env::var_os("GEOTIFFY_TEST_PICTURES") {
         let count = std::fs::read_dir(&folder).unwrap().count();
@@ -438,7 +455,7 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     );
     // The top raster gives the heights, of one band; the square lies over them.
     let names = |window: &mut Window, layer| app(window).map.layer(layer).unwrap().name.clone();
-    let scene = |window: &mut Window| app(window).scene.as_ref().unwrap().layer;
+    let scene = |window: &mut Window| app(window).here.scene.as_ref().unwrap().layer;
     let heights = scene(&mut window);
     assert_eq!(names(&mut window, heights), "map");
     let fields_layer = app(&mut window).map.layers()[0].id();
@@ -451,7 +468,7 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     let bare = middle(&mut window);
     assert!(covered != bare, "{covered:?}");
     // Unlit, the ground shows the colours of the layers as they are.
-    app(&mut window).scene.as_mut().unwrap().is_lit = false;
+    app(&mut window).here.scene.as_mut().unwrap().is_lit = false;
     let unlit = middle(&mut window);
     assert!(unlit != bare, "{unlit:?}");
     // Another layer gives them, from the same place.
@@ -464,7 +481,7 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
         (after.target, after.heading, after.tilt),
         (before.target, before.heading, before.tilt)
     );
-    assert!(!app(&mut window).scene.as_ref().unwrap().is_lit);
+    assert!(!app(&mut window).here.scene.as_ref().unwrap().is_lit);
     // Without it, the one left gives them; without any, the map is flat again.
     let context = window.ctx.clone();
     app(&mut window).act(crate::app::layers::Action::Remove(other), &context, None);
@@ -474,7 +491,7 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     app(&mut window).act(crate::app::layers::Action::Remove(heights), &context, None);
     wait(&mut window, "the layer gone", is_quiet);
     window.run_steps(2);
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).here.scene.is_none());
 }
 
 /// Saves the 3D view as the menu does, without the dialog. Gives its pixels, size and credits, and what the window says.
@@ -500,7 +517,7 @@ fn save_3d(window: &mut Window, file: &Path) -> (Vec<u8>, (u32, u32), Vec<String
 #[test]
 fn a_picture_of_the_3d_view_is_what_the_window_shows() {
     let (folder, mut window) = hills_in_3d();
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     let shown = window.render().unwrap();
     let scale = shown.width() as f32 / 1000.0;
     let file = folder.path().join("view.png");
@@ -546,7 +563,7 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
         window.key_press(key);
     }
     wait(&mut window, "the tiles", is_quiet);
-    let scene = app(&mut window).scene.as_mut().unwrap();
+    let scene = app(&mut window).here.scene.as_mut().unwrap();
     scene.ground.exaggeration = 3.0;
     scene.is_lit = false;
     let camera = scene.camera;
@@ -563,19 +580,23 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     );
     // Seeing it in 2D or in 3D is no change to the project.
     assert!(!app(&mut window).project_has_changes());
-    app(&mut window).scene = None;
+    app(&mut window).here.scene = None;
     assert!(!app(&mut window).project_has_changes());
 
     app(&mut window).new_map(&context);
     app(&mut window).waiting.push_back(file.clone());
     wait(&mut window, "the project", |app| {
-        is_quiet(app) && app.scene.is_some()
+        is_quiet(app) && app.here.scene.is_some()
     });
     wait(&mut window, "tiles with heights", |app| {
-        app.scene.as_ref().is_some_and(|scene| scene.has_tiles()) && is_quiet(app)
+        app.here
+            .scene
+            .as_ref()
+            .is_some_and(|scene| scene.has_tiles())
+            && is_quiet(app)
     });
     window.run_steps(2);
-    let scene = app(&mut window).scene.as_ref().unwrap();
+    let scene = app(&mut window).here.scene.as_ref().unwrap();
     let opened = scene.camera;
     assert_eq!((scene.ground.exaggeration, scene.is_lit), (3.0, false));
     let heights = scene.layer;
@@ -595,7 +616,7 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     // Without a graphics card, it opens flat, and says why.
     let mut flat = open(&[&file]);
     flat.run_steps(4);
-    assert!(app(&mut flat).scene.is_none());
+    assert!(app(&mut flat).here.scene.is_none());
     assert_eq!(app(&mut flat).map.layers().len(), 2);
     assert!(app(&mut flat).waiting_scene.is_none());
     let says = |window: &mut Window, why: &str| {
@@ -620,11 +641,107 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     wait(&mut window, "the project", |app| {
         is_quiet(app) && app.waiting_scene.is_none() && !app.map.layers().is_empty()
     });
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).here.scene.is_none());
     says(
         &mut window,
         "takes its heights from a layer that cannot be shown",
     );
+}
+
+#[test]
+fn a_project_keeps_two_views_with_their_split_themes_and_places_and_the_second_opens_in_3d() {
+    let (folder, mut window) = hills_in_3d();
+    super::themes::open_themes(&mut window);
+    super::themes::new_theme(&mut window, "All");
+    // A copy below, in 3D; the first, still in use, goes flat.
+    click(&mut window, "Split");
+    click(&mut window, "Below");
+    window.run_steps(4);
+    click(&mut window, "3D");
+    window
+        .get_all_by_label("Follow the other view")
+        .next()
+        .unwrap()
+        .click();
+    let state = app(&mut window);
+    state.here.theme = Some("All".into());
+    let second = state.second.as_mut().unwrap();
+    second.share = 0.3;
+    second.other.theme = Some("All".into());
+    wait(&mut window, "the views", |app| {
+        is_quiet(app) && app.here.scene.is_none()
+    });
+    let context = window.ctx.clone();
+    let file = folder.path().join("views.geotiffy");
+    let chosen = file.clone();
+    app(&mut window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(&mut window, "the project", is_quiet);
+    let saved = Project::load(&file).unwrap();
+    assert!(saved.scene.is_none());
+    assert_eq!(saved.views.theme.as_deref(), Some("All"));
+    let second = saved.views.second.clone().unwrap();
+    assert_eq!(
+        (second.split, second.share, second.follows),
+        (geotiffy_core::ProjectSplit::Below, 0.3, true)
+    );
+    assert_eq!(second.theme.as_deref(), Some("All"));
+    let camera = second.scene.unwrap().camera;
+    assert_eq!(second.scene.unwrap().heights, 0);
+    // How the window is shared is no change to the project.
+    assert!(!app(&mut window).project_has_changes());
+    app(&mut window).second.as_mut().unwrap().share = 0.6;
+    assert!(!app(&mut window).project_has_changes());
+
+    app(&mut window).new_map(&context);
+    assert!(app(&mut window).second.is_none());
+    // From one view, which takes a window of another shape.
+    window.set_size(vec2(1000.0, 500.0));
+    window.run_steps(2);
+    app(&mut window).waiting.push_back(file.clone());
+    wait(&mut window, "the project in two views", |app| {
+        let other = app
+            .second
+            .as_ref()
+            .and_then(|second| second.other.scene.as_ref());
+        is_quiet(app) && other.is_some_and(|scene| scene.has_tiles())
+    });
+    window.run_steps(2);
+    let state = app(&mut window);
+    assert!(state.here.scene.is_none());
+    assert_eq!(state.here.theme.as_deref(), Some("All"));
+    let opened = state.second.as_ref().unwrap();
+    assert_eq!(
+        (opened.split, opened.share, opened.follows),
+        (crate::app::views::Split::Below, 0.3, true)
+    );
+    assert_eq!(opened.other.theme.as_deref(), Some("All"));
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
+    let scene = opened.other.scene.as_ref().unwrap();
+    let opened_camera = scene.camera;
+    assert!(
+        near(opened_camera.target.0, camera.target.0)
+            && near(opened_camera.target.1, camera.target.1)
+            && near(opened_camera.heading, camera.heading)
+            && near(opened_camera.tilt, camera.tilt)
+            && near(opened_camera.distance, camera.distance),
+        "{opened_camera:?} {camera:?}"
+    );
+    // The first view shows the whole of the place it showed, and no more than its new shape needs.
+    let (seen, wanted) = (
+        state.here.view.unwrap().area(state.here.canvas),
+        saved.view.unwrap(),
+    );
+    let close = |one: f64, other: f64| (one - other).abs() < 1e-3 * other.abs();
+    let fits = |seen: f64, wanted: f64| seen >= wanted * (1.0 - 1e-3);
+    assert!(
+        close(seen.centre().0, wanted.centre().0)
+            && close(seen.centre().1, wanted.centre().1)
+            && fits(seen.width(), wanted.width())
+            && fits(seen.height(), wanted.height())
+            && (close(seen.width(), wanted.width()) || close(seen.height(), wanted.height())),
+        "{seen:?} {wanted:?}"
+    );
+    assert!(!state.project_has_changes());
 }
 
 #[test]
@@ -651,7 +768,13 @@ fn the_scale_of_the_3d_view_is_that_at_the_camera_target_and_follows_its_distanc
     let near = app(&mut window).scale_now().expect("a scale in 3D");
     let shown = format!("1:{}", crate::app::status::three_digits(near));
     window.get_by_label(&shown);
-    app(&mut window).scene.as_mut().unwrap().camera.distance *= 2.0;
+    app(&mut window)
+        .here
+        .scene
+        .as_mut()
+        .unwrap()
+        .camera
+        .distance *= 2.0;
     window.run_steps(3);
     let far = app(&mut window).scale_now().unwrap();
     // The camera looks down at a slant, so twice as far is about, not exactly, twice the scale.
@@ -669,7 +792,7 @@ fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
         service.url = server.url();
     }
     // The hills give the heights but are not shown, so that the ground is bare.
-    let hills = app(&mut window).scene.as_ref().unwrap().layer;
+    let hills = app(&mut window).here.scene.as_ref().unwrap().layer;
     app(&mut window).map.layer_mut(hills).unwrap().is_visible = false;
     let bare = middle(&mut window);
     assert!(server.requests().is_empty());
@@ -703,7 +826,7 @@ fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
 fn pixels_of(window: &mut Window, colour: [u8; 3]) -> usize {
     wait(window, "the tiles", is_quiet);
     window.run_steps(2);
-    let canvas = app(window).canvas;
+    let canvas = app(window).here.canvas;
     let picture = window.render().unwrap();
     let scale = picture.width() as f32 / 1000.0;
     let (west, north) = (
@@ -771,7 +894,7 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
         crate::app::scene3d::card(),
         [1000.0, 700.0],
     );
-    app(&mut window).scene.as_mut().unwrap().is_lit = false;
+    app(&mut window).here.scene.as_mut().unwrap().is_lit = false;
     let layer = app(&mut window).map.layers()[0].id();
     let context = window.ctx.clone();
     let restyle = |window: &mut Window, change: &dyn Fn(&mut VectorStyle)| {
@@ -792,7 +915,7 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
     assert_eq!(pixels_of(&mut window, MAGENTA), 0);
     let left_out = |window: &mut Window| {
         let shown = &app(window).vectors[&layer];
-        shown.left_out.as_deref().cloned()
+        shown.left_out[0].as_deref().cloned()
     };
     assert_eq!(left_out(&mut window), Some(vec![true, false]));
     let first = shapes_on_card(&mut window, layer);
@@ -884,8 +1007,9 @@ fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_a
     wait(&mut window, "the shapes", is_quiet);
     window.run_steps(2);
 
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     let shown = app(&mut window)
+        .here
         .scene
         .as_ref()
         .unwrap()
@@ -898,6 +1022,7 @@ fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_a
     );
     // The deep point lies in the window, but the hills are in front of it.
     let ground = app(&mut window)
+        .here
         .scene
         .as_ref()
         .unwrap()
@@ -952,7 +1077,7 @@ fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
         [1000.0, 700.0],
     );
     let layer = app(&mut window).map.layers()[0].id();
-    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out.clone();
+    let left_out = |window: &mut Window| app(window).vectors[&layer].left_out[0].clone();
     assert!(left_out(&mut window).is_some());
     assert!(
         window
@@ -961,7 +1086,7 @@ fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
     );
 
     // Drawn anew with room for fewer pieces than it has.
-    app(&mut window).scene.as_mut().unwrap().most_lifted = 10;
+    app(&mut window).here.scene.as_mut().unwrap().most_lifted = 10;
     let context = window.ctx.clone();
     let LayerData::Vector(vector) = &app(&mut window).map.layer(layer).unwrap().data else {
         panic!("not a vector");
@@ -1006,7 +1131,7 @@ fn frame_times() {
             times.sort_by(f64::total_cmp);
             (times[times.len() / 2], times[times.len() * 9 / 10])
         };
-        let kept = app(&mut window).scene.as_ref().unwrap().kept_count();
+        let kept = app(&mut window).here.scene.as_ref().unwrap().kept_count();
         println!(
             "{file} on {adapter}: frame {:.1?} ms, drawing {:.1?} ms (median, 90%), {kept} tiles kept",
             middle(&mut frames),
@@ -1034,8 +1159,8 @@ fn water_fills_the_hollow_clicked_on_the_ground_and_lies_over_it() {
     click(&mut window, "More for map");
     click(&mut window, "Analyse");
     choose(&mut window, "Tool:", "Fill with water");
-    assert!(app(&mut window).scene.is_some());
-    let at = app(&mut window).canvas.center() + vec2(0.0, 40.0);
+    assert!(app(&mut window).here.scene.is_some());
+    let at = app(&mut window).here.canvas.center() + vec2(0.0, 40.0);
     let place = ground_at(&mut window, at);
     click_at(&mut window, at);
     wait(&mut window, "the water", is_quiet);
@@ -1080,7 +1205,7 @@ fn what_an_eye_sees_lies_over_the_ground_where_it_is_clicked() {
     click(&mut window, "More for map");
     click(&mut window, "Analyse");
     choose(&mut window, "Tool:", "Viewshed");
-    let at = app(&mut window).canvas.center() + vec2(0.0, 40.0);
+    let at = app(&mut window).here.canvas.center() + vec2(0.0, 40.0);
     let place = ground_at(&mut window, at);
     click_at(&mut window, at);
     wait(&mut window, "the viewshed", is_quiet);
@@ -1131,9 +1256,9 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     click(&mut window, "Analyse");
     choose(&mut window, "Tool:", "Water flow");
     choose(&mut window, "Ask:", "What drains to here?");
-    assert!(app(&mut window).scene.is_some());
+    assert!(app(&mut window).here.scene.is_some());
     // The first click works out the flow, and finds what drains to the place under it.
-    let at = app(&mut window).canvas.center() + vec2(0.0, 40.0);
+    let at = app(&mut window).here.canvas.center() + vec2(0.0, 40.0);
     let place = ground_at(&mut window, at);
     click_at(&mut window, at);
     wait(&mut window, "the flow", is_quiet);
@@ -1145,7 +1270,7 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     };
     assert!(watershed.cells >= 1);
     assert!(app(&mut window).flow_shown().is_some());
-    assert!(app(&mut window).scene.is_some());
+    assert!(app(&mut window).here.scene.is_some());
 
     // The way of the water starts under the pointer on the ground.
     choose(&mut window, "Ask:", "Where does water from here go?");
@@ -1190,7 +1315,7 @@ fn height_of_hills(path: &Path, place: (f64, f64)) -> f64 {
 fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_new_corners_do_too() {
     let (folder, hills) = hills();
     let mut window = in_3d(&[&hills], crate::app::scene3d::card(), [1000.0, 700.0]);
-    let first = app(&mut window).canvas.center();
+    let first = app(&mut window).here.canvas.center();
     // A line on the hills below the middle and to the left, with heights of its own, where the map stays once the panel
     // "Edit" narrows it.
     let ends = [first + vec2(-200.0, 100.0), first + vec2(-100.0, 100.0)];
@@ -1220,12 +1345,13 @@ fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_ne
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Corners");
     window.run_steps(4);
-    assert!(app(&mut window).scene.is_some(), "the 3D view ended");
-    let canvas = app(&mut window).canvas;
+    assert!(app(&mut window).here.scene.is_some(), "the 3D view ended");
+    let canvas = app(&mut window).here.canvas;
     let at = |by: egui::Vec2| canvas.center() + by;
 
     // Selected with a click on the middle of the line, and its east end dragged down.
     let ground = app(&mut window)
+        .here
         .scene
         .as_ref()
         .unwrap()
@@ -1269,9 +1395,94 @@ fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_ne
     }
     // The tool stays chosen from the flat map into the 3D view.
     click(&mut window, "3D");
-    assert!(app(&mut window).scene.is_none());
+    assert!(app(&mut window).here.scene.is_none());
     click(&mut window, "3D");
     window.run_steps(4);
     let tool = app(&mut window).editing.shapes.tool;
     assert_eq!(tool, Some(crate::app::editing::shapes::Tool::Add));
+}
+
+#[test]
+fn a_map_beside_a_3d_view_follows_it_both_ways_and_marks_its_camera() {
+    let (_folder, mut window) = hills_in_3d();
+    click(&mut window, "Split");
+    click(&mut window, "Beside");
+    window.run_steps(4);
+    // The copy is in 3D too, with the same camera. Its height follows the ground as each view has read it.
+    let copied = (app(&mut window).second.as_ref())
+        .and_then(|second| Some(second.other.scene.as_ref()?.camera));
+    let without_height = |camera: geotiffy_core::Camera| geotiffy_core::Camera {
+        height: 0.0,
+        ..camera
+    };
+    assert_eq!(
+        copied.map(without_height),
+        Some(without_height(camera(&mut window)))
+    );
+    // The view in use becomes a map, and the views follow each other.
+    click(&mut window, "3D");
+    assert!(app(&mut window).here.scene.is_none());
+    window
+        .get_all_by_label("Follow the other view")
+        .next()
+        .unwrap()
+        .click();
+    window.run_steps(4);
+    let other_place = |window: &mut Window| app(window).second.as_ref().unwrap().other.canvas;
+    let map_place = app(&mut window).here.canvas;
+
+    // A drag in the 3D view moves where it looks, and the map has its middle there.
+    let before = copied.unwrap().target;
+    let from = other_place(&mut window).center();
+    drag_at(&mut window, from, PointerButton::Primary, vec2(80.0, 40.0));
+    let app_now = app(&mut window);
+    assert_eq!(app_now.here.number, 1);
+    let target = app_now.here.scene.as_ref().unwrap().camera.target;
+    assert_ne!(target, before);
+    let map = app_now.second.as_ref().unwrap().other.view.unwrap();
+    assert_eq!(map.centre, target);
+
+    // A drag on the map moves where the 3D view looks, and the map marks its camera, behind the place it looks at.
+    drag_at(
+        &mut window,
+        map_place.center(),
+        PointerButton::Primary,
+        vec2(-50.0, 0.0),
+    );
+    let app_now = app(&mut window);
+    assert_eq!(app_now.here.number, 0);
+    let centre = app_now.here.view.unwrap().centre;
+    let scene = app_now
+        .second
+        .as_ref()
+        .unwrap()
+        .other
+        .scene
+        .as_ref()
+        .unwrap();
+    assert_eq!(scene.camera.target, centre);
+    let (eye, looked_at) = app_now.camera_of_other().unwrap();
+    assert_eq!(looked_at, centre);
+    // Seen from the south, tilted: the eye is south of the place.
+    assert!(eye.1 < centre.1 - 1.0, "{eye:?} {centre:?}");
+}
+
+/// Drags from a place of the window by `by`, in steps, with a button.
+fn drag_at(window: &mut Window, from: egui::Pos2, button: PointerButton, by: egui::Vec2) {
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    window.hover_at(from);
+    window.step();
+    window.event(press(from, true));
+    window.step();
+    for step in 1..=4 {
+        window.hover_at(from + by * step as f32 / 4.0);
+        window.step();
+    }
+    window.event(press(from + by, false));
+    window.run_steps(2);
 }

@@ -517,6 +517,52 @@ def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights
     assert "scene" not in kept and kept["geotiffy_project"] == 2
 
 
+def test_a_project_keeps_the_two_views_of_the_window_with_what_they_still_can_show(hills, island, tmp_path):
+    file = tmp_path / "site.geotiffy"
+    project = geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)])
+    project.themes["All"] = project.theme()
+    project.themes["Hills"] = project.theme()
+    project.save(file)
+    # As the window saves them: a second view below, in 3D over hills.tif with its own theme.
+    document = json.loads(file.read_text("utf-8"))
+    other = {
+        "view": {"west": 400.0, "south": 500.0, "east": 700.0, "north": 800.0},
+        "scene": {
+            "layer": 2,
+            "target": [500.0, 600.0],
+            "height": 12.5,
+            "heading": 45.0,
+            "tilt": 30.0,
+            "distance": 800.0,
+            "exaggeration": 2.5,
+            "light": False,
+        },
+        "theme": "Hills",
+    }
+    document["theme"] = "All"
+    document["views"] = {"split": "below", "share": 0.25, "follows": True, "other": other}
+    file.write_text(json.dumps(document), "utf-8")
+
+    opened = geotiffy.open_project(file)
+    opened.layers.reverse()
+    again = tmp_path / "again.geotiffy"
+    opened.save(again)
+    kept = json.loads(again.read_text("utf-8"))
+    assert kept["geotiffy_project"] == 7
+    assert kept["theme"] == "All"
+    kept_other = kept["views"].pop("other")
+    assert kept["views"] == {"split": "below", "share": 0.25, "follows": True}
+    assert kept_other["view"] == other["view"]
+    assert (kept_other["scene"]["layer"], kept_other["theme"]) == (1, "Hills")
+    # Without its theme, the view shows the map as it is; without the layer of its heights, it is flat.
+    del opened.themes["Hills"]
+    opened.layers.pop(0)
+    opened.save(again, overwrite=True)
+    kept = json.loads(again.read_text("utf-8"))
+    assert kept["theme"] == "All"
+    assert kept["views"]["other"] == {"view": other["view"]}
+
+
 def test_a_project_alone_never_connects_to_the_addresses_it_names(tiles, island, tmp_path):
     path = tmp_path / "site.geotiffy"
     mine = geotiffy.Basemap("Mine", tiles.url + "?key=secret")

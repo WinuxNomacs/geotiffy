@@ -10,8 +10,8 @@ use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
     Area, CELLS, Camera, Crs, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
     In3d, Label, LayerData, LayerId, Light, MOST_TILT, Picture, PlacedFeatures, PlacedRaster,
-    Ruler, Service, ShapeKind, Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, hit,
-    tiles_in_sight,
+    Ruler, Service, ShapeKind, Shapes3d, Sight, Styled, Surface, TileGrid, TilePlace, VectorStyle,
+    hit, tiles_in_sight,
 };
 
 use super::App;
@@ -19,7 +19,7 @@ use super::background::{self, Background, Kind};
 use super::basemaps::Basemaps;
 use super::files::LayerFile;
 use super::jobs::Job;
-use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
+use super::reader::{Drawn, Look, TILE, TileKey, Version, Wanted};
 
 pub use gpu::Held;
 
@@ -125,6 +125,8 @@ struct KeptShapes {
 
 /// The 3D view of the map, over the heights of one raster layer.
 pub struct Scene {
+    /// The number of the view that it is shown in.
+    pub number: usize,
     /// The layer of the heights.
     pub layer: LayerId,
     band: usize,
@@ -199,6 +201,7 @@ impl Scene {
             exaggeration: 1.0,
         };
         Scene {
+            number: 0,
             layer,
             band,
             version,
@@ -407,6 +410,7 @@ impl Scene {
     fn key(&self, layer: LayerId, place: TilePlace) -> TileKey {
         TileKey {
             layer,
+            look: Look::View(self.number),
             level: place.level,
             x: place.x,
             y: place.y,
@@ -706,6 +710,7 @@ impl Scene {
         response: &egui::Response,
         window: Rect,
         background: Background,
+        has_keys: bool,
     ) -> Vec<Wanted> {
         let context = ui.ctx().clone();
         let pixels_per_point = f64::from(context.pixels_per_point());
@@ -717,7 +722,7 @@ impl Scene {
                 .round()
                 .max(1.0),
         );
-        self.follow_input(ui, response, window);
+        self.follow_input(ui, response, window, has_keys);
         // Those that the renderer has let go are read again.
         let on_card = self
             .on_card
@@ -807,7 +812,7 @@ impl Scene {
             if made.size() == 0 {
                 continue;
             }
-            let key = (shapes_key(*layer), *version);
+            let key = (shapes_key(*layer, self.number), *version);
             shapes.push((key, made.clone()));
             let target = self.camera.target;
             let (across, down) = self.ground.metres_per_unit;
@@ -831,7 +836,7 @@ impl Scene {
                 file: 0,
                 style: number,
             };
-            let key = (water_key(self.layer), version);
+            let key = (water_key(self.layer, self.number), version);
             shapes.push((key, water.clone()));
             let target = self.camera.target;
             let (across, down) = self.ground.metres_per_unit;
@@ -855,6 +860,7 @@ impl Scene {
             backdrop: self.backdrop(background, ui.visuals().dark_mode),
             size: (size.0 as u32, size.1 as u32),
             read: self.to_read.take(),
+            number: self.number,
         };
         let callback = egui_wgpu::Callback::new_paint_callback(window, paint);
         ui.painter().with_clip_rect(window).add(callback);
@@ -866,7 +872,7 @@ impl Scene {
                 true => format!("Part of it cannot be shown: {problem}"),
                 false => problem.clone(),
             };
-            egui::Area::new(egui::Id::unique("problem in 3D"))
+            egui::Area::new(egui::Id::unique(("problem in 3D", self.number)))
                 .fixed_pos(window.left_bottom() + egui::vec2(8.0, -40.0))
                 .show(&context, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
@@ -884,7 +890,8 @@ impl Scene {
     /// Dragging moves the ground with the pointer, dragging with the other button turns and tilts the camera, and the
     /// wheel goes nearer to or further from the place under the pointer. The keys do the same as on the 2D map, and turn
     /// and tilt.
-    fn follow_input(&mut self, ui: &Ui, response: &egui::Response, window: Rect) {
+    /// Without `has_keys`, the keys are for the other view.
+    fn follow_input(&mut self, ui: &Ui, response: &egui::Response, window: Rect, has_keys: bool) {
         let aspect = f64::from(window.width()) / f64::from(window.height().max(1.0));
         let sight = self.camera.sight(aspect);
         if response.dragged_by(egui::PointerButton::Primary) && !self.is_held {
@@ -921,7 +928,7 @@ impl Scene {
                 self.zoom(factor, self.pointed);
             }
         }
-        if ui.memory(|memory| memory.focused().is_some()) {
+        if !has_keys || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
         let pressed = |key: egui::Key| ui.input(|input| input.key_pressed(key));
@@ -1051,7 +1058,7 @@ impl Scene {
         let response = ui
             .interact(
                 rect,
-                egui::Id::unique("compass in 3D"),
+                egui::Id::unique(("compass in 3D", self.number)),
                 egui::Sense::click(),
             )
             .on_hover_text("North. Click to turn north up");
@@ -1293,10 +1300,29 @@ impl App {
     /// Shows the map in 3D over the heights of a layer, in place of the 2D map. A 3D view that is shown already keeps its
     /// camera and its settings.
     pub(super) fn start_scene(&mut self, layer: LayerId) {
+        let number = self.here.number;
+        let Some(scene) = self.new_scene(layer, self.here.scene.as_ref(), number) else {
+            return;
+        };
+        self.here.scene = Some(scene);
+        // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
+        let tool = self.editing.shapes.tool;
+        self.stop_drawing_but(None);
+        self.editing.shapes.tool = tool;
+        self.end_comparing();
+    }
+
+    /// A 3D view over the heights of a layer, for the view with `number`, with the camera and the settings of `like`.
+    pub(super) fn new_scene(
+        &self,
+        layer: LayerId,
+        like: Option<&Scene>,
+        number: usize,
+    ) -> Option<Scene> {
         let (Some(position), Some(shown), Some(division)) =
             (self.position(layer), self.shown.get(&layer), self.division)
         else {
-            return;
+            return None;
         };
         let band = match self.map.layer(layer).map(|layer| &layer.data) {
             Some(LayerData::Raster(raster)) => raster.style.bands().first().copied(),
@@ -1313,7 +1339,7 @@ impl App {
             ruler,
             on_card,
         );
-        if let Some(before) = &self.scene {
+        if let Some(before) = like {
             scene.camera = Camera {
                 height: scene.camera.height,
                 ..before.camera
@@ -1321,17 +1347,13 @@ impl App {
             scene.ground.exaggeration = before.ground.exaggeration;
             scene.is_lit = before.is_lit;
         }
-        self.scene = Some(scene);
-        // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
-        let tool = self.editing.shapes.tool;
-        self.stop_drawing_but(None);
-        self.editing.shapes.tool = tool;
-        self.end_comparing();
+        scene.number = number;
+        Some(scene)
     }
 
     /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
     pub(super) fn show_3d_tools(&mut self, ui: &mut Ui) {
-        let is_on = self.scene.is_some();
+        let is_on = self.here.scene.is_some();
         let first = self.first_heights();
         let hint = match (self.scene_card.is_some(), first) {
             (false, _) => "The 3D view needs a graphics card that Geotiffy draws with",
@@ -1349,12 +1371,12 @@ impl App {
             .clicked()
         {
             match (is_on, first) {
-                (true, _) => self.scene = None,
+                (true, _) => self.here.scene = None,
                 (false, Some(first)) => self.start_scene(first),
                 (false, None) => {}
             }
         }
-        let Some(scene) = &self.scene else {
+        let Some(scene) = &self.here.scene else {
             return;
         };
         let chosen = scene.layer;
@@ -1382,7 +1404,7 @@ impl App {
         if let Some(picked) = picked {
             self.start_scene(picked);
         }
-        let Some(scene) = &mut self.scene else {
+        let Some(scene) = &mut self.here.scene else {
             return;
         };
         keep_together(ui, ui.spacing().slider_width + 130.0);
@@ -1406,7 +1428,7 @@ impl App {
                 LayerData::Raster(_) => {
                     let shown = self.shown.get(&id)?;
                     let extent = shown.position.as_ref().ok()?.extent;
-                    let version = shown.version;
+                    let (_, version) = self.look_in_view(id, shown.version);
                     Some(Draped {
                         layer: id,
                         version,
@@ -1418,11 +1440,16 @@ impl App {
                 }
                 LayerData::Vector(vector) => {
                     let (extent, shown) = (self.vector_extent(id)?, self.vectors.get(&id)?);
+                    let style = match self.style_in_view(id) {
+                        Some(Styled::Vector(style)) => &**style,
+                        _ => &vector.style,
+                    };
                     // Half a line, or half a point, lies beyond the extent.
-                    let beyond = f64::from(vector.style.width.max(vector.style.size)) + 4.0;
+                    let beyond = f64::from(style.width.max(style.size)) + 4.0;
+                    let (_, version) = self.look_in_view(id, shown.version);
                     Some(Draped {
                         layer: id,
-                        version: shown.version,
+                        version,
                         opacity,
                         extent,
                         beyond,
@@ -1465,9 +1492,13 @@ impl App {
             let LayerData::Vector(vector) = &layer.data else {
                 return None;
             };
+            let style = match self.style_in_view(layer.id()) {
+                Some(Styled::Vector(style)) => &**style,
+                _ => &vector.style,
+            };
             let shown = self.vectors.get(&layer.id())?;
             let features = shown.placed.as_ref().ok()?.clone();
-            if vector.style.in_3d == In3d::OnGround {
+            if style.in_3d == In3d::OnGround {
                 return None;
             }
             // For polygons raised from the ground, and for heights above it.
@@ -1475,7 +1506,7 @@ impl App {
             let ground = heights.map(|heights| (heights.file.clone(), map, scene.band));
             let made_of = MadeOf {
                 file: shown.version.file,
-                style: super::vectors::in_pixels(vector.style.clone(), self.pixels_per_point),
+                style: super::vectors::in_pixels(style.clone(), self.pixels_per_point),
                 ground: ground.as_ref().map(|_| scene.version.file),
                 metres_per_unit: scene.ground.metres_per_unit,
             };
@@ -1486,8 +1517,8 @@ impl App {
                 features,
                 opacity: layer.opacity,
                 ground,
-                label: vector.style.label.clone(),
-                point_size: vector.style.size,
+                label: style.label.clone(),
+                point_size: style.size,
                 most: scene.most_lifted,
             })
         });
@@ -1496,23 +1527,23 @@ impl App {
 
     /// The 3D view. When the layer of its heights is gone another gives them, and without one the map is flat again.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, map: &egui::Response, window: Rect) {
-        let Some(scene) = &self.scene else {
+        let Some(scene) = &self.here.scene else {
             return;
         };
         if !self.height_layers().contains(&scene.layer) {
             match self.first_heights() {
                 Some(other) => self.start_scene(other),
                 None => {
-                    self.scene = None;
-                    self.reader.want(Vec::new());
+                    self.here.scene = None;
+                    self.reader.want(self.here.number, Vec::new());
                     return;
                 }
             }
         }
-        if let Some(mut scene) = self.scene.take() {
+        if let Some(mut scene) = self.here.scene.take() {
             let liftings = self.liftings(&scene);
             scene.lift(ui.ctx(), liftings);
-            self.scene = Some(scene);
+            self.here.scene = Some(scene);
         }
         // What is drawn above the ground is left out of the pictures over it, with a new version of them.
         self.follow_lifted();
@@ -1521,7 +1552,7 @@ impl App {
         let water = (self.water_shown())
             .and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()))
             .or_else(|| Some(self.viewshed_shown()?.drawn(show).surface.clone()));
-        let Some(scene) = &mut self.scene else {
+        let Some(scene) = &mut self.here.scene else {
             return;
         };
         let Some(shown) = self.shown.get(&scene.layer) else {
@@ -1536,7 +1567,8 @@ impl App {
             .collect();
         scene.follow(shown.version, draped);
         scene.water = water;
-        let wanted = scene.show(ui, map, window, self.background);
+        scene.number = self.here.number;
+        let wanted = scene.show(ui, map, window, self.background, !self.drawing_other);
         // Basemaps draw their own tiles of the view, from those of their services.
         let (from_basemaps, wanted): (Vec<Wanted>, Vec<Wanted>) = (wanted.into_iter())
             .partition(|wanted| basemaps.iter().any(|(layer, _)| *layer == wanted.key.layer));
@@ -1548,10 +1580,10 @@ impl App {
                 (layer, service, wanted.copied().collect())
             })
             .collect();
-        self.reader.want(wanted);
+        self.reader.want(self.here.number, wanted);
         let map = self.shown_crs().cloned();
-        let drawn = self.basemaps.drape(&layers, map.as_ref(), ui.ctx());
-        if let Some(scene) = &mut self.scene {
+        let drawn = (self.basemaps).drape(self.here.number, &layers, map.as_ref(), ui.ctx());
+        if let Some(scene) = &mut self.here.scene {
             for drawn in drawn {
                 scene.take(drawn);
             }
@@ -1568,9 +1600,10 @@ pub(super) fn keep_together(ui: &mut Ui, width: f32) {
 }
 
 /// What the card knows the shapes of a vector layer by, with their version: no tile has this place.
-fn shapes_key(layer: LayerId) -> TileKey {
+fn shapes_key(layer: LayerId, number: usize) -> TileKey {
     TileKey {
         layer,
+        look: Look::View(number),
         level: i32::MAX,
         x: 0,
         y: 0,
@@ -1578,9 +1611,10 @@ fn shapes_key(layer: LayerId) -> TileKey {
 }
 
 /// What the card knows the surface of water by: neither a tile nor a vector layer has this place.
-fn water_key(layer: LayerId) -> TileKey {
+fn water_key(layer: LayerId, number: usize) -> TileKey {
     TileKey {
         layer,
+        look: Look::View(number),
         level: i32::MAX,
         x: 1,
         y: 0,
@@ -1773,6 +1807,8 @@ struct Paint {
     size: (u32, u32),
     /// Where to put the picture of the frame, when it is wanted.
     read: Option<PictureSlot>,
+    /// The number of the view it is drawn in.
+    number: usize,
 }
 
 impl egui_wgpu::CallbackTrait for Paint {
@@ -1812,20 +1848,22 @@ impl egui_wgpu::CallbackTrait for Paint {
             tiles: &self.tiles,
             lifted: &self.lifted,
         };
+        let number = self.number;
         match &self.read {
-            None => renderer.draw(device, queue, encoder, &view),
+            None => renderer.draw_in(number, device, queue, encoder, &view),
             // Drawn at once, so that it can be read back before the window is.
             Some(slot) => {
                 let mut own =
                     device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-                renderer.draw(device, queue, &mut own, &view);
-                let picture = renderer.read(device, queue, own);
+                renderer.draw_in(number, device, queue, &mut own, &view);
+                let picture = renderer.read_in(number, device, queue, own);
                 *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
             }
         }
-        if let Some((_, drawn)) = renderer.drawn() {
-            shower.show(device, drawn);
+        if let Some((_, drawn)) = renderer.drawn_in(number) {
+            shower.show(number, device, drawn);
         }
+        shower.keep_only(&renderer.views());
         Vec::new()
     }
 
@@ -1836,7 +1874,7 @@ impl egui_wgpu::CallbackTrait for Paint {
         resources: &egui_wgpu::CallbackResources,
     ) {
         if let Some(resources) = resources.get::<Resources>() {
-            resources.shower.paint(pass);
+            resources.shower.paint(self.number, pass);
         }
     }
 }

@@ -92,13 +92,20 @@ fn contour_lines_are_chosen_under_a_style_of_one_band_and_drawn_over_its_colours
 fn the_heavier_lines_carry_their_heights_in_a_picture_for_the_view() {
     let (_folder, mut window) = hills_in_style();
     let layer = app(&mut window).map.layers()[0].id();
-    assert_eq!(app(&mut window).labels.drawn(layer), None);
+    assert_eq!(app(&mut window).here.labels.drawn(layer), None);
     tick(&mut window, "Contour lines");
-    let view = app(&mut window).view.unwrap().area(app(&mut window).canvas);
-    assert_eq!(app(&mut window).labels.drawn(layer), Some((view, true)));
+    let view = app(&mut window)
+        .here
+        .view
+        .unwrap()
+        .area(app(&mut window).here.canvas);
+    assert_eq!(
+        app(&mut window).here.labels.drawn(layer),
+        Some((view, true))
+    );
     tick(&mut window, "Values on the heavier lines");
     assert!(!lines(&mut window).unwrap().has_labels);
-    assert_eq!(app(&mut window).labels.drawn(layer), None);
+    assert_eq!(app(&mut window).here.labels.drawn(layer), None);
 }
 
 #[test]

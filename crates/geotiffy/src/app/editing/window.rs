@@ -228,7 +228,7 @@ impl App {
     /// Only one tool at a time takes the clicks on the map. `panel` is the one that goes on, or else it is measuring.
     pub(in crate::app) fn stop_drawing_but(&mut self, panel: Option<usize>) {
         if panel.is_some() {
-            self.measuring = None;
+            self.here.measuring = None;
         }
         if panel != Some(EXPORT) {
             self.exporting.making.stop_drawing();

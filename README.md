@@ -253,6 +253,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Move up" and "Move down". A group is shown or hidden with all that is inside it, folded, renamed, ungrouped or removed with its
   layers. "Themes" in the same menu keeps the map as it looks under a name, a map theme: which layers and groups are shown, with their
   opacity and style, to be brought back with a click. Projects keep both, and `geotiffy picture --theme NAME` draws a theme.
+- "Split" on the toolbar shows a second view of the map, beside or below, each in 2D or in 3D and with a map theme of its own. The views
+  can follow each other, so that a flat map beside a 3D view shows where its camera is. Projects keep them.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in

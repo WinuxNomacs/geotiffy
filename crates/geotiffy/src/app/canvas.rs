@@ -5,43 +5,23 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Rect, RichText, Ui, vec2};
-use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId};
+use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId, Styled};
 
 use super::about::About;
 use super::measuring::{Kind, Measuring};
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
+use super::views::Split;
 use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
 
 impl App {
+    /// The views of the map, with what lies over them all: the toolbar, the credits, the messages.
     pub(super) fn show_map(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let window = ui.max_rect();
-        self.canvas = window;
         let context = ui.ctx().clone();
-        let map = ui.interact(window, Id::unique("map"), egui::Sense::click_and_drag());
-        map.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Map"));
-        if map.clicked() || map.dragged() {
-            // Ends typing elsewhere, so that the keys move the map again.
-            context.memory_mut(|memory| {
-                if let Some(focused) = memory.focused() {
-                    memory.surrender_focus(focused);
-                }
-            });
-        }
-        background::draw(
-            ui.painter(),
-            window,
-            self.background,
-            ui.visuals().dark_mode,
-        );
-        self.pointer = None;
-
-        if self.view.is_none() {
-            self.view = (self.everything()).map(|area| View::of(&area, window.size()));
-        }
         let has_raster = |app: &Self| {
             let mut layers = app.map.layers().iter();
             layers.any(|layer| app.position(layer.id()).is_some())
@@ -67,54 +47,9 @@ impl App {
                 self.division_is_of_vectors = true;
             }
         }
-        // Also when the last layer has gone, and the view with it.
-        self.check_comparing();
-        if self.scene.is_some() && self.needs_flat_map() {
-            self.scene = None;
-        }
-        if self.scene.is_none() {
-            // The flat map draws every feature again.
-            self.follow_lifted();
-        }
-        if self.scene.is_some() {
-            // A drag of a corner or of features holds the camera still. The ground is as the last frame showed it.
-            let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());
-            let is_held = ground
-                .is_some_and(|ground| self.hold_shape(ui, &map, window, &Placing::Ground(ground)));
-            if let Some(scene) = &mut self.scene {
-                scene.is_held = is_held;
-            }
-            self.show_scene(ui, &map, window);
-            let ground = self.scene.as_ref().and_then(|scene| scene.in_sight.clone());
-            if let Some(ground) = ground {
-                self.use_tools(ui, &map, window, &Placing::Ground(ground));
-            }
-        } else if let Some(mut view) = self.view {
-            let is_held = self.hold_line(ui, &map, window)
-                || self.hold_shape(ui, &map, window, &Placing::Flat(view));
-            self.follow_input(ui, &map, window, &mut view, is_held);
-            self.view = Some(view);
-            let now = context.input(|input| input.time);
-            if let Some(left) = self.history.follow(view, now) {
-                context.request_repaint_after(Duration::from_secs_f64(left));
-            }
-            let painter = ui.painter().with_clip_rect(window);
-            self.draw_layers(&painter, window, view);
-            if let Some(drawn) = self.water_shown().and_then(|filled| filled.drawn.as_ref()) {
-                drawn.picture.draw(&painter, window, view);
-            }
-            if let Some(looked) = self.viewshed_shown() {
-                let show = self.analysing.viewing.show;
-                looked.drawn(show).picture.draw(&painter, window, view);
-            }
-            if let Some(found) = self.flow_shown() {
-                found.draw_picture(&painter, window, view);
-            }
-            self.use_tools(ui, &map, window, &Placing::Flat(view));
-            self.use_comparing(ui, window);
-        } else {
-            self.reader.want(Vec::new());
-            self.basemaps.want(&[], &context);
+        match self.second.is_some() {
+            true => self.show_views(ui, window),
+            false => self.show_view(ui),
         }
         let is_opening = self.opening.is_some()
             || self.opening_vector.is_some()
@@ -140,13 +75,104 @@ impl App {
         }
     }
 
+    /// The view `here`, in the place of `ui`, as its theme shows the map.
+    pub(super) fn show_view(&mut self, ui: &mut Ui) {
+        self.follow_view_styles();
+        self.in_view_theme(|app| app.show_view_now(ui));
+    }
+
+    fn show_view_now(&mut self, ui: &mut Ui) {
+        let window = ui.max_rect();
+        self.here.canvas = window;
+        let context = ui.ctx().clone();
+        let id = Id::unique(("map", self.here.number));
+        let map = ui.interact(window, id, egui::Sense::click_and_drag());
+        map.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Map"));
+        if map.clicked() || map.dragged() {
+            // Ends typing elsewhere, so that the keys move the map again.
+            context.memory_mut(|memory| {
+                if let Some(focused) = memory.focused() {
+                    memory.surrender_focus(focused);
+                }
+            });
+        }
+        background::draw(
+            ui.painter(),
+            window,
+            self.background,
+            ui.visuals().dark_mode,
+        );
+        self.here.pointer = None;
+        if self.here.view.is_none() {
+            self.here.view = (self.everything()).map(|area| View::of(&area, window.size()));
+        }
+        // Also when the last layer has gone, and the view with it.
+        self.check_comparing();
+        if self.here.scene.is_some() && self.needs_flat_map() {
+            self.here.scene = None;
+        }
+        if self.here.scene.is_none() {
+            // The flat map draws every feature again.
+            self.follow_lifted();
+        }
+        if self.here.scene.is_some() {
+            // A drag of a corner or of features holds the camera still. The ground is as the last frame showed it.
+            let ground = self
+                .here
+                .scene
+                .as_ref()
+                .and_then(|scene| scene.in_sight.clone());
+            let is_held = ground
+                .is_some_and(|ground| self.hold_shape(ui, &map, window, &Placing::Ground(ground)));
+            if let Some(scene) = &mut self.here.scene {
+                scene.is_held = is_held;
+            }
+            self.show_scene(ui, &map, window);
+            let ground = self
+                .here
+                .scene
+                .as_ref()
+                .and_then(|scene| scene.in_sight.clone());
+            if let Some(ground) = ground {
+                self.use_tools(ui, &map, window, &Placing::Ground(ground));
+            }
+        } else if let Some(mut view) = self.here.view {
+            let is_held = self.hold_line(ui, &map, window)
+                || self.hold_shape(ui, &map, window, &Placing::Flat(view));
+            self.follow_input(ui, &map, window, &mut view, is_held);
+            self.here.view = Some(view);
+            let now = context.input(|input| input.time);
+            if let Some(left) = self.here.history.follow(view, now) {
+                context.request_repaint_after(Duration::from_secs_f64(left));
+            }
+            let painter = ui.painter().with_clip_rect(window);
+            self.draw_layers(&painter, window, view);
+            if let Some(drawn) = self.water_shown().and_then(|filled| filled.drawn.as_ref()) {
+                drawn.picture.draw(&painter, window, view);
+            }
+            if let Some(looked) = self.viewshed_shown() {
+                let show = self.analysing.viewing.show;
+                looked.drawn(show).picture.draw(&painter, window, view);
+            }
+            if let Some(found) = self.flow_shown() {
+                found.draw_picture(&painter, window, view);
+            }
+            self.draw_camera_of_other(ui, &painter, window, view);
+            self.use_tools(ui, &map, window, &Placing::Flat(view));
+            self.use_comparing(ui, window);
+        } else {
+            self.reader.want(self.here.number, Vec::new());
+            self.basemaps.want(self.here.number, &[], &context);
+        }
+    }
+
     /// Clicks on the map measure when a tool for that is chosen, and ask for the values there when none is. On the ground
     /// of the 3D view, only measuring, the place of "Fill with water" and the values are used.
     fn use_tools(&mut self, ui: &Ui, map: &egui::Response, window: Rect, placing: &Placing) {
         let context = ui.ctx();
         let has_keys = self.map_has_keys(context);
         let painter = ui.painter().with_clip_rect(window);
-        self.pointer = (map.hover_pos()).and_then(|pointer| placing.to_map(window, pointer));
+        self.here.pointer = (map.hover_pos()).and_then(|pointer| placing.to_map(window, pointer));
         let drawn = match self.analysing.is_drawing() {
             true => Some(self.analysing.drawing()),
             false => {
@@ -185,12 +211,12 @@ impl App {
             self.use_shape_tools(ui, map, window, placing, has_keys);
         } else if self.panels_open[TABLE] && self.table.is_picking() {
             self.pick(ui, map, window, placing, has_keys);
-        } else if let Some(measuring) = &mut self.measuring {
+        } else if let Some(measuring) = &mut self.here.measuring {
             if map.hovered() {
                 context.set_cursor_icon(egui::CursorIcon::Crosshair);
             }
             if !measuring.follow_input(ui, map, window, placing, has_keys) {
-                self.measuring = None;
+                self.here.measuring = None;
             }
         } else if self.panels_open[ANALYSE] && self.analysing.takes_place() {
             // The place that the water comes from.
@@ -264,8 +290,8 @@ impl App {
         }
         self.draw_selected(&painter, window, placing);
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
-        self.measured = (self.measuring.as_ref().zip(ruler))
-            .map(|(measuring, ruler)| measuring.measured(ruler, self.pointer));
+        self.here.measured = (self.here.measuring.as_ref().zip(ruler))
+            .map(|(measuring, ruler)| measuring.measured(ruler, self.here.pointer));
         for (drawing, is_open) in [
             (
                 self.exporting.making.drawing.as_ref(),
@@ -276,9 +302,9 @@ impl App {
             (self.analysing.drawn(), self.is_analysing()),
         ] {
             if let (Some(drawing), Some(ruler), true) = (drawing, ruler, is_open) {
-                let measured = drawing.measured(ruler, self.pointer);
+                let measured = drawing.measured(ruler, self.here.pointer);
                 let text = measuring::text(drawing.kind, &measured);
-                drawing.draw(&painter, window, placing, self.pointer, &text);
+                drawing.draw(&painter, window, placing, self.here.pointer, &text);
             }
         }
         if let Some(filled) = self.water_shown() {
@@ -333,9 +359,9 @@ impl App {
             );
             painter.circle_stroke(at, 7.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
         }
-        if let (Some(measuring), Some(measured)) = (&self.measuring, &self.measured) {
+        if let (Some(measuring), Some(measured)) = (&self.here.measuring, &self.here.measured) {
             let text = super::measuring::label(measuring.kind, measured);
-            measuring.draw(&painter, window, placing, self.pointer, &text);
+            measuring.draw(&painter, window, placing, self.here.pointer, &text);
             if context.input(|input| input.pointer.is_moving() || input.pointer.any_released()) {
                 // The panel with the results was drawn before this.
                 context.request_repaint();
@@ -365,25 +391,34 @@ impl App {
         for layer in layers.filter(|layer| layer.is_seen_at(scale)) {
             let (id, opacity) = (layer.id(), layer.opacity);
             if let LayerData::Basemap(basemap) = &layer.data {
-                let (service, place) = (&basemap.service, (window, view));
+                let (service, place) = (&basemap.service, (self.here.number, window, view));
                 let shape = (self.basemaps).draw(id, service, opacity, crs.as_ref(), place);
                 basemaps.extend(shape.is_some().then_some(id));
                 under.extend(shape);
             } else if let Some(shown) = self.shown.get(&id)
                 && let Ok(position) = &shown.position
             {
+                let (look, version) = self.look_in_view(id, shown.version);
                 seen.push(Seen {
                     layer: id,
+                    look,
                     extent: position.extent,
                     opacity,
-                    version: shown.version,
+                    version,
                     under: std::mem::take(&mut under),
-                    part: (self.comparing.as_ref()).and_then(|it| it.part(id, window)),
+                    part: (self.here.comparing.as_ref()).and_then(|it| it.part(id, window)),
                 });
                 // The heights of its heavier contour lines, over it as the labels of vector layers are.
-                if let (LayerData::Raster(raster), Some(division)) = (&layer.data, self.division)
-                    && raster
-                        .style
+                let style = match (
+                    self.here.styled.get(&id).map(|styled| &styled.style),
+                    &layer.data,
+                ) {
+                    (Some(Styled::Raster(style)), _) => Some(&**style),
+                    (_, LayerData::Raster(raster)) => Some(&raster.style),
+                    _ => None,
+                };
+                if let (Some(style), Some(division)) = (style, self.division)
+                    && style
                         .contours
                         .as_ref()
                         .is_some_and(|lines| lines.has_labels)
@@ -393,24 +428,30 @@ impl App {
                         of: labels::Labelled::Contours {
                             file: &shown.file,
                             map: crs.as_ref(),
-                            style: &raster.style,
+                            style,
                             pixel: division.tile_pixel(pixel),
                         },
                         version: shown.version,
                         opacity,
                     };
-                    let shape = (self.labels).draw(id, from, (window, view), painter.ctx());
+                    let shape = (self.here.labels).draw(id, from, (window, view), painter.ctx());
                     under.extend(shape);
                     labelled.push(id);
                 }
             } else if let (LayerData::Vector(vector), Some(extent), Some(shown)) =
                 (&layer.data, self.vector_extent(id), self.vectors.get(&id))
             {
+                let vector = match self.here.styled.get(&id).map(|styled| &styled.style) {
+                    Some(Styled::Vector(style)) => &**style,
+                    _ => &vector.style,
+                };
+                let (look, version) = self.look_in_view(id, shown.version);
                 // Half a line, or half a point, lies beyond the extent. A tile has pixels no larger than two of the window.
-                let beyond = f64::from(vector.style.width.max(vector.style.size)) + 4.0;
+                let beyond = f64::from(vector.width.max(vector.size)) + 4.0;
                 let beyond = beyond * view.scale;
                 seen.push(Seen {
                     layer: id,
+                    look,
                     extent: Area {
                         west: extent.west - beyond,
                         south: extent.south - beyond,
@@ -418,37 +459,38 @@ impl App {
                         north: extent.north + beyond,
                     },
                     opacity,
-                    version: shown.version,
+                    version,
                     under: std::mem::take(&mut under),
                     part: None,
                 });
                 // Over the layer, and under the next one: its labels, drawn for this view and not in tiles.
-                if vector.style.label.is_some()
+                if vector.label.is_some()
                     && let Ok(features) = &shown.placed
                 {
                     let from = labels::From {
                         of: labels::Labelled::Features {
                             features,
-                            style: &vector.style,
+                            style: vector,
                         },
                         version: shown.version,
                         opacity,
                     };
-                    let shape = (self.labels).draw(id, from, (window, view), painter.ctx());
+                    let shape = (self.here.labels).draw(id, from, (window, view), painter.ctx());
                     under.extend(shape);
                     labelled.push(id);
                 }
             }
         }
-        self.labels.keep_only(&labelled);
+        self.here.labels.keep_only(&labelled);
         // Without a division no layer has a place, so there is none to draw.
         let wanted = match self.division {
             Some(division) => self.tiles.draw(painter, window, view, division, &seen),
             None => Vec::new(),
         };
         painter.extend(under);
-        self.reader.want(wanted);
-        self.basemaps.want(&basemaps, painter.ctx());
+        self.reader.want(self.here.number, wanted);
+        self.basemaps
+            .want(self.here.number, &basemaps, painter.ctx());
     }
 
     /// The water of a hollow, while the tool that fills it is in use.
@@ -485,7 +527,7 @@ impl App {
 
     /// Whether clicks or drags on the map draw on it now.
     pub(super) fn is_drawing_on_map(&self) -> bool {
-        self.measuring.is_some() || self.is_drawing_for_panel()
+        self.here.measuring.is_some() || self.is_drawing_for_panel()
     }
 
     /// Whether clicks or drags on the map draw a shape for a panel, change the shapes of features, or paint with the brush.
@@ -511,7 +553,7 @@ impl App {
     /// Whether a tool is in use that works on the flat map only: a shape drawn for a panel, the brush, or the line between
     /// two layers compared. Choosing one ends the 3D view.
     fn needs_flat_map(&self) -> bool {
-        self.draws_on_flat_map() || self.comparing.is_some()
+        self.draws_on_flat_map() || self.here.comparing.is_some()
     }
 
     /// With `is_held`, dragging moves something on the map, and not the map.
@@ -539,7 +581,8 @@ impl App {
                 view.zoom(window, pointer, factor, scales);
             }
         }
-        if ui.memory(|memory| memory.focused().is_some()) {
+        // The keys are for the view in use.
+        if self.drawing_other || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
         let pressed = |key: Key| ui.input(|input| input.key_pressed(key));
@@ -595,7 +638,7 @@ impl App {
 
     /// One pixel of the layer for each pixel of the screen.
     pub(super) fn show_actual_size(&mut self, layer: LayerId, context: &egui::Context) {
-        let (Some(position), Some(view)) = (self.position(layer), &mut self.view) else {
+        let (Some(position), Some(view)) = (self.position(layer), &mut self.here.view) else {
             return;
         };
         let extent = position.extent;
@@ -618,13 +661,14 @@ impl App {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| self.show_buttons(ui, frame))
                 });
-                if self.comparing.is_some() {
+                if self.here.comparing.is_some() {
                     egui::Frame::popup(ui.style()).show(ui, |ui| self.show_comparing(ui));
                 }
             });
-        if let Some(comparing) = &mut self.comparing {
+        if let Some(comparing) = &mut self.here.comparing {
             comparing.covered = tools.response.rect.bottom() - window.top();
         }
+        self.toolbar = tools.response.rect;
     }
 
     fn show_file_menu(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
@@ -677,7 +721,8 @@ impl App {
             self.leave(Leaving::New, &context);
         }
         ui.separator();
-        let can_save = self.view.is_some() && self.saving.is_none() && self.picturing.is_none();
+        let can_save =
+            self.here.view.is_some() && self.saving.is_none() && self.picturing.is_none();
         if item(
             ui,
             "Save picture",
@@ -715,9 +760,9 @@ impl App {
         if button(ui, "Zoom to all", all.is_some(), hint)
             && let Some(all) = all
         {
-            match &mut self.scene {
+            match &mut self.here.scene {
                 Some(scene) => scene.see_all(),
-                None => self.view = Some(View::of(&all, self.canvas.size())),
+                None => self.here.view = Some(View::of(&all, self.here.canvas.size())),
             }
         }
         let top = (self.map.layers().iter())
@@ -730,17 +775,17 @@ impl App {
             self.show_actual_size(top, &context);
         }
         ui.separator();
-        let can_go_back = self.history.can_go_back();
+        let can_go_back = self.here.history.can_go_back();
         if button(ui, "Back", can_go_back, "The view before this one")
-            && let Some(view) = &mut self.view
+            && let Some(view) = &mut self.here.view
         {
-            self.history.back(view);
+            self.here.history.back(view);
         }
-        let can_go_forward = self.history.can_go_forward();
+        let can_go_forward = self.here.history.can_go_forward();
         if button(ui, "Forward", can_go_forward, "The view after this one")
-            && let Some(view) = &mut self.view
+            && let Some(view) = &mut self.here.view
         {
-            self.history.forward(view);
+            self.here.history.forward(view);
         }
         ui.separator();
         for (text, kind, hint) in [
@@ -755,18 +800,44 @@ impl App {
                 "Click around an area on the map",
             ),
         ] {
-            let is_chosen = (self.measuring.as_ref()).is_some_and(|it| it.kind == kind);
+            let is_chosen = (self.here.measuring.as_ref()).is_some_and(|it| it.kind == kind);
             let button = egui::Button::new(text).selected(is_chosen);
             let button = ui
-                .add_enabled(self.view.is_some(), button)
+                .add_enabled(self.here.view.is_some(), button)
                 .on_hover_text(hint);
             if button.clicked() {
-                self.measuring = (!is_chosen).then(|| Measuring::new(kind));
+                self.here.measuring = (!is_chosen).then(|| Measuring::new(kind));
                 self.stop_drawing_but(None);
             }
         }
         ui.separator();
         background::choose(ui, &mut self.background);
+        ui.separator();
+        let hint = "Show a second view of the map, beside or below this one";
+        let menu = ui.add_enabled_ui(self.here.view.is_some(), |ui| {
+            ui.menu_button("Split", |ui| {
+                for (text, split, hint) in [
+                    (
+                        "Beside",
+                        Split::Beside,
+                        "Two views of the map, side by side",
+                    ),
+                    (
+                        "Below",
+                        Split::Below,
+                        "Two views of the map, one above the other",
+                    ),
+                ] {
+                    let is_chosen = (self.second.as_ref()).is_some_and(|it| it.split == split);
+                    let button = egui::Button::new(text).selected(is_chosen);
+                    if ui.add(button).on_hover_text(hint).clicked() {
+                        self.split(split);
+                        ui.close();
+                    }
+                }
+            })
+        });
+        menu.inner.response.on_hover_text(hint);
         ui.separator();
         self.show_3d_tools(ui);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);

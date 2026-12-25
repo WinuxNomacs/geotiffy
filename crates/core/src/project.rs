@@ -82,6 +82,44 @@ pub struct Project {
     pub scene: Option<ProjectScene>,
     /// Its groups and map themes.
     pub arranged: Arranged,
+    /// How the window shows it: in one view, or in two.
+    pub views: ProjectViews,
+}
+
+/// How the window shows the map: in one view, or in two beside or below each other, each perhaps drawn with a map theme.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProjectViews {
+    /// The map theme that the first view is drawn with, by its name: the view on the left or at the top, whose place and 3D
+    /// view are those of the project.
+    pub theme: Option<String>,
+    pub second: Option<SecondView>,
+}
+
+/// How two views share the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectSplit {
+    Beside,
+    Below,
+}
+
+/// Neither of two views takes less of the window than this.
+pub const LEAST_SHARE: f32 = 0.15;
+
+/// The second view of a map, on the right or at the bottom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecondView {
+    pub split: ProjectSplit,
+    /// What the first view takes of the window: from [`LEAST_SHARE`] to 1 less it.
+    pub share: f32,
+    /// Whether each view follows the other.
+    pub follows: bool,
+    /// The part of the map in view. `None` when nothing is shown yet.
+    pub view: Option<Area>,
+    /// When it shows the map in 3D, how.
+    pub scene: Option<ProjectScene>,
+    /// The map theme that it is drawn with, by its name.
+    pub theme: Option<String>,
 }
 
 /// How the layers of a project are grouped, and the map themes that it keeps.
@@ -884,21 +922,23 @@ impl Project {
         let has = |is_one: fn(&LayerContent) -> bool| {
             self.layers.iter().any(|layer| is_one(&layer.content))
         };
-        let scene = self.scene.map(|scene| SceneEntry {
-            layer: scene.heights + 1,
-            target: [scene.camera.target.0, scene.camera.target.1],
-            height: scene.camera.height,
-            heading: scene.camera.heading.to_degrees(),
-            tilt: scene.camera.tilt.to_degrees(),
-            distance: scene.camera.distance,
-            exaggeration: scene.exaggeration,
-            light: scene.is_lit,
+        let scene = self.scene.as_ref().map(SceneEntry::of);
+        let views = self.views.second.as_ref().map(|second| ViewsEntry {
+            split: second.split,
+            share: second.share,
+            follows: second.follows,
+            other: OtherViewEntry {
+                view: second.view.map(View::of),
+                scene: second.scene.as_ref().map(SceneEntry::of),
+                theme: second.theme.clone(),
+            },
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
             geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open())
                 || !self.arranged.groups.is_empty()
                 || !self.arranged.themes.is_empty()
+                || self.views != ProjectViews::default()
             {
                 VERSION
             } else if self.layers.iter().any(|layer| {
@@ -929,12 +969,7 @@ impl Project {
             },
             // A system that cannot be written down whole is left out: the first layer sets it again.
             crs: self.crs.as_ref().and_then(System::of),
-            view: self.view.map(|area| View {
-                west: area.west,
-                south: area.south,
-                east: area.east,
-                north: area.north,
-            }),
+            view: self.view.map(View::of),
             layers: {
                 let layers: Vec<LayerEntry> = layers.collect::<Result<_>>()?;
                 let layers = (layers.into_iter())
@@ -944,6 +979,8 @@ impl Project {
             },
             scene,
             themes: self.arranged.themes.iter().map(ThemeEntry::of).collect(),
+            theme: self.views.theme.clone(),
+            views,
         })
     }
 
@@ -1251,26 +1288,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         return Err(Error::new(mistake));
     }
     let crs = document.crs.map(System::crs).transpose()?;
-    let view = match document.view {
-        Some(View {
-            west,
-            south,
-            east,
-            north,
-        }) => {
-            let is_real = [west, south, east, north].iter().all(|it| it.is_finite());
-            if !is_real || west >= east || south >= north {
-                return Err(nonsense());
-            }
-            Some(Area {
-                west,
-                south,
-                east,
-                north,
-            })
-        }
-        None => None,
-    };
+    let view = document.view.map(View::area).transpose()?;
     let layers = entries
         .into_iter()
         .enumerate()
@@ -1401,12 +1419,58 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     if let Some(mistake) = arranged.theme_mistake(&layers) {
         return Err(Error::new(mistake));
     }
+    let views = views_of(document.theme, document.views, &layers, &arranged)?;
     Ok(Project {
         arranged,
         crs,
         view,
         layers,
         scene,
+        views,
+    })
+}
+
+/// The views of a project file, whose themes are among those of the project.
+fn views_of(
+    theme: Option<String>,
+    views: Option<ViewsEntry>,
+    layers: &[ProjectLayer],
+    arranged: &Arranged,
+) -> Result<ProjectViews> {
+    let theme_of = |theme: Option<String>| -> Result<Option<String>> {
+        let Some(theme) = theme.map(|theme| printable(&theme)) else {
+            return Ok(None);
+        };
+        match arranged.themes.iter().any(|it| it.name == theme) {
+            true => Ok(Some(theme)),
+            false => Err(Error::new(
+                "a view of it is drawn with a map theme that it does not have",
+            )),
+        }
+    };
+    let second = match views {
+        Some(entry) => {
+            let share = LEAST_SHARE..=1.0 - LEAST_SHARE;
+            if !share.contains(&entry.share) {
+                return Err(Error::new(
+                    "it is damaged: its views share the window in a way that makes no sense",
+                ));
+            }
+            let other = entry.other;
+            Some(SecondView {
+                split: entry.split,
+                share: entry.share,
+                follows: entry.follows,
+                view: other.view.map(View::area).transpose()?,
+                scene: (other.scene.map(|scene| scene.scene(layers))).transpose()?,
+                theme: theme_of(other.theme)?,
+            })
+        }
+        None => None,
+    };
+    Ok(ProjectViews {
+        theme: theme_of(theme)?,
+        second,
     })
 }
 
@@ -1749,6 +1813,33 @@ struct ProjectFile {
     scene: Option<SceneEntry>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     themes: Vec<ThemeEntry>,
+    /// The map theme that the first view is drawn with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
+    /// The second view, and how the two share the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    views: Option<ViewsEntry>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewsEntry {
+    split: ProjectSplit,
+    /// What the first view takes of the window.
+    share: f32,
+    follows: bool,
+    other: OtherViewEntry,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OtherViewEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    view: Option<View>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene: Option<SceneEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
 }
 
 /// A map theme in a project file.
@@ -1882,6 +1973,19 @@ struct SceneEntry {
 }
 
 impl SceneEntry {
+    fn of(scene: &ProjectScene) -> Self {
+        SceneEntry {
+            layer: scene.heights + 1,
+            target: [scene.camera.target.0, scene.camera.target.1],
+            height: scene.camera.height,
+            heading: scene.camera.heading.to_degrees(),
+            tilt: scene.camera.tilt.to_degrees(),
+            distance: scene.camera.distance,
+            exaggeration: scene.exaggeration,
+            light: scene.is_lit,
+        }
+    }
+
     fn scene(self, layers: &[ProjectLayer]) -> Result<ProjectScene> {
         let gives_heights = |layer: &ProjectLayer| {
             matches!(
@@ -1973,6 +2077,38 @@ struct View {
     south: f64,
     east: f64,
     north: f64,
+}
+
+impl View {
+    fn of(area: Area) -> Self {
+        View {
+            west: area.west,
+            south: area.south,
+            east: area.east,
+            north: area.north,
+        }
+    }
+
+    fn area(self) -> Result<Area> {
+        let View {
+            west,
+            south,
+            east,
+            north,
+        } = self;
+        let is_real = [west, south, east, north].iter().all(|it| it.is_finite());
+        if !is_real || west >= east || south >= north {
+            return Err(Error::new(
+                "it is damaged: some of its numbers make no sense",
+            ));
+        }
+        Ok(Area {
+            west,
+            south,
+            east,
+            north,
+        })
+    }
 }
 
 /// A raster file with its style, a vector file with how it looks, or a basemap.
@@ -2414,6 +2550,7 @@ mod tests {
         let [near, server, other] = [r"C:\maps\a.tif", r"\\Server\maps\b.tif", r"\\other\c\d.tif"];
         let project = Project {
             arranged: Default::default(),
+            views: Default::default(),
             scene: None,
             crs: None,
             view: None,
@@ -2489,6 +2626,7 @@ mod tests {
         };
         let project = Project {
             arranged: Default::default(),
+            views: Default::default(),
             scene: None,
             crs: None,
             view: None,

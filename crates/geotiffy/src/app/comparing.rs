@@ -1,7 +1,7 @@
 //! Two layers beside each other on the map, on the two sides of a line that can be dragged.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
+    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
 };
 use geotiffy_core::{
     Area, Channel, Colours, LayerData, LayerId, Map, Range, RasterLayer, Rule, Style,
@@ -204,7 +204,7 @@ impl Comparing {
         };
         let middle = line[0].lerp(line[1], 0.5);
         let reach = Rect::from_center_size(middle, Vec2::splat(2.0 * GRIP));
-        let id = Id::unique("line between the layers");
+        let id = ui.scope_id().with("line between the layers");
         let handle = ui.interact(reach, id, Sense::drag());
         name(&handle, "Line between the layers");
         if handle.hovered() || handle.dragged() {
@@ -422,11 +422,11 @@ impl App {
                 layer.is_visible = true;
             }
         }
-        self.comparing = Some(Comparing::new(left, right));
+        self.here.comparing = Some(Comparing::new(left, right));
     }
 
     pub(super) fn end_comparing(&mut self) {
-        if let Some(comparing) = self.comparing.take()
+        if let Some(comparing) = self.here.comparing.take()
             && comparing.has_same_colours
         {
             self.draw_anew(comparing.left);
@@ -440,13 +440,14 @@ impl App {
             let is_visible = self.map.layer(layer).is_some_and(|it| it.is_visible);
             is_visible && raster(&self.map, layer).is_some()
         };
-        if (self.comparing.as_ref()).is_some_and(|it| !is_seen(it.left) || !is_seen(it.right)) {
+        if (self.here.comparing.as_ref()).is_some_and(|it| !is_seen(it.left) || !is_seen(it.right))
+        {
             self.end_comparing();
         }
     }
 
     fn same_colours(&self) -> Option<SameColours> {
-        let comparing = self.comparing.as_ref()?;
+        let comparing = self.here.comparing.as_ref()?;
         let left = raster(&self.map, comparing.left)?;
         let right = raster(&self.map, comparing.right)?;
         Some(same_colours(left, right))
@@ -457,7 +458,11 @@ impl App {
         if self.coloured_with(layer).is_some()
             && let Some(Ok(([left, right], _))) = self.same_colours()
         {
-            let is_left = self.comparing.as_ref().is_some_and(|it| it.left == layer);
+            let is_left = self
+                .here
+                .comparing
+                .as_ref()
+                .is_some_and(|it| it.left == layer);
             return Some(if is_left { left } else { right });
         }
         self.style(layer).cloned()
@@ -465,7 +470,7 @@ impl App {
 
     /// The layer that is drawn in the same colours as this one.
     pub(super) fn coloured_with(&self, layer: LayerId) -> Option<LayerId> {
-        let comparing = (self.comparing.as_ref()).filter(|it| it.has_same_colours)?;
+        let comparing = (self.here.comparing.as_ref()).filter(|it| it.has_same_colours)?;
         match layer {
             _ if layer == comparing.left => Some(comparing.right),
             _ if layer == comparing.right => Some(comparing.left),
@@ -476,7 +481,7 @@ impl App {
     /// Whether the pointer drags the line. Where something is drawn on the map, only the grip can be dragged.
     pub(super) fn hold_line(&mut self, ui: &Ui, map: &egui::Response, window: Rect) -> bool {
         let is_drawing = self.is_drawing_on_map();
-        match &mut self.comparing {
+        match &mut self.here.comparing {
             Some(comparing) if !is_drawing => comparing.hold(ui, map, window),
             _ => false,
         }
@@ -484,7 +489,7 @@ impl App {
 
     /// The styles of the layers that the map does not draw in their own one now.
     pub(super) fn lent_styles(&self) -> Vec<(LayerId, Style)> {
-        let comparing = (self.comparing.as_ref()).filter(|it| it.has_same_colours);
+        let comparing = (self.here.comparing.as_ref()).filter(|it| it.has_same_colours);
         match (comparing, self.same_colours()) {
             (Some(comparing), Some(Ok(([left, right], _)))) => {
                 vec![(comparing.left, left), (comparing.right, right)]
@@ -496,7 +501,7 @@ impl App {
     /// The line on the map, and the key that switches between the layers.
     pub(super) fn use_comparing(&mut self, ui: &Ui, window: Rect) {
         let has_keys = self.map_has_keys(ui.ctx());
-        let Some(comparing) = &mut self.comparing else {
+        let Some(comparing) = &mut self.here.comparing else {
             return;
         };
         // A key that is held down is pressed again and again. Pictures that take turns so fast can harm people.
@@ -521,12 +526,12 @@ impl App {
     }
 
     pub(super) fn show_comparing(&mut self, ui: &mut Ui) {
-        let (Some(comparing), Some(same)) = (&self.comparing, self.same_colours()) else {
+        let (Some(comparing), Some(same)) = (&self.here.comparing, self.same_colours()) else {
             return;
         };
         let range = same.map(|(_, range)| range);
         let choice = comparing.show_bar(ui, names(&self.map, comparing), &range);
-        let (Some(choice), Some(comparing)) = (choice, &mut self.comparing) else {
+        let (Some(choice), Some(comparing)) = (choice, &mut self.here.comparing) else {
             return;
         };
         ui.ctx().request_repaint();

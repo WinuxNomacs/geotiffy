@@ -872,12 +872,12 @@ fn drawing_for_an_edit_ends_other_tools_and_ends_with_the_panel() {
     let mut window = open_to_edit(&path);
     click(&mut window, "Measure length");
     choose(&mut window, "Change:", "A drawn rectangle");
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).editing.is_drawing());
     click(&mut window, "Measure area");
     assert!(!app(&mut window).editing.is_drawing());
     click(&mut window, "Draw it on the map");
-    assert!(app(&mut window).editing.is_drawing() && app(&mut window).measuring.is_none());
+    assert!(app(&mut window).editing.is_drawing() && app(&mut window).here.measuring.is_none());
     click_map(&mut window, -20.0, -20.0);
     click_map(&mut window, 20.0, 20.0);
     assert!(!app(&mut window).editing.is_drawing());
@@ -1147,7 +1147,7 @@ fn spikes_are_found_in_one_band() {
 /// Drags on the map with a button, from one place to another, in steps.
 fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
     window.run_steps(30);
-    let centre = app(window).canvas.center();
+    let centre = app(window).here.canvas.center();
     let (from, to) = (centre + from, centre + to);
     window.hover_at(from);
     window.step();
@@ -1172,7 +1172,7 @@ fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to:
 /// The column and the row of the pixel at a place of the map, measured from its middle.
 fn pixel_at(window: &mut Window, place: Vec2) -> (usize, usize) {
     let app = app(window);
-    let (x, y) = (app.view.unwrap()).to_map(app.canvas, app.canvas.center() + place);
+    let (x, y) = (app.here.view.unwrap()).to_map(app.here.canvas, app.here.canvas.center() + place);
     (
         ((x - 500_000.0) / 10.0) as usize,
         ((4_983_000.0 - y) / 10.0) as usize,
@@ -1188,11 +1188,11 @@ fn a_brush_paints_each_stroke_as_one_edit_and_the_left_button_does_not_move_the_
     write_in(&mut window, "Value:", "7");
     window.get_by_label_contains("Drag on the map to paint");
     type_number(&mut window, "Size:", "3");
-    let view = app(&mut window).view;
+    let view = app(&mut window).here.view;
     let (start, end) = (vec2(-60.0, -10.0), vec2(60.0, -10.0));
     drag_on_map(&mut window, egui::PointerButton::Primary, start, end);
     wait(&mut window, "the stroke", is_quiet);
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
     window.get_by_label_contains("pixels set to 7.");
     // Another stroke at once, and a click, which wait for the one before them.
     drag_on_map(
@@ -1224,7 +1224,7 @@ fn a_brush_paints_each_stroke_as_one_edit_and_the_left_button_does_not_move_the_
         vec2(40.0, 0.0),
     );
     wait(&mut window, "the map", is_quiet);
-    assert!(app(&mut window).view != view);
+    assert!(app(&mut window).here.view != view);
     press(&mut window, "Save");
     for pixel in pixels {
         assert_eq!(held(&path, pixel), 7.0, "{pixel:?}");

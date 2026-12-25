@@ -112,8 +112,8 @@ fn the_part_that_the_map_shows_follows_the_map() {
     let mut window = open_export(&path);
     choose(&mut window, "Keep:", "What the map shows");
     window.get_by_label_contains("300 x 200 pixels");
-    let view = app(&mut window).view.unwrap();
-    app(&mut window).view = Some(View {
+    let view = app(&mut window).here.view.unwrap();
+    app(&mut window).here.view = Some(View {
         scale: view.scale / 10.0,
         ..view
     });

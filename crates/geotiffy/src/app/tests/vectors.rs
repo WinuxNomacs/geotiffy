@@ -54,7 +54,7 @@ fn a_vector_file_alone_is_shown_whole_with_its_description() {
     // Drawn, and not only asked for.
     assert!(app.tiles.pictures(layer) > 0);
     assert!(app.vectors[&layer].problem.is_none());
-    let view = app.view.unwrap().area(app.canvas);
+    let view = app.here.view.unwrap().area(app.here.canvas);
     let all = app.everything().unwrap();
     assert!((all.west, all.north) == (3.005, 44.995), "{all:?}");
     assert!(is_within(&all, &view), "{view:?}");
@@ -79,10 +79,10 @@ fn a_single_point_gets_a_view_and_is_drawn() {
     write_geojson(&file, &[POINT]);
     let mut window = open(&[&file]);
     let app = app(&mut window);
-    let view = app.view.unwrap();
+    let view = app.here.view.unwrap();
     assert!(view.scale.is_finite() && view.scale > 0.0, "{view:?}");
     // Far closer than the whole earth, which a point without a size would give.
-    assert!(view.area(app.canvas).width() < 0.01);
+    assert!(view.area(app.here.canvas).width() < 0.01);
     let layer = app.map.layers()[0].id();
     assert!(app.tiles.pictures(layer) > 0);
 }
@@ -112,7 +112,7 @@ fn a_raster_gives_the_map_its_system_and_the_vector_layer_follows() {
     assert!(square.width() > 1000.0);
     let app = app(&mut window);
     // The view shows the same place as before, and the tiles follow the pixels of the raster.
-    let view = app.view.unwrap().area(app.canvas);
+    let view = app.here.view.unwrap().area(app.here.canvas);
     assert!(is_within(&square, &view), "{view:?}");
     let division = app.division.unwrap();
     assert_eq!(division.corner, (500_000.0, 4_983_000.0));
@@ -162,7 +162,7 @@ fn a_vector_layer_is_zoomed_to_reloaded_and_removed() {
     click(&mut window, "Zoom to layer");
     let square = extent(&mut window, 0);
     let state = app(&mut window);
-    let view = state.view.unwrap().area(state.canvas);
+    let view = state.here.view.unwrap().area(state.here.canvas);
     assert!(is_within(&square, &view), "{view:?}");
     assert!(view.width() < 2.0 * square.width().max(square.height()) * 1000.0 / 700.0);
     assert!(view.width() < 3000.0);
@@ -275,6 +275,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
     ];
     let project = Project {
         arranged: Default::default(),
+        views: Default::default(),
         scene: None,
         crs: Some(crs),
         view: None,
@@ -502,7 +503,7 @@ fn a_small_layer_far_from_another_can_be_seen_large() {
     test_files::write_shapefile(&at("far.shp"), &[&far], Some(32631));
     let mut window = open(&[&at("near.shp"), &at("far.shp")]);
     let app = app(&mut window);
-    let (finest, coarsest) = app.scales(app.canvas).unwrap();
+    let (finest, coarsest) = app.scales(app.here.canvas).unwrap();
     // A centimetre in a point, where a hundred metres are all there is to one of them.
     assert!(finest < 0.01, "{finest}");
     assert!(coarsest > 1000.0, "{coarsest}");
@@ -642,7 +643,7 @@ fn the_tiles_follow_the_vector_layers_once_the_last_raster_has_gone() {
 /// Where a place on the map lies in the window, from the middle of the map.
 fn from_middle(window: &mut Window, place: (f64, f64)) -> (f32, f32) {
     let app = app(window);
-    let at = app.view.unwrap().to_window(app.canvas, place) - app.canvas.center();
+    let at = app.here.view.unwrap().to_window(app.here.canvas, place) - app.here.canvas.center();
     (at.x, at.y)
 }
 
@@ -810,9 +811,9 @@ fn what_lies_near_enough_to_a_click_follows_from_the_map_as_it_was_clicked() {
 
     // Seen from far away, the other point is a few points of the window from the place. It was not when the click was made.
     let state = app(&mut window);
-    let mut view = state.view.unwrap();
+    let mut view = state.here.view.unwrap();
     view.scale *= 300.0;
-    state.view = Some(view);
+    state.here.view = Some(view);
     click(&mut window, "More for spots");
     click(&mut window, "Reload");
     wait(&mut window, "the file", is_quiet);
@@ -1055,10 +1056,10 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
     let mut window = open_fields(folder.path());
     let layer = vector(&mut window, 0);
     let label = |window: &mut Window| look(window).label;
-    let counts = |window: &mut Window| app(window).labels.counts(layer).cloned();
+    let counts = |window: &mut Window| app(window).here.labels.counts(layer).cloned();
     let seen = |window: &mut Window| {
         let app = app(window);
-        app.view.unwrap().area(app.canvas)
+        app.here.view.unwrap().area(app.here.canvas)
     };
     assert_eq!((label(&mut window), counts(&mut window)), (None, None));
     // Flat features have no heights to label by.
@@ -1082,7 +1083,7 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
         }))
     };
     assert_eq!(counts(&mut window), shown(3));
-    let drawn = app(&mut window).labels.drawn(layer);
+    let drawn = app(&mut window).here.labels.drawn(layer);
     assert_eq!(drawn, Some((seen(&mut window), true)));
     assert!(window.query_by_label_contains("left out").is_none());
     // The picture lies over the map, as see-through as the layer. Until that of another view is ready, it moves with
@@ -1090,8 +1091,8 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
     let shape = |window: &mut Window, opacity: f32, moved: f32, newer: u64| {
         let context = window.ctx.clone();
         let app = app(window);
-        let (shown, canvas) = (&app.vectors[&layer], app.canvas);
-        let mut view = app.view.unwrap();
+        let (shown, canvas) = (&app.vectors[&layer], app.here.canvas);
+        let mut view = app.here.view.unwrap();
         view.centre.0 += f64::from(moved) * view.scale;
         let LayerData::Vector(data) = &app.map.layer(layer).unwrap().data else {
             panic!("not a vector")
@@ -1106,7 +1107,10 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
             version,
             opacity,
         };
-        let shape = app.labels.draw(layer, from, (canvas, view), &context)?;
+        let shape = app
+            .here
+            .labels
+            .draw(layer, from, (canvas, view), &context)?;
         let egui::Shape::Mesh(mesh) = shape else {
             panic!("not a picture")
         };
@@ -1146,13 +1150,13 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
 
     // The map is moved: the labels are drawn for where it is now.
     let before = seen(&mut window);
-    app(&mut window).view.as_mut().unwrap().centre.0 += 0.002;
+    app(&mut window).here.view.as_mut().unwrap().centre.0 += 0.002;
     wait(&mut window, "the labels", is_quiet);
     let now = seen(&mut window);
     assert!(now.west > before.west);
-    assert_eq!(app(&mut window).labels.drawn(layer), Some((now, true)));
+    assert_eq!(app(&mut window).here.labels.drawn(layer), Some((now, true)));
     // From far away the fields lie in one place, and one label is left of three, which the panel says.
-    app(&mut window).view.as_mut().unwrap().scale *= 200.0;
+    app(&mut window).here.view.as_mut().unwrap().scale *= 200.0;
     wait(&mut window, "the labels", is_quiet);
     let far = Some(Ok(labels::Counts {
         shown: 1,
@@ -1162,10 +1166,10 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
     assert_eq!(counts(&mut window), far);
     window.get_by_label_contains("2 labels are left out here");
     // Where the view shows none of the layer, there is no picture.
-    app(&mut window).view.as_mut().unwrap().centre.0 += 50.0;
+    app(&mut window).here.view.as_mut().unwrap().centre.0 += 50.0;
     wait(&mut window, "the labels", is_quiet);
     assert_eq!(counts(&mut window), shown(0));
-    assert!(!app(&mut window).labels.drawn(layer).unwrap().1);
+    assert!(!app(&mut window).here.labels.drawn(layer).unwrap().1);
 
     // A picture of the map has them at the size of its pixels.
     let size = |window: &mut Window, scale: f32| {
@@ -1183,7 +1187,7 @@ fn the_panel_gives_a_vector_layer_labels_which_the_map_draws_for_its_view() {
     // Without labels, nothing is kept of them.
     choose(&mut window, "Label by:", "None");
     assert_eq!((label(&mut window), counts(&mut window)), (None, None));
-    assert!(app(&mut window).labels.drawn(layer).is_none());
+    assert!(app(&mut window).here.labels.drawn(layer).is_none());
 }
 
 #[test]
@@ -1215,7 +1219,7 @@ fn the_panel_says_which_labels_cannot_be_written_or_have_no_column() {
     wait(&mut window, "the labels", is_quiet);
     window.get_by_label_contains("The file has no such column, so that the layer has no labels.");
     assert!(window.query_by_label_contains("built-in font").is_none());
-    assert!(!app(&mut window).labels.drawn(layer).unwrap().1);
+    assert!(!app(&mut window).here.labels.drawn(layer).unwrap().1);
 }
 
 #[test]

@@ -38,6 +38,7 @@ mod table;
 mod tables;
 mod themes;
 mod vectors;
+mod views;
 
 /// The app is made in the first frame, since its threads need the context of the window.
 type Window = Harness<'static, Option<App>>;
@@ -95,7 +96,7 @@ fn is_quiet(app: &App) -> bool {
         && app.building.is_none()
         && app.to_build.is_empty()
         && app.reader.is_idle()
-        && app.labels.is_idle()
+        && app.here.labels.is_idle()
         && app.saving.is_none()
         && app.picturing.is_none()
         && app.finding.is_none()
@@ -124,7 +125,10 @@ fn is_quiet(app: &App) -> bool {
         && app.saving_project.is_none()
         && app.finding_file.is_none()
         && app.basemaps.is_idle()
-        && !app.scene.as_ref().is_some_and(|scene| scene.is_lifting())
+        && !app.here.scene.as_ref().is_some_and(|scene| scene.is_lifting())
+        && app.second.as_ref().is_none_or(|second| {
+            second.other.labels.is_idle() && !second.other.scene.as_ref().is_some_and(|scene| scene.is_lifting())
+        })
         // A project waits for an answer, or for nothing.
         && (app.next_project.is_none() || app.question.is_some() || app.project_question.is_some()
             || app.next_project.as_ref().is_some_and(|next| next.is_asking))
@@ -217,7 +221,7 @@ impl egui::DroppedFile for Dropped {
 /// Clicks on the map, so many points to the right of its middle and below it. A pause keeps it from being a double-click.
 fn click_map(window: &mut Window, x: f32, y: f32) -> (f64, f64) {
     window.run_steps(30);
-    let place = app(window).canvas.center() + vec2(x, y);
+    let place = app(window).here.canvas.center() + vec2(x, y);
     window.hover_at(place);
     window.step();
     window.drag_at(place);
@@ -225,7 +229,7 @@ fn click_map(window: &mut Window, x: f32, y: f32) -> (f64, f64) {
     window.drop_at(place);
     window.run_steps(2);
     let app = app(window);
-    app.view.unwrap().to_map(app.canvas, place)
+    app.here.view.unwrap().to_map(app.here.canvas, place)
 }
 
 fn style(window: &mut Window, place: usize) -> Style {

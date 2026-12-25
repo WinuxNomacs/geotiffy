@@ -177,6 +177,8 @@ pub struct Panel<'a> {
     /// Whether the map themes are listed above the layers.
     pub themes_open: &'a mut bool,
     pub theme_renaming: &'a mut ThemeRenaming,
+    /// The themes that the views are drawn with.
+    pub view_themes: Vec<&'a mut Option<String>>,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -263,8 +265,16 @@ impl Panel<'_> {
                     if edit.lost_focus() {
                         let is_given_up = ui.input(|input| input.key_pressed(egui::Key::Escape));
                         let new = text.trim().to_owned();
-                        if !is_given_up && !new.is_empty() {
-                            self.map.rename_theme(&theme, new);
+                        if !is_given_up
+                            && !new.is_empty()
+                            && self.map.rename_theme(&theme, new.clone())
+                        {
+                            // The views drawn with it follow it.
+                            for view_theme in &mut self.view_themes {
+                                if view_theme.as_ref() == Some(&theme) {
+                                    **view_theme = Some(new.clone());
+                                }
+                            }
                         }
                         *self.theme_renaming = None;
                     } else if !edit.has_focus() {
@@ -287,6 +297,12 @@ impl Panel<'_> {
                         }
                         if ui.button("Delete").clicked() {
                             self.map.remove_theme(&theme);
+                            // The views drawn with it show the map as it is.
+                            for view_theme in &mut self.view_themes {
+                                if view_theme.as_ref() == Some(&theme) {
+                                    **view_theme = None;
+                                }
+                            }
                             ui.close();
                         }
                     });

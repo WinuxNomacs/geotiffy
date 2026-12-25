@@ -53,7 +53,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Next: part 4, several views. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Next: part 5, bookmarks and a "Whole map" panel. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -489,8 +489,8 @@ Progress (on `map-arranged`):
   now keeps the last scale with its place and the length of a point (`KnownScale`), as the status bar's cache did before; then
   1515 of 1515 passed in 4 runs, in 59 s. A cache that misses a zoom is caught by the window's scale tests (seen). el9 passed
   before the cache (1512, Python 250) and after it (1512); Python on Windows 242. Merged into `main`.
-  Part 3, groups and map themes, is done and merged (its plan and progress below). Next: part 4, several views, on branch
-  `map-arranged-4`.
+  Part 3, groups and map themes, is done and merged (its plan and progress below). Part 4, several views, is done and merged
+  (its plan and progress below). Next: part 5, bookmarks and a "Whole map" panel.
 
 Plan of part 3, groups and map themes (drafted 2026-12-24, on `map-arranged-3`), within the user's decisions above:
 - **The core keeps the tree.** `Map` keeps its flat list of layers from the top down, which everything that draws reads, and beside
@@ -536,6 +536,63 @@ Progress of part 3 (on `map-arranged-3`, committed):
   Docs: command-line.md, python.md, README, CHANGELOG. `check-window` passed on Windows (exit 0x0), with a new step for a group
   and a theme (`groups.png`, `themes.png`); the project it saved kept both. Full suite on Windows 1532 of 1532, Python 244 (9
   skipped), cargo deny clean; el9 1529 of 1529, Python 252 (1 skipped). Merged into `main`.
+
+Plan of part 4, several views (drafted 2026-12-24, on `map-arranged-4`), within the user's decisions above (two at most, beside or
+below, each 2D or 3D). Read in the code first: `App` holds one `View`, `History`, map rectangle (`canvas`), scale cache, pointer,
+measurement, 3D `Scene`, labels and compare line; the tile cache (`tiles.rs`) is keyed by tile and shared as it is; what is per view
+besides `App`'s fields: the reader's one list of wanted tiles (`Reader::want` replaces it), each basemap's one seen area and its
+3D drapings (`basemaps.rs`), the 3D card's one target (`scene3d/gpu.rs`), and the ids `"map"`, `"compass in 3D"` and
+`"problem in 3D"`.
+- **Groundwork, with nothing seen to change.** A `MapView` holds what a view has: its view and history, its rectangle, scale cache,
+  pointer, measuring, 3D scene and camera, labels and compare line. `App.here` is the view in use (the last one clicked) and
+  `App.other` the second one, if any: the other is drawn by swapping it in, drawing, and swapping back, so all the code that draws
+  and takes clicks keeps working on `here`, for either view. What is shared takes what each view wants: the reader and the
+  basemaps gather the wishes of both views in a frame (each view's most urgent first, in turn) and drop what neither wants; a
+  basemap keeps a seen area and drapings per view; the 3D card a target per view; the ids take the view's number. Every existing
+  test passes unchanged.
+- **The views.** "Split" in the toolbar, a menu with "Beside" and "Below", opens a second view as a copy of the one in use (same
+  place, 2D or 3D); a drag on the line between them sets their shares. Each view has a small bar in its top right corner: "2D"/"3D",
+  "Follow the other view", and "Close this view". The toolbar, the panels and the status bar act on the view in use, which a click
+  or a drag in a view makes it; a thin line in the colour of selection frames it. Following: two 2D views keep the same middle
+  and scale; a 2D and a 3D view keep the 2D middle on the 3D target, and the 2D view marks the camera. Tools work in the view
+  where they start.
+- **A map theme per view.** A view's bar gets "Theme:" (all layers, or a theme of the map), which draws the view with the theme's
+  shown and opacity, and its styles.
+- **Projects** (still version 7, unreleased): `"views": { "split": "beside" | "below", "share": 0.5, "other": { "view": ...,
+  "scene": ..., "theme": "Ground", "follows": true } }`, the first view staying where it is now (`view`, `scene`); `theme` for the
+  first view too. `picture` draws the first view, as now.
+- **Tests:** the groundwork with every test unchanged; two views drawn, each with its theme; following both ways; a measurement
+  in one view while the other moves; closing a view; tiles wanted by both views and by one; two 3D views on the software
+  renderer; projects kept and read.
+
+Progress of part 4 (on `map-arranged-4`, committed):
+- Groundwork built and tested: `MapView` in `app/mod.rs`, held as `App.here`, with its number (all 430 window tests passed
+  unchanged); the reader and the basemaps keep what each view wants and take it in turn (`in_turn`), and a basemap keeps a seen
+  area and drapings per view (tests in `reader.rs` and `basemaps.rs`, each seen to fail on a break).
+- The 3D renderer keeps a canvas per view (frame buffer, draws, lifts, target, shapes in use), drops a view's canvas once it is not
+  drawn, and forgets shapes no canvas uses (test in `scene3d/gpu.rs`, seen to fail on three breaks); the ids of the map, the 3D problem
+  and the compass carry the view's number.
+- Tiles of a look: a tile key names the map's look or a view's own (`Look` in `reader.rs`), so a 3D view's draped tiles and the
+  features it leaves out (lifted) no longer touch the tiles a 2D view beside it shows (tests in `reader.rs`, seen to fail on two breaks).
+  434 window tests pass.
+- The second view (`app/views.rs`, tests in `app/tests/views.rs` and one in `app/tests/scene3d.rs`, each seen to fail on its own
+  break): "Split" on the toolbar (Beside, Below) copies the view in use; a press or a scroll makes a view the one in use, which
+  alone takes the keys and the toolbar, framed in the colour of selection; each view's bar ("Follow the other view", "Close this
+  view") sits in its top right corner, below the toolbar where they would meet (leaving room for it instead made the toolbar a tall
+  column); the line between the views sets their shares; following is one switch for both views. 439 window tests pass.
+- A theme per view ("Theme:" in its bar, only when the map has themes): while a themed view is drawn, the map takes the theme's shown,
+  opacity and groups and gets its own back afterwards; styles of the theme that differ from the map's are drawn from the view's own
+  look; "Save picture" takes the theme of the view in use; renaming and deleting a theme in the panel "Layers" follow in the views
+  at once; a view that is left alone drops its theme (tests in `app/tests/themes.rs` and core `theme.rs`, each seen to fail on its
+  own break). 440 window tests pass.
+- Projects keep the views (version 7): the top-level `"theme"` of the first view, and `"views"` with `split`, `share`, `follows` and
+  `other` (its `view`, `scene` and `theme`); `follows` sits beside the split rather than inside `other`. How the window is shared is
+  no change of the project, like the view and the 3D view; a first view's theme is kept only beside a second view. The second
+  view opens in 3D once its heights are on the map. Python keeps the views, dropping a theme that is gone and a 3D view whose
+  heights are gone (tests: core `projects.rs`, window `scene3d.rs`, Python `test_maps.py`, each seen to fail on its own break).
+- The real window (`check-window`'s `views.ps1`, on the graphics card and on WARP): beside and below, a 3D view beside a flat one that
+  marks its camera, the view in use framed, a theme for one view, and closing. Full suites passed on Windows (1545, Python 245) and in
+  el9 (1542, Python 253). Merged into `main`.
 
 ## Planning: vector layers, editing and analysis
 
