@@ -3,8 +3,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Arranged, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d,
-    Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
+    Area, Arranged, Basemap, Bookmark, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula,
+    In3d, Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
     PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit,
     ProjectTheme, ProjectViews, Quantity, Raise, Ramp, Raster, Recipe, Scales, SecondView,
     Separator, Service, Shade, Split, Statistic, Style, Styled, TableColumn, TableReading, Terrain,
@@ -466,6 +466,172 @@ fn a_project_keeps_its_two_views_with_their_themes_and_only_then_needs_the_versi
 }
 
 #[test]
+fn a_project_keeps_its_bookmarks_and_a_bookmark_shows_its_place_in_another_system_too() {
+    let (folder, file, mut project) = survey();
+    let place = Area {
+        west: 500_100.0,
+        south: 4_499_600.0,
+        east: 500_300.0,
+        north: 4_499_800.0,
+    };
+    let camera = Camera {
+        target: (500_200.0, 4_499_700.0),
+        height: 12.5,
+        heading: 0.5,
+        tilt: 0.3,
+        distance: 800.0,
+    };
+    project.arranged.bookmarks = vec![
+        Bookmark {
+            name: "Hills".into(),
+            area: place,
+            crs: project.crs.clone(),
+            camera: None,
+        },
+        Bookmark {
+            name: "From the south".into(),
+            area: place,
+            crs: project.crs.clone(),
+            camera: Some(camera),
+        },
+    ];
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 7);
+    let kept = &document["bookmarks"];
+    assert_eq!(
+        (&kept[0]["name"], &kept[0]["view"]["west"]),
+        (&"Hills".into(), &500_100.0.into())
+    );
+    assert!(kept[0].get("camera").is_none());
+    assert_eq!(kept[1]["crs"]["epsg"], 32617);
+    let heading = kept[1]["camera"]["heading"].as_f64().unwrap();
+    assert!(
+        (heading - 0.5f64.to_degrees()).abs() < 1e-9,
+        "in degrees: {heading}"
+    );
+    let opened = Project::load(&file).unwrap();
+    assert_eq!(opened.arranged.bookmarks[0], project.arranged.bookmarks[0]);
+    let (opened, wanted) = (
+        &opened.arranged.bookmarks[1],
+        &project.arranged.bookmarks[1],
+    );
+    let opened_camera = opened.camera.unwrap();
+    assert!((opened_camera.heading - camera.heading).abs() < 1e-12 && opened.area == wanted.area);
+
+    // The project at a bookmark shows its place, and names those it has when it has no such one.
+    assert_eq!(project.at_bookmark("Hills").unwrap().view, Some(place));
+    let mut unplaced = project.clone();
+    unplaced.crs = None;
+    let at = unplaced.at_bookmark("Hills").unwrap();
+    assert_eq!(
+        (at.crs, at.view),
+        (project.crs.clone(), Some(place)),
+        "in the system of the bookmark"
+    );
+    let error = project.at_bookmark("Sky").unwrap_err().to_string();
+    assert_eq!(
+        error,
+        "the project has no bookmark called Sky: it has Hills, From the south"
+    );
+
+    // Kept in UTM zone 17, it shows in zone 18 what PROJ 9.8.1 (pyproj 3.8.0) makes of its corners.
+    let next_zone = Crs::from_epsg(32618).unwrap();
+    let bookmark = &project.arranged.bookmarks[1];
+    let there = bookmark.area_in(Some(&next_zone)).unwrap();
+    let corners = [
+        -7_330.820_736,
+        4_516_920.853_138,
+        -7_116.950_601,
+        4_517_134.723_273,
+    ];
+    let found = [there.west, there.south, there.east, there.north];
+    assert!(
+        found
+            .iter()
+            .zip(corners)
+            .all(|(found, corner)| (found - corner).abs() < 0.01),
+        "{there:?}"
+    );
+    let target = bookmark
+        .camera_in(Some(&next_zone))
+        .unwrap()
+        .unwrap()
+        .target;
+    assert!((target.0 + 7_223.885_651).abs() < 1e-5 && (target.1 - 4_517_027.788_081).abs() < 1e-5);
+    // Without a system on either side, its numbers are taken as they are.
+    assert_eq!(bookmark.area_in(None).unwrap(), place);
+    let unplaced = Bookmark {
+        crs: None,
+        ..bookmark.clone()
+    };
+    assert_eq!(unplaced.area_in(Some(&next_zone)).unwrap(), place);
+    assert_eq!(unplaced.camera_in(Some(&next_zone)).unwrap(), Some(camera));
+    // A place that the system of the map does not reach is an error, not a jump.
+    let beyond = Bookmark {
+        name: "Beyond".into(),
+        area: Area {
+            west: 0.0,
+            south: 91.0,
+            east: 1.0,
+            north: 95.0,
+        },
+        crs: Some(Crs::from_epsg(4326).unwrap()),
+        camera: None,
+    };
+    let error = beyond
+        .area_in(project.crs.as_ref())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "the bookmark Beyond lies where the coordinate system of the map does not reach"
+    );
+
+    // Two of one name are not saved.
+    let mut twice = project.clone();
+    twice.arranged.bookmarks[1].name = "Hills".into();
+    let error = twice.save(&file, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with("bookmark 2 has the name of another one"),
+        "{error}"
+    );
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    let error = refused(&|it| it["bookmarks"][1]["name"] = "Hills".into());
+    assert!(
+        error.ends_with("bookmark 2 has the name of another one"),
+        "{error}"
+    );
+    let error = refused(&|it| it["bookmarks"][0]["name"] = " ".into());
+    assert!(
+        error.ends_with("bookmark 1 has no name, or too long a one"),
+        "{error}"
+    );
+    let error = refused(&|it| it["bookmarks"][0]["view"]["east"] = 0.0.into());
+    assert!(
+        error.ends_with("it is damaged: some of its numbers make no sense"),
+        "{error}"
+    );
+    let error = refused(&|it| it["bookmarks"][1]["camera"]["tilt"] = 95.0.into());
+    assert!(
+        error.ends_with("bookmark 2 has a camera that makes no sense"),
+        "{error}"
+    );
+    let error = refused(&|it| it["bookmarks"][0]["zoom"] = 2.into());
+    assert!(
+        error.contains("it is damaged: unknown field `zoom`"),
+        "{error}"
+    );
+}
+
+#[test]
 fn saving_never_replaces_a_layer_and_replaces_a_project_only_when_asked() {
     let (_folder, file, project) = survey();
     let layer = project.layers[0].file().unwrap().to_owned();
@@ -588,6 +754,7 @@ fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_doe
             },
         ],
         themes: Vec::new(),
+        bookmarks: Vec::new(),
     };
     let mut other = project.layers[0].style().unwrap().clone();
     let Colours::Ramp { ramp, .. } = &mut other.colours else {

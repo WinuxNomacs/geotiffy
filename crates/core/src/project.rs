@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::around::Statistic;
 use crate::basemap::{Basemap, Service, Tiles};
+use crate::bookmark::Bookmark;
 use crate::crs::Crs;
 use crate::error::{Error, Result, printable};
 use crate::features::{
@@ -45,7 +46,7 @@ pub const MOST_LAYERS: usize = 1000;
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, and 6
-/// without the scales of layers, groups and map themes.
+/// without the scales of layers, groups, map themes, a second view and bookmarks.
 const VERSION: u32 = 7;
 const VERSION_WITHOUT_ARRANGING: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
@@ -65,6 +66,9 @@ const LONGEST_NAME: usize = 1000;
 
 /// The most map themes in a project.
 const MOST_THEMES: usize = 1000;
+
+/// The most bookmarks in a project.
+const MOST_BOOKMARKS: usize = 1000;
 
 /// The most bytes in the name of a file.
 const LONGEST_PATH: usize = 4096;
@@ -131,6 +135,8 @@ pub struct Arranged {
     pub rows: Vec<ProjectRow>,
     /// In the order they were made.
     pub themes: Vec<ProjectTheme>,
+    /// In the order they were made.
+    pub bookmarks: Vec<Bookmark>,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -171,6 +177,36 @@ impl Arranged {
                 );
             }
             deepest = row.depth + usize::from(row.is_group);
+        }
+        None
+    }
+
+    /// What is wrong with the bookmarks of a project, if anything.
+    fn bookmark_mistake(&self) -> Option<String> {
+        if self.bookmarks.len() > MOST_BOOKMARKS {
+            return Some(format!("it has more than {MOST_BOOKMARKS} bookmarks"));
+        }
+        for (place, bookmark) in self.bookmarks.iter().enumerate() {
+            let wrong = |what: &str| Some(format!("bookmark {} {what}", place + 1));
+            if bookmark.name.trim().is_empty() || bookmark.name.chars().count() > LONGEST_NAME {
+                return wrong("has no name, or too long a one");
+            }
+            if (self.bookmarks[..place].iter()).any(|other| other.name == bookmark.name) {
+                return wrong("has the name of another one");
+            }
+            let area = bookmark.area;
+            let is_real = [area.west, area.south, area.east, area.north]
+                .iter()
+                .all(|it| it.is_finite());
+            if !is_real || area.west >= area.east || area.south >= area.north {
+                return wrong("has a rectangle that makes no sense");
+            }
+            if bookmark
+                .camera
+                .is_some_and(|camera| camera_of(CameraEntry::of(&camera)).is_err())
+            {
+                return wrong("has a camera that makes no sense");
+            }
         }
         None
     }
@@ -829,6 +865,9 @@ impl Project {
         if let Some(mistake) = self.arranged.theme_mistake(&self.layers) {
             return Err(Error::new(mistake));
         }
+        if let Some(mistake) = self.arranged.bookmark_mistake() {
+            return Err(Error::new(mistake));
+        }
         if let Some(view) = self.view
             && !([view.west, view.south, view.east, view.north].iter()).all(|it| it.is_finite())
         {
@@ -938,6 +977,7 @@ impl Project {
             geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open())
                 || !self.arranged.groups.is_empty()
                 || !self.arranged.themes.is_empty()
+                || !self.arranged.bookmarks.is_empty()
                 || self.views != ProjectViews::default()
             {
                 VERSION
@@ -981,6 +1021,14 @@ impl Project {
             themes: self.arranged.themes.iter().map(ThemeEntry::of).collect(),
             theme: self.views.theme.clone(),
             views,
+            bookmarks: (self.arranged.bookmarks.iter())
+                .map(|bookmark| BookmarkEntry {
+                    name: bookmark.name.clone(),
+                    view: View::of(bookmark.area),
+                    crs: bookmark.crs.as_ref().and_then(System::of),
+                    camera: bookmark.camera.as_ref().map(CameraEntry::of),
+                })
+                .collect(),
         })
     }
 
@@ -994,6 +1042,31 @@ impl Project {
             });
         }
         self.layers.push(layer);
+    }
+
+    /// The project with its view at one of its bookmarks, seen from above. A map without a coordinate system takes that of the
+    /// bookmark.
+    pub fn at_bookmark(&self, name: &str) -> Result<Project> {
+        let Some(bookmark) =
+            (self.arranged.bookmarks.iter()).find(|bookmark| bookmark.name == name)
+        else {
+            let names: Vec<&str> = (self.arranged.bookmarks.iter())
+                .map(|bookmark| bookmark.name.as_str())
+                .collect();
+            let known = match &names[..] {
+                [] => "it has none".to_owned(),
+                names => format!("it has {}", names.join(", ")),
+            };
+            return Err(Error::new(format!(
+                "the project has no bookmark called {name}: {known}"
+            )));
+        };
+        let mut project = self.clone();
+        if project.crs.is_none() {
+            project.crs.clone_from(&bookmark.crs);
+        }
+        project.view = Some(bookmark.area_in(project.crs.as_ref())?);
+        Ok(project)
     }
 
     /// The project as one of its map themes shows it: which layers and groups are shown, with which opacities and styles. A
@@ -1420,6 +1493,29 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         return Err(Error::new(mistake));
     }
     let views = views_of(document.theme, document.views, &layers, &arranged)?;
+    if document.bookmarks.len() > MOST_BOOKMARKS {
+        return Err(Error::new(format!(
+            "it has more than {MOST_BOOKMARKS} bookmarks"
+        )));
+    }
+    arranged.bookmarks = (document.bookmarks.into_iter().enumerate())
+        .map(|(place, entry)| {
+            let wrong = |what: &str| Error::new(format!("bookmark {} {what}", place + 1));
+            Ok(Bookmark {
+                name: printable(&entry.name),
+                area: entry.view.area()?,
+                crs: entry.crs.map(System::crs).transpose()?,
+                camera: (entry.camera)
+                    .map(|camera| {
+                        camera_of(camera).map_err(|()| wrong("has a camera that makes no sense"))
+                    })
+                    .transpose()?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    if let Some(mistake) = arranged.bookmark_mistake() {
+        return Err(Error::new(mistake));
+    }
     Ok(Project {
         arranged,
         crs,
@@ -1819,6 +1915,70 @@ struct ProjectFile {
     /// The second view, and how the two share the window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     views: Option<ViewsEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bookmarks: Vec<BookmarkEntry>,
+}
+
+/// A bookmark in a project file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BookmarkEntry {
+    name: String,
+    view: View,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    crs: Option<System>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<CameraEntry>,
+}
+
+/// The camera of a bookmark, without the heights it looks at.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CameraEntry {
+    target: [f64; 2],
+    height: f64,
+    heading: f64,
+    tilt: f64,
+    distance: f64,
+}
+
+impl CameraEntry {
+    fn of(camera: &Camera) -> Self {
+        CameraEntry {
+            target: [camera.target.0, camera.target.1],
+            height: camera.height,
+            heading: camera.heading.to_degrees(),
+            tilt: camera.tilt.to_degrees(),
+            distance: camera.distance,
+        }
+    }
+}
+
+/// The camera of a file's numbers, as long as they make sense.
+fn camera_of(entry: CameraEntry) -> std::result::Result<Camera, ()> {
+    let CameraEntry {
+        target,
+        height,
+        heading,
+        tilt,
+        distance,
+    } = entry;
+    let tilt = tilt.to_radians();
+    let numbers = [target[0], target[1], height, heading, tilt, distance];
+    // A little more than the most, which degrees written out round to.
+    if !numbers.iter().all(|it| it.is_finite())
+        || !(0.0..=MOST_TILT + 1e-9).contains(&tilt)
+        || distance <= 0.0
+    {
+        return Err(());
+    }
+    Ok(Camera {
+        target: (target[0], target[1]),
+        height,
+        heading: heading.to_radians().rem_euclid(std::f64::consts::TAU),
+        tilt: tilt.min(MOST_TILT),
+        distance,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1999,34 +2159,20 @@ impl SceneEntry {
                 "its 3D view takes its heights from a layer that is not a raster of the project",
             ));
         }
-        let numbers = [
-            self.target[0],
-            self.target[1],
-            self.height,
-            self.heading,
-            self.tilt,
-            self.distance,
-        ];
-        let tilt = self.tilt.to_radians();
-        // A little more than the most, which degrees written out round to.
-        if !numbers.iter().all(|it| it.is_finite())
-            || !(0.0..=MOST_TILT + 1e-9).contains(&tilt)
-            || self.distance <= 0.0
-            || !EXAGGERATION.contains(&self.exaggeration)
-        {
-            return Err(Error::new(
-                "it is damaged: some numbers of its 3D view make no sense",
-            ));
+        let camera = camera_of(CameraEntry {
+            target: self.target,
+            height: self.height,
+            heading: self.heading,
+            tilt: self.tilt,
+            distance: self.distance,
+        });
+        let nonsense = || Error::new("it is damaged: some numbers of its 3D view make no sense");
+        if !EXAGGERATION.contains(&self.exaggeration) {
+            return Err(nonsense());
         }
         Ok(ProjectScene {
             heights,
-            camera: Camera {
-                target: (self.target[0], self.target[1]),
-                height: self.height,
-                heading: self.heading.to_radians().rem_euclid(std::f64::consts::TAU),
-                tilt: tilt.min(MOST_TILT),
-                distance: self.distance,
-            },
+            camera: camera.map_err(|()| nonsense())?,
             exaggeration: self.exaggeration,
             is_lit: self.light,
         })

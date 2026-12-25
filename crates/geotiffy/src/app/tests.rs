@@ -16,6 +16,7 @@ use super::*;
 
 mod analysing;
 mod basemaps;
+mod bookmarks;
 mod comparing;
 mod contours;
 mod densities;
@@ -39,6 +40,7 @@ mod tables;
 mod themes;
 mod vectors;
 mod views;
+mod whole_map;
 
 /// The app is made in the first frame, since its threads need the context of the window.
 type Window = Harness<'static, Option<App>>;
@@ -125,6 +127,7 @@ fn is_quiet(app: &App) -> bool {
         && app.saving_project.is_none()
         && app.finding_file.is_none()
         && app.basemaps.is_idle()
+        && app.whole_map.is_idle()
         && !app.here.scene.as_ref().is_some_and(|scene| scene.is_lifting())
         && app.second.as_ref().is_none_or(|second| {
             second.other.labels.is_idle() && !second.other.scene.as_ref().is_some_and(|scene| scene.is_lifting())

@@ -563,6 +563,49 @@ def test_a_project_keeps_the_two_views_of_the_window_with_what_they_still_can_sh
     assert kept["views"]["other"] == {"view": other["view"]}
 
 
+def test_a_project_keeps_its_bookmarks_and_draws_the_place_of_one_seen_from_above(hills, tmp_path):
+    file = tmp_path / "site.geotiffy"
+    place = (500500, 4982200, 501500, 4982700)
+    project = geotiffy.Project([geotiffy.Layer(hills)])
+    project.bookmarks["Site"] = geotiffy.Bookmark(place)
+    project.bookmarks["Degrees"] = geotiffy.Bookmark((3.0, 44.99, 3.01, 45.0), crs=4326)
+    seen = geotiffy.Project([geotiffy.Layer(hills)], view=place).picture(200)
+    assert np.array_equal(project.picture(200, bookmark="Site"), seen)
+    project.save_picture(tmp_path / "site.png", 200, bookmark="Site")
+    assert (tmp_path / "site.png").exists()
+    with pytest.raises(geotiffy.Error, match="the project has no bookmark called Nowhere: it has Site, Degrees"):
+        project.picture(bookmark="Nowhere")
+    project.save(file)
+
+    # As the window keeps one in 3D: with its camera, which Python keeps as it is.
+    document = json.loads(file.read_text("utf-8"))
+    assert document["geotiffy_project"] == 7
+    camera = {"target": [501000.0, 4982500.0], "height": 12.5, "heading": 45.0, "tilt": 30.0, "distance": 800.0}
+    document["bookmarks"][0]["camera"] = camera
+    file.write_text(json.dumps(document), "utf-8")
+    opened = geotiffy.open_project(file)
+    assert list(opened.bookmarks) == ["Site", "Degrees"]
+    assert opened.bookmarks["Site"].view == place
+    assert opened.bookmarks["Site"].crs is None
+    assert opened.bookmarks["Degrees"].crs.epsg == 4326
+    again = tmp_path / "again.geotiffy"
+    opened.save(again)
+    kept = json.loads(again.read_text("utf-8"))
+    # Turned into radians and back.
+    kept_camera = kept["bookmarks"][0]["camera"]
+    assert kept_camera["target"] == camera["target"]
+    assert {key: kept_camera[key] for key in camera if key != "target"} == pytest.approx(
+        {key: value for key, value in camera.items() if key != "target"}, rel=1e-12
+    )
+    # A new place leaves the camera out.
+    opened.bookmarks["Site"].view = (500600, 4982200, 501500, 4982700)
+    opened.save(again, overwrite=True)
+    assert "camera" not in json.loads(again.read_text("utf-8"))["bookmarks"][0]
+    opened.bookmarks["Bad"] = place  # type: ignore[assignment]
+    with pytest.raises(TypeError, match="a project keeps bookmarks, and not tuple"):
+        opened.save(again, overwrite=True)
+
+
 def test_a_project_alone_never_connects_to_the_addresses_it_names(tiles, island, tmp_path):
     path = tmp_path / "site.geotiffy"
     mine = geotiffy.Basemap("Mine", tiles.url + "?key=secret")

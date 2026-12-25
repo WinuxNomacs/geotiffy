@@ -312,6 +312,30 @@ impl Scene {
         self.is_on_ground = true;
     }
 
+    /// About what the camera shows: a square around the place it looks at, which [`Camera::of`] would look at from where it
+    /// is.
+    pub fn seen_area(&self) -> Area {
+        let half = self.camera.distance / 1.3 / 2.0;
+        let (across, down) = self.ground.metres_per_unit;
+        let (x, y) = self.camera.target;
+        Area {
+            west: x - half / across,
+            south: y - half / down,
+            east: x + half / across,
+            north: y + half / down,
+        }
+    }
+
+    /// Looks at the middle of an area from far enough to see it, in the direction it looked and as tilted.
+    pub fn look_at(&mut self, area: &Area) {
+        let fitted = Camera::of(area, self.camera.height, &self.ground);
+        self.camera = Camera {
+            heading: self.camera.heading,
+            tilt: self.camera.tilt,
+            ..fitted
+        };
+    }
+
     /// Has the next frame read from the graphics card, as it is drawn, into the slot that this gives.
     pub fn read_picture(&mut self) -> PictureSlot {
         let slot = PictureSlot::default();

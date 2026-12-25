@@ -38,8 +38,8 @@ pub struct Part {
 pub enum Content {
     /// With the heights that shade it.
     Raster(LayerFile, Box<Style>, Option<Box<(LayerFile, Shade)>>),
-    /// With the level of the tiles that the window shows.
-    Basemap(Service, u8),
+    /// With the level of the tiles that the window shows, or `None` for the one that suits the picture.
+    Basemap(Service, Option<u8>),
     /// Features as the window has placed them on the map.
     Vector(Arc<PlacedFeatures>, VectorStyle),
 }
@@ -168,8 +168,19 @@ fn draw_line(picture: &mut Picture, area: &Area, line: [(f64, f64); 2], scale: f
     }
 }
 
-/// Draws the map again from the files and saves it. Returns what to tell the user.
-pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, String> {
+/// The map drawn again from the files.
+pub struct Drawing {
+    pub picture: Picture,
+    /// The credits of the basemaps whose tiles are in it.
+    pub credits: Vec<String>,
+    /// What tells which tiles of basemaps are missing, if any are.
+    pub missing: String,
+    /// Some layer had no overviews yet.
+    pub is_rough: bool,
+}
+
+/// Draws the map again from the files.
+pub fn draw(order: &Order) -> Result<Drawing, String> {
     let mut credits: Vec<String> = Vec::new();
     let mut missing = String::new();
     let mut ready = Vec::new();
@@ -203,7 +214,12 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
                 };
                 let basemap = Basemap::new(service.clone(), map);
                 let basemap = basemap.map_err(|error| error.to_string())?;
-                let needed = basemap.needed(order.area, order.width, order.height, *level);
+                let level =
+                    level.or_else(|| basemap.screen_level(order.area, order.width, order.height));
+                let Some(level) = level else {
+                    continue;
+                };
+                let needed = basemap.needed(order.area, order.width, order.height, level);
                 let found =
                     (order.web.get()).tiles(service, &needed, &mut |_| ControlFlow::Continue(()));
                 let (tiles, errors) = found.map_err(|error| error.to_string())?;
@@ -216,7 +232,7 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
                 if is_new && !tiles.is_empty() {
                     credits.push(service.credit.clone());
                 }
-                Ready::Basemap(basemap, *level, tiles)
+                Ready::Basemap(basemap, level, tiles)
             }
             Content::Vector(features, style) => Ready::Vector(features, style),
         };
@@ -257,17 +273,32 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
     if let Some(line) = order.line {
         draw_line(&mut drawing.picture, &order.area, line, order.scale);
     }
+    Ok(Drawing {
+        picture: drawing.picture,
+        credits,
+        missing,
+        is_rough: drawing.is_rough,
+    })
+}
+
+/// Draws the map again from the files and saves it. Returns what to tell the user.
+pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, String> {
+    let Drawing {
+        picture,
+        credits,
+        missing,
+        is_rough,
+    } = draw(order)?;
     let files = order.layers.iter().filter_map(|part| match &part.content {
         Content::Raster(file, ..) => Some(file.path()),
         Content::Vector(features, _) => Some(features.features().info().path.as_path()),
         Content::Basemap(..) => None,
     });
     let sources: Vec<&Path> = files.collect();
-    drawing
-        .picture
+    picture
         .save_png_credited(file, &sources, overwrite, &credits)
         .map_err(|error| error.to_string())?;
-    let rough = match drawing.is_rough {
+    let rough = match is_rough {
         true => " It is rough, since a layer has no overviews yet.",
         false => "",
     };

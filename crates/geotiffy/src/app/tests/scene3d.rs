@@ -10,7 +10,7 @@ fn hills() -> (TempDir, PathBuf) {
 }
 
 /// The hills in 3D, in a window drawn on a graphics card, once their tiles are in.
-fn hills_in_3d() -> (TempDir, Window) {
+pub(super) fn hills_in_3d() -> (TempDir, Window) {
     let (folder, path) = hills();
     (
         folder,

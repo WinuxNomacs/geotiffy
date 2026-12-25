@@ -3,6 +3,7 @@ mod about_file;
 mod analysing;
 mod background;
 mod basemaps;
+mod bookmarks;
 mod canvas;
 mod chart;
 mod comparing;
@@ -62,6 +63,7 @@ mod view;
 mod views;
 mod viewshed;
 mod water;
+mod whole_map;
 
 use std::collections::{HashMap, VecDeque};
 use std::error::Error;
@@ -363,6 +365,8 @@ struct App {
     panels: [Panel; PANELS],
     /// Those of the last frame, for what is drawn while they are being shown.
     panels_open: [bool; PANELS],
+    /// A panel that a button of the toolbar opens or closes, once the panels are back from being drawn.
+    toggling: Option<usize>,
     styling: Styling,
     exporting: Exporting,
     analysing: Analysing,
@@ -394,6 +398,10 @@ struct App {
     /// Whether the panel "Layers" lists the map themes.
     themes_open: bool,
     theme_renaming: layers::ThemeRenaming,
+    /// Places kept under names, which the project keeps.
+    bookmarks: Vec<geotiffy_core::Bookmark>,
+    bookmark_renaming: bookmarks::BookmarkRenaming,
+    whole_map: whole_map::WholeMap,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -458,7 +466,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 8;
+const PANELS: usize = 10;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -468,6 +476,8 @@ const ANALYSE: usize = 4;
 const CHART: usize = 5;
 const EDIT: usize = 6;
 const TABLE: usize = 7;
+const BOOKMARKS: usize = 8;
+const WHOLE_MAP: usize = 9;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -604,8 +614,11 @@ impl App {
                 Panel::for_chart("Chart"),
                 Panel::closed("Edit"),
                 Panel::for_chart("Table"),
+                Panel::closed("Bookmarks"),
+                Panel::closed("Whole map"),
             ],
             panels_open: [false; PANELS],
+            toggling: None,
             styling: Styling::default(),
             exporting: Exporting::new(),
             analysing: Analysing::new(),
@@ -626,6 +639,9 @@ impl App {
             scales_typed: None,
             themes_open: false,
             theme_renaming: None,
+            bookmarks: Vec::new(),
+            bookmark_renaming: None,
+            whole_map: whole_map::WholeMap::default(),
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -686,6 +702,9 @@ impl App {
         if !self.panels_open[TABLE] {
             self.table.picking = None;
         }
+        if !self.panels_open[WHOLE_MAP] {
+            self.whole_map.forget();
+        }
         panels[LAYERS].submenus[0].1 = self.basemap_choices();
         panels[LAYERS].submenus[1].1 = new_layer::CHOICES.map(|(text, _)| text.to_owned()).to_vec();
         panels::show_docked(ui, &mut panels, &mut |index, ui| {
@@ -696,6 +715,9 @@ impl App {
             self.show_panel(index, ui, &mut actions);
         });
         self.panels = panels;
+        if let Some(index) = self.toggling.take() {
+            self.panels[index].is_open = !self.panels[index].is_open;
+        }
         match self.panels[LAYERS].chosen.take() {
             Some((0, chosen)) => {
                 self.choose_basemap(chosen);
@@ -814,6 +836,8 @@ impl App {
                 return;
             }
             EDIT => return self.show_editor(ui, actions),
+            BOOKMARKS => return self.show_bookmarks(ui),
+            WHOLE_MAP => return self.show_whole_map(ui),
             TABLE => {
                 let was_picking = self.table.is_picking();
                 (self.table).show(ui, &self.map, &mut self.vectors, actions);
@@ -2580,40 +2604,8 @@ impl App {
                 Some(comparing) => Some(comparing.part_of(layer.id(), self.here.canvas, &area)?),
                 None => None,
             };
-            let content = match &layer.data {
-                LayerData::Raster(_) => {
-                    let shown = self.shown.get(&layer.id())?;
-                    shown.position.as_ref().ok()?;
-                    let style = match self.style_in_view(layer.id()) {
-                        Some(geotiffy_core::Styled::Raster(style)) => (**style).clone(),
-                        _ => self.drawn_style(layer.id())?,
-                    };
-                    let shading = self.shading_of(layer.id());
-                    let shading = shading.map(|shading| Box::new((shading.file, shading.shade)));
-                    saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
-                }
-                LayerData::Basemap(basemap) => {
-                    let hidden =
-                        self.basemaps
-                            .hidden(layer.id(), &basemap.service, self.shown_crs());
-                    let (service, level) = self.basemaps.in_view(self.here.number, layer.id())?;
-                    hidden
-                        .is_none()
-                        .then_some(saving::Content::Basemap(service, level))?
-                }
-                LayerData::Vector(vector) => {
-                    let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-                    let style = match self.style_in_view(layer.id()) {
-                        Some(geotiffy_core::Styled::Vector(style)) => (**style).clone(),
-                        _ => vector.style.clone(),
-                    };
-                    let style = vectors::in_pixels(style, pixels_per_point);
-                    saving::Content::Vector(placed.clone(), style)
-                }
-                _ => return None,
-            };
             Some(saving::Part {
-                content,
+                content: self.picture_content(layer, true, pixels_per_point)?,
                 opacity: layer.opacity,
                 within,
             })
@@ -2631,6 +2623,55 @@ impl App {
             line,
             scale: pixels_per_point,
         })
+    }
+
+    /// How a picture draws a layer: as the view in use shows it, or else as the map does, with basemaps at the level that suits
+    /// the picture.
+    fn picture_content(
+        &self,
+        layer: &geotiffy_core::Layer,
+        as_view: bool,
+        pixels_per_point: f32,
+    ) -> Option<saving::Content> {
+        let in_view = || as_view.then(|| self.style_in_view(layer.id())).flatten();
+        let content = match &layer.data {
+            LayerData::Raster(_) => {
+                let shown = self.shown.get(&layer.id())?;
+                shown.position.as_ref().ok()?;
+                let style = match in_view() {
+                    Some(geotiffy_core::Styled::Raster(style)) => (**style).clone(),
+                    _ => self.drawn_style(layer.id())?,
+                };
+                let shading = self.shading_of(layer.id());
+                let shading = shading.map(|shading| Box::new((shading.file, shading.shade)));
+                saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
+            }
+            LayerData::Basemap(basemap) => {
+                let hidden = (self.basemaps).hidden(layer.id(), &basemap.service, self.shown_crs());
+                let (service, level) = match as_view {
+                    true => {
+                        let (service, level) =
+                            self.basemaps.in_view(self.here.number, layer.id())?;
+                        (service, Some(level))
+                    }
+                    false => (self.basemaps.service_of(layer.id())?, None),
+                };
+                hidden
+                    .is_none()
+                    .then_some(saving::Content::Basemap(service, level))?
+            }
+            LayerData::Vector(vector) => {
+                let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
+                let style = match in_view() {
+                    Some(geotiffy_core::Styled::Vector(style)) => (**style).clone(),
+                    _ => vector.style.clone(),
+                };
+                let style = vectors::in_pixels(style, pixels_per_point);
+                saving::Content::Vector(placed.clone(), style)
+            }
+            _ => return None,
+        };
+        Some(content)
     }
 
     fn save_picture(&mut self, context: &egui::Context, frame: Option<&eframe::Frame>) {

@@ -221,6 +221,11 @@ impl Basemaps {
         self.question.clear();
     }
 
+    /// The service of a layer that is shown.
+    pub fn service_of(&self, layer: LayerId) -> Option<Service> {
+        Some(self.placed.get(&layer)?.service.as_ref().clone())
+    }
+
     /// The service of a layer that is shown, and the level of its tiles in a view.
     pub fn in_view(&self, view: usize, layer: LayerId) -> Option<(Service, u8)> {
         let placed = self.placed.get(&layer)?;

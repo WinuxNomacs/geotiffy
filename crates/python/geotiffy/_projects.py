@@ -457,6 +457,49 @@ class Theme:
         return f"<geotiffy.Theme: {shown} of {len(self.layers)} layers shown>"
 
 
+class Bookmark:
+    """A place on the map kept under a name, as the panel "Bookmarks" of the window keeps it. One that the window kept in 3D
+    keeps its camera too, until its place or coordinate system is changed.
+
+    project.bookmarks["Site"] = geotiffy.Bookmark((500100, 4982800, 500200, 4982900))
+    project.save_picture("site.png", bookmark="Site")
+    """
+
+    def __init__(self, view: tuple[float, float, float, float], *, crs: AnyCrs | None = None) -> None:
+        """
+        view: the west, south, east and north of the place.
+        crs: the coordinate system of those numbers. Without it, that of the map; a map in another one shows the place where
+            it lies there.
+        """
+        self._view = to_bounds(view)
+        self._crs = None if crs is None else to_crs(crs)
+        # The camera of the 3D view that the window kept, as it is: its target's easting and northing, its height, heading,
+        # tilt and distance.
+        self._camera: tuple[float, float, float, float, float, float] | None = None
+
+    @property
+    def view(self) -> Bounds:
+        return self._view
+
+    @view.setter
+    def view(self, view: tuple[float, float, float, float]) -> None:
+        self._view = to_bounds(view)
+        self._camera = None
+
+    @property
+    def crs(self) -> Crs | None:
+        return self._crs
+
+    @crs.setter
+    def crs(self, crs: AnyCrs | None) -> None:
+        self._crs = None if crs is None else to_crs(crs)
+        self._camera = None
+
+    def __repr__(self) -> str:
+        crs = "" if self.crs is None else f", crs={self.crs}"
+        return f"geotiffy.Bookmark({tuple(self.view)}{crs})"
+
+
 class Project:
     """A map: layers over each other. The window opens what `save` writes, and saves what `geotiffy.open_project` reads.
 
@@ -472,6 +515,7 @@ class Project:
         crs: AnyCrs | None = None,
         view: tuple[float, float, float, float] | None = None,
         themes: Mapping[str, Theme] | None = None,
+        bookmarks: Mapping[str, Bookmark] | None = None,
     ) -> None:
         """
         layers: from the top down, and groups of them. `layers` is then the list of all layers, also those in groups, and
@@ -482,6 +526,7 @@ class Project:
         view: the west, south, east and north of the part that it shows, in the coordinates of the map. Without it, all that the
             rasters and the points, lines and polygons cover.
         themes: map themes by their names, as `themes` keeps them.
+        bookmarks: places by their names, as `bookmarks` keeps them.
         """
         self.layers: list[Layer] = []
         self.groups: list[Group] = []
@@ -492,6 +537,7 @@ class Project:
             else:
                 self.layers.append(item)
         self.themes: dict[str, Theme] = dict(themes or {})
+        self.bookmarks: dict[str, Bookmark] = dict(bookmarks or {})
         self._crs = None if crs is None else to_crs(crs)
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
@@ -521,21 +567,32 @@ class Project:
         layers = {layer: ThemeLayer(bool(layer.visible), float(layer.opacity), layer.style) for layer in self.layers}
         return Theme(layers, {group: bool(group.visible) for group in all_groups(self.groups)})
 
-    def picture(self, size: int | tuple[int, int] = 1024, *, theme: str | None = None) -> npt.NDArray[np.uint8]:
+    def picture(
+        self, size: int | tuple[int, int] = 1024, *, theme: str | None = None, bookmark: str | None = None
+    ) -> npt.NDArray[np.uint8]:
         """Draws the shown layers over each other. The result has rows, columns, and red, green, blue and opacity.
 
         size: the longer side in pixels, or the width and height. The longer side is never finer than the finest layer.
         theme: the name of a map theme in `themes` to draw the map as, without changing the project.
+        bookmark: the name of a place in `bookmarks` to draw, seen from above, in place of `view`.
         """
-        width, height, pixels, is_rough, notes = _engine.draw_project(self._given(), to_sides(size), theme)
+        given = self._given()
+        width, height, pixels, is_rough, notes = _engine.draw_project(given, to_sides(size), theme, bookmark)
         warn_of(is_rough, notes)
         return to_pixels(width, height, pixels)
 
     def save_picture(
-        self, path: Path, size: int | tuple[int, int] = 1024, *, overwrite: bool = False, theme: str | None = None
+        self,
+        path: Path,
+        size: int | tuple[int, int] = 1024,
+        *,
+        overwrite: bool = False,
+        theme: str | None = None,
+        bookmark: str | None = None,
     ) -> None:
         """Writes what `picture` draws to a PNG file, with the credits of its basemaps as its copyright."""
-        warn_of(*_engine.save_project_picture(self._given(), to_path(path), to_sides(size), overwrite, theme))
+        given = self._given()
+        warn_of(*_engine.save_project_picture(given, to_path(path), to_sides(size), overwrite, theme, bookmark))
 
     def save(self, path: Path, *, overwrite: bool = False) -> None:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""
@@ -574,6 +631,7 @@ class Project:
             "rows": rows,
             "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
             "views": (first_theme, second),
+            "bookmarks": [to_bookmark(name, bookmark) for name, bookmark in self.bookmarks.items()],
         }
 
 
@@ -693,6 +751,19 @@ def to_theme(name: str, theme: Theme, layers: list[Layer], groups: list[Group]) 
     return {"name": str(name), "layers": kept, "groups": shown}
 
 
+def to_bookmark(name: str, bookmark: Bookmark) -> dict[str, Any]:
+    if not isinstance(bookmark, Bookmark):
+        raise TypeError(
+            f"a project keeps bookmarks, and not {type(bookmark).__name__}: make one with geotiffy.Bookmark"
+        )
+    return {
+        "name": str(name),
+        "view": tuple(bookmark.view),
+        "crs": definition(bookmark.crs),
+        "camera": bookmark._camera,
+    }
+
+
 def open_project(path: Path, *, other_computers: bool = False) -> Project:
     """Reads a project that was saved by the window, or by `Project.save`. Its files can be missing until they are drawn.
 
@@ -756,6 +827,11 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
                 style = VectorStyle._of(kept["vector"])
             layers[project.layers[kept["layer"]]] = ThemeLayer(kept["visible"], kept["opacity"], style)
         project.themes[about["name"]] = Theme(layers, {groups[place]: shown for place, shown in about["groups"]})
+    for about in loaded["bookmarks"]:
+        bookmark = Bookmark(about["view"])
+        bookmark._crs = None if about["crs"] is None else Crs(*about["crs"])
+        bookmark._camera = about["camera"]
+        project.bookmarks[about["name"]] = bookmark
     return project
 
 

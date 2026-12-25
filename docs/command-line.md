@@ -65,7 +65,7 @@ geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged 
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
-geotiffy picture map.geotiffy map.png [--theme NAME] [--size ...] [--basemap ...] [--other-computers] [--overwrite]
+geotiffy picture map.geotiffy map.png [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
@@ -1747,6 +1747,9 @@ the project itself lies on does not count.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
 - `--theme NAME`: draws a project as one of its map themes shows it (see [Projects](#projects)), without changing the file. A name that
   the project has no theme of is an error that lists those it has. For a file it is an error.
+- `--bookmark NAME`: draws the place of one of a project's bookmarks, seen from above, in place of its `view`, without changing the file;
+  with `--theme`, as that theme shows it. A name that the project has no bookmark of is an error that lists those it has. For a file it
+  is an error.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 
 Tiles of a basemap are kept on the disk and used again while their service says they are fresh, so a tile is downloaded once:
@@ -1866,7 +1869,12 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   is the second view, with a `view`, a `scene` and a `theme` of its own, each as the ones of the project; `theme` beside `views` is that
   of the first view, which `view` and `scene` show. A theme of a view is one of the project's. `picture` draws the map as it is, without
   them, unless `--theme` says otherwise.
-- A project with a layer kept to some scales, groups, map themes or two views is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- `bookmarks` are places kept under names, as the panel "Bookmarks" of the window keeps them: `"bookmarks": [{ "name": "Site", "view":
+  {...}, "crs": {...}, "camera": { "target": [500150, 4982850], "height": 120, "heading": 30, "tilt": 45, "distance": 900 } }]`, at most
+  1000, each name once. `view` is the place, in `crs`, the coordinate system of the map when it was kept (without it, the numbers are
+  those of the map); a map in another system shows the place where it lies there. `camera` is there for one kept in 3D, as `scene`
+  has it, its target in `crs`.
+- A project with a layer kept to some scales, groups, map themes, two views or bookmarks is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

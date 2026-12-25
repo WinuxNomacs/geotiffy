@@ -161,6 +161,18 @@ the frame on the right view after a click there (`views-in-use.png`); the views 
 (`views-theme.png`); and after the upper view closes, one flat view of the whole window with the hills again and "maps after closing: 1"
 (`views-closed.png`). Run it again with `-Warp` into another `-Out` folder.
 
+After a change to the panels "Bookmarks" or "Whole map", with the same hills:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/bookmarks.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect the panel "Bookmarks" on the right with the row "Bookmark 1" (`bookmarks-added.png`); the hills larger after "Actual size"
+(`bookmarks-actual.png`); the whole hills again after a click on the bookmark (`bookmarks-back.png`); the panel "Whole map" below it with the
+hills small and a framed rectangle where the view is (`whole-map.png`), its size as "whole map: W x H"; the view moved towards the top left
+of the hills after a click there, and the rectangle with it (`whole-map-clicked.png`); and in 3D, a dot with a line to where the camera looks
+in place of the rectangle (`whole-map-3d.png`). Run it again with `-Warp` into another `-Out` folder.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >

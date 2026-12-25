@@ -734,7 +734,7 @@ impl App {
                     theme: other.theme.clone(),
                 }),
         };
-        let arranged = match self.is_opening_project() {
+        let mut arranged = match self.is_opening_project() {
             // Its groups and themes name the layers by their places in it.
             true => (self.project.as_ref())
                 .filter(|current| current.saved.layers.len() == entries.len())
@@ -742,6 +742,7 @@ impl App {
                 .unwrap_or_default(),
             false => arranged_of(&self.map, &entries),
         };
+        arranged.bookmarks = self.bookmarks.clone();
         let layers = entries.into_iter().zip(places).zip(shades);
         let layers = layers.map(|((entry, places), shade)| {
             let mut layer = entry.layer;
@@ -983,6 +984,8 @@ impl App {
         }
         self.project_groups.clear();
         self.map.set_themes(Vec::new());
+        self.bookmarks.clear();
+        self.bookmark_renaming = None;
         self.set_project(None, context);
     }
 
@@ -1009,6 +1012,7 @@ impl App {
                 .collect(),
         };
         let saved = next.project.clone();
+        self.bookmarks = saved.arranged.bookmarks.clone();
         self.waiting_scene = next.project.scene;
         self.open_views(&saved.views, saved.view);
         // Empty at first: the layers go into them as they open.
