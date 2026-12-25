@@ -823,4 +823,7 @@ warnings.simplefilter("ignore", geotiffy.InexactConversion)
 - Threads can share a raster. They take turns with it, so open the file once for each thread to read at the same time.
 - A process that was forked (as `multiprocessing` does on some systems) opens its files itself. A raster that is sent to another process is
   opened again there.
+- On Linux, a forked process draws in 3D with Vulkan. A process forked from one that had drawn in 3D with other graphics drivers (OpenGL,
+  where Vulkan has none, or Metal on macOS) cannot, and says so, since those do not start again in a fork: start the processes that draw in
+  3D with `multiprocessing`'s "spawn" or "forkserver", or draw in 3D only after forking.
 - It works beside rasterio and GDAL in one script: each has its own copy of GDAL, and neither changes the settings of the other.

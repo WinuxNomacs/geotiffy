@@ -613,7 +613,18 @@ Progress (on `maps-for-print-2`):
   decorations moved into `picture_on`, so the command and Python both give it. A test in `test_forked.py` draws in 3D in a fork after its
   parent did (Linux and macOS). Python 248 passed, 10 skipped; ruff and mypy clean. README, CHANGELOG, `docs/command-line.md` and
   `docs/python.md` updated.
-- **Next:** the measurements (wheel size, the fork test and Mesa drawing in el9), then the checks before the merge.
+- **Measured, 2026-12-25: the Python wheel for Windows** grows from 34,294,946 to 36,982,777 bytes (+2,687,831, 7.8%) with wgpu and
+  `crates/scene` in it.
+- **Found and fixed, 2026-12-25: drawing in 3D in a fork.** In el9, a fork of a process that had drawn in 3D aborted with damaged
+  memory (`malloc_consolidate`) inside `eglInitialize`: Mesa's OpenGL does not start again in a fork, and its Vulkan does (both seen
+  with `WGPU_BACKEND`). `scene::card` now starts Vulkan first, alone, and the other backends only when Vulkan has no adapter (a graphics
+  card with OpenGL and no Vulkan then draws in software, if Mesa's Vulkan is there); a fork of a process that started another backend
+  (OpenGL, Metal) is refused with an error that says why (`FORKED`). Untested: Metal in a fork of a process that never drew, and
+  Vulkan drivers other than Mesa's in a fork. Also: `crates/scene` was missing from the Python package's `cache-keys`, so uv did not
+  build it again after a change there. Tests in `test_forked.py` (each in a new Python): forks draw after a parent that drew with
+  Vulkan, are refused after OpenGL (Vulkan's drivers hidden), and draw after a parent that never drew; each seen to fail on a break.
+- **Measured, 2026-12-25: el9.** Rust 1587 passed, 5 skipped (the scene tests draw on Mesa there).
+- **Next:** the el9 Python suite again, then the checks before the merge.
 
 ## Planning: the map, arranged
 

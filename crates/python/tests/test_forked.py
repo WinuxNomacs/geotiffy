@@ -4,6 +4,7 @@ import gc
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 import warnings
@@ -194,8 +195,7 @@ def test_a_fork_downloads_tiles_after_its_parent_did(tmp_path, tiles):
     work(6)
 
 
-def test_a_fork_draws_in_3d_after_its_parent_did(tmp_path, source):
-    # The graphics adapter, and the threads of its drivers, are the parent's.
+def kept_in_3d(tmp_path, source):
     file = tmp_path / "in-3d.geotiffy"
     geotiffy.Project([geotiffy.Layer(source)]).save(file)
     document = json.loads(file.read_text("utf-8"))
@@ -203,11 +203,65 @@ def test_a_fork_draws_in_3d_after_its_parent_did(tmp_path, source):
     camera = {"target": [500750.0, 4982250.0], "height": 0.0, "heading": 0.0, "tilt": 60.0, "distance": 2000.0}
     document["scene"] = {**camera, "layer": 1, "exaggeration": 1.0, "light": True}
     file.write_text(json.dumps(document), "utf-8")
-    expected = geotiffy.open_project(file).picture(120, view=1)
-    assert expected[40, 60, 3] == 255
+    return file
 
-    def work(_):
-        assert np.array_equal(geotiffy.open_project(file).picture(120, view=1), expected)
 
-    assert in_forks(work) == [0, 0, 0, 0]
-    assert np.array_equal(geotiffy.open_project(file).picture(120, view=1), expected)
+# Each runs in a new process, since this one may have drawn in 3D in another test.
+IN_FORKS = """
+import os, sys
+import numpy as np
+import geotiffy
+
+file, folder, parent_first = sys.argv[1], sys.argv[2], sys.argv[3] == "yes"
+def draw():
+    return geotiffy.open_project(file).picture(120, view=1)
+if parent_first:
+    draw()
+children = []
+for number in range(2):
+    child = os.fork()
+    if child == 0:
+        try:
+            np.save(os.path.join(folder, f"{number}.npy"), draw())
+        except geotiffy.Error as error:
+            why = "graphics drivers that cannot start again in a fork" in str(error) and '"spawn"' in str(error)
+            print("refused" if why else error, flush=True)
+        os._exit(0)
+    children.append(child)
+codes = [os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) for child in children]
+expected = draw()
+paths = [os.path.join(folder, f"{number}.npy") for number in range(2)]
+print(codes, [os.path.exists(path) and np.array_equal(np.load(path), expected) for path in paths], expected[40, 60, 3])
+"""
+
+
+def forked_after(file, folder, parent_first, **variables):
+    """What forks of a new process that draws in 3D, after it or not, print, and then what it prints."""
+    arguments = [sys.executable, "-c", IN_FORKS, str(file), str(folder), "yes" if parent_first else "no"]
+    environment = {**os.environ, **variables}
+    done = subprocess.run(arguments, capture_output=True, text=True, timeout=120, env=environment, check=False)
+    return done.stdout.splitlines() or [done.stderr]
+
+
+def test_a_fork_draws_in_3d_after_its_parent_drew_with_vulkan_and_is_refused_after_metal(tmp_path, source):
+    # Mesa's Vulkan starts again in a fork; Metal is not known to.
+    lines = forked_after(kept_in_3d(tmp_path, source), tmp_path, parent_first=True)
+    if sys.platform == "darwin":
+        assert lines == ["refused", "refused", "[0, 0] [False, False] 255"]
+    else:
+        assert lines == ["[0, 0] [True, True] 255"]
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="Metal draws there, and the test above has its refusal")
+def test_a_fork_of_a_process_that_drew_with_opengl_is_refused_with_why_and_its_parent_draws_on(tmp_path, source):
+    # Starting Mesa's OpenGL again in such a fork damaged its memory, which ended it.
+    nowhere = str(tmp_path / "no-drivers")
+    lines = forked_after(
+        kept_in_3d(tmp_path, source), tmp_path, True, VK_ICD_FILENAMES=nowhere, VK_DRIVER_FILES=nowhere
+    )
+    assert lines == ["refused", "refused", "[0, 0] [False, False] 255"]
+
+
+def test_forks_of_a_process_that_had_not_drawn_in_3d_draw_in_3d(tmp_path, source):
+    lines = forked_after(kept_in_3d(tmp_path, source), tmp_path, parent_first=False)
+    assert lines == ["[0, 0] [True, True] 255"]
