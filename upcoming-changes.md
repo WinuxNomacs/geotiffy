@@ -534,7 +534,15 @@ Progress (on `maps-for-print`):
   the pole, coarsened spacing, stacking, pictures, the file) and `projects.rs`. Each was seen to fail with the code broken. Found on the
   way: PROJ gives numbers for UTM 92 degrees from its middle, so a grid keeps to the area of use of its system; and a clipped piece
   ended a rounding away from where the next began, which split lines.
-- **Next:** `picture`'s options, then the window, Python, documents and `check-window`.
+- **Built and tested, 2026-12-25: `picture`'s options** (`--scale-bar`, `--north-arrow`, `--grid`, `--grid-spacing`, `--title`, `--note`,
+  each replacing what a project keeps; `crates/geotiffy/src/picture.rs`, test in `crates/geotiffy/tests/command_line.rs`).
+- **Built and tested, 2026-12-25: the window.** The panel "Decorations" (toolbar button after "Whole map", `app/decorating.rs`), drawn
+  in each flat view with egui's painter from the engine's sketch, which a kept `Decorator` makes again only when something changes (a
+  sketch made anew took 5.5 ms over UTM with a grid in degrees, a kept one 2.1 ms). Projects keep them, "Save picture" shows them and
+  says what could not be drawn. A typed grid spacing goes back to automatic when the grid's system changes. Tests in
+  `app/tests/decorations.rs`, each seen to fail with its code broken. Docs: `docs/command-line.md`, CHANGELOG, README.
+- **Next:** Python (`geotiffy.Decorations`, `ScaleBar`, `NorthArrow`, `MapGrid`, since `geotiffy.Grid` is taken, `Caption`), then
+  `check-window`, the full suites on Windows and el9, and the merge of part 1.
 
 ## Planning: the map, arranged
 
