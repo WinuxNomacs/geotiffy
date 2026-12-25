@@ -15,6 +15,7 @@ use geotiffy_core::{
 };
 
 use super::files::LayerFile;
+use super::{VIEWS, in_turn};
 
 /// The side of a tile, in pixels.
 pub const TILE: usize = 512;
@@ -120,8 +121,10 @@ struct Shared {
 #[derive(Default)]
 struct State {
     sources: HashMap<LayerId, Arc<Source>>,
-    /// The most urgent first. Replaced whenever the view changes, so what is no longer seen is never drawn.
+    /// The most urgent first. Replaced whenever a view changes, so what is no longer seen is never drawn.
     wanted: Vec<Wanted>,
+    /// What each view of the map wants, which `wanted` takes in turn.
+    wanted_by: [Vec<Wanted>; VIEWS],
     in_work: HashSet<TileKey>,
     /// How many threads have the file of a layer open.
     open: HashMap<LayerId, usize>,
@@ -173,13 +176,24 @@ impl Reader {
     }
 
     /// Replaces what was wanted before.
-    pub fn want(&self, wanted: Vec<Wanted>) {
+    /// What a view of the map wants now, in place of what it wanted before. The views take turns: the most urgent tile of
+    /// each, then the next of each, and a tile that both want is asked for once.
+    pub fn want(&self, view: usize, wanted: Vec<Wanted>) {
         let mut state = self.shared.lock();
-        let is_empty = wanted.is_empty();
-        state.wanted = wanted;
+        state.wanted_by[view] = wanted;
+        let all = in_turn(&state.wanted_by, |wanted| wanted.key);
+        let is_empty = all.is_empty();
+        state.wanted = all;
         if !is_empty {
             self.shared.changed.notify_all();
         }
+    }
+
+    /// No view wants anything now: what was asked for names tiles that are gone.
+    pub fn want_nothing(&self) {
+        let mut state = self.shared.lock();
+        state.wanted_by = Default::default();
+        state.wanted.clear();
     }
 
     pub fn next_drawn(&self) -> Option<Drawn> {
@@ -563,11 +577,14 @@ mod tests {
         for x in [0; MOST_THREADS + 2].into_iter().chain([1]) {
             let (level, y) = (0, 0);
             let key = TileKey { layer, level, x, y };
-            reader.want(vec![Wanted {
-                key,
-                area,
-                heights: None,
-            }]);
+            reader.want(
+                0,
+                vec![Wanted {
+                    key,
+                    area,
+                    heights: None,
+                }],
+            );
             let drawn = reader.drawn.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(drawn.key, key);
             match drawn.result {
@@ -616,7 +633,7 @@ mod tests {
             heights,
         };
         let drawn = |wanted: Wanted| {
-            reader.want(vec![wanted]);
+            reader.want(0, vec![wanted]);
             let drawn = reader.drawn.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(drawn.key, wanted.key);
             drawn
@@ -835,5 +852,45 @@ mod tests {
             [vec![7], vec![2, 3, 4], vec![9]]
         );
         assert!(state.take().is_none());
+    }
+
+    #[test]
+    fn the_views_take_turns_with_their_tiles_and_one_that_both_want_is_asked_for_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("small.tif");
+        test_files::write(&file, "ZSTD");
+        let layer = layer(&Raster::open(&file).unwrap());
+        let tile = |x: i64| Wanted {
+            key: TileKey {
+                layer,
+                level: 0,
+                x,
+                y: 0,
+            },
+            area: Area {
+                west: 0.0,
+                east: 1.0,
+                north: 1.0,
+                south: 0.0,
+            },
+            heights: None,
+        };
+        // Without a source for the layer nothing is taken, so what is wanted stays as it is.
+        let mut reader = Reader::new(&egui::Context::default());
+        let wanted = |reader: &Reader| -> Vec<i64> {
+            let state = reader.shared.lock();
+            state.wanted.iter().map(|wanted| wanted.key.x).collect()
+        };
+        reader.want(0, [1, 2, 3].map(tile).to_vec());
+        reader.want(1, [7, 2, 8, 9].map(tile).to_vec());
+        assert_eq!(wanted(&reader), [1, 7, 2, 3, 8, 9]);
+        reader.want(0, Vec::new());
+        assert_eq!(wanted(&reader), [7, 2, 8, 9]);
+        reader.want(0, vec![tile(4)]);
+        reader.want_nothing();
+        assert!(wanted(&reader).is_empty());
+        reader.want(1, vec![tile(5)]);
+        assert_eq!(wanted(&reader), [5]);
+        assert!(reader.stop(Duration::from_secs(20)));
     }
 }

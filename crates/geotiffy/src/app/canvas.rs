@@ -121,8 +121,8 @@ impl App {
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
         } else {
-            self.reader.want(Vec::new());
-            self.basemaps.want(&[], &context);
+            self.reader.want(self.here.number, Vec::new());
+            self.basemaps.want(self.here.number, &[], &context);
         }
         let is_opening = self.opening.is_some()
             || self.opening_vector.is_some()
@@ -373,7 +373,7 @@ impl App {
         for layer in layers.filter(|layer| layer.is_seen_at(scale)) {
             let (id, opacity) = (layer.id(), layer.opacity);
             if let LayerData::Basemap(basemap) = &layer.data {
-                let (service, place) = (&basemap.service, (window, view));
+                let (service, place) = (&basemap.service, (self.here.number, window, view));
                 let shape = (self.basemaps).draw(id, service, opacity, crs.as_ref(), place);
                 basemaps.extend(shape.is_some().then_some(id));
                 under.extend(shape);
@@ -455,8 +455,9 @@ impl App {
             None => Vec::new(),
         };
         painter.extend(under);
-        self.reader.want(wanted);
-        self.basemaps.want(&basemaps, painter.ctx());
+        self.reader.want(self.here.number, wanted);
+        self.basemaps
+            .want(self.here.number, &basemaps, painter.ctx());
     }
 
     /// The water of a hollow, while the tool that fills it is in use.

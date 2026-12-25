@@ -190,8 +190,31 @@ fn choose_graphics(options: &mut eframe::NativeOptions) {
 #[derive(Clone, Copy)]
 struct KnownScale((f64, f64), f64, Option<f64>);
 
+/// How many views of the map the window shows at most.
+const VIEWS: usize = 2;
+
+/// What the views want, one at a time from each in turn: the first of each, then the second of each... What two want is
+/// taken once, where it comes first.
+fn in_turn<T: Clone, K: std::hash::Hash + Eq>(lists: &[Vec<T>], key: impl Fn(&T) -> K) -> Vec<T> {
+    let mut taken = std::collections::HashSet::new();
+    let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
+    let mut all = Vec::new();
+    for place in 0..longest {
+        for list in lists {
+            if let Some(item) = list.get(place)
+                && taken.insert(key(item))
+            {
+                all.push(item.clone());
+            }
+        }
+    }
+    all
+}
+
 /// What a view of the map has of its own: where it looks, its place in the window, and the tools in use in it.
 struct MapView {
+    /// Which of the views it is, from 0, which what is shared by the views keeps their wishes by.
+    number: usize,
     /// `None` until there is something to show.
     view: Option<View>,
     history: History,
@@ -214,6 +237,7 @@ struct MapView {
 impl Default for MapView {
     fn default() -> Self {
         MapView {
+            number: 0,
             view: None,
             history: History::default(),
             canvas: Rect::ZERO,
@@ -2500,7 +2524,7 @@ impl App {
                     let hidden =
                         self.basemaps
                             .hidden(layer.id(), &basemap.service, self.shown_crs());
-                    let (service, level) = self.basemaps.in_view(layer.id())?;
+                    let (service, level) = self.basemaps.in_view(self.here.number, layer.id())?;
                     hidden
                         .is_none()
                         .then_some(saving::Content::Basemap(service, level))?

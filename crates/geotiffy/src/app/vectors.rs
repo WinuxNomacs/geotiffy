@@ -711,7 +711,7 @@ impl App {
         self.tiles.clear();
         self.division = None;
         // What is asked for names tiles of the old layout, and what is drawn of it must not be taken in.
-        self.reader.want(Vec::new());
+        self.reader.want_nothing();
         let layers: Vec<LayerId> = self.vectors.keys().copied().collect();
         for layer in layers {
             if let Some(shown) = self.vectors.get_mut(&layer) {

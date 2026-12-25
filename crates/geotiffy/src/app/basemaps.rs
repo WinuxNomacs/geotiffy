@@ -15,13 +15,13 @@ use geotiffy_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::App;
 use super::downloads::{Arrived, Asked, Downloads, SharedWeb};
 use super::jobs::Job;
 use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
 use super::reader::{Drawn, TILE, TileKey, Version, Wanted};
 use super::view::View;
+use super::{App, VIEWS, in_turn};
 
 /// Tiles of one layer kept in the memory of the graphics card, of a quarter of a MB each. Those in view always are.
 const MOST_KEPT: usize = 600;
@@ -61,6 +61,8 @@ pub struct Basemaps {
     pub agreed: BTreeSet<String>,
     pub web: SharedWeb,
     downloads: Downloads,
+    /// What each view of the map asks the services for, the most urgent first.
+    asked_by: [Vec<Asked>; VIEWS],
     placed: HashMap<LayerId, Placed>,
     /// What the window to add another service in holds, while it is open.
     form: Option<Form>,
@@ -74,10 +76,11 @@ struct Placed {
     map: Crs,
     basemap: Result<Basemap, String>,
     tiles: HashMap<TileNumber, Tile>,
-    seen: Option<Seen>,
+    /// What each view of the map shows of it.
+    seen: [Option<Seen>; VIEWS],
     frame: u64,
-    /// The tiles of the 3D view that are drawn from those of the service.
-    draping: HashMap<TileKey, Draping>,
+    /// The tiles of each 3D view that are drawn from those of the service.
+    draping: [HashMap<TileKey, Draping>; VIEWS],
 }
 
 /// A tile of the 3D view, drawn from those of the service that lie in it.
@@ -156,6 +159,7 @@ impl Basemaps {
             agreed: BTreeSet::new(),
             web: SharedWeb::default(),
             downloads: Downloads::new(),
+            asked_by: Default::default(),
             placed: HashMap::new(),
             form: None,
             question: BTreeSet::new(),
@@ -190,7 +194,7 @@ impl Basemaps {
     /// Why a tile in view is missing, if one is.
     pub fn problem(&self, layer: LayerId) -> Option<&str> {
         let placed = self.placed.get(&layer)?;
-        let mut pieces = placed.seen.as_ref()?.pieces.iter();
+        let mut pieces = (placed.seen.iter().flatten()).flat_map(|seen| &seen.pieces);
         pieces.find_map(|piece| match &placed.tiles.get(&piece.tile)?.content {
             Content::Failed { reason, .. } => Some(reason.as_str()),
             _ => None,
@@ -217,10 +221,11 @@ impl Basemaps {
         self.question.clear();
     }
 
-    /// The service of a layer that is shown, and the level of its tiles in view.
-    pub fn in_view(&self, layer: LayerId) -> Option<(Service, u8)> {
+    /// The service of a layer that is shown, and the level of its tiles in a view.
+    pub fn in_view(&self, view: usize, layer: LayerId) -> Option<(Service, u8)> {
         let placed = self.placed.get(&layer)?;
-        Some((placed.service.as_ref().clone(), placed.seen.as_ref()?.level))
+        let level = placed.seen[view].as_ref()?.level;
+        Some((placed.service.as_ref().clone(), level))
     }
 
     /// Takes in the tiles that have arrived.
@@ -265,17 +270,18 @@ impl Basemaps {
         (placed.tiles).insert(asked.tile, Tile { content, last_seen });
     }
 
-    /// Draws a layer on the part of the map in the window. `None` when it is not shown.
+    /// Draws a layer on the part of the map in a view, the one of that number. `None` when it is not shown.
     pub fn draw(
         &mut self,
         layer: LayerId,
         service: &Service,
         opacity: f32,
         map: Option<&Crs>,
-        (window, view): (Rect, View),
+        (number, window, view): (usize, Rect, View),
     ) -> Option<Shape> {
         let tint = Color32::from_white_alpha((opacity * 255.0).round() as u8);
-        self.place(layer, service, map)?.draw(window, view, tint)
+        self.place(layer, service, map)?
+            .draw(number, window, view, tint)
     }
 
     /// The basemap of a layer on a map, once its service is chosen.
@@ -297,9 +303,9 @@ impl Basemaps {
                 service: Arc::new(service),
                 map: map.clone(),
                 tiles: old.map(|old| old.tiles).unwrap_or_default(),
-                seen: None,
+                seen: Default::default(),
                 frame: 0,
-                draping: HashMap::new(),
+                draping: Default::default(),
             };
             self.placed.insert(layer, placed);
         }
@@ -317,11 +323,12 @@ impl Basemaps {
         }
     }
 
-    /// Draws the tiles of the 3D view that basemaps lay over its ground, from the tiles of their services, and asks for
-    /// those. A tile is drawn again as more of them arrive: [`Version::style`] says how complete they were. What was
-    /// asked for before is no longer waited for. Gives what has been drawn.
+    /// Draws the tiles of a 3D view, the one of that number, that basemaps lay over its ground, from the tiles of their
+    /// services, and asks for those. A tile is drawn again as more of them arrive: [`Version::style`] says how complete
+    /// they were. What the view asked for before is no longer waited for. Gives what has been drawn.
     pub fn drape(
         &mut self,
+        number: usize,
         layers: &[(LayerId, Service, Vec<Wanted>)],
         map: Option<&Crs>,
         context: &egui::Context,
@@ -334,8 +341,8 @@ impl Basemaps {
                 continue;
             };
             let version = Basemaps::drape_version(service, &placed.map);
-            drawn.extend(placed.drape(wanted, version, context));
-            let needed: HashSet<TileNumber> = (placed.draping.values())
+            drawn.extend(placed.drape(number, wanted, version, context));
+            let needed: HashSet<TileNumber> = (placed.draping[number].values())
                 .flat_map(|draping| draping.needed.iter().copied())
                 .collect();
             let mut needed: Vec<TileNumber> = needed.into_iter().collect();
@@ -354,20 +361,20 @@ impl Basemaps {
                 }
             }
         }
-        self.downloads.want(asked, &self.web, context);
+        self.ask(number, asked, context);
         drawn
     }
 
-    /// Asks for the tiles in view that are missing, of the layers that are shown. What was asked for before is no longer
-    /// waited for.
-    pub fn want(&mut self, layers: &[LayerId], context: &egui::Context) {
+    /// Asks for the tiles in a view that are missing, of the layers that are shown in it. What the view asked for before is
+    /// no longer waited for.
+    pub fn want(&mut self, number: usize, layers: &[LayerId], context: &egui::Context) {
         let mut wanted = Vec::new();
         let now = Instant::now();
         for &layer in layers {
             let Some(placed) = self.placed.get(&layer) else {
                 continue;
             };
-            for tile in placed.in_view() {
+            for tile in placed.in_view(number) {
                 match placed.tiles.get(&tile).map(|tile| &tile.content) {
                     Some(Content::Picture(..) | Content::Empty) => {}
                     Some(Content::Failed { again_at, .. }) if *again_at > now => {
@@ -381,7 +388,15 @@ impl Basemaps {
                 }
             }
         }
-        self.downloads.want(wanted, &self.web, context);
+        self.ask(number, wanted, context);
+    }
+
+    /// What a view asks the services for now, in place of what it asked before. The views take turns, and a tile that both
+    /// ask for is asked for once.
+    fn ask(&mut self, number: usize, asked: Vec<Asked>, context: &egui::Context) {
+        self.asked_by[number] = asked;
+        let all = in_turn(&self.asked_by, |asked| (asked.layer, asked.tile));
+        self.downloads.want(all, &self.web, context);
     }
 
     /// The services that the user added, as the settings keep them.
@@ -448,18 +463,21 @@ impl Basemaps {
     /// Nothing is being downloaded, nor drawn for the 3D view.
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        let is_drawing = (self.placed.values())
-            .any(|placed| placed.draping.values().any(|draping| draping.job.is_some()));
+        let is_drawing = (self.placed.values()).any(|placed| {
+            let mut drapings = placed.draping.iter().flat_map(HashMap::values);
+            drapings.any(|draping| draping.job.is_some())
+        });
         self.downloads.is_idle() && !is_drawing
     }
 
-    /// How many of the tiles in view have arrived as pictures, and how many there are.
+    /// How many of the tiles in the views have arrived as pictures, and how many there are.
     #[cfg(test)]
     pub fn count(&self, layer: LayerId) -> (usize, usize) {
         let Some(placed) = self.placed.get(&layer) else {
             return (0, 0);
         };
-        let in_view = placed.in_view();
+        let in_view: HashSet<TileNumber> =
+            (0..VIEWS).flat_map(|view| placed.in_view(view)).collect();
         let is_picture = |tile: &&TileNumber| {
             let tile = placed.tiles.get(tile);
             tile.is_some_and(|tile| matches!(tile.content, Content::Picture(..)))
@@ -469,7 +487,7 @@ impl Basemaps {
 }
 
 impl Placed {
-    fn draw(&mut self, window: Rect, view: View, tint: Color32) -> Option<Shape> {
+    fn draw(&mut self, number: usize, window: Rect, view: View, tint: Color32) -> Option<Shape> {
         let basemap = self.basemap.as_ref().ok()?;
         self.frame += 1;
         // The core library counts whole points, so what it places may end a little beyond the window.
@@ -483,16 +501,16 @@ impl Placed {
             south: north - f64::from(size.y) * view.scale,
         };
         let is_known = |seen: &Seen| seen.view == view && seen.window == window;
-        if !self.seen.as_ref().is_some_and(is_known) {
+        if !self.seen[number].as_ref().is_some_and(is_known) {
             let level = basemap.screen_level(area, width, height);
-            self.seen = level.map(|level| Seen {
+            self.seen[number] = level.map(|level| Seen {
                 view,
                 window,
                 level,
                 pieces: basemap.pieces(area, width, height, level),
             });
         }
-        let seen = self.seen.as_ref()?;
+        let seen = self.seen[number].as_ref()?;
 
         let mut meshes = HashMap::new();
         let mut missing = HashSet::new();
@@ -537,9 +555,9 @@ impl Placed {
         Some(Shape::Vec(shapes.collect()))
     }
 
-    /// The tiles in view, from the middle outwards.
-    fn in_view(&self) -> Vec<TileNumber> {
-        let Some(seen) = &self.seen else {
+    /// The tiles in a view, from the middle outwards.
+    fn in_view(&self, number: usize) -> Vec<TileNumber> {
+        let Some(seen) = &self.seen[number] else {
             return Vec::new();
         };
         let size = seen.window.size();
@@ -570,6 +588,7 @@ impl Placed {
     /// have arrived than they were drawn with. Those no longer wanted are forgotten.
     fn drape(
         &mut self,
+        number: usize,
         wanted: &[Wanted],
         version: Version,
         context: &egui::Context,
@@ -579,10 +598,11 @@ impl Placed {
         };
         self.frame += 1;
         let keys: HashSet<TileKey> = wanted.iter().map(|wanted| wanted.key).collect();
-        self.draping.retain(|key, _| keys.contains(key));
+        let draping = &mut self.draping[number];
+        draping.retain(|key, _| keys.contains(key));
         let mut drawn = Vec::new();
         // Those that are done.
-        for (key, draping) in &mut self.draping {
+        for (key, draping) in draping.iter_mut() {
             let Some((with, job)) = &draping.job else {
                 continue;
             };
@@ -603,13 +623,11 @@ impl Placed {
             draping.drawn_with = Some(*with);
             draping.job = None;
         }
-        let mut working = self
-            .draping
-            .values()
+        let mut working = (self.draping.iter().flat_map(HashMap::values))
             .filter(|draping| draping.job.is_some())
             .count();
         for wanted in wanted {
-            let draping = self.draping.entry(wanted.key).or_insert_with(|| {
+            let draping = self.draping[number].entry(wanted.key).or_insert_with(|| {
                 let level = basemap.level(wanted.area, TILE, TILE);
                 let needed = level.map(|level| basemap.needed(wanted.area, TILE, TILE, level));
                 Draping {
@@ -1014,9 +1032,9 @@ mod tests {
             service: Arc::new(service),
             map,
             tiles: HashMap::new(),
-            seen: None,
+            seen: Default::default(),
             frame: 0,
-            draping: HashMap::new(),
+            draping: Default::default(),
         };
         let mut pictures = HashMap::new();
         for &number in tiles {
@@ -1051,7 +1069,7 @@ mod tests {
         placed: &mut Placed,
         pictures: &HashMap<egui::TextureId, TileNumber>,
     ) -> (usize, usize) {
-        let Some(Shape::Vec(shapes)) = placed.draw(WINDOW, view(), Color32::WHITE) else {
+        let Some(Shape::Vec(shapes)) = placed.draw(0, WINDOW, view(), Color32::WHITE) else {
             panic!("nothing is drawn")
         };
         let places: Vec<_> = (0..25)
@@ -1097,10 +1115,31 @@ mod tests {
     }
 
     #[test]
+    fn each_view_keeps_the_tiles_it_shows_while_the_other_shows_another_place() {
+        let (mut placed, _) = placed(&[]);
+        placed.draw(0, WINDOW, view(), Color32::WHITE);
+        let first = placed.in_view(0);
+        let away = View {
+            centre: (620_000.0, 4_869_000.0),
+            ..view()
+        };
+        placed.draw(1, WINDOW, away, Color32::WHITE);
+        let second = placed.in_view(1);
+        assert!(!first.is_empty() && !second.is_empty());
+        assert!(
+            first.iter().all(|tile| !second.contains(tile)),
+            "{first:?} {second:?}"
+        );
+        assert_eq!(placed.in_view(0), first);
+        placed.draw(0, WINDOW, view(), Color32::WHITE);
+        assert_eq!(placed.in_view(1), second);
+    }
+
+    #[test]
     fn a_tile_that_is_missing_is_replaced_by_a_coarser_one_or_finer_ones_in_the_right_place() {
         let (mut empty, _) = placed(&[]);
-        empty.draw(WINDOW, view(), Color32::WHITE);
-        let needed = empty.in_view();
+        empty.draw(0, WINDOW, view(), Color32::WHITE);
+        let needed = empty.in_view(0);
         assert!(needed.len() > 4, "{needed:?}");
 
         let (mut whole, pictures) = placed(&needed);
@@ -1133,8 +1172,8 @@ mod tests {
     #[test]
     fn tiles_are_asked_for_from_the_middle_of_the_window_outwards() {
         let (mut placed, _) = placed(&[]);
-        placed.draw(WINDOW, view(), Color32::WHITE);
-        let needed = placed.in_view();
+        placed.draw(0, WINDOW, view(), Color32::WHITE);
+        let needed = placed.in_view(0);
         let centre = [view().centre];
         let centre = convert_points(&placed.map, mercator().unwrap(), &centre).unwrap()[0].unwrap();
         let area = needed[0].area();

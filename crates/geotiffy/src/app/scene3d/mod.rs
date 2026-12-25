@@ -1504,7 +1504,7 @@ impl App {
                 Some(other) => self.start_scene(other),
                 None => {
                     self.here.scene = None;
-                    self.reader.want(Vec::new());
+                    self.reader.want(self.here.number, Vec::new());
                     return;
                 }
             }
@@ -1548,9 +1548,9 @@ impl App {
                 (layer, service, wanted.copied().collect())
             })
             .collect();
-        self.reader.want(wanted);
+        self.reader.want(self.here.number, wanted);
         let map = self.shown_crs().cloned();
-        let drawn = self.basemaps.drape(&layers, map.as_ref(), ui.ctx());
+        let drawn = (self.basemaps).drape(self.here.number, &layers, map.as_ref(), ui.ctx());
         if let Some(scene) = &mut self.here.scene {
             for drawn in drawn {
                 scene.take(drawn);
