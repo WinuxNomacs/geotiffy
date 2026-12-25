@@ -415,7 +415,7 @@ Design, in five parts, each merged on its own. Projects go to version 7 once, fo
 parts). Every saved addition reaches the command line and Python, as the rule "One engine" asks.
 
 1. **Bearings and angles.** "Measure length" also gives the bearing of each segment from true north (the forward azimuth on the
-   ellipsoid, from PROJ's geodesic functions, through `Ruler`) and, at each corner between two segments, the angle turned. In the
+   ellipsoid, through `Ruler`, from PROJ's `geod_inverse`, which should be linked in already: checked when building) and, at each corner between two segments, the angle turned. In the
    "Results" panel and beside the line on the map, in degrees, with the compass name (NNE), in 2D and in 3D. The map itself is not
    turned in 2D (the 3D view turns already). Tests: bearings against GeographicLib's values for known pairs (written in the test),
    on a UTM grid and in degrees, across the date line, near a pole; angles at a right turn and a straight line.
