@@ -134,7 +134,7 @@ impl Decorating {
                                 entry.on_hover_text(hint);
                             }
                         });
-                    name(&to.response, "North of the arrow");
+                    name_list(&to.response, "North of the arrow");
                 });
                 place(ui, "north arrow", &mut arrow.place);
             });
@@ -166,7 +166,7 @@ impl Decorating {
                                 entry.on_hover_text(hint);
                             }
                         });
-                    name(&units.response, "Units of the scale bar");
+                    name_list(&units.response, "Units of the scale bar");
                 });
                 place(ui, "scale bar", &mut bar.place);
             });
@@ -240,7 +240,7 @@ impl Decorating {
                         self.code_typed = Some(typed.map(|it| it.to_string()).unwrap_or_default());
                     }
                 });
-            name(&list.response, "System of the grid");
+            name_list(&list.response, "System of the grid");
         });
         let is_another = self.code_typed.is_some() || grid.epsg.is_some_and(|code| code != DEGREES);
         if is_another {
@@ -319,7 +319,7 @@ impl Decorating {
                             ui.selectable_value(&mut grid.degrees, degrees, degrees_name(degrees));
                         }
                     });
-                name(&list.response, "Degrees of the grid");
+                name_list(&list.response, "Degrees of the grid");
             });
         }
     }
@@ -342,6 +342,12 @@ fn switch<T>(
     }
 }
 
+/// Gives a list a name for screen readers, and for tests, which its label alone does not give it.
+fn name_list(response: &egui::Response, name: &str) {
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, response.enabled(), name));
+}
+
 /// The text of a title or a note, and its place.
 fn caption(ui: &mut Ui, what: &str, caption: &mut Caption) {
     let edit = egui::TextEdit::singleline(&mut caption.text)
@@ -362,7 +368,7 @@ fn place(ui: &mut Ui, what: &str, place: &mut Place) {
                     ui.selectable_value(place, each, sentence(each.name()));
                 }
             });
-        name(&list.response, &format!("Place of the {what}"));
+        name_list(&list.response, &format!("Place of the {what}"));
     });
 }
 

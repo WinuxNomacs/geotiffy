@@ -606,6 +606,67 @@ def test_a_project_keeps_its_bookmarks_and_draws_the_place_of_one_seen_from_abov
         opened.save(again, overwrite=True)
 
 
+def test_a_project_draws_its_decorations_over_the_map_and_keeps_them(hills, tmp_path):
+    file = tmp_path / "decorated.geotiffy"
+    plain = geotiffy.Project([geotiffy.Layer(hills)]).picture(400)
+    decorations = geotiffy.Decorations(
+        scale_bar=geotiffy.ScaleBar("imperial"),
+        north_arrow=geotiffy.NorthArrow("grid", place="top-left"),
+        grid=geotiffy.MapGrid(epsg=4326, degrees="minutes"),
+        title="Hills",
+        note=geotiffy.Caption("Survey of 2026", place="bottom-right"),
+    )
+    project = geotiffy.Project([geotiffy.Layer(hills)], decorations=decorations)
+    drawn = project.picture(400)
+    assert drawn.shape == plain.shape
+    assert not np.array_equal(drawn, plain)
+    project.save(file)
+    document = json.loads(file.read_text("utf-8"))
+    assert document["geotiffy_project"] == 8
+    assert document["decorations"] == {
+        "scale_bar": {"units": "imperial", "place": "bottom-left"},
+        "north_arrow": {"north": "grid", "place": "top-left"},
+        "grid": {"epsg": 4326, "crosses": False, "degrees": "minutes", "coordinates": True},
+        "title": {"text": "Hills", "place": "top"},
+        "note": {"text": "Survey of 2026", "place": "bottom-right"},
+    }
+    opened = geotiffy.open_project(file)
+    decorations.title = geotiffy.Caption("Hills", "top")
+    assert opened.decorations == decorations
+    assert np.array_equal(opened.picture(400), drawn)
+
+    opened.decorations.grid = geotiffy.MapGrid(spacing=0.001)
+    with pytest.warns(geotiffy.IncompletePicture, match="the grid is drawn every"):
+        opened.picture(400)
+    opened.decorations = geotiffy.Decorations()
+    assert np.array_equal(opened.picture(400), plain)
+    opened.save(file, overwrite=True)
+    assert "decorations" not in json.loads(file.read_text("utf-8"))
+
+    with pytest.raises(
+        ValueError, match="the units of a scale bar are metric, imperial or nautical, and not 'furlongs'"
+    ):
+        geotiffy.ScaleBar("furlongs")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="a place is top-left, top, top-right, bottom-left, bottom or bottom-right"):
+        geotiffy.Caption("Hills", place="middle")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="the spacing of a grid is a number above 0, and not 0"):
+        geotiffy.MapGrid(spacing=0)
+    with pytest.raises(ValueError, match="a title or a note is at most 500 characters, and not 501"):
+        geotiffy.Caption("x" * 501)
+    opened.decorations.title = 3  # type: ignore[assignment]
+    with pytest.raises(TypeError, match=r"the title is a geotiffy\.Caption or a str, and not int"):
+        opened.save(file, overwrite=True)
+    opened.decorations = None  # type: ignore[assignment]
+    with pytest.raises(
+        TypeError, match=r"a project keeps its decorations in a geotiffy\.Decorations, and not in NoneType"
+    ):
+        opened.picture()
+    # A grid in a system that is none.
+    opened.decorations = geotiffy.Decorations(grid=geotiffy.MapGrid(epsg=1))
+    with pytest.warns(geotiffy.IncompletePicture, match="there is no grid: there is no coordinate system EPSG:1"):
+        opened.picture(400)
+
+
 def test_a_project_alone_never_connects_to_the_addresses_it_names(tiles, island, tmp_path):
     path = tmp_path / "site.geotiffy"
     mine = geotiffy.Basemap("Mine", tiles.url + "?key=secret")

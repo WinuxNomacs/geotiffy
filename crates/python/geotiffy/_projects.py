@@ -16,6 +16,7 @@ import numpy.typing as npt
 from . import _engine
 from ._basics import Bounds, Path, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
+from ._decorations import Decorations
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
 from ._raster import Raster, Statistic, Terrain, to_over, to_pixels, to_sides, to_within
 
@@ -516,6 +517,7 @@ class Project:
         view: tuple[float, float, float, float] | None = None,
         themes: Mapping[str, Theme] | None = None,
         bookmarks: Mapping[str, Bookmark] | None = None,
+        decorations: Decorations | None = None,
     ) -> None:
         """
         layers: from the top down, and groups of them. `layers` is then the list of all layers, also those in groups, and
@@ -527,6 +529,7 @@ class Project:
             rasters and the points, lines and polygons cover.
         themes: map themes by their names, as `themes` keeps them.
         bookmarks: places by their names, as `bookmarks` keeps them.
+        decorations: what is drawn over the map, as `decorations` keeps it.
         """
         self.layers: list[Layer] = []
         self.groups: list[Group] = []
@@ -538,6 +541,7 @@ class Project:
                 self.layers.append(item)
         self.themes: dict[str, Theme] = dict(themes or {})
         self.bookmarks: dict[str, Bookmark] = dict(bookmarks or {})
+        self.decorations: Decorations = Decorations() if decorations is None else decorations
         self._crs = None if crs is None else to_crs(crs)
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
@@ -632,6 +636,7 @@ class Project:
             "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
             "views": (first_theme, second),
             "bookmarks": [to_bookmark(name, bookmark) for name, bookmark in self.bookmarks.items()],
+            "decorations": to_decorations(self.decorations),
         }
 
 
@@ -764,6 +769,14 @@ def to_bookmark(name: str, bookmark: Bookmark) -> dict[str, Any]:
     }
 
 
+def to_decorations(decorations: Decorations) -> str | None:
+    if not isinstance(decorations, Decorations):
+        raise TypeError(
+            f"a project keeps its decorations in a geotiffy.Decorations, and not in {type(decorations).__name__}"
+        )
+    return decorations._given()
+
+
 def open_project(path: Path, *, other_computers: bool = False) -> Project:
     """Reads a project that was saved by the window, or by `Project.save`. Its files can be missing until they are drawn.
 
@@ -832,6 +845,7 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
         bookmark._crs = None if about["crs"] is None else Crs(*about["crs"])
         bookmark._camera = about["camera"]
         project.bookmarks[about["name"]] = bookmark
+    project.decorations = Decorations._of(loaded["decorations"])
     return project
 
 

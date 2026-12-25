@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 34, **addresses)
+        script = run_examples("docs/python.md", 35, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -139,6 +139,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "path.gpkg",
         "photo.tif",
         "points.png",
+        "printed.png",
         "seen.tif",
     ]
     results += [

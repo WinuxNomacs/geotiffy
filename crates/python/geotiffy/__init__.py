@@ -19,6 +19,7 @@ from the top left corner. Bands are counted from 1.
 
 from ._basics import Bounds, InexactConversion, LeftOutFeatures, Window
 from ._crs import Crs
+from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthArrow, ScaleBar
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
 from ._flow import FlowField
@@ -103,6 +104,7 @@ __all__ = [
     "Between",
     "Bookmark",
     "Bounds",
+    "Caption",
     "ChangedArea",
     "ChangedAreas",
     "Changes",
@@ -113,6 +115,8 @@ __all__ = [
     "Crs",
     "CutAndFill",
     "Damage",
+    "DecorationPlace",
+    "Decorations",
     "Density",
     "Distances",
     "Downhill",
@@ -142,7 +146,9 @@ __all__ = [
     "LossySave",
     "MadeBy",
     "MadeShapes",
+    "MapGrid",
     "NewRaster",
+    "NorthArrow",
     "NotKept",
     "Pixel",
     "Place",
@@ -156,6 +162,7 @@ __all__ = [
     "RoughPicture",
     "Sample",
     "SampleSummary",
+    "ScaleBar",
     "Section",
     "SectionVolumes",
     "Sections",

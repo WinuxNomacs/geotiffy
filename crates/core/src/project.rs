@@ -1535,17 +1535,8 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     if let Some(mistake) = arranged.bookmark_mistake() {
         return Err(Error::new(mistake));
     }
-    if let Some(mut decorations) = document.decorations {
-        for caption in [&mut decorations.title, &mut decorations.note]
-            .into_iter()
-            .flatten()
-        {
-            caption.text = printable(&caption.text);
-        }
-        if let Some(mistake) = decorations.mistake() {
-            return Err(Error::new(mistake));
-        }
-        arranged.decorations = decorations;
+    if let Some(decorations) = document.decorations {
+        arranged.decorations = decorations.checked().map_err(Error::new)?;
     }
     Ok(Project {
         arranged,

@@ -735,6 +735,8 @@ grouped.save("survey.geotiffy")
   east, north), crs=None)`, in the coordinates of `crs`, or of the map without it. `picture(bookmark=...)` and
   `save_picture(bookmark=...)` draw the place of one, seen from above, in place of `view`; with `theme=` too, as that theme shows it. A
   bookmark that the window kept in 3D keeps its camera when Python saves the project again, until its `view` or `crs` is changed.
+- `project.decorations` is what is drawn over the map, as the panel "Decorations" of the window draws it, and the project keeps it. See
+  below.
 - A project that the window saved with two views keeps them when Python saves it again: a view whose theme is no longer in
   `project.themes` shows the map as it is, and a 3D view whose layer of heights is gone is flat.
 - A GeoJSON, Shapefile or DXF file, and a table of points, is known by its name. Without a `VectorStyle`, it has the style kept beside the file, or else each
@@ -748,6 +750,33 @@ grouped.save("survey.geotiffy")
 - A project that someone gives you can name any address and any computer. A basemap that Geotiffy does not know is left out, with a
   warning, until your script puts its own `Basemap` into the layers. Files on other computers are refused unless you open the project with
   `other_computers=True`.
+
+A scale bar, a north arrow, a grid with its coordinates, a title and a note are drawn over the map when the project has them:
+
+```python
+printed = geotiffy.Project([geotiffy.Layer("surface.tif")])
+printed.decorations = geotiffy.Decorations(
+    scale_bar=geotiffy.ScaleBar("metric"),
+    north_arrow=geotiffy.NorthArrow(),
+    grid=geotiffy.MapGrid(epsg=4326, degrees="minutes"),           # in degrees; without epsg, in the map's system
+    title="Surface",
+    note=geotiffy.Caption("Survey of 2026", place="bottom-right"),
+)
+printed.save_picture("printed.png", 2000)
+```
+
+- Each is drawn when it is not `None`, in a `place`: `"top-left"`, `"top"`, `"top-right"`, `"bottom-left"`, `"bottom"` or
+  `"bottom-right"`. Those in the same place are stacked from the edge: the title, the north arrow, the scale bar and the note. Their sizes
+  are in pixels of the picture.
+- `ScaleBar(units="metric", place="bottom-left")` has a round length on the ground in the middle of the picture, in `"metric"`,
+  `"imperial"` or `"nautical"` units, or in the map's own units when it has no coordinate system. `NorthArrow(north="true",
+  place="top-right")` points to `"true"` north, or to `"grid"` north, up along the map's own grid.
+- `MapGrid(epsg=None, spacing=None, crosses=False, degrees="decimal", coordinates=True)` draws lines of equal coordinates in the
+  system of an EPSG code, or the map's, `spacing` apart in its units (without it, as suits the picture), as small crosses where they meet
+  with `crosses=True`, with the coordinates along the left and bottom edges, and degrees written as `"decimal"` ones or with `"minutes"`.
+- `title` and `note` are a `Caption(text, place=None)` or its text, at most 500 characters, at the top and the bottom left unless placed.
+- What cannot be drawn as asked, as a grid in a system that does not reach the map, is drawn as it can be or left out, with a warning,
+  `geotiffy.IncompletePicture`. Earlier versions of Geotiffy refuse a project with decorations.
 
 ## Long work
 

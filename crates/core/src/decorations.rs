@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::crs::{Conversion, Crs};
+use crate::error::{Error, printable};
 use crate::ink::Ink;
 use crate::placed::Area;
 use crate::ruler::Ruler;
@@ -274,6 +275,30 @@ const FLATNESS: f64 = 0.5;
 impl Decorations {
     pub fn is_empty(&self) -> bool {
         *self == Decorations::default()
+    }
+
+    /// As a project file holds them.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("decorations are plain data")
+    }
+
+    /// Reads them as a project file holds them.
+    pub fn from_json(text: &str) -> crate::error::Result<Decorations> {
+        let cannot = |why: String| Error::new(format!("cannot use the decorations: {why}"));
+        let read: Decorations =
+            serde_json::from_str(text).map_err(|error| cannot(printable(&error.to_string())))?;
+        read.checked().map_err(cannot)
+    }
+
+    /// Without the control characters that a file changed by hand might hold in their texts, or what is wrong with them.
+    pub(crate) fn checked(mut self) -> Result<Decorations, String> {
+        for caption in [&mut self.title, &mut self.note].into_iter().flatten() {
+            caption.text = printable(&caption.text);
+        }
+        match self.mistake() {
+            Some(mistake) => Err(mistake),
+            None => Ok(self),
+        }
     }
 
     /// What is wrong with them, if anything.
