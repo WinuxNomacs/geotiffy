@@ -238,8 +238,8 @@ pub enum Mark {
         corners: Vec<(f32, f32)>,
         colour: [u8; 4],
     },
-    /// Text on one line, standing on a line that begins at `from`. `size` is the height of a line of it, of which `rise`
-    /// is above the line it stands on and the rest below.
+    /// Text on one line of the built-in font, standing on a line that begins at `from`. `size` is that of the font (its
+    /// em), and `rise` how far its letters rise above the line at most.
     Text {
         text: String,
         from: (f32, f32),
@@ -477,7 +477,7 @@ fn text(text: &str, size: f32, from: (f32, f32)) -> (Mark, f32) {
     let mark = Mark::Text {
         text: text.to_owned(),
         from,
-        size: writer.rise + writer.fall,
+        size,
         rise: writer.rise,
         colour: INK,
     };
@@ -932,7 +932,7 @@ impl Grid {
             sketch.marks.push(Mark::Text {
                 text: words,
                 from: (left + PADDING, top + PADDING + rise),
-                size: height,
+                size: SMALL_SIZE,
                 rise,
                 colour: INK,
             });
@@ -1278,20 +1278,13 @@ pub(crate) fn print(sketch: &Sketch, rgba: &mut [u8], width: usize, top: usize, 
                 if at.1 + reach < 0.0 || at.1 - reach > rows as f32 {
                     continue;
                 }
-                // The same letters as `text` measured: a line of `size` is that of a writer of the size they were made with.
-                let writer = writer_for_line(*size * scale);
+                let writer = Writer::new(*size * scale);
                 let written = writer.write(text);
                 writer.draw(&written, &mut ink, at, (1.0, 0.0), 0.0);
                 ink.print_faded(rgba, rgb(*colour), alpha(*colour));
             }
         }
     }
-}
-
-/// The writer whose lines are `line` pixels high.
-fn writer_for_line(line: f32) -> Writer {
-    let unit = Writer::new(100.0);
-    Writer::new(line / (unit.rise + unit.fall) * 100.0)
 }
 
 impl Sketch {
