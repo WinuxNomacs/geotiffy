@@ -108,7 +108,7 @@ fn without_a_coordinate_system_the_bar_is_in_map_units_and_the_arrow_points_up()
         texts(&sketch)
     );
     assert!((bar_length(&sketch) - 100.0).abs() < 1e-3);
-    assert_eq!(arrow_turn(&sketch), 0.0);
+    assert!(arrow_turn(&sketch).abs() < 1e-4);
     assert_eq!(
         sketch.notes,
         [
@@ -168,6 +168,56 @@ fn the_north_arrow_points_to_true_north_and_to_grid_north_when_asked() {
     // On the middle of the zone, true north is up.
     let sketch = arrow(North::True).sketch(around(MIDDLE, 5.0, size), Some(&crs), size);
     assert!(arrow_turn(&sketch).abs() < 1e-3);
+}
+
+#[test]
+fn the_letter_n_stays_on_the_disc_of_the_arrow_however_it_turns() {
+    // Antarctic polar stereographic: north points away from the pole in the middle of the map, here up and to the right.
+    let crs = Crs::from_epsg(3031).unwrap();
+    let size = (800.0, 800.0);
+    let decorations = Decorations {
+        north_arrow: Some(NorthArrow::default()),
+        ..Default::default()
+    };
+    for (middle, turn) in [
+        ((0.0, 1_000_000.0), 0.0),
+        ((1_000_000.0, 1_000_000.0), 45.0),
+    ] {
+        let sketch = decorations.sketch(around(middle, 5.0, size), Some(&crs), size);
+        assert!(
+            (arrow_turn(&sketch) - turn).abs() < 0.01,
+            "{}",
+            arrow_turn(&sketch)
+        );
+        let circle = (sketch.marks.iter())
+            .find_map(|mark| match mark {
+                Mark::Fill { corners, .. } if corners.len() == 32 => Some(corners),
+                _ => None,
+            })
+            .unwrap();
+        let count = circle.len() as f32;
+        let centre = circle.iter().fold((0.0, 0.0), |(x, y), it| {
+            (x + it.0 / count, y + it.1 / count)
+        });
+        let radius = ((circle[0].0 - centre.0).hypot(circle[0].1 - centre.1)) * 0.98;
+        let (from, size) = (sketch.marks.iter())
+            .find_map(|mark| match mark {
+                Mark::Text {
+                    text, from, size, ..
+                } if text == "N" => Some((*from, *size)),
+                _ => None,
+            })
+            .unwrap();
+        // A capital of this font lies within three quarters of its size, across and above the line.
+        let (left, top, right) = (from.0, from.1 - 0.75 * size, from.0 + 0.75 * size);
+        for corner in [(left, top), (right, top), (left, from.1), (right, from.1)] {
+            let away = (corner.0 - centre.0).hypot(corner.1 - centre.1);
+            assert!(
+                away < radius,
+                "turned {turn}: {corner:?} is {away} from the middle, past {radius}"
+            );
+        }
+    }
 }
 
 fn grid(grid: Grid) -> Decorations {

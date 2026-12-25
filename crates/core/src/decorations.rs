@@ -565,22 +565,24 @@ impl Item {
 
     /// An arrow turned clockwise by `turn` radians from up.
     fn north_arrow(turn: f64) -> Item {
-        const SIDE: f32 = 48.0;
-        let middle = SIDE / 2.0;
+        let (n_height, n_rise) = line_of(TEXT_SIZE);
+        let writer = Writer::new(TEXT_SIZE);
+        let n_width = writer.write("N").width;
+        // The letter stays upright beyond the tip, however the arrow turns, so the disc reaches past its far corners.
+        let from_middle = 15.0 + 2.0 + n_height / 2.0;
+        let radius = from_middle + (n_width / 2.0).hypot(n_height / 2.0) + 1.0;
+        let middle = radius;
+        let side = 2.0 * radius;
         let (sin, cos) = (turn as f32).sin_cos();
         let at = |(x, y): (f32, f32)| (middle + x * cos - y * sin, middle + x * sin + y * cos);
         let (tip, left, notch, right) = ((0.0, -15.0), (-8.0, 13.0), (0.0, 7.0), (8.0, 13.0));
         let circle = (0..32)
             .map(|step| {
                 let angle = step as f32 / 32.0 * std::f32::consts::TAU;
-                (middle + middle * angle.cos(), middle + middle * angle.sin())
+                (middle + radius * angle.cos(), middle + radius * angle.sin())
             })
             .collect();
-        let (n_height, n_rise) = line_of(TEXT_SIZE);
-        let writer = Writer::new(TEXT_SIZE);
-        let n_width = writer.write("N").width;
-        // The letter stays upright, beyond the tip.
-        let beyond = at((0.0, -15.0 - 2.0 - n_height / 2.0));
+        let beyond = at((0.0, -from_middle));
         let (n, _) = text(
             "N",
             TEXT_SIZE,
@@ -608,7 +610,7 @@ impl Item {
                 },
                 n,
             ],
-            size: (SIDE, SIDE),
+            size: (side, side),
         }
     }
 }
