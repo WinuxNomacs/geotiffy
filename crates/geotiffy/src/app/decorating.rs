@@ -30,6 +30,7 @@ pub struct Decorating {
 pub struct Decorated {
     area: Area,
     size: egui::Vec2,
+    pub(super) room: [f32; 4],
     crs: Option<Crs>,
     decorations: Decorations,
     pub sketch: Sketch,
@@ -45,17 +46,18 @@ impl Decorating {
         };
     }
 
-    /// The sketch of a view of `area`, `size` points wide and high, made again only when something has changed.
+    /// The sketch of a view of `area`, `size` points wide and high, with the scale bar, north arrow, title and note inside
+    /// `room` (as `Decorator::sketch_in` has it), made again only when something has changed.
     pub fn sketch<'a>(
         &mut self,
         crs: Option<&Crs>,
-        area: Area,
-        size: egui::Vec2,
+        (area, size, room): (Area, egui::Vec2, [f32; 4]),
         kept: &'a mut Option<Decorated>,
     ) -> &'a Sketch {
         let is_same = kept.as_ref().is_some_and(|kept| {
             kept.area == area
                 && kept.size == size
+                && kept.room == room
                 && kept.crs.as_ref() == crs
                 && kept.decorations == self.decorations
         });
@@ -67,9 +69,10 @@ impl Decorating {
             *kept = Some(Decorated {
                 area,
                 size,
+                room,
                 crs: crs.cloned(),
                 decorations: self.decorations.clone(),
-                sketch: decorator.sketch(&self.decorations, area, (size.x, size.y)),
+                sketch: decorator.sketch_in(&self.decorations, area, (size.x, size.y), room),
             });
         }
         &kept.as_ref().expect("made above").sketch
@@ -266,6 +269,7 @@ impl Decorating {
             grid.spacing = None;
         }
         let drawn_spacing = drawn.and_then(|sketch| sketch.spacing);
+        let minutes = grid.degrees == Degrees::Minutes;
         ui.horizontal(|ui| {
             let mut is_own = grid.spacing.is_some();
             let check = ui.checkbox(&mut is_own, "Spacing:");
@@ -292,12 +296,12 @@ impl Decorating {
                 None => {
                     let text = match drawn_spacing {
                         Some((across, up)) if across == up => {
-                            format!("as suits the view: {}", amount(across, in_degrees))
+                            format!("as suits the view: {}", amount(across, in_degrees, minutes))
                         }
                         Some((across, up)) => format!(
                             "as suits the view: {} across, {} up",
-                            amount(across, in_degrees),
-                            amount(up, in_degrees)
+                            amount(across, in_degrees, minutes),
+                            amount(up, in_degrees, minutes)
                         ),
                         None => "as suits the view".to_owned(),
                     };
@@ -386,8 +390,15 @@ fn degrees_name(degrees: Degrees) -> &'static str {
     }
 }
 
-/// A spacing, with as many decimals as it needs.
-fn amount(value: f64, in_degrees: bool) -> String {
+/// A spacing, with as many decimals as it needs: in degrees, minutes or seconds when the coordinates are written with them.
+fn amount(value: f64, in_degrees: bool, minutes: bool) -> String {
+    if in_degrees && minutes && value < 1.0 {
+        let (in_minutes, in_seconds) = (value * 60.0, value * 3600.0);
+        return match (in_minutes - in_minutes.round()).abs() < 1e-6 {
+            true => format!("{}'", in_minutes.round()),
+            false => format!("{}\"", amount(in_seconds, false, false)),
+        };
+    }
     let decimals = (2.0 - value.abs().log10().floor()).clamp(0.0, 12.0) as usize;
     let text = format!("{value:.decimals$}");
     let text = match text.contains('.') {
@@ -446,8 +457,20 @@ impl App {
             return;
         }
         let crs = self.shown_crs().cloned();
-        let sketch =
-            (self.decorating).sketch(crs.as_ref(), area, window.size(), &mut self.here.decorated);
+        // Below the toolbar of the map, where it lies over this view.
+        let mut room = [0.0, 0.0, window.width(), window.height()];
+        let toolbar = self.toolbar;
+        if toolbar.is_positive()
+            && toolbar.intersects(window)
+            && toolbar.center().y < window.center().y
+        {
+            room[1] = (toolbar.bottom() - window.top()).clamp(0.0, window.height());
+        }
+        let sketch = (self.decorating).sketch(
+            crs.as_ref(),
+            (area, window.size(), room),
+            &mut self.here.decorated,
+        );
         draw(painter, window, sketch);
     }
 
@@ -457,5 +480,19 @@ impl App {
         let drawn = (self.here.decorated.as_ref()).filter(|_| !in_3d);
         let drawn = drawn.map(|it| it.sketch.clone());
         (self.decorating).show(ui, map.as_ref(), drawn.as_ref(), in_3d);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spacing_is_written_in_minutes_or_seconds_when_the_coordinates_are() {
+        assert_eq!(amount(2.0 / 60.0, true, true), "2'");
+        assert_eq!(amount(30.0 / 3600.0, true, true), "30\"");
+        assert_eq!(amount(2.0 / 60.0, true, false), "0.0333°");
+        assert_eq!(amount(2.0, true, true), "2°");
+        assert_eq!(amount(250.0, false, true), "250");
     }
 }

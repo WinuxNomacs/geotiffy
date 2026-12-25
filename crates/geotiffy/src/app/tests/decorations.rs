@@ -1,6 +1,6 @@
 //! The panel "Decorations", and the decorations of projects and saved pictures.
 
-use geotiffy_core::{Decorations, Mark, Sketch, Units};
+use geotiffy_core::{Decorations, Decorator, Mark, Sketch, Units};
 
 use super::*;
 
@@ -31,7 +31,9 @@ fn placed(window: &mut Window) -> (Option<Sketch>, Sketch) {
     let app = app(window);
     let area = app.here.view.unwrap().area(app.here.canvas);
     let size = app.here.canvas.size();
-    let made = (app.decorating.decorations).sketch(area, app.shown_crs(), (size.x, size.y));
+    let room = (app.here.decorated.as_ref()).map_or([0.0, 0.0, size.x, size.y], |it| it.room);
+    let mut decorator = Decorator::new(app.shown_crs());
+    let made = decorator.sketch_in(&app.decorating.decorations, area, (size.x, size.y), room);
     let shown = app.here.decorated.as_ref().map(|it| it.sketch.clone());
     (shown, made)
 }
@@ -96,6 +98,13 @@ fn decorations_chosen_in_the_panel_are_drawn_over_the_view_as_the_engine_places_
                 *drawn == *text && (rect.left() - (window_min.x + from.0)).abs() < 1.5
             })
             .unwrap_or_else(|| panic!("{text} is not drawn where it was placed"));
+        // Clear of the toolbar of the map, which lies over the top of the view.
+        if text == "Hills" || text == "N" {
+            assert!(
+                rect.top() > app(&mut window).toolbar.bottom(),
+                "{text} at {rect:?} is under the toolbar"
+            );
+        }
         // The north arrow's letter stands on the arrow, every other text on a box of its own.
         if text != "N" {
             assert!(

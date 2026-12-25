@@ -502,6 +502,64 @@ fn decorations_in_one_place_are_stacked_and_all_stay_inside_the_view() {
     assert!(texts.contains(&"Survey of the hills") && texts.contains(&"Made with Geotiffy"));
 }
 
+/// The boxes that texts stand on, as left, top, right and bottom.
+fn text_boxes(sketch: &Sketch) -> Vec<[f32; 4]> {
+    let boxes = sketch.marks.iter().filter_map(|mark| match mark {
+        Mark::Fill { corners, colour } if colour[3] == 210 => {
+            Some([corners[0].0, corners[0].1, corners[2].0, corners[2].1])
+        }
+        _ => None,
+    });
+    boxes.collect()
+}
+
+#[test]
+fn the_grid_leaves_out_labels_under_other_decorations_which_keep_to_the_room_they_are_given() {
+    let crs = Crs::from_epsg(ZONE).unwrap();
+    let size = (600.0, 400.0);
+    let decorations = Decorations {
+        scale_bar: Some(ScaleBar::default()),
+        grid: Some(Grid::default()),
+        title: Some(Caption {
+            text: "Hills".to_owned(),
+            place: Place::Top,
+        }),
+        ..Default::default()
+    };
+    let area = around(MIDDLE, 1.0, size);
+    // Something covers the top 60 points, as the toolbar of the window does.
+    let room = [0.0, 60.0, 600.0, 400.0];
+    let sketch = Decorator::new(Some(&crs)).sketch_in(&decorations, area, size, room);
+    let boxes = text_boxes(&sketch);
+    // The labels of the grid at the bottom, the bar's box at the bottom left, the title's at the top.
+    assert!(boxes.len() > 3, "{boxes:?}");
+    for (place, one) in boxes.iter().enumerate() {
+        for other in &boxes[place + 1..] {
+            let overlap =
+                one[0] < other[2] && other[0] < one[2] && one[1] < other[3] && other[1] < one[3];
+            assert!(!overlap, "{one:?} covers {other:?}");
+        }
+    }
+    let title = boxes
+        .iter()
+        .find(|it| it[1] < 100.0 && it[0] > 200.0)
+        .unwrap();
+    assert!((title[1] - 70.0).abs() < 1e-3, "{title:?}");
+    // The grid still covers the whole view.
+    assert!(
+        lines(&sketch)
+            .iter()
+            .any(|line| line.iter().any(|point| point.1 < 1.0))
+    );
+    // Without the room, the title is at the top of the view.
+    let whole = decorations.sketch(area, Some(&crs), size);
+    let title = text_boxes(&whole)
+        .into_iter()
+        .find(|it| it[1] < 100.0 && it[0] > 200.0)
+        .unwrap();
+    assert!((title[1] - 10.0).abs() < 1e-3, "{title:?}");
+}
+
 #[test]
 fn a_picture_of_a_project_shows_its_decorations_and_says_what_could_not_be_drawn() {
     let folder = tempfile::tempdir().unwrap();

@@ -350,6 +350,18 @@ impl Decorator {
 
     /// Where everything goes over a view of `area`, `size` points wide and high.
     pub fn sketch(&mut self, decorations: &Decorations, area: Area, size: (f32, f32)) -> Sketch {
+        self.sketch_in(decorations, area, size, [0.0, 0.0, size.0, size.1])
+    }
+
+    /// The same, with the scale bar, north arrow, title and note inside `room`: the left, top, right and bottom of the part of
+    /// the view that nothing else covers, in points. The grid covers the whole view.
+    pub fn sketch_in(
+        &mut self,
+        decorations: &Decorations,
+        area: Area,
+        size: (f32, f32),
+        room: [f32; 4],
+    ) -> Sketch {
         let mut sketch = Sketch::default();
         let is_real = size.0 >= 1.0
             && size.1 >= 1.0
@@ -361,16 +373,6 @@ impl Decorator {
             return sketch;
         }
         let view = View { area, size };
-        if let Some(grid) = &decorations.grid {
-            let is_known = (self.grid.as_ref()).is_some_and(|(epsg, _)| *epsg == grid.epsg);
-            if !is_known {
-                self.grid = Some((grid.epsg, grid.system(self.crs.as_ref())));
-            }
-            match &self.grid.as_ref().expect("made above").1 {
-                Ok(system) => grid.sketch(&view, system, &mut sketch),
-                Err(note) => sketch.notes.push(note.clone()),
-            }
-        }
         let ruler = &self.ruler;
         // From the edge inwards, in this order.
         let mut items: Vec<(Place, Item)> = Vec::new();
@@ -402,23 +404,42 @@ impl Decorator {
         {
             items.push((note.place, Item::caption(&note.text, SMALL_SIZE)));
         }
+        // A room that is too small, or none, is the whole view.
+        let room = match room[2] - room[0] >= 1.0 && room[3] - room[1] >= 1.0 {
+            true => room.map(|it| if it.is_finite() { it } else { 0.0 }),
+            false => [0.0, 0.0, size.0, size.1],
+        };
+        let [left, top, right, bottom] = room;
         let mut reached = [MARGIN; 6];
+        let mut placed = Vec::new();
+        let mut taken = Vec::new();
         for (place, item) in items {
             let index = Place::ALL.iter().position(|it| *it == place).unwrap_or(0);
             let x = match place {
-                Place::TopLeft | Place::BottomLeft => MARGIN,
-                Place::Top | Place::Bottom => (size.0 - item.size.0) / 2.0,
-                Place::TopRight | Place::BottomRight => size.0 - MARGIN - item.size.0,
+                Place::TopLeft | Place::BottomLeft => left + MARGIN,
+                Place::Top | Place::Bottom => (left + right - item.size.0) / 2.0,
+                Place::TopRight | Place::BottomRight => right - MARGIN - item.size.0,
             };
             let y = match place.is_top() {
-                true => reached[index],
-                false => size.1 - reached[index] - item.size.1,
+                true => top + reached[index],
+                false => bottom - reached[index] - item.size.1,
             };
             reached[index] += item.size.1 + MARGIN;
-            sketch
-                .marks
-                .extend(item.marks.into_iter().map(|mark| mark.moved((x, y))));
+            taken.push([x, y, x + item.size.0, y + item.size.1]);
+            placed.extend(item.marks.into_iter().map(|mark| mark.moved((x, y))));
         }
+        if let Some(grid) = &decorations.grid {
+            let is_known = (self.grid.as_ref()).is_some_and(|(epsg, _)| *epsg == grid.epsg);
+            if !is_known {
+                self.grid = Some((grid.epsg, grid.system(self.crs.as_ref())));
+            }
+            match &self.grid.as_ref().expect("made above").1 {
+                Ok(system) => grid.sketch(&view, system, &taken, &mut sketch),
+                Err(note) => sketch.notes.push(note.clone()),
+            }
+        }
+        // Over the grid.
+        sketch.marks.extend(placed);
         sketch
     }
 }
@@ -780,7 +801,7 @@ struct Lines {
 }
 
 impl Grid {
-    fn sketch(&self, view: &View, system: &GridSystem, sketch: &mut Sketch) {
+    fn sketch(&self, view: &View, system: &GridSystem, taken: &[[f32; 4]], sketch: &mut Sketch) {
         let Some(range) = range(view, system) else {
             sketch.notes.push(
                 "there is no grid: its coordinate system does not reach this part of the map"
@@ -885,7 +906,7 @@ impl Grid {
             }
         }
         if self.coordinates {
-            self.label(&meridians, &parallels, system, size, sketch);
+            self.label(&meridians, &parallels, system, size, taken, sketch);
         }
     }
 
@@ -921,12 +942,14 @@ impl Grid {
         parallels: &Lines,
         system: &GridSystem,
         size: (f64, f64),
+        taken: &[[f32; 4]],
         sketch: &mut Sketch,
     ) {
         const NEAR_EDGE: f64 = 0.01;
         let (height, rise) = line_of(SMALL_SIZE);
         let writer = Writer::new(SMALL_SIZE);
-        let mut taken: Vec<[f32; 4]> = Vec::new();
+        // The decorations stacked in the corners, and the labels already placed.
+        let mut taken: Vec<[f32; 4]> = taken.to_vec();
         let mut put = |words: String, at: (f64, f64), centred: bool, sketch: &mut Sketch| {
             let width = writer.write(&words).width;
             let box_width = width + 2.0 * PADDING;
