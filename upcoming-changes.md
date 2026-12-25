@@ -580,6 +580,13 @@ drawn with egui (`show_labels`), so "Save picture" in 3D has none. `picture --bo
 - **Tests:** the window's "Save picture" in 3D and `scene::picture` of the same camera agree; a picture drawn in tiles equals one drawn
   whole; no adapter gives the message; a view or bookmark that names a removed layer of heights is an error that says so.
 
+Progress (on `maps-for-print-2`):
+- **Built and tested, 2026-12-25: `crates/scene`.** The renderer (`gpu.rs`, its shaders) and the part of `Scene` without egui
+  (`scene.rs`: following layers, choosing tiles, `Scene::frame`, `Scene::lift` and `Scene::made`, `make_shapes`), the names of tiles
+  (`tiles.rs`), and `scene::card`, which asks wgpu for an adapter itself (software first, or a card; DirectX 12 only on Windows; with
+  none, a message naming Mesa). The window's `Scene` wraps it and derefs to it. All 532 tests of the app and the moved ones pass as before.
+- **Next:** the core draws a tile as the reader threads do, then `scene::picture`.
+
 ## Planning: the map, arranged
 
 Drafted 2026-12-24, on branch `map-arranged`. What the code has today (read 2026-12-24):
