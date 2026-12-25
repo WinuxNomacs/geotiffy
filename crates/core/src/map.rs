@@ -19,9 +19,64 @@ pub struct Map {
     crs: Option<Crs>,
     /// A vector layer set it, and nothing else has since.
     is_from_vector: bool,
-    /// From the top down.
+    /// From the top down, in the order of the rows.
     layers: Vec<Layer>,
+    /// The rows of the list of layers from the top down: each group's row comes right before its own rows, one deeper.
+    rows: Vec<RowAt>,
+    groups: Vec<Group>,
     last_id: u64,
+}
+
+/// Names a group for as long as its map exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GroupId(u64);
+
+/// Layers and other groups, shown or hidden together, as in QGIS.
+#[derive(Debug, Clone)]
+pub struct Group {
+    id: GroupId,
+    pub name: String,
+    /// Whether its rows are listed under it.
+    pub is_open: bool,
+    is_visible: bool,
+}
+
+impl Group {
+    pub fn id(&self) -> GroupId {
+        self.id
+    }
+
+    /// Whether it is shown, which its layers need to be drawn: [`Map::show_group`] changes it.
+    pub fn is_visible(&self) -> bool {
+        self.is_visible
+    }
+}
+
+/// What a row of the list of layers holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listed {
+    Layer(LayerId),
+    Group(GroupId),
+}
+
+/// A row, and how many groups it is inside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowAt {
+    pub row: Listed,
+    pub depth: usize,
+}
+
+/// Where a row is moved to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveTo {
+    /// Right above another row, in its group.
+    Above(Listed),
+    /// Right below another row and all that is inside it, in its group.
+    Below(Listed),
+    /// At the top of a group.
+    Into(GroupId),
+    /// At the bottom, in no group.
+    Bottom,
 }
 
 /// Names a layer for as long as its map exists. Never used again for another one.
@@ -40,6 +95,8 @@ pub struct Layer {
     pub shade: Option<(LayerId, Shade)>,
     /// The scales it is drawn at.
     pub scales: Scales,
+    /// Whether a group that it is inside is hidden.
+    in_hidden_group: bool,
 }
 
 /// The scales a layer is drawn at, by how many times smaller than the earth the map is (50000 for 1:50000): from the
@@ -167,9 +224,17 @@ impl Layer {
         self.id
     }
 
-    /// Whether it is drawn on a map at this scale: shown, not see-through, and within its scales.
+    /// Whether it is drawn on a map at this scale: shown, in no hidden group, not see-through, and within its scales.
     pub fn is_seen_at(&self, scale: Option<f64>) -> bool {
-        self.is_visible && self.opacity > 0.0 && self.scales.contains(scale)
+        self.is_visible
+            && !self.in_hidden_group
+            && self.opacity > 0.0
+            && self.scales.contains(scale)
+    }
+
+    /// Whether a group that it is inside is hidden.
+    pub fn is_in_hidden_group(&self) -> bool {
+        self.in_hidden_group
     }
 }
 
@@ -217,8 +282,11 @@ impl Map {
             data,
             shade: None,
             scales: Scales::default(),
+            in_hidden_group: false,
         };
         self.layers.insert(0, layer);
+        let row = Listed::Layer(id);
+        self.rows.insert(0, RowAt { row, depth: 0 });
         id
     }
 
@@ -226,6 +294,7 @@ impl Map {
     /// shaded are shaded no more.
     pub fn remove(&mut self, id: LayerId) {
         self.layers.retain(|layer| layer.id != id);
+        self.rows.retain(|at| at.row != Listed::Layer(id));
         for layer in &mut self.layers {
             if layer.shade.is_some_and(|(heights, _)| heights == id) {
                 layer.shade = None;
@@ -324,12 +393,195 @@ impl Map {
         }
     }
 
-    /// Moves a layer to a place counted from the top, as it will be when the layer is there.
+    /// Moves a layer to a place among the layers counted from the top, as it will be when the layer is there: above the layer
+    /// that is there now, in its group, or else at the bottom.
     pub fn move_to(&mut self, id: LayerId, place: usize) {
-        if let Some(from) = self.layers.iter().position(|layer| layer.id == id) {
-            let layer = self.layers.remove(from);
-            self.layers.insert(place.min(self.layers.len()), layer);
+        let others = (self.layers.iter()).filter(|layer| layer.id != id);
+        let to = match others.map(|layer| layer.id).nth(place) {
+            Some(below) => MoveTo::Above(Listed::Layer(below)),
+            None => MoveTo::Bottom,
+        };
+        self.move_row(Listed::Layer(id), to);
+    }
+
+    /// The rows of the list of layers, from the top down.
+    pub fn rows(&self) -> &[RowAt] {
+        &self.rows
+    }
+
+    /// In the order of their rows.
+    pub fn groups(&self) -> impl Iterator<Item = &Group> {
+        (self.rows.iter()).filter_map(|at| match at.row {
+            Listed::Group(id) => self.group(id),
+            Listed::Layer(_) => None,
+        })
+    }
+
+    pub fn group(&self, id: GroupId) -> Option<&Group> {
+        self.groups.iter().find(|group| group.id == id)
+    }
+
+    pub fn group_mut(&mut self, id: GroupId) -> Option<&mut Group> {
+        self.groups.iter_mut().find(|group| group.id == id)
+    }
+
+    /// Adds an empty group on top.
+    pub fn add_group(&mut self, name: impl Into<String>) -> GroupId {
+        self.last_id += 1;
+        let id = GroupId(self.last_id);
+        let name = name.into();
+        self.groups.push(Group {
+            id,
+            name,
+            is_open: true,
+            is_visible: true,
+        });
+        let row = Listed::Group(id);
+        self.rows.insert(0, RowAt { row, depth: 0 });
+        id
+    }
+
+    /// Shows or hides a group, and with it what is inside.
+    pub fn show_group(&mut self, id: GroupId, is_visible: bool) {
+        if let Some(group) = self.group_mut(id) {
+            group.is_visible = is_visible;
         }
+        self.follow_rows();
+    }
+
+    /// The group that a row is inside, if any.
+    pub fn group_of(&self, row: Listed) -> Option<GroupId> {
+        let place = self.place_of(row)?;
+        let depth = self.rows[place].depth;
+        (self.rows[..place].iter().rev()).find_map(|at| match at.row {
+            Listed::Group(group) if at.depth + 1 == depth => Some(group),
+            _ => None,
+        })
+    }
+
+    /// The layers inside a group, also inside the groups in it, from the top down.
+    pub fn layers_in(&self, id: GroupId) -> Vec<LayerId> {
+        let Some(place) = self.place_of(Listed::Group(id)) else {
+            return Vec::new();
+        };
+        (self.rows[self.block(place)].iter())
+            .filter_map(|at| match at.row {
+                Listed::Layer(layer) => Some(layer),
+                Listed::Group(_) => None,
+            })
+            .collect()
+    }
+
+    /// Takes a group away with all that is inside it, the layers too.
+    pub fn remove_group(&mut self, id: GroupId) {
+        for layer in self.layers_in(id) {
+            self.remove(layer);
+        }
+        let Some(place) = self.place_of(Listed::Group(id)) else {
+            return;
+        };
+        let gone: Vec<Listed> = self
+            .rows
+            .drain(self.block(place))
+            .map(|at| at.row)
+            .collect();
+        self.groups
+            .retain(|group| !gone.contains(&Listed::Group(group.id)));
+        self.follow_rows();
+    }
+
+    /// Takes a group away and leaves what was inside it in its place.
+    pub fn ungroup(&mut self, id: GroupId) {
+        let Some(place) = self.place_of(Listed::Group(id)) else {
+            return;
+        };
+        let block = self.block(place);
+        for at in &mut self.rows[block.start + 1..block.end] {
+            at.depth -= 1;
+        }
+        self.rows.remove(place);
+        self.groups.retain(|group| group.id != id);
+        self.follow_rows();
+    }
+
+    /// Moves a row, with all that is inside it. A group never goes inside itself: then nothing moves, and the answer is
+    /// `false`.
+    pub fn move_row(&mut self, row: Listed, to: MoveTo) -> bool {
+        let Some(place) = self.place_of(row) else {
+            return false;
+        };
+        let block = self.block(place);
+        let target = match to {
+            MoveTo::Above(target) | MoveTo::Below(target) => Some(target),
+            MoveTo::Into(group) => Some(Listed::Group(group)),
+            MoveTo::Bottom => None,
+        };
+        let target_place = target.map(|target| self.place_of(target));
+        if target_place.is_some_and(|at| at.is_none_or(|at| block.contains(&at))) {
+            return false;
+        }
+        let mut moved: Vec<RowAt> = self.rows.drain(block.clone()).collect();
+        let (at, depth) = match to {
+            MoveTo::Bottom => (self.rows.len(), 0),
+            MoveTo::Above(target) => {
+                let at = self.place_of(target).unwrap_or(0);
+                (at, self.rows[at].depth)
+            }
+            MoveTo::Below(target) => {
+                let at = self.place_of(target).unwrap_or(0);
+                (self.block(at).end, self.rows[at].depth)
+            }
+            MoveTo::Into(group) => {
+                let at = self.place_of(Listed::Group(group)).unwrap_or(0);
+                (at + 1, self.rows[at].depth + 1)
+            }
+        };
+        let by = depth as isize - moved[0].depth as isize;
+        for one in &mut moved {
+            one.depth = one.depth.saturating_add_signed(by);
+        }
+        self.rows.splice(at..at, moved);
+        self.follow_rows();
+        true
+    }
+
+    fn place_of(&self, row: Listed) -> Option<usize> {
+        self.rows.iter().position(|at| at.row == row)
+    }
+
+    /// The rows from one to the last that is inside it.
+    fn block(&self, place: usize) -> std::ops::Range<usize> {
+        let depth = self.rows[place].depth;
+        let end = (self.rows[place + 1..].iter())
+            .position(|at| at.depth <= depth)
+            .map_or(self.rows.len(), |after| place + 1 + after);
+        place..end
+    }
+
+    /// Puts the layers in the order of their rows, and tells each whether a group that it is inside is hidden.
+    fn follow_rows(&mut self) {
+        let mut hidden_above: Vec<bool> = Vec::new();
+        let mut order = Vec::new();
+        for at in &self.rows {
+            hidden_above.truncate(at.depth);
+            let is_hidden = hidden_above.last().copied().unwrap_or(false);
+            match at.row {
+                Listed::Group(id) => {
+                    let group = self.groups.iter().find(|group| group.id == id);
+                    hidden_above.push(is_hidden || group.is_some_and(|group| !group.is_visible));
+                }
+                Listed::Layer(id) => order.push((id, is_hidden)),
+            }
+        }
+        let mut layers = std::mem::take(&mut self.layers);
+        for (id, is_hidden) in order {
+            if let Some(place) = layers.iter().position(|layer| layer.id == id) {
+                let mut layer = layers.remove(place);
+                layer.in_hidden_group = is_hidden;
+                self.layers.push(layer);
+            }
+        }
+        self.layers.append(&mut layers);
     }
 }
 
@@ -548,5 +800,124 @@ mod tests {
         assert_eq!(names(&map), "bca");
         map.move_to(c, 0);
         assert_eq!(names(&map), "cba");
+    }
+
+    /// The rows as text: a group's name in brackets, one dot more for each group a row is in.
+    fn rows(map: &Map) -> String {
+        let row = |at: &RowAt| {
+            let name = match at.row {
+                Listed::Layer(id) => map.layer(id).unwrap().name.clone(),
+                Listed::Group(id) => format!("[{}]", map.group(id).unwrap().name),
+            };
+            format!("{}{name}", ".".repeat(at.depth))
+        };
+        map.rows().iter().map(row).collect::<Vec<_>>().join(" ")
+    }
+
+    fn drawn(map: &Map) -> String {
+        (map.layers().iter())
+            .filter(|layer| layer.is_seen_at(None))
+            .map(|layer| &layer.name[..])
+            .collect()
+    }
+
+    #[test]
+    fn a_layer_in_a_hidden_group_at_any_depth_is_not_drawn_and_layers_follow_their_rows() {
+        let mut map = Map::default();
+        let c = map.add("c", data(None));
+        let b = map.add("b", data(None));
+        let a = map.add("a", data(None));
+        let outer = map.add_group("outer");
+        let inner = map.add_group("inner");
+        assert!(map.move_row(Listed::Group(inner), MoveTo::Into(outer)));
+        assert!(map.move_row(Listed::Layer(c), MoveTo::Into(inner)));
+        assert!(map.move_row(Listed::Layer(a), MoveTo::Below(Listed::Group(inner))));
+        assert_eq!(rows(&map), "[outer] .[inner] ..c .a b");
+        assert_eq!(names(&map), "cab");
+        assert_eq!(map.group_of(Listed::Layer(c)), Some(inner));
+        assert_eq!(map.group_of(Listed::Layer(a)), Some(outer));
+        assert_eq!(map.group_of(Listed::Layer(b)), None);
+        assert_eq!(map.layers_in(outer), [c, a]);
+
+        map.show_group(inner, false);
+        assert_eq!(drawn(&map), "ab");
+        assert!(map.layer(c).unwrap().is_in_hidden_group() && map.layer(c).unwrap().is_visible);
+        map.show_group(outer, false);
+        assert_eq!(drawn(&map), "b");
+        map.show_group(inner, true);
+        assert_eq!(drawn(&map), "b");
+        // Out of a hidden group, a layer is drawn again.
+        map.move_row(Listed::Layer(c), MoveTo::Bottom);
+        assert_eq!((rows(&map), drawn(&map)), ("[outer] .[inner] .a b c".into(), "bc".into()));
+        map.show_group(outer, true);
+        assert_eq!(drawn(&map), "abc");
+        // Added on top, in no group.
+        map.add("d", data(None));
+        assert_eq!(rows(&map), "d [outer] .[inner] .a b c");
+    }
+
+    #[test]
+    fn a_group_moves_with_all_inside_it_and_never_into_itself() {
+        let mut map = Map::default();
+        let c = map.add("c", data(None));
+        let b = map.add("b", data(None));
+        let a = map.add("a", data(None));
+        let outer = map.add_group("outer");
+        let inner = map.add_group("inner");
+        map.move_row(Listed::Group(inner), MoveTo::Into(outer));
+        map.move_row(Listed::Layer(a), MoveTo::Into(inner));
+        map.move_row(Listed::Layer(b), MoveTo::Above(Listed::Layer(a)));
+        assert_eq!(rows(&map), "[outer] .[inner] ..b ..a c");
+
+        for into_itself in [
+            MoveTo::Into(outer),
+            MoveTo::Into(inner),
+            MoveTo::Above(Listed::Layer(a)),
+            MoveTo::Below(Listed::Group(outer)),
+        ] {
+            assert!(!map.move_row(Listed::Group(outer), into_itself), "{into_itself:?}");
+        }
+        assert_eq!(rows(&map), "[outer] .[inner] ..b ..a c");
+        assert!(map.move_row(Listed::Group(outer), MoveTo::Below(Listed::Layer(c))));
+        assert_eq!(rows(&map), "c [outer] .[inner] ..b ..a");
+        assert_eq!(names(&map), "cba");
+        assert!(map.move_row(Listed::Group(inner), MoveTo::Above(Listed::Layer(c))));
+        assert_eq!(rows(&map), "[inner] .b .a c [outer]");
+        // Below a group, past all that is inside it.
+        assert!(map.move_row(Listed::Layer(c), MoveTo::Below(Listed::Group(inner))));
+        assert_eq!(rows(&map), "[inner] .b .a c [outer]");
+        assert!(map.move_row(Listed::Layer(c), MoveTo::Above(Listed::Group(inner))));
+        // A move among the layers alone, as before groups, keeps to the group of the layer it lands above.
+        map.move_to(c, 1);
+        assert_eq!(rows(&map), "[inner] .b .c .a [outer]");
+        map.move_to(c, 9);
+        assert_eq!(rows(&map), "[inner] .b .a [outer] c");
+    }
+
+    #[test]
+    fn a_group_removed_takes_its_layers_and_one_undone_leaves_them_in_its_place() {
+        let mut map = Map::default();
+        let c = map.add("c", data(Some(32631)));
+        let b = map.add("b", data(None));
+        let a = map.add("a", data(None));
+        let outer = map.add_group("outer");
+        let inner = map.add_group("inner");
+        map.move_row(Listed::Group(inner), MoveTo::Into(outer));
+        map.move_row(Listed::Layer(a), MoveTo::Into(inner));
+        map.move_row(Listed::Layer(b), MoveTo::Below(Listed::Group(inner)));
+        assert_eq!(rows(&map), "[outer] .[inner] ..a .b c");
+        map.show_group(outer, false);
+        map.ungroup(outer);
+        assert_eq!((rows(&map), drawn(&map)), ("[inner] .a b c".into(), "abc".into()));
+        map.remove_group(inner);
+        assert_eq!(rows(&map), "b c");
+        assert!(map.layer(a).is_none() && map.group(inner).is_none() && map.group(outer).is_none());
+        // An empty group stays until it is removed.
+        let empty = map.add_group("empty");
+        map.remove(b);
+        map.remove(c);
+        assert_eq!((rows(&map), map.crs()), ("[empty]".into(), None));
+        map.remove_group(empty);
+        assert!(map.rows().is_empty());
     }
 }

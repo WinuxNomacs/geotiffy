@@ -162,8 +162,8 @@ pub use lineup::{LineUp, LinedUp, MOST_FARTHEST, Shift, line_up};
 pub use live::{Live, Recipe};
 pub use made_by::{FileRead, LONGEST_RECORD, MOST_NAMES, MOST_RECORDED_STEPS, MadeBy, Setting};
 pub use map::{
-    BasemapLayer, Layer, LayerData, LayerId, LiveOf, Map, MissingLayer, MissingLook, RasterLayer,
-    Scales, VectorLayer,
+    BasemapLayer, Group, GroupId, Layer, LayerData, LayerId, Listed, LiveOf, Map, MissingLayer,
+    MissingLook, MoveTo, RasterLayer, RowAt, Scales, VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};
 pub use numbers::Numbers;
