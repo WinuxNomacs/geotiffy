@@ -76,6 +76,139 @@ pub struct Project {
     pub layers: Vec<ProjectLayer>,
     /// When the map is seen in 3D, how.
     pub scene: Option<ProjectScene>,
+    /// Its groups and map themes.
+    pub arranged: Arranged,
+}
+
+/// How the layers of a project are grouped, and the map themes that it keeps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Arranged {
+    pub groups: Vec<ProjectGroup>,
+    /// The rows of the list of layers, from the top down, as [`Map::rows`](crate::Map::rows) has them, the layers in their
+    /// order in the list. None: each layer is a row of its own, in no group.
+    pub rows: Vec<ProjectRow>,
+}
+
+impl Arranged {
+    /// What is wrong with the groups of a project of this many layers, if anything.
+    fn mistake(&self, layers: usize) -> Option<String> {
+        if self.groups.len() > MOST_LAYERS {
+            return Some(format!("it has more than {MOST_LAYERS} groups"));
+        }
+        if let Some(place) =
+            (self.groups.iter()).position(|group| group.name.chars().count() > LONGEST_NAME)
+        {
+            return Some(format!("group {} has too long a name", place + 1));
+        }
+        if self.rows.is_empty() {
+            return (!self.groups.is_empty())
+                .then(|| "its groups are in no row of its list of layers".to_owned());
+        }
+        let places = |is_group: bool| {
+            (self.rows.iter())
+                .filter(move |row| row.is_group == is_group)
+                .map(|row| row.place)
+        };
+        if !places(false).eq(0..layers) || !places(true).eq(0..self.groups.len()) {
+            return Some(
+                "its list of layers does not hold each layer and each group once, in order"
+                    .to_owned(),
+            );
+        }
+        let mut deepest = 0;
+        for row in &self.rows {
+            if row.depth > deepest {
+                return Some(
+                    "its list of layers has a row inside something that is not a group".to_owned(),
+                );
+            }
+            deepest = row.depth + usize::from(row.is_group);
+        }
+        None
+    }
+
+    /// Whether each layer of a project of this many is inside a hidden group.
+    fn hidden(&self, layers: usize) -> Vec<bool> {
+        let mut hidden = vec![false; layers];
+        let mut above: Vec<bool> = Vec::new();
+        for row in &self.rows {
+            above.truncate(row.depth);
+            let is_hidden = above.last().copied().unwrap_or(false);
+            match row.is_group {
+                true => {
+                    let group = self.groups.get(row.place);
+                    above.push(is_hidden || group.is_some_and(|group| !group.is_visible));
+                }
+                false => {
+                    if let Some(layer) = hidden.get_mut(row.place) {
+                        *layer = is_hidden;
+                    }
+                }
+            }
+        }
+        hidden
+    }
+
+    /// The entries of a project file, the layers' as they are given, in groups as the rows have them.
+    fn nested(&self, layers: Vec<serde_json::Value>) -> Result<Vec<serde_json::Value>> {
+        if self.rows.is_empty() {
+            return Ok(layers);
+        }
+        fn nest(
+            rows: &[ProjectRow],
+            groups: &[ProjectGroup],
+            layers: &mut std::vec::IntoIter<serde_json::Value>,
+        ) -> Result<Vec<serde_json::Value>> {
+            let mut entries = Vec::new();
+            let mut place = 0;
+            while let Some(row) = rows.get(place) {
+                let inside = rows[place + 1..]
+                    .iter()
+                    .take_while(|other| other.depth > row.depth)
+                    .count();
+                let end = place + 1 + inside;
+                let entry = match row.is_group {
+                    true => {
+                        let group = &groups[row.place];
+                        let entry = GroupRow {
+                            group: GroupEntry {
+                                name: group.name.clone(),
+                                shown: group.is_visible,
+                                open: group.is_open,
+                                layers: nest(&rows[place + 1..end], groups, layers)?,
+                            },
+                        };
+                        serde_json::to_value(entry)
+                            .map_err(|error| Error::new(error.to_string()))?
+                    }
+                    false => layers
+                        .next()
+                        .ok_or_else(|| Error::new("its list of layers is not whole"))?,
+                };
+                entries.push(entry);
+                place = end;
+            }
+            Ok(entries)
+        }
+        nest(&self.rows, &self.groups, &mut layers.into_iter())
+    }
+}
+
+/// A group of layers, as in the window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectGroup {
+    pub name: String,
+    pub is_visible: bool,
+    /// Whether its rows are listed under it.
+    pub is_open: bool,
+}
+
+/// A row of the list of layers: a layer or a group, by its place in its list counted from 0, and how many groups it is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectRow {
+    pub is_group: bool,
+    pub place: usize,
+    pub depth: usize,
 }
 
 /// How a map is seen in 3D.
@@ -269,9 +402,13 @@ impl Project {
             Vector(VectorStyle, f32, Arc<PlacedFeatures>),
         }
         let mut notes = Vec::new();
+        if let Some(mistake) = self.arranged.mistake(self.layers.len()) {
+            return Err(Error::new(mistake));
+        }
+        let hidden = self.arranged.hidden(self.layers.len());
         let layers = self.layers.iter().enumerate().rev();
         let layers: Vec<(usize, &ProjectLayer)> = layers
-            .filter(|(_, layer)| layer.is_visible && layer.opacity > 0.0)
+            .filter(|(place, layer)| layer.is_visible && !hidden[*place] && layer.opacity > 0.0)
             .collect();
         let cannot = |file: &Path, error: Error| {
             error.context(format_args!("cannot draw {}", file.display()))
@@ -587,6 +724,9 @@ impl Project {
         if let Some((place, mistake)) = mistake(&self.layers) {
             return Err(Error::new(format!("layer {} {mistake}", place + 1)));
         }
+        if let Some(mistake) = self.arranged.mistake(self.layers.len()) {
+            return Err(Error::new(mistake));
+        }
         if let Some(view) = self.view
             && !([view.west, view.south, view.east, view.north].iter()).all(|it| it.is_finite())
         {
@@ -692,7 +832,9 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open()) {
+            geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open())
+                || !self.arranged.groups.is_empty()
+            {
                 VERSION
             } else if self.layers.iter().any(|layer| {
                 match &layer.content {
@@ -728,7 +870,13 @@ impl Project {
                 east: area.east,
                 north: area.north,
             }),
-            layers: layers.collect::<Result<_>>()?,
+            layers: {
+                let layers: Vec<LayerEntry> = layers.collect::<Result<_>>()?;
+                let layers = (layers.into_iter())
+                    .map(|entry| serde_json::to_value(entry).map_err(|error| Error::new(error.to_string())))
+                    .collect::<Result<_>>()?;
+                self.arranged.nested(layers)?
+            },
             scene,
         })
     }
@@ -967,8 +1115,17 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     }
     let document: ProjectFile = serde_json::from_slice(text).map_err(damaged)?;
     let nonsense = || Error::new("it is damaged: some of its numbers make no sense");
-    if document.layers.len() > MOST_LAYERS {
+    let mut entries = Vec::new();
+    let mut arranged = Arranged::default();
+    unnest(document.layers, 0, &mut entries, &mut arranged).map_err(damaged)?;
+    if entries.len() > MOST_LAYERS {
         return Err(Error::new(format!("it has more than {MOST_LAYERS} layers")));
+    }
+    if arranged.groups.is_empty() {
+        arranged.rows.clear();
+    }
+    if let Some(mistake) = arranged.mistake(entries.len()) {
+        return Err(Error::new(mistake));
     }
     let crs = document.crs.map(System::crs).transpose()?;
     let view = match document.view {
@@ -991,8 +1148,7 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         }
         None => None,
     };
-    let layers = document
-        .layers
+    let layers = entries
         .into_iter()
         .enumerate()
         .map(|(place, entry)| {
@@ -1112,11 +1268,68 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         .map(|entry| entry.scene(&layers))
         .transpose()?;
     Ok(Project {
+        arranged,
         crs,
         view,
         layers,
         scene,
     })
+}
+
+/// The deepest groups go inside each other in a project file: well within the 128 levels that its reader allows, each
+/// group taking three.
+const DEEPEST_GROUPS: usize = 32;
+
+/// The layers of the entries of a project file, and its groups with the rows of its list of layers.
+fn unnest(
+    values: Vec<serde_json::Value>,
+    depth: usize,
+    layers: &mut Vec<LayerEntry>,
+    arranged: &mut Arranged,
+) -> serde_json::Result<()> {
+    use serde::de::Error as _;
+    if depth > DEEPEST_GROUPS {
+        return Err(serde_json::Error::custom(
+            "its groups lie too deep inside each other",
+        ));
+    }
+    for value in values {
+        if layers.len() + arranged.groups.len() > 2 * MOST_LAYERS {
+            return Err(serde_json::Error::custom(format!(
+                "it has more than {MOST_LAYERS} layers or groups"
+            )));
+        }
+        let is_group = value
+            .as_object()
+            .is_some_and(|entry| entry.contains_key("group"));
+        match is_group {
+            true => {
+                let GroupRow { group } = serde_json::from_value(value)?;
+                let place = arranged.groups.len();
+                arranged.rows.push(ProjectRow {
+                    is_group: true,
+                    place,
+                    depth,
+                });
+                arranged.groups.push(ProjectGroup {
+                    name: printable(&group.name),
+                    is_visible: group.shown,
+                    is_open: group.open,
+                });
+                unnest(group.layers, depth + 1, layers, arranged)?;
+            }
+            false => {
+                let place = layers.len();
+                arranged.rows.push(ProjectRow {
+                    is_group: false,
+                    place,
+                    depth,
+                });
+                layers.push(serde_json::from_value(value)?);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The first layer that cannot be drawn as it is, by its place, and why.
@@ -1396,9 +1609,27 @@ struct ProjectFile {
     geotiffy_project: u32,
     crs: Option<System>,
     view: Option<View>,
-    layers: Vec<LayerEntry>,
+    /// Layers, and groups of them.
+    layers: Vec<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scene: Option<SceneEntry>,
+}
+
+/// A group in the list of layers of a project file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupRow {
+    group: GroupEntry,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupEntry {
+    name: String,
+    shown: bool,
+    open: bool,
+    /// Layers, and groups of them.
+    layers: Vec<serde_json::Value>,
 }
 
 /// The 3D view, with its angles in degrees.
@@ -1948,6 +2179,7 @@ mod tests {
         };
         let [near, server, other] = [r"C:\maps\a.tif", r"\\Server\maps\b.tif", r"\\other\c\d.tif"];
         let project = Project {
+            arranged: Default::default(),
             scene: None,
             crs: None,
             view: None,
@@ -2022,6 +2254,7 @@ mod tests {
             },
         };
         let project = Project {
+            arranged: Default::default(),
             scene: None,
             crs: None,
             view: None,

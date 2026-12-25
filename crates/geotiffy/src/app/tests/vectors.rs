@@ -274,6 +274,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
         },
     ];
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: Some(crs),
         view: None,

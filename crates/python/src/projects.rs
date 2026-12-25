@@ -436,6 +436,7 @@ impl Given {
             .filter(|scene| gives_heights(scene.0))
             .map(project_scene);
         let project = Project {
+            arranged: Default::default(),
             scene,
             crs: read(self.crs)?,
             view: self.view.map(area_of),

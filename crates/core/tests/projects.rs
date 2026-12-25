@@ -3,11 +3,11 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d, Key,
-    LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape,
-    Project, ProjectLayer, ProjectScene, Quantity, Raise, Ramp, Raster, Recipe, Scales, Separator,
-    Service, Shade, Split, Statistic, Style, TableColumn, TableReading, Terrain, Tiles,
-    VectorStyle, Web, convert_points, draw_map,
+    Area, Arranged, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d,
+    Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
+    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, Quantity, Raise,
+    Ramp, Raster, Recipe, Scales, Separator, Service, Shade, Split, Statistic, Style, TableColumn,
+    TableReading, Terrain, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -31,6 +31,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         style
     };
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(Area {
@@ -442,6 +443,131 @@ fn a_project_draws_its_shown_layers_in_order_over_its_view() {
         .unwrap_err()
         .to_string();
     assert!(error.starts_with("cannot draw"), "{error}");
+}
+
+#[test]
+fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other() {
+    let (folder, file, mut project) = survey();
+    let web = Web::new(None);
+    let draw = |project: &Project| {
+        let drawn = project.draw(PictureSize::Exactly(100, 100), &web, &[], &mut go_on);
+        drawn.unwrap().drawing.picture
+    };
+    let mut without_hills = project.clone();
+    without_hills.layers[0].is_visible = false;
+    let (with, without) = (draw(&project), draw(&without_hills));
+    assert_ne!(with.rgba, without.rgba);
+
+    // [outer] .[inner] ..hills lower [empty]
+    let group = |name: &str| ProjectGroup {
+        name: name.into(),
+        is_visible: true,
+        is_open: name != "inner",
+    };
+    let row = |is_group, place, depth| ProjectRow {
+        is_group,
+        place,
+        depth,
+    };
+    project.arranged = Arranged {
+        groups: vec![group("outer"), group("inner"), group("empty")],
+        rows: vec![
+            row(true, 0, 0),
+            row(true, 1, 1),
+            row(false, 0, 2),
+            row(false, 1, 0),
+            row(true, 2, 0),
+        ],
+    };
+    assert_eq!(draw(&project).rgba, with.rgba);
+    project.arranged.groups[1].is_visible = false;
+    assert_eq!(draw(&project).rgba, without.rgba);
+    project.arranged.groups[1].is_visible = true;
+    project.arranged.groups[0].is_visible = false;
+    assert_eq!(draw(&project).rgba, without.rgba);
+
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 7);
+    let outer = &document["layers"][0]["group"];
+    assert_eq!(
+        (&outer["name"], &outer["shown"], &outer["open"]),
+        (&"outer".into(), &false.into(), &true.into())
+    );
+    let inner = &outer["layers"][0]["group"];
+    assert_eq!(
+        (&inner["name"], &inner["open"]),
+        (&"inner".into(), &false.into())
+    );
+    assert_eq!(inner["layers"][0]["name"], project.layers[0].name.as_str());
+    assert_eq!(
+        document["layers"][1]["name"],
+        project.layers[1].name.as_str()
+    );
+    assert_eq!(
+        document["layers"][2]["group"]["layers"],
+        serde_json::json!([])
+    );
+    assert_eq!(Project::load(&file).unwrap(), project);
+    let mut flat = project.clone();
+    flat.arranged = Arranged::default();
+    flat.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(document["geotiffy_project"].as_u64().unwrap() < 7);
+    assert_eq!(Project::load(&file).unwrap(), flat);
+
+    // In a file.
+    let hostile = folder.path().join("hostile.geotiffy");
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let mut unknown = document.clone();
+    unknown["layers"][0]["group"]["colour"] = "red".into();
+    let mut deep = serde_json::json!([]);
+    for _ in 0..40 {
+        deep = serde_json::json!([{ "group": { "name": "g", "shown": true, "open": true, "layers": deep } }]);
+    }
+    let mut too_deep = document.clone();
+    too_deep["layers"] = deep;
+    for (changed, message) in [
+        (unknown, "it is damaged: unknown field `colour`"),
+        (
+            too_deep,
+            "it is damaged: its groups lie too deep inside each other",
+        ),
+    ] {
+        fs::write(&hostile, changed.to_string()).unwrap();
+        let error = Project::load(&hostile).unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+    // Given.
+    let mut out_of_order = project.clone();
+    out_of_order.arranged.rows.swap(2, 3);
+    let mut inside_a_layer = project.clone();
+    inside_a_layer.arranged.rows[3].depth = 3;
+    let mut in_no_row = project.clone();
+    in_no_row.arranged.rows.clear();
+    for (wrong, message) in [
+        (
+            out_of_order,
+            "its list of layers does not hold each layer and each group once, in order",
+        ),
+        (
+            inside_a_layer,
+            "its list of layers has a row inside something that is not a group",
+        ),
+        (in_no_row, "its groups are in no row of its list of layers"),
+    ] {
+        let error = wrong.save(&hostile, true).unwrap_err().to_string();
+        assert!(error.ends_with(message), "{error}");
+        let error = wrong
+            .draw(100, &web, &[], &mut go_on)
+            .unwrap_err()
+            .to_string();
+        assert!(error.ends_with(message), "{error}");
+    }
 }
 
 #[test]
@@ -1003,6 +1129,7 @@ fn a_project_draws_its_vector_layers_among_the_others_in_the_system_of_the_map()
 
     // Alone and without a view, it sets the system of the map, and all of it is drawn.
     let alone = Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1048,6 +1175,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
     let file = folder.path().join("point.geojson");
     fs::write(&file, r#"{"type": "Point", "coordinates": [3.5, 45.25]}"#).unwrap();
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1075,6 +1203,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
 
 fn one_vector_layer(file: PathBuf) -> Project {
     Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1179,6 +1308,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
         opacity: 1.0,
     };
     let mut project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1487,6 +1617,7 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         let mut layers: Vec<ProjectLayer> = lives.collect();
         layers.push(project.layers[2].clone());
         Project {
+            arranged: Default::default(),
             scene: None,
             crs: project.crs.clone(),
             view: project.view,
@@ -1520,6 +1651,7 @@ fn a_project_draws_its_live_layers_from_the_files_of_their_sources_also_hidden_o
     let mut hidden = hills.clone();
     hidden.is_visible = false;
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: survey.crs.clone(),
         view: survey.view,

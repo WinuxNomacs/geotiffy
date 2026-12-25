@@ -161,6 +161,7 @@ fn project_with(service: Service) -> (TempDir, PathBuf) {
         layer: None,
     };
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: raster.info().crs.clone(),
         view: None,
@@ -372,6 +373,7 @@ fn a_basemap_in_a_hidden_place_of_a_project_is_not_asked_about() {
     let service = Service::find("sentinel-2-cloudless").unwrap();
     let mut window = window();
     let project = |is_visible| Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,

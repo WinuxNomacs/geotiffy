@@ -126,6 +126,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             },
         };
         let project = Project {
+            arranged: Default::default(),
             scene: None,
             crs: None,
             view: None,
@@ -169,6 +170,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 };
                 drop(raster);
                 let project = Project {
+                    arranged: Default::default(),
                     scene: None,
                     crs: Some(crs),
                     view: None,

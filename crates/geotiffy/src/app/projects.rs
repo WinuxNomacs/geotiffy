@@ -706,6 +706,7 @@ impl App {
             layer
         });
         Project {
+            arranged: Default::default(),
             scene,
             crs: self.map.crs().cloned(),
             view: self.view.map(|view| view.area(self.canvas)),

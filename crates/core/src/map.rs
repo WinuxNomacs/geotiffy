@@ -848,7 +848,10 @@ mod tests {
         assert_eq!(drawn(&map), "b");
         // Out of a hidden group, a layer is drawn again.
         map.move_row(Listed::Layer(c), MoveTo::Bottom);
-        assert_eq!((rows(&map), drawn(&map)), ("[outer] .[inner] .a b c".into(), "bc".into()));
+        assert_eq!(
+            (rows(&map), drawn(&map)),
+            ("[outer] .[inner] .a b c".into(), "bc".into())
+        );
         map.show_group(outer, true);
         assert_eq!(drawn(&map), "abc");
         // Added on top, in no group.
@@ -875,7 +878,10 @@ mod tests {
             MoveTo::Above(Listed::Layer(a)),
             MoveTo::Below(Listed::Group(outer)),
         ] {
-            assert!(!map.move_row(Listed::Group(outer), into_itself), "{into_itself:?}");
+            assert!(
+                !map.move_row(Listed::Group(outer), into_itself),
+                "{into_itself:?}"
+            );
         }
         assert_eq!(rows(&map), "[outer] .[inner] ..b ..a c");
         assert!(map.move_row(Listed::Group(outer), MoveTo::Below(Listed::Layer(c))));
@@ -908,7 +914,10 @@ mod tests {
         assert_eq!(rows(&map), "[outer] .[inner] ..a .b c");
         map.show_group(outer, false);
         map.ungroup(outer);
-        assert_eq!((rows(&map), drawn(&map)), ("[inner] .a b c".into(), "abc".into()));
+        assert_eq!(
+            (rows(&map), drawn(&map)),
+            ("[inner] .a b c".into(), "abc".into())
+        );
         map.remove_group(inner);
         assert_eq!(rows(&map), "b c");
         assert!(map.layer(a).is_none() && map.group(inner).is_none() && map.group(outer).is_none());

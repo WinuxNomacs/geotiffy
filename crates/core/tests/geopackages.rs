@@ -498,6 +498,7 @@ fn a_project_names_the_layers_of_a_geopackage_and_draws_each_as_its_own() {
     halves(&path);
     let (red, blue) = ([255, 0, 0], [0, 0, 255]);
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
@@ -1028,6 +1029,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
     };
     let draw = |layers: Vec<ProjectLayer>| {
         let project = Project {
+            arranged: Default::default(),
             scene: None,
             crs: None,
             view: None,
@@ -1043,6 +1045,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
     assert!(draw(vec![layer(&site, Some("ground"))]).unwrap() == own);
 
     let project = Project {
+        arranged: Default::default(),
         scene: None,
         crs: None,
         view: None,
