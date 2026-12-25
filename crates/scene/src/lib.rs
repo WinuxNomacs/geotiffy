@@ -2,6 +2,7 @@
 //! vector layers at their heights. The window draws it with the device it has; the command line and Python ask for one.
 
 pub mod gpu;
+mod picture;
 mod scene;
 mod tiles;
 
@@ -9,6 +10,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+pub use picture::picture_on;
 pub use scene::{
     Draped, Frame, Key, LabelAt, Lifting, Made, MadeOf, OnCard, OpenGround, Scene, Text3d, grid,
     make_shapes,

@@ -1051,26 +1051,39 @@ pub fn make_shapes(lifting: Lifting) -> Result<Made, String> {
         let (_, raster) = opened.as_ref().expect("it was opened");
         Ok(raster.values_at_places(places, band)?.values)
     };
-    let made = &lifting.made_of;
-    let shapes = (lifting.features).shapes_3d_within(
-        &made.style,
-        made.metres_per_unit,
-        &mut ground_at,
+    let made = shapes_with(
+        &lifting.features,
+        &lifting.made_of,
+        lifting.label.as_ref(),
         lifting.most,
+        &mut ground_at,
     );
     if let Some(problem) = failed {
         return Err(format!(
             "the heights of the ground cannot be read: {problem}"
         ));
     }
+    made
+}
+
+/// What the 3D view draws of a vector layer above the ground, with the heights of the ground at places from `ground_at`.
+pub fn shapes_with(
+    features: &PlacedFeatures,
+    made_of: &MadeOf,
+    label: Option<&Label>,
+    most: usize,
+    ground_at: &mut geotiffy_core::GroundAt<'_>,
+) -> Result<Made, String> {
+    let shapes =
+        features.shapes_3d_within(&made_of.style, made_of.metres_per_unit, ground_at, most);
     let shapes = shapes.map_err(|error| error.to_string())?;
-    let features = lifting.features.features();
-    let texts = (lifting.label.iter())
+    let all = features.features();
+    let texts = (label.iter())
         .flat_map(|label| {
             (shapes.anchors.iter()).filter_map(|anchor| {
                 Some(Text3d {
                     at: anchor.at,
-                    text: label.text(features, anchor.feature)?,
+                    text: label.text(all, anchor.feature)?,
                     is_point: anchor.kind == ShapeKind::Points,
                 })
             })

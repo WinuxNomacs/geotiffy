@@ -548,6 +548,40 @@ fn a_picture_of_the_3d_view_is_what_the_window_shows() {
 }
 
 #[test]
+fn a_picture_drawn_in_3d_without_a_window_shows_the_ground_as_the_window_saves_it() {
+    let (folder, mut window) = hills_in_3d();
+    let file = folder.path().join("view.png");
+    let (pixels, (width, height), _, _) = save_3d(&mut window, &file);
+    let project = app(&mut window).current_project();
+    let scene = project.scene.unwrap();
+    let card = geotiffy_scene::card(true).unwrap();
+    let size = (width as usize, height as usize);
+    let web = geotiffy_core::Web::new(None);
+    let mut on_progress = |_| std::ops::ControlFlow::Continue(());
+    let made =
+        geotiffy_scene::picture_on(&card, &project, &scene, size, &web, &[], &mut on_progress)
+            .unwrap();
+    let drawn = made.drawing.picture.rgba;
+    // Where the ground is, the colours the window saved; around it, see-through.
+    let (mut ground, mut far) = (0, 0);
+    for (saved, drawn) in pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(drawn.as_chunks::<4>().0)
+    {
+        if drawn[3] == 255 {
+            ground += 1;
+            far += usize::from((0..3).any(|channel| saved[channel].abs_diff(drawn[channel]) > 2));
+        } else {
+            assert_eq!(*drawn, [0, 0, 0, 0]);
+        }
+    }
+    assert!(ground > pixels.len() / 4 / 4, "{ground}");
+    assert!(far == 0, "{far} of {ground} differ");
+}
+
+#[test]
 fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     let (folder, path) = hills();
     let lower = folder.path().join("lower.tif");

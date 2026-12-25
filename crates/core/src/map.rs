@@ -94,6 +94,14 @@ pub enum MoveTo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LayerId(u64);
 
+impl LayerId {
+    /// Names the layer at a place of a project, for what draws a project without a map. Counted down from the largest
+    /// number, so never the same as a layer of a map, which are counted up from 0.
+    pub fn of_place(place: usize) -> LayerId {
+        LayerId(u64::MAX - place as u64)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Layer {
     id: LayerId,
