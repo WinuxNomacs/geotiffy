@@ -516,7 +516,8 @@ impl App {
             building: None,
             moving: None,
             panels: [
-                Panel::with_submenus("Layers", &["Add a basemap", "New layer"]),
+                Panel::with_submenus("Layers", &["Add a basemap", "New layer"])
+                    .with_buttons(&["New group", "Themes"]),
                 Panel::new("Results"),
                 Panel::closed("Style"),
                 Panel::closed("Export"),

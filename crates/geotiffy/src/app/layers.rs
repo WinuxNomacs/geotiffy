@@ -581,7 +581,6 @@ fn show_handle(ui: &mut Ui) {
     }
 }
 
-/// The name of a layer, or a field to change it in.
 /// Where a layer is drawn, as "from 1:1000 to 1:50000", "closer than 1:50000" or "farther than 1:1000".
 pub fn scales_text(scales: Scales) -> String {
     let scale = |value: f64| format!("1:{}", number_text(value));
@@ -683,6 +682,7 @@ fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut S
     }
 }
 
+/// The name of a layer, or a field to change it in.
 fn show_name(ui: &mut Ui, id: LayerId, layer_name: &mut String, renaming: &mut Renaming) {
     let Some((_, text)) = renaming.as_mut().filter(|(renamed, _)| *renamed == id) else {
         let text = RichText::new(layer_name.as_str()).strong();

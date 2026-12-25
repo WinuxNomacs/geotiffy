@@ -59,6 +59,15 @@ pub enum Listed {
     Group(GroupId),
 }
 
+impl Listed {
+    pub fn group(self) -> Option<GroupId> {
+        match self {
+            Listed::Group(group) => Some(group),
+            Listed::Layer(_) => None,
+        }
+    }
+}
+
 /// A row, and how many groups it is inside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowAt {
@@ -545,6 +554,55 @@ impl Map {
         true
     }
 
+    /// Moves a row one step up: into the bottom of a group above it, or out of the top of its own.
+    pub fn move_up(&mut self, row: Listed) -> bool {
+        let Some(place) = self.place_of(row) else {
+            return false;
+        };
+        let Some(above) = place.checked_sub(1).map(|above| self.rows[above]) else {
+            return false;
+        };
+        let depth = self.rows[place].depth;
+        let to = match (above.depth.cmp(&depth), above.row) {
+            (std::cmp::Ordering::Greater, _) => MoveTo::Below(above.row),
+            (std::cmp::Ordering::Equal, Listed::Group(group)) => MoveTo::Into(group),
+            _ => MoveTo::Above(above.row),
+        };
+        self.move_row(row, to)
+    }
+
+    /// Moves a row one step down: into the top of a group below it, or out of the bottom of its own.
+    pub fn move_down(&mut self, row: Listed) -> bool {
+        let Some(place) = self.place_of(row) else {
+            return false;
+        };
+        let depth = self.rows[place].depth;
+        let below = self.rows.get(self.block(place).end).copied();
+        let to = match below {
+            Some(below) if below.depth == depth => match below.row {
+                Listed::Group(group) => MoveTo::Into(group),
+                Listed::Layer(_) => MoveTo::Below(below.row),
+            },
+            _ => match self.group_of(row) {
+                Some(group) => MoveTo::Below(Listed::Group(group)),
+                None => return false,
+            },
+        };
+        self.move_row(row, to)
+    }
+
+    /// A name for a new group that no other group has: "Group", "Group 2"...
+    pub fn new_group_name(&self) -> String {
+        let is_taken = |name: &str| self.groups.iter().any(|group| group.name == name);
+        (1..)
+            .map(|number| match number {
+                1 => "Group".to_owned(),
+                _ => format!("Group {number}"),
+            })
+            .find(|name| !is_taken(name))
+            .unwrap_or_default()
+    }
+
     /// Arranges the list of layers anew, as a project has it: each layer and each group once, any depth only inside a group
     /// above. Rows that break this change nothing, and the answer is `false`.
     pub fn set_rows(&mut self, rows: Vec<RowAt>) -> bool {
@@ -951,6 +1009,49 @@ mod tests {
         assert_eq!((rows(&map), map.crs()), ("[empty]".into(), None));
         map.remove_group(empty);
         assert!(map.rows().is_empty());
+    }
+
+    #[test]
+    fn a_row_moved_up_or_down_steps_into_the_next_group_and_out_of_its_own() {
+        let mut map = Map::default();
+        let c = map.add("c", data(None));
+        let b = map.add("b", data(None));
+        let a = map.add("a", data(None));
+        let group = map.add_group(map.new_group_name());
+        map.move_row(Listed::Layer(a), MoveTo::Into(group));
+        assert_eq!(rows(&map), "[Group] .a b c");
+        let b = Listed::Layer(b);
+        let mut steps = Vec::new();
+        for up in [true, true, true, false, false, false, false] {
+            let moved = match up {
+                true => map.move_up(b),
+                false => map.move_down(b),
+            };
+            steps.push(format!("{moved} {}", rows(&map)));
+        }
+        assert_eq!(
+            steps,
+            [
+                "true [Group] .a .b c",
+                "true [Group] .b .a c",
+                "true b [Group] .a c",
+                "true [Group] .b .a c",
+                "true [Group] .a .b c",
+                "true [Group] .a b c",
+                "true [Group] .a c b",
+            ]
+        );
+        assert!(!map.move_down(b) && !map.move_up(Listed::Group(group)));
+        // An empty group is stepped into, and a group moves whole.
+        let other = map.add_group(map.new_group_name());
+        assert_eq!(map.group(other).unwrap().name, "Group 2");
+        map.move_row(Listed::Group(other), MoveTo::Bottom);
+        assert!(map.move_down(Listed::Layer(c)));
+        assert_eq!(rows(&map), "[Group] .a b c [Group 2]");
+        assert!(map.move_down(Listed::Layer(c)));
+        assert_eq!(rows(&map), "[Group] .a b [Group 2] .c");
+        assert!(map.move_down(Listed::Group(map.rows()[0].row.group().unwrap())));
+        assert_eq!(rows(&map), "b [Group] .a [Group 2] .c");
     }
 
     #[test]

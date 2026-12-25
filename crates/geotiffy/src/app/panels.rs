@@ -36,6 +36,10 @@ pub struct Panel {
     pub submenus: Vec<(&'static str, Vec<String>)>,
     /// What the user has just chosen from them: the menu, and the choice, by their places.
     pub chosen: Option<(usize, usize)>,
+    /// Buttons in its menu, above the menus.
+    buttons: Vec<&'static str>,
+    /// The one that the user has just pressed.
+    pub pressed: Option<&'static str>,
     /// What it shows is as large as the panel, so that nothing has to scroll.
     fills: bool,
     /// Drawn in this frame. One that moves is drawn in its new place from the next frame on, never twice in one.
@@ -57,6 +61,8 @@ impl Panel {
             can_close: false,
             submenus: Vec::new(),
             chosen: None,
+            buttons: Vec::new(),
+            pressed: None,
             fills: false,
             is_drawn: false,
             held: None,
@@ -67,6 +73,13 @@ impl Panel {
         Panel {
             submenus: titles.iter().map(|title| (*title, Vec::new())).collect(),
             ..Panel::new(name)
+        }
+    }
+
+    pub fn with_buttons(self, buttons: &[&'static str]) -> Self {
+        Panel {
+            buttons: buttons.to_vec(),
+            ..self
         }
     }
 
@@ -145,8 +158,15 @@ impl Panel {
                 name(&close, &format!("Close the panel {}", self.name));
                 self.is_open &= !close.clicked();
             }
-            let has_more = self.submenus.iter().any(|(_, choices)| !choices.is_empty());
+            let has_more = !self.buttons.is_empty()
+                || self.submenus.iter().any(|(_, choices)| !choices.is_empty());
             let menu = ui.menu_button("...", |ui| {
+                for button in &self.buttons {
+                    if ui.button(*button).clicked() {
+                        self.pressed = Some(button);
+                        ui.close();
+                    }
+                }
                 for (menu, (title, choices)) in self.submenus.iter().enumerate() {
                     if choices.is_empty() {
                         continue;
