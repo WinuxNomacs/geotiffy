@@ -517,6 +517,16 @@ Plan of part 3, groups and map themes (drafted 2026-12-24, on `map-arranged-3`),
   itself; a group removed with its layers; themes saved, chosen, updated, renamed, deleted, with a layer added after and one gone;
   projects kept and read, older programs refusing; `picture --theme`, and a theme not in the project named in the error; Python.
 
+Progress of part 3 (on `map-arranged-3`, committed):
+- Built and tested: groups in the core map (`map.rs`: rows with depth, moves that keep a group whole and never put it inside
+  itself, one step up or down into the next group and out of its own, hidden groups hiding their layers at any depth); groups in
+  projects (`project.rs`, version 7, nested entries, at most 32 deep); the window keeps a project's groups as it opens; the panel
+  "Layers" (`app/layers.rs`): "New group" in its "..." menu (named at once), rows indented under their group, a triangle to fold,
+  a box to hide all, drags into an open group or below the list, and a group's menu "Move up", "Move down", "Rename", "Ungroup",
+  "Remove with its layers" (which asks about edits first). Tests: `map.rs`, `crates/core/tests/projects.rs`,
+  `app/tests/groups.rs` (each seen to fail on a break).
+- Next: map themes (core, the section "Themes" in "Layers", projects, `picture --theme`), then Python, the docs, and the checks.
+
 ## Planning: vector layers, editing and analysis
 
 Drafted 2026-12-23 from reading the code, the research of 2026-12-20 ([below](#later-vector-layers-editing-and-analysis)) and a new check of
