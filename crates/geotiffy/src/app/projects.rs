@@ -360,7 +360,7 @@ impl App {
         let reason = match (layer, is_ready, self.scene_card.is_some()) {
             (Some(layer), true, true) => {
                 self.start_scene(layer);
-                if let Some(scene) = &mut self.scene {
+                if let Some(scene) = &mut self.here.scene {
                     scene.place_camera(waiting.camera);
                     scene.ground.exaggeration = waiting.exaggeration;
                     scene.is_lit = waiting.is_lit;
@@ -675,7 +675,7 @@ impl App {
             })
             .collect();
         // The 3D view, or that of the project while it opens, with the place its heights have now.
-        let scene = match (&self.scene, &self.waiting_scene) {
+        let scene = match (&self.here.scene, &self.waiting_scene) {
             (Some(scene), _) => {
                 (find(&entries, &Read::Layer(scene.layer))).map(|heights| ProjectScene {
                     heights,
@@ -714,7 +714,7 @@ impl App {
             arranged,
             scene,
             crs: self.map.crs().cloned(),
-            view: self.view.map(|view| view.area(self.canvas)),
+            view: self.here.view.map(|view| view.area(self.here.canvas)),
             layers: layers.collect(),
         }
     }
@@ -879,7 +879,7 @@ impl App {
         self.project_places.clear();
         self.waiting_shades.clear();
         self.waiting_scene = None;
-        self.scene = None;
+        self.here.scene = None;
         self.layers_waiting.clear();
         self.is_whole_view_waiting = false;
         self.basemaps.forget_question();
@@ -906,8 +906,8 @@ impl App {
         self.new_map(context);
         self.map.set_crs(next.project.crs.clone());
         self.ask_about_basemaps_of(&next.project);
-        let size = self.canvas.size();
-        self.view = (next.project.view).map(|area| {
+        let size = self.here.canvas.size();
+        self.here.view = (next.project.view).map(|area| {
             let across = area.width() / f64::from(size.x.max(1.0));
             let down = area.height() / f64::from(size.y.max(1.0));
             View {

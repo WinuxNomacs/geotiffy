@@ -29,7 +29,7 @@ pub(super) fn start(window: &mut Window, left: &str, right: &str) {
 }
 
 fn shows(window: &mut Window) -> Option<Shows> {
-    app(window).comparing.as_ref().map(|it| it.shows)
+    app(window).here.comparing.as_ref().map(|it| it.shows)
 }
 
 /// The parts of the window that tiles are drawn in.
@@ -55,7 +55,7 @@ fn picture(window: &mut Window, folder: &TempDir) -> (usize, Vec<f64>) {
 #[test]
 fn each_layer_is_seen_on_its_side_of_the_line_and_also_in_a_saved_picture() {
     let (folder, mut window) = compare_two();
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     let (left, right) = canvas.split_left_right_at_x(canvas.center().x);
     // From the bottom up.
     assert_eq!(drawn_in(&mut window), [left, right]);
@@ -107,21 +107,21 @@ fn each_layer_is_seen_on_its_side_of_the_line_and_also_in_a_saved_picture() {
 #[test]
 fn the_line_is_dragged_and_the_map_stays_where_it_is() {
     let (_folder, mut window) = compare_two();
-    let canvas = app(&mut window).canvas;
-    let view = app(&mut window).view;
+    let canvas = app(&mut window).here.canvas;
+    let view = app(&mut window).here.view;
     // Not by its grip.
     let from = canvas.center() + vec2(0.0, 150.0);
     drag(&mut window, from, from + vec2(120.0, 10.0));
     let (left, right) = canvas.split_left_right_at_x(canvas.center().x + 120.0);
     assert_eq!(drawn_in(&mut window), [left, right]);
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
     // Elsewhere the map is dragged as ever.
     drag(
         &mut window,
         canvas.center(),
         canvas.center() + vec2(30.0, 0.0),
     );
-    assert_ne!(app(&mut window).view, view);
+    assert_ne!(app(&mut window).here.view, view);
     assert_eq!(drawn_in(&mut window), [left, right]);
 }
 
@@ -208,7 +208,7 @@ fn both_layers_get_the_same_colours_until_comparing_ends() {
     assert_eq!(shows(&mut window), None);
     assert_eq!(drawn(&mut window, 0), own[0]);
     assert!(are_drawn_anew(&changed, &versions(&mut window)));
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     assert_eq!(drawn_in(&mut window), [canvas]);
 }
 
@@ -327,29 +327,29 @@ fn drag(window: &mut Window, from: egui::Pos2, to: egui::Pos2) {
 #[test]
 fn clicks_on_the_line_reach_the_map_and_its_tools() {
     let (_folder, mut window) = compare_two();
-    let on_line = app(&mut window).canvas.center() + vec2(0.0, 90.0);
+    let on_line = app(&mut window).here.canvas.center() + vec2(0.0, 90.0);
     drag(&mut window, on_line, on_line);
     wait(&mut window, "the values", is_quiet);
     window.get_by_label("new minus old: +50");
     // So do the coordinates of the pointer.
     window.hover_at(on_line);
     window.run_steps(2);
-    assert!(app(&mut window).pointer.is_some());
+    assert!(app(&mut window).here.pointer.is_some());
 
     click(&mut window, "Measure length");
     let aside = on_line + vec2(60.0, 0.0);
     for place in [on_line, aside] {
         drag(&mut window, place, place);
     }
-    let measuring = app(&mut window).measuring.as_ref().unwrap();
+    let measuring = app(&mut window).here.measuring.as_ref().unwrap();
     assert_eq!(measuring.line().map(<[_]>::len), Some(2));
     // Dragging there moves the map, as it does elsewhere while measuring.
-    let (view, parts) = (app(&mut window).view, drawn_in(&mut window));
+    let (view, parts) = (app(&mut window).here.view, drawn_in(&mut window));
     drag(&mut window, on_line, aside);
-    assert_ne!(app(&mut window).view, view);
+    assert_ne!(app(&mut window).here.view, view);
     assert_eq!(drawn_in(&mut window), parts);
     // Its grip still moves the line.
-    let grip = app(&mut window).canvas.center();
+    let grip = app(&mut window).here.canvas.center();
     drag(&mut window, grip, grip + vec2(80.0, 0.0));
     assert_ne!(drawn_in(&mut window), parts);
 }
@@ -357,8 +357,8 @@ fn clicks_on_the_line_reach_the_map_and_its_tools() {
 #[test]
 fn the_map_stays_where_it_is_when_the_line_goes_while_it_is_dragged() {
     let (_folder, mut window) = compare_two();
-    let view = app(&mut window).view;
-    let on_line = app(&mut window).canvas.center() + vec2(0.0, 90.0);
+    let view = app(&mut window).here.view;
+    let on_line = app(&mut window).here.canvas.center() + vec2(0.0, 90.0);
     window.hover_at(on_line);
     window.step();
     window.drag_at(on_line);
@@ -370,19 +370,19 @@ fn the_map_stays_where_it_is_when_the_line_goes_while_it_is_dragged() {
     assert_eq!(shows(&mut window), Some(Shows::Left));
     window.hover_at(on_line + vec2(90.0, 0.0));
     window.run_steps(2);
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
     window.drop_at(on_line + vec2(90.0, 0.0));
     window.run_steps(2);
     // The next drag is the map's again.
     drag(&mut window, on_line, on_line + vec2(40.0, 0.0));
-    assert_ne!(app(&mut window).view, view);
+    assert_ne!(app(&mut window).here.view, view);
 }
 
 #[test]
 fn a_level_line_stays_below_the_tools() {
     let (_folder, mut window) = compare_two();
     click(&mut window, "Level line");
-    let canvas = app(&mut window).canvas;
+    let canvas = app(&mut window).here.canvas;
     drag(&mut window, canvas.center(), canvas.center_top());
     let bar = window.get_by_label("End comparing").rect();
     let line = drawn_in(&mut window)[0].bottom();

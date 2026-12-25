@@ -43,7 +43,7 @@ fn a_basemap_lies_below_the_rasters_and_its_service_is_credited_while_it_shows()
     let server = TileServer::of_tiles();
     let mut window = open(&[&path]);
     serve(&mut window, &server);
-    let view = app(&mut window).view;
+    let view = app(&mut window).here.view;
     window.run_steps(5);
     assert!(server.requests().is_empty());
     assert!(window.query_by_label(CREDIT).is_none());
@@ -51,7 +51,7 @@ fn a_basemap_lies_below_the_rasters_and_its_service_is_credited_while_it_shows()
     add(&mut window, "OpenStreetMap");
     assert_eq!(layers(&mut window), ["map", "OpenStreetMap"]);
     assert!(is_complete(&mut window));
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
     assert_eq!(app(&mut window).map.crs().unwrap().epsg, Some(32631));
     window.get_by_label(CREDIT);
     window.get_by_label_contains("Map tiles of 127.0.0.1");
@@ -88,7 +88,7 @@ fn a_map_of_only_a_basemap_shows_the_world_until_a_raster_sets_its_system() {
     let state = app(&mut window);
     assert_eq!(state.map.crs(), None);
     assert_eq!(state.shown_crs(), mercator());
-    let seen = state.view.unwrap().area(state.canvas);
+    let seen = state.here.view.unwrap().area(state.here.canvas);
     assert!(
         seen.width() > 4e7 && seen.height() > 4e7 && seen.height() < 5e7,
         "{seen:?}"
@@ -97,20 +97,20 @@ fn a_map_of_only_a_basemap_shows_the_world_until_a_raster_sets_its_system() {
 
     // Zooming in goes on to the finest tiles, and not further.
     let state = app(&mut window);
-    let at = state.canvas.center();
+    let at = state.here.canvas.center();
     window.hover_at(at);
     for _ in 0..40 {
         window.key_press(Key::Plus);
         window.step();
     }
-    let scale = app(&mut window).view.unwrap().scale;
+    let scale = app(&mut window).here.view.unwrap().scale;
     assert!((0.03..0.05).contains(&scale), "{scale}");
 
     app(&mut window).waiting.push_back(path);
     wait(&mut window, "the raster", is_quiet);
     let state = app(&mut window);
     assert_eq!(state.map.crs().unwrap().epsg, Some(32631));
-    let seen = state.view.unwrap().area(state.canvas);
+    let seen = state.here.view.unwrap().area(state.here.canvas);
     let extent = state.everything().unwrap();
     assert!(extent.width() < 5000.0);
     assert!(seen.west < extent.west && seen.east > extent.east && seen.width() < 20_000.0);
@@ -119,14 +119,14 @@ fn a_map_of_only_a_basemap_shows_the_world_until_a_raster_sets_its_system() {
 
     // Without the raster the same place stays in view, in the system of web maps again.
     let state = app(&mut window);
-    let (view, crs) = (state.view.unwrap(), state.map.crs().cloned().unwrap());
+    let (view, crs) = (state.here.view.unwrap(), state.map.crs().cloned().unwrap());
     click(&mut window, "More for map");
     click(&mut window, "Remove from the map");
     wait(&mut window, "the basemap", is_quiet);
     let state = app(&mut window);
     assert_eq!(state.map.crs(), None);
     let expected = convert_points(&crs, mercator().unwrap(), &[view.centre]).unwrap()[0].unwrap();
-    let centre = state.view.unwrap().centre;
+    let centre = state.here.view.unwrap().centre;
     assert!((centre.0 - expected.0).hypot(centre.1 - expected.1) < 1.0);
     assert!(is_complete(&mut window));
 }
@@ -427,7 +427,7 @@ fn a_basemap_is_drawn_at_its_place_between_the_rasters() {
     // For each picture on the map, from the bottom up, whether it is a basemap.
     let drawn = |window: &mut Window| {
         window.run_steps(3);
-        let clip = app(window).canvas;
+        let clip = app(window).here.canvas;
         let shapes = window.output().shapes.iter();
         let mut kinds: Vec<bool> = shapes
             .filter(|it| it.clip_rect == clip)

@@ -638,14 +638,14 @@ fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     window.run_steps(2);
     assert_eq!(layers(&mut window).len(), 3);
     let state = app(&mut window);
-    let seen = state.view.unwrap().area(state.canvas);
+    let seen = state.here.view.unwrap().area(state.here.canvas);
     assert!(
         seen.west <= 3.0 && seen.east >= 3.02 && seen.south <= 45.0 && seen.north >= 45.02,
         "{seen:?}"
     );
 
     // On a map that shows something, the view stays where it is, also when they lie elsewhere.
-    let view = app(&mut window).view;
+    let view = app(&mut window).here.view;
     let other = folder.path().join("other.gpkg");
     write_geopackage(&other, &[GATE, FAR]);
     app(&mut window).waiting.push_back(other);
@@ -654,7 +654,7 @@ fn layers_added_together_to_an_empty_map_are_all_shown_whole() {
     wait(&mut window, "the layers", is_quiet);
     window.run_steps(2);
     assert_eq!(layers(&mut window).len(), 5);
-    assert_eq!(app(&mut window).view, view);
+    assert_eq!(app(&mut window).here.view, view);
 }
 
 #[test]

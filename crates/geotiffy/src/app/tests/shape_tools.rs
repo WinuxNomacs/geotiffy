@@ -489,7 +489,7 @@ fn the_check_lists_the_features_with_problems_and_a_click_shows_one() {
         .copied()
         .collect();
     assert_eq!(selected, [1]);
-    let (x, y) = app(&mut window).view.unwrap().centre;
+    let (x, y) = app(&mut window).here.view.unwrap().centre;
     assert!(
         (x - 500_125.0).abs() < 1.0 && (y - 4_983_025.0).abs() < 1.0,
         "{x} {y}"

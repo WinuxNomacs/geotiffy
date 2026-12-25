@@ -1313,7 +1313,7 @@ impl App {
             ruler,
             on_card,
         );
-        if let Some(before) = &self.scene {
+        if let Some(before) = &self.here.scene {
             scene.camera = Camera {
                 height: scene.camera.height,
                 ..before.camera
@@ -1321,7 +1321,7 @@ impl App {
             scene.ground.exaggeration = before.ground.exaggeration;
             scene.is_lit = before.is_lit;
         }
-        self.scene = Some(scene);
+        self.here.scene = Some(scene);
         // Measuring and the tools for the shapes of features go on over the ground; the other tools work on the flat map only.
         let tool = self.editing.shapes.tool;
         self.stop_drawing_but(None);
@@ -1331,7 +1331,7 @@ impl App {
 
     /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
     pub(super) fn show_3d_tools(&mut self, ui: &mut Ui) {
-        let is_on = self.scene.is_some();
+        let is_on = self.here.scene.is_some();
         let first = self.first_heights();
         let hint = match (self.scene_card.is_some(), first) {
             (false, _) => "The 3D view needs a graphics card that Geotiffy draws with",
@@ -1349,12 +1349,12 @@ impl App {
             .clicked()
         {
             match (is_on, first) {
-                (true, _) => self.scene = None,
+                (true, _) => self.here.scene = None,
                 (false, Some(first)) => self.start_scene(first),
                 (false, None) => {}
             }
         }
-        let Some(scene) = &self.scene else {
+        let Some(scene) = &self.here.scene else {
             return;
         };
         let chosen = scene.layer;
@@ -1382,7 +1382,7 @@ impl App {
         if let Some(picked) = picked {
             self.start_scene(picked);
         }
-        let Some(scene) = &mut self.scene else {
+        let Some(scene) = &mut self.here.scene else {
             return;
         };
         keep_together(ui, ui.spacing().slider_width + 130.0);
@@ -1496,23 +1496,23 @@ impl App {
 
     /// The 3D view. When the layer of its heights is gone another gives them, and without one the map is flat again.
     pub(super) fn show_scene(&mut self, ui: &mut Ui, map: &egui::Response, window: Rect) {
-        let Some(scene) = &self.scene else {
+        let Some(scene) = &self.here.scene else {
             return;
         };
         if !self.height_layers().contains(&scene.layer) {
             match self.first_heights() {
                 Some(other) => self.start_scene(other),
                 None => {
-                    self.scene = None;
+                    self.here.scene = None;
                     self.reader.want(Vec::new());
                     return;
                 }
             }
         }
-        if let Some(mut scene) = self.scene.take() {
+        if let Some(mut scene) = self.here.scene.take() {
             let liftings = self.liftings(&scene);
             scene.lift(ui.ctx(), liftings);
-            self.scene = Some(scene);
+            self.here.scene = Some(scene);
         }
         // What is drawn above the ground is left out of the pictures over it, with a new version of them.
         self.follow_lifted();
@@ -1521,7 +1521,7 @@ impl App {
         let water = (self.water_shown())
             .and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()))
             .or_else(|| Some(self.viewshed_shown()?.drawn(show).surface.clone()));
-        let Some(scene) = &mut self.scene else {
+        let Some(scene) = &mut self.here.scene else {
             return;
         };
         let Some(shown) = self.shown.get(&scene.layer) else {
@@ -1551,7 +1551,7 @@ impl App {
         self.reader.want(wanted);
         let map = self.shown_crs().cloned();
         let drawn = self.basemaps.drape(&layers, map.as_ref(), ui.ctx());
-        if let Some(scene) = &mut self.scene {
+        if let Some(scene) = &mut self.here.scene {
             for drawn in drawn {
                 scene.take(drawn);
             }

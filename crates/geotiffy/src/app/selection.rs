@@ -214,9 +214,9 @@ impl App {
         let is_open = self.panels_open[super::TABLE];
         let drawing = (self.table.picking.as_ref()).and_then(|picking| picking.drawing.as_ref());
         if let (Some(drawing), Some((_, ruler)), true) = (drawing, &self.ruler, is_open) {
-            let measured = drawing.measured(ruler, self.pointer);
+            let measured = drawing.measured(ruler, self.here.pointer);
             let text = super::measuring::text(drawing.kind, &measured);
-            drawing.draw(painter, window, placing, self.pointer, &text);
+            drawing.draw(painter, window, placing, self.here.pointer, &text);
         }
     }
 
@@ -233,7 +233,7 @@ impl App {
             .flat_map(|(_, ring)| ring.iter().copied());
         if let Some(area) = Area::around(corners) {
             let area = Area::with_a_size(area);
-            self.view = Some(View::of(&area, self.canvas.size()));
+            self.here.view = Some(View::of(&area, self.here.canvas.size()));
         }
     }
 

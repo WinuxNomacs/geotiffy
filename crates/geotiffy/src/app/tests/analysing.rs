@@ -6,12 +6,12 @@ use super::*;
 fn a_histogram_shows_below_the_map_and_follows_what_is_chosen() {
     let (folder, path) = file(test_files::write_satellite);
     let mut window = open(&[&path]);
-    let before = app(&mut window).canvas;
+    let before = app(&mut window).here.canvas;
     analyse(&mut window, "map");
     // A satellite image opens with its red band first, which is the third.
     window.get_by_label("Histogram of map, band 3: Red");
     let chart = window.get_by_label("Histogram of map, band 3: Red").rect();
-    let after = app(&mut window).canvas;
+    let after = app(&mut window).here.canvas;
     assert!(after.height() < before.height() && chart.top() >= after.bottom());
     assert!(chart.height() > 100.0 && chart.bottom() < 700.0, "{chart}");
 
@@ -31,7 +31,7 @@ fn a_histogram_shows_below_the_map_and_follows_what_is_chosen() {
 
     click(&mut window, "Close the panel Chart");
     assert!((window.query_by_label_contains("Histogram of")).is_none());
-    assert!(app(&mut window).canvas.height() > after.height());
+    assert!(app(&mut window).here.canvas.height() > after.height());
     click(&mut window, "Close the panel Analyse");
     analyse(&mut window, "map");
     window.get_by_label("Histogram of map, band 4: NIR");
@@ -75,7 +75,7 @@ fn a_profile_shows_the_layers_with_heights_along_a_drawn_line() {
     window.run_steps(4);
     let marked = app(&mut window).analysing.marked.unwrap();
     assert!(marked.0 > start.0 && marked.1 < start.1);
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle);
     window.run_steps(2);
     assert_eq!(app(&mut window).analysing.marked, None);
@@ -104,7 +104,7 @@ fn one_tool_at_a_time_takes_the_clicks_on_the_map() {
     click(&mut window, "Measure length");
     analyse(&mut window, "map");
     choose(&mut window, "Tool:", "Profile along a line");
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).analysing.is_drawing());
     click(&mut window, "Measure length");
     assert!(!app(&mut window).analysing.is_drawing());
@@ -984,7 +984,7 @@ fn cut_and_fill_between_two_surveys_is_measured_shown_on_the_map_and_numbered() 
     window.run_steps(4);
     (window.get_by_role_and_label(egui::Role::Link, "1")).click();
     window.run_steps(4);
-    let view = app(&mut window).view.unwrap();
+    let view = app(&mut window).here.view.unwrap();
     let heap = (east + 120.0, north + 220.0);
     assert!(
         (view.centre.0 - heap.0).abs() < 1.0 && (view.centre.1 - heap.1).abs() < 1.0,
@@ -1418,7 +1418,7 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
     click(&mut window, "Measure length");
     use_tool(&mut window, "map", "Volume");
     // The outline can be drawn at once.
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).analysing.is_drawing());
     assert!(!is_enabled(&window, "Measure"));
     let corners = [(-60.0, -30.0), (60.0, -30.0), (60.0, 30.0), (-60.0, 30.0)];
@@ -1639,7 +1639,7 @@ fn on_window(window: &mut Window, (column, row): (f64, f64)) -> egui::Pos2 {
     let (west, north) = test_files::GROUND_CORNER;
     let app = app(window);
     let place = (west + column + 0.5, north - row - 0.5);
-    app.view.unwrap().to_window(app.canvas, place)
+    app.here.view.unwrap().to_window(app.here.canvas, place)
 }
 
 #[test]
@@ -1669,7 +1669,7 @@ fn a_viewshed_follows_the_pointer_and_stays_where_it_is_clicked() {
     window.run_steps(3);
     wait(&mut window, "the viewshed", is_quiet);
     let followed = looked(&mut window).unwrap();
-    let scale = app(&mut window).view.unwrap().scale;
+    let scale = app(&mut window).here.view.unwrap().scale;
     assert!(!followed.is_fixed());
     assert_eq!(followed.asked.scale, Some(scale));
     assert_eq!(followed.viewshed.reduction, (scale as usize).max(1));
@@ -1686,7 +1686,7 @@ fn a_viewshed_follows_the_pointer_and_stays_where_it_is_clicked() {
     assert!(place.0 > followed.asked.place.0 + 40.0, "{place:?}");
 
     // A click keeps the eye there, at full detail, as the engine finds it.
-    let from_middle = eye - app(&mut window).canvas.center();
+    let from_middle = eye - app(&mut window).here.canvas.center();
     let clicked = click_map(&mut window, from_middle.x, from_middle.y);
     wait(&mut window, "the viewshed", is_quiet);
     let fixed = looked(&mut window).unwrap();
@@ -1783,8 +1783,8 @@ fn a_viewshed_follows_the_pointer_and_stays_where_it_is_clicked() {
 
     // It follows the pointer again when asked, on cells of 3 x 3 pixels when a pixel of the window shows 3 m.
     click(&mut window, "Follow the pointer");
-    app(&mut window).view.as_mut().unwrap().scale = 3.0;
-    let middle = app(&mut window).canvas.center();
+    app(&mut window).here.view.as_mut().unwrap().scale = 3.0;
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle);
     window.run_steps(3);
     wait(&mut window, "the viewshed", is_quiet);
@@ -1813,7 +1813,7 @@ fn a_line_of_sight_along_a_profile_says_where_the_ground_hides_what_is_looked_at
     choose(&mut window, "Tool:", "Profile along a line");
     // 25 m west of the wall to 25 m east of it, once the chart below the map is open.
     window.run_steps(30);
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     for column in [25.0, 75.0] {
         let at = on_window(&mut window, (column, 40.0)) - middle;
         click_map(&mut window, at.x, at.y);
@@ -1879,7 +1879,7 @@ fn a_line_of_sight_along_a_profile_says_where_the_ground_hides_what_is_looked_at
     height(&mut window, "Eye height:", geotiffy_core::EYE_HEIGHT);
     click(&mut window, "Draw another line");
     window.run_steps(30);
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     for column in [45.0, 60.0, 75.0] {
         let at = on_window(&mut window, (column, 40.0)) - middle;
         click_map(&mut window, at.x, at.y);
@@ -2135,13 +2135,13 @@ fn flow_found(window: &mut Window) -> Option<std::sync::Arc<super::super::flowin
 }
 
 fn hover_map(window: &mut Window, from_middle: egui::Vec2) {
-    let at = app(window).canvas.center() + from_middle;
+    let at = app(window).here.canvas.center() + from_middle;
     window.hover_at(at);
 }
 
 /// Where the middle of a pixel of the pool is on the window, from the middle of the map.
 fn in_pool(window: &mut Window, pixel: (f64, f64)) -> egui::Vec2 {
-    on_window(window, pixel) - app(window).canvas.center()
+    on_window(window, pixel) - app(window).here.canvas.center()
 }
 
 #[test]
@@ -2258,7 +2258,7 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     let Answer::DrainsTo { watershed, .. } = &found.answer else {
         panic!("not a watershed")
     };
-    let scale = app(&mut window).view.unwrap().scale;
+    let scale = app(&mut window).here.view.unwrap().scale;
     let snap = (10.0 * scale / placed.shorter_side()).round() as usize;
     let mut go_on = |_| std::ops::ControlFlow::Continue(());
     let expected = placed
@@ -2362,7 +2362,7 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
         .collect();
     assert_eq!(names, ["P2", "P1", "P3", "P4", "P5"]);
     click(&mut window, "P3");
-    let centre = app(&mut window).view.unwrap().centre;
+    let centre = app(&mut window).here.view.unwrap().centre;
     let (x, y) = (survey[2].1, survey[2].2);
     assert!(
         (centre.0 - x).abs() < 1e-6 && (centre.1 - y).abs() < 1e-6,
@@ -2397,7 +2397,7 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
 fn click_place(window: &mut Window, place: (f64, f64)) {
     window.run_steps(30);
     let app = app(window);
-    let at = app.view.unwrap().to_window(app.canvas, place);
+    let at = app.here.view.unwrap().to_window(app.here.canvas, place);
     window.hover_at(at);
     window.step();
     window.drag_at(at);

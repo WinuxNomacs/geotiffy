@@ -52,7 +52,7 @@ fn corners(features: &Features, feature: usize) -> Vec<(f64, f64)> {
 
 fn pointer_at(window: &mut Window, place: (f64, f64)) -> egui::Pos2 {
     let app = app(window);
-    app.view.unwrap().to_window(app.canvas, place)
+    app.here.view.unwrap().to_window(app.here.canvas, place)
 }
 
 /// Clicks on the map at a place, with keys held. A pause first keeps it from being a double-click.

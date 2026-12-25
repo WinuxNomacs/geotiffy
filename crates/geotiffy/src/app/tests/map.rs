@@ -18,7 +18,7 @@ fn an_opened_file_is_shown_whole_with_its_description() {
     window.get_by_label("300 x 200 pixels, 1 band, WGS 84 / UTM zone 31N");
     let app = app(&mut window);
     assert!(app.tiles.count() > 0);
-    let view = app.view.unwrap().area(app.canvas);
+    let view = app.here.view.unwrap().area(app.here.canvas);
     let extent = app.everything().unwrap();
     assert!(view.west < extent.west && view.east > extent.east);
     assert!(view.south < extent.south && view.north > extent.north);
@@ -31,7 +31,7 @@ fn every_dropped_file_becomes_a_layer_on_top() {
     test_files::write(&at("heights.tif"), "ZSTD");
     test_files::write_world(&at("world.tif"));
     let mut window = open(&[&at("heights.tif")]);
-    let view = app(&mut window).view;
+    let view = app(&mut window).here.view;
     for name in ["missing.tif", "world.tif"] {
         let file = Arc::new(Dropped(at(name)));
         window.input_mut().dropped_files.push(file);
@@ -41,7 +41,7 @@ fn every_dropped_file_becomes_a_layer_on_top() {
     window.get_by_label_contains("missing.tif");
     let app = app(&mut window);
     assert_eq!(app.map.crs().unwrap().epsg, Some(32631));
-    assert_eq!(app.view, view);
+    assert_eq!(app.here.view, view);
     click(&mut window, "Close");
     assert!(window.query_by_label_contains("missing.tif").is_none());
 }
@@ -165,7 +165,7 @@ fn a_large_file_gets_overviews_without_being_asked_and_old_ones_are_replaced_on_
 fn the_map_can_take_another_coordinate_system() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    let before = app(&mut window).view.unwrap();
+    let before = app(&mut window).here.view.unwrap();
     click(&mut window, "Coordinate system of the map");
     click(&mut window, "Use");
     window.get_by_label_contains("A code is a number");
@@ -177,7 +177,7 @@ fn the_map_can_take_another_coordinate_system() {
     wait(&mut window, "the new system", is_quiet);
     let app = app(&mut window);
     assert_eq!(app.map.crs().unwrap().epsg, Some(3857));
-    let after = app.view.unwrap();
+    let after = app.here.view.unwrap();
     assert!((after.centre.0 - 333_958.0).abs() < 5000.0, "{after:?}");
     // Mercator stretches by 1 / cos(45 degrees) there.
     let stretched = after.scale / before.scale;
@@ -195,7 +195,7 @@ fn a_layer_that_the_map_cannot_hold_says_so() {
     test_files::move_to_nowhere(&at("nowhere.tif"));
     let mut window = open(&[&at("world.tif"), &at("nowhere.tif")]);
     window.get_by_label_contains("cannot be shown in the coordinate system of the map");
-    assert!(app(&mut window).view.unwrap().scale < 10.0);
+    assert!(app(&mut window).here.view.unwrap().scale < 10.0);
 }
 
 #[test]
@@ -243,8 +243,8 @@ fn layers_can_be_moved_renamed_hidden_and_removed() {
 fn the_map_is_dragged_and_comes_back() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    let before = app(&mut window).view.unwrap();
-    let middle = app(&mut window).canvas.center();
+    let before = app(&mut window).here.view.unwrap();
+    let middle = app(&mut window).here.canvas.center();
     window.drag_at(middle);
     window.step();
     window.hover_at(middle + vec2(60.0, 0.0));
@@ -253,17 +253,17 @@ fn the_map_is_dragged_and_comes_back() {
     window.step();
     window.drop_at(middle + vec2(100.0, 0.0));
     window.step();
-    let moved = app(&mut window).view.unwrap();
+    let moved = app(&mut window).here.view.unwrap();
     // A movement counts as ended after a moment.
     window.run_steps(30);
     let by = (before.centre.0 - moved.centre.0) / before.scale;
     assert!((by - 100.0).abs() < 1.0, "{by}");
     click(&mut window, "Back");
-    assert_eq!(app(&mut window).view, Some(before));
+    assert_eq!(app(&mut window).here.view, Some(before));
     click(&mut window, "Forward");
-    assert_eq!(app(&mut window).view, Some(moved));
+    assert_eq!(app(&mut window).here.view, Some(moved));
     click(&mut window, "Actual size");
-    assert_eq!(app(&mut window).view.unwrap().scale, 10.0);
+    assert_eq!(app(&mut window).here.view.unwrap().scale, 10.0);
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn a_layer_is_drawn_only_between_the_scales_typed_in_its_menu() {
     assert_eq!(app(&mut window).order(1.0).unwrap().layers.len(), 1);
 
     // Closer than the farthest, it is drawn.
-    app(&mut window).view.as_mut().unwrap().scale /= 4.0;
+    app(&mut window).here.view.as_mut().unwrap().scale /= 4.0;
     window.run_steps(2);
     let (of_two, _) = pictures(&mut window);
     assert!(of_two > 0);
@@ -451,14 +451,21 @@ fn a_line_is_measured_while_it_is_drawn_and_survives_another_coordinate_system()
     let mut window = open(&[&path]);
     let length = |window: &mut Window| {
         window.run_steps(2);
-        app(window).measured.as_ref().unwrap().whole.unwrap().value
+        app(window)
+            .here
+            .measured
+            .as_ref()
+            .unwrap()
+            .whole
+            .unwrap()
+            .value
     };
     click(&mut window, "Measure length");
-    let scale = app(&mut window).view.unwrap().scale;
+    let scale = app(&mut window).here.view.unwrap().scale;
     click_map(&mut window, 0.0, 0.0);
     assert_eq!(length(&mut window), 0.0);
     // Where the pointer is counts before it is clicked.
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle + vec2(0.0, 80.0));
     window.step();
     let expected = 80.0 * scale / 0.9996;
@@ -509,7 +516,7 @@ fn a_line_is_measured_while_it_is_drawn_and_survives_another_coordinate_system()
     assert_eq!(length(&mut window), 0.0);
     window.key_press(Key::Escape);
     window.run_steps(2);
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
 }
 
 #[test]
@@ -518,7 +525,7 @@ fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_
     let mut window = open(&[&path]);
     let measured = |window: &mut Window| {
         window.run_steps(2);
-        let measured = app(window).measured.as_ref().unwrap();
+        let measured = app(window).here.measured.as_ref().unwrap();
         (measured.bearing, measured.angle)
     };
     click(&mut window, "Measure length");
@@ -534,7 +541,7 @@ fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_
         "{east:?}"
     );
     assert_eq!(angle, None);
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle + vec2(100.0, 100.0));
     let (bearing, angle) = measured(&mut window);
     let south = bearing.unwrap().degrees;
@@ -559,13 +566,19 @@ fn an_area_is_measured_and_an_outline_that_crosses_itself_is_pointed_out() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
     click(&mut window, "Measure area");
-    let scale = app(&mut window).view.unwrap().scale;
+    let scale = app(&mut window).here.view.unwrap().scale;
     for (x, y) in [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)] {
         click_map(&mut window, x, y);
     }
     window.key_press(Key::Enter);
     window.run_steps(2);
-    let area = app(&mut window).measured.as_ref().unwrap().whole.unwrap();
+    let area = app(&mut window)
+        .here
+        .measured
+        .as_ref()
+        .unwrap()
+        .whole
+        .unwrap();
     let expected = 5000.0 * scale * scale / 0.9996_f64.powi(2);
     assert!(
         (area.value - expected).abs() < expected * 1e-3,
@@ -577,19 +590,19 @@ fn an_area_is_measured_and_an_outline_that_crosses_itself_is_pointed_out() {
     }
     window.get_by_label_contains("crosses itself");
     click(&mut window, "Measure area");
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
 }
 
 #[test]
 fn the_bar_below_the_map_says_where_the_pointer_is() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    let middle = app(&mut window).canvas.center();
+    let middle = app(&mut window).here.canvas.center();
     window.hover_at(middle);
     window.run_steps(2);
     window.get_by_label_contains("501500");
     window.get_by_label_contains("° N, 3.01");
-    let scale = app(&mut window).view.unwrap().scale / 0.9996 * 96.0 / 0.0254;
+    let scale = app(&mut window).here.view.unwrap().scale / 0.9996 * 96.0 / 0.0254;
     let shown = window.get_by_label_contains("1:").value().unwrap();
     let shown: f64 = shown[2..].parse().unwrap();
     assert!((shown / scale - 1.0).abs() < 0.01, "{shown}, {scale}");
@@ -603,7 +616,7 @@ fn the_map_is_saved_as_it_is_seen() {
     test_files::write_world(&at("world.tif"));
     let mut window = open(&[&at("heights.tif"), &at("world.tif")]);
     let order = app(&mut window).order(1.0).unwrap();
-    let canvas = app(&mut window).canvas.size();
+    let canvas = app(&mut window).here.canvas.size();
     let message = saving::save(&order, &at("map.png"), false).unwrap();
     let size = format!("{:.0} x {:.0} pixels", canvas.x, canvas.y);
     assert!(
@@ -692,7 +705,7 @@ fn many_messages_leave_the_map_in_sight_and_close_together() {
     app(&mut window).messages.extend(messages);
     window.run_steps(4);
     let top = window.get_by_label("Close all messages").rect().top();
-    assert!(top > app(&mut window).canvas.center().y, "{top}");
+    assert!(top > app(&mut window).here.canvas.center().y, "{top}");
     // The last ones are seen first.
     window.get_by_label("Message 60");
     click(&mut window, "Close all messages");
@@ -709,7 +722,7 @@ fn keys_that_end_typing_do_not_end_what_is_drawn_on_the_map() {
     click_map(&mut window, 0.0, 0.0);
     click_map(&mut window, 60.0, 0.0);
     let places = |window: &mut Window| {
-        let measuring = app(window).measuring.as_ref();
+        let measuring = app(window).here.measuring.as_ref();
         measuring.map(|it| (it.line().map(<[_]>::len), it.is_finished()))
     };
     for key in [Key::Escape, Key::Enter] {
@@ -742,7 +755,7 @@ fn a_clicked_place_is_named_in_the_new_coordinate_system() {
     let state = app(&mut window);
     let place = state.identified.as_ref().unwrap().place();
     assert!(place.0.abs() <= 180.0);
-    let text = status::place_text(place, state.view.unwrap().scale);
+    let text = status::place_text(place, state.here.view.unwrap().scale);
     window.get_by_label(&text);
 }
 
@@ -755,7 +768,7 @@ fn the_window_rests_while_a_tool_waits_for_a_click() {
     click(&mut window, "Measure length");
     choose(&mut window, "Keep:", "A drawn rectangle");
     // Only one tool takes the clicks.
-    assert!(app(&mut window).measuring.is_none());
+    assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).exporting.making.is_drawing());
     click_map(&mut window, 0.0, 0.0);
     window.run_steps(60);

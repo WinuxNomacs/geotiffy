@@ -554,7 +554,7 @@ impl App {
     pub(super) fn follow_lifted(&mut self) {
         let layers: Vec<LayerId> = self.vectors.keys().copied().collect();
         for layer in layers {
-            let wanted = (self.scene.as_ref()).and_then(|scene| scene.left_out(layer));
+            let wanted = (self.here.scene.as_ref()).and_then(|scene| scene.left_out(layer));
             let Some(shown) = self.vectors.get_mut(&layer) else {
                 continue;
             };

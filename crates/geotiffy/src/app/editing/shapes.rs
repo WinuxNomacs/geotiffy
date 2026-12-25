@@ -283,7 +283,7 @@ impl App {
         let tools = &mut self.editing.shapes;
         ui.checkbox(&mut tools.snap, "Snap to corners and edges")
             .on_hover_text("Of the layers that are seen, within 10 points of the pointer");
-        if has_heights && !has_above && self.scene.is_none() {
+        if has_heights && !has_above && self.here.scene.is_none() {
             let rasters = candidates(&self.map, &self.shown);
             let rasters: Vec<_> = rasters.into_iter().filter(|it| it.is_placed).collect();
             match rasters.is_empty() {
@@ -485,7 +485,7 @@ impl App {
                     return;
                 }
                 let (has_heights, has_above) = shown.features.has_heights();
-                let ground = (self.scene.is_some() && has_heights && !has_above)
+                let ground = (self.here.scene.is_some() && has_heights && !has_above)
                     .then(|| self.ground_for(vec![to], Some(in_file[0])))
                     .flatten();
                 let edit = VectorEdit::Reshape {
@@ -767,7 +767,7 @@ impl App {
     ) -> Option<Box<Ground>> {
         let rasters = candidates(&self.map, &self.shown);
         let rasters: Vec<_> = rasters.into_iter().filter(|it| it.is_placed).collect();
-        let (raster, band) = match &self.scene {
+        let (raster, band) = match &self.here.scene {
             Some(scene) => (rasters.iter().find(|it| it.layer() == scene.layer)?, 1),
             None => {
                 let pick = &self.editing.shapes.heights;
@@ -852,7 +852,7 @@ impl App {
         }
         if let Some(adding) = &tools.adding {
             let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
-            let pointer = tools.snapped.or(self.pointer);
+            let pointer = tools.snapped.or(self.here.pointer);
             let text = ruler.map_or(String::new(), |ruler| {
                 measuring::text(adding.kind, &adding.measured(ruler, pointer))
             });

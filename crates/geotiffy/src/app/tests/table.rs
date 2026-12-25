@@ -54,7 +54,11 @@ fn ctrl_click(window: &mut Window, label: &str) {
 fn click_at(window: &mut Window, place: (f64, f64)) {
     window.run_steps(30);
     let app_now = app(window);
-    let at = app_now.view.unwrap().to_window(app_now.canvas, place);
+    let at = app_now
+        .here
+        .view
+        .unwrap()
+        .to_window(app_now.here.canvas, place);
     window.hover_at(at);
     window.step();
     window.drag_at(at);
@@ -259,12 +263,12 @@ fn zooming_to_the_selected_features_shows_them_whole() {
     write_in(&mut window, "Expression", "field = 'east'");
     click(&mut window, "Zoom to them");
     let app = app(&mut window);
-    let view = app.view.unwrap();
+    let view = app.here.view.unwrap();
     let (x, y) = view.centre;
     let (east, north) = middle(10.0, 0.0);
     assert!((x - east).abs() < 1.0 && (y - north).abs() < 1.0, "{x} {y}");
     // The square of 50 m fills most of the map.
-    assert!(view.scale * f64::from(app.canvas.width().min(app.canvas.height())) < 100.0);
+    assert!(view.scale * f64::from(app.here.canvas.width().min(app.here.canvas.height())) < 100.0);
 }
 
 #[test]

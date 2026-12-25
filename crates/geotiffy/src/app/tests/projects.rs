@@ -88,7 +88,7 @@ fn a_project_opens_in_place_of_the_map_with_its_layers_styles_and_view() {
     assert_eq!(state.map.crs(), project.crs.as_ref());
     // The whole of the view is seen, and no more than needed to fill the window.
     let (seen, wanted) = (
-        state.view.unwrap().area(state.canvas),
+        state.here.view.unwrap().area(state.here.canvas),
         project.view.unwrap(),
     );
     let is_close = |one: f64, other: f64| (one - other).abs() < 1e-6;
@@ -107,7 +107,7 @@ fn a_project_opens_in_place_of_the_map_with_its_layers_styles_and_view() {
     );
 
     // Moving the view is no change, but a new name is.
-    app(&mut window).view.as_mut().unwrap().scale *= 2.0;
+    app(&mut window).here.view.as_mut().unwrap().scale *= 2.0;
     assert!(!app(&mut window).project_has_changes());
     // Nor are ranges found again for what the map shows, unlike one that is typed.
     let set_range = |window: &mut Window, rule| {
@@ -191,7 +191,7 @@ fn a_saved_project_holds_what_the_map_shows_and_its_changes_are_asked_about_befo
     assert_eq!(saved.layers[0].file(), Some(path.as_path()));
     assert_eq!(saved.view.unwrap(), {
         let app = app(&mut window);
-        app.view.unwrap().area(app.canvas)
+        app.here.view.unwrap().area(app.here.canvas)
     });
     assert!(!app(&mut window).project_has_changes());
 
