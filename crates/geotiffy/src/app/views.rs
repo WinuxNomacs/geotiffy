@@ -1,11 +1,14 @@
 //! Two views of the map, beside or below each other. The view in use is `App.here` and the other is kept here: it is drawn by
 //! swapping it in, drawing it, and swapping it back, so that what draws and takes clicks works on `here` for either view.
 
-use eframe::egui::{self, Id, Rect, Ui, vec2};
+use std::collections::HashMap;
 
-use super::reader::Look;
+use eframe::egui::{self, Id, Rect, Ui, vec2};
+use geotiffy_core::{LayerData, LayerId, Styled};
+
+use super::reader::{Look, Source, Version, What};
 use super::view::View;
-use super::{App, MapView};
+use super::{App, MapView, VIEWS, vectors};
 
 /// How the window parts the map between two views.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,7 +108,231 @@ impl App {
         self.reader.want(closed, Vec::new());
         self.reader.forget_look(Look::View(closed));
         self.basemaps.forget_view(closed, context);
+        // Without its bar, the view that stays would have no way to leave its theme: it shows the map as it is.
+        self.set_view_theme(None);
         context.request_repaint();
+    }
+
+    /// Draws the view `here` with a theme of the map, or with the map as it is.
+    pub(super) fn set_view_theme(&mut self, theme: Option<String>) {
+        self.here.theme = theme;
+        let layers: Vec<LayerId> = self.here.styled.drain().map(|(layer, _)| layer).collect();
+        for layer in layers {
+            self.set_view_look(layer, self.here.number);
+        }
+    }
+
+    /// Does `draw` with the map shown as the theme of the view `here` shows it, and then as it was.
+    pub(super) fn in_view_theme<R>(&mut self, draw: impl FnOnce(&mut Self) -> R) -> R {
+        let theme = self.here.theme.as_deref();
+        let Some(showing) = theme.and_then(|theme| self.map.showing_of(theme)) else {
+            return draw(self);
+        };
+        let before = self.map.show_as(&showing);
+        let drawn = draw(self);
+        self.map.show_as(&before);
+        drawn
+    }
+
+    /// The style that the view `here` draws a layer in, when its theme gives it one of its own.
+    pub(super) fn style_in_view(&self, layer: LayerId) -> Option<&Styled> {
+        self.here.styled.get(&layer).map(|styled| &styled.style)
+    }
+
+    /// How the view `here` asks for the tiles of a layer, and the version they are drawn in: its own, when its theme gives the
+    /// layer a style of its own, or the map's.
+    pub(super) fn look_in_view(&self, layer: LayerId, version: Version) -> (Look, Version) {
+        match self.here.styled.get(&layer) {
+            Some(styled) => (Look::View(self.here.number), styled.version),
+            None => (Look::Map, version),
+        }
+    }
+
+    /// Gives the reader the styles of the theme of the view `here` that differ from those of the map, and takes back those that
+    /// no longer do. A layer is drawn anew for the view when its theme's style changes, or when the map's source of it does.
+    pub(super) fn follow_view_styles(&mut self) {
+        if (self.here.theme.as_ref())
+            .is_some_and(|theme| !self.map.themes().iter().any(|it| &it.name == theme))
+        {
+            // The theme has gone.
+            self.set_view_theme(None);
+        }
+        let mut wanted: HashMap<LayerId, (Styled, Version)> = HashMap::new();
+        let theme = self.here.theme.as_ref();
+        let theme = theme.and_then(|theme| self.map.themes().iter().find(|it| &it.name == theme));
+        for kept in theme.iter().flat_map(|theme| &theme.layers) {
+            let (Some(style), Some(layer)) = (&kept.style, self.map.layer(kept.layer)) else {
+                continue;
+            };
+            let version = match (&layer.data, style) {
+                (LayerData::Raster(raster), Styled::Raster(own)) if raster.style != **own => {
+                    self.shown.get(&kept.layer).map(|shown| shown.version)
+                }
+                (LayerData::Vector(vector), Styled::Vector(own)) if vector.style != **own => {
+                    self.vectors.get(&kept.layer).map(|shown| shown.version)
+                }
+                _ => None,
+            };
+            if let Some(version) = version {
+                wanted.insert(kept.layer, (style.clone(), version));
+            }
+        }
+        let gone: Vec<LayerId> = (self.here.styled.keys())
+            .filter(|layer| !wanted.contains_key(layer))
+            .copied()
+            .collect();
+        for layer in gone {
+            self.here.styled.remove(&layer);
+            self.set_view_look(layer, self.here.number);
+        }
+        for (layer, (style, map)) in wanted {
+            let is_drawn = (self.here.styled.get(&layer))
+                .is_some_and(|styled| styled.style == style && styled.map == map);
+            if !is_drawn {
+                let version = Version {
+                    file: map.file,
+                    style: 0,
+                };
+                let styled = ViewStyle {
+                    style,
+                    map,
+                    version,
+                };
+                self.here.styled.insert(layer, styled);
+                self.set_view_look(layer, self.here.number);
+            }
+        }
+    }
+
+    fn view_mut(&mut self, number: usize) -> Option<&mut MapView> {
+        match self.here.number == number {
+            true => Some(&mut self.here),
+            false => (self.second.as_mut())
+                .map(|second| &mut second.other)
+                .filter(|it| it.number == number),
+        }
+    }
+
+    /// Gives the reader what a view draws a layer from, when that is not the map's source of it: in the style of the view's
+    /// theme, or without the features that the view shows above the ground in 3D.
+    pub(super) fn set_view_look(&mut self, layer: LayerId, number: usize) {
+        let look = Look::View(number);
+        let styled = (self.view_mut(number))
+            .and_then(|view| view.styled.get(&layer))
+            .map(|styled| styled.style.clone());
+        self.last_number += 1;
+        let style_version = self.last_number;
+        let source = match self.map.layer(layer).map(|layer| &layer.data) {
+            Some(LayerData::Raster(_)) => {
+                let (Some(Styled::Raster(style)), Some(shown)) = (styled, self.shown.get(&layer))
+                else {
+                    return self.reader.set_look(layer, look, None);
+                };
+                let version = Version {
+                    file: shown.version.file,
+                    style: style_version,
+                };
+                let source = shown.position.is_ok().then(|| Source {
+                    version,
+                    what: What::Raster {
+                        file: shown.file.clone(),
+                        style,
+                        map: self.map.crs().cloned(),
+                        has_wide_blocks: shown.has_wide_blocks,
+                        shading: self.shading_of(layer).map(Box::new),
+                    },
+                });
+                (version, source, shown.version)
+            }
+            Some(LayerData::Vector(vector)) => {
+                let Some(shown) = self.vectors.get(&layer) else {
+                    return self.reader.set_look(layer, look, None);
+                };
+                let left_out = shown.left_out.get(number).cloned().flatten();
+                let (style, version) = match styled {
+                    Some(Styled::Vector(style)) => (
+                        *style,
+                        Version {
+                            file: shown.version.file,
+                            style: style_version,
+                        },
+                    ),
+                    _ if left_out.is_some() => (vector.style.clone(), shown.version),
+                    _ => return self.reader.set_look(layer, look, None),
+                };
+                let source = shown.placed.as_ref().ok().map(|features| Source {
+                    version,
+                    what: What::Vector {
+                        features: features.clone(),
+                        style: vectors::for_tiles(style, self.pixels_per_point),
+                        left_out,
+                    },
+                });
+                (version, source, shown.version)
+            }
+            _ => return self.reader.set_look(layer, look, None),
+        };
+        let (version, source, map) = source;
+        if let Some(styled) = (self.view_mut(number)).and_then(|view| view.styled.get_mut(&layer)) {
+            styled.version = version;
+            styled.map = map;
+        }
+        self.reader.set_look(layer, look, source);
+    }
+
+    /// The bar's list of themes, for the view with `number`.
+    fn choose_view_theme(&mut self, ui: &mut Ui, number: usize) {
+        if self.map.themes().is_empty() {
+            return;
+        }
+        let Some(view) = self.view_mut(number) else {
+            return;
+        };
+        let chosen = view.theme.clone();
+        let names: Vec<String> = self
+            .map
+            .themes()
+            .iter()
+            .map(|theme| theme.name.clone())
+            .collect();
+        let mut picked = None;
+        let label = ui.label("Theme:");
+        egui::ComboBox::from_id_salt(("theme of the view", number))
+            .selected_text(chosen.as_deref().unwrap_or("All layers"))
+            .width(110.0)
+            .truncate()
+            .show_ui(ui, |ui| {
+                let hint = "The map as it is, as the panel \"Layers\" shows it";
+                if ui
+                    .selectable_label(chosen.is_none(), "All layers")
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    picked = Some(None);
+                }
+                for name in names {
+                    let is_chosen = chosen.as_ref() == Some(&name);
+                    if ui.selectable_label(is_chosen, &name).clicked() {
+                        picked = Some(Some(name));
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id)
+            .on_hover_text(
+                "Draw this view with a map theme: its layers shown, their opacity and styles",
+            );
+        if let Some(picked) = picked.filter(|picked| *picked != chosen) {
+            let in_use = self.here.number;
+            if number != in_use {
+                self.swap_views();
+            }
+            self.set_view_theme(picked);
+            if number != in_use {
+                self.swap_views();
+            }
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Does `act` with each view as `here` in turn, the one in use first.
@@ -248,8 +475,11 @@ impl App {
             .pivot(egui::Align2::RIGHT_TOP)
             .constrain(false)
             .show(context, |ui| {
+                // Goes on in another row when the view is narrow.
+                ui.set_max_width((place.width() - 32.0).max(120.0));
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        self.choose_view_theme(ui, number);
                         let Some(second) = &mut self.second else {
                             return;
                         };
@@ -337,3 +567,14 @@ impl App {
         painter.circle(eye, 6.0, colour, ring);
     }
 }
+
+/// The style that a view's theme gives a layer, which differs from the map's.
+pub struct ViewStyle {
+    pub style: Styled,
+    /// The version of the map's source of the layer that it was drawn from.
+    pub map: Version,
+    /// Of the view's own source of the layer.
+    pub version: Version,
+}
+
+const _: () = assert!(VIEWS == 2, "a view's number and the other's add up to 1");

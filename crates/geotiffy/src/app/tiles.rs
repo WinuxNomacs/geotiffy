@@ -87,6 +87,8 @@ impl Span {
 /// A layer as the map shows it.
 pub struct Seen {
     pub layer: LayerId,
+    /// The map's, or the view's own when it draws the layer in a style of its own.
+    pub look: Look,
     pub extent: Area,
     pub opacity: f32,
     /// Of the source the layer is drawn from now.
@@ -128,6 +130,15 @@ impl Tiles {
     #[cfg(test)]
     pub fn count(&self) -> usize {
         self.kept.len()
+    }
+
+    /// How many tiles of a layer, in a look, hold something that was drawn.
+    #[cfg(test)]
+    pub fn pictures_of(&self, layer: LayerId, look: Look) -> usize {
+        let of_layer = (self.kept.iter()).filter(|(key, _)| key.layer == layer && key.look == look);
+        of_layer
+            .filter(|(_, tile)| matches!(tile.picture, Content::Picture(_)))
+            .count()
     }
 
     /// How many tiles of a layer hold something that was drawn.
@@ -241,7 +252,7 @@ impl Tiles {
                 for x in span.x.0..=span.x.1 {
                     let key = TileKey {
                         layer: seen.layer,
-                        look: Look::Map,
+                        look: seen.look,
                         level,
                         x,
                         y,

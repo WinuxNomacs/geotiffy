@@ -32,6 +32,13 @@ pub struct Theme<L = LayerId, G = GroupId> {
     pub groups: Vec<(G, bool)>,
 }
 
+/// Whether each layer and group of a map is shown, with the opacity of each layer: what a view drawn with a theme takes of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Showing {
+    layers: Vec<(LayerId, bool, f32)>,
+    groups: Vec<(GroupId, bool)>,
+}
+
 /// The style a layer has now.
 pub fn style_of(data: &LayerData) -> Option<Styled> {
     match data {
@@ -156,6 +163,65 @@ impl Map {
         to_give
     }
 
+    /// What the map shows now.
+    pub fn showing(&self) -> Showing {
+        let layers = self.layers().iter();
+        Showing {
+            layers: layers
+                .map(|layer| (layer.id(), layer.is_visible, layer.opacity))
+                .collect(),
+            groups: self
+                .groups()
+                .map(|group| (group.id(), group.is_visible()))
+                .collect(),
+        }
+    }
+
+    /// What the map would show with a theme, as [`Map::use_theme`] shows it, without its styles: a layer that the theme does not
+    /// know is hidden, and a group that it does not name stays as it is.
+    pub fn showing_of(&self, name: &str) -> Option<Showing> {
+        let theme = self.themes.iter().find(|it| it.name == name)?;
+        let layers = self.layers().iter().map(|layer| {
+            let kept = theme.layers.iter().find(|it| it.layer == layer.id());
+            match kept {
+                Some(kept) => (layer.id(), kept.is_visible, kept.opacity),
+                None => (layer.id(), false, layer.opacity),
+            }
+        });
+        let groups = self.groups().map(|group| {
+            let named = theme.groups.iter().find(|(id, _)| *id == group.id());
+            (
+                group.id(),
+                named.map_or(group.is_visible(), |(_, is_visible)| *is_visible),
+            )
+        });
+        Some(Showing {
+            layers: layers.collect(),
+            groups: groups.collect(),
+        })
+    }
+
+    /// Shows and hides the layers and groups as `showing` says, with its opacities, and returns what was shown before, to put
+    /// back. Layers and groups that it does not know stay as they are.
+    pub fn show_as(&mut self, showing: &Showing) -> Showing {
+        let before = self.showing();
+        for &(id, is_visible, opacity) in &showing.layers {
+            if let Some(layer) = self.layer_mut(id) {
+                layer.is_visible = is_visible;
+                layer.opacity = opacity;
+            }
+        }
+        for &(id, is_visible) in &showing.groups {
+            if self
+                .group(id)
+                .is_some_and(|group| group.is_visible() != is_visible)
+            {
+                self.show_group(id, is_visible);
+            }
+        }
+        before
+    }
+
     /// The first theme that the map looks as now: choosing it would change nothing.
     pub fn theme_in_use(&self) -> Option<&str> {
         let matches = |theme: &Theme| {
@@ -192,7 +258,7 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::RasterLayer;
+    use crate::map::{Listed, MoveTo, RasterLayer};
     use crate::raster::RasterInfo;
     use crate::style::{Channel, Rule};
 
@@ -264,6 +330,49 @@ mod tests {
         assert!(!map.layer(high).unwrap().is_visible);
         assert!(!map.group(group).unwrap().is_visible());
         assert_eq!(band(&map, low), 1, "the style is the caller's to give");
+    }
+
+    #[test]
+    fn a_view_shows_the_map_as_a_theme_does_for_a_while_and_then_as_it_was() {
+        let mut map = Map::default();
+        let low = map.add("low", raster(1));
+        let high = map.add("high", raster(1));
+        let group = map.add_group("Group");
+        let outside = map.add_group("Outside");
+        assert!(map.move_row(Listed::Layer(low), MoveTo::Into(group)));
+        map.layer_mut(high).unwrap().opacity = 0.5;
+        map.show_group(group, false);
+        map.save_theme("Hidden low");
+        map.show_group(group, true);
+        map.show_group(outside, false);
+        map.layer_mut(high).unwrap().opacity = 0.75;
+        let added = map.add("added", raster(1));
+        map.set_themes(vec![Theme {
+            groups: vec![(group, false)],
+            ..map.themes()[0].clone()
+        }]);
+        let now = map.showing();
+
+        let themed = map.showing_of("Hidden low").unwrap();
+        let before = map.show_as(&themed);
+        assert_eq!(before, now);
+        assert!(map.layer(low).unwrap().is_in_hidden_group());
+        assert_eq!(map.layer(high).unwrap().opacity, 0.5);
+        assert!(
+            !map.layer(added).unwrap().is_visible,
+            "the theme does not know it"
+        );
+        assert!(
+            !map.group(outside).unwrap().is_visible(),
+            "the theme does not name it"
+        );
+
+        map.show_as(&before);
+        assert_eq!(map.showing(), now);
+        assert!(!map.layer(low).unwrap().is_in_hidden_group());
+        assert!(map.layer(added).unwrap().is_visible);
+        assert_eq!(map.layer(high).unwrap().opacity, 0.75);
+        assert!(map.showing_of("No such theme").is_none());
     }
 
     #[test]

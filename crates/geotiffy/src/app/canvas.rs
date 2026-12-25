@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Rect, RichText, Ui, vec2};
-use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId};
+use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId, Styled};
 
 use super::about::About;
 use super::measuring::{Kind, Measuring};
@@ -75,8 +75,13 @@ impl App {
         }
     }
 
-    /// The view `here`, in the place of `ui`.
+    /// The view `here`, in the place of `ui`, as its theme shows the map.
     pub(super) fn show_view(&mut self, ui: &mut Ui) {
+        self.follow_view_styles();
+        self.in_view_theme(|app| app.show_view_now(ui));
+    }
+
+    fn show_view_now(&mut self, ui: &mut Ui) {
         let window = ui.max_rect();
         self.here.canvas = window;
         let context = ui.ctx().clone();
@@ -393,18 +398,27 @@ impl App {
             } else if let Some(shown) = self.shown.get(&id)
                 && let Ok(position) = &shown.position
             {
+                let (look, version) = self.look_in_view(id, shown.version);
                 seen.push(Seen {
                     layer: id,
+                    look,
                     extent: position.extent,
                     opacity,
-                    version: shown.version,
+                    version,
                     under: std::mem::take(&mut under),
                     part: (self.here.comparing.as_ref()).and_then(|it| it.part(id, window)),
                 });
                 // The heights of its heavier contour lines, over it as the labels of vector layers are.
-                if let (LayerData::Raster(raster), Some(division)) = (&layer.data, self.division)
-                    && raster
-                        .style
+                let style = match (
+                    self.here.styled.get(&id).map(|styled| &styled.style),
+                    &layer.data,
+                ) {
+                    (Some(Styled::Raster(style)), _) => Some(&**style),
+                    (_, LayerData::Raster(raster)) => Some(&raster.style),
+                    _ => None,
+                };
+                if let (Some(style), Some(division)) = (style, self.division)
+                    && style
                         .contours
                         .as_ref()
                         .is_some_and(|lines| lines.has_labels)
@@ -414,7 +428,7 @@ impl App {
                         of: labels::Labelled::Contours {
                             file: &shown.file,
                             map: crs.as_ref(),
-                            style: &raster.style,
+                            style,
                             pixel: division.tile_pixel(pixel),
                         },
                         version: shown.version,
@@ -427,11 +441,17 @@ impl App {
             } else if let (LayerData::Vector(vector), Some(extent), Some(shown)) =
                 (&layer.data, self.vector_extent(id), self.vectors.get(&id))
             {
+                let vector = match self.here.styled.get(&id).map(|styled| &styled.style) {
+                    Some(Styled::Vector(style)) => &**style,
+                    _ => &vector.style,
+                };
+                let (look, version) = self.look_in_view(id, shown.version);
                 // Half a line, or half a point, lies beyond the extent. A tile has pixels no larger than two of the window.
-                let beyond = f64::from(vector.style.width.max(vector.style.size)) + 4.0;
+                let beyond = f64::from(vector.width.max(vector.size)) + 4.0;
                 let beyond = beyond * view.scale;
                 seen.push(Seen {
                     layer: id,
+                    look,
                     extent: Area {
                         west: extent.west - beyond,
                         south: extent.south - beyond,
@@ -439,18 +459,18 @@ impl App {
                         north: extent.north + beyond,
                     },
                     opacity,
-                    version: shown.version,
+                    version,
                     under: std::mem::take(&mut under),
                     part: None,
                 });
                 // Over the layer, and under the next one: its labels, drawn for this view and not in tiles.
-                if vector.style.label.is_some()
+                if vector.label.is_some()
                     && let Ok(features) = &shown.placed
                 {
                     let from = labels::From {
                         of: labels::Labelled::Features {
                             features,
-                            style: &vector.style,
+                            style: vector,
                         },
                         version: shown.version,
                         opacity,

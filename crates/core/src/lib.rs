@@ -213,7 +213,7 @@ pub use surveyed::{Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, Sur
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;
-pub use theme::{Styled, Theme, ThemeLayer};
+pub use theme::{Showing, Styled, Theme, ThemeLayer};
 pub use viewshed::{EYE_HEIGHT, REFRACTION, Seeing, SeenGrid, Sighting, Viewshed};
 pub use volumes::{Base, Between, Rim, Volume, Volumes};
 pub use water::{CURVE_STEPS, DepthGrid, Filling, LEAST_DEPTH, Outlet, Spill, Stage, Water};

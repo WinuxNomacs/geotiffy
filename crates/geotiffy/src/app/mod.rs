@@ -244,6 +244,10 @@ struct MapView {
     comparing: Option<Comparing>,
     /// The 3D view, in place of the map.
     scene: Option<scene3d::Scene>,
+    /// The map theme it is drawn with, by its name: `None` for the map as it is.
+    theme: Option<String>,
+    /// The layers that its theme gives styles of their own.
+    styled: HashMap<LayerId, views::ViewStyle>,
 }
 
 impl Default for MapView {
@@ -260,6 +264,8 @@ impl Default for MapView {
             labels: labels::MapLabels::default(),
             comparing: None,
             scene: None,
+            theme: None,
+            styled: HashMap::new(),
         }
     }
 }
@@ -834,6 +840,9 @@ impl App {
             scales_typed: &mut self.scales_typed,
             themes_open: &mut self.themes_open,
             theme_renaming: &mut self.theme_renaming,
+            view_themes: std::iter::once(&mut self.here.theme)
+                .chain(self.second.as_mut().map(|second| &mut second.other.theme))
+                .collect(),
             opening: opening
                 .chain(of_project)
                 .chain(self.waiting.iter().map(PathBuf::as_path))
@@ -2554,7 +2563,11 @@ impl App {
     }
 
     /// What the map shows now, to be drawn again for a picture.
-    fn order(&self, pixels_per_point: f32) -> Option<saving::Order> {
+    fn order(&mut self, pixels_per_point: f32) -> Option<saving::Order> {
+        self.in_view_theme(|app| app.order_now(pixels_per_point))
+    }
+
+    fn order_now(&self, pixels_per_point: f32) -> Option<saving::Order> {
         let view = self.here.view?;
         let (area, width, height) = saving::frame(view, self.here.canvas.size(), pixels_per_point);
         let line = (self.here.comparing.as_ref()).and_then(|it| it.line(self.here.canvas));
@@ -2568,7 +2581,10 @@ impl App {
                 LayerData::Raster(_) => {
                     let shown = self.shown.get(&layer.id())?;
                     shown.position.as_ref().ok()?;
-                    let style = self.drawn_style(layer.id())?;
+                    let style = match self.style_in_view(layer.id()) {
+                        Some(geotiffy_core::Styled::Raster(style)) => (**style).clone(),
+                        _ => self.drawn_style(layer.id())?,
+                    };
                     let shading = self.shading_of(layer.id());
                     let shading = shading.map(|shading| Box::new((shading.file, shading.shade)));
                     saving::Content::Raster(shown.file.clone(), Box::new(style), shading)
@@ -2584,7 +2600,11 @@ impl App {
                 }
                 LayerData::Vector(vector) => {
                     let placed = self.vectors.get(&layer.id())?.placed.as_ref().ok()?;
-                    let style = vectors::in_pixels(vector.style.clone(), pixels_per_point);
+                    let style = match self.style_in_view(layer.id()) {
+                        Some(geotiffy_core::Styled::Vector(style)) => (**style).clone(),
+                        _ => vector.style.clone(),
+                    };
+                    let style = vectors::in_pixels(style, pixels_per_point);
                     saving::Content::Vector(placed.clone(), style)
                 }
                 _ => return None,

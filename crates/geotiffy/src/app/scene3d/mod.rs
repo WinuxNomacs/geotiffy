@@ -10,8 +10,8 @@ use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
     Area, CELLS, Camera, Crs, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid,
     In3d, Label, LayerData, LayerId, Light, MOST_TILT, Picture, PlacedFeatures, PlacedRaster,
-    Ruler, Service, ShapeKind, Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, hit,
-    tiles_in_sight,
+    Ruler, Service, ShapeKind, Shapes3d, Sight, Styled, Surface, TileGrid, TilePlace, VectorStyle,
+    hit, tiles_in_sight,
 };
 
 use super::App;
@@ -1428,7 +1428,7 @@ impl App {
                 LayerData::Raster(_) => {
                     let shown = self.shown.get(&id)?;
                     let extent = shown.position.as_ref().ok()?.extent;
-                    let version = shown.version;
+                    let (_, version) = self.look_in_view(id, shown.version);
                     Some(Draped {
                         layer: id,
                         version,
@@ -1440,11 +1440,16 @@ impl App {
                 }
                 LayerData::Vector(vector) => {
                     let (extent, shown) = (self.vector_extent(id)?, self.vectors.get(&id)?);
+                    let style = match self.style_in_view(id) {
+                        Some(Styled::Vector(style)) => &**style,
+                        _ => &vector.style,
+                    };
                     // Half a line, or half a point, lies beyond the extent.
-                    let beyond = f64::from(vector.style.width.max(vector.style.size)) + 4.0;
+                    let beyond = f64::from(style.width.max(style.size)) + 4.0;
+                    let (_, version) = self.look_in_view(id, shown.version);
                     Some(Draped {
                         layer: id,
-                        version: shown.version,
+                        version,
                         opacity,
                         extent,
                         beyond,
@@ -1487,9 +1492,13 @@ impl App {
             let LayerData::Vector(vector) = &layer.data else {
                 return None;
             };
+            let style = match self.style_in_view(layer.id()) {
+                Some(Styled::Vector(style)) => &**style,
+                _ => &vector.style,
+            };
             let shown = self.vectors.get(&layer.id())?;
             let features = shown.placed.as_ref().ok()?.clone();
-            if vector.style.in_3d == In3d::OnGround {
+            if style.in_3d == In3d::OnGround {
                 return None;
             }
             // For polygons raised from the ground, and for heights above it.
@@ -1497,7 +1506,7 @@ impl App {
             let ground = heights.map(|heights| (heights.file.clone(), map, scene.band));
             let made_of = MadeOf {
                 file: shown.version.file,
-                style: super::vectors::in_pixels(vector.style.clone(), self.pixels_per_point),
+                style: super::vectors::in_pixels(style.clone(), self.pixels_per_point),
                 ground: ground.as_ref().map(|_| scene.version.file),
                 metres_per_unit: scene.ground.metres_per_unit,
             };
@@ -1508,8 +1517,8 @@ impl App {
                 features,
                 opacity: layer.opacity,
                 ground,
-                label: vector.style.label.clone(),
-                point_size: vector.style.size,
+                label: style.label.clone(),
+                point_size: style.size,
                 most: scene.most_lifted,
             })
         });

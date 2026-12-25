@@ -11,7 +11,7 @@ use geotiffy_core::{
 };
 
 use super::jobs::{Job, Progress};
-use super::reader::{Look, Source, Version, What};
+use super::reader::{Source, Version, What};
 use super::{App, PLACING, VIEWS, basemaps};
 
 /// The features that tiles leave out, by their number, if any.
@@ -554,11 +554,8 @@ impl App {
             })
         };
         self.reader.set_source(layer, source(None));
-        for (number, left_out) in shown.left_out.iter().enumerate() {
-            let look = left_out
-                .as_ref()
-                .and_then(|left_out| source(Some(left_out.clone())));
-            self.reader.set_look(layer, Look::View(number), look);
+        for number in 0..VIEWS {
+            self.set_view_look(layer, number);
         }
     }
 
