@@ -46,6 +46,9 @@ pub struct Arguments {
     /// The map theme of a project to draw, by its name: which layers and groups it shows, with their opacities and styles
     #[arg(long, value_name = "NAME")]
     theme: Option<String>,
+    /// A bookmark of a project, by its name: the place to draw, seen from above
+    #[arg(long, value_name = "NAME")]
+    bookmark: Option<String>,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -85,6 +88,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if arguments.theme.is_some() && !is_project {
         return Err("--theme is for a project only".into());
     }
+    if arguments.bookmark.is_some() && !is_project {
+        return Err("--bookmark is for a project only".into());
+    }
     let is_raster = !is_project && Contents::names_raster(&arguments.file, named)?;
     let (picture, layers) = if Project::is_project(&arguments.file) {
         if arguments.style.is_some() {
@@ -104,6 +110,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         }
         if let Some(theme) = &arguments.theme {
             project = project.with_theme(theme)?;
+        }
+        if let Some(bookmark) = &arguments.bookmark {
+            project = project.at_bookmark(bookmark)?;
         }
         if let Some(basemap) = basemap {
             project.add_below(below(basemap));

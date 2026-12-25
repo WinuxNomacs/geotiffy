@@ -617,6 +617,7 @@ impl Given {
                 groups: groups.collect(),
                 rows: rows.collect(),
                 themes: themes.collect::<PyResult<_>>()?,
+                bookmarks: Vec::new(),
             },
             scene,
             crs: read(self.crs)?,

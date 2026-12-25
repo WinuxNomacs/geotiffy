@@ -1663,6 +1663,65 @@ fn picture_draws_a_map_theme_of_a_project_by_its_name() {
 }
 
 #[test]
+fn picture_draws_the_place_of_a_bookmark_of_a_project_by_its_name() {
+    let (folder, path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name);
+    let draw = |source: &Path, result: &str, more: &[&str]| {
+        let output = (geotiffy()
+            .arg("picture")
+            .arg(source)
+            .arg(at(result))
+            .args(more))
+        .output()
+        .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let place =
+        json!({"west": 500_100.0, "south": 4_982_500.0, "east": 500_400.0, "north": 4_982_700.0});
+    let layers = json!([{"file": "sample.tif", "name": "Sample", "shown": true, "opacity": 1.0, "style": {"geotiffy_style": 1, "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}}}}]);
+    let at_place = json!({"geotiffy_project": 1, "crs": null, "view": place, "layers": layers});
+    let whole = json!({
+        "geotiffy_project": 7,
+        "crs": null,
+        "view": null,
+        "layers": layers,
+        "bookmarks": [{"name": "Corner", "view": place}],
+    });
+    fs::write(at("place.geotiffy"), at_place.to_string()).unwrap();
+    fs::write(at("whole.geotiffy"), whole.to_string()).unwrap();
+    assert_eq!(
+        draw(&at("place.geotiffy"), "place.png", &[]),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        draw(
+            &at("whole.geotiffy"),
+            "corner.png",
+            &["--bookmark", "Corner"]
+        ),
+        (Some(0), String::new())
+    );
+    assert_eq!(draw(&at("whole.geotiffy"), "whole.png", &[]).0, Some(0));
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    assert_eq!(read("corner.png"), read("place.png"));
+    assert_ne!(read("corner.png"), read("whole.png"));
+    let (code, errors) = draw(&at("whole.geotiffy"), "no.png", &["--bookmark", "Sky"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the project has no bookmark called Sky: it has Corner"),
+        "{errors}"
+    );
+    let (code, errors) = draw(&path, "no.png", &["--bookmark", "Corner"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("--bookmark is for a project only"),
+        "{errors}"
+    );
+    assert!(!at("no.png").exists());
+}
+
+#[test]
 fn merge_stack_fill_and_overviews_make_what_they_say() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
