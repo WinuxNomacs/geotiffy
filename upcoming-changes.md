@@ -496,6 +496,37 @@ and Python (2026-12-20).
 - A PDF of a page larger than the pixel bound; text with letters the font lacks; names with characters PDF must escape.
 - A project of version 7 opens as before.
 
+### Plan of part 1: decorations (2026-12-25)
+
+- **The core places, each output draws.** `crates/core/src/decorations.rs`: `Decorations` (scale bar, north arrow, grid, title, note,
+  each optional) gives for a view (its area, the map's system, its size in points) a `Sketch`: lines, convex fills and texts in points
+  from the top left, with notes. The core prints a sketch into a picture (`ink.rs`, `text.rs`, in strips, as labels are); the window
+  draws the same sketch with egui's painter each frame, which costs nothing while the map moves (a picture of the whole window would
+  be drawn and sent to the card at every frame). Part 5 writes the same sketch as PDF paths. Texts stand on boxes, not on halos, so
+  that egui's letters and ours need not match to the pixel.
+- **Sizes are in points;** a picture from the window counts its pixels per point, one from `picture` or Python one pixel a point, as
+  labels do.
+- **Scale bar:** its length on the ground across 100 points at the middle of the view, on the ellipsoid (`Ruler`); a length of 1, 2 or
+  5 times a power of ten that is at most a fifth of the view (kilometres from 1000 m, miles from 5280 ft, nautical miles always), in four
+  parts, black and white. Without a coordinate system in map units, and the panel says so.
+- **North arrow:** true north is the bearing of "up" at the middle of the view (`Ruler::bearing`), turned back; grid north points up.
+  Without a coordinate system it points up.
+- **Grid:** in the map's system, the lines are straight. In another system (degrees, or an EPSG code), the view's edges and inside
+  are converted to find its range (with the poles, and longitudes across the date line unwrapped), and each line is converted point by
+  point, halved where its middle leaves the straight piece by more than half a point; where a point cannot be converted the line
+  breaks. Spacing: typed, or 1, 2 or 5 times a power of ten (in degrees also 15 and 30 seconds and minutes, 15, 30 and 45 degrees) near
+  100 points apart; lines are never closer than 6 points, and a typed spacing that would be is coarsened, with a note. Coordinates on
+  boxes inside the left and bottom edges, one leaving out another it would cover; degrees as decimals or degrees, minutes and seconds,
+  with N, S, E and W.
+- **Places:** top left, top, top right, bottom left, bottom, bottom right; items in one place are stacked. At first: title top, north
+  arrow top right, scale bar bottom left, note bottom left above it.
+- **Window:** the panel "Decorations" (a button "Decorations" on the toolbar after "Whole map"), every 2D view, "Save picture"; kept in
+  projects (version 8, `decorations`); a change counts as a change of the project, a new map has none.
+- **`picture`:** a project's decorations are drawn; `--scale-bar [UNITS]`, `--north-arrow [true|grid]`, `--grid [map|degrees|EPSG]`,
+  `--grid-spacing`, `--title TEXT` and `--note TEXT` add or replace them, for a project or a file.
+- **Python:** `geotiffy.Decorations`, `ScaleBar`, `NorthArrow`, `Grid`, `Caption`; `project.decorations` and
+  `Project(..., decorations=)`.
+
 ## Planning: the map, arranged
 
 Drafted 2026-12-24, on branch `map-arranged`. What the code has today (read 2026-12-24):
