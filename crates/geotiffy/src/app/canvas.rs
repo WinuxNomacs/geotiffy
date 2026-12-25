@@ -157,6 +157,7 @@ impl App {
             if let Some(found) = self.flow_shown() {
                 found.draw_picture(&painter, window, view);
             }
+            self.draw_decorations(&painter, window, view.area(window));
             self.draw_camera_of_other(ui, &painter, window, view);
             self.use_tools(ui, &map, window, &Placing::Flat(view));
             self.use_comparing(ui, window);
@@ -802,6 +803,14 @@ impl App {
             .clicked()
         {
             self.toggling = Some(super::WHOLE_MAP);
+        }
+        let is_open = self.panels_open[super::DECORATIONS];
+        let decorations = egui::Button::new("Decorations").selected(is_open);
+        if (ui.add(decorations))
+            .on_hover_text("A scale bar, a north arrow, a grid, a title and a note over the map")
+            .clicked()
+        {
+            self.toggling = Some(super::DECORATIONS);
         }
         ui.separator();
         for (text, kind, hint) in [

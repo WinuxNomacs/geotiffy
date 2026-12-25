@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use geotiffy_core::{
-    Contents, Crs, Features, LayerContent, MapPicture, PlacedRaster, PointTable, Project,
-    ProjectLayer, Raster, Service, VectorStyle, Web,
+    Caption, Contents, Crs, DEGREES, Decorations, Features, Grid, LayerContent, MapPicture, North,
+    NorthArrow, Place, PlacedRaster, PointTable, Project, ProjectLayer, Raster, ScaleBar, Service,
+    Units, VectorStyle, Web,
 };
 
 use crate::output;
@@ -49,6 +50,82 @@ pub struct Arguments {
     /// A bookmark of a project, by its name: the place to draw, seen from above
     #[arg(long, value_name = "NAME")]
     bookmark: Option<String>,
+    /// A scale bar at the bottom left, in metric units, or as given after an equals sign: --scale-bar=imperial or nautical
+    #[arg(long, value_name = "UNITS", num_args = 0..=1, require_equals = true, default_missing_value = "metric")]
+    scale_bar: Option<String>,
+    /// A north arrow at the top right, to true north, or with --north-arrow=grid to the north of the map's grid
+    #[arg(long, value_name = "NORTH", num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    north_arrow: Option<String>,
+    /// A grid with its coordinates, in the map's coordinate system, or as given after an equals sign: --grid=degrees, or
+    /// another system by its EPSG code, such as --grid=32631
+    #[arg(long, value_name = "SYSTEM", num_args = 0..=1, require_equals = true, default_missing_value = "map")]
+    grid: Option<String>,
+    /// How far apart the lines of the grid are, in the units of its system. Without it, as suits the picture
+    #[arg(long, value_name = "NUMBER", requires = "grid")]
+    grid_spacing: Option<f64>,
+    /// A title at the top
+    #[arg(long, value_name = "TEXT")]
+    title: Option<String>,
+    /// A line of small text at the bottom left, such as who made the map and when
+    #[arg(long, value_name = "TEXT")]
+    note: Option<String>,
+}
+
+impl Arguments {
+    /// Those kept, with those asked for here in their place.
+    fn decorations(&self, kept: &Decorations) -> Result<Decorations, String> {
+        let mut decorations = kept.clone();
+        if let Some(units) = &self.scale_bar {
+            let units = Units::of_name(units).ok_or_else(|| {
+                format!("--scale-bar takes metric, imperial or nautical, and not {units}")
+            })?;
+            decorations.scale_bar = Some(ScaleBar {
+                units,
+                ..ScaleBar::default()
+            });
+        }
+        if let Some(north) = &self.north_arrow {
+            let north = North::of_name(north)
+                .ok_or_else(|| format!("--north-arrow takes true or grid, and not {north}"))?;
+            decorations.north_arrow = Some(NorthArrow {
+                north,
+                ..NorthArrow::default()
+            });
+        }
+        if let Some(system) = &self.grid {
+            let epsg = match system.as_str() {
+                "map" => None,
+                "degrees" => Some(DEGREES),
+                code => Some(code.parse().map_err(|_| {
+                    format!("--grid takes map, degrees or an EPSG code, and not {code}")
+                })?),
+            };
+            if let Some(spacing) = self.grid_spacing
+                && !(spacing.is_finite() && spacing > 0.0)
+            {
+                return Err("--grid-spacing must be a number above 0".into());
+            }
+            decorations.grid = Some(Grid {
+                epsg,
+                spacing: self.grid_spacing,
+                ..Grid::default()
+            });
+        }
+        let caption = |text: &str, place| Caption {
+            text: text.to_owned(),
+            place,
+        };
+        if let Some(title) = &self.title {
+            decorations.title = Some(caption(title, Place::Top));
+        }
+        if let Some(note) = &self.note {
+            decorations.note = Some(caption(note, Place::BottomLeft));
+        }
+        match decorations.mistake() {
+            Some(mistake) => Err(mistake),
+            None => Ok(decorations),
+        }
+    }
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -114,6 +191,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         if let Some(bookmark) = &arguments.bookmark {
             project = project.at_bookmark(bookmark)?;
         }
+        project.arranged.decorations = arguments.decorations(&project.arranged.decorations)?;
         if let Some(basemap) = basemap {
             project.add_below(below(basemap));
         }
@@ -145,7 +223,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 layer,
             },
         };
-        let project = Project {
+        let mut project = Project {
             arranged: Default::default(),
             views: Default::default(),
             scene: None,
@@ -153,14 +231,16 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             view: None,
             layers: [file].into_iter().chain(basemap.map(below)).collect(),
         };
+        project.arranged.decorations = arguments.decorations(&Decorations::default())?;
         let go_on = &mut |_| ControlFlow::Continue(());
         (project.draw(size, &web(), &own, go_on)?, Vec::new())
     } else {
         let raster = Raster::open_layer(&arguments.file, named)?;
         let layer = raster.info().layer.clone();
         let style = raster.style(arguments.style.as_deref())?;
+        let decorations = arguments.decorations(&Decorations::default())?;
         match basemap {
-            None => {
+            None if decorations.is_empty() => {
                 let raster = PlacedRaster::new(raster, None)?;
                 let picture = MapPicture {
                     drawing: raster.draw_whole(&style, size)?,
@@ -169,14 +249,15 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 };
                 (picture, Vec::new())
             }
-            Some(service) => {
-                let Some(crs) = raster.info().crs.clone() else {
+            basemap => {
+                let crs = raster.info().crs.clone();
+                if crs.is_none() && basemap.is_some() {
                     return Err(format!(
                         "cannot draw a basemap under {}: it has no coordinate system",
                         arguments.file.display()
                     )
                     .into());
-                };
+                }
                 let file = ProjectLayer {
                     scales: Default::default(),
                     shade: None,
@@ -190,14 +271,15 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                     },
                 };
                 drop(raster);
-                let project = Project {
+                let mut project = Project {
                     arranged: Default::default(),
                     views: Default::default(),
                     scene: None,
-                    crs: Some(crs),
+                    crs,
                     view: None,
-                    layers: vec![file, below(service)],
+                    layers: [file].into_iter().chain(basemap.map(below)).collect(),
                 };
+                project.arranged.decorations = decorations;
                 let go_on = &mut |_| ControlFlow::Continue(());
                 (project.draw(size, &web(), &own, go_on)?, Vec::new())
             }

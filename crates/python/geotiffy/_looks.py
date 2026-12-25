@@ -24,7 +24,7 @@ class RoughPicture(UserWarning):
 
 
 class IncompletePicture(UserWarning):
-    """A picture lacks tiles of a basemap, or all of one."""
+    """A picture lacks tiles of a basemap, or all of one, or a decoration that could not be drawn as asked."""
 
 
 @dataclass(frozen=True)

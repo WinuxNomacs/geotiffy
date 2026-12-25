@@ -126,6 +126,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Whole map:** "Whole map" on the toolbar opens a panel with every layer shown, small, and the place of each view on it, the view in
   use in the colour of selection and a 3D view's camera as a dot with a line to where it looks. A click or a drag there moves the view in
   use, keeping its scale. It is drawn again when the map changes.
+- **Decorations:** "Decorations" on the toolbar opens a panel that puts a scale bar (metric, imperial or nautical), a north arrow (to true
+  or grid north), a grid with its coordinates (in the map's coordinate system, in degrees, or in another by its EPSG code, as lines or
+  crosses), a title and a note over each flat view, each in a corner or the middle of an edge of its choice. Saved pictures show them, and
+  projects keep them (version 8). `geotiffy picture` draws those of a project, and `--scale-bar`, `--north-arrow`, `--grid`,
+  `--grid-spacing`, `--title` and `--note` add or replace them. In Python, `project.decorations` holds a `geotiffy.Decorations` of a
+  `ScaleBar`, a `NorthArrow`, a `MapGrid` and a `Caption` for each of the title and the note.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

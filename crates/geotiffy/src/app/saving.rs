@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Area, Basemap, Crs, Drawn, LineFile, PROJECT_ENDING, Picture, PlacedFeatures, PlacedRaster,
-    STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
+    Area, Basemap, Crs, Decorations, Drawn, LineFile, PROJECT_ENDING, Picture, PlacedFeatures,
+    PlacedRaster, STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
 };
 
 use super::downloads::SharedWeb;
@@ -24,8 +24,9 @@ pub struct Order {
     pub height: usize,
     /// An upright or level line between two layers that are compared, as its ends on the map.
     pub line: Option<[(f64, f64); 2]>,
-    /// Pixels per point, for the width of the line.
+    /// Pixels per point, for the width of the line and the size of the decorations.
     pub scale: f32,
+    pub decorations: Decorations,
 }
 
 pub struct Part {
@@ -177,6 +178,8 @@ pub struct Drawing {
     pub missing: String,
     /// Some layer had no overviews yet.
     pub is_rough: bool,
+    /// What the decorations could not show as asked.
+    pub notes: Vec<String>,
 }
 
 /// Draws the map again from the files.
@@ -273,11 +276,22 @@ pub fn draw(order: &Order) -> Result<Drawing, String> {
     if let Some(line) = order.line {
         draw_line(&mut drawing.picture, &order.area, line, order.scale);
     }
+    let mut notes = Vec::new();
+    if !order.decorations.is_empty() {
+        let size = (
+            order.width as f32 / order.scale,
+            order.height as f32 / order.scale,
+        );
+        let sketch = (order.decorations).sketch(order.area, order.map.as_ref(), size);
+        sketch.print_over(&mut drawing.picture, order.scale);
+        notes = sketch.notes;
+    }
     Ok(Drawing {
         picture: drawing.picture,
         credits,
         missing,
         is_rough: drawing.is_rough,
+        notes,
     })
 }
 
@@ -288,6 +302,7 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
         credits,
         missing,
         is_rough,
+        notes,
     } = draw(order)?;
     let files = order.layers.iter().filter_map(|part| match &part.content {
         Content::Raster(file, ..) => Some(file.path()),
@@ -303,8 +318,11 @@ pub fn save(order: &Order, file: &Path, overwrite: bool) -> Result<String, Strin
         false => "",
     };
     let credit = credit_note(&credits);
+    let notes: String = (notes.iter())
+        .map(|note| format!(" {}.", super::table::sentence(note)))
+        .collect();
     Ok(format!(
-        "Saved {}, {} x {} pixels.{rough}{missing}{credit}",
+        "Saved {}, {} x {} pixels.{rough}{missing}{notes}{credit}",
         file.display(),
         order.width,
         order.height

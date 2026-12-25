@@ -125,6 +125,7 @@ impl App {
             height,
             line: None,
             scale: pixels_per_point,
+            decorations: Default::default(),
         };
         let seen = Seen {
             area,

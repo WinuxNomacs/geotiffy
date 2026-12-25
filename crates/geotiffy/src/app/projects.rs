@@ -743,6 +743,7 @@ impl App {
             false => arranged_of(&self.map, &entries),
         };
         arranged.bookmarks = self.bookmarks.clone();
+        arranged.decorations = self.decorating.decorations.clone();
         let layers = entries.into_iter().zip(places).zip(shades);
         let layers = layers.map(|((entry, places), shade)| {
             let mut layer = entry.layer;
@@ -986,6 +987,7 @@ impl App {
         self.map.set_themes(Vec::new());
         self.bookmarks.clear();
         self.bookmark_renaming = None;
+        self.decorating.set(Default::default());
         self.set_project(None, context);
     }
 
@@ -1013,6 +1015,7 @@ impl App {
         };
         let saved = next.project.clone();
         self.bookmarks = saved.arranged.bookmarks.clone();
+        self.decorating.set(saved.arranged.decorations.clone());
         self.waiting_scene = next.project.scene;
         self.open_views(&saved.views, saved.view);
         // Empty at first: the layers go into them as they open.

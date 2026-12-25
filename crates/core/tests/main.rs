@@ -12,6 +12,7 @@ mod contour_lines;
 mod contours;
 mod converting;
 mod datums;
+mod decorations;
 mod densities_and_distance;
 mod drawing;
 mod drone_survey;

@@ -173,6 +173,19 @@ hills small and a framed rectangle where the view is (`whole-map.png`), its size
 of the hills after a click there, and the rectangle with it (`whole-map-clicked.png`); and in 3D, a dot with a line to where the camera looks
 in place of the rectangle (`whole-map-3d.png`). Run it again with `-Warp` into another `-Out` folder.
 
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/decorations.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect the panel "Decorations" on the right with five check boxes, all off, and a line under the title of the panel saying where they
+are drawn (`decorations-panel.png`). Then (`decorations.png`) the title "Hills" on a white box at the top middle of the map, a north
+arrow at the top right with an upright "N", a scale bar at the bottom left in black and white parts with "0" and a length in ft or mi,
+the note "Made with Geotiffy" above it, and grey lines of the grid with their degrees in minutes (such as `3°01'E` and `45°N`) on white
+boxes along the bottom and left edges, none of the texts leaving its box; the panel lists each one's settings under it. With "Crosses
+only", small crosses in place of the lines (`decorations-crosses.png`). "decorated.png exists: True", and that picture shows the same
+over the hills. In 3D (`decorations-3d.png`), the map has none of them and the panel says "The 3D view shows none of them." Run it
+again with `-Warp` into another `-Out` folder.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >

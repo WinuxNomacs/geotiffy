@@ -1722,6 +1722,108 @@ fn picture_draws_the_place_of_a_bookmark_of_a_project_by_its_name() {
 }
 
 #[test]
+fn picture_draws_decorations_asked_for_or_kept_in_a_project_and_refuses_ones_that_make_no_sense() {
+    let (folder, path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name);
+    let draw = |source: &Path, result: &str, more: &[&str]| {
+        let output = (geotiffy()
+            .arg("picture")
+            .arg(source)
+            .arg(at(result))
+            .args(more))
+        .output()
+        .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let asked = [
+        "--scale-bar=imperial",
+        "--north-arrow",
+        "--grid=degrees",
+        "--title",
+        "Sample",
+        "--note",
+        "Made by a test",
+    ];
+    assert_eq!(draw(&path, "plain.png", &[]), (Some(0), String::new()));
+    assert_eq!(draw(&path, "asked.png", &asked), (Some(0), String::new()));
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    assert_ne!(read("plain.png"), read("asked.png"));
+    // The same, kept in a project: the options add to what it keeps, or take the place of it.
+    let layers = json!([{"file": "sample.tif", "name": "Sample", "shown": true, "opacity": 1.0, "style": {"geotiffy_style": 1, "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}}}}]);
+    let project = |decorations: Value| json!({"geotiffy_project": 8, "crs": null, "view": null, "layers": layers, "decorations": decorations});
+    let kept = json!({
+        "scale_bar": {"units": "imperial", "place": "bottom-left"},
+        "north_arrow": {"north": "true", "place": "top-right"},
+        "grid": {"epsg": 4326},
+        "title": {"text": "Sample", "place": "top"},
+        "note": {"text": "Made by a test", "place": "bottom-left"},
+    });
+    fs::write(at("kept.geotiffy"), project(kept).to_string()).unwrap();
+    fs::write(at("bare.geotiffy"), project(json!({})).to_string()).unwrap();
+    let other = json!({"scale_bar": {"units": "nautical", "place": "top-left"}});
+    fs::write(at("other.geotiffy"), project(other).to_string()).unwrap();
+    assert_eq!(
+        draw(&at("kept.geotiffy"), "kept.png", &[]),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        draw(&at("bare.geotiffy"), "bare.png", &asked),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        draw(&at("other.geotiffy"), "other.png", &asked),
+        (Some(0), String::new())
+    );
+    assert_eq!(read("kept.png"), read("bare.png"));
+    assert_eq!(read("kept.png"), read("other.png"));
+    // What could not be drawn as asked is said.
+    let (code, errors) = draw(
+        &path,
+        "fine.png",
+        &["--grid=32631", "--grid-spacing", "0.001"],
+    );
+    assert_eq!(code, Some(0));
+    assert!(errors.contains("note: the grid is drawn every"), "{errors}");
+    for (more, expected) in [
+        (
+            &["--scale-bar=furlongs"][..],
+            "--scale-bar takes metric, imperial or nautical, and not furlongs",
+        ),
+        (
+            &["--north-arrow=magnetic"],
+            "--north-arrow takes true or grid, and not magnetic",
+        ),
+        (
+            &["--grid=elsewhere"],
+            "--grid takes map, degrees or an EPSG code, and not elsewhere",
+        ),
+        (
+            &["--grid", "--grid-spacing", "0"],
+            "--grid-spacing must be a number above 0",
+        ),
+        (&["--grid-spacing", "5"], "--grid"),
+        (
+            &["--title", &"a".repeat(501)],
+            "the title is longer than 500 characters",
+        ),
+    ] {
+        let (code, errors) = draw(&path, "no.png", more);
+        assert_eq!(
+            code,
+            Some(if more == ["--grid-spacing", "5"] {
+                2
+            } else {
+                1
+            }),
+            "{more:?}"
+        );
+        assert!(errors.contains(expected), "{more:?}: {errors}");
+    }
+    assert!(!at("no.png").exists());
+}
+
+#[test]
 fn merge_stack_fill_and_overviews_make_what_they_say() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

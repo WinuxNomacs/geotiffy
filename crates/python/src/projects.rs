@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Features, Formula, LEAST_SHARE,
-    LayerContent, MapPicture, PointTable, Project, ProjectGroup, ProjectLayer, ProjectRow,
-    ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView,
-    Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer, VectorStyle,
+    Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Decorations, Features, Formula,
+    LEAST_SHARE, LayerContent, MapPicture, PointTable, Project, ProjectGroup, ProjectLayer,
+    ProjectRow, ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales,
+    SecondView, Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer,
+    VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -31,6 +32,8 @@ pub struct Given {
     themes: Vec<GivenTheme>,
     views: ViewsOf,
     bookmarks: Vec<BookmarkOf>,
+    /// As the text that a project file holds, or `None` for none.
+    decorations: Option<String>,
 }
 
 /// The views of a project that the window saved, which Python keeps as they are: the map theme of the first, and the second
@@ -489,6 +492,7 @@ pub struct Loaded {
     themes: Vec<LoadedTheme>,
     views: ViewsOf,
     bookmarks: Vec<LoadedBookmark>,
+    decorations: Option<String>,
 }
 
 #[derive(IntoPyObject)]
@@ -675,6 +679,10 @@ impl Given {
                 bookmarks: (self.bookmarks.into_iter())
                     .map(BookmarkOf::bookmark)
                     .collect::<PyResult<_>>()?,
+                decorations: match &self.decorations {
+                    Some(text) => Decorations::from_json(text).map_err(failed)?,
+                    None => Decorations::default(),
+                },
             },
             scene,
             crs: read(self.crs)?,
@@ -778,6 +786,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         themes,
         views: views_of(&project.views),
         bookmarks,
+        decorations: (!arranged.decorations.is_empty()).then(|| arranged.decorations.to_json()),
     };
     Ok((loaded, computers))
 }

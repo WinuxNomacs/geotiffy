@@ -122,6 +122,7 @@ geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles
 geotiffy picture survey.geotiffy ground.png --theme Ground   # as one of its map themes shows it
 geotiffy picture survey.geotiffy site.png --bookmark Site     # the place of one of its bookmarks
+geotiffy picture elevation.tif print.png --scale-bar --north-arrow --grid=degrees --title "Hills"   # decorations over the map
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
@@ -259,6 +260,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Bookmarks" on the toolbar keeps the place of the view in use under a name, its camera too in 3D, to go back to with a click; projects
   keep them, and `geotiffy picture --bookmark NAME` draws one. "Whole map" shows every layer small, with the place of each view on it,
   and a click or a drag there moves the view in use.
+- "Decorations" on the toolbar puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
+  corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
