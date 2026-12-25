@@ -65,7 +65,7 @@ geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged 
 geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--overwrite]
-geotiffy picture map.geotiffy map.png [--size ...] [--basemap ...] [--other-computers] [--overwrite]
+geotiffy picture map.geotiffy map.png [--theme NAME] [--size ...] [--basemap ...] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
@@ -1745,6 +1745,8 @@ the project itself lies on does not count.
   that names none. A basemap needs it. For a raster or a project it is an error.
 - `--layer`: the name of the layer or raster to draw of a GeoPackage, KML, KMZ or GPX file. For other files and for a project it is an error.
 - `--other-computers`: opens the files of a project that lie on other computers. Give it only for a project you trust.
+- `--theme NAME`: draws a project as one of its map themes shows it (see [Projects](#projects)), without changing the file. A name that
+  the project has no theme of is an error that lists those it has. For a file it is an error.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 
 Tiles of a basemap are kept on the disk and used again while their service says they are fresh, so a tile is downloaded once:
@@ -1781,7 +1783,10 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 }
 ```
 
-- `layers` go from the top down, at most 1000.
+- `layers` go from the top down, at most 1000, and groups of them: `{ "group": { "name": "Survey", "shown": true, "open": true,
+  "layers": [...] } }` holds layers and other groups, at most 32 inside each other. A hidden group hides all that is inside it, and `open`
+  says whether the window lists what is inside it. A group may be empty. Everywhere else, `layer` counts the layers from the top, from 1,
+  also those inside groups, and groups are counted from the top, from 1, also those inside other groups.
 - `file` is relative to the project's folder, with forward slashes, for a file inside that folder, and the full name for any other.
 - `crs` is the map's coordinate system, as PROJJSON in `definition`, or else by its `epsg` code alone. `null` lets the first layer set it.
 - `view` is the part of the map in view, in its coordinate system, or `null`.
@@ -1850,7 +1855,12 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   heights, from `distance` metres away, `heading` degrees clockwise from north, and `tilt` degrees from straight down (at most about 83).
   `exaggeration` (0.1 to 20) raises the heights, and `light` lights the ground as a relief. The window opens such a project in 3D;
   `picture` draws its map from above.
-- A project with a layer kept to some scales is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- `themes` are map themes, each under its own name: `"themes": [{ "name": "Ground", "layers": [{ "layer": 1, "shown": true, "opacity": 0.5,
+  "style": {...} }, { "layer": 2, "shown": false, "opacity": 1, "look": {...} }], "groups": [{ "group": 1, "shown": false }] }]`, at most
+  1000. A theme says which layers are shown, with their opacity and the `style` of a raster or the `look` of points, lines and polygons
+  (as `vector` has it, without `crs`, `table` and `layer`); without either, a layer keeps its own. A layer that a theme does not name is
+  hidden by it, and a group that it does not name stays as it is. Each layer and group is named once, and the style suits the layer.
+- A project with a layer kept to some scales, groups or map themes is version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

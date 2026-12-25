@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 33, **addresses)
+        script = run_examples("docs/python.md", 34, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -120,7 +120,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "directions.tif",
         "doubled.tif",
     ]
-    results += ["drained.tif", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif", "near.tif"]
+    results += ["drained.tif", "everything.png", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
+    results += ["near.tif"]
     results += ["heat.tif", "to-class-3.tif", "to-points.tif"]
     results += ["fields-with-heights.gpkg", "points-over-surface.gpkg", "points-with-surface.gpkg"]
     results += [
@@ -153,6 +154,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     ]
     results += [
         "surface.png",
+        "survey.geotiffy",
         "survey.tif",
         "town.png",
         "verges.gpkg",
@@ -172,6 +174,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert [layer.name for layer in script["shaded"].layers] == ["surface - 100", "Hillshade of surface", "surface"]
     assert script["lit"].layers[0].shade is script["heights"]
     assert script["picture"].shape == (1000, 1000, 4)
+    assert list(geotiffy.open_project("survey.geotiffy").themes) == ["Everything", "Fields"]
     # Flat ground, all seen.
     assert script["visible"].seen_area > 0 and script["visible"].unseen_area == 0 and script["sight"].seen
     # Over 1200 x 1500 pixels, in tiles of 1024.
