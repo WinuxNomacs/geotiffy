@@ -244,6 +244,8 @@ struct App {
     waiting_live: Vec<projects::Queued>,
     /// The layers of the project that was opened last, by their places in it.
     project_places: HashMap<usize, LayerId>,
+    /// The groups of the project being opened, by their places in it.
+    project_groups: Vec<geotiffy_core::GroupId>,
     /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
     waiting_shades: Vec<(LayerId, usize, Shade)>,
     /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
@@ -493,6 +495,7 @@ impl App {
             opening_layer: None,
             waiting_live: Vec::new(),
             project_places: HashMap::new(),
+            project_groups: Vec::new(),
             waiting_shades: Vec::new(),
             waiting_scene: None,
             loading_project: None,

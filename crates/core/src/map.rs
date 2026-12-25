@@ -53,7 +53,7 @@ impl Group {
 }
 
 /// What a row of the list of layers holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Listed {
     Layer(LayerId),
     Group(GroupId),
@@ -545,6 +545,29 @@ impl Map {
         true
     }
 
+    /// Arranges the list of layers anew, as a project has it: each layer and each group once, any depth only inside a group
+    /// above. Rows that break this change nothing, and the answer is `false`.
+    pub fn set_rows(&mut self, rows: Vec<RowAt>) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut deepest = 0;
+        for at in &rows {
+            let is_known = match at.row {
+                Listed::Layer(id) => self.layer(id).is_some(),
+                Listed::Group(id) => self.group(id).is_some(),
+            };
+            if !is_known || !seen.insert(at.row) || at.depth > deepest {
+                return false;
+            }
+            deepest = at.depth + usize::from(matches!(at.row, Listed::Group(_)));
+        }
+        if seen.len() != self.layers.len() + self.groups.len() {
+            return false;
+        }
+        self.rows = rows;
+        self.follow_rows();
+        true
+    }
+
     fn place_of(&self, row: Listed) -> Option<usize> {
         self.rows.iter().position(|at| at.row == row)
     }
@@ -928,5 +951,30 @@ mod tests {
         assert_eq!((rows(&map), map.crs()), ("[empty]".into(), None));
         map.remove_group(empty);
         assert!(map.rows().is_empty());
+    }
+
+    #[test]
+    fn rows_set_anew_hold_each_layer_and_group_once_and_go_deeper_only_in_a_group() {
+        let mut map = Map::default();
+        let b = map.add("b", data(None));
+        let a = map.add("a", data(None));
+        let group = map.add_group("g");
+        map.show_group(group, false);
+        let at = |row, depth| RowAt { row, depth };
+        let (a, b, g) = (Listed::Layer(a), Listed::Layer(b), Listed::Group(group));
+        for wrong in [
+            vec![at(a, 0), at(g, 0)],
+            vec![at(a, 0), at(g, 0), at(b, 0), at(a, 0)],
+            vec![at(a, 0), at(b, 1), at(g, 0)],
+            vec![at(g, 1), at(a, 0), at(b, 0)],
+        ] {
+            assert!(!map.set_rows(wrong.clone()), "{wrong:?}");
+            assert_eq!(rows(&map), "[g] a b");
+        }
+        assert!(map.set_rows(vec![at(b, 0), at(g, 0), at(a, 1)]));
+        assert_eq!(
+            (rows(&map), names(&map), drawn(&map)),
+            ("b [g] .a".into(), "ba".into(), "b".into())
+        );
     }
 }
