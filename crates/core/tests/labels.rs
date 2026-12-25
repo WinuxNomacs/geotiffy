@@ -139,6 +139,7 @@ fn a_project_keeps_the_labels_of_its_layers_and_draws_them() {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
                 file: file.clone(),

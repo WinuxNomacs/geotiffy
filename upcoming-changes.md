@@ -468,6 +468,19 @@ Progress (on `map-arranged`):
   `check-window` passed on Windows (exit 0x0; `press-buttons.ps1` now measures a line that turns, which showed "Bearing 180.13°,
   south" and "Angle 90.00°"). Full suites passed on Windows (1510, Python 241) and in el9 (1507, Python 249). Merged into `main`.
   Next: part 2, layers shown by scale, on branch `map-arranged-2`.
+- **Built and tested, 2026-12-24 (on `map-arranged-2`, not yet merged): part 2, layers shown by scale.** `Scales` and
+  `Layer::is_seen_at` (`crates/core/src/map.rs`), `Ruler::scale` (the ground under 100 points of a window, 96 dpi, in the middle;
+  `crates/core/src/ruler.rs`, moved from the status bar), projects at version 7 with `scales` per layer, and `draw_placed` leaving out
+  what is not drawn at the picture's scale (`crates/core/src/project.rs`). The window: "Scales" in the "..." menu of a layer opens
+  "Closest: 1:" and "Farthest: 1:" in its row, each with "Now", and "Every scale" and "Done" (in the row, as a menu closes when its
+  text field is clicked); a layer outside its scales is left out of the map, 3D, labels, selection, snapping, clicks and the credits,
+  and its row says "Not drawn at this scale: only ..." (`app/layers.rs`, `App::scale_now` in `app/mod.rs`: in 3D at the camera's
+  target). Python: `Layer(..., scales=(closest, farthest))`. Choices: both ends included; on a map of no known scale, every layer
+  is drawn; a layer not drawn still counts for the part of the map a picture shows. Tests: `scales_take_in_both_their_ends...` (map.rs),
+  `the_scale_is_that_on_the_ground_in_any_projection` (map_tools.rs), `a_layer_is_drawn_only_at_its_scales...` (projects.rs), the
+  window's `a_layer_is_drawn_only_between_the_scales_typed_in_its_menu` (map.rs) and `the_scale_of_the_3d_view...` (scene3d.rs),
+  Python `test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps` and a live layer's scales kept. 14 breaks seen to fail at
+  their own assertions. clippy, fmt, ruff and mypy clean. Next: check-window, the full suites, merge.
 
 ## Planning: vector layers, editing and analysis
 

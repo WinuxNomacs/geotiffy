@@ -168,8 +168,9 @@ impl App {
             (5.0, Color32::from_black_alpha(170)),
             (2.5, Color32::from_rgb(255, 214, 0)),
         ];
+        let scale = self.scale_now();
         let seen: Vec<LayerId> = (self.map.layers().iter().rev())
-            .filter(|layer| layer.is_visible && layer.opacity > 0.0)
+            .filter(|layer| layer.is_seen_at(scale))
             .map(|layer| layer.id())
             .collect();
         for layer in seen {

@@ -301,6 +301,7 @@ struct App {
     finding: Option<(LayerId, Job<Result<Style, String>>)>,
     to_find: VecDeque<(LayerId, Option<Area>)>,
     renaming: layers::Renaming,
+    scales_typed: layers::ScalesTyped,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -315,8 +316,6 @@ struct App {
     ruler: Option<(Option<Crs>, Ruler)>,
     /// What the coordinate system beside it is made for, which a basemap can show.
     world: Option<(Crs, Option<Area>)>,
-    /// The scale of the view beside it.
-    scale: Option<(View, Option<f64>)>,
     /// The place on the map under the pointer, in the last frame.
     pointer: Option<(f64, f64)>,
     /// Whether something else than the map got the keys in the last frame.
@@ -535,6 +534,7 @@ impl App {
             finding: None,
             to_find: VecDeque::new(),
             renaming: None,
+            scales_typed: None,
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -543,7 +543,6 @@ impl App {
             about_file: None,
             ruler: None,
             world: None,
-            scale: None,
             pointer: None,
             had_keys: false,
             measuring: None,
@@ -742,8 +741,11 @@ impl App {
         let opening = opening.chain(self.opening_vector.iter().map(|it| it.file.as_path()));
         let of_project = (self.project_layers.iter()).filter_map(|queued| queued.layer.file());
         let lent = self.lent_styles();
+        let scale = self.scale_now();
         layers::Panel {
             lent,
+            scale,
+            scales_typed: &mut self.scales_typed,
             opening: opening
                 .chain(of_project)
                 .chain(self.waiting.iter().map(PathBuf::as_path))
@@ -791,20 +793,29 @@ impl App {
         }
     }
 
+    /// How many times smaller than the earth the map is shown now: in the middle of the flat map, or where the camera of
+    /// the 3D view looks. `None` on a map without a place on the earth.
+    pub(super) fn scale_now(&self) -> Option<f64> {
+        let ruler = &self.ruler.as_ref()?.1;
+        if let Some(scene) = &self.scene {
+            let camera = scene.camera;
+            let units =
+                (scene.in_sight.as_ref())?.scale_at(self.canvas, camera.target, camera.height);
+            return ruler.scale(camera.target, units);
+        }
+        let view = self.view?;
+        ruler.scale(view.centre, view.scale)
+    }
+
     fn show_status(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
-        let is_known = |(view, _): &(View, Option<f64>)| Some(*view) == self.view;
-        if !self.scale.as_ref().is_some_and(is_known) {
-            let scale = |view| (view, ruler.and_then(|ruler| status::scale(ruler, view)));
-            self.scale = self.view.map(scale);
-        }
         let status = status::Status {
             pointer: self.pointer,
             height: (self.scene.as_ref()).and_then(|scene| scene.pointed.map(|(_, height)| height)),
             view: self.view,
             crs: self.shown_crs(),
             ruler,
-            scale: self.scale.and_then(|(_, scale)| scale),
+            scale: self.scale_now(),
         };
         status.show(ui, actions);
     }
@@ -817,7 +828,6 @@ impl App {
             // A system that is incomplete has no place on the earth: then the map is flat.
             let ruler = Ruler::new(crs.as_ref()).or_else(|_| Ruler::new(None));
             self.ruler = ruler.ok().map(|ruler| (crs, ruler));
-            self.scale = None;
         }
         let has_basemap =
             |layer: &geotiffy_core::Layer| matches!(layer.data, LayerData::Basemap(_));
@@ -2336,8 +2346,9 @@ impl App {
 
     /// The layers that can be seen, from the top down.
     fn visible(&self) -> impl Iterator<Item = (&geotiffy_core::Layer, &Shown)> {
+        let scale = self.scale_now();
         (self.map.layers().iter())
-            .filter(|layer| layer.is_visible && layer.opacity > 0.0)
+            .filter(move |layer| layer.is_seen_at(scale))
             .filter_map(|layer| Some((layer, self.shown.get(&layer.id())?)))
             .filter(|(_, shown)| shown.position.is_ok())
     }
@@ -2373,7 +2384,8 @@ impl App {
                 },
             })
         };
-        let is_seen = |layer: &&geotiffy_core::Layer| layer.is_visible && layer.opacity > 0.0;
+        let shown_at = self.scale_now();
+        let is_seen = |layer: &&geotiffy_core::Layer| layer.is_seen_at(shown_at);
         let vectors = (self.map.layers().iter().filter(is_seen)).filter_map(asked);
         let vectors = vectors.collect();
         let degrees = (self.ruler.as_ref()).and_then(|(_, ruler)| ruler.longitude_latitude(place));
@@ -2426,7 +2438,8 @@ impl App {
             })
         };
         let layers = self.map.layers().iter().rev();
-        let layers = layers.filter(|layer| layer.is_visible && layer.opacity > 0.0);
+        let scale = self.scale_now();
+        let layers = layers.filter(|layer| layer.is_seen_at(scale));
         Some(saving::Order {
             layers: layers.filter_map(part).collect(),
             web: self.basemaps.web.clone(),
@@ -2466,13 +2479,13 @@ impl App {
                 .chain(self.vector_files().map(|(_, path)| path))
                 .collect();
             let mut credits: Vec<String> = Vec::new();
+            let scale = self.scale_now();
             for layer in self.map.layers() {
                 let LayerData::Basemap(basemap) = &layer.data else {
                     continue;
                 };
                 let credit = &basemap.service.credit;
-                let is_seen = layer.is_visible
-                    && layer.opacity > 0.0
+                let is_seen = layer.is_seen_at(scale)
                     && (self.basemaps)
                         .hidden(layer.id(), &basemap.service, self.shown_crs())
                         .is_none();

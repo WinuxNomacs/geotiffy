@@ -244,6 +244,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
     let crs = Crs::from_epsg(UTM).unwrap();
     let layers = vec![
         ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
                 file: areas,
@@ -257,6 +258,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
             opacity: 0.75,
         },
         ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::File {
                 style: geotiffy_core::Raster::open(&hills)

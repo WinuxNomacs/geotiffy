@@ -1,5 +1,7 @@
 //! Opening files, layers, overviews, the map, clicks on it, measuring, and saving a picture.
 
+use geotiffy_core::Scales;
+
 use super::*;
 
 #[test]
@@ -351,6 +353,96 @@ fn values_that_cannot_be_read_say_why_beside_those_that_can() {
     wait(&mut window, "the values", is_quiet);
     window.get_by_label_contains("cannot open");
     window.get_by_label("Band 1");
+}
+
+#[test]
+fn a_layer_is_drawn_only_between_the_scales_typed_in_its_menu() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write(&at("one.tif"), "ZSTD");
+    test_files::write(&at("two.tif"), "ZSTD");
+    let mut window = open(&[&at("one.tif"), &at("two.tif")]);
+    wait(&mut window, "the layers", is_quiet);
+    let (two, one) = {
+        let layers = app(&mut window).map.layers();
+        (layers[0].id(), layers[1].id())
+    };
+    let scale = app(&mut window).scale_now().unwrap();
+    let farthest = (scale / 2.0).round();
+    let type_in = |window: &mut Window, field: &str, text: &str| {
+        window.get_by_label(field).click();
+        window.step();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.get_by_label(field).type_text(text);
+        window.run_steps(2);
+    };
+    let pictures = |window: &mut Window| {
+        app(window).tiles.clear();
+        window.run_steps(2);
+        wait(window, "the tiles", is_quiet);
+        let tiles = &app(window).tiles;
+        (tiles.pictures(two), tiles.pictures(one))
+    };
+    click(&mut window, "More for two");
+    click(&mut window, "Scales");
+    type_in(&mut window, "Farthest: 1:", &format!("1:{farthest}"));
+    let scales = |window: &mut Window| app(window).map.layers()[0].scales;
+    assert_eq!(
+        scales(&mut window),
+        Scales {
+            closest: None,
+            farthest: Some(farthest)
+        }
+    );
+    window.get_by_label_contains(&format!("only up to 1:{farthest}"));
+    let (of_two, of_one) = pictures(&mut window);
+    assert!(of_two == 0 && of_one > 0, "{of_two}, {of_one}");
+    assert_eq!(app(&mut window).order(1.0).unwrap().layers.len(), 1);
+
+    // Closer than the farthest, it is drawn.
+    app(&mut window).view.as_mut().unwrap().scale /= 4.0;
+    window.run_steps(2);
+    let (of_two, _) = pictures(&mut window);
+    assert!(of_two > 0);
+    assert!(
+        window
+            .query_by_label_contains("Not drawn at this scale")
+            .is_none()
+    );
+    assert_eq!(app(&mut window).order(1.0).unwrap().layers.len(), 2);
+    click(&mut window, "Closest: now");
+    let now = app(&mut window).scale_now().unwrap();
+    let closest = scales(&mut window).closest.unwrap();
+    assert!((closest / now - 1.0).abs() < 0.01, "{closest}, {now}");
+    assert_eq!(scales(&mut window).farthest, Some(farthest));
+
+    // What makes no sense is said, and changes nothing.
+    let kept = scales(&mut window);
+    for (field, text, mistake) in [
+        (
+            "Farthest: 1:",
+            "a lot",
+            "A scale is a number, such as 25000 for 1:25000.",
+        ),
+        (
+            "Farthest: 1:",
+            "10",
+            "The closest scale is the smaller number.",
+        ),
+        ("Closest: 1:", "0", "A scale is a number above 0."),
+    ] {
+        type_in(&mut window, field, text);
+        window.get_by_label(mistake);
+        assert_eq!(scales(&mut window), kept);
+    }
+    click(&mut window, "Every scale");
+    assert_eq!(scales(&mut window), Scales::default());
+    assert_eq!(
+        window.get_by_label("Farthest: 1:").value().as_deref(),
+        Some("")
+    );
+    click(&mut window, "Done");
+    assert!(window.query_by_label("Farthest: 1:").is_none());
 }
 
 #[test]

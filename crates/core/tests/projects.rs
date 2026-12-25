@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use geotiffy_core::{
     Area, Basemap, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula, In3d, Key,
     LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster, PointShape,
-    Project, ProjectLayer, ProjectScene, Quantity, Raise, Ramp, Raster, Recipe, Separator, Service,
-    Shade, Split, Statistic, Style, TableColumn, TableReading, Terrain, Tiles, VectorStyle, Web,
-    convert_points, draw_map,
+    Project, ProjectLayer, ProjectScene, Quantity, Raise, Ramp, Raster, Recipe, Scales, Separator,
+    Service, Shade, Split, Statistic, Style, TableColumn, TableReading, Terrain, Tiles,
+    VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -41,6 +41,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         }),
         layers: vec![
             ProjectLayer {
+                scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
                     style: style(&top, Ramp::Batlow),
@@ -52,6 +53,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 opacity: 0.5,
             },
             ProjectLayer {
+                scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
                     style: style(&below, Ramp::Viridis),
@@ -136,7 +138,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 7.into()),
+            changed(&|it| it["geotiffy_project"] = 8.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -443,6 +445,86 @@ fn a_project_draws_its_shown_layers_in_order_over_its_view() {
 }
 
 #[test]
+fn a_layer_is_drawn_only_at_its_scales_and_only_then_older_programs_refuse_the_project() {
+    let (folder, file, mut project) = survey();
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(document["geotiffy_project"].as_u64().unwrap() < 7);
+    assert!(document["layers"][0].get("scales").is_none());
+
+    let web = Web::new(None);
+    // Of the same size, which hiding the finest layer would change.
+    let draw = |project: &Project, side: usize| {
+        let drawn = project.draw(PictureSize::Exactly(side, side), &web, &[], &mut go_on);
+        drawn.unwrap().drawing.picture
+    };
+    let mut without_hills = project.clone();
+    without_hills.layers[0].is_visible = false;
+    // The view is 400 m wide: 200 pixels of 2 m are 1:7560 on the ground, and 100 of 4 m 1:15120.
+    let (near, far) = (draw(&project, 200), draw(&project, 100));
+    let (near_without, far_without) = (draw(&without_hills, 200), draw(&without_hills, 100));
+    assert!(near.rgba != near_without.rgba && far.rgba != far_without.rgba);
+    project.layers[0].scales = Scales {
+        closest: None,
+        farthest: Some(10_000.0),
+    };
+    assert_eq!(draw(&project, 200).rgba, near.rgba);
+    assert_eq!(draw(&project, 100).rgba, far_without.rgba);
+    let mut from_afar = project.clone();
+    from_afar.layers[0].scales = Scales {
+        closest: Some(10_000.0),
+        farthest: None,
+    };
+    assert_eq!(draw(&from_afar, 200).rgba, near_without.rgba);
+    assert_eq!(draw(&from_afar, 100).rgba, far.rgba);
+    // Both ends count.
+    from_afar.layers[0].scales.farthest = Some(12_000.0);
+    assert_eq!(draw(&from_afar, 100).rgba, far_without.rgba);
+
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 7);
+    assert_eq!(
+        document["layers"][0]["scales"],
+        serde_json::json!({ "farthest": 10_000.0 })
+    );
+    assert!(document["layers"][1].get("scales").is_none());
+    assert_eq!(Project::load(&file).unwrap(), project);
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    for (scales, message) in [
+        (
+            serde_json::json!({ "closest": -1.0 }),
+            "has a scale that is not a number above 0 and up to a million million",
+        ),
+        (
+            serde_json::json!({ "farthest": 1e13 }),
+            "has a scale that is not a number above 0 and up to a million million",
+        ),
+        (
+            serde_json::json!({ "closest": 20_000.0, "farthest": 10_000.0 }),
+            "is shown from a closest scale that is farther than its farthest",
+        ),
+    ] {
+        let mut changed = document.clone();
+        changed["layers"][0]["scales"] = scales;
+        fs::write(&hostile, changed.to_string()).unwrap();
+        let error = Project::load(&hostile).unwrap_err().to_string();
+        assert!(error.ends_with(&format!("layer 1 {message}")), "{error}");
+    }
+    project.layers[0].scales.closest = Some(0.0);
+    let error = project.save(&hostile, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with(
+            "layer 1 has a scale that is not a number above 0 and up to a million million"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_lowest_raster() {
     let (folder, _file, mut project) = survey();
     let web = Web::new(None);
@@ -451,6 +533,7 @@ fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_
         write(&file);
         let style = Raster::open(&file).unwrap().first_style().unwrap();
         let layer = ProjectLayer {
+            scales: Default::default(),
             shade: None,
             name: name.into(),
             is_visible: true,
@@ -502,6 +585,7 @@ fn own_service(server: &TileServer) -> Service {
 
 fn basemap_layer(service: Service) -> ProjectLayer {
     ProjectLayer {
+        scales: Default::default(),
         shade: None,
         name: service.name.clone(),
         is_visible: true,
@@ -691,6 +775,7 @@ fn field_layer(folder: &Path, corners: &[(f64, f64)]) -> ProjectLayer {
     );
     fs::write(&file, text).unwrap();
     ProjectLayer {
+        scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {
             file,
@@ -967,6 +1052,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
                 file,
@@ -993,6 +1079,7 @@ fn one_vector_layer(file: PathBuf) -> Project {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
                 file,
@@ -1071,6 +1158,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
     let table = folder.path().join("points.txt");
     fs::write(&table, "0;0\n10,0;0\n").unwrap();
     let layer = |east: usize, north: usize| ProjectLayer {
+        scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {
             file: table.clone(),
@@ -1198,6 +1286,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
 
 fn live_layer(name: &str, recipe: Recipe, sources: &[(&str, usize)]) -> ProjectLayer {
     ProjectLayer {
+        scales: Default::default(),
         shade: None,
         name: name.into(),
         is_visible: true,

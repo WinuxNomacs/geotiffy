@@ -102,6 +102,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `stats_in` and `drape`.
 - "Measure length" also gives the bearing of the last part of the line, clockwise from true north on the ellipsoid, and the angle at
   the corner before it, in the panel "Results", and the bearing beside the line on the map, in 2D and in 3D.
+- **Layers shown by scale:** "Scales" in the "..." menu of a layer keeps it to the scales between a closest and a farthest, typed or taken
+  from the map as it is; outside them the layer is not drawn, and its row says so. The 3D view goes by the scale at the point it looks at.
+  Projects and their pictures keep them (`"scales"`, version 7), and so does `geotiffy.Layer(..., scales=(None, 50000))` in Python.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

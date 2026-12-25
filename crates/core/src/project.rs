@@ -21,12 +21,14 @@ use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
 use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
+use crate::map::Scales;
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
 use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
 use crate::relief::Shade;
+use crate::ruler::Ruler;
 use crate::scene::{Camera, EXAGGERATION, MOST_TILT};
 use crate::style::Style;
 use crate::style_file::{Document, Lamp};
@@ -41,8 +43,10 @@ pub const MOST_LAYERS: usize = 1000;
 
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
-/// layers, 4 without a 3D view, and 5 without curvature, terrain over a distance or statistics around each pixel.
-const VERSION: u32 = 6;
+/// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, and 6
+/// without the scales of layers.
+const VERSION: u32 = 7;
+const VERSION_WITHOUT_ARRANGING: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
 const VERSION_WITHOUT_SCENE: u32 = 4;
 const VERSION_WITHOUT_LIVE: u32 = 3;
@@ -96,6 +100,8 @@ pub struct ProjectLayer {
     /// The layer whose heights light and darken its colours, by its place in the list counted from 0, and how. Only a
     /// raster or a live layer has one.
     pub shade: Option<(usize, Shade)>,
+    /// The scales it is drawn at.
+    pub scales: Scales,
 }
 
 /// What a layer of a project shows.
@@ -370,6 +376,8 @@ impl Project {
         // Placed once too, when layers show the same file in the same way.
         let mut placed_before: Vec<(Arc<Features>, Option<&Crs>, Arc<PlacedFeatures>)> = Vec::new();
         let mut shown = Vec::new();
+        // Of each shown layer.
+        let mut scales = Vec::new();
         let mut empty = None;
         // The heights that shade a layer, which may be hidden.
         let shading = |layer: &ProjectLayer| -> Result<Shading> {
@@ -397,6 +405,7 @@ impl Project {
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot(file, error))?;
                     let shading = shading(layer)?;
+                    scales.push(layer.scales);
                     shown.push(Shown::Raster(
                         style.clone(),
                         layer.opacity,
@@ -409,6 +418,7 @@ impl Project {
                     let placed = PlacedRaster::new(raster, crs.as_ref())
                         .map_err(|error| cannot_live(layer, error))?;
                     let shading = shading(layer)?;
+                    scales.push(layer.scales);
                     shown.push(Shown::Raster(
                         style.clone(),
                         layer.opacity,
@@ -452,6 +462,7 @@ impl Project {
                             file.display()
                         ));
                     }
+                    scales.push(layer.scales);
                     shown.push(Shown::Vector(style.clone(), layer.opacity, placed));
                 }
                 LayerContent::Basemap(kept) => {
@@ -474,6 +485,7 @@ impl Project {
                             service.name
                         ))
                     })?;
+                    scales.push(layer.scales);
                     shown.push(Shown::Basemap(
                         Basemap::new(service.clone(), crs)?,
                         layer.opacity,
@@ -510,7 +522,10 @@ impl Project {
                 }),
             ));
         }
-        let mut drawn = draw_placed(&placed, self.view, size.into(), web, on_progress)?;
+        // Without one, every layer is drawn.
+        let ruler = Ruler::new(crs.as_ref()).ok();
+        let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
+        let mut drawn = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
         notes.append(&mut drawn.notes);
         Ok(MapPicture { notes, ..drawn })
     }
@@ -609,6 +624,10 @@ impl Project {
                 vector: None,
                 live: None,
                 shade: layer.shade.as_ref().map(ShadeEntry::of),
+                scales: (!layer.scales.is_open()).then_some(ScalesEntry {
+                    closest: layer.scales.closest,
+                    farthest: layer.scales.farthest,
+                }),
             };
             let name = |file: &Path| match relative(file, folder) {
                 Some(name) => Ok(name),
@@ -673,7 +692,9 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if self.layers.iter().any(|layer| {
+            geotiffy_project: if self.layers.iter().any(|layer| !layer.scales.is_open()) {
+                VERSION
+            } else if self.layers.iter().any(|layer| {
                 match &layer.content {
                     LayerContent::Live { recipe: Recipe::Terrain { terrain, over, .. }, .. } => {
                         over.is_some() || !terrain.can_be_drawn_by_version_5()
@@ -682,7 +703,7 @@ impl Project {
                     _ => false,
                 }
             }) {
-                VERSION
+                VERSION_WITHOUT_ARRANGING
             } else if scene.is_some()
                 || self.layers.iter().any(|layer| {
                     matches!(&layer.content, LayerContent::Vector { style, .. } if style.in_3d != In3d::AtHeights)
@@ -741,6 +762,7 @@ impl PlacedRaster {
         ];
         draw_placed(
             &layers,
+            None,
             Some(area),
             PictureSize::Exactly(width, height),
             web,
@@ -750,6 +772,7 @@ impl PlacedRaster {
 }
 
 /// A layer of a picture, with its opacity.
+#[derive(Clone)]
 enum Placed<'a> {
     /// With the heights that shade it.
     Raster(
@@ -763,8 +786,11 @@ enum Placed<'a> {
 }
 
 /// Draws layers over each other, the first one at the bottom, over an area or else all that the rasters and features cover.
+/// With the scales of each layer, and what measures the scale of the picture, a layer is drawn only at its scales; the
+/// area it covers counts all the same.
 fn draw_placed(
     layers: &[Placed],
+    scales: Option<(&[Scales], &Ruler)>,
     area: Option<Area>,
     size: PictureSize,
     web: &Web,
@@ -834,6 +860,21 @@ fn draw_placed(
             let side =
                 |length: f64| ((length / pixel).round() as usize).clamp(1, longest_side.max(1));
             (side(area.width()), side(area.height()))
+        }
+    };
+    let layers: Vec<Placed> = match scales {
+        None => layers.to_vec(),
+        Some((scales, ruler)) => {
+            let middle = (
+                (area.west + area.east) / 2.0,
+                (area.south + area.north) / 2.0,
+            );
+            // A pixel of the picture counts as a point of the window.
+            let scale = ruler.scale(middle, area.width() / width.max(1) as f64);
+            (layers.iter().zip(scales))
+                .filter(|(_, scales)| scales.contains(scale))
+                .map(|(layer, _)| layer.clone())
+                .collect()
         }
     };
 
@@ -1056,6 +1097,10 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 is_visible: entry.shown,
                 opacity: entry.opacity,
                 content,
+                scales: entry.scales.map_or_else(Scales::default, |scales| Scales {
+                    closest: scales.closest,
+                    farthest: scales.farthest,
+                }),
             })
         });
     let layers: Vec<ProjectLayer> = layers.collect::<Result<_>>()?;
@@ -1076,7 +1121,13 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
 
 /// The first layer that cannot be drawn as it is, by its place, and why.
 fn mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
-    live_mistake(layers).or_else(|| shade_mistake(layers))
+    let scales = || {
+        (layers.iter().enumerate())
+            .find_map(|(place, layer)| Some((place, layer.scales.mistake()?.to_owned())))
+    };
+    live_mistake(layers)
+        .or_else(|| shade_mistake(layers))
+        .or_else(scales)
 }
 
 /// The first layer whose shading cannot be: on a layer that is not a raster, from a layer that is not in the list, not a
@@ -1483,6 +1534,18 @@ struct LayerEntry {
     live: Option<LiveEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shade: Option<ShadeEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scales: Option<ScalesEntry>,
+}
+
+/// The scales a layer is drawn at, by how many times smaller than the earth the map is. An end left out is open.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScalesEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    closest: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    farthest: Option<f64>,
 }
 
 /// The layer whose heights light and darken the colours of a raster, and how.
@@ -1872,6 +1935,7 @@ mod tests {
     #[test]
     fn saving_a_project_does_not_connect_to_the_computers_of_its_layers() {
         let layer = |file: &str| ProjectLayer {
+            scales: Default::default(),
             shade: None,
             content: LayerContent::File {
                 file: file.into(),
@@ -1946,6 +2010,7 @@ mod tests {
     #[test]
     fn other_computers_are_those_the_project_does_not_lie_on() {
         let layer = |file: &str| ProjectLayer {
+            scales: Default::default(),
             shade: None,
             name: String::new(),
             is_visible: true,

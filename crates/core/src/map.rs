@@ -38,6 +38,49 @@ pub struct Layer {
     pub data: LayerData,
     /// The layer whose heights light and darken its colours, and how. Only that of a raster is drawn.
     pub shade: Option<(LayerId, Shade)>,
+    /// The scales it is drawn at.
+    pub scales: Scales,
+}
+
+/// The scales a layer is drawn at, by how many times smaller than the earth the map is (50000 for 1:50000): from the
+/// closest, the smallest such number, to the farthest. Either may be left open.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Scales {
+    pub closest: Option<f64>,
+    pub farthest: Option<f64>,
+}
+
+impl Scales {
+    /// The most that either can be.
+    pub const MOST: f64 = 1e12;
+
+    pub fn is_open(&self) -> bool {
+        self.closest.is_none() && self.farthest.is_none()
+    }
+
+    /// Whether a layer is drawn at this scale, both ends included. On a map whose scale is not known, as one without a
+    /// coordinate system, it is drawn at any.
+    pub fn contains(&self, scale: Option<f64>) -> bool {
+        let Some(scale) = scale else {
+            return true;
+        };
+        self.closest.is_none_or(|closest| scale >= closest)
+            && self.farthest.is_none_or(|farthest| scale <= farthest)
+    }
+
+    /// What is wrong with them, if anything.
+    pub fn mistake(&self) -> Option<&'static str> {
+        let is_wrong = |end: Option<f64>| end.is_some_and(|end| !(end > 0.0 && end <= Self::MOST));
+        if is_wrong(self.closest) || is_wrong(self.farthest) {
+            return Some("has a scale that is not a number above 0 and up to a million million");
+        }
+        match (self.closest, self.farthest) {
+            (Some(closest), Some(farthest)) if closest > farthest => {
+                Some("is shown from a closest scale that is farther than its farthest")
+            }
+            _ => None,
+        }
+    }
 }
 
 /// What a layer shows.
@@ -123,6 +166,11 @@ impl Layer {
     pub fn id(&self) -> LayerId {
         self.id
     }
+
+    /// Whether it is drawn on a map at this scale: shown, not see-through, and within its scales.
+    pub fn is_seen_at(&self, scale: Option<f64>) -> bool {
+        self.is_visible && self.opacity > 0.0 && self.scales.contains(scale)
+    }
 }
 
 impl LayerData {
@@ -168,6 +216,7 @@ impl Map {
             opacity: 1.0,
             data,
             shade: None,
+            scales: Scales::default(),
         };
         self.layers.insert(0, layer);
         id
@@ -327,6 +376,23 @@ mod tests {
 
     fn names(map: &Map) -> String {
         map.layers().iter().map(|layer| &layer.name[..]).collect()
+    }
+
+    #[test]
+    fn scales_take_in_both_their_ends_and_a_map_of_no_known_scale() {
+        let scales = Scales {
+            closest: Some(1000.0),
+            farthest: Some(5000.0),
+        };
+        let drawn = [None, Some(999.0), Some(1000.0), Some(5000.0), Some(5001.0)]
+            .map(|scale| scales.contains(scale));
+        assert_eq!(drawn, [true, false, true, true, false]);
+        let up_to = Scales {
+            closest: None,
+            ..scales
+        };
+        assert!(up_to.contains(Some(1.0)) && !up_to.is_open());
+        assert!(Scales::default().contains(Some(Scales::MOST)) && Scales::default().is_open());
     }
 
     #[test]

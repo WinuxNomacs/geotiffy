@@ -267,6 +267,7 @@ impl App {
             layer.name.clone_from(&queued.layer.name);
             layer.is_visible = queued.layer.is_visible;
             layer.opacity = queued.layer.opacity;
+            layer.scales = queued.layer.scales;
             if let (LayerData::Raster(raster), Some(live)) = (&mut layer.data, &queued.live) {
                 raster.live = Some(live.clone());
             }
@@ -417,6 +418,7 @@ impl App {
         let ready: Vec<Queued> = ready
             .map(|(layer, live, style)| Queued {
                 layer: ProjectLayer {
+                    scales: layer.scales,
                     shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
@@ -562,6 +564,7 @@ impl App {
         }
         let queued = Queued {
             layer: ProjectLayer {
+                scales: found.scales,
                 shade: None,
                 name: found.name.clone(),
                 is_visible: found.is_visible,
@@ -630,6 +633,7 @@ impl App {
                 place: (self.project_places.iter())
                     .find_map(|(place, other)| (*other == id).then_some(*place)),
                 layer: ProjectLayer {
+                    scales: layer.scales,
                     shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
@@ -754,6 +758,7 @@ impl App {
                 && one.name == other.name
                 && one.is_visible == other.is_visible
                 && one.opacity == other.opacity
+                && one.scales == other.scales
         };
         now.crs != saved.crs
             || now.layers.len() != saved.layers.len()

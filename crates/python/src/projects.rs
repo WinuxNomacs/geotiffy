@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Camera, Channel, Contents, DecimalMark, Features, Formula, LayerContent, MapPicture,
-    PointTable, Project, ProjectLayer, ProjectScene, Recipe, Rule, Separator, Shade, Style,
+    PointTable, Project, ProjectLayer, ProjectScene, Recipe, Rule, Scales, Separator, Shade, Style,
     TableColumn, TableReading, VectorStyle,
 };
 use pyo3::prelude::*;
@@ -84,6 +84,8 @@ struct GivenLayer {
     /// What a live layer is worked out from, and how.
     live: Option<Live>,
     shade: Option<ShadeOf>,
+    /// The closest and the farthest scale it is drawn at.
+    scales: (Option<f64>, Option<f64>),
 }
 
 /// The heights of another layer of the project, by its place, that light and darken the colours of a raster.
@@ -308,6 +310,7 @@ struct LoadedLayer {
     layer: Option<String>,
     live: Option<Live>,
     shade: Option<ShadeOf>,
+    scales: (Option<f64>, Option<f64>),
 }
 
 impl Given {
@@ -318,10 +321,13 @@ impl Given {
         let mut vectors = 0;
         for layer in self.layers {
             let shade = layer.shade.as_ref().map(ShadeOf::shade);
+            let (closest, farthest) = layer.scales;
+            let scales = Scales { closest, farthest };
             if let Some(live) = &layer.live {
                 // Its ranges are found where it is drawn.
                 let usual = || Style::grey(Channel::new(1, Rule::USUAL));
                 layers.push(ProjectLayer {
+                    scales,
                     shade,
                     content: LayerContent::Live {
                         recipe: live.recipe()?,
@@ -409,6 +415,7 @@ impl Given {
                 _ => return Err(Error::new_err("a layer is either a file or a basemap")),
             };
             layers.push(ProjectLayer {
+                scales,
                 shade,
                 name: layer.name,
                 is_visible: layer.visible,
@@ -495,6 +502,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             layer: named,
             live,
             shade: layer.shade.map(ShadeOf::of),
+            scales: (layer.scales.closest, layer.scales.farthest),
         })
     });
     let loaded = Loaded {

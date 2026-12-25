@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Area, Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Shade, Style, Table,
-    VectorInfo, VectorStyle,
+    Area, Crs, LayerData, LayerId, LiveOf, Map, MissingLook, Part, RasterInfo, Scales, Shade,
+    Style, Table, VectorInfo, VectorStyle, number_text,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -14,9 +14,10 @@ use super::editing::{Editor, Step};
 use super::feature_editing::FeatureStep;
 use super::jobs::Build;
 use super::making::Maker;
-use super::panels::name;
+use super::panels::{name, name_field};
 use super::polygon_choice::PolygonLayer;
 use super::shaping::Recipe;
+use super::status::three_digits;
 use super::vectors::VectorShown;
 use super::{Overviews, Shown, legend};
 
@@ -142,6 +143,9 @@ pub enum Action {
 /// The layer whose name is being changed, and the new name.
 pub type Renaming = Option<(LayerId, String)>;
 
+/// The layer whose scales are being typed, and the closest and farthest as typed.
+pub type ScalesTyped = Option<(LayerId, [String; 2])>;
+
 pub struct Panel<'a> {
     pub map: &'a mut Map,
     pub shown: &'a HashMap<LayerId, Shown>,
@@ -154,6 +158,9 @@ pub struct Panel<'a> {
     /// The styles of the layers that the map does not draw in their own one now.
     pub lent: Vec<(LayerId, Style)>,
     pub renaming: &'a mut Renaming,
+    /// How many times smaller than the earth the map is shown now, if that is known.
+    pub scale: Option<f64>,
+    pub scales_typed: &'a mut ScalesTyped,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -297,6 +304,15 @@ impl Panel<'_> {
                         *self.renaming = Some((id, layer.name.clone()));
                         ui.close();
                     }
+                    let text = |end: Option<f64>| end.map(number_text).unwrap_or_default();
+                    let scales = ui
+                        .button("Scales")
+                        .on_hover_text("The scales the layer is drawn at");
+                    if scales.clicked() {
+                        let ends = [text(layer.scales.closest), text(layer.scales.farthest)];
+                        *self.scales_typed = Some((id, ends));
+                        ui.close();
+                    }
                 });
                 name(&menu.response, &format!("More for {}", layer.name));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -304,6 +320,20 @@ impl Panel<'_> {
                 });
             });
         });
+        if self
+            .scales_typed
+            .as_ref()
+            .is_some_and(|(typed, _)| *typed == id)
+        {
+            show_scales(ui, &mut layer.scales, self.scale, self.scales_typed);
+        }
+        if !layer.scales.contains(self.scale) {
+            let text = format!(
+                "Not drawn at this scale: only {}",
+                scales_text(layer.scales)
+            );
+            ui.add(egui::Label::new(RichText::new(text).weak().small()).wrap());
+        }
         let mut percent = layer.opacity * 100.0;
         let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
             .suffix(" %")
@@ -552,6 +582,105 @@ fn show_handle(ui: &mut Ui) {
 }
 
 /// The name of a layer, or a field to change it in.
+/// Where a layer is drawn, as "from 1:1000 to 1:50000", "closer than 1:50000" or "farther than 1:1000".
+pub fn scales_text(scales: Scales) -> String {
+    let scale = |value: f64| format!("1:{}", number_text(value));
+    match (scales.closest, scales.farthest) {
+        (Some(closest), Some(farthest)) => {
+            format!("from {} to {}", scale(closest), scale(farthest))
+        }
+        (None, Some(farthest)) => format!("up to {}", scale(farthest)),
+        (Some(closest), None) => format!("from {} out", scale(closest)),
+        (None, None) => "at every scale".to_owned(),
+    }
+}
+
+/// What is typed as a scale: "25000", "1:25000" or "25 000". `Ok(None)` when empty.
+fn typed_scale(text: &str) -> Result<Option<f64>, ()> {
+    let text: String = text
+        .chars()
+        .filter(|letter| !letter.is_whitespace())
+        .collect();
+    let text = text.strip_prefix("1:").unwrap_or(&text);
+    if text.is_empty() {
+        return Ok(None);
+    }
+    match text.parse::<f64>() {
+        Ok(value) if value.is_finite() => Ok(Some(value)),
+        _ => Err(()),
+    }
+}
+
+/// The closest and the farthest scale a layer is drawn at, each typed or taken from the map as it is shown now, which they
+/// take as soon as both make sense.
+fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut ScalesTyped) {
+    let Some((_, [closest, farthest])) = typed.as_mut() else {
+        return;
+    };
+    ui.label("Drawn only from 1:");
+    let mut is_changed = false;
+    egui::Grid::new("scales").num_columns(3).show(ui, |ui| {
+        for (label, hint, field) in [
+            (
+                "Closest:",
+                "Hidden when zoomed in closer. Empty for no limit",
+                &mut *closest,
+            ),
+            (
+                "Farthest:",
+                "Hidden when zoomed out farther. Empty for no limit",
+                &mut *farthest,
+            ),
+        ] {
+            ui.label(label).on_hover_text(hint);
+            let edit = egui::TextEdit::singleline(field).desired_width(90.0);
+            let response = ui.add(edit);
+            name_field(&response, &format!("{label} 1:"), field);
+            is_changed |= response.changed();
+            let button = egui::Button::new("Now");
+            let response = ui
+                .add_enabled(now.is_some(), button)
+                .on_hover_text("The scale the map is shown at now");
+            name(&response, &format!("{label} now"));
+            if response.clicked()
+                && let Some(now) = now
+            {
+                *field = three_digits(now);
+                is_changed = true;
+            }
+            ui.end_row();
+        }
+    });
+    let wanted = match (typed_scale(closest), typed_scale(farthest)) {
+        (Ok(closest), Ok(farthest)) => Ok(Scales { closest, farthest }),
+        _ => Err("A scale is a number, such as 25000 for 1:25000."),
+    };
+    let wanted = wanted.and_then(|wanted| match wanted.mistake() {
+        Some(_) if wanted.closest > wanted.farthest && wanted.farthest.is_some() => {
+            Err("The closest scale is the smaller number.")
+        }
+        Some(_) => Err("A scale is a number above 0."),
+        None => Ok(wanted),
+    });
+    match wanted {
+        Ok(wanted) if is_changed => *scales = wanted,
+        Ok(_) => {}
+        Err(mistake) => warning(ui, mistake),
+    }
+    let mut is_done = false;
+    ui.horizontal(|ui| {
+        if ui.button("Every scale").clicked() {
+            *scales = Scales::default();
+            closest.clear();
+            farthest.clear();
+        }
+        is_done = ui.button("Done").clicked();
+    });
+    if is_done {
+        *typed = None;
+    }
+}
+
 fn show_name(ui: &mut Ui, id: LayerId, layer_name: &mut String, renaming: &mut Renaming) {
     let Some((_, text)) = renaming.as_mut().filter(|(renamed, _)| *renamed == id) else {
         let text = RichText::new(layer_name.as_str()).strong();

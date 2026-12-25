@@ -163,7 +163,7 @@ pub use live::{Live, Recipe};
 pub use made_by::{FileRead, LONGEST_RECORD, MOST_NAMES, MOST_RECORDED_STEPS, MadeBy, Setting};
 pub use map::{
     BasemapLayer, Layer, LayerData, LayerId, LiveOf, Map, MissingLayer, MissingLook, RasterLayer,
-    VectorLayer,
+    Scales, VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};
 pub use numbers::Numbers;
@@ -186,7 +186,7 @@ pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, W
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
 pub use report::{Block, Chart, ChartLine, Figure, Report, ReportTable};
-pub use ruler::{Bearing, Measure, Ruler, crosses_itself};
+pub use ruler::{Bearing, Measure, POINTS_PER_METRE, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{
     CELLS, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, Ground, HeightGrid, MOST_TILT,
