@@ -270,6 +270,7 @@ pub fn draw(order: &Order) -> Result<Drawing, String> {
                 features,
                 style,
                 opacity: *opacity,
+                left_out: &[],
             },
         })
         .collect();

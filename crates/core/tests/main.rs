@@ -2,6 +2,7 @@
 //! link, and to be looked at by a virus scanner.
 
 mod around;
+mod atlas;
 mod basemaps;
 mod change;
 mod charts;

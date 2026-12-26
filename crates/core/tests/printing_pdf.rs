@@ -90,6 +90,7 @@ fn printing(web: &geotiffy_core::Web, dots_per_inch: u32) -> geotiffy_core::Prin
         own: &[],
         in_3d: None,
         jpeg: None,
+        page: None,
     }
 }
 
@@ -285,7 +286,7 @@ fn a_page_written_as_pdf_is_drawn_by_another_reader_as_its_picture_shows_it() {
 }
 
 /// The texts of a PDF, in order, as its content streams give them for copying: each run of letters says what it is.
-fn texts(bytes: &[u8]) -> Vec<String> {
+pub(crate) fn texts(bytes: &[u8]) -> Vec<String> {
     let mut texts = Vec::new();
     let (open, close) = (b"stream\n".as_slice(), b"endstream".as_slice());
     let mut rest = bytes;

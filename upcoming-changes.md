@@ -1007,6 +1007,14 @@ Progress (on `maps-for-print-6`):
 - **Built and tested, 2026-12-26: step 1, the model.** `Atlas`, `Others`, `MapItem::follows` and `Marks` in `layout.rs`, kept in projects
   (the layer counted from 1, as legends count them), checked when saved and read; renaming or removing a map renames or takes away the
   marks of it. Tests in `crates/core/tests/layouts.rs`, each seen to fail with its code broken.
+- **Built and tested, 2026-12-26: step 2, an atlas page in the core.** `atlas.rs` makes the pages (`Project::atlas_pages`: the filter,
+  the order, without features that have no place, at most 10,000); `Printing::page` says which page to print, the first without one.
+  The map that follows fits the feature with its room around it (at a scale of its own only its middle counts; a point is centred in
+  the map's own place); every map of the page draws the other features of the layer as the atlas says (`draw_on_page`'s focus: the
+  layer drawn twice, the others at 30 % of its opacity, through a list of features left out that the drawing and the labels of
+  pictures and PDF now take); texts fill in `{feature.COLUMN}`, `{page}` and `{pages}`; a locator draws the rectangle of the map it
+  marks, cut at its own edges (`clipped_pieces`, shared with the grid). Tests in `crates/core/tests/atlas.rs`, each seen to fail with
+  its code broken; the core's 1093 tests pass.
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.

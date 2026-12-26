@@ -915,6 +915,7 @@ impl App {
                     own,
                     in_3d: Some(&in_3d),
                     jpeg: None,
+                    page: None,
                 };
                 let go_on = &mut |_| std::ops::ControlFlow::Continue(());
                 let sources: Vec<PathBuf> = (project_file.iter().cloned())

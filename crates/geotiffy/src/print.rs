@@ -86,6 +86,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         own,
         in_3d: Some(&in_3d),
         jpeg: arguments.jpeg,
+        page: None,
     };
     let go_on = &mut |_| ControlFlow::Continue(());
     let sources: Vec<&Path> = [arguments.project.as_path()]

@@ -903,6 +903,7 @@ pub fn print_project(
             own: &known,
             in_3d: Some(&in_3d),
             jpeg,
+            page: None,
         };
         let sources: Vec<&Path> = (project.files())
             .chain(styles.iter().map(PathBuf::as_path))

@@ -1261,6 +1261,14 @@ fn trace_line(
             break;
         }
     }
+    clipped_pieces(&points, size)
+}
+
+/// The pieces of a line of points that lie inside a view `size` points wide and high, broken where a point is `None`.
+pub(crate) fn clipped_pieces(
+    points: &[Option<(f64, f64)>],
+    size: (f64, f64),
+) -> Vec<Vec<(f64, f64)>> {
     let mut pieces: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut current: Vec<(f64, f64)> = Vec::new();
     for pair in points.windows(2) {
