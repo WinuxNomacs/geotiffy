@@ -92,6 +92,12 @@ fn wait(window: &mut Window, what: &str, is_done: impl Fn(&App) -> bool) {
     }
 }
 
+/// Waits until overviews are being built, which then goes on until it is stopped.
+fn hold_overviews(window: &mut Window) {
+    wait(window, "the first overviews", |app| app.building.is_some());
+    app(window).building.as_ref().unwrap().progress.hold();
+}
+
 fn is_quiet(app: &App) -> bool {
     app.opening.is_none()
         && app.opening_vector.is_none()

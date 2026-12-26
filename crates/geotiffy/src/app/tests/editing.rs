@@ -835,9 +835,7 @@ fn overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round() {
     let (folder, path) = file(test_files::write_survey);
     let mut window = window();
     app(&mut window).waiting.push_back(path.clone());
-    wait(&mut window, "the first overviews", |app| {
-        app.building.is_some()
-    });
+    hold_overviews(&mut window);
     click(&mut window, "More for map");
     click(&mut window, "Edit");
     window.run_steps(3);
@@ -1259,9 +1257,7 @@ fn nothing_is_painted_or_changed_while_overviews_are_built() {
     let (_folder, path) = file(test_files::write_survey);
     let mut window = window();
     app(&mut window).waiting.push_back(path);
-    wait(&mut window, "the first overviews", |app| {
-        app.building.is_some()
-    });
+    hold_overviews(&mut window);
     click(&mut window, "Stop");
     wait(&mut window, "the end", is_quiet);
     edit(&mut window, "map");
@@ -1271,8 +1267,7 @@ fn nothing_is_painted_or_changed_while_overviews_are_built() {
 
     let (map, context) = (layer(&mut window, 0), window.ctx.clone());
     app(&mut window).act(Action::BuildAgain(map), &context, None);
-    window.step();
-    assert!(app(&mut window).building.is_some());
+    hold_overviews(&mut window);
     assert!(app(&mut window).brush().is_none());
     let change = geotiffy_core::Edit {
         spot: geotiffy_core::Spot::Everywhere,
