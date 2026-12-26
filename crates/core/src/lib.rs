@@ -35,6 +35,7 @@ mod features_3d;
 mod finish;
 mod fitted;
 mod flow;
+mod formats;
 mod formula;
 mod gaps;
 mod ground;
@@ -164,6 +165,7 @@ pub use flow::{
     Downhill, FLOWS_OUT, Flow, FlowField, FlowFiles, Hollow, MOST_SNAP, MOST_STREAMS, MaskGrid,
     NO_DIRECTION, STREAM_COLUMNS, Watershed,
 };
+pub use formats::{RasterFormat, XyzText};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};

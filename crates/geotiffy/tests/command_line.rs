@@ -7653,3 +7653,118 @@ fn a_jpeg_2000_or_jpeg_xl_picture_is_described_and_made_a_geotiff() {
         assert_eq!(compared.unwrap().status.code(), Some(0), "{name}");
     }
 }
+
+#[test]
+fn a_raster_is_written_as_the_kind_of_file_that_the_name_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write(&at("heights.tif"), "ZSTD");
+    test_files::write_photograph(&at("photo.tif"), true);
+    let convert = |source: &str, result: &str, options: &[&str]| {
+        let mut command = geotiffy();
+        command.arg("convert").arg(at(source)).arg(at(result));
+        command.args(options).output().unwrap()
+    };
+    for (source, result, options, format) in [
+        ("photo.tif", "a.png", &[][..], "PNG"),
+        ("photo.tif", "a.jpg", &["--quality", "40"], "JPEG"),
+        ("photo.tif", "fine.jpg", &[], "JPEG"),
+        ("photo.tif", "a.webp", &[], "WebP"),
+        ("heights.tif", "a.img", &["--record"], "Imagine"),
+        ("heights.tif", "a.gpkg", &[], "GeoPackage"),
+        ("heights.tif", "a.asc", &[], "ASCII"),
+        (
+            "heights.tif",
+            "b.xyz",
+            &["--xyz-separator", "comma", "--xyz-header"],
+            "XYZ",
+        ),
+    ] {
+        let made = convert(source, result, options);
+        assert!(made.status.success(), "{result}: {made:?}");
+        let about = run(&["info", "--json"], &at(result));
+        let about: serde_json::Value = serde_json::from_str(&stdout(&about)).unwrap();
+        let found = about["format"].as_str().unwrap();
+        assert!(found.contains(format), "{result}: {found}");
+    }
+    let size = |name: &str| std::fs::metadata(at(name)).unwrap().len();
+    assert!(size("a.jpg") < size("fine.jpg"));
+    let text = std::fs::read_to_string(at("b.xyz")).unwrap();
+    assert!(text.starts_with("X,Y,Z\n500005,4982995,0\n"), "{text:.60}");
+
+    for (source, result, options, reason) in [
+        ("heights.tif", "no.png", &[][..], "8 or 16 bits"),
+        ("heights.tif", "no.asc", &["--xyz-header"], "only XYZ text"),
+        (
+            "photo.tif",
+            "no.png",
+            &["--quality", "40"],
+            "--quality is for",
+        ),
+    ] {
+        let refused = convert(source, result, options);
+        let said = String::from_utf8(refused.stderr).unwrap();
+        assert!(!refused.status.success() && said.contains(reason), "{said}");
+        assert!(!at(result).exists());
+    }
+}
+
+#[test]
+fn other_tools_and_edits_write_other_kinds_of_file_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write(&at("heights.tif"), "ZSTD");
+    let ask = |arguments: &[&str]| {
+        let made = geotiffy().current_dir(&folder).args(arguments).output();
+        let made = made.unwrap();
+        assert!(made.status.success(), "{arguments:?}: {made:?}");
+    };
+    ask(&["terrain", "hillshade", "heights.tif", "shade.png"]);
+    ask(&["calculate", "A * 2", "heights.tif", "double.asc"]);
+    ask(&["distance", "heights.tif", "far.xyz", "--to-values", "0"]);
+    assert!(
+        std::fs::read(at("shade.png"))
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+    let text = std::fs::read_to_string(at("double.asc")).unwrap();
+    assert!(text.lines().nth(6).unwrap().starts_with("0 1.5 3 "));
+    let text = std::fs::read_to_string(at("far.xyz")).unwrap();
+    assert!(text.starts_with("500005 4982995 0\n500015 4982995 10\n"));
+}
+
+/// SRTM heights are known by their name and size alone, and XYZ text by its lines.
+#[test]
+fn heights_as_srtm_and_as_text_are_made_a_geotiff() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    let heights: Vec<u8> = (0..1201 * 1201)
+        .flat_map(|index| ((index % 1201) as i16).to_be_bytes())
+        .collect();
+    std::fs::write(at("N10E020.hgt"), heights).unwrap();
+    std::fs::write(
+        at("points.xyz"),
+        "10 20 1.5\n20 20 2.5\n10 10 3.5\n20 10 4.5\n",
+    )
+    .unwrap();
+    for (name, format, width) in [
+        ("N10E020.hgt", "SRTM heights", 1201),
+        ("points.xyz", "XYZ text", 2),
+    ] {
+        let about = run(&["info", "--json"], &at(name));
+        let about: serde_json::Value = serde_json::from_str(&stdout(&about)).unwrap();
+        assert_eq!(about["format"], format);
+        assert_eq!(about["width"], width);
+        let result = at("new.tif");
+        let made = (geotiffy().arg("convert"))
+            .args([&at(name), &result])
+            .arg("--overwrite")
+            .output();
+        assert!(made.unwrap().status.success());
+        let compared = geotiffy()
+            .arg("compare")
+            .args([&at(name), &result])
+            .output();
+        assert_eq!(compared.unwrap().status.code(), Some(0), "{name}");
+    }
+}

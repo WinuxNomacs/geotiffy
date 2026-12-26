@@ -40,7 +40,7 @@ from ._crs import AnyCrs, Crs, definition
 from ._editing import Editing, to_amount
 from ._flow import FlowField
 from ._looks import Basemap, Style, to_look, to_service, warn_of
-from ._options import Changes, Compression, Layout, Place, storing, wanted
+from ._options import Changes, Compression, Layout, Place, XyzText, storing, wanted
 
 if TYPE_CHECKING:
     from ._vector import Vector
@@ -390,10 +390,12 @@ class Raster:
         warn_of(*self._engine.save_picture(to_path(path), *drawing(size, area, crs, style, basemap), overwrite))
 
     def convert(self, path: Path, *, bands: Iterable[int] | None = None, **options: Unpack[Changes]) -> None:
-        """Makes a new GeoTIFF file of it. Without options, a copy with Deflate compression.
+        """Makes a new file of it, of the kind that the ending of its name says: see `Changes`. Without options, a copy with
+        Deflate compression.
 
             dsm.convert("small.tif", pixel_size=0.5, compression="zstd")
             dsm.convert("field.tif", polygons="field.geojson", crs=25832)
+            dsm.convert("points.xyz", xyz={"separator": ",", "header": True})
 
         All changes happen in one go, so that pixels are resampled once at most. The file gets its name after it was checked.
 
@@ -462,6 +464,7 @@ class Raster:
         quality: int | None = None,
         tolerance: float | None = None,
         layout: Layout = "tiles",
+        xyz: XyzText | None = None,
         overwrite: bool = False,
         record: bool = False,
         progress: Progress | None = None,
@@ -476,11 +479,11 @@ class Raster:
         to_values: measure only to cells of these values, after the scale and offset the file names. Cells without data, or
             hidden by a mask, are never measured to.
         within: pixels farther than this from all such cells hold NaN.
-        compression, quality, tolerance, layout, overwrite, record: see `Changes`.
+        compression, quality, tolerance, layout, xyz, overwrite, record: see `Changes`.
         """
         values = [] if to_values is None else [float(value) for value in to_values]
         reach = None if within is None else float(within)
-        stored = storing(compression, quality, tolerance, layout, overwrite, record)
+        stored = storing(compression, quality, tolerance, layout, overwrite, record, xyz)
         file = to_path(path)
         measured = _engine.distance_to_cells(self._engine, file, self._one(band), values, reach, stored, progress)
         return Distances(open(file), measured)
@@ -714,6 +717,7 @@ class Raster:
         quality: int | None = None,
         tolerance: float | None = None,
         layout: Layout = "tiles",
+        xyz: XyzText | None = None,
         overwrite: bool = False,
         record: bool = False,
         progress: Progress | None = None,
@@ -727,11 +731,11 @@ class Raster:
         unchanged: polygons of ground that did not change, such as roads and roofs: a file, or a vector that
             `geotiffy.open_vector` read from one. The heights of the copy are moved by how much higher or lower they lie there,
             the median.
-        compression, quality, tolerance, layout, overwrite, record: see `Changes`.
+        compression, quality, tolerance, layout, xyz, overwrite, record: see `Changes`.
         """
         reach = None if farthest is None else float(farthest)
         polygons = None if unchanged is None else to_polygons(unchanged)
-        stored = storing(compression, quality, tolerance, layout, overwrite, record)
+        stored = storing(compression, quality, tolerance, layout, overwrite, record, xyz)
         number, its_band = self._one(band), to_count(other_band)
         made = _engine.line_up(
             self._engine, to_source(other), to_path(path), number, its_band, reach, polygons, stored, progress

@@ -206,6 +206,7 @@ impl Pixels {
         tool: &str,
         said: Vec<(&str, String)>,
     ) -> Result<NewRaster> {
+        let options = &options.for_file(result)?;
         let mut sources: Vec<&Path> = vec![features.info().path.as_path()];
         sources.extend(options.made_from.iter().map(PathBuf::as_path));
         let (width, height) = self.size;
@@ -228,6 +229,7 @@ impl Pixels {
                 has_opacity: false,
                 compression: options.compression,
                 layout: options.layout,
+                xyz: options.xyz,
                 overwrite: options.overwrite,
             },
             &sources,

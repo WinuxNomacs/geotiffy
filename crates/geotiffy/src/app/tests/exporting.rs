@@ -314,6 +314,43 @@ fn lossy_compression_is_pointed_out() {
 }
 
 #[test]
+fn an_export_can_be_another_kind_of_file() {
+    let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_export(&path);
+    // One that the heights do not fit is refused before anything is written.
+    choose(&mut window, "Format:", "PNG");
+    window.get_by_label_contains("PNG holds whole numbers of 8 or 16 bits");
+    assert!(window.query_by_label("Layout:").is_none());
+    choose(&mut window, "Format:", "XYZ text");
+    choose(&mut window, "Between:", "Semicolons");
+    click(&mut window, "Name the columns in the first line");
+    wait(&mut window, "what will be made", is_quiet);
+    // The name gets the ending of the format that was chosen.
+    export(&mut window, &folder.path().join("points"));
+    let text = std::fs::read_to_string(folder.path().join("points.xyz")).unwrap();
+    assert!(text.starts_with("X;Y;Z\n500005;4982995;0\n"));
+    assert_eq!(names(&folder), ["map.tif", "points.prj", "points.xyz"]);
+}
+
+#[test]
+fn a_format_shows_the_compression_that_it_has() {
+    let (folder, path) = file(|path| test_files::write_photograph(path, false));
+    let has_quality = |window: &Window| window.query_all_by_label("Quality:").next().is_some();
+    let mut window = open_export(&path);
+    choose(&mut window, "Compress:", "LZW");
+    choose(&mut window, "Format:", "JPEG");
+    assert!(window.query_by_label("Compress:").is_none());
+    assert!(has_quality(&window));
+    let result = folder.path().join("small.jpg");
+    export(&mut window, &result);
+    assert_eq!(info(&result).format, "JPEG");
+    choose(&mut window, "Format:", "WebP");
+    assert!(!has_quality(&window));
+    choose(&mut window, "Compress:", "WebP, loses detail");
+    assert!(has_quality(&window));
+}
+
+#[test]
 fn layers_are_merged_as_they_cover_each_other_on_the_map() {
     let (folder, mut window) = open_two_for_export();
     choose(&mut window, "Use:", "Several layers, merged");

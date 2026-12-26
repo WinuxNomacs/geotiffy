@@ -15,6 +15,7 @@ use crate::convert::{
 use crate::description::{BandDescription, Description};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
+use crate::formats::XyzText;
 use crate::job::OnProgress;
 use crate::made_by::Recording;
 use crate::new_file::NewFile;
@@ -194,6 +195,8 @@ pub struct Blank {
     pub has_opacity: bool,
     pub compression: Compression,
     pub layout: Layout,
+    /// How XYZ text is written.
+    pub xyz: XyzText,
     /// Whether an existing result may be replaced.
     pub overwrite: bool,
 }
@@ -207,6 +210,7 @@ pub struct NewRaster {
     pixels: PathBuf,
     result: PathBuf,
     blank: Blank,
+    options: ConvertOptions,
     /// A part could not be written.
     is_broken: bool,
     /// How the file was made, for it to say.
@@ -243,8 +247,9 @@ impl NewRaster {
             return Err(Error::new("the only band cannot say how opaque pixels are"));
         }
         let colours = bands - usize::from(blank.has_opacity);
-        check_storing(&blank.storing(), Some(blank.numbers), colours, false)?;
-        if blank.has_opacity && matches!(blank.compression, Compression::Jpeg { .. }) {
+        let options = blank.storing().for_file(result)?;
+        check_storing(&options, Some(blank.numbers), colours, false)?;
+        if blank.has_opacity && matches!(options.compression, Compression::Jpeg { .. }) {
             return Err(Error::new(
                 "JPEG cannot hold how opaque pixels are: leave that band out, or choose another compression",
             ));
@@ -267,7 +272,7 @@ impl NewRaster {
         let pixels = new.path().with_file_name("geotiffy-pixels");
         let is_photograph = colours == 3 && blank.numbers == Numbers::UInt8;
         // Said for each, since GDAL guesses what three or four bands of 8 bits mean.
-        let options = RasterCreationOptions::from_iter([
+        let creation = RasterCreationOptions::from_iter([
             "COMPRESS=ZSTD",
             "ZSTD_LEVEL=1",
             "TILED=YES",
@@ -284,7 +289,7 @@ impl NewRaster {
                 "ALPHA=NO"
             },
         ]);
-        let mut dataset = create(&pixels, &blank, &options)?;
+        let mut dataset = create(&pixels, &blank, &creation)?;
         if let Some(position) = &blank.position {
             dataset.set_geo_transform(position)?;
         }
@@ -295,6 +300,7 @@ impl NewRaster {
             pixels,
             result: result.to_owned(),
             blank,
+            options,
             is_broken: false,
             recording: None,
         })
@@ -360,11 +366,10 @@ impl NewRaster {
         {
             let pixels = Raster::open(&self.pixels)?;
             let has_classes = pixels.seems_classified();
-            let options = self.blank.storing();
             store_again(
                 &pixels,
                 &self.new,
-                &options,
+                &self.options,
                 has_classes,
                 self.recording,
                 on_progress,
@@ -379,6 +384,7 @@ impl Blank {
         ConvertOptions {
             compression: self.compression,
             layout: self.layout,
+            xyz: self.xyz,
             ..Default::default()
         }
     }

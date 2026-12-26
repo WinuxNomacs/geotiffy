@@ -4,7 +4,7 @@
 
 GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
 
-It views, edits and analyses GeoTIFF files, and reads PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine, ASCII grid, XYZ text and SRTM (`.hgt`) files, as a native desktop app, a command line for
+It views, edits and analyses GeoTIFF files, reads and writes PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text files, and reads JPEG 2000, JPEG XL and SRTM (`.hgt`) files, as a native desktop app, a command line for
 automation, and an SDK for Rust and Python, all on the same engine.
 
 **Status: the first release.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)
@@ -82,6 +82,7 @@ geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
 geotiffy convert elevation.tif cloud.tif --layout cog
+geotiffy convert photo.tif photo.jpg --quality 80   # or .png, .webp, .img, .asc, .gpkg, .xyz: the ending says the kind of file
 geotiffy terrain slope ground.tif slope.tif --record   # the file says how it was made, and from which files; info shows it
 geotiffy convert elevation.tif part.tif --polygons area.geojson --crs 3857
 geotiffy edit elevation.tif new.tif --polygons lake.geojson --value 312.5   # or --no-data, --fill, --add, --smooth, --in-place, --nodata
@@ -296,7 +297,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   that stand for no data.
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
   be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
-- "Export" in the "..." menu of a layer makes a new file from it: the whole, a part drawn on the map or typed in, or the
+- "Export" in the "..." menu of a layer makes a new file from it, a GeoTIFF or another kind ("Format:"): the whole, a part drawn on the map or typed in, or the
   inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression,
   or on the pixels of another layer ("Grid:"), so that two surveys can be compared pixel by pixel.
   The panel shows how large the result will be before anything is written, and the new file becomes a layer.

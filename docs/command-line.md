@@ -597,7 +597,7 @@ any problem gives exit code 1. [fix](#fix) mends what it can. `--where` checks o
 
 ## convert
 
-Makes a new GeoTIFF from another. Without options it is a copy with Deflate compression. All changes happen in one go, so
+Makes a new raster from another: a GeoTIFF, or [another kind of file](#other-kinds-of-file). Without options it is a copy with Deflate compression. All changes happen in one go, so
 pixels are resampled once at most.
 
 A file of points, lines or polygons becomes a new GeoPackage, GeoJSON or Shapefile, by its ending, as the [shape tools](#shape-tools)
@@ -606,7 +606,7 @@ options below, only `--crs` and `--overwrite` work for it, and the others are re
 
 What to keep:
 
-- `--layer NAME`: the raster to read of a GeoPackage, KML or KMZ that holds several. The result is a GeoTIFF file as from any other source.
+- `--layer NAME`: the raster to read of a GeoPackage, KML or KMZ that holds several. The result is a file as from any other source.
 - `--area W,S,E,N`: west, south, east and north. Whole pixels are kept, so the result can be up to a pixel larger on each
   side. Coordinates are those of the file, or of the system with the EPSG code in `--area-crs`. In a file without a
   position, pixels have a side of 1 and the top left corner is at 0, 0, so y counts down from 0: `0,-100,200,0` is the top
@@ -652,9 +652,39 @@ is killed or the computer loses power does that folder stay behind. It can be de
 
 A file that holds several images is refused, since only the first would be copied.
 
+### Other kinds of file
+
+The ending of the result says its kind, here and in every other command that makes a raster from rasters or features, but for `water`,
+`viewshed` and `flow`, which only write GeoTIFF files.
+
+| Ending | Kind | Holds | No data |
+|---|---|---|---|
+| `.tif`, `.tiff` | GeoTIFF | everything | as in the source |
+| `.png` | PNG | 1 or 3 bands of `uint8` or `uint16`, a palette | the nodata value, or a band of opacity in place of a mask |
+| `.jpg`, `.jpeg` | JPEG, loses detail | 1 or 3 bands of `uint8`, at most 65,500 pixels a side | a mask inside the file |
+| `.webp` | WebP, lossless | 3 bands of `uint8`, at most 16,383 pixels a side | a band of opacity |
+| `.img` | ERDAS Imagine | everything but whole numbers of 64 bits | as in the source |
+| `.asc` | ASCII grid | 1 band | a value that no pixel has, -9999 where it can be |
+| `.gpkg` | GeoPackage | 1 or 3 bands of `uint8`, or 1 of `int16`, `uint16` or `float32` | a band of opacity for `uint8`, otherwise a value |
+| `.xyz` | XYZ text | 1 band | no line, or the value of `--xyz-missing` |
+
+- What a kind cannot hold is an error before the work begins: choose the bands with `--bands`, or the numbers with `--numbers` and `--fit`.
+- A GeoTIFF alone has a `--layout` and all kinds of `--compression`. A `.jpg` takes `--quality` (90 by default), and so does a `.webp`, which
+  then loses detail. A `.gpkg` takes `--compression jpeg` or `webp`, and an `.img` takes `none`.
+- PNG, JPEG and WebP get a world file beside them (`.pgw`, `.jgw`, `.wpw`) and a file `.aux.xml` with the coordinate system. ASCII grid and XYZ
+  text get a `.prj`. They are refused where a Shapefile of the same name has its own.
+- ASCII grid, XYZ text and GeoPackage hold no turned pixels, and a GeoPackage only pixels that say where they lie.
+- XYZ text has a line for each pixel, from the northwest on, row by row: the middle of the pixel and its value. `--xyz-separator` is `space` (the
+  default), `tab`, `comma` or `semicolon`, and `--xyz-header` begins with `X Y Z`. Since pixels without data are left out, the raster that
+  such a file opens as ends with the outermost points.
+- ASCII grid and XYZ text cannot say how they were made, so `--record` is an error for them.
+
+Every file is read back and compared with the pixels it was made from, as a GeoTIFF is.
+
 ## edit
 
-Changes pixels, or what the file says about itself. The result is a new GeoTIFF file, which keeps the compression and the
+Changes pixels, or what the file says about itself. The result is a new GeoTIFF file, or [another kind](#other-kinds-of-file) by its ending. A
+GeoTIFF keeps the compression and the
 layout of the old one, its overviews and everything that is not changed. For a file of points, lines or polygons it changes the values
 and columns of its features: see [Features](#features) below.
 

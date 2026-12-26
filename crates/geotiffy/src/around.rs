@@ -17,7 +17,7 @@ pub struct Arguments {
     what: What,
     /// The file to read. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// The pixels whose middles lie this many metres or less from that of a pixel, on the ground, count for it. Those
     /// without data are left out, and a pixel without data stays without

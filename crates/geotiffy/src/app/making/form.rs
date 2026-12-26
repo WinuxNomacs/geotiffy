@@ -3,7 +3,7 @@
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Range,
-    RasterInfo, Resampling, SMOOTHEST, Shape,
+    RasterFormat, RasterInfo, Resampling, SMOOTHEST, Separator, Shape, XyzText,
 };
 
 use super::{Around, Making, Model, Recipe, Request};
@@ -12,6 +12,7 @@ use crate::app::measuring::{Kind, Measuring};
 use crate::app::polygon_choice::PolygonChoice;
 use crate::app::sources::{Candidate, Source};
 use crate::app::styling::{choice, labelled, steady};
+use crate::app::tables::separator_name;
 
 /// What to keep of the file.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,6 +100,26 @@ impl Pack {
         Pack::Rounded,
     ];
 
+    /// Those that a kind of file has, the usual one first.
+    fn of(format: RasterFormat) -> &'static [Pack] {
+        match format {
+            RasterFormat::GeoTiff => &Pack::ALL,
+            RasterFormat::Jpeg => &[Pack::Jpeg],
+            RasterFormat::WebP => &[Pack::WebpLossless, Pack::Webp],
+            RasterFormat::GeoPackage => &[Pack::Deflate, Pack::Jpeg, Pack::Webp],
+            RasterFormat::Imagine => &[Pack::Deflate, Pack::None],
+            RasterFormat::Png | RasterFormat::AsciiGrid | RasterFormat::Xyz => &[Pack::Deflate],
+        }
+    }
+
+    fn name_in(self, format: RasterFormat) -> &'static str {
+        match self {
+            // How is up to the format.
+            Pack::Deflate if format != RasterFormat::GeoTiff => "Lossless",
+            _ => self.name(),
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Pack::None => "None",
@@ -134,13 +155,26 @@ pub(super) struct Form {
     numbers: Option<Numbers>,
     misfits: Misfits,
     range: [String; 2],
+    pub(super) format: RasterFormat,
     pack: Pack,
     quality: u8,
     tolerance: String,
     layout: Layout,
+    /// How XYZ text is written, and what is typed for missing points.
+    xyz: XyzText,
+    missing: String,
 }
 
 impl Form {
+    /// The one chosen, or the usual one when the format does not have it.
+    fn pack(&self) -> Pack {
+        let packs = Pack::of(self.format);
+        match packs.contains(&self.pack) {
+            true => self.pack,
+            false => packs[0],
+        }
+    }
+
     pub(super) fn new() -> Self {
         Form {
             keep: Keep::Whole,
@@ -156,10 +190,13 @@ impl Form {
             numbers: None,
             misfits: Misfits::Refuse,
             range: Default::default(),
+            format: RasterFormat::GeoTiff,
             pack: Pack::Deflate,
             quality: 90,
             tolerance: String::new(),
             layout: Layout::Tiles,
+            xyz: XyzText::default(),
+            missing: String::new(),
         }
     }
 }
@@ -246,7 +283,25 @@ impl Request {
                 ))
             }
         };
-        let compression = match form.pack {
+        let format = match self.recipe.writes_pixels() {
+            true => form.format,
+            // Chosen for another tool of the panel.
+            false => RasterFormat::GeoTiff,
+        };
+        let is_tiff = format == RasterFormat::GeoTiff;
+        let xyz = match format {
+            RasterFormat::Xyz => XyzText {
+                missing: match form.missing.trim() {
+                    "" => None,
+                    text => Some(
+                        number(text).ok_or("The value for missing points has to be a number")?,
+                    ),
+                },
+                ..form.xyz
+            },
+            _ => XyzText::default(),
+        };
+        let compression = match form.pack() {
             Pack::None => Compression::None,
             Pack::Lzw => Compression::Lzw,
             Pack::Deflate => Compression::Deflate,
@@ -263,7 +318,7 @@ impl Request {
                     .ok_or("Say by how much rounding may change a value")?,
             },
         };
-        Ok(ConvertOptions {
+        let options = ConvertOptions {
             cut,
             crs: (form.crs.clone()).filter(|_| form.like.is_none()),
             pixel_size,
@@ -277,11 +332,16 @@ impl Request {
             numbers: form.numbers,
             fit,
             compression,
-            layout: form.layout,
+            format,
+            xyz,
+            layout: if is_tiff { form.layout } else { Layout::Tiles },
             // The dialog asks about a file that exists.
             overwrite: false,
             made_from: (polygons.iter().map(|it| it.file().to_owned())).collect(),
-        })
+        };
+        options
+            .for_format(format)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -530,25 +590,59 @@ impl Making {
 
     pub fn show_storage(&mut self, ui: &mut Ui) {
         let form = &mut self.form;
-        choice(ui, "Compress:", form.pack.name(), |ui| {
-            for pack in Pack::ALL {
-                ui.selectable_value(&mut form.pack, pack, pack.name());
+        let format = form.format;
+        choice(ui, "Format:", format.name(), |ui| {
+            for format in RasterFormat::ALL {
+                ui.selectable_value(&mut form.format, format, format.name());
             }
         });
-        match form.pack {
+        match format {
+            RasterFormat::Png => note(
+                ui,
+                "One or three bands of 8 or 16 bits. A file beside it says where it lies.",
+            ),
+            RasterFormat::Jpeg => note(
+                ui,
+                "One or three bands of 8 bits. A file beside it says where it lies.",
+            ),
+            RasterFormat::WebP => note(
+                ui,
+                "Three bands of 8 bits. A file beside it says where it lies.",
+            ),
+            RasterFormat::AsciiGrid => note(ui, "One band, as text."),
+            RasterFormat::GeoPackage => note(ui, "Photographs of 8 bits, or one band of heights."),
+            RasterFormat::Xyz => note(ui, "One band, as a line of text for each pixel."),
+            RasterFormat::GeoTiff | RasterFormat::Imagine => {}
+        }
+        if format == RasterFormat::Xyz {
+            show_xyz(ui, form);
+        }
+        let packs = Pack::of(format);
+        let mut pack = form.pack();
+        if packs.len() > 1 {
+            choice(ui, "Compress:", pack.name_in(format), |ui| {
+                for &one in packs {
+                    let entry = ui.selectable_value(&mut pack, one, one.name_in(format));
+                    if entry.clicked() {
+                        form.pack = one;
+                    }
+                }
+            });
+        }
+        match pack {
             Pack::Jpeg | Pack::Webp => {
                 labelled(ui, "Quality:", |ui, label| {
                     ui.add(egui::Slider::new(&mut form.quality, 1..=100))
                         .labelled_by(label);
                 });
-                let format = match form.pack {
+                let name = match pack {
                     Pack::Webp => "WebP",
                     _ => "JPEG",
                 };
                 warning(
                     ui,
                     &format!(
-                        "{format} changes the pixels for good. It suits photographs, not measurements."
+                        "{name} changes the pixels for good. It suits photographs, not measurements."
                     ),
                 );
             }
@@ -561,6 +655,9 @@ impl Making {
                 note(ui, "Older programs may not be able to open it.")
             }
             _ => {}
+        }
+        if format != RasterFormat::GeoTiff {
+            return;
         }
         let name = |layout: Layout| match layout {
             Layout::Tiles => "Tiles",
@@ -579,6 +676,20 @@ impl Making {
             );
         }
     }
+}
+
+/// How the lines of XYZ text are written.
+fn show_xyz(ui: &mut Ui, form: &mut Form) {
+    let xyz = &mut form.xyz;
+    choice(ui, "Between:", separator_name(xyz.separator), |ui| {
+        for separator in Separator::ALL {
+            let name = separator_name(separator);
+            ui.selectable_value(&mut xyz.separator, separator, name);
+        }
+    });
+    ui.checkbox(&mut xyz.has_header, "Name the columns in the first line");
+    let hint = "Written for pixels without data. When it is empty, they are left out";
+    field(ui, "No data:", &mut form.missing, "left out", hint);
 }
 
 /// The kind of number of a file, where it is a common one.

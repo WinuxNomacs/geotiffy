@@ -192,6 +192,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **XYZ text and SRTM heights:** an `.xyz` file whose points lie on a grid opens as a raster: its lines in any order, with commas,
   semicolons, tabs or spaces, a decimal point or comma, with or without a header, and with the coordinate system of a `.prj` beside it.
   Points it leaves out have no data. `.hgt` files of SRTM open too, and lie where their names say. Both are only read.
+- **Rasters are saved as other kinds of file:** PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text. "Format:" in the
+  panel "Export" and in the tools that make a raster chooses it; "Save as" of edits, the commands and Python take it from the ending of
+  the name (`geotiffy convert ground.tif ground.asc`). What a kind cannot hold, such as fractions in a PNG, is refused before the work. Pictures
+  get a world file, what is hidden stays hidden, and each file is read back and compared. XYZ text has a choice of separator, a first line
+  with the names, and a value for pixels without data. A `flow` file whose name does not end in `.tif` or `.tiff` is now refused.
 - **KML, KMZ and GPX:** each folder of a KML or KMZ that holds places is a layer, named after its folders ("Survey - Wells"), and so are
   the waypoints, routes, tracks and track points of a GPX. They open as a GeoPackage does, through the dialog "Layers of a KML file" when
   there are several, and `geotiffy info`, `--layer NAME`, projects, styles beside the file (`site.kml.Wells.style.json`) and Python

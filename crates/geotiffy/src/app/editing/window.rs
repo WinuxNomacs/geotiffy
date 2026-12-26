@@ -6,7 +6,7 @@ use std::sync::Arc;
 use eframe::egui::{
     self, Color32, Id, Key, Modifiers, PointerButton, Rect, Stroke, Ui, ViewportCommand,
 };
-use geotiffy_core::{LayerData, LayerId};
+use geotiffy_core::{LayerData, LayerId, RasterFormat};
 
 use super::{Brush, Place, Step};
 use crate::app::feature_editing::FeatureStep;
@@ -272,15 +272,17 @@ impl App {
             return;
         };
         let name = shown.file.path().file_stem().unwrap_or_default();
-        let mut dialog = rfd::FileDialog::new()
-            .set_file_name(format!("{}-edited.tif", name.to_string_lossy()))
-            .add_filter("GeoTIFF", &["tif", "tiff"]);
+        let mut dialog =
+            rfd::FileDialog::new().set_file_name(format!("{}-edited.tif", name.to_string_lossy()));
+        for format in RasterFormat::ALL {
+            dialog = dialog.add_filter(format.name(), format.endings());
+        }
         if let Some(frame) = frame {
             dialog = dialog.set_parent(frame);
         }
         let folders = self.folders.clone();
         self.save_edits_as(layer, context, move || {
-            let title = "Save the edits as a GeoTIFF file";
+            let title = "Save the edits as a new file";
             open_dialog::ask_where_to_save(dialog, title, &folders)
         });
     }

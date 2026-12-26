@@ -168,7 +168,7 @@ fn a_result_that_cannot_be_written_is_refused_before_the_work() {
     for (result, reason) in [
         (existing.clone(), "exists already"),
         (path.clone(), "the file being read"),
-        (folder.path().join("a.png"), "must end in .tif"),
+        (folder.path().join("a.bmp"), "must end in .tif"),
         (folder.path().join("missing").join("a.tif"), "no folder"),
     ] {
         let mut begun = false;

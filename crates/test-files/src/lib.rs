@@ -105,6 +105,44 @@ pub fn write_half_hidden(path: &Path, hiding: Hiding) {
     dataset.close().unwrap();
 }
 
+/// The colour of a pixel of [`write_photograph`].
+pub fn colour(band: usize, x: usize, y: usize) -> u8 {
+    match band {
+        1 => (x * 255 / WIDTH) as u8,
+        2 => (y * 255 / HEIGHT) as u8,
+        _ => 128,
+    }
+}
+
+/// Writes a picture in red, green and blue of 8 bits, which lies as the raster of [`write`] does. With `is_hidden`, a mask
+/// inside the file hides its left half.
+pub fn write_photograph(path: &Path, is_hidden: bool) {
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let options = RasterCreationOptions::from_iter(["PHOTOMETRIC=RGB", "TILED=YES"]);
+    let mut dataset = driver
+        .create_with_band_type_with_options::<u8, _>(path, WIDTH, HEIGHT, 3, &options)
+        .unwrap();
+    place(&mut dataset, 10.0, -10.0);
+    let size = (WIDTH, HEIGHT);
+    let rows = |value: &dyn Fn(usize, usize) -> u8| {
+        let values = (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| value(x, y)));
+        Buffer::new(size, values.collect())
+    };
+    for number in 1..=3 {
+        let mut values = rows(&|x, y| colour(number, x, y));
+        let mut band = dataset.rasterband(number).unwrap();
+        band.write((0, 0), size, &mut values).unwrap();
+    }
+    if is_hidden {
+        let mut mask = rows(&|x, _| if x < WIDTH / 2 { 0 } else { 255 });
+        let mut band = dataset.rasterband(1).unwrap();
+        band.create_mask_band(true).unwrap();
+        let mut band = band.open_mask_band().unwrap();
+        band.write((0, 0), size, &mut mask).unwrap();
+    }
+    dataset.close().unwrap();
+}
+
 /// Writes five 8-bit bands as a multispectral camera does: red, green, blue, near infrared and opacity. Each band holds
 /// its own number in every pixel, and the opacity is 0 in the left half and 255 in the right.
 pub fn write_multispectral(path: &Path) {
@@ -341,6 +379,20 @@ pub fn write_world(path: &Path) {
     let mut band = dataset.rasterband(1).unwrap();
     let mut values: Buffer<u8> = Buffer::new((360, 180), vec![100; 360 * 180]);
     band.write((0, 0), (360, 180), &mut values).unwrap();
+    dataset.close().unwrap();
+}
+
+/// Gives a raster the place of the one that [`write`] makes.
+pub fn place_in_utm(path: &Path) {
+    let mut dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_UPDATE,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    place(&mut dataset, 10.0, -10.0);
     dataset.close().unwrap();
 }
 

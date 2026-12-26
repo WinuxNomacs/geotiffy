@@ -330,7 +330,7 @@ def test_options_that_contradict_each_other_are_refused(hills, tmp_path):
     with pytest.raises(TypeError, match="that of the array"):
         geotiffy.write(tmp_path / "no.tif", pixels, width=300)
     with pytest.raises(geotiffy.Error, match=r"must end in \.tif"):
-        geotiffy.write(tmp_path / "no.png", pixels)
+        geotiffy.write(tmp_path / "no.bmp", pixels)
     with pytest.raises(geotiffy.Error, match="there is no folder"):
         geotiffy.write(tmp_path / "none" / "no.tif", pixels)
     assert names(tmp_path) == ["hills.tif"]
@@ -349,3 +349,34 @@ def test_a_text_cannot_name_a_file_or_an_address_as_a_coordinate_system(tmp_path
     for text in [os.fspath(real), "https://example.invalid/crs.json", "", "{}", '{"type": "nothing"}']:
         with pytest.raises(geotiffy.Error, match="coordinate system"):
             geotiffy.write(tmp_path / "no.tif", np.zeros((2, 2)), crs=Sly(text))
+
+
+def test_the_ending_of_the_name_says_the_kind_of_file(tmp_path):
+    down, across = np.mgrid[0:20, 0:30]
+    heights = (across * 0.5 + down).astype("float32")
+    heights[3, 4] = np.nan
+    place = {"crs": 25832, "bounds": (500000, 5400000, 500300, 5400200)}
+    for name, form in [("a.asc", "ASCII"), ("b.xyz", "XYZ"), ("c.gpkg", "GeoPackage"), ("d.img", "Imagine")]:
+        geotiffy.write(tmp_path / name, heights, **place)
+        with geotiffy.open(tmp_path / name) as raster:
+            assert form in raster.format
+            assert np.array_equal(raster.read(1).filled(np.nan), heights, equal_nan=True), name
+            assert raster.crs.epsg == 25832 or name in ("a.asc", "b.xyz")
+
+    source = geotiffy.open(tmp_path / "d.img")
+    source.convert(tmp_path / "e.xyz", xyz={"separator": ";", "header": True, "missing": -1})
+    lines = (tmp_path / "e.xyz").read_text().splitlines()
+    assert lines[:2] == ["X;Y;Z", "500005;5400195;0"]
+    assert len(lines) == 601
+
+    colours = np.stack([across * 8, down * 12, across + down]).astype("uint8")
+    geotiffy.write(tmp_path / "photo.webp", colours)
+    with geotiffy.open(tmp_path / "photo.webp") as picture:
+        assert np.array_equal(picture.read(raw=True), colours)
+    geotiffy.write(tmp_path / "photo.jpg", colours, compression="jpeg", quality=95)
+    assert geotiffy.open(tmp_path / "photo.jpg").format == "JPEG"
+
+    with pytest.raises(geotiffy.Error, match="8 or 16 bits"):
+        geotiffy.write(tmp_path / "no.png", heights)
+    with pytest.raises(ValueError, match='no "mark"'):
+        source.convert(tmp_path / "no.xyz", xyz={"mark": ","})

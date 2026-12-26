@@ -8,14 +8,14 @@ use std::time::Duration;
 
 use eframe::egui;
 use geotiffy_core::{
-    Change, Crs, Description, Edit, Edited, Editing, LayerId, NewMarking, Saving, Style,
-    convert_points,
+    Change, Crs, Description, Edit, Edited, Editing, LayerId, NewMarking, RasterFormat, Saving,
+    Style, convert_points,
 };
 
 use crate::app::files::LayerFile;
 use crate::app::jobs::{self, Job, Opened, Progress};
 use crate::app::reader::Closer;
-use crate::app::saving::tif_name;
+use crate::app::saving::any_raster_name;
 use crate::app::status::number_text;
 
 /// Asks where to write, in the thread that does the work. `None` when no file was chosen.
@@ -380,10 +380,12 @@ impl Work<'_> {
         let Some(chosen) = chosen.filter(|_| !self.shared.progress.is_stopping()) else {
             return Ok(Outcome::Nothing);
         };
-        let (file, overwrite) = tif_name(chosen);
+        let (file, overwrite) = any_raster_name(chosen);
         if let Some(problem) = crate::app::making::is_shown(&file, layers) {
             return Err(problem);
         }
+        let format = RasterFormat::of(&file).map_err(|error| error.to_string())?;
+        let record = record && format.can_say_how_it_was_made();
         let outcome = (self.editing).save_as(&file, overwrite, record, &mut |done| {
             self.shared.progress.report(done)
         });

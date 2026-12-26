@@ -37,7 +37,7 @@ from ._layouts import (
     TextItem,
 )
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
-from ._options import Changes, Grid, Place
+from ._options import Changes, Grid, Place, XyzText
 from ._projects import Bookmark, Group, Layer, Project, Theme, ThemeLayer, open_project
 from ._raster import Band, Distances, FileRaster, Pixel, Raster, open, rasters
 from ._results import (
@@ -208,6 +208,7 @@ __all__ = [
     "Watershed",
     "Where",
     "Window",
+    "XyzText",
     "Zone",
     "ZoneValue",
     "basemaps",

@@ -1,5 +1,6 @@
 use geotiffy_core::{
-    Compression, ConvertOptions, Cut, Fit, Layout, Like, Numbers, Range, Resampling, Shape,
+    Compression, ConvertOptions, Cut, Fit, Layout, Like, Numbers, Range, Resampling, Separator,
+    Shape, XyzText,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -9,6 +10,9 @@ use crate::raster::{Corners, area_of};
 use crate::{PolygonFile, failed, read_polygons};
 
 type GridOf = (Option<String>, Option<[f64; 6]>, (usize, usize));
+
+/// What stands between the numbers of XYZ text, whether its first line names the columns, and what is written for no data.
+pub type Text = (String, bool, Option<f64>);
 
 /// What a tool is to make, by the names that the Python code gives it. They are those of the commands.
 #[derive(FromPyObject)]
@@ -33,6 +37,7 @@ pub struct Options {
     layout: String,
     overwrite: bool,
     record: bool,
+    xyz: Text,
 }
 
 /// How a new raster is stored, by the names that `storing` gives them.
@@ -45,6 +50,7 @@ pub struct Stored {
     layout: String,
     overwrite: bool,
     record: bool,
+    xyz: Text,
 }
 
 impl Stored {
@@ -52,6 +58,7 @@ impl Stored {
         Ok(ConvertOptions {
             compression: compression(&self.compression, self.quality, self.tolerance)?,
             layout: layout(&self.layout)?,
+            xyz: xyz(self.xyz)?,
             overwrite: self.overwrite,
             record: self.record,
             ..Default::default()
@@ -88,6 +95,9 @@ impl Options {
             fit: fit(&self.fit, self.range)?,
             compression: compression(&self.compression, self.quality, self.tolerance)?,
             layout: layout(&self.layout)?,
+            // The engine takes it from the name of the result.
+            format: Default::default(),
+            xyz: xyz(self.xyz)?,
             overwrite: self.overwrite,
             made_from,
             record: self.record,
@@ -151,6 +161,27 @@ pub fn compression(name: &str, quality: u8, tolerance: f64) -> PyResult<Compress
             let choices = "none, lzw, deflate, zstd, jpeg, webp, webp-lossless or lerc";
             return Err(unknown("compression", name, choices));
         }
+    })
+}
+
+pub fn xyz((separator, has_header, missing): Text) -> PyResult<XyzText> {
+    let separator = match separator.as_str() {
+        " " => Separator::Spaces,
+        "\t" => Separator::Tab,
+        "," => Separator::Comma,
+        ";" => Separator::Semicolon,
+        other => {
+            return Err(unknown(
+                "separator",
+                other,
+                "a space, a tab, a comma or a semicolon",
+            ));
+        }
+    };
+    Ok(XyzText {
+        separator,
+        has_header,
+        missing,
     })
 }
 

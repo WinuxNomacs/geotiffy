@@ -473,7 +473,7 @@ Compared with libjxl 0.13.0 on synthetic files:
 - **Save as other formats:** the ending of the name chooses, in `convert`, `merge` and the other commands that make a raster, in Python and in
   the panel "Export" ("Format:"). PNG (8 or 16 bits), JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text. What a format
   cannot hold (heights in a JPEG, several bands in an ASCII grid) is refused before the work, and says what would fit. PNG, JPEG and WebP
-  get a world file and a `.prj`. Each is read back and compared, within a tolerance where the format loses detail.
+  get a world file, and their coordinate system in GDAL's `.aux.xml` (a `.prj` could take that of a Shapefile with the same name). Each is read back and compared, within a tolerance where the format loses detail.
 - **XYZ text:** written by rows, with the choice of separator, a header and pixels without data. Read as a raster when its points lie on a
   grid; otherwise "Points from a table" stays the way.
 - **Map tiles:** one maker, two results: a folder `{z}/{x}/{y}` with a small page that lists the area and levels (`tilejson`), or one MBTiles
@@ -521,7 +521,16 @@ By the user, 2026-12-26:
   - On Windows 1679 tests pass, and 261 of Python; on Linux 1676 and 273. The program grew by 3.5 MB, from 95.0 to 98.5 MB.
   - Tests: `decoded.rs`, `live.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs`, Python's
     `test_reading.py` and `test_forked.py`. The files they read are made by `crates/core/tests/data/decoded/make.py`.
-- Next: part 3, saving as other formats, XYZ text and `.hgt`.
+- **Part 3, on branch `more-formats-3`, 2026-12-26:**
+  - Reading is built: XYZ text on a grid (`decoded/xyz.rs`) and SRTM heights (`decoded/srtm.rs`). On 4 synthetic files of 4 million points the
+    pixels are those of GDAL's reader; opening one takes 0.5 s (GDAL 5.4 s).
+  - Writing is built: `formats.rs` in the core gives finished pixels to PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage or XYZ text,
+    reads the file back and compares it. Every tool that makes a raster and "Save as" of edits use it, but for water, view and flow, whose
+    files stay GeoTIFFs. In the window ("Format:"), the commands (`docs/command-line.md`, "Other kinds of file") and Python.
+  - Tests: `other_formats.rs`, `decoded.rs`, `lineup.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs` and
+    `app/tests/exporting.rs`, and Python's `test_writing.py`.
+  - Left: the full runs on Windows and Linux, the real window, then the merge.
+- Next: part 4, map tiles, and opening MBTiles.
 
 ## Planning: maps for print
 

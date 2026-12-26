@@ -133,6 +133,17 @@ impl FlowMade {
 }
 
 impl Recipe {
+    /// Whether it makes a raster of the kind that is chosen. Others are lines, or always a GeoTIFF.
+    pub fn writes_pixels(&self) -> bool {
+        !matches!(
+            self,
+            Recipe::Contours { .. }
+                | Recipe::Polygons { .. }
+                | Recipe::ChangeAreas { .. }
+                | Recipe::Flow { .. }
+        )
+    }
+
     /// What the file will be like, and what the user is told besides.
     fn preview(&self, sources: &[Raster], options: &ConvertOptions) -> Foretold {
         let outlook = match self {
@@ -287,6 +298,15 @@ impl Order {
     }
 
     pub fn suggested_name(&self) -> String {
+        let name = self.suggested_tiff();
+        match (self.options.format, name.strip_suffix(".tif")) {
+            (format, Some(stem)) => format!("{stem}.{}", format.endings()[0]),
+            (_, None) => name,
+        }
+    }
+
+    /// The same as if it were a GeoTIFF.
+    fn suggested_tiff(&self) -> String {
         let stem = match &self.recipe {
             Recipe::FromFeatures(from) => from.stem.clone(),
             _ => self.sources[0].stem(),
@@ -348,7 +368,7 @@ impl Order {
                 let kind = LineFile::GeoPackage;
                 (lines_text(kind), kind.endings())
             }
-            _ => ("GeoTIFF", &["tif", "tiff"]),
+            _ => (self.options.format.name(), self.options.format.endings()),
         }
     }
 
@@ -369,7 +389,7 @@ impl Order {
                 let is_there = file.exists();
                 (file, was_asked && is_there)
             }
-            _ => saving::tif_name(chosen),
+            _ => saving::raster_name(chosen, self.options.format),
         }
     }
 
@@ -378,7 +398,7 @@ impl Order {
             return Made::Failed(problem);
         }
         self.options.overwrite = overwrite;
-        self.options.record = self.record;
+        self.options.record = self.record && self.options.format.can_say_how_it_was_made();
         if let Some(file) = &self.like {
             match like_of(file) {
                 Ok(like) => self.options.like = Some(like),
