@@ -136,6 +136,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "map.png",
         "ndvi.tif",
         "part.tif",
+        "page.pdf",
         "page.png",
         "path.gpkg",
         "photo.tif",
