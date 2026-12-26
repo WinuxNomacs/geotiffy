@@ -277,7 +277,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   same as `geotiffy print` gives; projects keep the layouts. "One page for each feature of:", in the settings of the page, makes it an
   atlas of the features of a layer that "Only where:" chooses; a map that "Follows the feature" shows that of each page, "Previous" and
   "Next" above the page turn them, and "Export" writes them all in one PDF, each in a file of its own named by its fields, or only the
-  page shown.
+  page shown. Pages show the files as they are saved, and the layers with edits that are not saved are named.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in

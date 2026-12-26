@@ -163,6 +163,13 @@ impl App {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
                 format!("{project:?}").hash(&mut hasher);
+                // The project only names the files: whether one was written or read anew is known by its layer.
+                for layer in self.map.layers() {
+                    let id = layer.id();
+                    let raster = self.shown.get(&id).map(|shown| shown.version.file);
+                    let vector = self.vectors.get(&id).map(|shown| shown.version.file);
+                    (raster, vector).hash(&mut hasher);
+                }
                 hasher.finish()
             };
             let printer = self.printer();
