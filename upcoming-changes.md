@@ -695,7 +695,13 @@ Progress (on `maps-for-print-3`):
   credits now reach the page. In project files, the layers a legend leaves out count from 1 and item kinds are snake_case (`scale_bar`),
   as everywhere else in them. Docs in `docs/command-line.md` (the command, and `layouts` under Projects), README and CHANGELOG. Tests in
   `crates/geotiffy/tests/command_line.rs` (a page of a project, and one of a view in 3D) and `print.rs`, each seen to fail on a break.
-  Next: Python, then the window keeping layouts.
+- **Built and tested, 2026-12-25: Python.** `crates/python/geotiffy/_layouts.py` (`Layout`, `Page`, `Frame` and the six items, each
+  with its `rectangle` in mm), `project.layouts`, `Project(layouts=)`, `project.print(path, layout=None, dpi=300, overwrite=False)`,
+  `{project}` from the file the project was read from or last written to. Handed over as JSON (`ProjectLayout::to_json`, `from_json`:
+  layers from 0, whole file names). A printed legend now finds the ranges of rasters as its map does, so a ramp has the numbers of its
+  ends (seen missing on a page printed to look at). Tests in `crates/python/tests/test_layouts.py`, an example in `docs/python.md`, and
+  `layouts::a_legend_writes_the_values_at_the_ends_of_a_ramp_as_its_map_finds_them`, each seen to fail on a break. Next: the window
+  keeps the layouts of a project it opens and saves.
 
 ## Planning: the map, arranged
 

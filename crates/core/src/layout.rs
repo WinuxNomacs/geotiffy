@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::decorations::{Decorations, Grid, North, Units};
-use crate::error::printable;
+use crate::error::{Error, printable};
 use crate::map::LayerId;
 
 /// The most layouts in a project.
@@ -447,6 +447,24 @@ impl<L> PrintLayout<L> {
 }
 
 impl ProjectLayout {
+    /// As JSON, with its layers by their places from 0 and its pictures by their whole names, as a project holds it when it
+    /// is open: how the Python package hands it over.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("a layout is plain data")
+    }
+
+    /// Reads what [`ProjectLayout::to_json`] writes, for a project of this many layers.
+    pub fn from_json(text: &str, layers: usize) -> crate::error::Result<ProjectLayout> {
+        let cannot = |why: String| Error::new(format!("cannot use the layout: {why}"));
+        let read: ProjectLayout =
+            serde_json::from_str(text).map_err(|error| cannot(printable(&error.to_string())))?;
+        let read = read.printable();
+        match read.mistake(layers) {
+            Some(mistake) => Err(Error::new(format!("the layout {} {mistake}", read.name))),
+            None => Ok(read),
+        }
+    }
+
     /// What is wrong with it in a project of this many layers, if anything. What it names that the project lacks, a view,
     /// a bookmark, a map theme, a map item, a file, is said only when it is printed: the page still opens, to be put right.
     pub fn mistake(&self, layers: usize) -> Option<String> {

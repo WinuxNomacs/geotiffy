@@ -783,6 +783,41 @@ printed.save_picture("printed.png", 2000)
 - What cannot be drawn as asked, as a grid in a system that does not reach the map, is drawn as it can be or left out, with a warning,
   `geotiffy.IncompletePicture`. Earlier versions of Geotiffy refuse a project with decorations.
 
+A layout is a page to print: maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle of the page. The
+project keeps its layouts by their names, and `print` writes the page of one as a PNG picture:
+
+```python
+paged = geotiffy.Project([geotiffy.Layer("fields.geojson"), geotiffy.Layer("surface.tif")])
+paged.layouts["Site"] = geotiffy.Layout(geotiffy.Page("A4", landscape=True), [
+    geotiffy.MapItem(rectangle=(10, 10, 200, 190), area=(391000, 5817000, 394000, 5819000), grid=geotiffy.MapGrid()),
+    geotiffy.LegendItem(rectangle=(220, 10, 67, 120)),
+    geotiffy.ScaleBarItem(rectangle=(220, 140, 67, 15)),
+    geotiffy.NorthArrowItem(rectangle=(243, 160, 20, 20)),
+    geotiffy.TextItem(rectangle=(220, 185, 67, 15), text="Surveyed {date}\n{scale}", frame=geotiffy.Frame()),
+])
+paged.print("page.png", dpi=150)
+```
+
+- `Page(paper="A4", landscape=False, margin=10)`: a size by its name, `"A5"` to `"A0"`, `"Letter"`, `"Legal"` or `"Tabloid"`, or the
+  width and height of one's own in millimetres, from 10 to 5000. `landscape=True` puts the longer side across.
+- Every item takes `rectangle`, its left, top, width and height in millimetres from the top left of the page, and optionally a
+  `frame=Frame(width=0.5, colour="#212121")` in points, and a `background`. Colours are `"#rrggbb"`, or `"#rrggbbaa"` with an opacity.
+  Items are drawn in their order, the first at the bottom.
+- `MapItem(name="Map 1", view=None, bookmark=None, area=None, theme=None, scale=None, grid=None)` shows one place: `view=1` (or 2) as the
+  window keeps that view, from above or in 3D, a `bookmark` by its name, or an `area`, its west, south, east and north in the map's
+  coordinates. `scale=25000` draws it at 1:25,000 at the middle of its place; without it, the place fills the item. `theme` draws it as a
+  map theme shows it, and `grid` is a `MapGrid`.
+- `LegendItem(map="Map 1", title="Legend", columns=1, left_out=[])` lists the layers of its map item with what their colours stand for,
+  under the names of their groups, but for those in `left_out`. `ScaleBarItem(map="Map 1", units="metric")` and `NorthArrowItem(map="Map
+  1", north="true")` fill their rectangles. `PictureItem(file=...)` fits a PNG or JPEG file into its rectangle.
+- `TextItem(text, size=12, align="left", colour="#212121", map=None)`, in points, fills in `{date}` (the computer's date),
+  `{project}` (the name of the file the project was read from or last written to), and `{scale}` and `{crs}` of its map item, the
+  first when `map` names none.
+- `print(path, layout=None, dpi=300, overwrite=False)` prints the layout of that name; a project with one layout needs none. `dpi` goes
+  from 72 to 600. What it names that the project lacks, a view, a bookmark, a theme, a map item or a file, is a `geotiffy.Error` that
+  names the item. Lines, points and labels are as many points wide on paper as their style gives pixels, and what cannot be drawn as asked
+  is said in an `IncompletePicture` warning. Earlier versions of Geotiffy refuse a project with layouts.
+
 ## Long work
 
 Everything that can take long has the option `progress`: a function that is told how much is done, from 0 to 1. Ctrl+C stops

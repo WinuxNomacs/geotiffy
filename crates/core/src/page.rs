@@ -565,6 +565,7 @@ fn draw_map(
     };
     let on_page = drawn.draw_on_page(
         &mut frame,
+        needs_keys,
         pixels_per_point,
         printing.web,
         printing.own,
@@ -606,7 +607,7 @@ fn draw_map(
         scale: measured,
         heading: 0.0,
         project: drawn,
-        keys: Some(on_page.keys),
+        keys: on_page.keys,
         picture: (width > 0 && height > 0).then_some((drawn_picture, left, top)),
         grid,
     };

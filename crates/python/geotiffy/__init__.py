@@ -23,6 +23,7 @@ from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthA
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
 from ._flow import FlowField
+from ._layouts import Frame, Layout, LegendItem, MapItem, NorthArrowItem, Page, PictureItem, ScaleBarItem, TextItem
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place
 from ._projects import Bookmark, Group, Layer, Project, Theme, ThemeLayer, open_project
@@ -130,6 +131,7 @@ __all__ = [
     "FileRead",
     "Flow",
     "FlowField",
+    "Frame",
     "Grid",
     "Group",
     "Hint",
@@ -140,16 +142,22 @@ __all__ = [
     "Interpolated",
     "LargestDifference",
     "Layer",
+    "Layout",
     "LeftOutFeatures",
+    "LegendItem",
     "LineOfSight",
     "LinedUp",
     "LossySave",
     "MadeBy",
     "MadeShapes",
     "MapGrid",
+    "MapItem",
     "NewRaster",
     "NorthArrow",
+    "NorthArrowItem",
     "NotKept",
+    "Page",
+    "PictureItem",
     "Pixel",
     "Place",
     "PointsValued",
@@ -163,12 +171,14 @@ __all__ = [
     "Sample",
     "SampleSummary",
     "ScaleBar",
+    "ScaleBarItem",
     "Section",
     "SectionVolumes",
     "Sections",
     "ShapeProblem",
     "Shift",
     "Stats",
+    "TextItem",
     "Theme",
     "ThemeLayer",
     "UnsavedEdits",

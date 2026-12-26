@@ -57,6 +57,7 @@ __all__ = [
     "pair_shapes",
     "place_vector",
     "polygons",
+    "print_project",
     "profile",
     "raster_layers",
     "rasterize",
@@ -371,6 +372,9 @@ def save_project_picture(
     theme: str | None = None,
     bookmark: str | None = None,
     view: int | None = None,
+) -> tuple[bool, list[str]]: ...
+def print_project(
+    project: _Project, layout: str, file: str, dots_per_inch: int, overwrite: bool, date: str, name: str
 ) -> tuple[bool, list[str]]: ...
 
 # Those that make a raster return a sentence when places in it can be off.

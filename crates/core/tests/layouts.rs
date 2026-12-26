@@ -936,3 +936,55 @@ fn column_of(picture: &geotiffy_core::Picture, column: usize) -> geotiffy_core::
         rgba,
     }
 }
+
+#[test]
+fn a_legend_writes_the_values_at_the_ends_of_a_ramp_as_its_map_finds_them() {
+    let (_folder, _file, mut project) = hills();
+    // The legend of a map of each place, beside it.
+    let legend_of = |project: &Project, place: MapPlace| {
+        let legend = ItemContent::Legend(LegendItem {
+            map: "Map 1".into(),
+            title: String::new(),
+            columns: 1,
+            left_out: Vec::new(),
+        });
+        let layout = page(vec![
+            item(0.0, 0.0, 127.0, 127.0, map_item("Map 1", place)),
+            item(127.0, 0.0, 127.0, 127.0, legend),
+        ]);
+        let printed = print(project, &layout, 72).unwrap().drawing.picture;
+        let rows = (0..360).flat_map(|row| (360..720).map(move |column| (column, row)));
+        let rgba = rows
+            .flat_map(|(column, row)| pixel(&printed, column, row))
+            .collect();
+        geotiffy_core::Picture {
+            width: 360,
+            height: 360,
+            rgba,
+        }
+    };
+    let low_part = MapPlace::Area {
+        west: 501_500.0,
+        south: 4_981_500.0,
+        east: 502_500.0,
+        north: 4_982_500.0,
+    };
+    let within = |project: &mut Project, within| {
+        let LayerContent::File { style, .. } = &mut project.layers[0].content else {
+            panic!()
+        };
+        style.channels_mut()[0].within = within;
+    };
+    // Ranges of the whole file: the same ends whatever the map shows.
+    within(&mut project, geotiffy_core::Within::File);
+    let whole_file = legend_of(&project, INSIDE);
+    assert_eq!(
+        differing(&whole_file, &legend_of(&project, low_part.clone()), 0),
+        0
+    );
+    // Ranges of what the map shows: the same ramp, with other numbers at its ends.
+    within(&mut project, geotiffy_core::Within::View);
+    let (inside, low) = (legend_of(&project, INSIDE), legend_of(&project, low_part));
+    assert!(differing(&inside, &low, 30) > 10);
+    assert!(differing(&inside, &whole_file, 30) > 10);
+}

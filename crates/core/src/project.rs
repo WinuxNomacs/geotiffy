@@ -634,10 +634,12 @@ impl Project {
     /// Draws the shown layers for a map item of a printed page, as [`Project::draw`] does but for its decorations, in a
     /// picture whose points are `pixels_per_point` pixels: lines, points, labels and contour lines are as many points wide
     /// as in the window. `frame` gives, from the place to show (the view, or else all that the layers cover) and the
-    /// coordinate system of the map, the area of the whole item, and the part of it to draw with its pixels.
+    /// coordinate system of the map, the area of the whole item, and the part of it to draw with its pixels. With `with_keys`,
+    /// it says what the colours of the layers stand for, with the ranges of rasters found as they are for the picture.
     pub(crate) fn draw_on_page(
         &self,
         frame: &mut dyn FnMut(Area, Option<&Crs>) -> Result<ItemFrame>,
+        with_keys: bool,
         pixels_per_point: f32,
         web: &Web,
         own: &[Service],
@@ -645,7 +647,6 @@ impl Project {
     ) -> Result<OnPage> {
         let opened = self.open_shown(&[], own, on_progress)?;
         let mut notes = opened.notes.clone();
-        let keys = shown_keys(&opened);
         let rasters: Vec<Option<Style>> = (opened.layers.iter())
             .map(|layer| match &layer.content {
                 Shown::Raster(style, ..) => {
@@ -691,6 +692,10 @@ impl Project {
         };
         let crs = opened.crs.clone();
         let item = frame(place, crs.as_ref())?;
+        let keys = match with_keys {
+            true => Some(shown_keys(&opened, Some(item.drawn))?),
+            false => None,
+        };
         let scales: Vec<Scales> = opened.layers.iter().map(|layer| layer.scales).collect();
         let ruler = Ruler::new(crs.as_ref()).ok();
         let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
@@ -719,7 +724,7 @@ impl Project {
 
     /// What the shown layers say of their colours, from the top down, as a legend lists them: basemaps say nothing.
     pub(crate) fn keys(&self, own: &[Service], on_progress: OnProgress) -> Result<Vec<ShownKey>> {
-        Ok(shown_keys(&self.open_shown(&[], own, on_progress)?))
+        shown_keys(&self.open_shown(&[], own, on_progress)?, None)
     }
 
     /// Opens the shown layers to draw them, from the bottom up, with the coordinate system of the map, as
@@ -1467,7 +1472,8 @@ pub(crate) struct OnPage {
     pub picture: MapPicture,
     pub area: Area,
     pub crs: Option<Crs>,
-    pub keys: Vec<ShownKey>,
+    /// When they were asked for.
+    pub keys: Option<Vec<ShownKey>>,
 }
 
 /// What a shown layer says of its colours, with its place in the list.
@@ -1478,22 +1484,29 @@ pub(crate) struct ShownKey {
     pub vector: Option<(VectorKey, f32)>,
 }
 
-fn shown_keys(opened: &OpenedProject) -> Vec<ShownKey> {
+/// With the ranges of rasters as a map of `area` finds them, or those of the whole files, as a map in 3D does.
+fn shown_keys(opened: &OpenedProject, area: Option<Area>) -> Result<Vec<ShownKey>> {
     let layers = opened.layers.iter().rev();
     let keys = layers.filter_map(|layer| match &layer.content {
-        Shown::Raster(style, raster, _) => Some(ShownKey {
-            place: layer.place,
-            key: raster_key(raster.raster().info(), style),
-            vector: None,
-        }),
+        Shown::Raster(style, raster, _) => {
+            let found = match area {
+                Some(area) => raster.find_ranges(style, area),
+                None => raster.raster().find_ranges(style),
+            };
+            Some(found.map(|style| ShownKey {
+                place: layer.place,
+                key: raster_key(raster.raster().info(), &style),
+                vector: None,
+            }))
+        }
         Shown::Vector(style, features) => {
             let info = features.features().info();
             let key = vector_key(style, [info.points, info.lines, info.polygons]);
-            Some(ShownKey {
+            Some(Ok(ShownKey {
                 place: layer.place,
                 key: Some(key.key.clone()),
                 vector: Some((key, style.fill)),
-            })
+            }))
         }
         Shown::Basemap(_) => None,
     });
