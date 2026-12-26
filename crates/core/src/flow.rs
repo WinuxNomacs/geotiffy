@@ -30,6 +30,7 @@ use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result};
 use crate::features::refuse_unwritten_changes;
+use crate::formats::RasterFormat;
 use crate::job::{OnProgress, report};
 use crate::lines::{Field, LineFile};
 use crate::made_by::Recording;
@@ -923,6 +924,13 @@ impl Files {
     ) -> Result<Self> {
         let sources = [raster.info().path.as_path()];
         let made = |path: &Path, kind: Kind| -> Result<Made> {
+            let is_tiff = RasterFormat::of(path).is_ok_and(|it| it == RasterFormat::GeoTiff);
+            if !is_tiff {
+                return Err(Error::new(format!(
+                    "{} must end in .tif or .tiff: what water does is only written to GeoTIFF files",
+                    path.display()
+                )));
+            }
             let new = NewFile::create(path, &sources, overwrite)
                 .map_err(|error| error.context(format_args!("cannot write {}", path.display())))?;
             let mut dataset = create(raster, &new, kind)?;

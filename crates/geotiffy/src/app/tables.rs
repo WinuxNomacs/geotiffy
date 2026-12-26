@@ -75,7 +75,7 @@ enum Change {
     Code,
 }
 
-fn separator_name(separator: Separator) -> &'static str {
+pub fn separator_name(separator: Separator) -> &'static str {
     match separator {
         Separator::Comma => "Commas",
         Separator::Semicolon => "Semicolons",

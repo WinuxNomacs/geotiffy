@@ -196,6 +196,7 @@ pub fn compute(
         .map(|file| file.raster.info().path.as_path())
         .chain(options.made_from.iter().map(PathBuf::as_path))
         .collect();
+    let options = &options.for_file(result)?;
     write_new(&sources, result, options.overwrite, |new| {
         if let &Task::NotGround { band, filter } = task {
             let [file] = files else {
@@ -692,7 +693,10 @@ impl Working {
             Marking::None
         } else if gives_colours && !is_jpeg {
             Marking::Opacity
-        } else if (shades || marks) && !options.compression.loses_detail() {
+        } else if (shades || marks)
+            && !options.compression.loses_detail()
+            && !options.format.takes_no_nodata(Some(numbers))
+        {
             // The darkest shadow is 1.
             Marking::Nodata(0.0)
         } else {

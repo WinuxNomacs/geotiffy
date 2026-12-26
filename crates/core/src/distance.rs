@@ -120,7 +120,7 @@ impl Raster {
         let (width, height) = (info.width, info.height);
         let transform = self.transform().unwrap_or([0.0, 1.0, 0.0, 0.0, 0.0, -1.0]);
         let lengths = Lengths::of(info.crs.as_ref(), transform);
-        let options = &how.options;
+        let options = &how.options.for_file(result)?;
         let mut sources: Vec<&Path> = vec![info.path.as_path()];
         sources.extend(options.made_from.iter().map(PathBuf::as_path));
         let mut new = NewRaster::create(
@@ -142,6 +142,7 @@ impl Raster {
                 has_opacity: false,
                 compression: options.compression,
                 layout: options.layout,
+                xyz: options.xyz,
                 overwrite: options.overwrite,
             },
             &sources,

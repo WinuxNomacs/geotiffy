@@ -1,4 +1,4 @@
-//! Pictures that GDAL cannot decode here: JPEG 2000, JPEG XL, and GeoTIFFs with JPEG XL inside. GDAL is given a file that does
+//! Files that GDAL cannot read here: JPEG 2000, JPEG XL, GeoTIFFs with JPEG XL inside, SRTM heights and XYZ text. GDAL is given a file that does
 //! not exist on the disk, a TIFF without compression, and the parts of it that GDAL reads are decoded then. So everything GDAL
 //! can do with a TIFF file works: its smaller versions, its masks, and files beside it such as a world file.
 
@@ -8,8 +8,10 @@ mod georeference;
 mod jpeg2000;
 mod jpeg_xl;
 mod picture;
+mod srtm;
 mod tiff;
 mod units;
+mod xyz;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -32,7 +34,9 @@ pub(crate) const TIFF_WITH_JPEG_XL: &str = "GeoTIFF with JPEG XL";
 
 /// The name of the file that GDAL opens for a picture that is decoded here, the kind of picture, and its compression. `None`
 /// for any other file.
-pub(crate) fn stand_in(path: &Path) -> Result<Option<(String, &'static str, &'static str)>> {
+pub(crate) fn stand_in(
+    path: &Path,
+) -> Result<Option<(String, &'static str, Option<&'static str>)>> {
     let file = Virtual::open(path)?;
     let Some((format, compression)) = file.kind() else {
         return Ok(None);
@@ -44,20 +48,24 @@ pub(crate) fn stand_in(path: &Path) -> Result<Option<(String, &'static str, &'st
     Ok(Some((name, format, compression)))
 }
 
-/// Whether the file starts as a JPEG 2000 or JPEG XL file does.
+/// Whether the file starts as a JPEG 2000 or JPEG XL file does, or has the name of SRTM heights or of XYZ text and nothing in it
+/// that speaks against that.
 pub(crate) fn is_picture(path: &Path) -> bool {
     use std::io::Read as _;
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|file| file.take(12).read_to_end(&mut head));
+    let is_named_so =
+        srtm::is_named_so(path) || xyz::is_named_so(path) && !head.is_empty() && !head.contains(&0);
     read.is_ok()
-        && [
-            jpeg2000::SIGNATURE,
-            jpeg2000::BARE_SIGNATURE,
-            jpeg_xl::SIGNATURE,
-            jpeg_xl::BARE_SIGNATURE,
-        ]
-        .iter()
-        .any(|signature| head.starts_with(signature))
+        && (is_named_so
+            || [
+                jpeg2000::SIGNATURE,
+                jpeg2000::BARE_SIGNATURE,
+                jpeg_xl::SIGNATURE,
+                jpeg_xl::BARE_SIGNATURE,
+            ]
+            .iter()
+            .any(|signature| head.starts_with(signature)))
 }
 
 /// Tells GDAL how such files are read. Called once, before anything else.

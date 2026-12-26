@@ -125,6 +125,21 @@ fn a_lined_up_copy_lies_on_the_other_survey_and_keeps_its_pixels() {
         Raster::open(&result).unwrap().info().bands[0].data_type,
         "Float32"
     );
+
+    let grid = folder.path().join("lined up.asc");
+    line_up(
+        &Raster::open(&after).unwrap(),
+        1,
+        &Raster::open(&before).unwrap(),
+        1,
+        &LineUp::default(),
+        &grid,
+        &ConvertOptions::default(),
+        &mut go_on,
+    )
+    .unwrap();
+    assert!(std::fs::read_to_string(&grid).unwrap().starts_with("ncols"));
+    assert_eq!(read(&grid).1, values);
 }
 
 #[test]

@@ -17,7 +17,7 @@ use crate::progress::Progress;
 pub struct Arguments {
     /// The file to edit: a raster, or a file of points, lines or polygons. It is only read, unless --in-place is given
     source: PathBuf,
-    /// The file to write: ending in .tif or .tiff for a raster, or in .gpkg, .geojson or .shp for features
+    /// The file to write: ending in .tif or .tiff, or as another kind of file that convert writes, for a raster, or in .gpkg, .geojson or .shp for features
     #[arg(required_unless_present = "in_place")]
     result: Option<PathBuf>,
     #[command(flatten)]

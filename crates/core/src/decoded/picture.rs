@@ -53,6 +53,7 @@ pub(super) enum Numbers {
     UInt32,
     Int32,
     Float32,
+    Float64,
 }
 
 impl Numbers {
@@ -61,6 +62,7 @@ impl Numbers {
             Numbers::Byte | Numbers::Int8 => 1,
             Numbers::UInt16 | Numbers::Int16 => 2,
             Numbers::UInt32 | Numbers::Int32 | Numbers::Float32 => 4,
+            Numbers::Float64 => 8,
         }
     }
 
@@ -69,7 +71,7 @@ impl Numbers {
         match self {
             Numbers::Byte | Numbers::UInt16 | Numbers::UInt32 => 1,
             Numbers::Int8 | Numbers::Int16 | Numbers::Int32 => 2,
-            Numbers::Float32 => 3,
+            Numbers::Float32 | Numbers::Float64 => 3,
         }
     }
 
@@ -87,6 +89,7 @@ impl Numbers {
                 Numbers::UInt32 => to.copy_from_slice(&(value as u32).to_le_bytes()),
                 Numbers::Int32 => to.copy_from_slice(&(value as i32).to_le_bytes()),
                 Numbers::Float32 => to.copy_from_slice(&value.to_le_bytes()),
+                Numbers::Float64 => to.copy_from_slice(&f64::from(value).to_le_bytes()),
             }
         }
     }
@@ -98,7 +101,7 @@ pub(super) enum Colours {
     Palette(Vec<[u16; 3]>),
 }
 
-/// The tags that say where a picture lies.
+/// The tags that say where a picture lies, and what its numbers mean.
 pub(super) type Place = Vec<Field>;
 
 pub(super) struct Picture {
@@ -111,7 +114,7 @@ pub(super) struct Picture {
     /// How many smaller versions the file holds, each half the size of the one before.
     pub(super) levels: usize,
     pub(super) place: Option<Place>,
-    pub(super) compression: &'static str,
+    pub(super) compression: Option<&'static str>,
     pub(super) format: &'static str,
 }
 

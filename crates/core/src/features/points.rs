@@ -192,6 +192,16 @@ impl PointTable {
         read(path).map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
 
+    /// Text that is no file, to guess what it holds.
+    pub(crate) fn of_text(text: String) -> Self {
+        PointTable {
+            path: PathBuf::new(),
+            file_size: text.len() as u64,
+            text,
+            written_in: None,
+        }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

@@ -2845,7 +2845,7 @@ impl App {
         };
         let (kind, endings) = order.kind();
         let title = match maker {
-            Maker::Export => "Export to a GeoTIFF file",
+            Maker::Export => "Export to a file",
             Maker::Analysis => "Write to a file",
         };
         let mut dialog = rfd::FileDialog::new()

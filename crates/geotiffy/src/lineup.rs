@@ -17,7 +17,7 @@ pub struct LiningUp {
     source: PathBuf,
     /// The surface to line it up with, such as an earlier survey of the same ground. It is only read
     other: PathBuf,
-    /// The lined up copy to write, ending in .tif or .tiff. Without it, the shift is only found
+    /// The lined up copy to write, ending in .tif or .tiff, or as another kind of file that convert writes. Without it, the shift is only found
     result: Option<PathBuf>,
     /// The farthest shift to look for, in the unit of the coordinate system of the surface. By default a 32nd of the shorter
     /// side of the overlap, and at most 64 pixels
@@ -65,7 +65,7 @@ pub fn run(arguments: &LiningUp) -> Result<(), Box<dyn Error>> {
             };
             let options = geotiffy_core::ConvertOptions {
                 made_from: arguments.unchanged.iter().cloned().collect(),
-                ..arguments.storing.options()
+                ..arguments.storing.options(result)
             };
             let made = line_up(
                 &source,

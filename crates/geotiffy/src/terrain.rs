@@ -21,7 +21,7 @@ pub struct Surveying {
     what: What,
     /// The file with the heights. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// For slope: in percent, where 100 is as steep as 45 degrees
     #[arg(long)]
@@ -77,7 +77,7 @@ enum What {
 pub struct Colouring {
     /// The file to show in colour. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// A style saved by the window. Without it, the one kept beside the file is used, or else the first look
     #[arg(long)]

@@ -221,7 +221,7 @@ pub(super) fn open(read: ReadAt<'_>, length: u64) -> Result<(Picture, JpegXl)> {
         opacity: about.opacity,
         levels: 0,
         place,
-        compression: "JXL",
+        compression: Some("JXL"),
         format: "JPEG XL",
     };
     let size = about.size;

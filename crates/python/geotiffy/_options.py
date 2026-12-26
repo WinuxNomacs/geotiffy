@@ -10,7 +10,7 @@ from ._crs import AnyCrs, definition
 if TYPE_CHECKING:
     from ._raster import Raster
 
-Compression: TypeAlias = Literal["none", "lzw", "deflate", "zstd", "jpeg", "lerc"]
+Compression: TypeAlias = Literal["none", "lzw", "deflate", "zstd", "jpeg", "webp", "webp-lossless", "lerc"]
 Layout: TypeAlias = Literal["tiles", "strips", "cog"]
 Resampling: TypeAlias = Literal["nearest", "bilinear", "cubic", "average", "most-common"]
 Fit: TypeAlias = Literal["refuse", "cut-off", "stretch"]
@@ -42,8 +42,24 @@ class Place(TypedDict, total=False):
     progress: Progress | None
 
 
+class XyzText(TypedDict, total=False):
+    """How XYZ text is written, which has a line for each pixel.
+
+    separator: what stands between the numbers: a space unless told otherwise, a tab, "," or ";".
+    header: whether the first line names the columns.
+    missing: written for pixels without data. Without it, they have no line.
+    """
+
+    separator: Literal[" ", "\t", ",", ";"]
+    header: bool
+    missing: float | None
+
+
 class Changes(Place, total=False):
     """What every tool that makes a raster takes, apart from the options of its own. See `Place` for the first ones.
+
+    The ending of the result says the kind of file: a GeoTIFF (.tif), PNG, JPEG (.jpg), WebP, ERDAS Imagine (.img), ASCII grid
+    (.asc), GeoPackage (.gpkg) or XYZ text (.xyz). What a kind cannot hold, such as fractions in a PNG, is an error.
 
     dtype: the kind of number to store. Fractions are rounded for whole numbers.
     fit: what happens to values that this kind cannot hold: "refuse" fails and says how many there are, "cut-off" stores the
@@ -51,8 +67,10 @@ class Changes(Place, total=False):
         the old values back, and `Raster.read` does it.
     range: the lowest and the highest value to stretch.
     compression: "deflate" unless told otherwise. `quality`, from 1 to 100 and usually 90, is for "jpeg" and "webp", and
-        `tolerance`, the most that a value may change, for "lerc".
+        `tolerance`, the most that a value may change, for "lerc". A .jpg file needs no compression to be named, and a .webp
+        file loses nothing unless it is "webp".
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
+    xyz: how XYZ text is written: see `XyzText`.
     like: a raster, or the path of one, whose pixels the result is to have: its coordinate system, the size of its pixels and
         where they lie. Where the sources do not reach, the result has no data. Not with `crs` or `pixel_size`.
     record: whether the file says how it was made: the tool, its settings in words, the date and the names of the files read,
@@ -67,6 +85,7 @@ class Changes(Place, total=False):
     quality: int | None
     tolerance: float | None
     layout: Layout
+    xyz: XyzText | None
     record: bool
 
 
@@ -79,7 +98,7 @@ class Grid(TypedDict, total=False):
     pixel_size: the side of a pixel, in the units of the coordinate system of the result.
     like: a raster, or the path of one, whose pixels the result is to have. Not with `crs` or `pixel_size`. With an area or
         polygons, pixels outside them have no value.
-    compression, quality, tolerance, layout and record: as for `Changes`.
+    compression, quality, tolerance, layout, xyz and record: as for `Changes`.
     overwrite and progress: as for `Place`.
     """
 
@@ -93,13 +112,20 @@ class Grid(TypedDict, total=False):
     quality: int | None
     tolerance: float | None
     layout: Layout
+    xyz: XyzText | None
     overwrite: bool
     record: bool
     progress: Progress | None
 
 
 def storing(
-    compression: str, quality: int | None, tolerance: float | None, layout: str, overwrite: bool, record: bool = False
+    compression: str,
+    quality: int | None,
+    tolerance: float | None,
+    layout: str,
+    overwrite: bool,
+    record: bool = False,
+    xyz: XyzText | None = None,
 ) -> dict[str, Any]:
     """How to store pixels, as the engine takes it."""
     if quality is not None and compression not in ("jpeg", "webp"):
@@ -108,6 +134,11 @@ def storing(
         raise ValueError('a tolerance, the most that a value may change, belongs to the compression "lerc"')
     if quality is not None and not 1 <= quality <= 100:
         raise ValueError("the quality goes from 1 to 100")
+    text = XyzText() if xyz is None else xyz
+    for name in text:
+        if name not in XyzText.__annotations__:
+            raise ValueError(f'XYZ text has a separator, a header and a value for what is missing, and no "{name}"')
+    missing = text.get("missing")
     return {
         "compression": compression,
         "quality": 90 if quality is None else int(quality),
@@ -115,6 +146,11 @@ def storing(
         "layout": layout,
         "overwrite": bool(overwrite),
         "record": bool(record),
+        "xyz": (
+            text.get("separator", " "),
+            bool(text.get("header", False)),
+            None if missing is None else float(missing),
+        ),
     }
 
 
@@ -170,6 +206,7 @@ def wanted(
             given.get("layout", "tiles"),
             given.get("overwrite", False),
             given.get("record", False),
+            given.get("xyz"),
         ),
     }
     return request, given.get("progress")

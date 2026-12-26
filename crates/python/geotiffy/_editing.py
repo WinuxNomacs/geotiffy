@@ -335,7 +335,8 @@ class Editing:
     def save_as(
         self, path: Path, *, overwrite: bool = False, record: bool = False, progress: Progress | None = None
     ) -> None:
-        """Writes the raster with its edits to a new GeoTIFF file. The old file stays as it is, and keeps its unsaved edits.
+        """Writes the raster with its edits to a new file, of the kind that its ending says. The old file stays as it
+        is, and keeps its unsaved edits.
 
         record: as for `save`.
         """

@@ -39,6 +39,22 @@ fn write_colours(path: &Path, kind: &str, options: &[&str]) {
     fs::remove_file(plain).unwrap();
 }
 
+#[test]
+fn edits_are_saved_as_the_kind_of_file_that_the_name_says() {
+    let (folder, path) = heights();
+    let mut editing = start(&path);
+    edit(&mut editing, &set(placed(&SQUARE), &[1.0]));
+    for name in ["new.asc", "new.gpkg", "new.img"] {
+        let result = folder.path().join(name);
+        editing.save_as(&result, false, false, &mut go_on).unwrap();
+        assert!(saved(&result, 1) == unsaved(&editing, 1), "{name}");
+    }
+    let result = folder.path().join("new.png");
+    let error = editing.save_as(&result, false, false, &mut go_on);
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("PNG holds whole numbers"), "{error}");
+}
+
 /// GDAL reads them from a file that is not on the disk, and so does what shows the edits.
 #[test]
 fn what_is_decoded_here_is_edited_and_saved_as_a_new_geotiff() {

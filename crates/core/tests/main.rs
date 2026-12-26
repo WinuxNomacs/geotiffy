@@ -39,6 +39,7 @@ mod live;
 mod made_by;
 mod map_tools;
 mod measuring;
+mod other_formats;
 mod overlay_and_location;
 mod overviews;
 mod pixels;

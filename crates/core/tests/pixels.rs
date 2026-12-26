@@ -30,6 +30,7 @@ fn blank() -> Blank {
         has_opacity: false,
         compression: Compression::Deflate,
         layout: Layout::Tiles,
+        xyz: Default::default(),
         overwrite: false,
     }
 }

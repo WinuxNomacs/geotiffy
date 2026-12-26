@@ -19,7 +19,7 @@ pub struct Arguments {
     /// The file of points, lines or polygons, such as a GeoPackage, GeoJSON, a Shapefile or a table of points (.csv, .txt).
     /// It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// The layer of a GeoPackage, KML, KMZ or GPX file that holds several
     #[arg(long, value_name = "NAME")]
@@ -83,7 +83,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "--as-layer is for a file of points, lines or polygons, and interpolate writes a raster",
         );
     }
-    let options = arguments.grid.options(&arguments.storing)?;
+    let options = arguments
+        .grid
+        .options(&arguments.storing, &arguments.result)?;
 
     let taken =
         (arguments.features).taken_from(&arguments.source, arguments.layer.as_deref(), None)?;

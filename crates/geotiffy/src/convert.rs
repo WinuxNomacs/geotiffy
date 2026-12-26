@@ -6,7 +6,8 @@ use clap::error::ErrorKind;
 use clap::{Args, CommandFactory as _, ValueEnum};
 use geotiffy_core::{
     Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Like, Numbers,
-    Outlines, Outlook, Range, Raster, Resampling, Shape, convert, join, preview, preview_joined,
+    Outlines, Outlook, Range, Raster, RasterFormat, Resampling, Separator, Shape, XyzText, convert,
+    join, preview, preview_joined,
 };
 
 use crate::output::note;
@@ -17,7 +18,8 @@ use crate::shapes::{self, ForFeatures};
 pub struct Arguments {
     /// The file to convert. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff; or for a file of points, lines or polygons, in .gpkg, .geojson or .shp
+    /// The file to write, of the kind that its ending says: a GeoTIFF (.tif), PNG, JPEG (.jpg), WebP, ERDAS Imagine (.img), ASCII grid
+    /// (.asc), GeoPackage (.gpkg) or XYZ text (.xyz); or for a file of points, lines or polygons, in .gpkg, .geojson or .shp
     result: PathBuf,
     /// The raster or the layer to take of a GeoPackage, KML or KMZ that holds several, by its name
     #[arg(long, value_name = "NAME")]
@@ -45,7 +47,7 @@ pub struct Joined {
     /// The files, two or more. They are only read
     #[arg(required = true, num_args = 2..)]
     sources: Vec<PathBuf>,
-    /// The file to write, ending in .tif or .tiff; for merged files of points, lines or polygons, in .gpkg, .geojson or .shp
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes; for merged files of points, lines or polygons, in .gpkg, .geojson or .shp
     result: PathBuf,
     #[command(flatten)]
     bands: Bands,
@@ -57,7 +59,7 @@ pub struct Joined {
 pub struct Filled {
     /// The file with gaps. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// How far data may lie from a gap, in pixels of the result
     #[arg(long, value_name = "PIXELS", default_value_t = geotiffy_core::USUAL_REACH)]
@@ -145,7 +147,8 @@ pub struct Storing {
     /// How to store the pixels. Only jpeg, webp and lerc change them
     #[arg(long, value_enum, default_value_t = Compress::Deflate)]
     compression: Compress,
-    /// For jpeg and webp, from 1 to 100: the lower, the smaller the file and the more detail is lost. 90 by default
+    /// For jpeg and webp, and for files that end in .jpg or .webp, from 1 to 100: the lower, the smaller the file and the more
+    /// detail is lost. 90 by default, but a .webp file loses nothing unless this is given
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
     quality: Option<u8>,
     /// For lerc: no value changes by more than this
@@ -153,6 +156,15 @@ pub struct Storing {
     tolerance: Option<f64>,
     #[arg(long, value_enum, default_value_t = Arrange::Tiles)]
     layout: Arrange,
+    /// For XYZ text: what stands between the numbers. Spaces by default
+    #[arg(long, value_enum, value_name = "SEPARATOR")]
+    xyz_separator: Option<Between>,
+    /// For XYZ text: name the columns in the first line
+    #[arg(long)]
+    xyz_header: bool,
+    /// For XYZ text: write this value for pixels without data, which are left out otherwise
+    #[arg(long, value_name = "VALUE", allow_hyphen_values = true)]
+    xyz_missing: Option<f64>,
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
@@ -178,6 +190,14 @@ enum Compress {
     WebpLossless,
     /// For heights and other fractions: rounds them, within --tolerance
     Lerc,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Between {
+    Space,
+    Tab,
+    Comma,
+    Semicolon,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -255,7 +275,19 @@ pub fn wrong(message: &str) -> ! {
 }
 
 impl Storing {
-    fn compression(&self) -> Compression {
+    /// A file that ends in .jpg or .webp needs no compression to be named.
+    fn compression(&self, result: &Path) -> Compression {
+        if let (Some(quality), Compress::Deflate) = (self.quality, self.compression) {
+            match RasterFormat::of(result) {
+                Ok(RasterFormat::Jpeg) => return Compression::Jpeg { quality },
+                Ok(RasterFormat::WebP) => {
+                    return Compression::Webp {
+                        quality: Some(quality),
+                    };
+                }
+                _ => {}
+            }
+        }
         if self.quality.is_some() && !matches!(self.compression, Compress::Jpeg | Compress::Webp) {
             wrong("--quality is for --compression jpeg and webp");
         }
@@ -281,13 +313,23 @@ impl Storing {
         }
     }
 
-    pub fn options(&self) -> ConvertOptions {
+    pub fn options(&self, result: &Path) -> ConvertOptions {
         ConvertOptions {
-            compression: self.compression(),
+            compression: self.compression(result),
             layout: match self.layout {
                 Arrange::Tiles => Layout::Tiles,
                 Arrange::Strips => Layout::Strips,
                 Arrange::Cog => Layout::CloudOptimized,
+            },
+            xyz: XyzText {
+                separator: match self.xyz_separator {
+                    None | Some(Between::Space) => Separator::Spaces,
+                    Some(Between::Tab) => Separator::Tab,
+                    Some(Between::Comma) => Separator::Comma,
+                    Some(Between::Semicolon) => Separator::Semicolon,
+                },
+                has_header: self.xyz_header,
+                missing: self.xyz_missing,
             },
             overwrite: self.overwrite,
             record: self.record,
@@ -327,6 +369,9 @@ impl Changes {
                 (storing.quality.is_some(), "--quality"),
                 (storing.tolerance.is_some(), "--tolerance"),
                 (storing.layout != Arrange::Tiles, "--layout"),
+                (storing.xyz_separator.is_some(), "--xyz-separator"),
+                (storing.xyz_header, "--xyz-header"),
+                (storing.xyz_missing.is_some(), "--xyz-missing"),
                 (storing.record, "--record"),
             ]
             .into_iter()
@@ -364,8 +409,8 @@ impl Changes {
         }
     }
 
-    pub fn options(&self) -> Result<ConvertOptions, Box<dyn Error>> {
-        let (stored, fit) = (self.storing.options(), self.fit());
+    pub fn options(&self, result: &Path) -> Result<ConvertOptions, Box<dyn Error>> {
+        let (stored, fit) = (self.storing.options(result), self.fit());
         Ok(ConvertOptions {
             numbers: self.numbers.map(|numbers| match numbers {
                 Kind::Uint8 => Numbers::UInt8,
@@ -379,6 +424,7 @@ impl Changes {
             fit,
             compression: stored.compression,
             layout: stored.layout,
+            xyz: stored.xyz,
             overwrite: stored.overwrite,
             record: stored.record,
             like: self.like.as_deref().map(like).transpose()?,
@@ -475,7 +521,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     refuse_features_options(&arguments.features, source)?;
     let options = ConvertOptions {
         bands: arguments.bands.bands.clone(),
-        ..arguments.changes.options()?
+        ..arguments.changes.options(&arguments.result)?
     };
     let source = Raster::open_layer(&arguments.source, arguments.layer.as_deref())?;
     make(source, &arguments.result, &options, "Converting")
@@ -488,7 +534,7 @@ pub fn fill(arguments: &Filled) -> Result<(), Box<dyn Error>> {
             smoothing: arguments.smooth,
         }),
         bands: arguments.bands.bands.clone(),
-        ..arguments.changes.options()?
+        ..arguments.changes.options(&arguments.result)?
     };
     let source = Raster::open(&arguments.source)?;
     make(source, &arguments.result, &options, "Filling")
@@ -548,7 +594,7 @@ pub fn merge(arguments: &Merging) -> Result<(), Box<dyn Error>> {
 pub fn join_files(arguments: &Joined, joining: Joining) -> Result<(), Box<dyn Error>> {
     let options = ConvertOptions {
         bands: arguments.bands.bands.clone(),
-        ..arguments.changes.options()?
+        ..arguments.changes.options(&arguments.result)?
     };
     let sources = (arguments.sources.iter())
         .map(Raster::open)

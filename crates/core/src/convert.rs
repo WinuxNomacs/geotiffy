@@ -14,6 +14,7 @@ use crate::cut::{Cut, Fill, Polygon, Shape};
 use crate::description::{control_points, same_nodata};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
+use crate::formats::{RasterFormat, XyzText, check_size, export};
 use crate::gaps::{FARTHEST, FillGaps, Gaps};
 use crate::identify::number_text;
 use crate::job::{OnProgress, report};
@@ -172,8 +173,12 @@ pub struct ConvertOptions {
     pub fill_gaps: Option<FillGaps>,
     pub numbers: Option<Numbers>,
     pub fit: Fit,
+    /// The kind of file. The ending of its name says it: see [`ConvertOptions::for_file`], which every tool calls by itself.
+    pub format: RasterFormat,
     pub compression: Compression,
     pub layout: Layout,
+    /// How XYZ text is written.
+    pub xyz: XyzText,
     /// Whether an existing result may be replaced.
     pub overwrite: bool,
     /// Files that the options come from, such as the one with the polygons of `cut`. The result never replaces them.
@@ -329,6 +334,9 @@ impl ConvertOptions {
             } {
                 say("Values", fit);
             }
+        }
+        if self.format != RasterFormat::GeoTiff {
+            say("Format", self.format.name().to_owned());
         }
         say("Compression", self.compression.words());
         say(
@@ -533,6 +541,7 @@ fn make(
         .map(|source| source.info().path.as_path())
         .chain(options.made_from.iter().map(PathBuf::as_path))
         .collect();
+    let options = &options.for_file(result)?;
     write_new(&files, result, options.overwrite, |new| {
         let mut plan = Plan::new(sources, joining, options)?;
         if options.record {
@@ -549,7 +558,7 @@ fn make(
     })
 }
 
-/// Makes a GeoTIFF file that takes its name only when `write` has succeeded. `sources` are never replaced.
+/// Makes a file that takes its name only when `write` has succeeded. `sources` are never replaced.
 pub(crate) fn write_new(
     sources: &[&Path],
     result: &Path,
@@ -563,17 +572,15 @@ pub(crate) fn write_new(
     new.finish()
 }
 
-/// A GeoTIFF file that has no name yet.
+/// A file that has no name yet. The ending of its name says which kind it is, which the options have to know.
 pub(crate) fn begin_new(sources: &[&Path], result: &Path, overwrite: bool) -> Result<NewFile> {
-    let is_tiff = result.extension().is_some_and(|extension| {
-        ["tif", "tiff"]
-            .iter()
-            .any(|known| extension.eq_ignore_ascii_case(known))
-    });
-    if !is_tiff {
-        return Err(Error::new("its name must end in .tif or .tiff"));
+    let others = RasterFormat::of(result)?.others();
+    if others.contains(&"prj") && result.with_extension("shp").exists() {
+        return Err(Error::new(
+            "a Shapefile of the same name lies there, whose .prj file it would take: choose another name",
+        ));
     }
-    NewFile::create(result, sources, overwrite)
+    NewFile::create_with(result, others, sources, overwrite)
 }
 
 /// Fails when pixels that take this many bytes will not fit on the disk, however well they are compressed.
@@ -756,10 +763,15 @@ impl<'a> Plan<'a> {
         let numbers = new_numbers.or(old_numbers);
         let has_palette = first.palette.is_some();
         check_storing(options, numbers, colours.len(), has_palette)?;
+        let hides_otherwise =
+            options.compression.loses_detail() || options.format.takes_no_nodata(numbers);
+        let needs_nodata = options.format.needs_nodata(numbers);
         let is_stretched = matches!(options.fit, Fit::Stretch(_));
         let is_jpeg = matches!(options.compression, Compression::Jpeg { .. });
-        let keeps_opacity =
-            opacity.is_some_and(|band| picked.contains(&band)) && new_numbers.is_none() && !is_jpeg;
+        let keeps_opacity = opacity.is_some_and(|band| picked.contains(&band))
+            && new_numbers.is_none()
+            && !is_jpeg
+            && !needs_nodata;
         if !keeps_opacity {
             picked.clone_from(&colours);
         }
@@ -776,8 +788,9 @@ impl<'a> Plan<'a> {
             && new_numbers.is_none()
             && !is_stretched
             && (opacity.is_none() || keeps_opacity)
+            && !(needs_nodata && source.info().has_mask)
             && match options.compression {
-                compression if compression.loses_detail() => nodata.is_none(),
+                _ if hides_otherwise => nodata.is_none(),
                 // Rounding could turn the nodata value into another.
                 Compression::Rounded { .. } => nodata.is_none_or(f64::is_nan),
                 _ => true,
@@ -919,7 +932,7 @@ impl<'a> Plan<'a> {
             Marking::None
         } else if keeps_opacity {
             Marking::Opacity
-        } else if options.compression.loses_detail() || hides && !shows_parts {
+        } else if hides_otherwise || hides && !shows_parts && !needs_nodata {
             Marking::Mask
         } else if matches!(options.compression, Compression::Rounded { .. }) {
             Marking::Nodata(f64::NAN)
@@ -927,7 +940,7 @@ impl<'a> Plan<'a> {
             Marking::Nodata(nodata)
         } else if !numbers.is_whole() {
             Marking::Nodata(f64::NAN)
-        } else if shows_parts {
+        } else if shows_parts || needs_nodata {
             // A mask hides a pixel of all bands, and here some can hold data where others do not.
             Marking::Nodata(numbers.spare())
         } else {
@@ -959,6 +972,20 @@ impl<'a> Plan<'a> {
                         .collect()
                 }
             });
+
+        // Nothing has said yet that the value is free.
+        let other_markings = other_markings.or_else(|| {
+            let is_new = nodata.is_none() && numbers.is_whole();
+            (needs_nodata && is_new).then(|| {
+                let (lowest, highest) = numbers.limits();
+                let spare = numbers.spare();
+                vec![Marking::Nodata(if spare == lowest {
+                    highest
+                } else {
+                    lowest
+                })]
+            })
+        });
 
         let crs = new_crs.or(info.crs.as_ref());
         let (window, fill) = kept(options.cut.as_ref(), grid, crs)?;
@@ -1037,6 +1064,9 @@ impl<'a> Plan<'a> {
         options: &ConvertOptions,
         on_progress: OnProgress,
     ) -> Result<()> {
+        if options.format != RasterFormat::GeoTiff {
+            return self.write_other(new, options, on_progress);
+        }
         // So that the result is one file.
         let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
         let store = Store {
@@ -1077,15 +1107,58 @@ impl<'a> Plan<'a> {
         )
     }
 
+    /// Writes a file of another kind than GeoTIFF.
+    fn write_other(
+        &mut self,
+        new: &NewFile,
+        options: &ConvertOptions,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        check_size(options.format, (self.window.width, self.window.height))?;
+        let info = self.source.info();
+        let is_all = (self.window.width, self.window.height) == (info.width, info.height)
+            && self.picked.iter().copied().eq(1..=info.bands.len());
+        let recording = self.recording.clone();
+        if self.computed.is_none() && is_all {
+            return export(self.source, new, options, recording.as_ref(), on_progress);
+        }
+        let aside = &mut |done| on_progress(done * 0.5);
+        let path = match self.computed {
+            Some(_) => self.write_aside_as(new, "geotiffy-export", aside)?,
+            None => {
+                let path = new.path().with_file_name("geotiffy-export");
+                let quick = Store {
+                    compression: Compression::Zstd,
+                    layout: Layout::Tiles,
+                    has_classes: self.has_classes,
+                };
+                self.copy(&path, quick, aside)?;
+                path
+            }
+        };
+        let pixels = Raster::open(&path)?;
+        let rest = &mut |done| on_progress(0.5 + done * 0.5);
+        export(&pixels, new, options, recording.as_ref(), rest)
+    }
+
     /// Writes the pixels to a file that lies beside the new one only as long as that is being written.
     pub(crate) fn write_aside(
         &mut self,
         new: &NewFile,
         on_progress: OnProgress,
     ) -> Result<PathBuf> {
+        self.write_aside_as(new, "geotiffy-pixels", on_progress)
+    }
+
+    fn write_aside_as(
+        &mut self,
+        new: &NewFile,
+        name: &str,
+        on_progress: OnProgress,
+    ) -> Result<PathBuf> {
         let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
         let computed = (self.computed.as_mut()).expect("a file that is only copied needs none");
-        let path = new.path().with_file_name("geotiffy-pixels");
+        let path = new.path().with_file_name(name);
         let quick = Store {
             compression: Compression::Zstd,
             layout: Layout::Tiles,
@@ -1241,8 +1314,15 @@ pub(crate) fn store_again(
     let as_they_are = ConvertOptions {
         compression: options.compression,
         layout: options.layout,
+        format: options.format,
+        xyz: options.xyz,
         ..Default::default()
     };
+    if options.format != RasterFormat::GeoTiff {
+        let mut plan = Plan::new(&[pixels], None, &as_they_are)?;
+        plan.recording = recording;
+        return plan.write(new, &as_they_are, on_progress);
+    }
     let store = Store {
         compression: options.compression,
         layout: options.layout,
@@ -1296,6 +1376,7 @@ pub(crate) fn check_storing(
             "values can only be stretched over a kind of whole number",
         ));
     }
+    options.check_format(numbers, colours, has_palette)?;
     let problem = match options.compression {
         Compression::Jpeg { quality } => {
             if !(1..=100).contains(&quality) {
@@ -1704,7 +1785,7 @@ impl Comparison<'_> {
     }
 }
 
-fn read_values(band: &RasterBand, window: Window) -> Result<Vec<f64>> {
+pub(crate) fn read_values(band: &RasterBand, window: Window) -> Result<Vec<f64>> {
     let size = (window.width, window.height);
     let corner = (window.x as isize, window.y as isize);
     engine::forget_error();

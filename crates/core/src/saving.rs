@@ -20,6 +20,7 @@ use crate::description::{Description, forget_statistics};
 use crate::edit::{Editing, Held, Stamp};
 use crate::engine::{self, Setting};
 use crate::error::{Error, Result};
+use crate::formats::RasterFormat;
 use crate::job::{OnProgress, report};
 use crate::made_by::{self, Recording, Setting as Said};
 use crate::new_file::{COMPANIONS, NewFile, with_suffix};
@@ -95,7 +96,7 @@ impl Editing {
             .map_err(|error| self.about_saving(error))
     }
 
-    /// Writes the raster with its edits to a new GeoTIFF file. The edits stay unsaved in the old one. With `record`, saving
+    /// Writes the raster with its edits to a new file, of the kind that the ending of its name says. The edits stay unsaved in the old one. With `record`, saving
     /// says in the file how it was made: what was edited since the old one was last saved.
     pub fn save_as(
         &self,
@@ -107,7 +108,7 @@ impl Editing {
         let mut write = || {
             self.check_is_same()?;
             write_new(&[&self.path], result, overwrite, |new| {
-                self.write(new, record, on_progress)
+                self.write(new, RasterFormat::of(result)?, record, on_progress)
             })
         };
         write().map_err(|error| {
@@ -145,7 +146,7 @@ impl Editing {
         self.check_link()?;
         let originals = self.keep_originals(file, &mut |part| on_progress(part * KEEPING))?;
         let new = NewFile::create(&self.path, &[], true)?;
-        self.write(&new, record, &mut |part| {
+        self.write(&new, RasterFormat::GeoTiff, record, &mut |part| {
             on_progress(KEEPING + part * (1.0 - KEEPING))
         })?;
         let mut held = Held {
@@ -249,7 +250,13 @@ impl Editing {
     }
 
     /// Writes the raster with its edits, and checks the result.
-    fn write(&self, new: &NewFile, record: bool, on_progress: OnProgress) -> Result<()> {
+    fn write(
+        &self,
+        new: &NewFile,
+        format: RasterFormat,
+        record: bool,
+        on_progress: OnProgress,
+    ) -> Result<()> {
         // Damage that a picture viewer passes over must not get into the result.
         let _damage = Setting::set(STRICT_JPEG, "YES");
         let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
@@ -264,7 +271,14 @@ impl Editing {
                 .reading(&file)
                 .with_all(edits.collect())
         });
-        match self.way(&file, file.info().file_size)? {
+        let way = match format {
+            RasterFormat::GeoTiff => self.way(&file, file.info().file_size)?,
+            _ => Way::Anew(ConvertWay {
+                compression: Compression::Deflate,
+                layout: Layout::Tiles,
+            }),
+        };
+        match way {
             Way::Patch => {
                 let _threads = leave_one_processor();
                 self.copy_file(new, &mut |part| on_progress(part * 0.4))?;
@@ -279,8 +293,10 @@ impl Editing {
                 let options = ConvertOptions {
                     compression: way.compression,
                     layout: way.layout,
+                    record,
                     ..Default::default()
-                };
+                }
+                .for_format(format)?;
                 store_again(
                     &edited,
                     new,
@@ -289,8 +305,11 @@ impl Editing {
                     recording,
                     on_progress,
                 )?;
-                let copy = Raster::open(new.path())?;
-                self.check_description(&copy, &edited)?;
+                // Others hold less of it, and were checked for what they hold.
+                if format == RasterFormat::GeoTiff {
+                    let copy = Raster::open(new.path())?;
+                    self.check_description(&copy, &edited)?;
+                }
             }
         }
         Ok(())

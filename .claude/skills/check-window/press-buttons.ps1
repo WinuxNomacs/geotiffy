@@ -31,11 +31,11 @@ try {
   Choose 'Keep:' 'A drawn rectangle'; Click 900 500; Click 1300 800; Start-Sleep 1
   [Shot]::Save($h,"$Out\export-rectangle.png"); Remove-Item "$Out\exported.tif" -ErrorAction SilentlyContinue
   Press 'Export to a file'; Start-Sleep -Seconds 2
-  if(-not [Shot]::SaveAs('Export to a GeoTIFF file', (Join-Path (Resolve-Path $Out) 'exported'))){ throw 'no dialog to export with' }
+  if(-not [Shot]::SaveAs('Export to a file', (Join-Path (Resolve-Path $Out) 'exported'))){ throw 'no dialog to export with' }
   Start-Sleep -Seconds 2; "exported.tif exists: $(Test-Path "$Out\exported.tif")"; [Shot]::Save($h,"$Out\exported.png")
   Choose 'Keep:' 'Everything'; Choose 'Use:' 'Several layers, merged'; Start-Sleep 1; [Shot]::Save($h,"$Out\merge.png")
   Remove-Item "$Out\merged.tif" -ErrorAction SilentlyContinue; Press 'Export to a file'; Start-Sleep -Seconds 2
-  if(-not [Shot]::SaveAs('Export to a GeoTIFF file', (Join-Path (Resolve-Path $Out) 'merged'))){ throw 'no dialog to merge with' }
+  if(-not [Shot]::SaveAs('Export to a file', (Join-Path (Resolve-Path $Out) 'merged'))){ throw 'no dialog to merge with' }
   Start-Sleep -Seconds 2; "merged.tif exists: $(Test-Path "$Out\merged.tif")"; [Shot]::Save($h,"$Out\merged.png")
   Press 'Close the panel Export'
   Press 'More for hills'; Press 'Analyse'; Start-Sleep 1

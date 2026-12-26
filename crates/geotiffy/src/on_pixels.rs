@@ -50,7 +50,11 @@ pub struct Grid {
 impl Grid {
     /// The options of the pixels with those of storing. Without a size of pixels or another file's, the command line is
     /// wrong.
-    pub fn options(&self, storing: &Storing) -> Result<ConvertOptions, Box<dyn Error>> {
+    pub fn options(
+        &self,
+        storing: &Storing,
+        result: &Path,
+    ) -> Result<ConvertOptions, Box<dyn Error>> {
         if self.pixel_size.is_none() && self.like.is_none() {
             wrong(
                 "the pixels need a size, --pixel-size SIZE, or to be those of another file, --like FILE",
@@ -79,7 +83,7 @@ impl Grid {
             pixel_size: self.pixel_size,
             like: self.like.as_deref().map(like).transpose()?,
             made_from: self.polygons.iter().cloned().collect(),
-            ..storing.options()
+            ..storing.options(result)
         })
     }
 
@@ -99,7 +103,7 @@ pub struct FromFeatures {
     /// The file of points, lines or polygons, such as a GeoPackage, GeoJSON, a Shapefile or a table of points (.csv, .txt).
     /// It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// The layer of a GeoPackage, KML, KMZ or GPX file that holds several
     #[arg(long, value_name = "NAME")]
@@ -120,9 +124,10 @@ impl FromFeatures {
             grid,
             storing,
             features,
-            ..
+            result,
         } = self;
-        read(command, source, layer.as_deref(), grid, storing, features)
+        let layer = layer.as_deref();
+        read(command, source, layer, result, grid, storing, features)
     }
 
     fn tell(&self, taken: &Taken, line: &str, fields: Value) -> Result<(), Box<dyn Error>> {
@@ -135,6 +140,7 @@ fn read(
     command: &str,
     source: &Path,
     layer: Option<&str>,
+    result: &Path,
     grid: &Grid,
     storing: &Storing,
     features: &ForFeatures,
@@ -144,7 +150,7 @@ fn read(
             "--as-layer is for a file of points, lines or polygons, and {command} writes a raster"
         ));
     }
-    let options = grid.options(storing)?;
+    let options = grid.options(storing, result)?;
     let taken = features.taken_from(source, layer, None)?;
     Ok((taken, options))
 }
@@ -368,7 +374,7 @@ pub struct Distances {
     /// A raster, to measure to its cells, or a file of points, lines or polygons, to measure to its features. It is only
     /// read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// The layer of a GeoPackage, KML, KMZ or GPX file that holds several
     #[arg(long, value_name = "NAME")]
@@ -415,7 +421,7 @@ pub fn distance(arguments: &Distances) -> Result<(), Box<dyn Error>> {
         band,
         values: arguments.to_values.clone(),
         within: arguments.within,
-        options: arguments.storing.options(),
+        options: arguments.storing.options(&arguments.result),
     };
     let made = {
         let mut progress = Progress::new("Measuring");
@@ -451,6 +457,7 @@ fn distance_to_features(arguments: &Distances) -> Result<(), Box<dyn Error>> {
         "distance",
         &arguments.source,
         arguments.layer.as_deref(),
+        &arguments.result,
         &arguments.grid,
         &arguments.storing,
         &arguments.features,

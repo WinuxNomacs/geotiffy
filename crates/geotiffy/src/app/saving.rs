@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use geotiffy_core::{
     Area, Basemap, Crs, Decorations, Drawn, LineFile, PROJECT_ENDING, Picture, PlacedFeatures,
-    PlacedRaster, STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
+    PlacedRaster, RasterFormat, STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
 };
 
 use super::downloads::SharedWeb;
@@ -87,6 +87,21 @@ pub fn page_name(chosen: PathBuf) -> (PathBuf, bool) {
 /// The same for a GeoTIFF file.
 pub fn tif_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["tif", "tiff"], ".tif")
+}
+
+/// The same for a raster of a kind.
+pub fn raster_name(chosen: PathBuf, format: RasterFormat) -> (PathBuf, bool) {
+    let endings = format.endings();
+    with_ending(chosen, endings, &format!(".{}", endings[0]))
+}
+
+/// The same for a raster of any kind, which its ending says: a GeoTIFF without one.
+pub fn any_raster_name(chosen: PathBuf) -> (PathBuf, bool) {
+    let known: Vec<&str> = (RasterFormat::ALL.iter())
+        .flat_map(|format| format.endings())
+        .copied()
+        .collect();
+    with_ending(chosen, &known, ".tif")
 }
 
 /// The same for a file with lines. One of another kind than `kind` is made when its ending says so.

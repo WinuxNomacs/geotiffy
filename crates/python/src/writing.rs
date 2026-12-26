@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 
 use crate::crs::read;
-use crate::options::{compression, layout, numbers};
+use crate::options::{Text, compression, layout, numbers, xyz};
 use crate::raster::part;
 use crate::{Open, failed, job};
 
@@ -33,6 +33,7 @@ struct Wanted {
     quality: u8,
     tolerance: f64,
     layout: String,
+    xyz: Text,
     overwrite: bool,
     sources: Vec<PathBuf>,
 }
@@ -62,6 +63,7 @@ impl NewRaster {
             has_opacity: wanted.opacity,
             compression: compression(&wanted.compression, wanted.quality, wanted.tolerance)?,
             layout: layout(&wanted.layout)?,
+            xyz: xyz(wanted.xyz)?,
             overwrite: wanted.overwrite,
         };
         let sources: Vec<_> = wanted.sources.iter().map(PathBuf::as_path).collect();

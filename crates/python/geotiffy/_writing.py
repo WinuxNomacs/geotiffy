@@ -11,7 +11,7 @@ import numpy.typing as npt
 from . import _engine
 from ._basics import PIXELS_AT_ONCE, UNSET, Path, Progress, Unset, Window, to_bounds, to_kind, to_path, to_window
 from ._crs import AnyCrs, definition
-from ._options import Compression, Layout, storing
+from ._options import Compression, Layout, XyzText, storing
 from ._raster import Raster
 
 
@@ -126,10 +126,12 @@ def create(
     quality: int | None = None,
     tolerance: float | None = None,
     layout: Layout = "tiles",
+    xyz: XyzText | None = None,
     overwrite: bool = False,
     progress: Progress | None = None,
 ) -> NewRaster:
-    """Begins a GeoTIFF file that is given its pixels in parts, so that it can be larger than the memory.
+    """Begins a file that is given its pixels in parts, so that it can be larger than the memory. The ending of its name says
+    of which kind it is, as for `Changes`.
 
         with geotiffy.create("new.tif", dtype="float32", like=dsm) as new:
             new.write(part, window=(0, 0, 512, 512))
@@ -151,6 +153,7 @@ def create(
     compression: `quality`, from 1 to 100 and usually 90, is for "jpeg" and "webp", and `tolerance`, the most that a value
         may change, for "lerc".
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
+    xyz: how XYZ text is written: see `XyzText`.
     """
     name = to_kind(dtype)
     kind = np.dtype(dtype).newbyteorder("=")
@@ -192,7 +195,7 @@ def create(
         "bands": [(name, unit, float(scale), float(offset)) for name, unit in zip(labels, measures, strict=True)],
         "metadata": [(str(key), str(value)) for key, value in (metadata or {}).items()],
         "opacity": opacity,
-        **storing(compression, quality, tolerance, layout, overwrite),
+        **storing(compression, quality, tolerance, layout, overwrite, xyz=xyz),
         "sources": [] if like is None else [like.path],
     }
     return NewRaster(path, wanted, kind, progress, is_nodata_chosen=not isinstance(nodata, Unset))
@@ -217,12 +220,13 @@ class Options(TypedDict, total=False):
     quality: int | None
     tolerance: float | None
     layout: Layout
+    xyz: XyzText | None
     overwrite: bool
     progress: Progress | None
 
 
 def write(path: Path, pixels: npt.ArrayLike, **options: Unpack[Options]) -> None:
-    """Saves an array as a GeoTIFF file.
+    """Saves an array as a GeoTIFF file, or another kind that the ending of its name says.
 
         geotiffy.write("slope.tif", slope, like=dsm)
         geotiffy.write("new.tif", pixels, crs=25832, bounds=(500000, 5400000, 500100, 5400050))

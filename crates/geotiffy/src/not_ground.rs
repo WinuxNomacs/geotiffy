@@ -14,7 +14,7 @@ use crate::convert::Changes;
 pub struct Arguments {
     /// The surface to read, such as that of a drone survey. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff: 1 where it is not ground, and no data where it is
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes: 1 where it is not ground, and no data where it is
     result: PathBuf,
     /// Half the width of the widest building or tree, in metres, as PDAL's filters.smrf takes it. What is wider is taken for
     /// ground

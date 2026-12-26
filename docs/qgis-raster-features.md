@@ -89,10 +89,10 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 | Open other formats that need no extra library (PNG, JPEG, ERDAS Imagine, ASCII grid and others) | First | GDAL+ | PNG, JPEG, ERDAS Imagine and ASCII grid are done. Each other one has to be switched on in the build |
 | Open WebP, and save GeoTIFFs with it | Later | GDAL+ | Built on 2026-12-26, not released yet |
 | Open JPEG 2000 and JPEG XL | Later | Ours | Read only, with decoders written in Rust. Built on 2026-12-26, not released yet |
-| Save as other formats | Later | GDAL+ | |
+| Save as other formats | Later | GDAL+ | PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text. Built on 2026-12-26, not released yet |
 | Map tiles (XYZ folders, MBTiles) | Later | GDAL+ | Needs PNG output, and SQLite for MBTiles |
 | Split into tiles, tile index | Later | GDAL | |
-| Export to XYZ text | Later | Ours | |
+| Export to XYZ text | Later | Ours | Built on 2026-12-26, not released yet |
 
 ## 4. Analyse
 

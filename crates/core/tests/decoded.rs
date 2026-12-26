@@ -1,5 +1,5 @@
-//! JPEG 2000 and JPEG XL, which are decoded without GDAL: every pixel, where they lie, their smaller versions, and what happens
-//! when they are damaged or made to do harm. The files come from `data/decoded/make.py`.
+//! What is read without GDAL: JPEG 2000, JPEG XL, SRTM heights and XYZ text. Every pixel, where they lie, their smaller versions,
+//! and what happens when they are damaged or made to do harm. The pictures come from `data/decoded/make.py`.
 
 use std::fs;
 use std::ops::ControlFlow;
@@ -55,6 +55,15 @@ const EVERYTHING: Window = Window {
     width: WIDTH,
     height: HEIGHT,
 };
+
+fn whole(raster: &Raster) -> Window {
+    Window {
+        x: 0,
+        y: 0,
+        width: raster.info().width,
+        height: raster.info().height,
+    }
+}
 
 fn read(raster: &Raster, band: usize) -> Vec<f64> {
     raster.read(band, EVERYTHING, WIDTH, HEIGHT).unwrap()
@@ -443,4 +452,243 @@ fn a_small_file_that_claims_to_be_huge_is_refused_before_it_is_decoded() {
     fs::write(&path, &file).unwrap();
     let error = failure(&path);
     assert!(error.contains("cut into too many pieces"), "{error}");
+}
+
+/// Writes the points of a grid of 5 x 4 pixels of 2 m, the value of which are 10 for each column and 1 for each row.
+fn write_points(
+    path: &Path,
+    order: impl Fn(&mut Vec<(usize, usize)>),
+    line: impl Fn(f64, f64, usize) -> String,
+) {
+    let mut cells: Vec<(usize, usize)> = (0..4)
+        .flat_map(|row| (0..5).map(move |column| (column, row)))
+        .collect();
+    order(&mut cells);
+    let lines = cells.into_iter().map(|(column, row)| {
+        line(
+            600_001.0 + 2.0 * column as f64,
+            5_000_007.0 - 2.0 * row as f64,
+            10 * column + row,
+        )
+    });
+    fs::write(path, lines.collect::<Vec<_>>().join("\n")).unwrap();
+}
+
+#[test]
+fn points_on_a_grid_are_a_raster_in_any_order_and_with_any_separator() {
+    type Order = fn(&mut Vec<(usize, usize)>);
+    type Line = fn(f64, f64, usize) -> String;
+    let spaces: Line = |x, y, value| format!("{x} {y} {value}");
+    let cases: [(&str, Order, &str, Line); 7] = [
+        ("rows", |_| {}, "", spaces),
+        ("from the south", |cells| cells.reverse(), "", spaces),
+        ("columns", |cells| cells.sort_unstable(), "", spaces),
+        (
+            "mixed",
+            |cells| cells.sort_by_key(|it| (it.0 * 7 + it.1 * 11) % 13),
+            "",
+            spaces,
+        ),
+        (
+            "header",
+            |_| {},
+            "Y,X,Z\n",
+            |x, y, value| format!("{y},{x},{value}"),
+        ),
+        (
+            "decimal commas",
+            |_| {},
+            "",
+            |x, y, value| format!("{x};{y};{value},0").replace('.', ","),
+        ),
+        (
+            "comments",
+            |_| {},
+            "# made by hand\n\n",
+            |x, y, value| format!("{x}\t{y}\t{value}\r"),
+        ),
+    ];
+    let folder = tempfile::tempdir().unwrap();
+    for (name, order, start, line) in cases {
+        let path = folder.path().join(format!("{name}.xyz"));
+        write_points(&path, order, line);
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{start}{text}")).unwrap();
+        let raster = Raster::open(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let info = raster.info();
+        assert_eq!(
+            (info.format, info.compression.as_deref()),
+            ("XYZ text", None)
+        );
+        assert_eq!((info.width, info.height), (5, 4), "{name}");
+        assert_eq!(info.bands[0].data_type, "Int16", "{name}");
+        assert_eq!(info.bands[0].nodata, None, "{name}");
+        let place = info.placement.as_ref().unwrap();
+        assert_eq!(
+            (place.west, place.north, place.pixel_width),
+            (600_000.0, 5_000_008.0, 2.0),
+            "{name}"
+        );
+        let values = raster.read(1, whole(&raster), 5, 4).unwrap();
+        let expected: Vec<f64> = (0..20)
+            .map(|index| (index % 5 * 10 + index / 5) as f64)
+            .collect();
+        assert_eq!(values, expected, "{name}");
+    }
+}
+
+#[test]
+fn points_left_out_have_no_data_and_a_file_beside_says_the_coordinate_system() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("gaps.xyz");
+    write_points(
+        &path,
+        |cells| cells.retain(|cell| *cell != (1, 2)),
+        |x, y, value| match value {
+            43 => format!("{x} {y} nan"),
+            _ => format!("{x} {y} {value}.25"),
+        },
+    );
+    let system = gdal::spatial_ref::SpatialRef::from_epsg(32631).unwrap();
+    fs::write(folder.path().join("gaps.prj"), system.to_wkt().unwrap()).unwrap();
+    let raster = Raster::open(&path).unwrap();
+    let info = raster.info();
+    assert_eq!(info.crs.as_ref().unwrap().epsg, Some(32631));
+    assert_eq!(info.bands[0].data_type, "Float32");
+    assert!(info.bands[0].nodata.unwrap().is_nan());
+    let values = raster.read(1, whole(&raster), 5, 4).unwrap();
+    for (index, value) in values.into_iter().enumerate() {
+        match (index % 5, index / 5) {
+            (1, 2) | (4, 3) => assert!(value.is_nan(), "{index}: {value}"),
+            (column, row) => assert_eq!(value, (10 * column + row) as f64 + 0.25, "{index}"),
+        }
+    }
+}
+
+/// The text is read in pieces of 1 MB, and the grid in parts: a line on the edge of two belongs to one of them.
+#[test]
+fn a_long_text_loses_no_point_whatever_its_order() {
+    let folder = tempfile::tempdir().unwrap();
+    let (width, height) = (1100, 1000);
+    let value = |column: usize, row: usize| 100_000.0 + (column * 7 + row * 3) as f64 / 8.0;
+    let line = |column: usize, row: usize| {
+        format!(
+            "{} {} {}\n",
+            1000.5 + column as f64,
+            9000.5 - row as f64,
+            value(column, row)
+        )
+    };
+    let by_rows: String = (0..width * height)
+        .map(|it| line(it % width, it / width))
+        .collect();
+    let by_columns: String = (0..width * height)
+        .map(|it| line(it / height, it % height))
+        .collect();
+    // A step that has no factor in common with their number visits all.
+    let mixed: String = (0..width * height)
+        .map(|it| it * 700_001 % (width * height))
+        .map(|it| line(it % width, it / width))
+        .collect();
+    for (name, text) in [("rows", by_rows), ("columns", by_columns), ("mixed", mixed)] {
+        let path = folder.path().join(format!("{name}.xyz"));
+        fs::write(&path, text).unwrap();
+        let raster = Raster::open(&path).unwrap();
+        let info = raster.info();
+        assert_eq!((info.width, info.height), (width, height), "{name}");
+        assert_eq!(
+            (info.bands[0].data_type.as_str(), info.bands[0].nodata),
+            ("Float64", None)
+        );
+        let values = raster.read(1, whole(&raster), width, height).unwrap();
+        for (index, read) in values.into_iter().enumerate() {
+            assert_eq!(read, value(index % width, index / width), "{name}: {index}");
+        }
+    }
+}
+
+#[test]
+fn text_that_is_no_grid_is_refused_with_why() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("points.xyz");
+    let long = format!("1 2 3\n2 2 3\n{}\n", "7".repeat(3_000_000));
+    for (text, part) in [
+        (
+            "1 2 3\n5.7 9 3\n100 3 4\n31 77 5\n",
+            "do not lie on a grid: give it a name that ends in .csv",
+        ),
+        ("1 1 3\n2 1 3\n1 1 4\n", "at the same place"),
+        (
+            "1 1 3\n2 1 3\n1 2 4\n2 x 5\n",
+            "this line is not a point: 2 x 5",
+        ),
+        ("1 1\n2 1\n", "do not hold three numbers"),
+        ("a b c\n", "it holds no points"),
+        (&long, "too long for a point"),
+        ("", "not one of the kinds"),
+    ] {
+        fs::write(&path, text).unwrap();
+        let error = Raster::open(&path).err().unwrap().to_string();
+        assert!(error.contains(part), "{error}");
+    }
+}
+
+#[test]
+fn srtm_heights_lie_where_their_name_says() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("S02W071.hgt");
+    let side = 1201;
+    let height = |column: usize, row: usize| match (column, row) {
+        (3, 700) => -32768,
+        _ => column as i16 - 2 * row as i16,
+    };
+    let bytes: Vec<u8> = (0..side * side)
+        .flat_map(|index| height(index % side, index / side).to_be_bytes())
+        .collect();
+    fs::write(&path, &bytes).unwrap();
+    let raster = Raster::open(&path).unwrap();
+    let info = raster.info();
+    assert_eq!(
+        (info.format, info.width, info.height),
+        ("SRTM heights", side, side)
+    );
+    assert_eq!(info.crs.as_ref().unwrap().epsg, Some(4326));
+    let band = &info.bands[0];
+    assert_eq!(
+        (band.data_type.as_str(), band.nodata, band.unit.as_deref()),
+        ("Int16", Some(-32768.0), Some("m"))
+    );
+    // The middles of the outer pixels are on the whole degrees.
+    let place = info.placement.as_ref().unwrap();
+    let half = 0.5 / 1200.0;
+    assert!(
+        (place.west - (-71.0 - half)).abs() < 1e-9 && (place.north - (-1.0 + half)).abs() < 1e-9
+    );
+    assert!((place.pixel_width - 1.0 / 1200.0).abs() < 1e-12);
+    let values = raster.read(1, whole(&raster), side, side).unwrap();
+    for (index, value) in values.into_iter().enumerate() {
+        assert_eq!(
+            value,
+            f64::from(height(index % side, index / side)),
+            "{index}"
+        );
+    }
+
+    for (name, bytes, part) in [
+        (
+            "heights.hgt",
+            &bytes[..],
+            "says only by its name where it lies",
+        ),
+        (
+            "N45E006.hgt",
+            &bytes[2..],
+            "not the size of a file of SRTM heights",
+        ),
+    ] {
+        let path = folder.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        let error = Raster::open(&path).err().unwrap().to_string();
+        assert!(error.contains(part), "{error}");
+    }
 }

@@ -129,6 +129,7 @@ pub fn line_up(
             .into_iter()
             .chain(options.made_from.iter().map(PathBuf::as_path))
             .collect();
+        let options = &options.for_file(result)?;
         let mut lined_up = None;
         write_new(&sources, result, options.overwrite, |new| {
             let finding = &mut |done| on_progress(done * 0.2);
@@ -194,6 +195,8 @@ pub fn line_up(
             let stored = ConvertOptions {
                 compression: options.compression,
                 layout: options.layout,
+                format: options.format,
+                xyz: options.xyz,
                 ..Default::default()
             };
             let mut plan = planned(&Task::Calculate(formula), &files, &stored)?;

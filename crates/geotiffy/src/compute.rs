@@ -23,7 +23,7 @@ pub struct Calculation {
     /// The files. They are only read
     #[arg(required = true)]
     sources: Vec<PathBuf>,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     #[command(flatten)]
     changes: Changes,
@@ -37,7 +37,7 @@ pub struct Indexing {
     /// The files that hold its bands. They are only read
     #[arg(required = true)]
     sources: Vec<PathBuf>,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// The band that plays a part, where the files do not say it: blue, green, red, red_edge or nir, and the band as in a
     /// formula, such as nir=4 for the fourth band of the first file, or red=B@1. Can be given many times
@@ -54,7 +54,7 @@ pub struct Indexing {
 pub struct Reclassifying {
     /// The file with the old values. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// Values from the first number up to the second one become the third. Leave a limit empty for none, and write nodata to
     /// remove values. Can be given many times
@@ -92,7 +92,7 @@ enum Others {
 pub struct Sieving {
     /// The file with small patches. It is only read
     source: PathBuf,
-    /// The file to write, ending in .tif or .tiff
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes
     result: PathBuf,
     /// Patches with fewer pixels than this get the value of the largest one beside them
     #[arg(long, value_name = "PIXELS")]
@@ -280,7 +280,7 @@ fn run_on(
     changes: &Changes,
     doing: &'static str,
 ) -> Result<(), Box<dyn Error>> {
-    let options = changes.options()?;
+    let options = changes.options(result)?;
     let mut progress = Progress::new(doing);
     compute(task, named, result, &options, &mut |done| {
         progress.update(done)
