@@ -37,9 +37,7 @@ fn single(folder: &TempDir, name: &str) -> PathBuf {
 
 /// Opens the tool "Calculate" for a layer, also when the panel "Analyse" is open already.
 fn calculate(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    (window.get_by_role_and_label(egui::Role::Button, "Analyse")).click();
-    window.run_steps(4);
+    open_panel(window, layer, "Analyse");
     wait(window, "the panel", is_quiet);
     choose(window, "Tool:", "Calculate");
 }
@@ -204,8 +202,7 @@ fn a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_
     assert_eq!(formula(&mut window), ndvi);
     // Kept while the look changes.
     choose(&mut window, "Index:", "A formula");
-    click(&mut window, "More for other");
-    click(&mut window, "Style");
+    open_panel(&mut window, "other", "Style");
     choose(&mut window, "Colours:", "batlow");
     assert_eq!(style(&mut window, 0).parts, kept);
 
@@ -218,9 +215,7 @@ fn a_band_chosen_for_a_part_is_kept_in_the_style_of_its_layer_and_no_other_band_
     window.get_by_label("No band says that it is red: choose one.");
     // A style copied to another layer takes no parts with it, and leaves those of that layer.
     for (from, to) in [("red", "other"), ("other", "red")] {
-        click(&mut window, &format!("More for {from}"));
-        (window.get_by_role_and_label(egui::Role::Button, "Style")).click();
-        window.run_steps(4);
+        open_panel(&mut window, from, "Style");
         // Its histograms are counted first, which moves what lies below them. And a missed click leaves the panel on the other layer.
         wait(&mut window, "the panel", is_quiet);
         assert_eq!(chosen(&window, "Layer:").as_deref(), Some(from));

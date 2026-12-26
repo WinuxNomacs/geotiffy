@@ -66,8 +66,7 @@ fn shade_with(window: &mut Window, entry: &str) {
 
 /// For the layer "colours". The map is smaller beside it.
 fn open_style(window: &mut Window) {
-    click(window, "More for colours");
-    click(window, "Style");
+    open_panel(window, "colours", "Style");
     // Its histograms are counted first, which moves what lies below them.
     wait(window, "the panel", is_quiet);
 }

@@ -976,8 +976,7 @@ fn open_fields(folder: &Path) -> Window {
     let file = folder.join("fields.geojson");
     write_fields(&file);
     let mut window = open(&[&file]);
-    click(&mut window, "More for fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "fields", "Style");
     window
 }
 
@@ -1204,8 +1203,7 @@ fn the_panel_says_which_labels_cannot_be_written_or_have_no_column() {
     let text = format!(r#"{{"type": "FeatureCollection", "features": [{all}]}}"#);
     fs::write(&file, text).unwrap();
     let mut window = open(&[&file]);
-    click(&mut window, "More for woods");
-    click(&mut window, "Style");
+    open_panel(&mut window, "woods", "Style");
     choose(&mut window, "Label by:", "name");
     window.get_by_label_contains("1 label has letters that the built-in font lacks");
 
@@ -1339,8 +1337,7 @@ fn a_vector_style_that_is_saved_is_there_when_the_file_is_opened_again() {
     let file = folder.path().join("fields.geojson");
     let mut window = open(&[&file]);
     assert_eq!(look(&mut window), chosen);
-    click(&mut window, "More for fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "fields", "Style");
     click(&mut window, "First look");
     wait(&mut window, "the first look", is_quiet);
     assert_eq!(look(&mut window), first);
@@ -1363,8 +1360,7 @@ fn a_damaged_vector_style_is_named_and_the_file_opens_in_its_first_look() {
     assert_eq!(look(&mut window), VectorStyle::nth(0));
     assert!(app(&mut window).messages.is_empty());
 
-    click(&mut window, "More for fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "fields", "Style");
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     assert_eq!(VectorStyle::load(&kept).unwrap(), VectorStyle::nth(0));
@@ -1398,8 +1394,7 @@ fn a_vector_style_is_copied_to_another_layer_saved_elsewhere_and_loaded() {
         _ => panic!("not a vector"),
     };
     assert_ne!(of(&mut window, 0).colour, of(&mut window, 1).colour);
-    click(&mut window, "More for fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "fields", "Style");
     choose(&mut window, "Points as:", "Diamonds");
     let chosen = of(&mut window, 0);
     click(&mut window, "Copy to");
@@ -1502,8 +1497,7 @@ fn a_style_that_could_not_be_used_is_no_longer_named_once_the_layer_looks_otherw
     fs::write(VectorStyle::beside(&file), r#"{"geotiffy_style": 1}"#).unwrap();
     let mut window = open(&[&file]);
     window.get_by_label_contains("Shown in its first look");
-    click(&mut window, "More for fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "fields", "Style");
     choose(&mut window, "Points as:", "Squares");
     assert!(
         window

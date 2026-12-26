@@ -11,12 +11,7 @@ use crate::app::styling::band_name;
 
 /// Opens the panel to change a layer.
 pub(super) fn edit(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    // The title of the panel says the same.
-    window
-        .get_by_role_and_label(egui::Role::Button, "Edit")
-        .click();
-    window.run_steps(6);
+    open_panel(window, layer, "Edit");
     wait(window, "the file to be looked at", is_quiet);
 }
 
@@ -157,8 +152,7 @@ fn every_tool_sees_edits_that_are_not_saved() {
     assert!(csv.lines().nth(1).unwrap().starts_with("-500,"), "{csv}");
     click(&mut window, "Close the panel Chart");
 
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     wait(&mut window, "what will be made", is_quiet);
     let result = folder.path().join("result.tif");
     export(&mut window, &result);
@@ -836,8 +830,7 @@ fn overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round() {
     let mut window = window();
     app(&mut window).waiting.push_back(path.clone());
     hold_overviews(&mut window);
-    click(&mut window, "More for map");
-    click(&mut window, "Edit");
+    open_panel(&mut window, "map", "Edit");
     window.run_steps(3);
     window.get_by_label("Its overviews are being built. It can be edited after that.");
     click(&mut window, "Stop");

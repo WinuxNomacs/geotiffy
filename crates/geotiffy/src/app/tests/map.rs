@@ -714,8 +714,7 @@ fn many_messages_leave_the_map_in_sight_and_close_together() {
 fn keys_that_end_typing_do_not_end_what_is_drawn_on_the_map() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     click(&mut window, "Measure length");
     click_map(&mut window, 0.0, 0.0);
     click_map(&mut window, 60.0, 0.0);
@@ -761,8 +760,7 @@ fn a_clicked_place_is_named_in_the_new_coordinate_system() {
 fn the_window_rests_while_a_tool_waits_for_a_click() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     click(&mut window, "Measure length");
     choose(&mut window, "Keep:", "A drawn rectangle");
     // Only one tool takes the clicks.
@@ -780,10 +778,7 @@ fn every_panel_at_a_side_can_be_seen() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
     for panel in ["Style", "Export", "Analyse", "Edit"] {
-        click(&mut window, "More for map");
-        let entry = window.get_by_role_and_label(egui::Role::Button, panel);
-        entry.click();
-        window.run_steps(4);
+        open_panel(&mut window, "map", panel);
     }
     wait(&mut window, "the panels", is_quiet);
     for panel in ["Style", "Export", "Analyse", "Edit"] {

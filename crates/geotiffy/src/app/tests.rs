@@ -225,6 +225,16 @@ fn click(window: &mut Window, label: &str) {
     window.run_steps(4);
 }
 
+/// Opens a panel for a layer by its button in the panel "Layers": "Style", "Analyse", "Edit", "Export", "Make a file" or "Table".
+fn open_panel(window: &mut Window, layer: &str, panel: &str) {
+    click(window, &format!("More for {layer}"));
+    // The title of the panel says the same.
+    window
+        .get_by_role_and_label(egui::Role::Button, panel)
+        .click();
+    window.run_steps(6);
+}
+
 #[derive(Debug)]
 struct Dropped(PathBuf);
 
@@ -372,8 +382,7 @@ fn open_two_for_export() -> (TempDir, Window) {
     });
     let mut window = open(&[&files[0], &files[1]]);
     assert_eq!(layers(&mut window), ["above", "below"]);
-    click(&mut window, "More for above");
-    click(&mut window, "Export");
+    open_panel(&mut window, "above", "Export");
     wait(&mut window, "what will be made", is_quiet);
     (folder, window)
 }
@@ -392,8 +401,7 @@ fn three_pixels(path: &Path, band: usize) -> Vec<f64> {
 
 /// Opens the panel to look into the values of a layer.
 fn analyse(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    click(window, "Analyse");
+    open_panel(window, layer, "Analyse");
     wait(window, "the chart", is_quiet);
 }
 

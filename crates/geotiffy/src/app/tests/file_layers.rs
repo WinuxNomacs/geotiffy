@@ -255,8 +255,7 @@ fn the_style_of_a_layer_of_a_geopackage_is_saved_under_its_name_and_found_again(
     assert_ne!(look(&mut window, 1), chosen);
 
     // Saved from the window, the style of the other layer gets a file of its own.
-    click(&mut window, "More for west");
-    click(&mut window, "Style");
+    open_panel(&mut window, "west", "Style");
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     let other = folder.path().join("site.gpkg.west.style.json");
@@ -273,8 +272,7 @@ fn the_style_of_a_layer_of_a_geopackage_is_saved_under_its_name_and_found_again(
     write_geopackage(&odd, &[slashed]);
     let mut window = open(&[&odd]);
     assert_eq!(layers(&mut window), ["a/b"]);
-    click(&mut window, "More for a/b");
-    click(&mut window, "Style");
+    open_panel(&mut window, "a/b", "Style");
     click(&mut window, "Save");
     wait(&mut window, "the answer", is_quiet);
     window.run_steps(2);
@@ -322,8 +320,7 @@ fn the_folders_of_a_kml_and_the_kinds_of_a_gpx_are_asked_for_as_layers() {
     assert!(app(&mut window).messages.is_empty());
 
     // Its style is kept beside it under the name of the layer.
-    click(&mut window, "More for Fields");
-    click(&mut window, "Style");
+    open_panel(&mut window, "Fields", "Style");
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
     assert!(folder.path().join("site.kml.Fields.style.json").exists());
@@ -442,16 +439,14 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     );
 
     // A tool reads the one that its layer shows, of the two that the file holds.
-    click(&mut window, "More for ground");
-    click(&mut window, "Export");
+    open_panel(&mut window, "ground", "Export");
     wait(&mut window, "what will be made", is_quiet);
     export(&mut window, &at("copy.tif"));
     assert_eq!(layers(&mut window), ["copy", "wells", "photo", "ground"]);
     assert_eq!(stored(&at("copy.tif")), stored(&ground));
 
     // The style is kept under the name of the raster.
-    click(&mut window, "More for photo");
-    click(&mut window, "Style");
+    open_panel(&mut window, "photo", "Style");
     // The panel grows while it measures the raster, and a click lands where the button was.
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
@@ -508,8 +503,7 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     assert!(app(&mut window).layers_dialog.is_none());
     assert_eq!(layers(&mut window), ["photo"]);
     assert_eq!(rasters(&mut window), [Some("photo".to_owned())]);
-    click(&mut window, "More for photo");
-    click(&mut window, "Style");
+    open_panel(&mut window, "photo", "Style");
     // The panel grows while it measures the raster, and a click lands where the button was.
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
@@ -671,8 +665,7 @@ fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
     };
     assert_eq!(colours(&mut window), ColourBy::File);
     window.get_by_label("As the file says");
-    click(&mut window, "More for styled");
-    click(&mut window, "Style");
+    open_panel(&mut window, "styled", "Style");
     window.get_by_label_contains("Each feature has the colours and width that its file gives it.");
     choose(&mut window, "Colour by:", "One colour");
     assert_eq!(colours(&mut window), ColourBy::One);
@@ -691,8 +684,7 @@ fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
     .unwrap();
     let mut window = open(&[&plain]);
     assert_eq!(colours(&mut window), ColourBy::One);
-    click(&mut window, "More for plain");
-    click(&mut window, "Style");
+    open_panel(&mut window, "plain", "Style");
     window
         .get_by_role_and_label(egui::Role::ComboBox, "Colour by:")
         .click();
@@ -704,8 +696,7 @@ fn a_kml_with_styles_starts_as_its_file_says_and_can_be_given_another_look() {
 fn a_file_with_several_layers_of_polygons_asks_which_one_a_tool_takes() {
     let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     choose(&mut window, "Keep:", "The polygons of a file");
     let chosen = |window: &mut Window, file: &Path| {
         let (context, file) = (window.ctx.clone(), file.to_owned());

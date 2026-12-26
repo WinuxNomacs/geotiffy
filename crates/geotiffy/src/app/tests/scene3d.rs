@@ -393,8 +393,7 @@ fn a_tool_that_works_on_the_flat_map_ends_the_3d_view_and_the_3d_view_ends_it() 
     );
     let is_3d = |window: &mut Window| app(window).here.scene.is_some();
     // The rectangle of Export, drawn first and drawn again.
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     wait(&mut window, "what will be made", is_quiet);
     assert!(is_3d(&mut window));
     choose(&mut window, "Keep:", "A drawn rectangle");
@@ -1215,8 +1214,7 @@ fn water_fills_the_hollow_clicked_on_the_ground_and_lies_over_it() {
     let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
     let layer = app(&mut window).map.layers()[0].id();
     let bare = middle(&mut window);
-    click(&mut window, "More for map");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "map", "Analyse");
     choose(&mut window, "Tool:", "Fill with water");
     assert!(app(&mut window).here.scene.is_some());
     let at = app(&mut window).here.canvas.center() + vec2(0.0, 40.0);
@@ -1261,8 +1259,7 @@ fn what_an_eye_sees_lies_over_the_ground_where_it_is_clicked() {
     let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
     let layer = app(&mut window).map.layers()[0].id();
     let bare = middle(&mut window);
-    click(&mut window, "More for map");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "map", "Analyse");
     choose(&mut window, "Tool:", "Viewshed");
     let at = app(&mut window).here.canvas.center() + vec2(0.0, 40.0);
     let place = ground_at(&mut window, at);
@@ -1311,8 +1308,7 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     });
     let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
     let layer = app(&mut window).map.layers()[0].id();
-    click(&mut window, "More for map");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "map", "Analyse");
     choose(&mut window, "Tool:", "Water flow");
     choose(&mut window, "Ask:", "What drains to here?");
     assert!(app(&mut window).here.scene.is_some());
@@ -1399,8 +1395,7 @@ fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_ne
     let mut style = vector.style.clone();
     style.in_3d = geotiffy_core::In3d::OnGround;
     app(&mut window).change_vector_style(layer, style, &context);
-    click(&mut window, "More for paths");
-    click(&mut window, "Edit");
+    open_panel(&mut window, "paths", "Edit");
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Corners");
     window.run_steps(4);

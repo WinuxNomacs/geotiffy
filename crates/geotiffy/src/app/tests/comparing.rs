@@ -278,8 +278,7 @@ fn the_panel_says_whether_two_layers_hold_the_same() {
         path
     });
     let mut window = open(&[&files[0], &files[1]]);
-    click(&mut window, "More for old");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "old", "Analyse");
     choose(&mut window, "Tool:", "Compare");
     click(&mut window, "Compare them");
     wait(&mut window, "the comparison", is_quiet);

@@ -5,8 +5,7 @@ use super::*;
 /// Opens the panel to export the top layer.
 fn open_export(path: &Path) -> Window {
     let mut window = open(&[path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     wait(&mut window, "what will be made", is_quiet);
     window
 }
@@ -182,8 +181,7 @@ fn the_polygons_of_a_layer_are_exported_and_a_map_without_one_says_so() {
     )
     .unwrap();
     let mut window = open(&[&path, &wells]);
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     choose(&mut window, "Keep:", "The polygons of a layer");
     window.get_by_label("There is no layer with polygons on the map");
 
@@ -500,8 +498,7 @@ fn an_export_can_take_the_pixels_of_another_layer() {
         |_, _, _| 20,
     );
     let mut window = open(&[&coarse, &fine]);
-    click(&mut window, "More for coarse");
-    click(&mut window, "Export");
+    open_panel(&mut window, "coarse", "Export");
     wait(&mut window, "what will be made", is_quiet);
     window.get_by_label_contains("30 x 20 pixels of 10, 1 band");
     choose(&mut window, "Grid:", "That of fine");
