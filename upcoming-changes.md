@@ -672,7 +672,11 @@ and the window paints. Map themes are kept in the core's `Map` by layer ids, and
   fields filled; a picture item; each missing thing an error naming it; the pixel bound with the resolution that fits; `print` and Python.
 
 Progress (on `maps-for-print-3`):
-- Planned, 2026-12-25. Next: legends in the core.
+- Planned, 2026-12-25.
+- **Built and tested, 2026-12-25: legends in the core.** `crates/core/src/legend.rs`: `raster_key` and `vector_key` (with what a key is
+  by, and the symbol of its swatches from the kinds of features), and the number texts moved from the window. The window's legend draws
+  the core's keys; its 431 tests pass unchanged. Tests in `crates/core/tests/legends.rs`, each seen to fail on a break (the one of unique
+  values was made sharper when its break passed it: quarters print the same either way, 0.1 in 32 bits does not). Next: the layout model.
 
 ## Planning: the map, arranged
 
