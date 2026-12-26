@@ -13,8 +13,8 @@ use crate::engine;
 use crate::error::{Error, Result};
 use crate::job::OnProgress;
 use crate::layout::{
-    Align, DOTS_PER_INCH, ItemContent, LegendItem, MapItem, MapPlace, POINTS_PER_MM, PageItem,
-    ProjectLayout, TextItem,
+    Align, DOTS_PER_INCH, ItemContent, LegendItem, MapItem, MapPlace, POINTS_PER_MM,
+    PREVIEW_DOTS_PER_INCH, PageItem, ProjectLayout, TextItem,
 };
 use crate::legend::{LegendKey, Symbol};
 use crate::map_picture::MOST_PIXELS;
@@ -97,8 +97,65 @@ impl Project {
         printing: &Printing,
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
-        print(self, layout, printing, on_progress)
+        let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH)
+            .and_then(|()| print(self, layout, printing, None, on_progress));
+        printed
+            .map(|(picture, ..)| picture)
             .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
+    }
+
+    /// Prints one item of a layout alone, for a preview, as it is on the printed page but see-through where it draws
+    /// nothing. Its picture holds only what it draws on the page, and may be coarser than a printed page
+    /// ([`PREVIEW_DOTS_PER_INCH`]).
+    pub fn print_item(
+        &self,
+        layout: &ProjectLayout,
+        item: usize,
+        printing: &Printing,
+        on_progress: OnProgress,
+    ) -> Result<PrintedItem> {
+        let printed = check_dots(printing.dots_per_inch, &PREVIEW_DOTS_PER_INCH).and_then(|()| {
+            if item >= layout.items.len() {
+                return Err(Error::new(format!(
+                    "it has {} items, and no item {}",
+                    layout.items.len(),
+                    item + 1
+                )));
+            }
+            print(self, layout, printing, Some(item), on_progress)
+        });
+        printed
+            .map(|(picture, (left, top), area)| PrintedItem {
+                picture,
+                left,
+                top,
+                area,
+            })
+            .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
+    }
+}
+
+/// One item of a layout, printed alone.
+#[derive(Debug)]
+pub struct PrintedItem {
+    /// See-through where the item draws nothing, with the credits of its map and what could not be drawn.
+    pub picture: MapPicture,
+    /// Where its picture begins on the page, in pixels from the top left.
+    pub left: usize,
+    pub top: usize,
+    /// For a map item seen from above, what it shows of the earth in the coordinate system of the map: the whole of its
+    /// rectangle, also where it is off the page.
+    pub area: Option<Area>,
+}
+
+fn check_dots(dots: u32, within: &std::ops::RangeInclusive<u32>) -> Result<()> {
+    match within.contains(&dots) {
+        true => Ok(()),
+        false => Err(Error::new(format!(
+            "it can be printed at {} to {} dots per inch, not at {dots}",
+            within.start(),
+            within.end()
+        ))),
     }
 }
 
@@ -115,7 +172,7 @@ struct DrawnMap {
     project: Project,
     keys: Option<Vec<ShownKey>>,
     /// The picture of the part of the item on the page, and where it begins there in pixels.
-    picture: Option<(Picture, usize, usize)>,
+    picture: Option<(Picture, isize, isize)>,
     grid: Sketch,
 }
 
@@ -139,37 +196,142 @@ impl Pixels {
         }
     }
 
-    /// The whole pixels of it that lie on a page of this size: left, top, width and height.
-    fn on_page(&self, (width, height): (usize, usize)) -> (usize, usize, usize, usize) {
-        let clamp = |value: f64, most: usize| (value.round().max(0.0) as usize).min(most);
-        let (left, right) = (clamp(self.left, width), clamp(self.right, width));
-        let (top, bottom) = (clamp(self.top, height), clamp(self.bottom, height));
-        (left, top, right - left, bottom - top)
+    /// The whole pixels of it that lie within `clip`: left, top, width and height.
+    fn within(&self, clip: Clip) -> (isize, isize, usize, usize) {
+        let clamp = |value: f64, low: isize, high: isize| {
+            (value.round() as isize).clamp(low, high.max(low))
+        };
+        let (left, right) = (
+            clamp(self.left, clip.left, clip.right),
+            clamp(self.right, clip.left, clip.right),
+        );
+        let (top, bottom) = (
+            clamp(self.top, clip.top, clip.bottom),
+            clamp(self.bottom, clip.top, clip.bottom),
+        );
+        (left, top, (right - left) as usize, (bottom - top) as usize)
     }
 }
 
+/// What an item puts on the page, in order: marks in points from the top left of the page, or a picture from a pixel of it.
+enum Laid {
+    Marks(Vec<Mark>),
+    Picture(Picture, isize, isize),
+}
+
+/// Pixels of a page, from `left` and `top` up to but not including `right` and `bottom`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Clip {
+    left: isize,
+    top: isize,
+    right: isize,
+    bottom: isize,
+}
+
+impl Clip {
+    const NONE: Clip = Clip {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+
+    fn width(&self) -> usize {
+        (self.right - self.left).max(0) as usize
+    }
+
+    fn height(&self) -> usize {
+        (self.bottom - self.top).max(0) as usize
+    }
+
+    fn within(&self, other: Clip) -> Clip {
+        Clip {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right).max(self.left.max(other.left)),
+            bottom: self.bottom.min(other.bottom).max(self.top.max(other.top)),
+        }
+    }
+}
+
+/// The pixels a mark may ink, at this many pixels a point.
+fn reach(mark: &Mark, pixels_per_point: f32) -> Clip {
+    let (mut low, mut high) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+    let mut take = |(x, y): (f32, f32), around: f32| {
+        low = (low.0.min(x - around), low.1.min(y - around));
+        high = (high.0.max(x + around), high.1.max(y + around));
+    };
+    match mark {
+        Mark::Line { points, width, .. } => {
+            points.iter().for_each(|point| take(*point, width / 2.0));
+        }
+        Mark::Fill { corners, .. } => corners.iter().for_each(|corner| take(*corner, 0.0)),
+        Mark::Text {
+            text, from, size, ..
+        } => {
+            let writer = Writer::new(*size);
+            let width = writer.write(text).width;
+            // Letters may lean past their advance.
+            let over = size * 0.25;
+            take((from.0, from.1 - writer.rise), over);
+            take((from.0 + width, from.1 + writer.fall), over);
+        }
+    }
+    if low.0 > high.0 {
+        return Clip::NONE;
+    }
+    Clip {
+        left: (low.0 * pixels_per_point).floor() as isize - 1,
+        top: (low.1 * pixels_per_point).floor() as isize - 1,
+        right: (high.0 * pixels_per_point).ceil() as isize + 1,
+        bottom: (high.1 * pixels_per_point).ceil() as isize + 1,
+    }
+}
+
+/// Lays what was laid over a picture of the part of the page that `canvas` says.
+fn compose(picture: &mut Picture, canvas: Clip, laid: Vec<Laid>, pixels_per_point: f32) {
+    let shift = (
+        -(canvas.left as f32) / pixels_per_point,
+        -(canvas.top as f32) / pixels_per_point,
+    );
+    let mut marks: Vec<Mark> = Vec::new();
+    let print = |marks: &mut Vec<Mark>, picture: &mut Picture| {
+        let sketch = Sketch {
+            marks: marks.drain(..).map(|mark| mark.moved(shift)).collect(),
+            ..Sketch::default()
+        };
+        sketch.print_over(picture, pixels_per_point);
+    };
+    for laid in laid {
+        match laid {
+            Laid::Marks(more) => marks.extend(more),
+            Laid::Picture(over, left, top) => {
+                print(&mut marks, picture);
+                lay_over_within(picture, &over, left - canvas.left, top - canvas.top);
+            }
+        }
+    }
+    print(&mut marks, picture);
+}
+
+/// Prints a whole layout, or only the item `only` of it on its own, see-through where it draws nothing. It gives the
+/// picture, where it begins on the page in pixels, and the area of `only` when it is a map seen from above.
 fn print(
     project: &Project,
     layout: &ProjectLayout,
     printing: &Printing,
+    only: Option<usize>,
     on_progress: OnProgress,
-) -> Result<MapPicture> {
+) -> Result<(MapPicture, (usize, usize), Option<Area>)> {
     if let Some(mistake) = layout.mistake(project.layers.len()) {
         return Err(Error::new(format!("it {mistake}")));
     }
     let dots = printing.dots_per_inch;
-    if !DOTS_PER_INCH.contains(&dots) {
-        return Err(Error::new(format!(
-            "it can be printed at {} to {} dots per inch, not at {dots}",
-            DOTS_PER_INCH.start(),
-            DOTS_PER_INCH.end()
-        )));
-    }
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64, dots: u32| ((mm / 25.4 * f64::from(dots)).round() as usize).max(1);
     let size = |dots: u32| (pixels(width_mm, dots), pixels(height_mm, dots));
     let (width, height) = size(dots);
-    if width.saturating_mul(height) > MOST_PIXELS {
+    if only.is_none() && width.saturating_mul(height) > MOST_PIXELS {
         let fits = (*DOTS_PER_INCH.start()..dots)
             .rev()
             .find(|&dots| size(dots).0 * size(dots).1 <= MOST_PIXELS);
@@ -183,15 +345,36 @@ fn print(
             }
         )));
     }
-    let pixels_per_point = (f64::from(dots) / 72.0) as f32;
-    let mut page = Picture {
-        width,
-        height,
-        rgba: vec![255; width * height * 4],
+    let page_clip = Clip {
+        left: 0,
+        top: 0,
+        right: width as isize,
+        bottom: height as isize,
     };
+    let pixels_per_point = (f64::from(dots) / 72.0) as f32;
     let mut credits: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut is_rough = false;
+    let first_map = layout.items.iter().find_map(|item| match &item.content {
+        ItemContent::Map(map) => Some(map.name.as_str()),
+        _ => None,
+    });
+    // The maps that are drawn, and whether their pictures are.
+    let wanted = |name: &str| -> Option<bool> {
+        let Some(only) = only else {
+            return Some(true);
+        };
+        let item = &layout.items[only];
+        match &item.content {
+            ItemContent::Map(map) => (map.name == name).then_some(true),
+            ItemContent::Text(text) => {
+                let uses_map = text.text.contains("{scale}") || text.text.contains("{crs}");
+                let named = text.map.as_deref().or(first_map);
+                (named == Some(name) && (uses_map || text.map.is_some())).then_some(false)
+            }
+            content => (content.map() == Some(name)).then_some(false),
+        }
+    };
     // Every map item first: the others name them, and may lie under them.
     let needs_keys = |name: &str| {
         (layout.items.iter())
@@ -202,15 +385,22 @@ fn print(
         let ItemContent::Map(map) = &item.content else {
             continue;
         };
+        let Some(with_picture) = wanted(&map.name) else {
+            continue;
+        };
         let pixels = Pixels::of(item, dots);
+        let clip = match with_picture {
+            true => page_clip,
+            false => Clip::NONE,
+        };
         let drawn = draw_map(
             project,
             item,
             map,
             pixels,
-            (width, height),
+            clip,
             printing,
-            needs_keys(&map.name),
+            needs_keys(&map.name) && (only.is_none() || !with_picture),
             on_progress,
         )
         .map_err(|error| {
@@ -220,28 +410,32 @@ fn print(
                 place + 1
             ))
         })?;
-        is_rough |= drawn.1.drawing.is_rough;
-        for credit in &drawn.1.credits {
-            if !credits.contains(credit) {
-                credits.push(credit.clone());
+        if with_picture {
+            is_rough |= drawn.1.drawing.is_rough;
+            for credit in &drawn.1.credits {
+                if !credits.contains(credit) {
+                    credits.push(credit.clone());
+                }
             }
+            notes.extend(
+                drawn
+                    .1
+                    .notes
+                    .iter()
+                    .map(|note| format!("map {}: {note}", map.name)),
+            );
         }
-        notes.extend(
-            drawn
-                .1
-                .notes
-                .iter()
-                .map(|note| format!("map {}: {note}", map.name)),
-        );
         maps.insert(&map.name, drawn.0);
     }
-    let first_map = layout.items.iter().find_map(|item| match &item.content {
-        ItemContent::Map(map) => Some(map.name.as_str()),
+    let area = only.and_then(|only| match &layout.items[only].content {
+        ItemContent::Map(map) => maps.get(map.name.as_str()).and_then(|drawn| drawn.area),
         _ => None,
     });
-    // Marks are gathered while nothing else is drawn over them, and printed together.
-    let mut marks = Sketch::default();
+    let mut laid: Vec<Laid> = Vec::new();
     for (place, item) in layout.items.iter().enumerate() {
+        if only.is_some_and(|only| only != place) {
+            continue;
+        }
         let origin = (
             (item.x * POINTS_PER_MM) as f32,
             (item.y * POINTS_PER_MM) as f32,
@@ -252,10 +446,10 @@ fn print(
         );
         let corners = rectangle(origin, size);
         if let Some(colour) = item.background {
-            marks.marks.push(Mark::Fill {
+            laid.push(Laid::Marks(vec![Mark::Fill {
                 corners: corners.clone(),
                 colour,
-            });
+            }]));
         }
         let wrong =
             |error: Error| error.context(format_args!("cannot draw its item {}", place + 1));
@@ -267,28 +461,21 @@ fn print(
                 )))
             })
         };
+        let moved = |marks: Vec<Mark>, to: (f32, f32)| {
+            Laid::Marks(marks.into_iter().map(|mark| mark.moved(to)).collect())
+        };
         match &item.content {
             ItemContent::Map(map) => {
-                let drawn = &maps[map.name.as_str()];
-                if let Some((picture, left, top)) = &drawn.picture {
-                    marks.print_over(&mut page, pixels_per_point);
-                    marks.marks.clear();
-                    lay_over(&mut page, picture, *left, *top);
+                let drawn = maps.get_mut(map.name.as_str()).expect("each map is drawn");
+                if let Some((picture, left, top)) = drawn.picture.take() {
+                    laid.push(Laid::Picture(picture, left, top));
                 }
-                (marks.marks).extend(
-                    drawn
-                        .grid
-                        .marks
-                        .iter()
-                        .map(|mark| mark.clone().moved(origin)),
-                );
+                laid.push(moved(drawn.grid.marks.clone(), origin));
             }
             ItemContent::Legend(legend) => {
                 let drawn = of_map(&legend.map)?;
                 let (placed, note) = legend_marks(legend, drawn, size);
-                marks
-                    .marks
-                    .extend(placed.into_iter().map(|mark| mark.moved(origin)));
+                laid.push(moved(placed, origin));
                 notes.extend(note.map(|note| format!("item {}: {note}", place + 1)));
             }
             ItemContent::ScaleBar(bar) => {
@@ -310,9 +497,7 @@ fn print(
                 match scale_bar_within(&scale_bar, area, drawn.crs.as_ref(), map_size, longest) {
                     Ok(bar) => {
                         let at = (origin.0, origin.1 + (size.1 - bar.size.1) / 2.0);
-                        marks
-                            .marks
-                            .extend(bar.marks.into_iter().map(|mark| mark.moved(at)));
+                        laid.push(moved(bar.marks, at));
                         notes.extend(bar.note.map(|note| format!("item {}: {note}", place + 1)));
                     }
                     Err(note) => notes.push(format!("item {}: {note}", place + 1)),
@@ -340,7 +525,7 @@ fn print(
                     origin.1 + (size.1 - side) / 2.0,
                 );
                 let placed = (arrow.marks.into_iter()).map(|mark| mark.scaled(factor).moved(at));
-                marks.marks.extend(placed);
+                laid.push(Laid::Marks(placed.collect()));
                 notes.extend(arrow.note.map(|note| format!("item {}: {note}", place + 1)));
             }
             ItemContent::Text(text) => {
@@ -356,9 +541,7 @@ fn print(
                     )));
                 }
                 let (placed, note) = text_marks(text, drawn, printing, size);
-                marks
-                    .marks
-                    .extend(placed.into_iter().map(|mark| mark.moved(origin)));
+                laid.push(moved(placed, origin));
                 notes.extend(note.map(|note| format!("item {}: {note}", place + 1)));
             }
             ItemContent::Picture(picture) => {
@@ -367,9 +550,7 @@ fn print(
                     wrong(error.context(format_args!("cannot read {}", picture.file.display())))
                 })?;
                 if let Some((fitted, left, top)) = fitted {
-                    marks.print_over(&mut page, pixels_per_point);
-                    marks.marks.clear();
-                    lay_over_within(&mut page, &fitted, left, top);
+                    laid.push(Laid::Picture(fitted, left, top));
                 }
             }
         }
@@ -378,22 +559,69 @@ fn print(
         {
             let mut around = corners;
             around.push(around[0]);
-            marks.marks.push(Mark::Line {
+            laid.push(Laid::Marks(vec![Mark::Line {
                 points: around,
                 width: frame.width,
                 colour: frame.colour,
-            });
+            }]));
         }
     }
-    marks.print_over(&mut page, pixels_per_point);
-    Ok(MapPicture {
-        drawing: crate::placed::Drawing {
-            picture: page,
-            is_rough,
+    // A page is white; an item alone is as large as what it draws.
+    let (canvas, paper) = match only {
+        None => (page_clip, 255),
+        Some(_) => {
+            let mut canvas: Option<Clip> = None;
+            let mut take = |more: Clip| {
+                if more.width() == 0 || more.height() == 0 {
+                    return;
+                }
+                canvas = Some(canvas.map_or(more, |canvas| Clip {
+                    left: canvas.left.min(more.left),
+                    top: canvas.top.min(more.top),
+                    right: canvas.right.max(more.right),
+                    bottom: canvas.bottom.max(more.bottom),
+                }));
+            };
+            for laid in &laid {
+                match laid {
+                    Laid::Marks(marks) => {
+                        marks
+                            .iter()
+                            .for_each(|mark| take(reach(mark, pixels_per_point)));
+                    }
+                    Laid::Picture(picture, left, top) => take(Clip {
+                        left: *left,
+                        top: *top,
+                        right: left + picture.width as isize,
+                        bottom: top + picture.height as isize,
+                    }),
+                }
+            }
+            (canvas.unwrap_or(Clip::NONE).within(page_clip), 0)
+        }
+    };
+    let (canvas_width, canvas_height) = (canvas.width(), canvas.height());
+    if canvas_width.saturating_mul(canvas_height) > MOST_PIXELS {
+        return Err(Error::new(format!(
+            "its item would be {canvas_width} by {canvas_height} pixels at {dots} dots per inch, more than {} million",
+            MOST_PIXELS / 1_000_000
+        )));
+    }
+    let mut picture = Picture {
+        width: canvas_width,
+        height: canvas_height,
+        rgba: vec![paper; canvas_width * canvas_height * 4],
+    };
+    compose(&mut picture, canvas, laid, pixels_per_point);
+    Ok((
+        MapPicture {
+            drawing: crate::placed::Drawing { picture, is_rough },
+            credits,
+            notes,
         },
-        credits,
-        notes,
-    })
+        (canvas.left.max(0) as usize, canvas.top.max(0) as usize),
+        area,
+    ))
 }
 
 /// The size in points of the map item of this name.
@@ -418,14 +646,14 @@ fn rectangle((x, y): (f32, f32), (width, height): (f32, f32)) -> Vec<(f32, f32)>
     ]
 }
 
-/// Draws a map item, with the picture of its part on the page, `page` pixels wide and high.
+/// Draws a map item, with the picture of its part within `clip`, a part of the page.
 #[allow(clippy::too_many_arguments)]
 fn draw_map(
     project: &Project,
     item: &PageItem<usize>,
     map: &MapItem,
     pixels: Pixels,
-    page: (usize, usize),
+    clip: Clip,
     printing: &Printing,
     needs_keys: bool,
     on_progress: OnProgress,
@@ -450,7 +678,7 @@ fn draw_map(
             at.as_drawn(None, theme, None)?
         }
     };
-    let (left, top, width, height) = pixels.on_page(page);
+    let (left, top, width, height) = pixels.within(clip);
     let points = (item.width * POINTS_PER_MM, item.height * POINTS_PER_MM);
     let pixels_per_point = (f64::from(printing.dots_per_inch) / 72.0) as f32;
     let mut notes = Vec::new();
@@ -552,9 +780,9 @@ fn draw_map(
         let (width, height) = (width.max(1), height.max(1));
         let drawn = Area {
             west: across(left as f64),
-            east: across((left + width) as f64),
+            east: across((left + width as isize) as f64),
             north: down(top as f64),
-            south: down((top + height) as f64),
+            south: down((top + height as isize) as f64),
         };
         Ok(ItemFrame {
             whole,
@@ -649,12 +877,26 @@ fn lay_over(page: &mut Picture, picture: &Picture, left: usize, top: usize) {
             if alpha == 0 {
                 continue;
             }
-            for channel in 0..3 {
-                let over = u32::from(picture.rgba[from + channel]);
-                let below = u32::from(page.rgba[to + channel]);
-                page.rgba[to + channel] =
-                    ((over * alpha + below * (255 - alpha) + 127) / 255) as u8;
+            let below_alpha = u32::from(page.rgba[to + 3]);
+            if below_alpha == 255 {
+                for channel in 0..3 {
+                    let over = u32::from(picture.rgba[from + channel]);
+                    let below = u32::from(page.rgba[to + channel]);
+                    page.rgba[to + channel] =
+                        ((over * alpha + below * (255 - alpha) + 127) / 255) as u8;
+                }
+                continue;
             }
+            // Over a see-through page, as an item alone is.
+            let above = alpha as f32 / 255.0;
+            let below = below_alpha as f32 / 255.0 * (1.0 - above);
+            let all = above + below;
+            for channel in 0..3 {
+                let over = f32::from(picture.rgba[from + channel]);
+                let under = f32::from(page.rgba[to + channel]);
+                page.rgba[to + channel] = ((over * above + under * below) / all).round() as u8;
+            }
+            page.rgba[to + 3] = (all * 255.0).round() as u8;
         }
     }
 }
