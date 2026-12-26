@@ -4,7 +4,7 @@
 
 GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
 
-It views, edits and analyses GeoTIFF files, and reads PNG, JPEG, ERDAS Imagine and ASCII grid files, as a native desktop app, a command line for
+It views, edits and analyses GeoTIFF files, and reads PNG, JPEG, WebP, ERDAS Imagine and ASCII grid files, as a native desktop app, a command line for
 automation, and an SDK for Rust and Python, all on the same engine.
 
 **Status: the first release.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)

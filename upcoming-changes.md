@@ -494,7 +494,14 @@ By the user, 2026-12-26:
 
 ### Progress
 
-Part 1 (WebP) started on 2026-12-26.
+- **Part 1, WebP: built and tested on Windows, 2026-12-26** (branch `more-formats`): 1663 tests pass. Linux, Python and the real window are next.
+  The program grew by 0.8 MB, from 94.2 to 95.0 MB.
+  - libwebp 1.6.0 is built in (`downloads.rs`, `build_webp` in `crates/gdal-src/build.rs`). `.webp`, and GeoTIFFs and GeoPackages with WebP inside, open.
+  - `Compression::Webp` in `convert.rs`, with a level or lossless: "WebP, loses detail" and "WebP, lossless" in the forms, `webp` and
+    `webp-lossless` in the command line and Python. Edits of a lossy file change only the blocks they touch, a lossless one stays lossless.
+  - Tests: `formats.rs`, `exporting.rs`, `editing/saving.rs`, `geopackages.rs` in `crates/core/tests`, the program's `command_line.rs` and
+    `app/tests`, and Python's `test_editing.py` and `test_tools.py`.
+- Next: part 2, starting with a trial of `jxl` on real files of its kind.
 
 ## Planning: maps for print
 

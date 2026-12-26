@@ -30,10 +30,11 @@ pub(crate) const MAX_BLOCK_BYTES: usize = 1024 * 1024 * 1024;
 
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in. GDAL tries no other, and
 /// `crates/gdal-src` builds no other.
-const FORMATS: [(&str, &str, &[&str]); 5] = [
+const FORMATS: [(&str, &str, &[&str]); 6] = [
     ("GTiff", "GeoTIFF", &["tif", "tiff"]),
     ("PNG", "PNG", &["png"]),
     ("JPEG", "JPEG", &["jpg", "jpeg"]),
+    ("WEBP", "WebP", &["webp"]),
     ("HFA", "ERDAS Imagine", &["img"]),
     ("AAIGrid", "ASCII grid", &["asc"]),
 ];
@@ -201,7 +202,7 @@ impl Raster {
         FORMATS.iter().flat_map(|format| format.2).copied()
     }
 
-    /// Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
+    /// Opens a GeoTIFF, PNG, JPEG, WebP, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
     /// GeoPackage. Reads its description, not its pixels.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Raster::open_layer(path, None)

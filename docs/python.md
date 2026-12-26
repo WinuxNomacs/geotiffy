@@ -392,7 +392,7 @@ photo.convert("photo.tif")
 - Such a raster is a source as any other, for every tool and for a `Layer` of a project. It is only read: `edit` and
   `build_overviews` refuse it, so convert it to a GeoTIFF file first.
 - Its style is kept beside the file under its name (`site.gpkg.photo.style.json`).
-- Tiles that are PNG, JPEG or TIFF pictures are read. A raster with WebP pictures is listed, and opening it is an error.
+- Its tiles are PNG, JPEG, WebP or TIFF pictures.
 
 KML, KMZ and GPX files have layers too, and `layers`, `open_vector`, `rasters`, `open` and `Layer` take them as they take a
 GeoPackage: `geotiffy.open_vector("site.kmz", layer="Survey - Wells")`, `geotiffy.open("site.kmz", layer="Photo")`.

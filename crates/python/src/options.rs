@@ -142,9 +142,13 @@ pub fn compression(name: &str, quality: u8, tolerance: f64) -> PyResult<Compress
         "deflate" => Compression::Deflate,
         "zstd" => Compression::Zstd,
         "jpeg" => Compression::Jpeg { quality },
+        "webp" => Compression::Webp {
+            quality: Some(quality),
+        },
+        "webp-lossless" => Compression::Webp { quality: None },
         "lerc" => Compression::Rounded { tolerance },
         _ => {
-            let choices = "none, lzw, deflate, zstd, jpeg or lerc";
+            let choices = "none, lzw, deflate, zstd, jpeg, webp, webp-lossless or lerc";
             return Err(unknown("compression", name, choices));
         }
     })

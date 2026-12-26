@@ -545,10 +545,12 @@ def test_leaving_unsaved_edits_is_told(hills, heights, tmp_path):
 @pytest.mark.parametrize(
     "compression, layout, lost",
     [
-        ("jpeg", "tiles", ["the file is a JPEG inside"]),
+        ("jpeg", "tiles", ["the file is stored as JPEG or WebP"]),
         # It is written anew, and stays so.
         ("deflate", "cog", []),
-        ("jpeg", "cog", ["the file is a JPEG inside", "the file is not cloud-optimized"]),
+        ("webp-lossless", "tiles", []),
+        ("webp", "tiles", ["the file is stored as JPEG or WebP"]),
+        ("jpeg", "cog", ["the file is stored as JPEG or WebP", "the file is not cloud-optimized"]),
     ],
 )
 @pytest.mark.parametrize("is_new", [False, True])

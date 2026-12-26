@@ -182,7 +182,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   raster, for every tool but "Edit". `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
   reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
   `geotiffy.open(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. They are only read: to edit one or to build overviews,
-  convert it to a GeoTIFF file first. Tiles that are WebP pictures are not read.
+  convert it to a GeoTIFF file first.
+- **WebP:** `.webp` pictures open as rasters, and so do GeoTIFFs and GeoPackages with WebP inside. "Export" has "WebP, loses detail" and
+  "WebP, lossless" under "Compress:", for photographs with three bands of 8 bits: smaller than JPEG, and a band that says how opaque
+  pixels are stays one. `--compression webp` (with `--quality`) and `--compression webp-lossless` do the same, as in Python.
 - **KML, KMZ and GPX:** each folder of a KML or KMZ that holds places is a layer, named after its folders ("Survey - Wells"), and so are
   the waypoints, routes, tracks and track points of a GPX. They open as a GeoPackage does, through the dialog "Layers of a KML file" when
   there are several, and `geotiffy info`, `--layer NAME`, projects, styles beside the file (`site.kml.Wells.style.json`) and Python

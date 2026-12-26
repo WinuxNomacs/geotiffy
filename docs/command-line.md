@@ -86,7 +86,7 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since JSON has no such numbers. What is not
 known is `null`.
 
-Every command reads GeoTIFF, PNG, JPEG, ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
+Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
 `picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change` and the picture of `picture`.
 
 ## info
@@ -145,7 +145,7 @@ A GeoPackage (`.gpkg`) holds several layers and rasters, each with a name. Witho
   that is not there ends with exit code 1 and lists those that are.
 
 Tables of a GeoPackage that have no shapes are not listed. Only `edit` of its features ([Features](#features)) writes into a GeoPackage, and nothing is written beside it.
-Its rasters have tiles that are PNG, JPEG or TIFF pictures: one with WebP pictures is listed, and not read.
+Its rasters have tiles that are PNG, JPEG, WebP or TIFF pictures.
 
 `info`, [`stats`](#stats), [`convert`](#convert) and [`picture`](#picture) take `--layer NAME` for a raster of a GeoPackage. The other
 commands read a GeoPackage that holds a single raster, which needs no name: for one of several, `convert` makes a GeoTIFF file
@@ -633,9 +633,10 @@ What to change:
 
 How to store it:
 
-- `--compression`: `deflate` (the default), `zstd` (quicker, but older programs cannot read it), `lzw` or `none`. Two more lose
-  detail: `jpeg` for photographs of 8 bits, with a `--quality` from 1 to 100 (90 by default), and `lerc` for heights, where no
-  value changes by more than `--tolerance`.
+- `--compression`: `deflate` (the default), `zstd` (quicker, but older programs cannot read it), `lzw` or `none`. Three more lose
+  detail: `jpeg` and `webp` for photographs of 8 bits, with a `--quality` from 1 to 100 (90 by default), and `lerc` for heights, where no
+  value changes by more than `--tolerance`. `webp` takes three bands, and keeps one that says how opaque they are, which `jpeg` turns
+  into a mask. `webp-lossless` does the same without losing anything. Older programs cannot read either.
 - `--layout`: `tiles` (the default), `strips`, or `cog` for a cloud-optimized GeoTIFF with overviews.
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 - `--record`: writes into the result how it was made: the tool, its settings, the date and the names of the files read, without their

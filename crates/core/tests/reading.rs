@@ -146,7 +146,7 @@ fn what_is_not_a_raster_is_named_in_the_error() {
         assert!(error.contains(&path.display().to_string()), "{error}");
     }
     assert!(Raster::open(&text).err().unwrap().to_string().ends_with(
-        "not one of the kinds that can be opened: GeoTIFF, PNG, JPEG, ERDAS Imagine, ASCII grid"
+        "not one of the kinds that can be opened: GeoTIFF, PNG, JPEG, WebP, ERDAS Imagine, ASCII grid"
     ));
 }
 

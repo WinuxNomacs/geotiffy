@@ -513,7 +513,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
 fn tell_losses(saving: &Saving, has_new_pixels: bool, file: &str) {
     if saving.is_lossy && has_new_pixels {
         note(format_args!(
-            "{file} is a JPEG inside, so a little detail is lost where pixels changed"
+            "{file} is stored as JPEG or WebP, so a little detail is lost where pixels changed"
         ));
     }
     if saving.loses_layout {

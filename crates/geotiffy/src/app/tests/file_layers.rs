@@ -522,8 +522,8 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     let mixed = at("mixed.gpkg");
     add_to_geopackage(&mixed, "old", "PNG", &photo);
     add_to_geopackage(&mixed, "photo", "PNG", &photo);
-    let webp = "UPDATE old SET tile_data = x'524946461a000000574542505650384c0d0000002f00000010071011118888fe07'";
-    test_files::change_database(&mixed, &[webp], false);
+    let broken = "DELETE FROM gpkg_tile_matrix WHERE table_name = 'old'";
+    test_files::change_database(&mixed, &[broken], false);
     let mut window = open(&[&mixed]);
     window.run_steps(2);
     window.get_by_label("It holds 2 layers. Each ticked one becomes a layer of the map.");
@@ -532,8 +532,7 @@ fn the_rasters_of_a_geopackage_are_asked_for_with_its_layers_and_are_layers_as_a
     assert_eq!(layers(&mut window), ["photo"]);
     let messages = &app(&mut window).messages;
     assert!(
-        messages.len() == 1
-            && messages[0].contains("its tiles are WebP pictures, which are not read"),
+        messages.len() == 1 && messages[0].contains("its raster old cannot be opened"),
         "{messages:?}"
     );
 

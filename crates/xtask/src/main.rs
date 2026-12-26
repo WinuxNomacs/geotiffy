@@ -82,10 +82,13 @@ fn target() -> PathBuf {
 }
 
 fn fetch_all() -> Result<(), String> {
-    for download in [downloads::gdal(), downloads::proj(), downloads::png()]
-        .into_iter()
-        .chain(downloads::grids())
-    {
+    let archives = [
+        downloads::gdal(),
+        downloads::proj(),
+        downloads::png(),
+        downloads::webp(),
+    ];
+    for download in archives.into_iter().chain(downloads::grids()) {
         println!("{}", fetch(&download)?);
     }
     Ok(())

@@ -653,7 +653,7 @@ fn the_panel_says_before_saving_what_a_file_loses_by_it() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name);
     test_files::write_codes(&at("codes.tif"), 300, 200);
-    let lossy = "The file is a JPEG inside: when it is saved, a little detail is lost close to changed pixels.";
+    let lossy = "The file is stored as JPEG or WebP: when it is saved, a little detail is lost close to changed pixels.";
     let layout = "When it is saved, it is not cloud-optimized any more. Export makes one that is.";
     for (compression, notes) in [("DEFLATE", [false, false]), ("JPEG", [true, true])] {
         let path = at(&format!("{compression}.tif"));

@@ -694,7 +694,7 @@ impl Editor {
             if saving.is_lossy {
                 note(
                     ui,
-                    "The file is a JPEG inside: when it is saved, a little detail is lost close to changed pixels.",
+                    "The file is stored as JPEG or WebP: when it is saved, a little detail is lost close to changed pixels.",
                 );
             }
             if saving.loses_layout {

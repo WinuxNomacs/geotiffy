@@ -973,6 +973,28 @@ fn convert_changes_the_area_grid_bands_and_numbers() {
     // A hundredth of a degree at the equator is 1113 m.
     assert_eq!(about["width"], 23);
 
+    let photo = folder.path().join("photo.tif");
+    test_files::write_bytes(
+        &photo,
+        (300, 200, 3),
+        (500_000.0, 4_983_000.0),
+        10.0,
+        |x, y, band| (x / 3 + y / 4 + (x * 7 + y * 5) % 23 + band * 9) as u8,
+    );
+    let mut sizes = Vec::new();
+    // The exit code of `compare` is 3 when pixels differ.
+    for (options, code) in [
+        ("--compression webp --quality 30", 3),
+        ("--compression webp", 3),
+        ("--compression webp-lossless", 0),
+    ] {
+        assert_eq!(info(&photo, options)["compression"], "WEBP");
+        sizes.push(fs::metadata(&result).unwrap().len());
+        let compared = geotiffy().arg("compare").args([&photo, &result]).output();
+        assert_eq!(compared.unwrap().status.code(), Some(code), "{options}");
+    }
+    assert!(sizes[0] < sizes[1], "{sizes:?}");
+
     let bands = folder.path().join("bands.tif");
     test_files::write_satellite(&bands);
     let about = info(&bands, "--bands 4,2");
@@ -4755,7 +4777,7 @@ fn edit_says_what_is_wrong_and_what_is_lost() {
     let (code, errors) = edit(&[&["cloud.tif", "new.tif"], &pixel[..]].concat());
     assert_eq!(code, Some(0), "{errors}");
     assert!(
-        errors.contains("the new file is a JPEG inside")
+        errors.contains("the new file is stored as JPEG or WebP")
             && errors.contains("the new file is not cloud-optimized any more"),
         "{errors}"
     );

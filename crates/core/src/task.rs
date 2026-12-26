@@ -692,7 +692,7 @@ impl Working {
             Marking::None
         } else if gives_colours && !is_jpeg {
             Marking::Opacity
-        } else if (shades || marks) && !is_jpeg {
+        } else if (shades || marks) && !options.compression.loses_detail() {
             // The darkest shadow is 1.
             Marking::Nodata(0.0)
         } else {

@@ -109,7 +109,7 @@ fn a_cloud_optimized_file_stays_one() {
 }
 
 #[test]
-fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
+fn a_file_that_loses_detail_changes_only_in_the_blocks_with_edits() {
     for (kind, options) in [
         (
             "GTiff",
@@ -123,6 +123,8 @@ fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
         ),
         ("GTiff", &["COMPRESS=JPEG", "TILED=YES", "INTERLEAVE=BAND"]),
         ("COG", &["COMPRESS=JPEG", "BLOCKSIZE=256"]),
+        ("GTiff", &["COMPRESS=WEBP", "TILED=YES", "WEBP_LEVEL=98"]),
+        ("COG", &["COMPRESS=WEBP", "BLOCKSIZE=256", "QUALITY=98"]),
     ] {
         let (_folder, path) = folder_with(|path| write_colours(path, kind, options));
         let before = saved(&path, 1);
@@ -133,16 +135,39 @@ fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
         edit(&mut editing, &set(placed(&SQUARE), &[200.0]));
         save(&mut editing);
         let info = Raster::open(&path).unwrap().info().clone();
-        assert!(info.compression.unwrap().contains("JPEG"));
+        let kept = info.compression.unwrap();
+        assert!(kept.contains(&options[0]["COMPRESS=".len()..]), "{kept}");
         for (index, (new, old)) in saved(&path, 1).iter().zip(&before).enumerate() {
             let (x, y) = (index % 1100, index / 1100);
             if in_square(index, 1100) {
-                // What JPEG makes of a sharp edge.
+                // What JPEG and WebP make of a sharp edge.
                 assert!((new - 200.0).abs() < 40.0, "{kind} {x} {y}: {new}");
             } else if x >= 256 || y >= 256 {
                 assert_eq!(new, old, "{kind} {x} {y}");
             }
         }
+    }
+}
+
+#[test]
+fn a_lossless_webp_file_stays_one_and_takes_edits_exactly() {
+    for (kind, option) in [("GTiff", "WEBP_LOSSLESS=YES"), ("COG", "QUALITY=100")] {
+        let options = ["COMPRESS=WEBP", option];
+        let (_folder, path) = folder_with(|path| write_colours(path, kind, &options));
+        let mut editing = start(&path);
+        let saving = editing.saving().unwrap();
+        assert!(saving.can_replace && !saving.is_lossy && !saving.loses_layout);
+        edit(&mut editing, &set(placed(&SQUARE), &[7.0, 80.0, 200.0]));
+        let expected = [1, 2, 3].map(|band| unsaved(&editing, band));
+        save(&mut editing);
+        assert!(
+            [1, 2, 3].map(|band| saved(&path, band)) == expected,
+            "{kind}"
+        );
+        let info = Raster::open(&path).unwrap().info().clone();
+        assert_eq!(info.compression.as_deref(), Some("WEBP"), "{kind}");
+        let layout = test_files::storage(&path, "LAYOUT");
+        assert_eq!(layout.as_deref() == Some("COG"), kind == "COG");
     }
 }
 

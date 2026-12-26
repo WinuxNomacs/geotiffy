@@ -27,7 +27,7 @@ use crate::raster::{Raster, Window};
 use crate::relief::Ground;
 use crate::repaint::{Repaint, Rule, is_missing};
 use crate::retouch::{Band, Chosen, Counts, How, Retouch};
-use crate::saving::is_jpeg;
+use crate::saving::loses_detail;
 use crate::smooth::check_smoothing;
 
 /// The part of an edit that is looking for a value that no pixel has, when it has to.
@@ -574,8 +574,8 @@ impl Editing {
                     layers.push((Layer::Mask, 0.0));
                 } else {
                     start = LOOKING;
-                    // JPEG does not keep a value as it is, so none can stand for no data.
-                    let nodata = match is_jpeg(&reader.file) {
+                    // JPEG and WebP do not keep a value as it is, so none can stand for no data.
+                    let nodata = match loses_detail(&reader.file) {
                         true => None,
                         false => self.unused(&reader, &mut |part| on_progress(part * LOOKING))?,
                     };

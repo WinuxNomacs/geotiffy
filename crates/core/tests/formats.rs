@@ -8,9 +8,10 @@ use geotiffy_core::{ConvertOptions, Raster, Window, convert};
 use tempfile::TempDir;
 
 /// The name GDAL has for each kind, ours, the ending of its file, and the options to write it with.
-const KINDS: [(&str, &str, &str, &[&str]); 5] = [
+const KINDS: [(&str, &str, &str, &[&str]); 6] = [
     ("PNG", "PNG", "png", &[]),
     ("JPEG", "JPEG", "jpg", &["QUALITY=100"]),
+    ("WEBP", "WebP", "webp", &["LOSSLESS=YES"]),
     ("HFA", "ERDAS Imagine", "img", &[]),
     ("HFA", "ERDAS Imagine", "img", &["COMPRESSED=YES"]),
     ("AAIGrid", "ASCII grid", "asc", &[]),
@@ -37,7 +38,11 @@ fn samples(bands: usize) -> (TempDir, Vec<PathBuf>) {
         level,
     );
     let files = (KINDS.iter().enumerate())
-        .filter(|(_, kind)| bands == 1 || kind.0 != "AAIGrid")
+        .filter(|(_, kind)| match kind.0 {
+            "AAIGrid" => bands == 1,
+            "WEBP" => bands == 3,
+            _ => true,
+        })
         .map(|(index, (driver, _, ending, options))| {
             let path = folder.path().join(format!("sample{index}.{ending}"));
             test_files::write_as(&source, driver, options, &path);
@@ -45,6 +50,16 @@ fn samples(bands: usize) -> (TempDir, Vec<PathBuf>) {
         })
         .collect();
     (folder, files)
+}
+
+/// One of each kind, with a single band where it can have one.
+fn one_of_each() -> ([TempDir; 2], Vec<PathBuf>) {
+    let (first, mut files) = samples(1);
+    let (second, others) = samples(3);
+    let is_webp = |file: &PathBuf| file.extension().is_some_and(|ending| ending == "webp");
+    files.extend(others.into_iter().filter(is_webp));
+    assert_eq!(files.len(), KINDS.len());
+    ([first, second], files)
 }
 
 fn pixels(raster: &Raster, band: usize) -> Vec<f64> {
@@ -98,7 +113,7 @@ fn every_kind_of_file_opens_and_converts_to_a_geotiff_with_the_same_pixels() {
 
 #[test]
 fn the_name_of_a_file_does_not_matter() {
-    let (folder, files) = samples(1);
+    let ([folder, _other], files) = one_of_each();
     for file in files {
         let format = Raster::open(&file).unwrap().info().format;
         let other = folder.path().join("other.data");
@@ -130,7 +145,7 @@ fn read_all(path: &Path) -> Result<(), String> {
 
 #[test]
 fn a_file_cut_short_is_an_error_and_never_read_as_if_whole() {
-    let (folder, files) = samples(1);
+    let ([folder, _other], files) = one_of_each();
     let mut cases = Vec::new();
     for file in &files {
         let format = Raster::open(file).unwrap().info().format;
@@ -162,7 +177,7 @@ fn a_file_cut_short_is_an_error_and_never_read_as_if_whole() {
 #[test]
 fn damaged_files_do_not_crash() {
     let rounds: u32 = std::env::var("DAMAGE_ROUNDS").map_or(60, |rounds| rounds.parse().unwrap());
-    let (folder, files) = samples(1);
+    let ([folder, _other], files) = one_of_each();
     let mut state = 1_u32;
     let mut random = move |below: usize| {
         state ^= state << 13;
