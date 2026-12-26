@@ -30,6 +30,7 @@ mod indices;
 mod joining;
 mod kml_and_gpx;
 mod labels;
+mod legends;
 mod lineup;
 mod live;
 mod made_by;

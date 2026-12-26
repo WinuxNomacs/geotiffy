@@ -41,6 +41,7 @@ mod indices;
 mod ink;
 mod job;
 mod labels;
+mod legend;
 mod licences;
 mod lines;
 mod lineup;
@@ -164,6 +165,10 @@ pub use indices::{
 };
 pub use job::OnProgress;
 pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
+pub use legend::{
+    LegendKey, MOST_LISTED, Symbol, VectorKey, class_names, class_spread, number, range_texts,
+    raster_key, value_name, vector_key,
+};
 pub use licences::LICENCES;
 pub use lines::LineFile;
 pub use lineup::{LineUp, LinedUp, MOST_FARTHEST, Shift, line_up};
