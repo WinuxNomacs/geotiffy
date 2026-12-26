@@ -272,6 +272,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   window it is the tool "Cut and fill" in the panel "Analyse": the numbers are in "Results", "Show the change on the map" adds a live layer of
   the change, cut red and fill blue, and "Write the areas" adds them as a layer labelled by number, listed in "Results", where a click on a
   number goes to the area. In Python, `raster.cut_and_fill` and `raster.change_areas`.
+- The list "Layer:" of one panel no longer shares its state with that of another panel docked in the same column, such as "Analyse" and
+  "Export".
 - Writing polygons now reports its progress to the end.
 - **The map in 3D:** "3D" on the bar above the map shows it over the heights of a raster or a live layer, chosen in "Heights from:", also a
   hidden one. Every layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn
