@@ -134,12 +134,17 @@ impl Around {
                 }
                 b"cdef" => {
                     let contents = part.contents(read, 1024 * 1024)?;
-                    around.roles = (contents.get(2..).unwrap_or_default().chunks_exact(6))
-                        .filter_map(|role| {
-                            let (component, kind) = (short(role, 0)?, short(role, 2)?);
-                            Some((component.into(), kind == 1 || kind == 2, short(role, 4)?))
-                        })
-                        .collect();
+                    around.roles = (contents
+                        .get(2..)
+                        .unwrap_or_default()
+                        .as_chunks::<6>()
+                        .0
+                        .iter())
+                    .filter_map(|role| {
+                        let (component, kind) = (short(role, 0)?, short(role, 2)?);
+                        Some((component.into(), kind == 1 || kind == 2, short(role, 4)?))
+                    })
+                    .collect();
                 }
                 _ => {}
             }
@@ -285,7 +290,7 @@ impl Jpeg2000 {
             return Err(damaged());
         }
         let mut components = Vec::new();
-        for component in sizes[40..].chunks_exact(3) {
+        for component in sizes[40..].as_chunks::<3>().0 {
             if component[1..] != [1, 1] {
                 return Err(Error::new(
                     "its colours are stored at a lower resolution than its brightness, which is not supported",

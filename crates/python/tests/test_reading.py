@@ -2,6 +2,7 @@ import json
 import pickle
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -253,3 +254,17 @@ def test_other_threads_go_on_while_one_works(hills, tmp_path):
         assert raster.read().shape == (200, 300)
         for one in work:
             one.result(timeout=30)
+
+
+def test_jpeg_2000_and_jpeg_xl_files_are_read_as_any_raster():
+    samples = Path(__file__).parents[2] / "core" / "tests" / "data" / "decoded"
+    down, across = np.mgrid[0:200, 0:300]
+    stored = across // 2 + down // 3
+    for name, form, expected in [
+        ("heights.jp2", "JPEG 2000", stored * 7 - 900),
+        ("heights.jxl", "JPEG XL", stored * 0.25),
+        ("strips.tif", "GeoTIFF with JPEG XL", stored),
+    ]:
+        raster = pickle.loads(pickle.dumps(geotiffy.open(samples / name)))
+        assert raster.format == form
+        assert np.array_equal(raster.read(1, raw=True), expected), name

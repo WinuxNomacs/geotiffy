@@ -16,7 +16,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; part 1 under way): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; part 1 done, part 2 being checked): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 6. Coming from QGIS: its styles and projects, raster attribute tables.
 7. The georeferencer.
@@ -431,7 +431,7 @@ Drafted 2026-12-26, on branch `more-formats`. The feature list gives it: JPEG 20
 | OpenJPEG 2.5.4 (BSD-2-Clause) | Its README says since 2026-07-07: "should be considered unmaintained". Last release 2025-09-20 | A heap overflow while decoding is fixed only in its repository (2026-02-10), and the CVEs of 2026 name 2.5.4 | **No:** it would be someone else's debt, reading untrusted files |
 | `hayro-jpeg2000` 0.6.0 (MIT or Apache-2.0), decodes only | 2026-12-07, a release every month or two, effectively one maintainer; already in our tests through `hayro` | Unsafe code forbidden but for its SIMD library. Open: no limit on memory (#1549), small files that take long or gigabytes (#2207) | Take it for JPEG 2000, with limits of ours before it |
 | libjxl 0.13.0 (BSD-3-Clause) | 2026-11-11, active. Brings highway, brotli and a colour library | Six CVEs or fuzzing finds listed since 2026-04 | No |
-| `jxl` 0.8.0 (BSD-3-Clause), decodes only | 2026-10-19, by the JPEG XL project; its README says Chrome and Firefox use it | Memory-safe but for reviewed SIMD; has a limit on samples | Take it if JPEG XL is wanted. Not tried yet |
+| `jxl` 0.8.0 (BSD-3-Clause), decodes only | 2026-10-19, by the JPEG XL project; its README says Chrome and Firefox use it | Memory-safe but for reviewed SIMD; has a limit on samples | **Take it:** its trial passed (below) |
 
 Others: Grok, the other free JPEG 2000 library GDAL can use, is AGPL, which does not fit our licence (from memory, not looked up again).
 
@@ -447,12 +447,23 @@ parts of that tile with their number set to 0. Compared with OpenJPEG in GDAL 3.
   (OpenJPEG 0.6 s).
 - To mind: the reduced size asked for has to be rounded down, or a narrow tile comes out twice as large.
 
+### Trial: JPEG XL with `jxl` 0.8.0 (2026-12-26, code deleted)
+
+Compared with libjxl 0.13.0 on synthetic files:
+
+- Lossless: every pixel the same. Lossy: whole numbers at most 1 apart, floats at most 0.002 on values of about 780.
+- 48 megapixels in 0.13 to 0.22 s with 8 threads, 0.6 to 1.0 s with one.
+- 8,542 damaged files: no panic, the slowest took 49 ms.
+
 ### Design
 
 - **WebP** through GDAL and libwebp, built as libpng is (`downloads.rs`): opens `.webp`, GeoTIFFs and GeoPackages with WebP inside, and
   becomes a compression beside JPEG, for photographs with 3 or 4 bands of 8 bits. Unlike JPEG it keeps an opacity band, and can be lossless.
-- **Blocks decoded by Rust** (`crates/core/src/decoded.rs`): a virtual raster, as in `live.rs`, whose blocks a decoder fills. The levels of
-  a JPEG 2000 file are its overviews, so nothing is written beside it. The same way serves JPEG XL.
+- **Blocks decoded by Rust** (`crates/core/src/decoded.rs`): GDAL reads a TIFF without compression that is not on the disk, through a
+  file handler of ours (`/vsigeotiffy/`), and its tiles are decoded when they are asked for. The levels of a JPEG 2000 file are its
+  overviews, so nothing is written beside it. The same way serves JPEG XL, and GeoTIFFs with it inside. (Planned at first as a virtual
+  raster as in `live.rs`: GDAL does not tell a function of ours how much a read is reduced, and masks, palettes and files beside the
+  picture would have been ours to do.)
   - Its place: GeoJP2 (a small GeoTIFF in a box, which GDAL reads for us), GMLJP2, or a world file (`.j2w`).
   - Untrusted: sizes, bands, layers, tile parts and changes of progression are bounded before the decoder sees them; a tile that takes
     too long is stopped through its cancel handle and is an error.
@@ -494,14 +505,23 @@ By the user, 2026-12-26:
 
 ### Progress
 
-- **Part 1, WebP: built and tested on Windows, 2026-12-26** (branch `more-formats`): 1663 tests pass. Linux, Python and the real window are next.
-  The program grew by 0.8 MB, from 94.2 to 95.0 MB.
+- **Part 1, WebP: done, 2026-12-26** (branch `more-formats`): 1663 tests pass there, 1660 on Linux; Python and the
+  real window passed too. The program grew by 0.8 MB, from 94.2 to 95.0 MB.
   - libwebp 1.6.0 is built in (`downloads.rs`, `build_webp` in `crates/gdal-src/build.rs`). `.webp`, and GeoTIFFs and GeoPackages with WebP inside, open.
   - `Compression::Webp` in `convert.rs`, with a level or lossless: "WebP, loses detail" and "WebP, lossless" in the forms, `webp` and
     `webp-lossless` in the command line and Python. Edits of a lossy file change only the blocks they touch, a lossless one stays lossless.
   - Tests: `formats.rs`, `exporting.rs`, `editing/saving.rs`, `geopackages.rs` in `crates/core/tests`, the program's `command_line.rs` and
     `app/tests`, and Python's `test_editing.py` and `test_tools.py`.
-- Next: part 2, starting with a trial of `jxl` on real files of its kind.
+- **Part 2, JPEG 2000 and JPEG XL: built, 2026-12-26** (same branch). Being checked: the full suites, Python, the real window.
+  - 22 synthetic files compared with OpenJPEG and libjxl: the lossless ones the same (signed, 12 bits, 6 bands, odd tiles, big-endian,
+    strips, separate planes), the lossy one at most 1 apart; places, coordinate systems and smaller levels the same.
+  - 10980 x 10980 pixels of 16 bits: opened in 0.02 s, a small view in 0.18 s, read whole in 1.8 s (OpenJPEG 1.1 s with all threads,
+    12.2 s with one). Read in order, the next tiles are decoded ahead on all processors.
+  - A file without tiles is refused from 1 GB decoded on, as planned.
+  - On Windows 1679 tests pass, and 261 of Python. The program grew by 3.5 MB, from 95.0 to 98.5 MB.
+  - Tests: `decoded.rs`, `live.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs`, Python's
+    `test_reading.py` and `test_forked.py`. The files they read are made by `crates/core/tests/data/decoded/make.py`.
+- Next: part 3, saving as other formats, XYZ text and `.hgt`.
 
 ## Planning: maps for print
 

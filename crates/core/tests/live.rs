@@ -569,3 +569,16 @@ fn a_live_statistic_around_each_pixel_is_what_around_writes_and_zoomed_out_takes
     let refused = Live::new(&mixed, &named).err().unwrap().to_string();
     assert!(refused.contains("cannot be mixed"), "{refused}");
 }
+
+/// The files that GDAL opens for it name it as GDAL knows it, which is not its path.
+#[test]
+fn a_live_formula_reads_a_jpeg_2000_picture() {
+    let heights = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/decoded/heights.jp2");
+    let live = live("heights * 2", &[&heights]);
+    let raster = live.open().unwrap();
+    let values = raster.read(1, whole(&raster), 300, 200).unwrap();
+    for (index, value) in values.into_iter().enumerate() {
+        let stored = ((index % 300) / 2 + (index / 300) / 3) as f64 * 7.0 - 900.0;
+        assert_eq!(value, stored * 2.0, "{index}");
+    }
+}

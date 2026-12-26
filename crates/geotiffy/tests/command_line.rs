@@ -7628,3 +7628,28 @@ fn features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corne
     assert!(errors.contains("none.tif"), "{errors}");
     assert!(!Path::new(&at("refused.gpkg")).exists());
 }
+
+#[test]
+fn a_jpeg_2000_or_jpeg_xl_picture_is_described_and_made_a_geotiff() {
+    let folder = tempfile::tempdir().unwrap();
+    let result = folder.path().join("new.tif");
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/data/decoded");
+    for (name, format, bands) in [
+        ("colours.jp2", "JPEG 2000", 3),
+        ("heights.jxl", "JPEG XL", 1),
+        ("strips.tif", "GeoTIFF with JPEG XL", 3),
+    ] {
+        let path = samples.join(name);
+        let about = run(&["info", "--json"], &path);
+        let about: serde_json::Value = serde_json::from_str(&stdout(&about)).unwrap();
+        assert_eq!(about["format"], format, "{name}");
+        assert_eq!(about["bands"].as_array().unwrap().len(), bands, "{name}");
+        let arguments = ["convert".as_ref(), path.as_os_str(), result.as_os_str()];
+        let made = geotiffy().args(arguments).arg("--overwrite").output();
+        let made = made.unwrap();
+        assert!(made.status.success(), "{name}: {made:?}");
+        // The exit code of `compare` is 3 when pixels differ.
+        let compared = geotiffy().arg("compare").args([&path, &result]).output();
+        assert_eq!(compared.unwrap().status.code(), Some(0), "{name}");
+    }
+}

@@ -167,7 +167,7 @@ unsafe extern "C" fn seek(file: *mut c_void, by: gdal_sys::vsi_l_offset, from: c
         _ => handle.file.length(),
     };
     handle.is_at_end = false;
-    handle.at = start.wrapping_add(by as u64);
+    handle.at = start.wrapping_add(by);
     0
 }
 
