@@ -16,7 +16,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-4. More formats ([plan](#planning-more-formats), drafted on 2026-12-26, branch `more-formats`): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; part 1 under way): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 6. Coming from QGIS: its styles and projects, raster attribute tables.
 7. The georeferencer.
@@ -485,7 +485,16 @@ parts of that tile with their number set to 0. Compared with OpenJPEG in GDAL 3.
 
 ### Decisions
 
-Open, asked on 2026-12-26: how JPEG 2000 is read, whether JPEG XL is, what map tiles are made from, and which further formats open.
+By the user, 2026-12-26:
+
+1. **JPEG 2000:** the Rust decoder, read only.
+2. **JPEG XL:** read only, with the Rust decoder of the JPEG XL project, both `.jxl` and GeoTIFFs with it inside. Back to the user if its trial fails.
+3. **Map tiles:** made from the map as shown, with vectors and labels, without basemaps.
+4. **Further formats to open:** SRTM heights (`.hgt`) and XYZ text on a grid. Not DTED or Surfer grids.
+
+### Progress
+
+Part 1 (WebP) started on 2026-12-26.
 
 ## Planning: maps for print
 
