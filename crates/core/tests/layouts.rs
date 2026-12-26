@@ -170,6 +170,13 @@ fn a_project_keeps_its_layouts_with_every_kind_of_item_and_only_then_older_progr
         document["layouts"][0]["items"][5]["picture"]["file"],
         "pictures/logo.png"
     );
+    // Names as the rest of the file has them.
+    assert!(document["layouts"][0]["items"][2]["scale_bar"].is_object());
+    // Layers count from the top, from 1, as everywhere in the file.
+    assert_eq!(
+        document["layouts"][0]["items"][1]["legend"]["left_out"],
+        serde_json::json!([1])
+    );
     let opened = Project::load(&file).unwrap();
     assert_eq!(opened.arranged.layouts, [layout]);
 }
@@ -352,7 +359,9 @@ fn layouts_that_make_no_sense_are_refused_when_saved_and_when_read_with_the_reas
         assert!(error.contains(reason), "{error} for {reason}");
         // The same written by hand, past the checks of saving.
         let mut layouts: Vec<serde_json::Value> = (wrong.arranged.layouts.iter())
-            .map(|layout| serde_json::to_value(layout).unwrap())
+            .map(|layout| {
+                serde_json::to_value(layout.clone().with_layers(|place| Some(place + 1))).unwrap()
+            })
             .collect();
         for layout in &mut layouts {
             layout["items"][5]["picture"]["file"] = "pictures/logo.png".into();
@@ -363,6 +372,15 @@ fn layouts_that_make_no_sense_are_refused_when_saved_and_when_read_with_the_reas
         let error = Project::load(&file).unwrap_err().to_string();
         assert!(error.contains(reason), "{error} for {reason}");
     }
+    // There is no layer 0.
+    let mut written = document.clone();
+    written["layouts"][0]["items"][1]["legend"]["left_out"] = serde_json::json!([0]);
+    fs::write(&file, written.to_string()).unwrap();
+    let error = Project::load(&file).unwrap_err().to_string();
+    assert!(
+        error.contains("layout 1 has an item 2 that is a legend that leaves out a layer that the project does not have"),
+        "{error}"
+    );
     // What it names that the project lacks is said when it is printed, so the page still opens to be put right.
     let mut named = project.clone();
     named.arranged.layouts[0].items[1].content = ItemContent::Legend(LegendItem {

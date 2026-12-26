@@ -27,8 +27,13 @@ use crate::text::Writer;
 use crate::web::Web;
 
 /// Draws a map item seen in 3D: the project as the item draws it, its 3D view, and the width and height in pixels. It gives
-/// the picture, and what could not be drawn.
-pub type DrawIn3d<'a> = dyn Fn(&Project, &ProjectScene, (usize, usize), OnProgress) -> Result<(Picture, Vec<String>)>
+/// the picture, with the credits of its tiles and what could not be drawn, or why it cannot.
+pub type DrawIn3d<'a> = dyn Fn(
+        &Project,
+        &ProjectScene,
+        (usize, usize),
+        OnProgress,
+    ) -> std::result::Result<MapPicture, String>
     + 'a;
 
 /// How a layout is printed.
@@ -186,6 +191,7 @@ fn print(
     };
     let mut credits: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
+    let mut is_rough = false;
     // Every map item first: the others name them, and may lie under them.
     let needs_keys = |name: &str| {
         (layout.items.iter())
@@ -214,6 +220,7 @@ fn print(
                 place + 1
             ))
         })?;
+        is_rough |= drawn.1.drawing.is_rough;
         for credit in &drawn.1.credits {
             if !credits.contains(credit) {
                 credits.push(credit.clone());
@@ -382,7 +389,7 @@ fn print(
     Ok(MapPicture {
         drawing: crate::placed::Drawing {
             picture: page,
-            is_rough: false,
+            is_rough,
         },
         credits,
         notes,
@@ -467,10 +474,13 @@ fn draw_map(
             ((pixels.right - pixels.left).round() as usize).max(1),
             ((pixels.bottom - pixels.top).round() as usize).max(1),
         );
+        let mut credits = Vec::new();
         let picture = match width > 0 && height > 0 {
             true => {
-                let (picture, more) = in_3d(&drawn, &scene, whole, on_progress)?;
-                notes.extend(more);
+                let mut seen = in_3d(&drawn, &scene, whole, on_progress).map_err(Error::new)?;
+                notes.append(&mut seen.notes);
+                credits = seen.credits;
+                let picture = seen.drawing.picture;
                 // Only the part on the page.
                 let (from_left, from_top) = (
                     (left as f64 - pixels.left).round().max(0.0) as usize,
@@ -499,7 +509,7 @@ fn draw_map(
                 },
                 is_rough: false,
             },
-            credits: Vec::new(),
+            credits,
             notes,
         };
         return Ok((drawn_map, picture));

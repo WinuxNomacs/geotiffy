@@ -68,6 +68,7 @@ geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--s
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
+geotiffy print map.geotiffy page.png [--layout NAME] [--dpi DOTS] [--other-computers] [--overwrite]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
@@ -1794,6 +1795,35 @@ the one beside the file. The window opens such a file in its first look instead,
 Of a large file without overviews only samples are read, so the picture is rough. A note on stderr says so, and the exit code
 is still 0. [`geotiffy overviews`](#overviews) builds them, and so does opening the file in the window.
 
+## print
+
+Prints a layout of a [project](#projects) as a PNG picture of its page, white where nothing is drawn. A layout is a page of paper with
+maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle, drawn in their order, the first at the bottom
+(see `layouts` in [Projects](#projects)).
+
+- `--layout NAME`: the layout to print. A project with one layout needs none. With several and no name, or a name that the project has no
+  layout of, it is an error that lists those it has.
+- `--dpi DOTS`: how many pixels an inch of paper is, from 72 to 600, 300 by default. A page of more than 100 million pixels is an error
+  that says the most that fits: an A0 page fits at 254.
+- `--other-computers` and `--overwrite` as for [`picture`](#picture).
+
+A map item shows its place as `picture` draws it, filling the item, or at its scale around the middle of its place. What a style
+gives in pixels, the widths of lines, the sizes of points and labels and the spacing of contour lines, is that many points on paper (1/72
+inch), and a layer kept to some scales is drawn by the scale on paper. Tiles of a basemap are drawn a pixel to a point. A map seen in 3D
+is drawn as `picture` draws it in 3D, which needs a graphics card or a software adapter; its scale and grid are left out, with a note, and
+its north arrow turns with the camera.
+
+A legend lists, under its title, the layers its map shows, from the top down, under the names of their groups, each with what its colours
+stand for, as the window's legend does: a ramp with the texts of both ends, a colour for each class or value, or a note. A layer of one
+colour has it beside its name. The rows flow into the columns, and those that do not fit are left out, with a note that says how many.
+A scale bar and a north arrow fill their rectangles. A text is written in lines, with its fields filled in: `{date}` the computer's date,
+as 2026-12-25, `{project}` the name of the project's file without `.geotiffy`, and `{scale}` (as 1:25,000) and `{crs}` of its map. A
+picture is fitted into its rectangle, in the middle.
+
+What a layout names that the project lacks, a view, a bookmark, a map theme, a map item or a file, is an error that names the item, so
+that no page is printed with a hole in it. What cannot be drawn as asked is said in a note on stderr, and the exit code is still 0; tiles
+of a basemap are credited as for `picture`. `.pdf` is an error for now: printing to PDF is to come.
+
 ## Projects
 
 The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens one given on the command line too
@@ -1911,7 +1941,28 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   apart its lines are in its units (without it, as suits the view, and above 0), `crosses` draws small crosses where the lines meet in
   the place of the lines, `degrees` writes degrees as `decimal` ones or with `minutes` (and seconds), and `coordinates` (true when left
   out) writes them along the left and bottom edges. A title or a note is at most 500 characters.
-- A project with decorations is version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- `layouts` are pages to print with [`print`](#print), at most 100, each under its own name:
+  `"layouts": [{ "name": "Site", "page": { "paper": "a4", "landscape": true, "margin": 10 }, "items": [{ "x": 10, "y": 10, "width": 190,
+  "height": 150, "frame": { "width": 0.5, "colour": [33, 33, 33, 255] }, "map": { "name": "Map 1", "place": { "view": 1 }, "scale": 25000
+  } }, { "x": 210, "y": 10, "width": 77, "height": 100, "legend": { "map": "Map 1", "columns": 1, "left_out": [3] } }] }]`.
+  `paper` is `a5`, `a4`, `a3`, `a2`, `a1`, `a0`, `letter`, `legal`, `tabloid`, or a size of its own, `{ "own": { "width": 500, "height":
+  300 } }`, each side from 10 to 5000 mm. `landscape` puts the longer side of a named size across; a size of its own is as given, unless
+  `landscape` turns it. `margin` (10 mm when left out) is what the window's designer keeps items to. Items are drawn in their order, the
+  first at the bottom, at most 1000: `x` and `y` from the top left of the page, `width` and `height`, all in millimetres; a `frame` around
+  it, its `width` in points from 0 to 20 (0.5 when left out) and its `colour`; a `background` under it; and one of these. Colours are
+  red, green, blue and opacity, each from 0 to 255.
+  - `map`: a `name`, which the other items name it by, each once, and its `place`: `{ "view": 1 }` (or 2) as the window keeps that view,
+    from above or in 3D, with its map theme; `{ "bookmark": "Site" }`; or `{ "area": { "west": 500000, "south": 4982000, "east": 501000,
+    "north": 4983000 } }` in the map's coordinate system. `theme` draws it as a map theme shows it; `scale` (1 or more) draws it at 1:N at
+    the middle of its place, where without it the place fills the item; `grid` is as in `decorations`.
+  - `legend` of the map item `map`: its `title` ("Legend" when left out, none when empty), `columns` (1 to 10, 1 when left out), and the
+    layers it does not list in `left_out`, counted from the top, from 1.
+  - `scale_bar` of the map item `map`, in `units` (`metric` when left out), and `north_arrow`, to `north` (`true` when left out).
+  - `text`: its `text`, at most 5000 characters, with `{date}`, `{project}`, `{scale}` and `{crs}` filled in when it is printed; `size` in
+    points (1 to 500, 12 when left out), `align` (`left`, `centre` or `right`) and `colour`; `map` names the map item of `{scale}` and
+    `{crs}`, the first when left out.
+  - `picture`: a PNG or JPEG `file`, named as the files of layers are.
+- A project with layouts is version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

@@ -688,7 +688,14 @@ Progress (on `maps-for-print-3`):
   texts with their fields, pictures from PNG and JPEG fitted and centred, frames and backgrounds; a map item partly off the page draws the
   part on it. 3D map items go through the `in_3d` hook the caller gives. Tests in `crates/core/tests/layouts.rs` and `page.rs`, each seen
   to fail on a break (the one of a map item partly off the page was given a line at a known column when a break of one pixel passed it,
-  since that break moved its reference too). Next: the command `geotiffy print`.
+  since that break moved its reference too).
+- **Built and tested, 2026-12-25: `geotiffy print`** (`crates/geotiffy/src/print.rs`): `--layout` (left out for a project of one layout),
+  `--dpi` (72 to 600, 300 at first), `--other-computers` (which now counts the pictures of layouts too) and `--overwrite`; `.pdf` refused
+  until part 5; `{date}` is the computer's date (`GetLocalTime`, `localtime_r`). Maps in 3D go through `geotiffy_scene::picture_on`, whose
+  credits now reach the page. In project files, the layers a legend leaves out count from 1 and item kinds are snake_case (`scale_bar`),
+  as everywhere else in them. Docs in `docs/command-line.md` (the command, and `layouts` under Projects), README and CHANGELOG. Tests in
+  `crates/geotiffy/tests/command_line.rs` (a page of a project, and one of a view in 3D) and `print.rs`, each seen to fail on a break.
+  Next: Python, then the window keeping layouts.
 
 ## Planning: the map, arranged
 

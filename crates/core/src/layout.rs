@@ -203,7 +203,7 @@ fn ink() -> [u8; 4] {
 
 /// What an item shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "snake_case")]
 pub enum ItemContent<L = LayerId> {
     Map(MapItem),
     Legend(LegendItem<L>),

@@ -1722,7 +1722,111 @@ fn picture_draws_the_place_of_a_bookmark_of_a_project_by_its_name() {
 }
 
 #[test]
-fn picture_draws_a_view_of_a_project_in_3d_as_it_was_kept_and_a_bookmark_kept_in_3d_with_its_camera()
+fn print_writes_the_page_of_a_layout_of_a_project_and_names_what_it_cannot_print() {
+    let (folder, _path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name);
+    let print = |project: &str, result: &str, more: &[&str]| {
+        let output = (geotiffy()
+            .arg("print")
+            .arg(at(project))
+            .arg(at(result))
+            .args(more))
+        .output()
+        .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), errors)
+    };
+    let style = json!({"geotiffy_style": 1, "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}}});
+    let layers = json!([{"file": "sample.tif", "name": "Sample", "shown": true, "opacity": 1.0, "style": style}]);
+    let place =
+        json!({"west": 500_100.0, "south": 4_982_500.0, "east": 500_400.0, "north": 4_982_700.0});
+    // An A5 page with the map at the top and the name of the project's file under it.
+    let layout = |name: &str| {
+        json!({"name": name, "page": {"paper": "a5"}, "items": [
+            {"x": 10.0, "y": 10.0, "width": 128.0, "height": 128.0, "map": {"name": "Map 1", "place": {"area": place}}},
+            {"x": 10.0, "y": 150.0, "width": 128.0, "height": 20.0, "text": {"text": "{project}", "size": 20.0}},
+        ]})
+    };
+    let project = |layouts: Vec<Value>| {
+        json!({"geotiffy_project": 9, "crs": null, "view": null, "layers": layers, "layouts": layouts})
+            .to_string()
+    };
+    fs::write(at("map.geotiffy"), project(vec![layout("Page")])).unwrap();
+    assert_eq!(
+        print("map.geotiffy", "page.png", &["--dpi", "72"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(size_of_png(&at("page.png")), (420, 595));
+    assert_eq!(print("map.geotiffy", "usual.png", &[]).0, Some(0));
+    assert_eq!(size_of_png(&at("usual.png")), (1748, 2480));
+    // {project} is the name of the file: the same in another folder, and another for another name.
+    fs::create_dir(at("elsewhere")).unwrap();
+    fs::copy(at("map.geotiffy"), at("elsewhere/map.geotiffy")).unwrap();
+    fs::copy(at("map.geotiffy"), at("other.geotiffy")).unwrap();
+    // The layer's file is named from the project's folder.
+    fs::copy(at("sample.tif"), at("elsewhere/sample.tif")).unwrap();
+    assert_eq!(
+        print("elsewhere/map.geotiffy", "moved.png", &["--dpi", "72"]).0,
+        Some(0)
+    );
+    assert_eq!(
+        print("other.geotiffy", "other.png", &["--dpi", "72"]).0,
+        Some(0)
+    );
+    let read = |name: &str| fs::read(at(name)).unwrap();
+    assert_eq!(read("moved.png"), read("page.png"));
+    assert_ne!(read("other.png"), read("page.png"));
+
+    // With several layouts, one is chosen by its name.
+    fs::write(
+        at("two.geotiffy"),
+        project(vec![layout("Page"), layout("Other")]),
+    )
+    .unwrap();
+    let (code, errors) = print("two.geotiffy", "no.png", &[]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("has several layouts: choose one with --layout: Page, Other"),
+        "{errors}"
+    );
+    let (code, errors) = print("two.geotiffy", "no.png", &["--layout", "Sky"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the project has no layout Sky: it has Page, Other"),
+        "{errors}"
+    );
+    assert_eq!(
+        print(
+            "two.geotiffy",
+            "chosen.png",
+            &["--layout", "Other", "--dpi", "72"]
+        )
+        .0,
+        Some(0)
+    );
+    fs::write(at("none.geotiffy"), project(Vec::new())).unwrap();
+    let (code, errors) = print("none.geotiffy", "no.png", &[]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("has no layouts"), "{errors}");
+    let (code, errors) = print("map.geotiffy", "no.pdf", &[]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("PDF is not made yet"), "{errors}");
+    let (code, errors) = print("map.geotiffy", "no.png", &["--dpi", "601"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("601 is not in 72..=600"), "{errors}");
+    // What exists is replaced only when asked.
+    let (code, errors) = print("map.geotiffy", "page.png", &["--dpi", "72"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    assert_eq!(
+        print("map.geotiffy", "page.png", &["--dpi", "72", "--overwrite"]).0,
+        Some(0)
+    );
+    assert!(!at("no.png").exists() && !at("no.pdf").exists());
+}
+
+#[test]
+fn picture_and_print_draw_a_view_of_a_project_in_3d_as_it_was_kept_and_a_bookmark_kept_in_3d_with_its_camera()
  {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name);
@@ -1809,6 +1913,37 @@ fn picture_draws_a_view_of_a_project_in_3d_as_it_was_kept_and_a_bookmark_kept_in
     let (code, _) = draw(&file, "no.png", &["--view", "3"]);
     assert_eq!(code, Some(2));
     assert!(!at("no.png").exists());
+
+    // Printed on a page that the map of the view fills, 300 by 200 pixels at 72 dots per inch: the same, on white paper.
+    let (width_mm, height_mm) = (300.0 * 25.4 / 72.0, 200.0 * 25.4 / 72.0);
+    let mut with_layout = project.clone();
+    with_layout["geotiffy_project"] = 9.into();
+    with_layout["layouts"] = json!([{"name": "Page", "page": {"paper": {"own": {"width": width_mm, "height": height_mm}}},
+        "items": [{"x": 0.0, "y": 0.0, "width": width_mm, "height": height_mm, "map": {"name": "Map 1", "place": {"view": 1}}}]}]);
+    fs::write(&file, with_layout.to_string()).unwrap();
+    let output = (geotiffy().arg("print").arg(&file).arg(at("page.png")))
+        .args(["--dpi", "72"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (_, _, printed) = pixels(&at("page.png"));
+    let (_, _, view) = pixels(&at("view.png"));
+    let differing = (printed.chunks(4).zip(view.chunks(4)))
+        .filter(|(page, view)| {
+            view[3] == 255 && page.iter().zip(*view).any(|(a, b)| a.abs_diff(*b) > 2)
+        })
+        .count();
+    assert_eq!(differing, 0);
+    assert_eq!(
+        printed[..4],
+        [255, 255, 255, 255],
+        "the paper where the sky is"
+    );
 }
 
 #[test]

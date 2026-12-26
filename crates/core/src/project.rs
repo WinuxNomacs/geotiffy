@@ -516,9 +516,23 @@ impl Project {
     fn near_files(&self, project: &Path) -> Vec<&Path> {
         let name = |file: &Path| computer(file).map(|name| name.to_lowercase());
         let own = name(project);
-        (self.layers.iter().filter_map(ProjectLayer::file))
+        (self.files())
             .filter(|file| name(file).is_none_or(|name| Some(name) == own))
             .collect()
+    }
+
+    /// The files it names: those of its layers, and the pictures of its layouts.
+    pub fn files(&self) -> impl Iterator<Item = &Path> {
+        let pictures = (self
+            .arranged
+            .layouts
+            .iter()
+            .flat_map(|layout| &layout.items))
+        .filter_map(|item| match &item.content {
+            ItemContent::Picture(picture) => Some(picture.file.as_path()),
+            _ => None,
+        });
+        (self.layers.iter().filter_map(ProjectLayer::file)).chain(pictures)
     }
 
     /// Reads a project. Its layers' files are not looked at: one that is missing is for the caller to show.
@@ -528,13 +542,14 @@ impl Project {
         })
     }
 
-    /// The computers other than this one that the files of the layers lie on, and that opening them would connect to.
+    /// The computers other than this one that the files of the layers and of the layouts' pictures lie on, and that opening
+    /// them would connect to.
     /// Windows offers them the user's login when it does. Files beside the project lie where it does, and are not
     /// counted.
     pub fn other_computers(&self, project: &Path) -> Vec<String> {
         let own = computer(project).map(|name| name.to_lowercase());
-        let mut names: Vec<String> = (self.layers.iter())
-            .filter_map(ProjectLayer::computer)
+        let mut names: Vec<String> = (self.files())
+            .filter_map(computer)
             .filter(|name| Some(name.to_lowercase()) != own)
             .collect();
         names.sort_by_key(|name| name.to_lowercase());
@@ -1193,7 +1208,8 @@ impl Project {
                 .then(|| self.arranged.decorations.clone()),
             layouts: (self.arranged.layouts.iter())
                 .map(|layout| {
-                    let mut layout = layout.clone();
+                    // Layers count from the top, from 1, as everywhere in the file.
+                    let mut layout = layout.clone().with_layers(|place| Some(place + 1));
                     for item in &mut layout.items {
                         if let ItemContent::Picture(picture) = &mut item.content {
                             let name = match relative(&picture.file, folder) {
@@ -1884,6 +1900,9 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     }
     arranged.layouts = (document.layouts.into_iter().enumerate())
         .map(|(place, layout)| {
+            // A layer 0 becomes one that no project has, which the check below refuses.
+            let layout =
+                layout.with_layers(|layer: usize| Some(layer.checked_sub(1).unwrap_or(usize::MAX)));
             let mut layout = layout.printable();
             for item in &mut layout.items {
                 if let ItemContent::Picture(picture) = &mut item.content {
