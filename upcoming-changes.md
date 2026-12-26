@@ -892,6 +892,15 @@ Progress (on `maps-for-print-5`):
   the edges of letters, letters, laying down) and `Pixels`, today's ink, with the tile's cutting of sides moved into it unchanged. The
   walk of features (`PlacedFeatures::draw_on`), contour lines (`draw_contours_on`) and labels (`Labels::draw_on`) draw on it. All 1072
   tests of the core pass unchanged; the timing of a million corners is as on `main` (polygons, all of them: 40.6 ms here, 40.8 there).
+- **Built and tested, 2026-12-26: step 2, the PDF writer** (`crates/core/src/pdf.rs`, `Project::print_layout_pdf` and `print_pdf` in
+  `page.rs`). Each object is written to the file as it is made, with a table of where they begin written by us (pdf-writer builds a
+  whole file in memory). Marks, pictures with a soft mask, the font embedded whole with its widths and a ToUnicode map, text with
+  ActualText, groups faded once, and a canvas that writes paths (used from step 3). The page is laid out once for both outputs
+  (`lay_out`); a picture item keeps its own pixels in a PDF where the page would only make them larger. Map items are still one
+  picture each until step 3. Tests in `crates/core/tests/printing_pdf.rs`, each seen to fail on a break: hayro draws the PDF of a page of
+  every kind of item as its PNG (measured: a mean difference of 0.54 of 255 and 0.16% of pixels far apart at 72 dots per inch), the
+  title with characters to escape, the table finding every object, the same bytes twice. `hayro` is in the core's dev-dependencies only,
+  without its fonts, so a font we failed to embed is not drawn in another.
 
 ## Planning: the map, arranged
 

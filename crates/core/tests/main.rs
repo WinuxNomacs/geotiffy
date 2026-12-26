@@ -43,6 +43,7 @@ mod pixels;
 mod point_tables;
 mod polygon_layers;
 mod polygons;
+mod printing_pdf;
 mod projects;
 mod rasters_into_features;
 mod reading;
