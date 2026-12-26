@@ -41,6 +41,7 @@ mod indices;
 mod ink;
 mod job;
 mod labels;
+mod layout;
 mod legend;
 mod licences;
 mod lines;
@@ -165,6 +166,12 @@ pub use indices::{
 };
 pub use job::OnProgress;
 pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
+pub use layout::{
+    Align, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MOST_COLUMNS, MOST_ITEMS,
+    MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, PAGE_SIDES, POINTS_PER_MM, Page, PageItem,
+    Paper, PictureItem, PrintLayout, ProjectLayout, ScaleBarItem, TEXT_SIZES, TextItem,
+    USUAL_DOTS_PER_INCH,
+};
 pub use legend::{
     LegendKey, MOST_LISTED, Symbol, VectorKey, class_names, class_spread, number, range_texts,
     raster_key, value_name, vector_key,

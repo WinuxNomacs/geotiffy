@@ -1,0 +1,563 @@
+//! Pages to print: maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle on a sheet of
+//! paper. Places and sizes on the page are in millimetres from its top left; texts and lines in points.
+
+use std::ops::RangeInclusive;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::decorations::{Decorations, Grid, North, Units};
+use crate::error::printable;
+use crate::map::LayerId;
+
+/// The most layouts in a project.
+pub const MOST_LAYOUTS: usize = 100;
+/// The most items on a page.
+pub const MOST_ITEMS: usize = 1000;
+/// Of each side of a page, in millimetres.
+pub const PAGE_SIDES: RangeInclusive<f64> = 10.0..=5000.0;
+/// Dots per inch of a printed page.
+pub const DOTS_PER_INCH: RangeInclusive<u32> = 72..=600;
+pub const USUAL_DOTS_PER_INCH: u32 = 300;
+/// Of a text item, in points.
+pub const TEXT_SIZES: RangeInclusive<f32> = 1.0..=500.0;
+/// Of a frame, in points.
+pub const FRAME_WIDTHS: RangeInclusive<f32> = 0.0..=20.0;
+/// Of a legend.
+pub const MOST_COLUMNS: u8 = 10;
+pub const POINTS_PER_MM: f64 = 72.0 / 25.4;
+const LONGEST_NAME: usize = 1000;
+const LONGEST_TEXT: usize = 5000;
+const INK: [u8; 4] = [33, 33, 33, 255];
+
+/// A page to print, under a name. `L` names the layers of the map: [`LayerId`] in the window, the place in the list in a
+/// project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrintLayout<L = LayerId> {
+    pub name: String,
+    pub page: Page,
+    /// Drawn in this order, the first at the bottom.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<PageItem<L>>,
+}
+
+/// A layout of a project: its layers by their places in the list, counted from 0.
+pub type ProjectLayout = PrintLayout<usize>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub paper: Paper,
+    /// With its longer side across.
+    #[serde(default)]
+    pub landscape: bool,
+    /// In millimetres, on every side: what the designer snaps to.
+    #[serde(default = "usual_margin")]
+    pub margin: f64,
+}
+
+fn usual_margin() -> f64 {
+    10.0
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Page {
+            paper: Paper::A4,
+            landscape: false,
+            margin: usual_margin(),
+        }
+    }
+}
+
+/// The size of a sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum Paper {
+    A5,
+    A4,
+    A3,
+    A2,
+    A1,
+    A0,
+    Letter,
+    Legal,
+    Tabloid,
+    /// In millimetres.
+    Own {
+        width: f64,
+        height: f64,
+    },
+}
+
+impl Paper {
+    pub const NAMED: [Paper; 9] = [
+        Paper::A5,
+        Paper::A4,
+        Paper::A3,
+        Paper::A2,
+        Paper::A1,
+        Paper::A0,
+        Paper::Letter,
+        Paper::Legal,
+        Paper::Tabloid,
+    ];
+
+    /// As people write it, such as "A4". "Own" for a size of one's own.
+    pub fn name(self) -> &'static str {
+        match self {
+            Paper::A5 => "A5",
+            Paper::A4 => "A4",
+            Paper::A3 => "A3",
+            Paper::A2 => "A2",
+            Paper::A1 => "A1",
+            Paper::A0 => "A0",
+            Paper::Letter => "Letter",
+            Paper::Legal => "Legal",
+            Paper::Tabloid => "Tabloid",
+            Paper::Own { .. } => "Own",
+        }
+    }
+
+    /// A named size by its name, in any case.
+    pub fn of_name(name: &str) -> Option<Paper> {
+        (Paper::NAMED.into_iter()).find(|paper| paper.name().eq_ignore_ascii_case(name))
+    }
+
+    /// Width and height upright, in millimetres: ISO 216 for the A sizes, ANSI for the others.
+    pub fn size(self) -> (f64, f64) {
+        match self {
+            Paper::A5 => (148.0, 210.0),
+            Paper::A4 => (210.0, 297.0),
+            Paper::A3 => (297.0, 420.0),
+            Paper::A2 => (420.0, 594.0),
+            Paper::A1 => (594.0, 841.0),
+            Paper::A0 => (841.0, 1189.0),
+            Paper::Letter => (215.9, 279.4),
+            Paper::Legal => (215.9, 355.6),
+            Paper::Tabloid => (279.4, 431.8),
+            Paper::Own { width, height } => (width, height),
+        }
+    }
+}
+
+impl Page {
+    /// Width and height as printed, in millimetres.
+    pub fn size(&self) -> (f64, f64) {
+        let (width, height) = self.paper.size();
+        let (short, long) = (width.min(height), width.max(height));
+        match (self.paper, self.landscape) {
+            (Paper::Own { .. }, false) => (width, height),
+            (_, true) => (long, short),
+            (_, false) => (short, long),
+        }
+    }
+}
+
+/// A rectangle of a page, and what it shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageItem<L = LayerId> {
+    /// From the left of the page, in millimetres.
+    pub x: f64,
+    /// From the top of the page.
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// A line around it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Frame>,
+    /// Under what it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 4]>,
+    #[serde(flatten)]
+    pub content: ItemContent<L>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Frame {
+    /// In points.
+    #[serde(default = "usual_frame")]
+    pub width: f32,
+    #[serde(default = "ink")]
+    pub colour: [u8; 4],
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Frame {
+            width: usual_frame(),
+            colour: INK,
+        }
+    }
+}
+
+fn usual_frame() -> f32 {
+    0.5
+}
+
+fn ink() -> [u8; 4] {
+    INK
+}
+
+/// What an item shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ItemContent<L = LayerId> {
+    Map(MapItem),
+    Legend(LegendItem<L>),
+    ScaleBar(ScaleBarItem),
+    NorthArrow(NorthArrowItem),
+    Text(TextItem),
+    Picture(PictureItem),
+}
+
+impl<L> ItemContent<L> {
+    /// What people call it, such as "map".
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ItemContent::Map(_) => "map",
+            ItemContent::Legend(_) => "legend",
+            ItemContent::ScaleBar(_) => "scale bar",
+            ItemContent::NorthArrow(_) => "north arrow",
+            ItemContent::Text(_) => "text",
+            ItemContent::Picture(_) => "picture",
+        }
+    }
+
+    /// The map item it belongs to, by its name, if it belongs to one.
+    pub fn map(&self) -> Option<&str> {
+        match self {
+            ItemContent::Legend(legend) => Some(&legend.map),
+            ItemContent::ScaleBar(bar) => Some(&bar.map),
+            ItemContent::NorthArrow(arrow) => Some(&arrow.map),
+            ItemContent::Text(text) => text.map.as_deref(),
+            ItemContent::Map(_) | ItemContent::Picture(_) => None,
+        }
+    }
+}
+
+/// A part of the map, which the other items name it by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MapItem {
+    pub name: String,
+    pub place: MapPlace,
+    /// The map theme it is drawn with, by its name, in the place of that of the view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// How many times smaller than the earth the map is at its middle: 25000 for 1:25,000. `None`: the place fills the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<Grid>,
+}
+
+/// What a map item shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum MapPlace {
+    /// A view of the window, 1 or 2, as the project keeps it: from above or in 3D, with its map theme.
+    View(u8),
+    /// A bookmark, by its name: its place from above, or its camera when it was kept in 3D.
+    Bookmark(String),
+    /// A rectangle in the coordinate system of the map, from above.
+    Area {
+        west: f64,
+        south: f64,
+        east: f64,
+        north: f64,
+    },
+}
+
+/// What the colours of the layers of a map item stand for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegendItem<L = LayerId> {
+    pub map: String,
+    /// Above the layers; none when empty.
+    #[serde(default = "legend_title")]
+    pub title: String,
+    #[serde(default = "one")]
+    pub columns: u8,
+    /// Layers it does not list, though the map shows them.
+    #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<L>,
+}
+
+fn legend_title() -> String {
+    "Legend".to_owned()
+}
+
+fn one() -> u8 {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScaleBarItem {
+    pub map: String,
+    #[serde(default = "metric")]
+    pub units: Units,
+}
+
+fn metric() -> Units {
+    Units::Metric
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NorthArrowItem {
+    pub map: String,
+    #[serde(default = "true_north")]
+    pub north: North,
+}
+
+fn true_north() -> North {
+    North::True
+}
+
+/// Lines of text, with fields that are filled in when the page is printed: `{date}`, `{project}`, and `{scale}` and
+/// `{crs}` of a map item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextItem {
+    pub text: String,
+    /// In points.
+    #[serde(default = "text_size")]
+    pub size: f32,
+    #[serde(default)]
+    pub align: Align,
+    #[serde(default = "ink")]
+    pub colour: [u8; 4],
+    /// The map item of `{scale}` and `{crs}`, by its name. `None`: the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<String>,
+}
+
+fn text_size() -> f32 {
+    12.0
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Align {
+    #[default]
+    Left,
+    Centre,
+    Right,
+}
+
+impl Align {
+    pub const ALL: [Align; 3] = [Align::Left, Align::Centre, Align::Right];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Centre => "centre",
+            Align::Right => "right",
+        }
+    }
+
+    pub fn of_name(name: &str) -> Option<Align> {
+        Align::ALL.into_iter().find(|align| align.name() == name)
+    }
+}
+
+/// A PNG or JPEG file, fitted into the item. A project names the file from its own folder when it can, as it does those of
+/// layers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PictureItem {
+    pub file: PathBuf,
+}
+
+impl<L> PrintLayout<L> {
+    /// The same layout with the layers named another way. A layer that `name` has no name for is left out.
+    pub fn with_layers<M>(self, mut name: impl FnMut(L) -> Option<M>) -> PrintLayout<M> {
+        let items = self.items.into_iter().map(|item| PageItem {
+            x: item.x,
+            y: item.y,
+            width: item.width,
+            height: item.height,
+            frame: item.frame,
+            background: item.background,
+            content: match item.content {
+                ItemContent::Map(map) => ItemContent::Map(map),
+                ItemContent::Legend(legend) => ItemContent::Legend(LegendItem {
+                    map: legend.map,
+                    title: legend.title,
+                    columns: legend.columns,
+                    left_out: legend.left_out.into_iter().filter_map(&mut name).collect(),
+                }),
+                ItemContent::ScaleBar(bar) => ItemContent::ScaleBar(bar),
+                ItemContent::NorthArrow(arrow) => ItemContent::NorthArrow(arrow),
+                ItemContent::Text(text) => ItemContent::Text(text),
+                ItemContent::Picture(picture) => ItemContent::Picture(picture),
+            },
+        });
+        PrintLayout {
+            name: self.name,
+            page: self.page,
+            items: items.collect(),
+        }
+    }
+
+    /// The map item of this name.
+    pub fn map_item(&self, name: &str) -> Option<&MapItem> {
+        self.items.iter().find_map(|item| match &item.content {
+            ItemContent::Map(map) if map.name == name => Some(map),
+            _ => None,
+        })
+    }
+
+    /// Without control characters in its names, and in its texts but for the ends of lines, as a file changed by hand might
+    /// hold them.
+    pub(crate) fn printable(mut self) -> Self {
+        self.name = printable(&self.name);
+        for item in &mut self.items {
+            match &mut item.content {
+                ItemContent::Map(map) => {
+                    map.name = printable(&map.name);
+                    map.theme = map.theme.as_deref().map(printable);
+                    if let MapPlace::Bookmark(name) = &mut map.place {
+                        *name = printable(name);
+                    }
+                }
+                ItemContent::Legend(legend) => {
+                    legend.map = printable(&legend.map);
+                    legend.title = printable(&legend.title);
+                }
+                ItemContent::ScaleBar(bar) => bar.map = printable(&bar.map),
+                ItemContent::NorthArrow(arrow) => arrow.map = printable(&arrow.map),
+                ItemContent::Text(text) => {
+                    let lines = text.text.split('\n').map(|line| {
+                        let line: String = line.chars().filter(|it| !it.is_control()).collect();
+                        line
+                    });
+                    text.text = lines.collect::<Vec<_>>().join("\n");
+                    text.map = text.map.as_deref().map(printable);
+                }
+                ItemContent::Picture(_) => {}
+            }
+        }
+        self
+    }
+}
+
+impl ProjectLayout {
+    /// What is wrong with it in a project of this many layers, if anything. What it names that the project lacks, a view,
+    /// a bookmark, a map theme, a map item, a file, is said only when it is printed: the page still opens, to be put right.
+    pub fn mistake(&self, layers: usize) -> Option<String> {
+        if self.name.trim().is_empty() || self.name.chars().count() > LONGEST_NAME {
+            return Some("has no name, or too long a one".to_owned());
+        }
+        let page = &self.page;
+        let (width, height) = page.paper.size();
+        if !(PAGE_SIDES.contains(&width) && PAGE_SIDES.contains(&height)) {
+            return Some(format!(
+                "has a page whose sides are not from {} to {} mm",
+                PAGE_SIDES.start(),
+                PAGE_SIDES.end()
+            ));
+        }
+        if !(page.margin >= 0.0 && page.margin <= width.min(height) / 2.0) {
+            return Some("has a margin that leaves no room on its page".to_owned());
+        }
+        if self.items.len() > MOST_ITEMS {
+            return Some(format!("has more than {MOST_ITEMS} items"));
+        }
+        let mut maps: Vec<&str> = Vec::new();
+        for (place, item) in self.items.iter().enumerate() {
+            let wrong = |what: &str| Some(format!("has an item {} that {what}", place + 1));
+            let largest = PAGE_SIDES.end() * 2.0;
+            let is_in_reach = |value: f64| value.is_finite() && value.abs() <= largest;
+            let is_real = [item.x, item.y, item.width, item.height]
+                .into_iter()
+                .all(is_in_reach);
+            if !is_real || item.width <= 0.0 || item.height <= 0.0 {
+                return wrong("has a place or a size that makes no sense");
+            }
+            if (item.frame).is_some_and(|frame| !FRAME_WIDTHS.contains(&frame.width)) {
+                return wrong("has a frame too wide");
+            }
+            match &item.content {
+                ItemContent::Map(map) => {
+                    if map.name.trim().is_empty() || map.name.chars().count() > LONGEST_NAME {
+                        return wrong("is a map without a name, or with too long a one");
+                    }
+                    if maps.contains(&map.name.as_str()) {
+                        return wrong("is a map with the name of another one");
+                    }
+                    maps.push(&map.name);
+                    let is_place = match &map.place {
+                        MapPlace::View(view) => (1..=2).contains(view),
+                        MapPlace::Bookmark(name) => !name.trim().is_empty(),
+                        &MapPlace::Area {
+                            west,
+                            south,
+                            east,
+                            north,
+                        } => {
+                            [west, south, east, north].iter().all(|it| it.is_finite())
+                                && west < east
+                                && south < north
+                        }
+                    };
+                    if !is_place {
+                        return wrong("is a map of a place that makes no sense");
+                    }
+                    if (map.scale).is_some_and(|scale| !(scale.is_finite() && scale >= 1.0)) {
+                        return wrong("is a map whose scale is not a number of 1 or more");
+                    }
+                    let grid = Decorations {
+                        grid: map.grid,
+                        ..Decorations::default()
+                    };
+                    if let Some(mistake) = grid.mistake() {
+                        return wrong(&format!("is a map whose grid is wrong: {mistake}"));
+                    }
+                }
+                ItemContent::Legend(legend) => {
+                    if !(1..=MOST_COLUMNS).contains(&legend.columns) {
+                        return wrong(&format!(
+                            "is a legend whose columns are not from 1 to {MOST_COLUMNS}"
+                        ));
+                    }
+                    if legend.title.chars().count() > LONGEST_NAME {
+                        return wrong("is a legend with too long a title");
+                    }
+                    let mut seen = vec![false; layers];
+                    for &layer in &legend.left_out {
+                        let Some(is_seen) = seen.get_mut(layer).filter(|it| !**it) else {
+                            return wrong(
+                                "is a legend that leaves out a layer that the project does not have, or one twice",
+                            );
+                        };
+                        *is_seen = true;
+                    }
+                }
+                ItemContent::Text(text) => {
+                    if text.text.chars().count() > LONGEST_TEXT {
+                        return wrong(&format!("is a text longer than {LONGEST_TEXT} characters"));
+                    }
+                    if !TEXT_SIZES.contains(&text.size) {
+                        return wrong(&format!(
+                            "is a text whose size is not from {} to {} points",
+                            TEXT_SIZES.start(),
+                            TEXT_SIZES.end()
+                        ));
+                    }
+                }
+                ItemContent::Picture(picture) => {
+                    if picture.file.as_os_str().is_empty() {
+                        return wrong("is a picture without a file");
+                    }
+                }
+                ItemContent::ScaleBar(_) | ItemContent::NorthArrow(_) => {}
+            }
+        }
+        None
+    }
+}

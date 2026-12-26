@@ -21,6 +21,7 @@ use crate::features::{
 use crate::features_3d::In3d;
 use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
+use crate::layout::{ItemContent, MOST_LAYOUTS, ProjectLayout};
 use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
 use crate::map::Scales;
@@ -47,8 +48,10 @@ pub const MOST_LAYERS: usize = 1000;
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
-/// without the scales of layers, groups, map themes, a second view and bookmarks, and 7 without decorations.
-const VERSION: u32 = 8;
+/// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, and 8 without
+/// layouts to print.
+const VERSION: u32 = 9;
+const VERSION_WITHOUT_LAYOUTS: u32 = 8;
 const VERSION_WITHOUT_DECORATIONS: u32 = 7;
 const VERSION_WITHOUT_ARRANGING: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
@@ -141,6 +144,8 @@ pub struct Arranged {
     pub bookmarks: Vec<Bookmark>,
     /// What lies over the map to read it by.
     pub decorations: Decorations,
+    /// Pages to print, in the order they were made.
+    pub layouts: Vec<ProjectLayout>,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -210,6 +215,23 @@ impl Arranged {
                 .is_some_and(|camera| camera_of(CameraEntry::of(&camera)).is_err())
             {
                 return wrong("has a camera that makes no sense");
+            }
+        }
+        None
+    }
+
+    /// What is wrong with the layouts of a project of this many layers, if anything.
+    fn layout_mistake(&self, layers: usize) -> Option<String> {
+        if self.layouts.len() > MOST_LAYOUTS {
+            return Some(format!("it has more than {MOST_LAYOUTS} layouts"));
+        }
+        for (place, layout) in self.layouts.iter().enumerate() {
+            let wrong = |what: &str| Some(format!("layout {} {what}", place + 1));
+            if let Some(mistake) = layout.mistake(layers) {
+                return wrong(&mistake);
+            }
+            if (self.layouts[..place].iter()).any(|other| other.name == layout.name) {
+                return wrong("has the name of another one");
             }
         }
         None
@@ -899,6 +921,9 @@ impl Project {
         if let Some(mistake) = self.arranged.decorations.mistake() {
             return Err(Error::new(mistake));
         }
+        if let Some(mistake) = self.arranged.layout_mistake(self.layers.len()) {
+            return Err(Error::new(mistake));
+        }
         if let Some(view) = self.view
             && !([view.west, view.south, view.east, view.north].iter()).all(|it| it.is_finite())
         {
@@ -1005,8 +1030,10 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if !self.arranged.decorations.is_empty() {
+            geotiffy_project: if !self.arranged.layouts.is_empty() {
                 VERSION
+            } else if !self.arranged.decorations.is_empty() {
+                VERSION_WITHOUT_LAYOUTS
             } else if self.layers.iter().any(|layer| !layer.scales.is_open())
                 || !self.arranged.groups.is_empty()
                 || !self.arranged.themes.is_empty()
@@ -1064,6 +1091,23 @@ impl Project {
                 .collect(),
             decorations: (!self.arranged.decorations.is_empty())
                 .then(|| self.arranged.decorations.clone()),
+            layouts: (self.arranged.layouts.iter())
+                .map(|layout| {
+                    let mut layout = layout.clone();
+                    for item in &mut layout.items {
+                        if let ItemContent::Picture(picture) = &mut item.content {
+                            let name = match relative(&picture.file, folder) {
+                                Some(name) => name,
+                                None => (picture.file.to_str()).map(str::to_owned).ok_or_else(|| {
+                                    Error::new(format!("the name {} is not text", picture.file.display()))
+                                })?,
+                            };
+                            picture.file = PathBuf::from(name);
+                        }
+                    }
+                    Ok(layout)
+                })
+                .collect::<Result<_>>()?,
         })
     }
 
@@ -1660,6 +1704,31 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     if let Some(decorations) = document.decorations {
         arranged.decorations = decorations.checked().map_err(Error::new)?;
     }
+    if document.layouts.len() > MOST_LAYOUTS {
+        return Err(Error::new(format!(
+            "it has more than {MOST_LAYOUTS} layouts"
+        )));
+    }
+    arranged.layouts = (document.layouts.into_iter().enumerate())
+        .map(|(place, layout)| {
+            let mut layout = layout.printable();
+            for item in &mut layout.items {
+                if let ItemContent::Picture(picture) = &mut item.content {
+                    let name = picture.file.to_str().unwrap_or("");
+                    picture.file = resolve(name, folder).ok_or_else(|| {
+                        Error::new(format!(
+                            "layout {} has a picture whose file cannot be named",
+                            place + 1
+                        ))
+                    })?;
+                }
+            }
+            Ok(layout)
+        })
+        .collect::<Result<_>>()?;
+    if let Some(mistake) = arranged.layout_mistake(layers.len()) {
+        return Err(Error::new(mistake));
+    }
     Ok(Project {
         arranged,
         crs,
@@ -2063,6 +2132,8 @@ struct ProjectFile {
     bookmarks: Vec<BookmarkEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decorations: Option<Decorations>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layouts: Vec<ProjectLayout>,
 }
 
 /// A bookmark in a project file.

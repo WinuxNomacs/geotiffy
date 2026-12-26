@@ -683,6 +683,7 @@ impl Given {
                     Some(text) => Decorations::from_json(text).map_err(failed)?,
                     None => Decorations::default(),
                 },
+                layouts: Vec::new(),
             },
             scene,
             crs: read(self.crs)?,
