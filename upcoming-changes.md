@@ -16,7 +16,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. More formats ([plan](#planning-more-formats), drafted on 2026-12-26, branch `more-formats`): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 6. Coming from QGIS: its styles and projects, raster attribute tables.
 7. The georeferencer.
@@ -409,6 +409,83 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: more formats
+
+Drafted 2026-12-26, on branch `more-formats`. The feature list gives it: JPEG 2000, WebP and JPEG XL, saving as other formats, map tiles
+(XYZ folders, MBTiles), XYZ text, RGB and palette, black or white borders, and pansharpening.
+
+### What the code has today (read 2026-12-26)
+
+- **Opened:** GeoTIFF, PNG, JPEG, ERDAS Imagine, ASCII grid (`FORMATS` in `raster.rs`), rasters of a GeoPackage, pictures of a KML or KMZ.
+  A GeoTIFF with WebP or JPEG XL inside, and a GeoPackage with WebP tiles, are refused with a message that names the codec.
+- **Written:** GeoTIFF only (`Store` in `convert.rs`), read back and compared. "Save picture" and `picture` write a PNG of the map.
+- **Computed while read:** `live.rs` makes virtual rasters whose blocks a function of ours fills, with a level for each overview.
+- **Map tiles:** the arithmetic of web map tiles is in `basemap.rs`, and `draw_map` draws every kind of layer for any area.
+
+### Libraries, checked at their sources on 2026-12-26
+
+| Library | State | Security | Verdict |
+|---|---|---|---|
+| libwebp 1.6.0 (BSD-3-Clause, Google) | Released 2025-07-08, commits this week, 6 open issues | Last CVE listed: 2023-09 | **Take it.** GDAL uses it for WebP in GeoTIFF, GeoPackage and MBTiles |
+| OpenJPEG 2.5.4 (BSD-2-Clause) | Its README says since 2026-07-07: "should be considered unmaintained". Last release 2025-09-20 | A heap overflow while decoding is fixed only in its repository (2026-02-10), and the CVEs of 2026 name 2.5.4 | **No:** it would be someone else's debt, reading untrusted files |
+| `hayro-jpeg2000` 0.6.0 (MIT or Apache-2.0), decodes only | 2026-12-07, a release every month or two, effectively one maintainer; already in our tests through `hayro` | Unsafe code forbidden but for its SIMD library. Open: no limit on memory (#1549), small files that take long or gigabytes (#2207) | Take it for JPEG 2000, with limits of ours before it |
+| libjxl 0.13.0 (BSD-3-Clause) | 2026-11-11, active. Brings highway, brotli and a colour library | Six CVEs or fuzzing finds listed since 2026-04 | No |
+| `jxl` 0.8.0 (BSD-3-Clause), decodes only | 2026-10-19, by the JPEG XL project; its README says Chrome and Firefox use it | Memory-safe but for reviewed SIMD; has a limit on samples | Take it if JPEG XL is wanted. Not tried yet |
+
+Others: Grok, the other free JPEG 2000 library GDAL can use, is AGPL, which does not fit our licence (from memory, not looked up again).
+
+### Trial: one tile of a JPEG 2000 file at a time (2026-12-26, code deleted)
+
+`hayro-jpeg2000` decodes whole images only (#1559 asks for regions). A tile is independent of the others, so it can be handed over as an
+image of its own: the main header with the size, origin and tile origin in SIZ set to those of the tile (TLM and PLM left out), then the
+parts of that tile with their number set to 0. Compared with OpenJPEG in GDAL 3.12.2 on synthetic files:
+
+- Lossless, 16 bits and RGB of 8 bits: every pixel the same. Lossy: 1 apart at most, in 1% of the pixels.
+- Reduced 2 and 4 times: every pixel the same, once values are cut off at the range of the numbers, which the decoder leaves to us.
+- 10980 x 10980 pixels of 16 bits in tiles of 1024 (the size of a Sentinel-2 scene): 1.1 s with 8 threads, at most 84 ms for a tile
+  (OpenJPEG 0.6 s).
+- To mind: the reduced size asked for has to be rounded down, or a narrow tile comes out twice as large.
+
+### Design
+
+- **WebP** through GDAL and libwebp, built as libpng is (`downloads.rs`): opens `.webp`, GeoTIFFs and GeoPackages with WebP inside, and
+  becomes a compression beside JPEG, for photographs with 3 or 4 bands of 8 bits. Unlike JPEG it keeps an opacity band, and can be lossless.
+- **Blocks decoded by Rust** (`crates/core/src/decoded.rs`): a virtual raster, as in `live.rs`, whose blocks a decoder fills. The levels of
+  a JPEG 2000 file are its overviews, so nothing is written beside it. The same way serves JPEG XL.
+  - Its place: GeoJP2 (a small GeoTIFF in a box, which GDAL reads for us), GMLJP2, or a world file (`.j2w`).
+  - Untrusted: sizes, bands, layers, tile parts and changes of progression are bounded before the decoder sees them; a tile that takes
+    too long is stopped through its cancel handle and is an error.
+  - **Limit:** a file without tiles is one block, so it is refused at full size from 1 GB decoded on (as blocks of a GeoTIFF are): about
+    9,400 x 9,400 pixels in RGB. Lifted when the decoder can read regions.
+  - Only read: nothing here writes JPEG 2000 or JPEG XL.
+- **Save as other formats:** the ending of the name chooses, in `convert`, `merge` and the other commands that make a raster, in Python and in
+  the panel "Export" ("Format:"). PNG (8 or 16 bits), JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text. What a format
+  cannot hold (heights in a JPEG, several bands in an ASCII grid) is refused before the work, and says what would fit. PNG, JPEG and WebP
+  get a world file and a `.prj`. Each is read back and compared, within a tolerance where the format loses detail.
+- **XYZ text:** written by rows, with the choice of separator, a header and pixels without data. Read as a raster when its points lie on a
+  grid; otherwise "Points from a table" stays the way.
+- **Map tiles:** one maker, two results: a folder `{z}/{x}/{y}` with a small page that lists the area and levels (`tilejson`), or one MBTiles
+  file. PNG, JPEG or WebP, 256 or 512 pixels, from a coarsest to a finest level (at first those that suit the pixels). Drawn by `draw_map` in
+  Web Mercator, with labels drawn over areas larger than a tile so that they do not break at its edges. The number of tiles and an
+  estimate of the size are shown first; at most 1 million.
+  - **Basemaps are never in them:** OpenStreetMap forbids bulk downloading and offline use of its tiles (its policy, read 2026-12-26).
+- **MBTiles are opened too,** as rasters that are only read. GDAL's reader needs its reader of vector tiles built in; those are refused.
+- **Conversions,** in "Export" and as options of `convert`: palette to RGB; RGB to a palette of at most 256 colours; black or white borders
+  become no data or opacity (within a tolerance, only from the edges inwards); pansharpening with a finer grey band.
+- **3D:** nothing new to build. Each format is a raster like any other, so it can be draped or be the ground.
+
+### Parts
+
+1. WebP: libwebp built in, reading and the compression. Measured: what the program grows by.
+2. JPEG 2000 (and JPEG XL): the blocks decoded by Rust.
+3. Saving as other formats, XYZ text, and the further formats that need no library.
+4. Map tiles, and opening MBTiles.
+5. The conversions.
+
+### Decisions
+
+Open, asked on 2026-12-26: how JPEG 2000 is read, whether JPEG XL is, what map tiles are made from, and which further formats open.
 
 ## Planning: maps for print
 
