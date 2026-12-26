@@ -20,7 +20,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
-   Not built: part 4, map tiles and opening MBTiles, and part 5, the conversions.
+   Next: part 4, map tiles and opening MBTiles, which ends the phase. Part 5, the conversions, is moved to after the release.
 5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
 6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
@@ -40,7 +40,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 - Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
 - Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
   ([what is known](#later-3d)). It goes early, as the other main result of photogrammetry.
-- Moved here on 2026-12-26, to be built when users ask: remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
+- Moved here on 2026-12-26, to be built when users ask: the conversions of "More formats" ([its part 5](#planning-more-formats): palette and RGB, black or
+  white borders, pansharpening), of which the borders come first if asked for; remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
   styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
 - Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
   ([plan](#planned-python-sdk-concurrent-and-async)). With it, assess where the engine itself would gain from working asynchronously inside (the user,
@@ -502,7 +503,7 @@ Compared with libjxl 0.13.0 on synthetic files:
 2. JPEG 2000 (and JPEG XL): the blocks decoded by Rust.
 3. Saving as other formats, XYZ text, and the further formats that need no library.
 4. Map tiles, and opening MBTiles.
-5. The conversions.
+5. The conversions. Moved to after the release (the user, 2026-12-26), since none of [the six jobs](#the-six-jobs) needs them.
 
 ### Decisions
 
