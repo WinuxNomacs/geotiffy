@@ -355,7 +355,10 @@ impl Styling {
             self.show_range(ui, layer, index, channel);
             if has_handles {
                 let only = is_one.then_some(&mut only);
-                self.show_ends(ui, (layer, file), &hidden, channel, only);
+                // Two channels can show the same band.
+                ui.push_id(index, |ui| {
+                    self.show_ends(ui, (layer, file), &hidden, channel, only);
+                });
             }
         }
         if can_centre
@@ -974,7 +977,10 @@ fn show_shading(
         if raster.info.bands.len() > 1 {
             choose_band(ui, "Its band:", &raster.info, &mut shade.band, |_| true);
         }
-        show_light(ui, &mut shade.light, &raster.info);
+        // A relief has a light of its own above it.
+        ui.push_id("shading", |ui| {
+            show_light(ui, &mut shade.light, &raster.info);
+        });
         labelled(ui, "Strength:", |ui, label| {
             let mut percent = (shade.strength * 100.0).round();
             let slider = egui::Slider::new(&mut percent, 0.0..=100.0)

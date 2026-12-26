@@ -236,10 +236,13 @@ impl PolygonChoice {
             return Err("There is no layer with polygons on the map");
         };
         self.layer = Some(layer.layer);
-        choice(ui, "Layer:", &layer.name, |ui| {
-            for layer in layers {
-                ui.selectable_value(&mut self.layer, Some(layer.layer), &layer.name);
-            }
+        // The panels that show it have a "Layer:" of their own.
+        ui.push_id("polygons", |ui| {
+            choice(ui, "Layer:", &layer.name, |ui| {
+                for layer in layers {
+                    ui.selectable_value(&mut self.layer, Some(layer.layer), &layer.name);
+                }
+            });
         });
         let Some(layer) = chosen(self.layer) else {
             return Err("There is no layer with polygons on the map");

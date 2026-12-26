@@ -1467,8 +1467,12 @@ fn value_names<'a>(
         .collect()
 }
 
-/// Rows below titles. Only those that are seen are made.
+/// Rows below titles. Only those that are seen are made. Tables below each other scroll and fit their columns each on their own.
 fn show_table(ui: &mut Ui, titles: &[&str], count: usize, row_of: impl Fn(usize) -> Vec<String>) {
+    ui.push_id(titles, |ui| show_rows(ui, titles, count, row_of));
+}
+
+fn show_rows(ui: &mut Ui, titles: &[&str], count: usize, row_of: impl Fn(usize) -> Vec<String>) {
     let height = ui.spacing().interact_size.y;
     egui::ScrollArea::both()
         .id_salt("summed up")

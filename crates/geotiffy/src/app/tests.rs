@@ -48,6 +48,12 @@ mod whole_map;
 /// The app is made in the first frame, since its threads need the context of the window.
 type Window = Harness<'static, Option<App>>;
 
+/// Two widgets with one ID share their state, such as whether a list is open. egui warns of it on the window, by itself only in
+/// debug builds, with a symbol that its font lacks, and the harness panics at that: "No glyph for" U+1F525 is an ID clash.
+fn stop_at_id_clashes(context: &egui::Context) {
+    context.options_mut(|options| options.warn_on_id_clash = true);
+}
+
 fn window() -> Window {
     let mut window = Harness::builder()
         .with_size([1000.0, 700.0])
@@ -55,6 +61,7 @@ fn window() -> Window {
         .build_ui_state(
             |ui, app: &mut Option<App>| {
                 let context = ui.ctx().clone();
+                stop_at_id_clashes(&context);
                 app.get_or_insert_with(|| App::new(&context)).show(ui, None);
             },
             None,
