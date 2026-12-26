@@ -18,6 +18,14 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    run` without `--release` fails `a_formula_over_two_layers_becomes_a_layer` and three other formula tests in `app/tests/analysing.rs`;
    the optimised runs pass, as egui warns only in debug builds. The code (`styling::labelled`, `sources::Pick::choose`) is the same on
    `main`. Fix on its own branch, see the tests fail first, and run the debug suite in full (it stopped at the first failures).
+   **In progress on `fix-analyse-id-clash`:** each panel's content now has a scope of its own (`Panel::show` in `panels.rs`), which
+   fixes those four. The full debug suite then showed more of the same kind, each to fix the same way: the list "Layer:" of
+   `polygon_choice::PolygonChoice::show_layer` (tests `the_polygons_of_a_layer_lose_their_data_...` in `app/tests/editing.rs` and
+   `the_polygons_of_a_layer_are_exported_...` in `app/tests/exporting.rs`), the table of `summing::show_table` (test
+   `zones_of_whole_numbers_...`), and a scroll area in a docked panel with contours (test `contour_lines_are_chosen_under_...`);
+   also `attempt to multiply with overflow` in the test's own arithmetic at `crates/core/tests/flow.rs:372`. Two flow tests in
+   `crates/core/src/flow.rs` take over 60 s without optimising, as CLAUDE.md says of one. To catch clashes in the optimised runs too,
+   consider turning on `warn_on_id_clash` in the tests' window.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
