@@ -2,40 +2,50 @@
 
 ## Phases (current and upcoming)
 
-**Goal (user, 2026-12-12):** cover 90% of what QGIS does, in one program that is easy to run. Rasters first, with a
-release, then vector layers: viewing first, editing and analysis later. The agreed raster features, and which of them
-are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster-features.md).
+**Goal (user, 2026-12-26):** the simplest tool for drone surveyors and photogrammetry to work with GeoTIFFs. A surveyor finishes
+[six jobs](#the-six-jobs) without a manual: check accuracy, measure stockpiles, compare two surveys, clean to bare ground, contours and sections for
+CAD, a page for the client. What helps these comes first.
+
+It takes the place of the goal of 2026-12-12, to cover 90% of what QGIS does, which no longer decides what comes next. What was agreed under it is in
+[docs/qgis-raster-features.md](docs/qgis-raster-features.md), and what is built stays.
 
 **Up next**
 
-The order up to the next release, agreed by the user on 2026-12-20 after a planning pass ([what it found](#done-planning-up-to-the-release)). Each step
-builds what the next needs. Each phase takes the raster features that [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)
+The order up to the next release, agreed by the user on 2026-12-26 for the goal above. It changes that of 2026-12-20
+([what that planning pass found](#done-planning-up-to-the-release)). Each phase takes the raster features that [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; parts 1 and 2 done and merged, part 3 next): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-6. Coming from QGIS: its styles and projects, raster attribute tables.
-7. The georeferencer.
-8. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
-   their layout, and how easy they are to use (the user, 2026-12-22).
-9. Other languages, once the text of the interface has settled.
-10. The review before the release, and 0.2.0.
+4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
+   Not built: part 4, map tiles and opening MBTiles, and part 5, the conversions.
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions): the review of the whole interface
+   that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
+6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
+   only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
+7. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
+8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
+9. The review before the release, and 0.2.0.
 
-**Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
+**Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
-- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. Starts once they accept.
+- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
+  not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
 
 **After the release**
 
+- Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
+- Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
+  ([what is known](#later-3d)). It goes early, as the other main result of photogrammetry.
+- Moved here on 2026-12-26, to be built when users ask: remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
+  styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
 - Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
   ([plan](#planned-python-sdk-concurrent-and-async)). With it, assess where the engine itself would gain from working asynchronously inside (the user,
   2026-12-20).
-- Perhaps glTF and other 3D models, and point clouds, if they make sense to support (the user, 2026-12-20).
+- Perhaps glTF and other 3D models, and a view of point clouds, if they make sense to support (the user, 2026-12-20).
 
 **Performance** (the user, 2026-12-20): the scope keeps growing, and heavy performance improvements are to be planned as phases throughout. Each is
 placed when it is planned.
@@ -1189,6 +1199,126 @@ Progress (on `maps-for-print-6`):
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.
 
+## Planning: the interface, built around surveyors' jobs
+
+Drafted 2026-12-26, on branch `surveyor-plan`. It takes the place of "A review of the whole interface" (the user, 2026-12-22), and gives it an
+aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built.
+
+### The six jobs
+
+| Job | In the window today | What is in the way |
+|---|---|---|
+| Is this survey accurate? | "Analyse", tool "Check against points" | Ends in a CSV, no report |
+| How much is in these stockpiles? | "Analyse", tool "Volume", then "Save report" | Little: the model for the others |
+| What changed since the last flight? | Tools "Cut and fill" and "Line up" | A warning says that the surveys look shifted; lining up is another tool, whose new file then has to be chosen. Ends in a CSV, no report |
+| Clean this surface to bare ground | Tool "What is not ground", then the panel "Edit" twice: the mask, then the surface | Two panels and a mask file in between; only a note says what comes next |
+| Contours and sections for CAD | Tools "Contours" and "Sections across a line" | Two tools far apart in the list |
+| A page for the client | "Layouts" on the toolbar | Starts from an empty page |
+
+### What the code has today (read 2026-12-26, at 25cb24e; the window was not opened for this)
+
+- **Tools are found by their name only.** The list "Tool:" in "Analyse" (`Tool::ALL` in `app/analysing.rs`) is flat and holds 28, of which 23 are
+  offered when the map holds only rasters. Its last entry, "Shape tools", opens a second list of 28 (`app/shaping.rs`). "Analyse" opens on "Histogram".
+- **The way to them is hidden.** "Style", "Analyse", "Edit" and "Export" open only from the "..." menu of a layer (`app/layers.rs`). For a raster it
+  has 16 entries, of which "Table" and "Save as" are always grey, since they are for vector layers.
+- **The toolbar** (`show_buttons` in `app/canvas.rs`) is one row of text buttons, in which "Whole map" and "Decorations" weigh as much as "Measure area".
+  No analysis is on it.
+- **The empty map** says to drop files or choose "Open", and lists those opened last. It does not say what Geotiffy can do.
+- **Results are metric.** Scale bars can be in feet, but nothing gives cubic yards, acres or square feet.
+- **"Settings"** holds one switch (`app/settings_page.rs`).
+- **To build on:** panels dock, float and remember their places (`app/panels.rs`); `core/src/report.rs` holds a report apart from how it is written, and
+  so far only `stockpiles.rs` makes one; layouts have legends, scale bars and PDF.
+
+### Design
+
+1. **Jobs, the way in.** A button "Jobs" beside "File", and the same six on the empty map, in a surveyor's words: "Check accuracy", "Measure
+   stockpiles", "Compare two surveys", "Clean to bare ground", "Contours and sections for CAD", "Make a page to print".
+   - A job opens the panel "Job": its steps from top to bottom, the one at hand open, those done folded with their answer. It asks for the layers it
+     needs by what they are for ("The surface", "The surveyed points"), offers those of the map that fit, and opens files from there.
+   - It asks only what has no safe answer. The rest is under "More", with the values that the tools start with.
+   - **A job is made of the tools there are.** It holds no raster logic and no form of its own where a tool has one, so both stay the same.
+   - A step left halfway keeps what is done; closing the panel loses no file.
+2. **Jobs that are joined up, and end in something to hand over.**
+   - "Compare two surveys": when they look shifted, "Line them up" is a step of the job, whose result is used from there on. Never without asking.
+   - "Clean to bare ground": suggests what stands on the ground, shows it to be corrected with the brush, and writes the ground to a new file. The mask is
+     a step, not a file to look after.
+   - Reports, as that of the stockpiles, for accuracy and for change: one HTML file, from `report.rs`. Also for the command line and Python.
+   - "Make a page to print" starts from a page with the map, its legend, scale bar, north arrow and title in place.
+3. **All tools, easier to find.** "Tool:" gets a field to search, by name and by words people use ("DTM", "cut", "hydrology"), and headings:
+
+   | Heading | Tools |
+   |---|---|
+   | Measure and check | Volume, Cut and fill, Check against points, Profile along a line, Sections across a line, Compare, Line up |
+   | Ground | Contours, Terrain, What is not ground, Around each pixel |
+   | Water and sight | Fill with water, Water flow, Viewshed |
+   | Values and classes | Histogram, Count values, Zones, Calculate, Reclassify, Remove small patches, Polygons, Colours of the style |
+   | From points and shapes | Interpolate, Heatmap, Line density, Rasterize, Distance, Shape tools |
+
+   The shape tools get headings too: Shapes, Two layers, Joins and counts, Values of a raster. No tool is removed, and names stay where they are clear.
+4. **Layers and toolbar.** A click on a row chooses the layer, and "Style", "Analyse", "Edit" and "Export" stand under it as buttons ("Table" for
+   a vector layer). The menu keeps what is used less, without entries that are always grey. On the toolbar: "File", "Jobs", the view ("Zoom to all",
+   "Back", "Forward", "3D", "Split"), "Measure" (length or area), "Layouts", and "View" with the rest ("Actual size", "Bookmarks", "Whole map",
+   "Decorations", "Background").
+5. **Units and settings.** "Units:" in "Settings": metric, or US (feet, square feet and acres, cubic yards, US tons), for lengths, areas, volumes and
+   weights in the window and in reports. The numbers are converted when shown: files, JSON and Python keep their units, since scripts depend on them.
+   Which foot is meant (US survey or international) is said wherever it matters. "Settings" gets sections: "Units", "Files", "Map".
+
+3D: jobs work over the ground as the tools do, and the chosen layer is the same in both views.
+
+### Parts (proposed order)
+
+1. Layers and toolbar (4), and the list of tools (3): what everything else opens from.
+2. The panel "Job" with "Measure stockpiles", the job that is nearly whole today, as the trial of the design. **The user tries it before the others are built.**
+3. "Check accuracy" and "Compare two surveys", with their reports.
+4. "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print".
+5. Units and settings.
+6. The review of the whole: every place by keyboard alone, at a small window and at 200%, in light and dark; then the README, by job.
+
+### How it is judged
+
+- For each job: from an empty map to the file handed over, count the clicks and the fields that must be filled in, before and after.
+  Measured in part 1 for the window as it is.
+- Best of all, two or three surveyors who do not know Geotiffy try the jobs on their own data, without help. Finding them is the user's; the
+  notes hold no names, places or data of theirs.
+
+### What can go wrong (each gets a test)
+
+- A layer that a job uses is removed, reloaded or edited halfway: the step says so, and later steps are asked again.
+- Units: a volume shown in cubic yards is that of the CSV in cubic metres, converted once; heights whose band is in feet are not converted twice.
+- A search that finds nothing says so; every tool is found by its own name.
+- Panels of an earlier version, kept in the settings, open where they were, and the new one has a place.
+- Two widgets that share an ID, as in "Analyse" before: the window tests stop at one.
+- A job gives other numbers than its tool: both are run in one test and compared.
+
+### Decided by the user, 2026-12-26
+
+1. **A job is steps in a panel beside the map,** not a window of its own and not only a shortcut to a tool.
+2. **Reports for accuracy and change belong to this phase.**
+3. **Units follow the system's region at first:** US units where it is the United States, metric elsewhere; "Settings" changes them.
+
+## Request: DJI missions and flight planning
+
+The user's request (2026-12-23, for later): DJI WPML in KMZ files, for better editing and writing of KMZ, and with it route planning for drone
+flights, mirrored from the open-source web mission planner that the user owns. Placed on 2026-12-26 with the user, in two parts. Not designed yet.
+
+**What the code has today** (read 2026-12-26): nothing reads or writes WPML. Saving a KMZ keeps every file in it that the edit does not change
+(`a_kmz_keeps_every_other_file_in_it` in `crates/core/tests/editing_features.rs`, with a made-up `wpmz/waylines.wpml`). A KMZ without a KML at its top
+is refused (`features/markup.rs`: "it holds no KML at its top").
+
+**To check first, all from training knowledge:** that DJI keeps `template.kml` and `waylines.wpml` in the folder `wpmz`, with no KML at the top, so that a
+real mission is refused today; and that heights are given relative to takeoff, to the ground or to the ellipsoid. From DJI's documentation of WPML
+and a real file.
+
+1. **Open missions** (before 0.2.0, small, after "Height systems"): the route and waypoints as a layer that is only read, on the map and over the
+   ground in 3D. What its heights are relative to is always shown, and a height that cannot be placed is not guessed.
+2. **Plan flights** (after 0.2.0, a large phase of its own): draw a survey area, follow the terrain of a raster, write a mission. It widens the goal from
+   working with GeoTIFFs to preparing the flight.
+   - **Safety:** a drone flies what is written. A wrong height reference can fly it into the ground, so each mission is read back and compared,
+     and its lowest height above the terrain is shown before it is saved.
+
+**Needed from the user when it is planned:** the mission planner's repository and its licence, and a mission exported by DJI's software. That file holds
+real places: it stays in `data/`, and the tests write their own.
+
 ## Request: a tag line
 
 The user's request (2026-12-26, from `new.md`): a tag line along the lines of "better than basic support for GeoTIFF formats on all
@@ -1502,7 +1632,7 @@ becomes the message "the operation failed on feature N", never a crash.
   metres that GeoJSON turns into degrees.
 - **Writers of our own for KML, KMZ, GPX and CSV** (the user, 2026-12-23). They keep everything of the original file that the edit did not
   change: a KML's styles, folders, overlays and elements our reader passes over stay as they were, and only the features changed are
-  written anew; a KMZ keeps its pictures and every other file in it, such as a DJI mission's WPML (see "Open decisions"). GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
+  written anew; a KMZ keeps its pictures and every other file in it, such as a DJI mission's WPML ([request](#request-dji-missions-and-flight-planning)). GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
   extensions, and a CSV holds points only: what does not fit is said before saving.
 - **Selection** lives with the layer in the window, drawn over the map and in 3D. Every tool takes "Only the selected features" when there are
   some; the command line takes `--where <expression>`, and Python a list of rows or the expression.
@@ -2468,7 +2598,7 @@ Each part works in the window, the command line and Python, from one engine, by 
    the surface gives a mask of what stands above the ground: buildings, trees, machines. The user corrects it with the brush, and "Filled
    from around them" then gives the bare ground. The last part of this phase, built alone (the user's decision).
 
-**Left for the review of the interface (Up next, 9):** grouping the list "Tool:", which grows to 21 with part 2.
+**Left for the [review of the interface](#planning-the-interface-built-around-surveyors-jobs):** grouping the list "Tool:", which grows to 21 with part 2.
 
 **3D:** every result is a raster or a vector layer, which the 3D view already drapes; the spikes found in part 3 are drawn over the ground
 as other marks are. Nothing is built twice.
@@ -2837,7 +2967,7 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
      bands, compression) and the record: tool, settings, date, files read, and the steps before.
    - **A settings page,** new, for what is each user's own: the window has reached the point where it needs one. The switch "Record how
      files are made" goes there, in a section that fits it. The page keeps what `Settings` (`app/settings.rs`) keeps, on this computer
-     only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 9).
+     only. Where the page opens from, and its other sections, are for the [review of the whole interface](#planning-the-interface-built-around-surveyors-jobs).
    - **Settings in words:** each tool describes its own options in the engine, the same from the window, the command line and Python
      (the formula, the coordinate system, the pixel size, the compression and so on). About 16 commands write rasters.
 
@@ -6847,10 +6977,6 @@ QGIS is GPL-2.0 and this program is MIT or Apache-2.0: follow its behaviour, but
   - **For WebODM the better way** is a plugin that runs Geotiffy on the server, beside the files, through the Python SDK: WebODM's plugins can bring Python
     packages, pages and background jobs. The browser then only shows pictures and sends what was drawn. So the SDK should need no window, draw any part
     of a map to a picture, and make every edit that the window makes.
-- DJI WPML in KMZ files, for better editing and writing of KMZ, and with it route planning for drone flights (the user, 2026-12-23, for
-  later): to be reviewed, and the route planning mirrored from the open-source web mission planner the user owns (which project, and its
-  licence, to be given when it is planned). Not placed yet. Until then the KMZ writer of the vector phase keeps every file of a KMZ that it
-  does not change, such as the `wpmz` folder of a DJI mission (from training knowledge, to be checked), so that no mission is lost on saving.
 - WebP, LZMA and JPEG XL compression, each of which needs one more library (after the first release: JPEG XL and WebP files
   are marked "Later" in the feature list).
 

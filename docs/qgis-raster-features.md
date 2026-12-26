@@ -145,7 +145,8 @@ yet, and the Rust `gdal` crate does not offer them: reaching them takes a small 
 
 ## Where the features marked "Later" go
 
-Agreed by the user on 2026-12-20, with all of them in the next release. The 39 rows go to the phases of
+Agreed by the user on 2026-12-20, with all of them in the next release. Changed on 2026-12-26: remote files with WMS and WMTS, coming from QGIS,
+the georeferencer and other languages come after it. The 39 rows go to the phases of
 [upcoming-changes.md](../upcoming-changes.md) where they are first needed, or to six new phases.
 
 | Phase | Features | 3D |
