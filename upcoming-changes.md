@@ -19,9 +19,11 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
+   - **To fix first, on its own branch** (seen in the code on 2026-12-26, not yet reproduced): a layout is previewed and printed from the files as
+     they are on the disk (`current_project`), and "Layouts" does not say so when a layer has edits that are not saved. The page then lacks them.
 4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
-   Next: part 4, map tiles and opening MBTiles, which ends the phase. Part 5, the conversions, is moved to after the release.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions): the review of the whole interface
+   Next: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is ready to build): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
 6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
    only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
@@ -543,7 +545,63 @@ By the user, 2026-12-26:
   - 36 million pixels take 2 s as JPEG or Imagine, 4 s as a GeoPackage of heights, 17 s as PNG, 27 s as WebP, 16 s as an ASCII grid and 27 s
     as XYZ text (1.1 GB), each read back.
   - On Windows 1709 tests pass, and 262 of Python; on Linux 1706 and 274. The program is 99.0 MB, 0.4 MB more.
-- Next: part 4, map tiles, and opening MBTiles.
+- Next: part 4, map tiles, and opening MBTiles ([its plan](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Nothing of it is built.
+
+### Plan of part 4: map tiles, and opening MBTiles (2026-12-26)
+
+Read for it: `map_picture.rs`, `labels.rs`, `project.rs`, `basemap.rs`, `new_file.rs`, and the MBTiles reader of GDAL 3.13.4. It needs no new
+library and no decision.
+
+**What the code showed, and what follows from it**
+
+- **Colours:** a style whose range is "of the view" finds it from the area drawn (`find_ranges`). Drawn tile by tile, each tile would get colours of its own. So
+  the ranges are found once, for the whole map, and used at every level.
+- **Labels are cut at the edge of a picture:** `is_in_picture` only asks whether a label touches it. Drawing larger areas makes this rarer but does not end it. So a level
+  is labelled in regions of at most 16,384 x 16,384 pixels, one after the other: a label that reaches from one region into the next is drawn in both and keeps
+  its place there, and none may reach back into a region that is finished. A survey of 800 m at 5 cm is one region.
+- **At most 2,000 labels are placed in a picture** (`MOST`). That is meant for a screen, so for a region it grows with the area.
+- **Scales of layers:** the scale of a level is worked out once, at the middle of the map. Otherwise a layer could be there in one region and not in the next.
+- **GDAL's writer of MBTiles does not fit:** it takes one raster and shrinks it for the coarser levels, so lines and labels would shrink too. The
+  file is a small SQLite database, so its tables are written by us, through GDAL's SQLite driver, which is built in.
+
+**The maker** (`crates/core/src/map_tiles.rs`), for a project or one file:
+
+1. The map is placed in Web Mercator (EPSG:3857). A map without a coordinate system is refused. Basemaps are left out, and the result says so. So
+   are decorations: a scale bar or title would be repeated or cut.
+2. Levels: the finest is the one whose pixels are closest to those of the finest raster, the coarsest the one where the map fits in one tile. At most
+   level 22, which is as far as GDAL reads. Maps of vectors only start with a finest level of 18.
+3. The number of tiles is counted, and refused above 1 million. The size is estimated from a few tiles that are really drawn, and is called an estimate.
+4. Each level is drawn in rows of tiles, at most 16,384 pixels wide, and cut up. Drawing uses one thread, as now; packing the tiles uses all (`join_all`).
+   Tiles with nothing in them are not written.
+5. **256 or 512 pixels:** a tile of 512 covers the same ground twice as finely, with lines and letters twice as large, for screens of high density.
+6. **PNG** (at first), **JPEG** (white where the map is see-through) or **WebP**, the last two with `--quality`.
+7. Read back: the count for each level, and that every tile opens with its size, before the result gets its name.
+
+**The results**
+
+- **A folder** `{z}/{x}/{y}.png` with `tiles.json` (TileJSON: area, levels, name), rows counted from the north. It is written beside the target and renamed when
+  complete. **An existing folder with anything in it is refused, also with `--overwrite`:** replacing it could delete files that are not ours.
+- **One `.mbtiles` file,** rows counted from the south as its specification asks, through `new_file.rs` like every other file.
+
+**Where:** `geotiffy tiles <file or project> <result>` with `--levels 14-21`, `--format`, `--tile-size`, `--quality`, `--theme`; Python `save_tiles` of a project and a
+raster; in the window "Save map tiles" below "Save picture" in the menu "File", with the count and estimate above the button. Edits that are not saved are
+not in the tiles, since a project names its files as they are on the disk: the form says so and names the layers, as the fix for layouts will.
+
+**Opening `.mbtiles`:** GDAL's driver is switched on, which needs its driver for vector tiles (`OGR_ENABLE_DRIVER_MVT`) built too. That one is never offered a
+file. The result is a raster of four bands with its levels as overviews, only read. A file of vector tiles gets a message of ours, since GDAL gives none.
+
+**Order:** opening first (small, and it then reads what the maker writes), the maker with the command line, Python, the window, documents. Measured: what the
+program grows by, and the time and size for 36 million pixels in each format.
+
+**What can go wrong (each gets a test)**
+
+- Tiles put together again are the picture of the whole level, within a tolerance; so are the colours of a style whose range is of the view.
+- A label across two regions is whole (with small regions, set in the test).
+- Rows: a mark in the north of the map is in the north of both results; GDAL places the MBTiles where the map is.
+- Stopped halfway or a full disk: nothing under the final name, no folder left.
+- A folder with a file of the user's is left as it was.
+- A damaged `.mbtiles`: tiles of another size than the first, levels above 22, no tiles, a tile that claims to be huge. A message, no crash and no large allocation.
+- A basemap in the map: no tile of it in the result, and nothing is downloaded.
 
 ## Planning: maps for print
 
@@ -1274,6 +1332,33 @@ aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built
 4. "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print".
 5. Units and settings.
 6. The review of the whole: every place by keyboard alone, at a small window and at 200%, in light and dark; then the README, by job.
+
+### Plan of part 1: layers, toolbar and the list of tools (2026-12-26)
+
+The draft above was checked against the code on 2026-12-26: its counts hold (28 tools, all under a heading; 16 entries in the menu of a raster).
+No decision is open for this part.
+
+1. **Before anything changes:** the clicks and fields of the six jobs are counted in the real window, on synthetic files, and written here.
+2. **The chosen layer.** There is none today: each panel has its own. A click on the name of a row chooses it, and a layer just opened is chosen. Kept
+   in the window, not in projects.
+   - The panel "Style" follows the chosen layer. "Analyse", "Edit" and "Export" hold forms that may be half filled in, so they change only when
+     their button is pressed.
+   - Dragging stays on the handle, so a click never moves a layer.
+3. **Buttons under the chosen row:** "Style", "Analyse", "Edit", "Export" ("Make a file" for a live layer); "Table" in place of "Export" for a vector layer. They leave the
+   "..." menu, which keeps the rest and loses what is always grey. For screen readers and tests each names its layer ("Style of hills"), since
+   the panels have the same titles.
+4. **The toolbar** as in the design, without "Jobs", which comes with part 2. "Measure" and "View" become menus, whose buttons show when something in them is on.
+5. **The list "Tool:"** gets the field to search and the headings. A search also finds the shape tools and opens them directly. Words people use are
+   kept beside each tool's name in `analysing.rs` and `shaping.rs`. Arrow keys and Enter choose; Escape closes.
+
+**What it costs in tests:** about 130 places in the window tests open a layer's menu by "More for ...", and the scripts of `check-window` do too. Those that go on to
+"Style", "Analyse", "Edit" or "Export" are moved to one helper first, on the window as it is, so that the change itself touches one place.
+
+**Tests:** choosing a row and what follows it; a chosen layer that is removed; every tool found by its own name and by its words; a search without results; each
+tool under exactly one heading; the whole by keyboard; a window 800 wide, where the toolbar must not cut a button off.
+
+**To mind for part 3:** a report on accuracy would state height differences between a surface and points that may not have the same zero. Until "Height systems"
+is built, the report says which systems the two files name, or that they name none.
 
 ### How it is judged
 
