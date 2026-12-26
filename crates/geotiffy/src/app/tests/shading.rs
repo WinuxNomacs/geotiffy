@@ -233,3 +233,33 @@ fn a_project_keeps_which_layer_shades_another_also_while_a_file_of_them_is_missi
         rename(&moved, &place);
     }
 }
+
+/// Its own light and that of the other layer have the same names in the panel.
+#[test]
+fn a_relief_shaded_by_another_layer_has_a_light_of_its_own() {
+    let (_folder, mut window) = colours_and_heights();
+    open_style(&mut window);
+    choose(&mut window, "Show as:", "Relief (hillshade)");
+    shade_with(&mut window, "heights");
+    let lists = |window: &Window| {
+        (window.get_all_by_role_and_label(egui::Role::ComboBox, "Light:")).count()
+    };
+    assert_eq!(lists(&window), 2);
+    let last = window.get_all_by_role_and_label(egui::Role::ComboBox, "Light:");
+    last.last().unwrap().scroll_to_me();
+    window.run_steps(4);
+    let last = window.get_all_by_role_and_label(egui::Role::ComboBox, "Light:");
+    last.last().unwrap().click();
+    window.run_steps(4);
+    // One list is open, so its entries are there once.
+    (window.get_by_role_and_label(egui::Role::Button, "From several sides")).click();
+    window.run_steps(2);
+    wait(&mut window, "the style", is_quiet);
+
+    let (_, shade) = shade_of(&mut window, "colours").unwrap();
+    assert!(shade.light.from_several_sides);
+    let Colours::Relief { light, .. } = style(&mut window, 0).colours else {
+        panic!("not a relief");
+    };
+    assert!(!light.from_several_sides);
+}

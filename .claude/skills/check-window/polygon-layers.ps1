@@ -12,6 +12,8 @@ try {
   Press 'Measure'; Start-Sleep 3; [Shot]::Save($h,"$Out\volume-layer.png")
   Press 'More for hills'; Press 'Export'; Choose 'Keep:' 'The polygons of a layer'; Start-Sleep 2
   [Shot]::Save($h,"$Out\export-layer.png")
+  # Below two other panels, "Edit" has no room to show "Change:".
+  Press 'Close the panel Analyse'; Press 'Close the panel Export'
   Press 'More for hills'; Press 'Edit'; Choose 'Change:' 'The polygons of a layer'; Start-Sleep 2
   [Shot]::Save($h,"$Out\edit-layer.png")
 } catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

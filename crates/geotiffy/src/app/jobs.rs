@@ -241,11 +241,24 @@ pub struct Progress {
     /// The bits of a number from 0 to 1.
     done: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
+    /// The job waits until it is stopped.
+    #[cfg(test)]
+    held: Arc<AtomicBool>,
 }
 
 impl Progress {
+    /// Keeps the job from ending before a test stops it, however slow the window is.
+    #[cfg(test)]
+    pub fn hold(&self) {
+        self.held.store(true, Ordering::Relaxed);
+    }
+
     pub fn report(&self, done: f64) -> ControlFlow<()> {
         self.done.store(done.to_bits(), Ordering::Relaxed);
+        #[cfg(test)]
+        while self.held.load(Ordering::Relaxed) && !self.is_stopping() {
+            thread::sleep(Duration::from_millis(1));
+        }
         match self.is_stopping() {
             true => ControlFlow::Break(()),
             false => ControlFlow::Continue(()),

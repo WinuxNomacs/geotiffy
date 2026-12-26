@@ -28,6 +28,7 @@ fn in_3d(paths: &[&Path], state: eframe::egui_wgpu::RenderState, size: [f32; 2])
         .build_ui_state(
             |ui, app: &mut Option<App>| {
                 let context = ui.ctx().clone();
+                stop_at_id_clashes(&context);
                 app.get_or_insert_with(|| App::new(&context)).show(ui, None);
             },
             None,

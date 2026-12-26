@@ -369,12 +369,11 @@ fn streams_basins_and_their_outlines_are_written_where_the_layer_lies() {
                     (x, y.wrapping_sub(1)),
                 ];
                 for (x, y) in sides {
+                    if x >= size.0 || y >= size.1 {
+                        continue;
+                    }
                     let next = y * size.0 + x;
-                    if x < size.0
-                        && y < size.1
-                        && !seen[next]
-                        && basins.values[next] == basin as f64
-                    {
+                    if !seen[next] && basins.values[next] == basin as f64 {
                         seen[next] = true;
                         open.push(next);
                     }

@@ -121,6 +121,12 @@ impl Panel {
         let top = ui.cursor().top();
         self.header(ui, window);
         let height = height - (ui.cursor().top() - top);
+        // A scope of its own: panels side by side share their parent's, so the same label in two of them, such as
+        // "Layer:" in "Analyse" and in "Export", would be one widget to egui, with one list.
+        let name = self.name;
+        let show = &mut |ui: &mut Ui| {
+            ui.push_id(("panel", name), |ui| show(ui));
+        };
         if self.fills {
             let size = vec2(ui.available_width(), height.max(60.0));
             ui.allocate_ui(size, |ui| {

@@ -123,9 +123,7 @@ fn stopped_overviews_can_be_built_after_all() {
     let (folder, path) = file(test_files::write_survey);
     let mut window = window();
     app(&mut window).waiting.push_back(path);
-    wait(&mut window, "the first overviews", |app| {
-        app.building.is_some()
-    });
+    hold_overviews(&mut window);
     click(&mut window, "Stop");
     wait(&mut window, "the end", is_quiet);
     window.get_by_label_contains("building them was stopped");

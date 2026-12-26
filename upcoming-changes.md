@@ -13,11 +13,7 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Fix: two lists of the same label in the panel "Analyse" (such as "Layer:" twice) share one ID in egui, so they share the state of
-   their lists, and a debug build stops on the warning egui paints for it (a symbol of fire, U+1F525, that the font lacks). Found 2026-12-26: `cargo nextest
-   run` without `--release` fails `a_formula_over_two_layers_becomes_a_layer` and three other formula tests in `app/tests/analysing.rs`;
-   the optimised runs pass, as egui warns only in debug builds. The code (`styling::labelled`, `sources::Pick::choose`) is the same on
-   `main`. Fix on its own branch, see the tests fail first, and run the debug suite in full (it stopped at the first failures).
+1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
@@ -61,6 +57,15 @@ between two surveys" with the user: planned, with the user's two decisions ([pla
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
+
+- Fix: widgets that shared an ID in egui, and so their state (2026-12-26, branch `fix-analyse-id-clash`). Scopes of their own have: each panel
+  (`panels.rs`), the list of polygon layers (`polygon_choice.rs`), each table of "Sum up" (`summing.rs`), the handles of each channel, which
+  clashed where two channels show the same band, and the light of "Shade with:" beside that of a relief (both `styling.rs`; test
+  `a_relief_shaded_by_another_layer_has_a_light_of_its_own`). The window tests turn on egui's warning in every build (`stop_at_id_clashes` in
+  `app/tests.rs`), so the optimised runs fail on a new clash. Also fixed: an overflow in a test's own arithmetic (`crates/core/tests/flow.rs`),
+  and three tests that stopped the building of overviews, which in a slow window ended first (`hold_overviews`). Full suites passed on Windows
+  (1660) and in el9 (1657); the real window was checked. The debug suite passes but for
+  `streams_and_basins_come_out_the_same_in_tiles_of_any_size`, which passes the limit of 60 s beside the others, and takes 8 s alone.
 
 - Maps for print (2026-12-26, branches `maps-for-print` to `maps-for-print-6`, [plan and decisions](#planning-maps-for-print)), in six
   parts: decorations on the map, 3D outside the window, legends in the core and the layout model, the designer (the page "Layouts"),
