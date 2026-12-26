@@ -16,7 +16,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; part 1 done, part 2 being checked): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26, branch `more-formats`; parts 1 and 2 done and merged, part 3 next): JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 6. Coming from QGIS: its styles and projects, raster attribute tables.
 7. The georeferencer.
@@ -512,13 +512,13 @@ By the user, 2026-12-26:
     `webp-lossless` in the command line and Python. Edits of a lossy file change only the blocks they touch, a lossless one stays lossless.
   - Tests: `formats.rs`, `exporting.rs`, `editing/saving.rs`, `geopackages.rs` in `crates/core/tests`, the program's `command_line.rs` and
     `app/tests`, and Python's `test_editing.py` and `test_tools.py`.
-- **Part 2, JPEG 2000 and JPEG XL: built, 2026-12-26** (same branch). Being checked: the full suites, Python, the real window.
+- **Part 2, JPEG 2000 and JPEG XL: done, 2026-12-26.** The real window shows both kinds.
   - 22 synthetic files compared with OpenJPEG and libjxl: the lossless ones the same (signed, 12 bits, 6 bands, odd tiles, big-endian,
     strips, separate planes), the lossy one at most 1 apart; places, coordinate systems and smaller levels the same.
   - 10980 x 10980 pixels of 16 bits: opened in 0.02 s, a small view in 0.18 s, read whole in 1.8 s (OpenJPEG 1.1 s with all threads,
     12.2 s with one). Read in order, the next tiles are decoded ahead on all processors.
   - A file without tiles is refused from 1 GB decoded on, as planned.
-  - On Windows 1679 tests pass, and 261 of Python. The program grew by 3.5 MB, from 95.0 to 98.5 MB.
+  - On Windows 1679 tests pass, and 261 of Python; on Linux 1676 and 273. The program grew by 3.5 MB, from 95.0 to 98.5 MB.
   - Tests: `decoded.rs`, `live.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs`, Python's
     `test_reading.py` and `test_forked.py`. The files they read are made by `crates/core/tests/data/decoded/make.py`.
 - Next: part 3, saving as other formats, XYZ text and `.hgt`.
