@@ -935,7 +935,16 @@ Progress (on `maps-for-print-5`):
   not converted, the note for 3D left out): a map in UTM half off the page on either side, a map in degrees, and the two without.
   Not yet read by a geospatial PDF reader: this machine has none (the GDAL of rasterio has no PDF driver; no QGIS). The user can open
   a printed PDF in QGIS, Acrobat or Avenza to check it.
-- Next: step 5, `print` to a PDF, the designer's "Export" and Python.
+- **Built, 2026-12-26: step 5, `print` to a PDF, "Export" and Python.** `geotiffy print out.pdf [--jpeg Q]` (`print.rs`, refusing
+  `--jpeg` for a PNG), the dialog "Export" on the page "Layouts" (resolution, a tick "JPEG pictures in a PDF" and its quality; the file
+  dialog offers PDF first and PNG, and goes by the name: `saving::page_name`), and Python's `project.print("out.pdf", jpeg=85)`, read
+  back in its tests with pypdf 7.4.2 (the text with a letter the font lacks, the viewport, the kinds of pictures). Found on the way: the
+  system of the EPSG register (`registered` in `crs.rs`) comes out in other words (WKT without some AUTHORITY) in a thread that has used
+  PROJ before than in a new one, so the same page gave other bytes in the window's job thread; the WKT of a viewport is now written
+  from the file's own definition. Other uses of `reference()` may differ the same way between threads (the same system, other words):
+  not looked into further. The page size: Annex C of ISO 32000 says pages should be at most 14,400 units a side, and 5000 mm is 14,173
+  points, so no `UserUnit` is needed (read 2026-12-26 at kb.datalogics.com and pdfa.org, which says PDF 2.0 sets no limit).
+- Next: step 6, the docs (written with step 5), check-window, the full suites and the merge.
 
 ## Request: a tag line
 

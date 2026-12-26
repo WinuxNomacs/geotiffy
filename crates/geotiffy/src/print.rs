@@ -11,7 +11,7 @@ use crate::output;
 pub struct Arguments {
     /// The project whose layout to print. It is only read
     project: PathBuf,
-    /// The PNG file to write
+    /// The file to write: a PDF when its name ends in .pdf, else a PNG picture
     result: PathBuf,
     /// The layout to print, by its name. It may be left out when the project has only one
     #[arg(long, value_name = "NAME")]
@@ -20,6 +20,10 @@ pub struct Arguments {
     #[arg(long, value_name = "DOTS", default_value_t = USUAL_DOTS_PER_INCH,
         value_parser = clap::value_parser!(u32).range(i64::from(*DOTS_PER_INCH.start())..=i64::from(*DOTS_PER_INCH.end())))]
     dpi: u32,
+    /// Make the pictures of maps in a PDF JPEG, of this quality from 1 to 100, which makes the file smaller. They are
+    /// lossless without it
+    #[arg(long, value_name = "QUALITY", value_parser = clap::value_parser!(u8).range(1..=100))]
+    jpeg: Option<u8>,
     /// Open the files of the project that lie on other computers, which Windows offers your login. Only for a project
     /// you trust
     #[arg(long)]
@@ -32,8 +36,10 @@ pub struct Arguments {
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let is_pdf =
         (arguments.result.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"));
-    if is_pdf {
-        return Err("PDF is not made yet, only PNG: give a result whose name ends in .png".into());
+    if arguments.jpeg.is_some() && !is_pdf {
+        return Err(
+            "--jpeg is only for a PDF, whose name ends in .pdf: a PNG picture is lossless".into(),
+        );
     }
     let project = Project::load(&arguments.project)?;
     let computers = project.other_computers(&std::path::absolute(&arguments.project)?);
@@ -79,31 +85,44 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         web: &web,
         own,
         in_3d: Some(&in_3d),
-        jpeg: None,
+        jpeg: arguments.jpeg,
     };
     let go_on = &mut |_| ControlFlow::Continue(());
-    let printed = project.print(&layout, &printing, go_on)?;
     let sources: Vec<&Path> = [arguments.project.as_path()]
         .into_iter()
         .chain(project.files())
         .collect();
-    let drawing = &printed.drawing;
-    (drawing.picture).save_png_credited(
-        &arguments.result,
-        &sources,
-        arguments.overwrite,
-        &printed.credits,
-    )?;
-    for note in &printed.notes {
+    let (credits, notes, is_rough) = if is_pdf {
+        let printed = project.print_pdf(
+            &layout,
+            &arguments.result,
+            &sources,
+            arguments.overwrite,
+            &printing,
+            go_on,
+        )?;
+        (printed.credits, printed.notes, printed.is_rough)
+    } else {
+        let printed = project.print(&layout, &printing, go_on)?;
+        let drawing = &printed.drawing;
+        (drawing.picture).save_png_credited(
+            &arguments.result,
+            &sources,
+            arguments.overwrite,
+            &printed.credits,
+        )?;
+        (printed.credits, printed.notes, drawing.is_rough)
+    };
+    for note in &notes {
         output::note(note);
     }
-    if !printed.credits.is_empty() {
+    if !credits.is_empty() {
         output::note(format_args!(
             "the page shows map tiles: credit \"{}\" wherever it is shown",
-            printed.credits.join("; ")
+            credits.join("; ")
         ));
     }
-    if drawing.is_rough {
+    if is_rough {
         output::note(
             "drawn roughly, from samples, since a file is large and has no overviews. `geotiffy overviews` builds them",
         );

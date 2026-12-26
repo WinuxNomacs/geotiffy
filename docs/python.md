@@ -784,7 +784,7 @@ printed.save_picture("printed.png", 2000)
   `geotiffy.IncompletePicture`. Earlier versions of Geotiffy refuse a project with decorations.
 
 A layout is a page to print: maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle of the page. The
-project keeps its layouts by their names, and `print` writes the page of one as a PNG picture:
+project keeps its layouts by their names, and `print` writes the page of one as a PDF or a PNG picture:
 
 ```python
 paged = geotiffy.Project([geotiffy.Layer("fields.geojson"), geotiffy.Layer("surface.tif")])
@@ -795,6 +795,7 @@ paged.layouts["Site"] = geotiffy.Layout(geotiffy.Page("A4", landscape=True), [
     geotiffy.NorthArrowItem(rectangle=(243, 160, 20, 20)),
     geotiffy.TextItem(rectangle=(220, 185, 67, 15), text="Surveyed {date}\n{scale}", frame=geotiffy.Frame()),
 ])
+paged.print("page.pdf")                     # lines and text sharp at any size, the map placed on the earth
 paged.print("page.png", dpi=150)
 ```
 
@@ -813,8 +814,11 @@ paged.print("page.png", dpi=150)
 - `TextItem(text, size=12, align="left", colour="#212121", map=None)`, in points, fills in `{date}` (the computer's date),
   `{project}` (the name of the file the project was read from or last written to), and `{scale}` and `{crs}` of its map item, the
   first when `map` names none.
-- `print(path, layout=None, dpi=300, overwrite=False)` prints the layout of that name; a project with one layout needs none. `dpi` goes
-  from 72 to 600. What it names that the project lacks, a view, a bookmark, a theme, a map item or a file, is a `geotiffy.Error` that
+- `print(path, layout=None, dpi=300, jpeg=None, overwrite=False)` prints the layout of that name; a project with one layout needs none.
+  A path ending in `.pdf` makes a PDF, any other a PNG. `dpi` goes from 72 to 600: in a PDF it is the resolution of the pictures of
+  rasters, basemaps and 3D views, while lines, shapes and text are written as such and copy as written. `jpeg=85`, for a PDF, makes those
+  pictures JPEG of that quality (1 to 100), for a smaller file. Each map item seen from above in a coordinate system is placed on the
+  earth, as ISO 32000-2 describes, for readers that know of it. What it names that the project lacks, a view, a bookmark, a theme, a map item or a file, is a `geotiffy.Error` that
   names the item. Lines, points and labels are as many points wide on paper as their style gives pixels, and what cannot be drawn as asked
   is said in an `IncompletePicture` warning. Earlier versions of Geotiffy refuse a project with layouts.
 

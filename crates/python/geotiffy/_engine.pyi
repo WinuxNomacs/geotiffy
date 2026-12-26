@@ -374,7 +374,14 @@ def save_project_picture(
     view: int | None = None,
 ) -> tuple[bool, list[str]]: ...
 def print_project(
-    project: _Project, layout: str, file: str, dots_per_inch: int, overwrite: bool, date: str, name: str
+    project: _Project,
+    layout: str,
+    file: str,
+    dots_per_inch: int,
+    jpeg: int | None,
+    overwrite: bool,
+    date: str,
+    name: str,
 ) -> tuple[bool, list[str]]: ...
 
 # Those that make a raster return a sentence when places in it can be off.

@@ -205,7 +205,9 @@ impl Crs {
                 .collect(),
             is_projected,
             epsg: self.epsg,
-            wkt: reference.to_wkt()?,
+            // From the definition itself: the system of the register, which `reference` may give, comes out in other words in
+            // a thread that has used PROJ before than in a new one, and the same page must give the same file.
+            wkt: SpatialRef::from_definition(self.definition()?)?.to_wkt()?,
         })
     }
 }

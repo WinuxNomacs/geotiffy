@@ -1808,9 +1808,34 @@ fn print_writes_the_page_of_a_layout_of_a_project_and_names_what_it_cannot_print
     let (code, errors) = print("none.geotiffy", "no.png", &[]);
     assert_eq!(code, Some(1));
     assert!(errors.contains("has no layouts"), "{errors}");
-    let (code, errors) = print("map.geotiffy", "no.pdf", &[]);
+    // A name ending in .pdf makes a PDF, whose map is placed on the earth, with lossless pictures unless JPEG is asked.
+    assert_eq!(
+        print("map.geotiffy", "page.pdf", &["--dpi", "72"]),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        print(
+            "map.geotiffy",
+            "small.PDF",
+            &["--dpi", "72", "--jpeg", "80"]
+        ),
+        (Some(0), String::new())
+    );
+    let contains =
+        |bytes: &[u8], what: &str| bytes.windows(what.len()).any(|it| it == what.as_bytes());
+    let (lossless, small) = (read("page.pdf"), read("small.PDF"));
+    assert!(lossless.starts_with(b"%PDF-") && small.starts_with(b"%PDF-"));
+    assert!(contains(&lossless, "/Subtype /GEO") && contains(&small, "/Subtype /GEO"));
+    assert!(!contains(&lossless, "DCTDecode") && contains(&small, "DCTDecode"));
+    let (code, errors) = print("map.geotiffy", "page.pdf", &["--dpi", "72"]);
     assert_eq!(code, Some(1));
-    assert!(errors.contains("PDF is not made yet"), "{errors}");
+    assert!(errors.contains("exists"), "{errors}");
+    let (code, errors) = print("map.geotiffy", "no.png", &["--jpeg", "80"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--jpeg is only for a PDF"), "{errors}");
+    let (code, errors) = print("map.geotiffy", "no.pdf", &["--jpeg", "0"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("0 is not in 1..=100"), "{errors}");
     let (code, errors) = print("map.geotiffy", "no.png", &["--dpi", "601"]);
     assert_eq!(code, Some(2));
     assert!(errors.contains("601 is not in 72..=600"), "{errors}");

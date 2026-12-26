@@ -8,7 +8,7 @@ mod previews;
 mod settings;
 mod snapping;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{self, Id, Key, Modifiers, Rect, RichText, Ui, UiBuilder, vec2};
@@ -115,11 +115,20 @@ pub struct Designer {
     renaming: Option<(usize, String)>,
     /// A layout the user is asked about deleting.
     deleting: Option<usize>,
-    /// The dialog "Export", with the resolution chosen.
-    exporting: Option<u32>,
+    /// The dialog "Export", with what is chosen in it.
+    exporting: Option<ExportChoice>,
     /// A picture file being chosen, for a new item or for the item at this place.
     picking: Option<(Option<usize>, Job<Chosen>)>,
     settings: settings::SettingsState,
+}
+
+/// What the dialog "Export" chooses.
+#[derive(Clone, Copy)]
+struct ExportChoice {
+    dots: u32,
+    /// Whether the pictures of maps in a PDF are JPEG, and of what quality.
+    jpeg: bool,
+    quality: u8,
 }
 
 impl Designer {
@@ -384,10 +393,14 @@ impl App {
                 !self.layouts.is_empty() && self.saving.is_none() && !self.is_opening_project();
             let export = ui.add_enabled(can_export, egui::Button::new("Export"));
             if export
-                .on_hover_text("Print the page as a PNG file")
+                .on_hover_text("Print the page as a PDF or PNG file")
                 .clicked()
             {
-                self.designer.exporting = Some(geotiffy_core::USUAL_DOTS_PER_INCH);
+                self.designer.exporting = Some(ExportChoice {
+                    dots: geotiffy_core::USUAL_DOTS_PER_INCH,
+                    jpeg: false,
+                    quality: 85,
+                });
             }
             ui.separator();
             let undo = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -765,19 +778,22 @@ impl App {
     }
 
     fn show_export_dialog(&mut self, context: &egui::Context, frame: Option<&eframe::Frame>) {
-        let Some(mut dots) = self.designer.exporting else {
+        let Some(mut choice) = self.designer.exporting else {
             return;
         };
         let mut export = false;
         let modal = egui::Modal::new(Id::unique("export layout")).show(context, |ui| {
             ui.set_max_width(380.0);
             ui.heading("Export");
-            ui.label("The page as a PNG file, printed as `geotiffy print` prints it.");
+            ui.label(
+                "The page as a PDF or a PNG file, by the name it is given, printed as `geotiffy print` prints it. In a \
+                 PDF, lines, shapes and text stay sharp at any size, and maps are placed on the earth.",
+            );
             ui.horizontal(|ui| {
                 ui.label("Resolution:");
                 let range = geotiffy_core::DOTS_PER_INCH;
                 let drag = ui.add(
-                    egui::DragValue::new(&mut dots)
+                    egui::DragValue::new(&mut choice.dots)
                         .range(range)
                         .suffix(" dots per inch"),
                 );
@@ -785,9 +801,24 @@ impl App {
             });
             if let Some(layout) = self.layouts.get(self.designer.chosen) {
                 let (width, height) = layout.page.size();
-                let pixels = |mm: f64| (mm / 25.4 * f64::from(dots)).round();
-                ui.weak(format!("{} by {} pixels.", pixels(width), pixels(height)));
+                let pixels = |mm: f64| (mm / 25.4 * f64::from(choice.dots)).round();
+                ui.weak(format!(
+                    "A PNG of {} by {} pixels; in a PDF, the pictures of rasters, basemaps and 3D views.",
+                    pixels(width),
+                    pixels(height)
+                ));
             }
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut choice.jpeg, "JPEG pictures in a PDF")
+                    .on_hover_text("A smaller file, with pictures a little less exact. A PNG is always lossless");
+                let drag = ui.add_enabled(
+                    choice.jpeg,
+                    egui::DragValue::new(&mut choice.quality)
+                        .range(1..=100)
+                        .prefix("quality "),
+                );
+                name(&drag, "JPEG quality");
+            });
             ui.horizontal(|ui| {
                 if ui.button("Export…").clicked() {
                     export = true;
@@ -798,7 +829,7 @@ impl App {
                 }
             });
         });
-        self.designer.exporting = Some(dots);
+        self.designer.exporting = Some(choice);
         if modal.should_close() {
             self.designer.exporting = None;
         }
@@ -808,23 +839,27 @@ impl App {
                 .get(self.designer.chosen)
                 .map_or("page".to_owned(), |layout| layout.name.clone());
             let mut dialog = rfd::FileDialog::new()
-                .set_file_name(format!("{name}.png"))
+                .set_file_name(format!("{name}.pdf"))
+                .add_filter("PDF files", &["pdf"])
                 .add_filter("PNG pictures", &["png"]);
             if let Some(frame) = frame {
                 dialog = dialog.set_parent(frame);
             }
             let folders = self.folders.clone();
-            self.export_layout_as(context, dots, move || {
+            let jpeg = choice.jpeg.then_some(choice.quality);
+            self.export_layout_as(context, choice.dots, jpeg, move || {
                 super::open_dialog::ask_where_to_save(dialog, "Export the layout", &folders)
             });
         }
     }
 
-    /// Prints the layout chosen at `dots` per inch into a file that `ask` finds, in a thread.
+    /// Prints the layout chosen at `dots` per inch into a file that `ask` finds, in a thread: a PDF when its name ends
+    /// in .pdf, whose pictures of maps are JPEG of the quality `jpeg` if there is one, else a PNG.
     pub(super) fn export_layout_as(
         &mut self,
         context: &egui::Context,
         dots: u32,
+        jpeg: Option<u8>,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
         let mut project = self.current_project();
@@ -836,50 +871,79 @@ impl App {
         let printer = self.printer();
         let project_file = self.project.as_ref().map(|current| current.file.clone());
         let project = Arc::new(project);
-        self.start_saving(context, Box::new(ask), move |file, overwrite| {
-            let web = printer.web.get();
-            let own = &printer.own[..];
-            let card = printer.card.clone();
-            let in_3d = move |project: &geotiffy_core::Project,
-                              scene: &_,
-                              size,
-                              on_progress: geotiffy_core::OnProgress| {
-                let made;
-                let card = match &card {
-                    Some(card) => &**card,
-                    None => {
-                        made = geotiffy_scene::card(false)?;
-                        &made
-                    }
+        self.start_saving(
+            context,
+            Box::new(ask),
+            super::saving::page_name,
+            move |file, overwrite| {
+                let web = printer.web.get();
+                let own = &printer.own[..];
+                let card = printer.card.clone();
+                let in_3d =
+                    move |project: &geotiffy_core::Project,
+                          scene: &_,
+                          size,
+                          on_progress: geotiffy_core::OnProgress| {
+                        let made;
+                        let card = match &card {
+                            Some(card) => &**card,
+                            None => {
+                                made = geotiffy_scene::card(false)?;
+                                &made
+                            }
+                        };
+                        geotiffy_scene::picture_on(
+                            card,
+                            project,
+                            scene,
+                            size,
+                            web,
+                            own,
+                            on_progress,
+                        )
+                    };
+                let printing = geotiffy_core::Printing {
+                    dots_per_inch: dots,
+                    date: printer.date.clone(),
+                    project: printer.project.clone(),
+                    web,
+                    own,
+                    in_3d: Some(&in_3d),
+                    jpeg: None,
                 };
-                geotiffy_scene::picture_on(card, project, scene, size, web, own, on_progress)
-            };
-            let printing = geotiffy_core::Printing {
-                dots_per_inch: dots,
-                date: printer.date.clone(),
-                project: printer.project.clone(),
-                web,
-                own,
-                in_3d: Some(&in_3d),
-                jpeg: None,
-            };
-            let go_on = &mut |_| std::ops::ControlFlow::Continue(());
-            let printed = (project.print_layout(&layout, &printing, go_on))
-                .map_err(|error| error.to_string())?;
-            let sources: Vec<PathBuf> = (project_file.iter().cloned())
-                .chain(project.files().map(PathBuf::from))
-                .collect();
-            let mut said = super::saving::save_view(
-                &printed.drawing.picture,
-                &file,
-                &sources,
-                &printed.credits,
-                overwrite,
-            )?;
-            for note in &printed.notes {
-                said.push_str(&format!(" Left out: {note}."));
-            }
-            Ok(said)
-        });
+                let go_on = &mut |_| std::ops::ControlFlow::Continue(());
+                let sources: Vec<PathBuf> = (project_file.iter().cloned())
+                    .chain(project.files().map(PathBuf::from))
+                    .collect();
+                let is_pdf =
+                    (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"));
+                if is_pdf {
+                    let printing = geotiffy_core::Printing { jpeg, ..printing };
+                    let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+                    let printed = project
+                        .print_layout_pdf(&layout, &file, &sources, overwrite, &printing, go_on)
+                        .map_err(|error| error.to_string())?;
+                    return Ok(super::saving::said_of_pdf(
+                        &file,
+                        &printed.credits,
+                        &printed.notes,
+                        printed.is_rough,
+                    ));
+                }
+                let printed = (project.print_layout(&layout, &printing, go_on))
+                    .map_err(|error| error.to_string())?;
+                let mut said = super::saving::save_view(
+                    &printed.drawing.picture,
+                    &file,
+                    &sources,
+                    &printed.credits,
+                    overwrite,
+                )?;
+                for note in &printed.notes {
+                    said.push_str(&format!(" Left out: {note}."));
+                }
+                Ok(said)
+            },
+        );
     }
 }

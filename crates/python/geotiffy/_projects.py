@@ -621,11 +621,24 @@ class Project:
         _engine.save_project(self._given(), to_path(path), overwrite)
         self._file = to_path(path)
 
-    def print(self, path: Path, layout: str | None = None, *, dpi: int = 300, overwrite: bool = False) -> None:
-        """Prints a layout of `layouts` to a PNG file: its page, white where nothing is drawn.
+    def print(
+        self,
+        path: Path,
+        layout: str | None = None,
+        *,
+        dpi: int = 300,
+        jpeg: int | None = None,
+        overwrite: bool = False,
+    ) -> None:
+        """Prints a layout of `layouts` to a file: its page, white where nothing is drawn. A path ending in `.pdf` makes a PDF,
+        whose lines, shapes and text stay sharp at any size and whose maps seen from above are placed on the earth; any
+        other a PNG picture.
 
         layout: its name. A project with one layout needs none.
-        dpi: how many pixels an inch of paper is, from 72 to 600.
+        dpi: how many pixels an inch of paper is, from 72 to 600: in a PDF, that of the pictures of rasters, basemaps and
+            3D views.
+        jpeg: for a PDF, a quality from 1 to 100 that makes those pictures JPEG, for a smaller file. They are lossless
+            without it, and a PNG always is.
 
         {date} in a text is the computer's date, and {project} the name of the file the project was read from or last written
         to, without its ending, or nothing before it has one.
@@ -638,9 +651,14 @@ class Project:
             layout = next(iter(self.layouts))
         if isinstance(dpi, bool) or not isinstance(dpi, int):
             raise TypeError(f"dpi is a whole number, and not {type(dpi).__name__}")
+        if jpeg is not None:
+            if isinstance(jpeg, bool) or not isinstance(jpeg, int):
+                raise TypeError(f"jpeg is a whole number, and not {type(jpeg).__name__}")
+            if not 1 <= jpeg <= 100:
+                raise ValueError(f"the quality of JPEG pictures is from 1 to 100, not {jpeg}")
         name = "" if self._file is None else PurePath(self._file).stem
         today = datetime.date.today().isoformat()
-        warn_of(*_engine.print_project(self._given(), str(layout), to_path(path), dpi, overwrite, today, name))
+        warn_of(*_engine.print_project(self._given(), str(layout), to_path(path), dpi, jpeg, overwrite, today, name))
 
     def __repr__(self) -> str:
         groups = f", {len(self.groups)} groups" if self.groups else ""

@@ -68,7 +68,7 @@ geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--s
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
-geotiffy print map.geotiffy page.png [--layout NAME] [--dpi DOTS] [--other-computers] [--overwrite]
+geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--other-computers] [--overwrite]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
@@ -1797,14 +1797,18 @@ is still 0. [`geotiffy overviews`](#overviews) builds them, and so does opening 
 
 ## print
 
-Prints a layout of a [project](#projects) as a PNG picture of its page, white where nothing is drawn. A layout is a page of paper with
+Prints a layout of a [project](#projects) as a PDF file of one page when the result's name ends in `.pdf`, else as a PNG picture of its
+page, white where nothing is drawn. A layout is a page of paper with
 maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle, drawn in their order, the first at the bottom
 (see `layouts` in [Projects](#projects)).
 
 - `--layout NAME`: the layout to print. A project with one layout needs none. With several and no name, or a name that the project has no
   layout of, it is an error that lists those it has.
-- `--dpi DOTS`: how many pixels an inch of paper is, from 72 to 600, 300 by default. A page of more than 100 million pixels is an error
-  that says the most that fits: an A0 page fits at 254.
+- `--dpi DOTS`: how many pixels an inch of paper is, from 72 to 600, 300 by default. A PNG page of more than 100 million pixels is an
+  error that says the most that fits: an A0 page fits at 254. In a PDF, it is the resolution of the pictures of rasters, basemaps and
+  3D views, and has no such bound.
+- `--jpeg QUALITY`: for a PDF, makes those pictures JPEG of this quality, from 1 to 100, for a smaller file. They are lossless without
+  it; what they leave see-through stays lossless, and picture items keep their own pixels. With a PNG it is an error.
 - `--other-computers` and `--overwrite` as for [`picture`](#picture).
 
 A map item shows its place as `picture` draws it, filling the item, or at its scale around the middle of its place. What a style
@@ -1822,7 +1826,13 @@ picture is fitted into its rectangle, in the middle.
 
 What a layout names that the project lacks, a view, a bookmark, a map theme, a map item or a file, is an error that names the item, so
 that no page is printed with a hole in it. What cannot be drawn as asked is said in a note on stderr, and the exit code is still 0; tiles
-of a basemap are credited as for `picture`. `.pdf` is an error for now: printing to PDF is to come.
+of a basemap are credited as for `picture`.
+
+In a PDF, lines, shapes, labels and text are written as such, sharp at any size, and the text copies as it is written. Each map item seen
+from above in a coordinate system is placed on the earth (a geospatial viewport, as ISO 32000-2 describes: its rectangle, its corners in
+degrees and its coordinate system), so that readers which know of it give the place under the pointer; of a map partly off the page, the
+part on it. A map with no coordinate system, or seen in 3D, is not placed, and a note says so. The document's title is the layout's
+name, the credits of basemaps are in its information, and it has no date, so the same layout gives the same file.
 
 ## Projects
 

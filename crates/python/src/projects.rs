@@ -870,7 +870,8 @@ pub fn save_project_picture(
     })
 }
 
-/// Prints a layout of the project, by its name, to a PNG file. Returns whether the page is rough, and what it lacks.
+/// Prints a layout of the project, by its name, to a PDF file when its name ends in .pdf, else to a PNG file. Returns whether
+/// the page is rough, and what it lacks.
 #[pyfunction]
 #[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
 pub fn print_project(
@@ -879,6 +880,7 @@ pub fn print_project(
     layout: String,
     file: PathBuf,
     dots_per_inch: u32,
+    jpeg: Option<u8>,
     overwrite: bool,
     date: String,
     name: String,
@@ -900,14 +902,21 @@ pub fn print_project(
             web: &web,
             own: &known,
             in_3d: Some(&in_3d),
-            jpeg: None,
+            jpeg,
         };
-        let printed = job::run(None, |on_progress| {
-            project.print(&layout, &printing, on_progress)
-        })?;
         let sources: Vec<&Path> = (project.files())
             .chain(styles.iter().map(PathBuf::as_path))
             .collect();
+        let is_pdf = (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"));
+        if is_pdf {
+            let printed = job::run(None, |on_progress| {
+                project.print_pdf(&layout, &file, &sources, overwrite, &printing, on_progress)
+            })?;
+            return Ok((printed.is_rough, printed.notes));
+        }
+        let printed = job::run(None, |on_progress| {
+            project.print(&layout, &printing, on_progress)
+        })?;
         let picture = &printed.drawing.picture;
         (picture.save_png_credited(&file, &sources, overwrite, &printed.credits))
             .map_err(failed)?;

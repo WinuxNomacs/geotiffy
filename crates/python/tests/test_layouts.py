@@ -2,6 +2,7 @@ import datetime
 import json
 import warnings
 
+import pypdf
 import pytest
 
 import geotiffy
@@ -97,6 +98,44 @@ def test_a_layout_is_printed_as_a_png_picture_of_its_page(hills, tmp_path):
     with pytest.raises(ValueError, match="the project has no layouts"):
         project.print(tmp_path / "no.png")
     assert not (tmp_path / "no.png").exists()
+
+
+def test_a_layout_is_printed_as_a_pdf_whose_text_copies_as_written_and_whose_map_is_placed_on_the_earth(
+    hills, tmp_path
+):
+    project, layout = site(hills, tmp_path)
+    # Words that PDF must escape, and a letter that the font lacks.
+    written = "Hills (north) \\ Ödön 丘"
+    layout.items[4] = geotiffy.TextItem(rectangle=(10, 160, 128, 20), text=written, size=14)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        project.print(tmp_path / "page.pdf", dpi=72)
+    project.print(tmp_path / "small.pdf", dpi=72, jpeg=50)
+    lossless, small = (pypdf.PdfReader(tmp_path / name) for name in ["page.pdf", "small.pdf"])
+    page = lossless.pages[0]
+    assert len(lossless.pages) == 1
+    assert (float(page.mediabox.width), float(page.mediabox.height)) == pytest.approx((419.53, 595.28), abs=0.01), "A5"
+    assert written in page.extract_text()
+    assert lossless.metadata.title == "Site"
+    viewport = page["/VP"][0]
+    assert viewport["/Measure"]["/Subtype"] == "/GEO"
+    assert viewport["/Measure"]["/GCS"]["/EPSG"] == 32631
+
+    def filters(reader):
+        images = reader.pages[0]["/Resources"]["/XObject"].values()
+        return sorted(str(image.get_object().get("/Filter")) for image in images)
+
+    assert "/DCTDecode" not in filters(lossless)
+    assert "/DCTDecode" in filters(small)
+    assert (tmp_path / "small.pdf").stat().st_size < (tmp_path / "page.pdf").stat().st_size
+
+    with pytest.raises(geotiffy.Error, match="only a PDF can have JPEG pictures"):
+        project.print(tmp_path / "no.png", dpi=72, jpeg=50)
+    with pytest.raises(ValueError, match="the quality of JPEG pictures is from 1 to 100, not 0"):
+        project.print(tmp_path / "no.pdf", dpi=72, jpeg=0)
+    with pytest.raises(TypeError, match="jpeg is a whole number, and not float"):
+        project.print(tmp_path / "no.pdf", dpi=72, jpeg=85.0)  # type: ignore[arg-type]
+    assert not (tmp_path / "no.png").exists() and not (tmp_path / "no.pdf").exists()
 
 
 def test_what_a_layout_names_that_the_project_lacks_is_an_error_that_names_the_item(hills, tmp_path):

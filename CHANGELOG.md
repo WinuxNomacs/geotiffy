@@ -148,6 +148,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   "Layouts" on its toolbar makes them, in the place of the map: each item drawn by the engine as it prints, added by a drag, moved and sized
   with snapping (Alt held does not snap) or by the arrow keys, its settings beside the page, "Move the map" to pan what a map shows, undo
   and redo, and "Export" to a PNG file. `Project::print_item` in Rust prints one item alone, from 10 dots per inch.
+- **Layouts as PDF:** `geotiffy print map.geotiffy page.pdf`, `project.print("page.pdf")` in Python and "Export" in the window write a
+  page as a PDF: lines, shapes, labels and text as such, sharp at any size, the text copying as it is written, and rasters, basemaps and
+  3D views as pictures at the resolution asked, in pieces when they are large. They are lossless, or JPEG with `--jpeg 85`, `jpeg=85` or
+  the tick in "Export". Each map item seen from above in a coordinate system is placed on the earth, for readers that know of it. The
+  same layout gives the same file.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

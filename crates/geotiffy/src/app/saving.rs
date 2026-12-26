@@ -79,6 +79,11 @@ pub fn png_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["png"], ".png")
 }
 
+/// The same for a printed page, a PDF unless it is named as a PNG.
+pub fn page_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &["pdf", "png"], ".pdf")
+}
+
 /// The same for a GeoTIFF file.
 pub fn tif_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["tif", "tiff"], ".tif")
@@ -351,6 +356,22 @@ pub fn save_view(
     ))
 }
 
+/// What to tell the user of a page printed as a PDF.
+pub fn said_of_pdf(file: &Path, credits: &[String], notes: &[String], is_rough: bool) -> String {
+    let rough = match is_rough {
+        true => " It is rough, since a layer has no overviews yet.",
+        false => "",
+    };
+    let notes: String = (notes.iter())
+        .map(|note| format!(" Left out: {note}."))
+        .collect();
+    format!(
+        "Saved {}.{rough}{notes}{}",
+        file.display(),
+        credit_note(credits)
+    )
+}
+
 fn credit_note(credits: &[String]) -> String {
     match credits.is_empty() {
         true => String::new(),
@@ -377,6 +398,13 @@ mod tests {
         assert_eq!(name("a/map.PNG"), ("a/map.PNG".into(), true));
         assert_eq!(name("a/map"), ("a/map.png".into(), false));
         assert_eq!(name("a/map.tif"), ("a/map.tif.png".into(), false));
+        // A printed page keeps the ending of a PDF or a PNG, and is a PDF otherwise.
+        assert_eq!(page_name("a/page.PDF".into()), ("a/page.PDF".into(), true));
+        assert_eq!(page_name("a/page.png".into()), ("a/page.png".into(), true));
+        assert_eq!(
+            page_name("a/page.v2".into()),
+            ("a/page.v2.pdf".into(), false)
+        );
         let (file, overwrite) = style_name("a/hills".into());
         assert_eq!((file, overwrite), ("a/hills.style.json".into(), false));
         assert!(style_name("a/hills.style.json".into()).1);
