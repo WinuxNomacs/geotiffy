@@ -917,7 +917,16 @@ Progress (on `maps-for-print-5`):
   of place makes 3 or more). hayro draws no hairline between pictures side by side even without the overlap, so that is checked in the
   file. The labels of a map of 547 million pixels (a page 1 m a side at 600) show as at 72 dots per inch, drawn at 20 (0.004; labels left
   small or too large make 0.022 and 0.046). All 1077 tests of the core passed before that last change.
-- Next: step 4, JPEG pictures and georeferencing.
+- **Built and tested, 2026-12-26: step 4, first half, JPEG pictures.** `Printing.jpeg` (a quality from 1 to 100, `None` by default)
+  makes the pictures of maps, from above and in 3D, JPEG through GDAL's MEM and JPEG drivers in `/vsimem` (`pdf.rs`); what they cover
+  stays a lossless soft mask, and picture items are always kept as they are (in a PDF they are always "stretched", never JPEG). A
+  picture of a page, or of an item, refuses a quality ("only a PDF can have JPEG pictures: a picture of a page is lossless"), and so
+  does a PDF one out of range. Tests, each seen to fail on a break: the kinds of the pictures (a lossless mask, a JPEG, the picture item
+  lossless), the JPEG half the size of the lossless one (16980 bytes against 35067), 0.14 apart and 3 at most when drawn; the refusals.
+  Tried and left out: filling the colours under see-through pixels from their neighbours before the JPEG, against a dark seam at the
+  edge. Measured at an edge from black to grey 215, the seam is 2 levels at quality 85 and 3 at 30, and the filling changed the largest
+  difference from 8 to 6, so it was not worth its code.
+- Next: step 4, second half, georeferencing.
 
 ## Request: a tag line
 

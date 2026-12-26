@@ -387,6 +387,7 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
         web: &web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     };
     let printed = project
         .print_layout(

@@ -861,6 +861,7 @@ impl App {
                 web,
                 own,
                 in_3d: Some(&in_3d),
+                jpeg: None,
             };
             let go_on = &mut |_| std::ops::ControlFlow::Continue(());
             let printed = (project.print_layout(&layout, &printing, go_on))

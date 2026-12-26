@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
@@ -14,6 +15,8 @@ use skrifa::{FontRef, MetadataProvider};
 
 use crate::canvas::Canvas;
 use crate::decorations::Mark;
+use crate::engine;
+use crate::error::{Error, Result};
 use crate::picture::Picture;
 use crate::text::{FONT, Writer, Written};
 
@@ -201,6 +204,33 @@ impl Ops {
     }
 }
 
+/// Colours of `width` by `height` pixels, three bytes each, as a JPEG of a quality from 1 to 100, written by GDAL in memory.
+fn jpeg(colours: &[u8], width: usize, height: usize, quality: u8) -> Result<Vec<u8>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    engine::start();
+    engine::forget_error();
+    let memory = gdal::DriverManager::get_driver_by_name("MEM")?;
+    let dataset = memory.create_with_band_type::<u8, _>("", width, height, 3)?;
+    for band in 0..3 {
+        let values: Vec<u8> = colours.iter().skip(band).step_by(3).copied().collect();
+        let mut buffer = gdal::raster::Buffer::new((width, height), values);
+        (dataset.rasterband(band + 1)?).write((0, 0), (width, height), &mut buffer)?;
+    }
+    let name = format!(
+        "/vsimem/geotiffy-pdf-{}.jpg",
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let driver = gdal::DriverManager::get_driver_by_name("JPEG")?;
+    let options = gdal::raster::RasterCreationOptions::from_iter([format!("QUALITY={quality}")]);
+    let written = dataset.create_copy(&driver, &name, &options);
+    // Closed, so that all of it is in the file.
+    drop(written?);
+    let bytes = gdal::vsi::get_vsi_mem_file_bytes_owned(&name).map_err(Error::from);
+    // GDAL may keep what it knows of a file beside it.
+    let _ = gdal::vsi::unlink_mem_file(format!("{name}.aux.xml"));
+    bytes
+}
+
 /// The text of a PDF as it is written in a content stream: UTF-16, in hexadecimal.
 fn text_string(text: &str) -> String {
     let mut written = String::from("<FEFF");
@@ -226,6 +256,8 @@ pub(crate) struct Pdf<W: Write> {
     /// The letters of the font that are used, each with a character it stands for.
     glyphs: BTreeMap<u16, char>,
     font: Ref,
+    /// The quality of pictures that may be JPEG, from 1 to 100: `None` keeps them lossless.
+    jpeg: Option<u8>,
 }
 
 /// What the document says of itself.
@@ -236,7 +268,8 @@ pub(crate) struct About<'a> {
 }
 
 impl<W: Write> Pdf<W> {
-    pub(crate) fn new(out: W) -> io::Result<Self> {
+    /// With `jpeg`, the quality of the pictures that may be JPEG.
+    pub(crate) fn new(out: W, jpeg: Option<u8>) -> io::Result<Self> {
         let mut out = Out::new(out)?;
         let (resources, font) = (out.reserve(), out.reserve());
         Ok(Pdf {
@@ -246,6 +279,7 @@ impl<W: Write> Pdf<W> {
             objects: Vec::new(),
             glyphs: BTreeMap::new(),
             font,
+            jpeg,
         })
     }
 
@@ -378,22 +412,24 @@ impl<W: Write> Pdf<W> {
         ops.raw(&format!("{letters} Tj ET EMC"));
     }
 
-    /// Lays a picture over the rectangle of `left`, `top`, `width` and `height`.
+    /// Lays a picture over the rectangle of `left`, `top`, `width` and `height`. With `may_be_jpeg`, its colours are a JPEG
+    /// when the document was asked for them; what it covers stays lossless.
     pub(crate) fn picture(
         &mut self,
         ops: &mut Ops,
         picture: &Picture,
         (left, top, width, height): (f64, f64, f64, f64),
+        may_be_jpeg: bool,
     ) -> io::Result<()> {
         if picture.width == 0 || picture.height == 0 {
             return Ok(());
         }
         let pixels = picture.rgba.as_chunks::<4>().0;
-        let colours: Vec<u8> = pixels
-            .iter()
+        let is_whole = pixels.iter().all(|pixel| pixel[3] == 255);
+        let quality = self.jpeg.filter(|_| may_be_jpeg);
+        let colours: Vec<u8> = (pixels.iter())
             .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect();
-        let is_whole = pixels.iter().all(|pixel| pixel[3] == 255);
         let mask = match is_whole {
             true => None,
             false => {
@@ -412,10 +448,17 @@ impl<W: Write> Pdf<W> {
             }
         };
         let id = self.out.reserve();
-        let data = compressed(&colours);
+        let (data, filter) = match quality {
+            Some(quality) => {
+                let data = jpeg(&colours, picture.width, picture.height, quality)
+                    .map_err(|error| io::Error::other(error.to_string()))?;
+                (data, Filter::DctDecode)
+            }
+            None => (compressed(&colours), Filter::FlateDecode),
+        };
         self.out.object(|chunk| {
             let mut image = chunk.image_xobject(id, &data);
-            image.filter(Filter::FlateDecode);
+            image.filter(filter);
             image.width(picture.width as i32);
             image.height(picture.height as i32);
             image.color_space().device_rgb();

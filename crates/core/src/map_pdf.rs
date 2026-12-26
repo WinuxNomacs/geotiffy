@@ -215,7 +215,7 @@ fn pictures<W: Write>(
         let drawing = draw_map(layers, part, width, height)?;
         is_rough |= drawing.is_rough;
         let place = (left as f64, top as f64, width as f64, height as f64);
-        (pdf.picture(ops, &drawing.picture, place)).map_err(written)?;
+        (pdf.picture(ops, &drawing.picture, place, true)).map_err(written)?;
     }
     Ok(is_rough)
 }

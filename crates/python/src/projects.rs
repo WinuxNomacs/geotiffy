@@ -900,6 +900,7 @@ pub fn print_project(
             web: &web,
             own: &known,
             in_3d: Some(&in_3d),
+            jpeg: None,
         };
         let printed = job::run(None, |on_progress| {
             project.print(&layout, &printing, on_progress)

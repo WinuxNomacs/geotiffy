@@ -79,6 +79,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         web: &web,
         own,
         in_3d: Some(&in_3d),
+        jpeg: None,
     };
     let go_on = &mut |_| ControlFlow::Continue(());
     let printed = project.print(&layout, &printing, go_on)?;

@@ -88,6 +88,7 @@ fn printing(web: &geotiffy_core::Web, dots_per_inch: u32) -> geotiffy_core::Prin
         web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     }
 }
 
@@ -141,6 +142,15 @@ fn apart(one: &Picture, other: &Picture) -> (f64, f64) {
     }
     let pixels = (one.width * one.height) as f64;
     (sum / pixels, far as f64 / pixels)
+}
+
+/// The largest difference of a channel between two pictures.
+fn largest(one: &Picture, other: &Picture) -> u8 {
+    assert_eq!((one.width, one.height), (other.width, other.height));
+    (one.rgba.iter().zip(&other.rgba))
+        .map(|(one, other)| one.abs_diff(*other))
+        .max()
+        .unwrap_or(0)
 }
 
 /// A page with an item of every kind: a map with a grid, a legend, a scale bar, a north arrow, a text, a picture, frames
@@ -651,4 +661,118 @@ fn labels_of_a_map_larger_than_a_picture_may_be_are_placed_in_fewer_pixels_and_d
     // Measured, of a page that is mostly white: 0.004, and 0.000011 far apart. Labels left as small as in the fewer
     // pixels make 0.022 and 0.00023; labels as large in them as in all of its pixels 0.046 and 0.0005.
     assert!(mean < 0.01 && far < 0.00005, "{mean} {far}");
+}
+
+/// The filters of the pictures of a PDF, each with its width and how many bytes it takes, in the order they were written.
+fn pictures(bytes: &[u8]) -> Vec<(String, usize, usize)> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut found = Vec::new();
+    let objects: Vec<&str> = text.split("/Subtype/Image").collect();
+    for (before, object) in objects.iter().zip(&objects[1..]) {
+        let head = &object[..object.find(">>").unwrap()];
+        let length = before.rsplit("/Length ").next().unwrap();
+        let length = length.split('/').next().unwrap().parse().unwrap();
+        let filter = head.split("/Filter/").nth(1).unwrap();
+        let filter = filter.split('/').next().unwrap().to_owned();
+        let width = head.split("/Width ").nth(1).unwrap();
+        let width = width.split('/').next().unwrap().parse().unwrap();
+        found.push((filter, width, length));
+    }
+    found
+}
+
+#[test]
+fn the_pictures_of_maps_in_a_pdf_can_be_jpeg_smaller_and_close_to_lossless_and_picture_items_keep_their_pixels()
+ {
+    let (folder, mut project) = hills();
+    // Bright where they end, beside what is see-through, where a JPEG blurs.
+    if let LayerContent::File { style, .. } = &mut project.layers[0].content
+        && let geotiffy_core::Colours::Ramp { is_reversed, .. } = &mut style.colours
+    {
+        *is_reversed = true;
+    }
+    let mut layout = every_kind(folder.path());
+    // Beyond the hills on the west, so that the map is see-through there.
+    if let ItemContent::Map(map) = &mut layout.items[0].content {
+        map.place = MapPlace::Area {
+            west: 499_500.0,
+            south: 4_981_500.0,
+            east: 501_500.0,
+            north: 4_982_500.0,
+        };
+        // A line of it would lie over the edge, at 500000.
+        map.grid = None;
+    }
+    let web = geotiffy_core::Web::new(None);
+    let write = |jpeg: Option<u8>| {
+        let file = folder.path().join(format!("{jpeg:?}.pdf"));
+        let printing = geotiffy_core::Printing {
+            jpeg,
+            ..printing(&web, 144)
+        };
+        project
+            .print_layout_pdf(&layout, &file, &[], false, &printing, &mut go_on)
+            .unwrap();
+        file
+    };
+    let (lossless, lossy) = (write(None), write(Some(85)));
+    let bytes = fs::read(&lossy).unwrap();
+    // The map's colours, what it covers of the page, and the picture item as it is.
+    let found = pictures(&bytes);
+    let kinds: Vec<(&str, usize)> = (found.iter())
+        .map(|(filter, width, _)| (filter.as_str(), *width))
+        .collect();
+    let expected = [
+        ("FlateDecode", 681),
+        ("DCTDecode", 681),
+        ("FlateDecode", 40),
+    ];
+    assert_eq!(kinds, expected, "{found:?}");
+    let before = pictures(&fs::read(&lossless).unwrap());
+    // Measured: 35067 bytes lossless, 16980 as JPEG.
+    let sizes = (before[1].2, found[1].2);
+    assert!(sizes.1 * 2 < sizes.0, "{sizes:?}");
+    let (drawn, before) = (rendered(&lossy, 144), rendered(&lossless, 144));
+    // Measured: 0.14 apart, and 3 at most, beside what is see-through too.
+    let (mean, most) = (apart(&drawn, &before).0, largest(&drawn, &before));
+    assert!(mean < 0.5 && most < 12, "{mean} {most}");
+}
+
+#[test]
+fn jpeg_pictures_are_refused_for_a_picture_of_a_page_and_at_a_quality_that_cannot_be() {
+    let (folder, project) = hills();
+    let layout = every_kind(folder.path());
+    let web = geotiffy_core::Web::new(None);
+    let printing = |jpeg| geotiffy_core::Printing {
+        jpeg: Some(jpeg),
+        ..printing(&web, 72)
+    };
+    let error = project
+        .print_layout(&layout, &printing(85), &mut go_on)
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "cannot print the layout Every kind: only a PDF can have JPEG pictures: a picture of a page is lossless"
+    );
+    let error = project
+        .print_item(&layout, 0, &printing(85), &mut go_on)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .ends_with("only a PDF can have JPEG pictures: a picture of a page is lossless")
+    );
+    for quality in [0, 101] {
+        let file = folder.path().join("page.pdf");
+        let error = project
+            .print_layout_pdf(&layout, &file, &[], false, &printing(quality), &mut go_on)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "cannot print the layout Every kind: the quality of JPEG pictures is from 1 to 100, not {quality}"
+            )
+        );
+        assert!(!file.exists());
+    }
 }

@@ -52,6 +52,19 @@ pub struct Printing<'a> {
     pub own: &'a [Service],
     /// Without it, a map item seen in 3D cannot be printed.
     pub in_3d: Option<&'a DrawIn3d<'a>>,
+    /// Only for a PDF: the quality from 1 to 100 of the pictures of its maps as JPEG, which are lossless without it. Picture
+    /// items keep their pixels, and what is see-through stays lossless.
+    pub jpeg: Option<u8>,
+}
+
+/// What a printed picture says to a quality of JPEG.
+fn check_lossless(printing: &Printing) -> Result<()> {
+    match printing.jpeg {
+        Some(_) => Err(Error::new(
+            "only a PDF can have JPEG pictures: a picture of a page is lossless",
+        )),
+        None => Ok(()),
+    }
 }
 
 const INK: [u8; 4] = [33, 33, 33, 255];
@@ -106,6 +119,13 @@ impl Project {
         on_progress: OnProgress,
     ) -> Result<PrintedPdf> {
         let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH).and_then(|()| {
+            if let Some(quality) = printing.jpeg
+                && !(1..=100).contains(&quality)
+            {
+                return Err(Error::new(format!(
+                    "the quality of JPEG pictures is from 1 to 100, not {quality}"
+                )));
+            }
             if !(file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf")) {
                 return Err(Error::new(format!(
                     "cannot write {}: its name must end in .pdf",
@@ -150,6 +170,7 @@ impl Project {
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
         let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH)
+            .and_then(|()| check_lossless(printing))
             .and_then(|()| print(self, layout, printing, None, on_progress));
         printed
             .map(|(picture, ..)| picture)
@@ -167,6 +188,7 @@ impl Project {
         on_progress: OnProgress,
     ) -> Result<PrintedItem> {
         let printed = check_dots(printing.dots_per_inch, &PREVIEW_DOTS_PER_INCH).and_then(|()| {
+            check_lossless(printing)?;
             if item >= layout.items.len() {
                 return Err(Error::new(format!(
                     "it has {} items, and no item {}",
@@ -280,8 +302,8 @@ impl Pixels {
 enum Laid {
     Marks(Vec<Mark>),
     Picture(Picture, isize, isize),
-    /// A picture stretched over a rectangle of pixels: left, top, width and height. Only a PDF has these: a picture item
-    /// keeps its own pixels there where the page would only make them larger.
+    /// A picture item stretched over a rectangle of pixels: left, top, width and height. Only a PDF has these: a picture
+    /// item keeps its own pixels there where the page would only make them larger, and is never a JPEG.
     Stretched(Picture, [f64; 4]),
     /// What lays down a map in a PDF, in its pixels: where it begins on the page, and its width and height.
     Ops(Ops, [isize; 2], [usize; 2]),
@@ -730,12 +752,12 @@ fn lay_out(
                         wrong(error.context(format_args!("cannot read {}", picture.file.display())))
                     })?;
                 if let Some((fitted, place)) = fitted {
-                    laid.push(
-                        match fitted.width as f64 == place[2] && fitted.height as f64 == place[3] {
-                            true => Laid::Picture(fitted, place[0] as isize, place[1] as isize),
-                            false => Laid::Stretched(fitted, place),
-                        },
-                    );
+                    let is_exact =
+                        fitted.width as f64 == place[2] && fitted.height as f64 == place[3];
+                    laid.push(match is_exact && !keep_smaller {
+                        true => Laid::Picture(fitted, place[0] as isize, place[1] as isize),
+                        false => Laid::Stretched(fitted, place),
+                    });
                 }
             }
         }
@@ -790,8 +812,8 @@ fn print_pdf(
     let new = NewFile::create(file, sources, overwrite).map_err(cannot_write)?;
     let out =
         (std::fs::File::create_new(new.path())).map_err(|error| cannot_write(cannot(error)))?;
-    let mut pdf =
-        Pdf::new(std::io::BufWriter::new(out)).map_err(|error| cannot_write(cannot(error)))?;
+    let mut pdf = Pdf::new(std::io::BufWriter::new(out), printing.jpeg)
+        .map_err(|error| cannot_write(cannot(error)))?;
     // The pictures of maps are written into the file as they are drawn.
     let LaidPage {
         laid,
@@ -820,12 +842,16 @@ fn print_pdf(
                         at(picture.width as f64),
                         at(picture.height as f64),
                     );
-                    pdf.picture(&mut ops, picture, place).map_err(cannot)?;
+                    // The picture of a map seen in 3D.
+                    pdf.picture(&mut ops, picture, place, true)
+                        .map_err(cannot)?;
                 }
                 Laid::Stretched(picture, [left, top, width, height]) => {
                     let at = |pixels: f64| pixels / pixels_per_point;
                     let place = (at(*left), at(*top), at(*width), at(*height));
-                    pdf.picture(&mut ops, picture, place).map_err(cannot)?;
+                    // A picture item keeps its pixels as they are.
+                    pdf.picture(&mut ops, picture, place, false)
+                        .map_err(cannot)?;
                 }
                 Laid::Ops(map, [left, top], [width, height]) => {
                     let to_points = 1.0 / pixels_per_point;
@@ -1894,6 +1920,7 @@ mod tests {
             web: &web,
             own: &[],
             in_3d: None,
+            jpeg: None,
         };
         let text = TextItem {
             text: "{project}, {date}\nat {scale} in {crs}".into(),
