@@ -76,6 +76,7 @@ mod tests {
                 margin,
                 ..Page::default()
             },
+            atlas: None,
             items: Vec::new(),
         }
     }

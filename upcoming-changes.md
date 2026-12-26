@@ -959,7 +959,7 @@ bookmark or an area) at a typed scale or fitted, and fills `{date}`, `{project}`
 goes but ends after one page (`Pdf::finish` writes the page, its resources, the font, the page tree and the catalog together); the
 panel "Table" filters features by an expression (`Features::select`) and sorts them by a column (`Features::sorted`).
 
-- **The model** (`layout.rs`, project version 8, which is not released yet): `PrintLayout::atlas`, an `Atlas` with a vector layer of the
+- **The model** (`layout.rs`, project version 9, as the layouts are, which is not released yet): `PrintLayout::atlas`, an `Atlas` with a vector layer of the
   project (`L`, as legends name layers), a filter (an expression, as in the panel "Table"), an order by a column (up or down), and how
   the map shows the layer's other features (`Others`: faded, as styled, hidden; faded at first, the user's decision). Each feature
   that passes the filter is a page; at most 10,000 pages (a bound of our own, so that no layer makes a print without end). A layer
@@ -998,10 +998,15 @@ panel "Table" filters features by an expression (`Features::select`) and sorts t
 What can go wrong (each gets a test): a filter that is wrong or selects nothing; a column named in a text that the layer lacks; a
 feature without a place, a point, a feature across the date line; more pages than the bound; two pages of one file name, a name made
 only of forbidden characters, a value holding `../`; a file that exists; a following map seen in 3D; a locator naming itself or a
-missing map; the atlas layer removed or moved in the list; a project of version 8 without an atlas opens as before.
+missing map; the atlas layer removed or moved in the list; a project of version 9 without an atlas opens as before.
 
 Steps: (1) the model and projects; (2) printing an atlas page in the core, with the fields, the others and the locator; (3) PDF of
 many pages and the file names; (4) `print` and Python; (5) the designer; (6) docs, full suites on Windows and el9, check-window, merge.
+
+Progress (on `maps-for-print-6`):
+- **Built and tested, 2026-12-26: step 1, the model.** `Atlas`, `Others`, `MapItem::follows` and `Marks` in `layout.rs`, kept in projects
+  (the layer counted from 1, as legends count them), checked when saved and read; renaming or removing a map renames or takes away the
+  marks of it. Tests in `crates/core/tests/layouts.rs`, each seen to fail with its code broken.
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.

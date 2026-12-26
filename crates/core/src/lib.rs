@@ -171,10 +171,11 @@ pub use indices::{
 pub use job::OnProgress;
 pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
 pub use layout::{
-    Align, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MOST_COLUMNS, MOST_ITEMS,
-    MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, PAGE_SIDES, POINTS_PER_MM,
-    PREVIEW_DOTS_PER_INCH, Page, PageItem, Paper, PictureItem, PrintLayout, ProjectLayout,
-    ScaleBarItem, TEXT_SIZES, TextItem, USUAL_DOTS_PER_INCH,
+    Align, Atlas, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MARGINS,
+    MOST_COLUMNS, MOST_ITEMS, MOST_LAYOUTS, MOST_PAGES, MapItem, MapPlace, Marks, NorthArrowItem,
+    Others, PAGE_SIDES, POINTS_PER_MM, PREVIEW_DOTS_PER_INCH, Page, PageItem, Paper, PictureItem,
+    PrintLayout, ProjectLayout, ScaleBarItem, TEXT_SIZES, TextItem, USUAL_DOTS_PER_INCH,
+    USUAL_MARGIN,
 };
 pub use legend::{
     LegendKey, MOST_LISTED, Symbol, VectorKey, class_names, class_spread, number, range_texts,

@@ -22,12 +22,15 @@ fn site(left_out: Vec<usize>) -> ProjectLayout {
     PrintLayout {
         name: "Site".into(),
         page: Page::default(),
+        atlas: None,
         items: vec![
             item(ItemContent::Map(MapItem {
                 name: "Main".into(),
                 place: MapPlace::Bookmark("Hills".into()),
                 theme: Some("All".into()),
                 scale: None,
+                follows: None,
+                marks: None,
                 grid: None,
             })),
             item(ItemContent::Legend(LegendItem {

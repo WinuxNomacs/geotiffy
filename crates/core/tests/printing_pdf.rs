@@ -72,6 +72,7 @@ fn page(name: &str, items: Vec<PageItem<usize>>) -> ProjectLayout {
             landscape: false,
             margin: 10.0,
         },
+        atlas: None,
         items,
     }
 }
@@ -177,6 +178,8 @@ fn every_kind(folder: &Path) -> ProjectLayout {
             },
             theme: None,
             scale: None,
+            follows: None,
+            marks: None,
             grid: Some(Grid::default()),
         }),
     );
@@ -499,6 +502,8 @@ fn one_map(x: f64, width: f64) -> ProjectLayout {
             },
             theme: None,
             scale: None,
+            follows: None,
+            marks: None,
             grid: None,
         }),
     );

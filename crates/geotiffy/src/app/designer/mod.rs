@@ -158,6 +158,7 @@ pub fn new_layout(name: String) -> PrintLayout {
     PrintLayout {
         name,
         page,
+        atlas: None,
         items: vec![PageItem {
             x: margin,
             y: margin,
@@ -170,6 +171,8 @@ pub fn new_layout(name: String) -> PrintLayout {
                 place: MapPlace::View(1),
                 theme: None,
                 scale: None,
+                follows: None,
+                marks: None,
                 grid: None,
             }),
         }],
@@ -231,6 +234,8 @@ pub fn new_item(
             place: MapPlace::View(1),
             theme: None,
             scale: None,
+            follows: None,
+            marks: None,
             grid: None,
         }),
         Kind::Legend => ItemContent::Legend(LegendItem {
