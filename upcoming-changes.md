@@ -2,14 +2,17 @@
 
 ## Phases (current and upcoming)
 
-**Goal (user, 2026-12-12):** cover 90% of what QGIS does, in one program that is easy to run. Rasters first, with a
-release, then vector layers: viewing first, editing and analysis later. The agreed raster features, and which of them
-are in the first release, are in [docs/qgis-raster-features.md](docs/qgis-raster-features.md).
+**Goal (user, 2026-12-26):** the simplest tool for drone surveyors and photogrammetry to work with GeoTIFFs. A surveyor finishes
+[six jobs](#the-six-jobs) without a manual: check accuracy, measure stockpiles, compare two surveys, clean to bare ground, contours and sections for
+CAD, a page for the client. What helps these comes first.
+
+It takes the place of the goal of 2026-12-12, to cover 90% of what QGIS does, which no longer decides what comes next. What was agreed under it is in
+[docs/qgis-raster-features.md](docs/qgis-raster-features.md), and what is built stays.
 
 **Up next**
 
-The order up to the next release, agreed by the user on 2026-12-20 after a planning pass ([what it found](#done-planning-up-to-the-release)). Each step
-builds what the next needs. Each phase takes the raster features that [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)
+The order up to the next release, agreed by the user on 2026-12-26 for the goal above. It changes that of 2026-12-20
+([what that planning pass found](#done-planning-up-to-the-release)). Each phase takes the raster features that [the feature list](docs/qgis-raster-features.md#where-the-features-marked-later-go)
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
@@ -17,25 +20,29 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-6. Coming from QGIS: its styles and projects, raster attribute tables.
-7. The georeferencer.
-8. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
-   their layout, and how easy they are to use (the user, 2026-12-22).
-9. Other languages, once the text of the interface has settled.
-10. The review before the release, and 0.2.0.
+5. The interface, built around surveyors' jobs ([draft](#planning-the-interface-built-around-surveyors-jobs)): the review of the whole interface
+   that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
+6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
+   only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
+7. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
+8. The review before the release, and 0.2.0.
 
-**Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
+**Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
-- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. Starts once they accept.
+- Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
+  not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
 
 **After the release**
 
+- Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
+  ([what is known](#later-3d)). First in this list, as the other main result of photogrammetry.
+- Moved here on 2026-12-26, to be built when users ask: remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
+  styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
 - Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
   ([plan](#planned-python-sdk-concurrent-and-async)). With it, assess where the engine itself would gain from working asynchronously inside (the user,
   2026-12-20).
-- Perhaps glTF and other 3D models, and point clouds, if they make sense to support (the user, 2026-12-20).
+- Perhaps glTF and other 3D models, and a view of point clouds, if they make sense to support (the user, 2026-12-20).
 
 **Performance** (the user, 2026-12-20): the scope keeps growing, and heavy performance improvements are to be planned as phases throughout. Each is
 placed when it is planned.
@@ -1064,6 +1071,103 @@ Progress (on `maps-for-print-6`):
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.
+
+## Planning: the interface, built around surveyors' jobs
+
+Drafted 2026-12-26, on branch `surveyor-plan`. It takes the place of "A review of the whole interface" (the user, 2026-12-22), and gives it an
+aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built.
+
+### The six jobs
+
+| Job | In the window today | What is in the way |
+|---|---|---|
+| Is this survey accurate? | "Analyse", tool "Check against points" | Ends in a CSV, no report |
+| How much is in these stockpiles? | "Analyse", tool "Volume", then "Save report" | Little: the model for the others |
+| What changed since the last flight? | Tools "Cut and fill" and "Line up" | A warning says that the surveys look shifted; lining up is another tool, whose new file then has to be chosen. Ends in a CSV, no report |
+| Clean this surface to bare ground | Tool "What is not ground", then the panel "Edit" twice: the mask, then the surface | Two panels and a mask file in between; only a note says what comes next |
+| Contours and sections for CAD | Tools "Contours" and "Sections across a line" | Two tools far apart in the list |
+| A page for the client | "Layouts" on the toolbar | Starts from an empty page |
+
+### What the code has today (read 2026-12-26, at 25cb24e; the window was not opened for this)
+
+- **Tools are found by their name only.** The list "Tool:" in "Analyse" (`Tool::ALL` in `app/analysing.rs`) is flat and holds 28, of which 23 are
+  offered when the map holds only rasters. Its last entry, "Shape tools", opens a second list of 28 (`app/shaping.rs`). "Analyse" opens on "Histogram".
+- **The way to them is hidden.** "Style", "Analyse", "Edit" and "Export" open only from the "..." menu of a layer (`app/layers.rs`). For a raster it
+  has 16 entries, of which "Table" and "Save as" are always grey, since they are for vector layers.
+- **The toolbar** (`show_buttons` in `app/canvas.rs`) is one row of text buttons, in which "Whole map" and "Decorations" weigh as much as "Measure area".
+  No analysis is on it.
+- **The empty map** says to drop files or choose "Open", and lists those opened last. It does not say what Geotiffy can do.
+- **Results are metric.** Scale bars can be in feet, but nothing gives cubic yards, acres or square feet.
+- **"Settings"** holds one switch (`app/settings_page.rs`).
+- **To build on:** panels dock, float and remember their places (`app/panels.rs`); `core/src/report.rs` holds a report apart from how it is written, and
+  so far only `stockpiles.rs` makes one; layouts have legends, scale bars and PDF.
+
+### Design
+
+1. **Jobs, the way in.** A button "Jobs" beside "File", and the same six on the empty map, in a surveyor's words: "Check accuracy", "Measure
+   stockpiles", "Compare two surveys", "Clean to bare ground", "Contours and sections for CAD", "Make a page to print".
+   - A job opens the panel "Job": its steps from top to bottom, the one at hand open, those done folded with their answer. It asks for the layers it
+     needs by what they are for ("The surface", "The surveyed points"), offers those of the map that fit, and opens files from there.
+   - It asks only what has no safe answer. The rest is under "More", with the values that the tools start with.
+   - **A job is made of the tools there are.** It holds no raster logic and no form of its own where a tool has one, so both stay the same.
+   - A step left halfway keeps what is done; closing the panel loses no file.
+2. **Jobs that are joined up, and end in something to hand over.**
+   - "Compare two surveys": when they look shifted, "Line them up" is a step of the job, whose result is used from there on. Never without asking.
+   - "Clean to bare ground": suggests what stands on the ground, shows it to be corrected with the brush, and writes the ground to a new file. The mask is
+     a step, not a file to look after.
+   - Reports, as that of the stockpiles, for accuracy and for change: one HTML file, from `report.rs`. Also for the command line and Python.
+   - "Make a page to print" starts from a page with the map, its legend, scale bar, north arrow and title in place.
+3. **All tools, easier to find.** "Tool:" gets a field to search, by name and by words people use ("DTM", "cut", "hydrology"), and headings:
+
+   | Heading | Tools |
+   |---|---|
+   | Measure and check | Volume, Cut and fill, Check against points, Profile along a line, Sections across a line, Compare, Line up |
+   | Ground | Contours, Terrain, What is not ground, Around each pixel |
+   | Water and sight | Fill with water, Water flow, Viewshed |
+   | Values and classes | Histogram, Count values, Zones, Calculate, Reclassify, Remove small patches, Polygons, Colours of the style |
+   | From points and shapes | Interpolate, Heatmap, Line density, Rasterize, Distance, Shape tools |
+
+   The shape tools get headings too: Shapes, Two layers, Joins and counts, Values of a raster. No tool is removed, and names stay where they are clear.
+4. **Layers and toolbar.** A click on a row chooses the layer, and "Style", "Analyse", "Edit" and "Export" stand under it as buttons ("Table" for
+   a vector layer). The menu keeps what is used less, without entries that are always grey. On the toolbar: "File", "Jobs", the view ("Zoom to all",
+   "Back", "Forward", "3D", "Split"), "Measure" (length or area), "Layouts", and "View" with the rest ("Actual size", "Bookmarks", "Whole map",
+   "Decorations", "Background").
+5. **Units and settings.** "Units:" in "Settings": metric, or US (feet, square feet and acres, cubic yards, US tons), for lengths, areas, volumes and
+   weights in the window and in reports. The numbers are converted when shown: files, JSON and Python keep their units, since scripts depend on them.
+   Which foot is meant (US survey or international) is said wherever it matters. "Settings" gets sections: "Units", "Files", "Map".
+
+3D: jobs work over the ground as the tools do, and the chosen layer is the same in both views.
+
+### Parts (proposed order)
+
+1. Layers and toolbar (4), and the list of tools (3): what everything else opens from.
+2. The panel "Job" with "Measure stockpiles", the job that is nearly whole today, as the trial of the design. **The user tries it before the others are built.**
+3. "Check accuracy" and "Compare two surveys", with their reports.
+4. "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print".
+5. Units and settings.
+6. The review of the whole: every place by keyboard alone, at a small window and at 200%, in light and dark; then the README, by job.
+
+### How it is judged
+
+- For each job: from an empty map to the file handed over, count the clicks and the fields that must be filled in, before and after.
+  Measured in part 1 for the window as it is.
+- Best of all, two or three surveyors who do not know Geotiffy try the jobs on their own data, without help. Finding them is the user's; the
+  notes hold no names, places or data of theirs.
+
+### What can go wrong (each gets a test)
+
+- A layer that a job uses is removed, reloaded or edited halfway: the step says so, and later steps are asked again.
+- Units: a volume shown in cubic yards is that of the CSV in cubic metres, converted once; heights whose band is in feet are not converted twice.
+- A search that finds nothing says so; every tool is found by its own name.
+- Panels of an earlier version, kept in the settings, open where they were, and the new one has a place.
+- Two widgets that share an ID, as in "Analyse" before: the window tests stop at one.
+- A job gives other numbers than its tool: both are run in one test and compared.
+
+### Open decisions (the user's)
+
+1. How a job looks: steps in a panel beside the map (proposed), a window of its own that leads through pages, or only shortcuts that open the right tool.
+2. Whether reports for accuracy and change belong to this phase (proposed) or to a later one.
+3. What the program starts with for units: following the system's region (proposed), always metric, or asked once.
 
 ## Request: a tag line
 
@@ -2344,7 +2448,7 @@ Each part works in the window, the command line and Python, from one engine, by 
    the surface gives a mask of what stands above the ground: buildings, trees, machines. The user corrects it with the brush, and "Filled
    from around them" then gives the bare ground. The last part of this phase, built alone (the user's decision).
 
-**Left for the review of the interface (Up next, 9):** grouping the list "Tool:", which grows to 21 with part 2.
+**Left for the [review of the interface](#planning-the-interface-built-around-surveyors-jobs):** grouping the list "Tool:", which grows to 21 with part 2.
 
 **3D:** every result is a raster or a vector layer, which the 3D view already drapes; the spikes found in part 3 are drawn over the ground
 as other marks are. Nothing is built twice.
@@ -2713,7 +2817,7 @@ histogram" and "history of the tools run" from [the feature list](docs/qgis-rast
      bands, compression) and the record: tool, settings, date, files read, and the steps before.
    - **A settings page,** new, for what is each user's own: the window has reached the point where it needs one. The switch "Record how
      files are made" goes there, in a section that fits it. The page keeps what `Settings` (`app/settings.rs`) keeps, on this computer
-     only. Where the page opens from, and its other sections, are for the review of the whole interface (Up next, 9).
+     only. Where the page opens from, and its other sections, are for the [review of the whole interface](#planning-the-interface-built-around-surveyors-jobs).
    - **Settings in words:** each tool describes its own options in the engine, the same from the window, the command line and Python
      (the formula, the coordinate system, the pixel size, the compression and so on). About 16 commands write rasters.
 
