@@ -142,7 +142,7 @@ impl RasterFormat {
         match self {
             RasterFormat::GeoTiff => Ok(()),
             RasterFormat::Png if !matches!(numbers, Some(UInt8 | UInt16)) => refused(
-                "holds whole numbers of 8 or 16 bits from 0 on: choose the kind of number Byte or UInt16 too, or another format",
+                "holds whole numbers of 8 or 16 bits from 0 on: choose such numbers too, or another format",
             ),
             RasterFormat::Png if ![1, 3].contains(&colours) => {
                 refused("holds one or three bands: choose some of them, or another format")
@@ -163,7 +163,7 @@ impl RasterFormat {
             RasterFormat::GeoPackage => match (numbers, colours) {
                 (Some(UInt8), 1 | 3) | (Some(Int16 | UInt16 | Float32), 1) => Ok(()),
                 _ => refused(
-                    "holds one or three bands of the kind Byte, or one of the kind Int16, UInt16 or Float32: choose such, or another format",
+                    "holds one or three bands of whole numbers of 8 bits from 0 on, or one of whole numbers of 16 bits or of fractions of 32 bits: choose such, or another format",
                 ),
             },
         }

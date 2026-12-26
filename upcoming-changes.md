@@ -521,7 +521,7 @@ By the user, 2026-12-26:
   - On Windows 1679 tests pass, and 261 of Python; on Linux 1676 and 273. The program grew by 3.5 MB, from 95.0 to 98.5 MB.
   - Tests: `decoded.rs`, `live.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs`, Python's
     `test_reading.py` and `test_forked.py`. The files they read are made by `crates/core/tests/data/decoded/make.py`.
-- **Part 3, on branch `more-formats-3`, 2026-12-26:**
+- **Part 3, saving as other formats, XYZ text and `.hgt`: done, 2026-12-26.** The real window shows it.
   - Reading is built: XYZ text on a grid (`decoded/xyz.rs`) and SRTM heights (`decoded/srtm.rs`). On 4 synthetic files of 4 million points the
     pixels are those of GDAL's reader; opening one takes 0.5 s (GDAL 5.4 s).
   - Writing is built: `formats.rs` in the core gives finished pixels to PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage or XYZ text,
@@ -529,7 +529,9 @@ By the user, 2026-12-26:
     files stay GeoTIFFs. In the window ("Format:"), the commands (`docs/command-line.md`, "Other kinds of file") and Python.
   - Tests: `other_formats.rs`, `decoded.rs`, `lineup.rs` and `editing/saving.rs` in `crates/core/tests`, the program's `command_line.rs` and
     `app/tests/exporting.rs`, and Python's `test_writing.py`.
-  - Left: the full runs on Windows and Linux, the real window, then the merge.
+  - 36 million pixels take 2 s as JPEG or Imagine, 4 s as a GeoPackage of heights, 17 s as PNG, 27 s as WebP, 16 s as an ASCII grid and 27 s
+    as XYZ text (1.1 GB), each read back.
+  - On Windows 1709 tests pass, and 262 of Python; on Linux 1706 and 274. The program is 99.0 MB, 0.4 MB more.
 - Next: part 4, map tiles, and opening MBTiles.
 
 ## Planning: maps for print

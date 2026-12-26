@@ -360,7 +360,7 @@ def test_the_ending_of_the_name_says_the_kind_of_file(tmp_path):
         geotiffy.write(tmp_path / name, heights, **place)
         with geotiffy.open(tmp_path / name) as raster:
             assert form in raster.format
-            assert np.array_equal(raster.read(1).filled(np.nan), heights, equal_nan=True), name
+            assert np.array_equal(raster.read(1), heights, equal_nan=True), name
             assert raster.crs.epsg == 25832 or name in ("a.asc", "b.xyz")
 
     source = geotiffy.open(tmp_path / "d.img")
@@ -372,7 +372,7 @@ def test_the_ending_of_the_name_says_the_kind_of_file(tmp_path):
     colours = np.stack([across * 8, down * 12, across + down]).astype("uint8")
     geotiffy.write(tmp_path / "photo.webp", colours)
     with geotiffy.open(tmp_path / "photo.webp") as picture:
-        assert np.array_equal(picture.read(raw=True), colours)
+        assert np.array_equal(picture.read([1, 2, 3], raw=True), colours)
     geotiffy.write(tmp_path / "photo.jpg", colours, compression="jpeg", quality=95)
     assert geotiffy.open(tmp_path / "photo.jpg").format == "JPEG"
 
