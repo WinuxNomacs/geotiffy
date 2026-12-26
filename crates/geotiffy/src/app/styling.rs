@@ -23,8 +23,6 @@ use super::vectors::VectorShown;
 
 #[derive(Default)]
 pub struct Styling {
-    /// The layer whose style is shown.
-    pub layer: Option<LayerId>,
     typed: Option<Typed>,
     /// A value to be added to a list.
     added: String,
@@ -89,11 +87,11 @@ impl Kind {
 }
 
 impl Styling {
-    /// `finding` are the layers whose ranges are not known yet.
+    /// The style of the chosen layer. `finding` are the layers whose ranges are not known yet.
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        map: &Map,
+        (map, chosen_layer): (&Map, &mut Option<LayerId>),
         (vectors, labels): (&HashMap<LayerId, VectorShown>, &MapLabels),
         (finding, file_of): (&[&LayerId], FileOf),
         actions: &mut Vec<Action>,
@@ -103,16 +101,15 @@ impl Styling {
         let has_style =
             |layer: &&Layer| matches!(layer.data, LayerData::Raster(_) | LayerData::Vector(_));
         let styled: Vec<&Layer> = map.layers().iter().filter(has_style).collect();
-        let chosen = styled.iter().find(|layer| Some(layer.id()) == self.layer);
-        let Some(layer) = chosen.or(styled.first()) else {
+        let chosen = chosen_layer.and_then(|layer| map.layer(layer));
+        let (Some(layer), false) = (chosen.or(styled.first().copied()), styled.is_empty()) else {
             ui.weak("No layers with a style yet.");
             return;
         };
         let (id, name) = (layer.id(), layer.name.as_str());
-        self.layer = Some(id);
         choice(ui, "Layer:", name, |ui| {
             for other in &styled {
-                ui.selectable_value(&mut self.layer, Some(other.id()), &other.name);
+                ui.selectable_value(chosen_layer, Some(other.id()), &other.name);
             }
         });
         let raster = match &layer.data {
@@ -129,7 +126,10 @@ impl Styling {
                 let features = features.map(|features| (features, labels.counts(id)));
                 return self.show_vector(ui, id, vector, features, &others, actions);
             }
-            _ => return,
+            _ => {
+                ui.weak("It has no style.");
+                return;
+            }
         };
         let rasters = styled.iter().filter_map(|layer| match &layer.data {
             LayerData::Raster(raster) => Some((layer.id(), layer.name.as_str(), &**raster)),

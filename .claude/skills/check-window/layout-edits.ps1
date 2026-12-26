@@ -6,7 +6,7 @@ $copy=Join-Path (Resolve-Path $Out) 'edited.tif'; Copy-Item $File $copy -Force; 
 try {
   Start-Sleep -Seconds 2
   Press 'Layouts'; Start-Sleep 1; Press 'Add'; Start-Sleep -Seconds 3; Press 'Back to the map'; Start-Sleep 1
-  Press 'More for edited'; Press 'Edit'; Start-Sleep 1
+  Press 'Layer edited'; Press 'Edit of edited'; Start-Sleep 1
   Choose 'Change:' 'A drawn rectangle'; Click 700 450; Click 1100 750; Choose 'They are:' 'Set to no data'
   Press 'Change the pixels'; Start-Sleep 1; [Shot]::Save($h,"$Out\layout-edits-map.png")
   Press 'Layouts'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\layout-edits-lacking.png")

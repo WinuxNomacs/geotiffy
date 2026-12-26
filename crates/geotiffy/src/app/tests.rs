@@ -17,6 +17,7 @@ use super::*;
 mod analysing;
 mod basemaps;
 mod bookmarks;
+mod choosing;
 mod comparing;
 mod contours;
 mod decorations;
@@ -227,12 +228,8 @@ fn click(window: &mut Window, label: &str) {
 
 /// Opens a panel for a layer by its button in the panel "Layers": "Style", "Analyse", "Edit", "Export", "Make a file" or "Table".
 fn open_panel(window: &mut Window, layer: &str, panel: &str) {
-    click(window, &format!("More for {layer}"));
-    // The title of the panel says the same.
-    window
-        .get_by_role_and_label(egui::Role::Button, panel)
-        .click();
-    window.run_steps(6);
+    click(window, &format!("Layer {layer}"));
+    click(window, &format!("{panel} of {layer}"));
 }
 
 #[derive(Debug)]

@@ -30,7 +30,7 @@ minimized() { osascript -e "tell application \"System Events\" to tell (first pr
 # Waits up to five seconds for the program to end.
 ended() { for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done; alive; }
 edit() {
-    ax press "More for edited" >/dev/null && sleep 0.5 && ax press Edit >/dev/null && sleep 1
+    ax press "Layer edited" >/dev/null && sleep 0.5 && ax press "Edit of edited" >/dev/null && sleep 1
     ax set "Value:" 400 >/dev/null
     read -r x y w h <<<"$(ax frame Map)"
     swift "$here/click-macos.swift" $((x + w / 2)) $((y + h / 2))

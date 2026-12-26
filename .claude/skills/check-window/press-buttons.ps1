@@ -14,7 +14,7 @@ try {
   [Shot]::Save($h,"$Out\groups.png"); Press 'Fold Group'; Press 'Open Group'
   Press 'More for the panel Layers'; Press 'Themes'; Press 'New theme'; Start-Sleep -Milliseconds 300; [Shot]::Key($h,0x0D)
   Start-Sleep 1; [Shot]::Save($h,"$Out\themes.png"); Press 'Theme Theme 1'; Press 'Done'
-  Press 'More for hills'; Press 'Style'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
+  Press 'Layer hills'; Press 'Style of hills'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
   Press 'Shade the relief'; [Shot]::Save($h,"$Out\shaded.png")
   foreach($kind in 'Classes','Unique values','Relief (hillshade)'){ Choose 'Show as:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\as-$kind.png") }
   ClickOn (Find 'Finishing'); Start-Sleep 1; [Shot]::Save($h,"$Out\finishing.png"); Press 'Save'; Start-Sleep 1
@@ -27,7 +27,7 @@ try {
   # Classes have a range, from which the tool for contours takes its distance.
   Choose 'Show as:' 'Classes'
   Press 'Close the panel Style'
-  Press 'More for hills'; Press 'Export'; Start-Sleep 1; [Shot]::Save($h,"$Out\export.png")
+  Press 'Layer hills'; Press 'Export of hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\export.png")
   Choose 'Keep:' 'A drawn rectangle'; Click 900 500; Click 1300 800; Start-Sleep 1
   [Shot]::Save($h,"$Out\export-rectangle.png"); Remove-Item "$Out\exported.tif" -ErrorAction SilentlyContinue
   Press 'Export to a file'; Start-Sleep -Seconds 2
@@ -38,7 +38,7 @@ try {
   if(-not [Shot]::SaveAs('Export to a file', (Join-Path (Resolve-Path $Out) 'merged'))){ throw 'no dialog to merge with' }
   Start-Sleep -Seconds 2; "merged.tif exists: $(Test-Path "$Out\merged.tif")"; [Shot]::Save($h,"$Out\merged.png")
   Press 'Close the panel Export'
-  Press 'More for hills'; Press 'Analyse'; Start-Sleep 1
+  Press 'Layer hills'; Press 'Analyse of hills'; Start-Sleep 1
   $chart=(Find 'Histogram of hills').Current.BoundingRectangle; $at=[Shot]::Inside($h,[int]($chart.X+$chart.Width/3),[int]($chart.Y+$chart.Height/2))
   [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\histogram.png")
   Choose 'Tool:' 'Profile along a line'; Click 900 300; Click 1300 450; Press 'Measure area'; Press 'Measure area'

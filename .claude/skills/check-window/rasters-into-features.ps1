@@ -9,7 +9,7 @@ function Make-File($name){ Remove-Item "$Out\$name.gpkg" -ErrorAction SilentlyCo
   Start-Sleep -Seconds 3; "$name.gpkg exists: $(Test-Path "$Out\$name.gpkg")" }
 try {
   Start-Sleep -Seconds 3
-  Press 'More for fields'; Press 'Analyse'; Start-Sleep 1
+  Press 'Layer fields'; Press 'Analyse of fields'; Start-Sleep 1
   Choose 'Make:' 'Statistics in polygons'; Start-Sleep 1; [Shot]::Save($h,"$Out\raster-statistics.png")
   Make-File 'summed'; [Shot]::Save($h,"$Out\raster-refused.png")
   Choose 'Make:' 'Heights from a raster'; Press 'Along the edges, a pixel apart'; Start-Sleep 1; [Shot]::Save($h,"$Out\raster-heights.png")

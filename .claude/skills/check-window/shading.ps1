@@ -12,7 +12,7 @@ $has={ param($name) [bool]$w.FindFirst($T::Descendants,(New-Object Windows.Autom
 try {
   Start-Sleep -Seconds 3
   [Shot]::Save($h,"$Out\shade-plain.png")
-  Press 'More for photo'; Press 'Style'; Start-Sleep 1
+  Press 'Layer photo'; Press 'Style of photo'; Start-Sleep 1
   Choose-Last 'Shade with:' 'heights'; Start-Sleep 3; [Shot]::Save($h,"$Out\shade-on.png")
   "strength shown: $(& $has 'Strength:')"
   Choose 'Light:' 'From several sides'; Start-Sleep 3; [Shot]::Save($h,"$Out\shade-several.png")

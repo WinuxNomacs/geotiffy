@@ -7,7 +7,7 @@ Remove-Item "$File.style.json" -ErrorAction SilentlyContinue
 try {
   Start-Sleep -Seconds 2
   [Shot]::Save($h,"$Out\vector.png")
-  Press 'More for fields'; Press 'Style'; [Shot]::Save($h,"$Out\vector-style.png")
+  Press 'Layer fields'; Press 'Style of fields'; [Shot]::Save($h,"$Out\vector-style.png")
   Choose 'Colour by:' 'trees'; Start-Sleep 1; [Shot]::Save($h,"$Out\vector-ramp.png")
   Choose 'Show as:' 'Classes'; Start-Sleep 1; [Shot]::Save($h,"$Out\vector-classes.png")
   Choose 'Colour by:' 'kind'; Choose 'Points as:' 'Diamonds'

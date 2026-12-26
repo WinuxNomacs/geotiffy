@@ -16,7 +16,7 @@ function Make-File($name){ Remove-Item "$Out\$name.gpkg" -ErrorAction SilentlyCo
   Start-Sleep -Seconds 3; "$name.gpkg exists: $(Test-Path "$Out\$name.gpkg")" }
 try {
   Start-Sleep -Seconds 2
-  Press 'More for fields'; Press 'Analyse'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-panel.png")
+  Press 'Layer fields'; Press 'Analyse of fields'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-panel.png")
   Enter-Text 'Distance:' '100'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-buffer.png")
   Make-File 'around'; [Shot]::Save($h,"$Out\shapes-around.png")
   Choose 'Make:' 'Hull'; Press 'kind'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-hull.png")
@@ -25,5 +25,5 @@ try {
   Choose 'Make:' 'Clip'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-clip.png")
   Make-File 'clipped'; [Shot]::Save($h,"$Out\shapes-clipped.png")
   Choose 'Make:' 'Join by location'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-join.png")
-  Press 'More for fields'; Press 'Table'; Start-Sleep 1; Press 'Select by location'; Start-Sleep 2; [Shot]::Save($h,"$Out\shapes-located.png")
+  Press 'Layer fields'; Press 'Table of fields'; Start-Sleep 1; Press 'Select by location'; Start-Sleep 2; [Shot]::Save($h,"$Out\shapes-located.png")
 } catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

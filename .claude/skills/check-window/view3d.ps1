@@ -38,7 +38,7 @@ try {
   Keys 0x0D 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-measured.png")
   Press 'Measure length'
   # "Fill with water" below the middle of the map, which the panel "Chart" makes smaller, and the panels closed again.
-  Press 'More for hills'; Press 'Analyse'; Choose 'Tool:' 'Fill with water'; Start-Sleep 2
+  Press 'Layer hills'; Press 'Analyse of hills'; Choose 'Tool:' 'Fill with water'; Start-Sleep 2
   $r = (Find 'Map').Current.BoundingRectangle
   $below = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Click $below.X ($below.Y + 60); Start-Sleep 4; [Shot]::Save($h, "$Out\3d-water.png")

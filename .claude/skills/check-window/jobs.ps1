@@ -16,7 +16,7 @@ function M($x,$y){ Click $x $y; $script:clicks++ }
 # A place on the map, as fractions of the part of the window between the panels.
 function At($across,$down){ $r=(Find 'Map').Current.BoundingRectangle; [Shot]::Inside($h,[int]($r.X+$r.Width*$across),[int]($r.Y+$r.Height*$down)) }
 function Name-It($title,$name,$wait=4){ Start-Sleep 2; if(-not [Shot]::SaveAs($title,"$Out\$name")){ throw "no dialog $title" }; $script:named++; Start-Sleep $wait }
-function Tool($layer,$tool){ P "More for $layer"; P 'Analyse'; C 'Tool:' $tool }
+function Tool($layer,$tool){ P "Layer $layer"; P "Analyse of $layer"; C 'Tool:' $tool }
 try {
   Start-Sleep -Seconds 3
   switch($Job){
@@ -29,7 +29,7 @@ try {
       P 'Save the cut-and-fill as CSV'; Name-It 'Save as CSV' 'result' }
     'ground' {
       Tool 'surface' 'What is not ground'; Start-Sleep 2; P 'Write to a file'; Name-It 'Write to a file' 'mask' 5
-      P 'More for surface'; P 'Edit'; C 'Change:' 'The pixels another layer marks'; C 'They are:' 'Filled from around them'
+      P 'Layer surface'; P 'Edit of surface'; C 'Change:' 'The pixels another layer marks'; C 'They are:' 'Filled from around them'
       P 'Change the pixels' 3; P 'Save as'; Name-It 'Save the edits as a new file' 'result' 5 }
     'cad' {
       Tool 'june' 'Contours'; C 'File:' 'DXF, for CAD'; P 'Write to a file'; Name-It 'Write to a file' 'contours' 5

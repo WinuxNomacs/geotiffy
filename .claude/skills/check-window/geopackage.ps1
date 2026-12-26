@@ -8,5 +8,5 @@ try {
   "dialog: $([bool](Find 'Layers of a GeoPackage'))"; [Shot]::Save($h,"$Out\gpkg-dialog.png")
   Press 'Add 3 layers'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\gpkg-layers.png")
   Press 'More for shade'; Press 'Remove from the map'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\gpkg-ground.png")
-  Press 'More for ground'; Press 'Edit'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\gpkg-edit.png")
+  Press 'Layer ground'; Press 'Edit of ground'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\gpkg-edit.png")
 } catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

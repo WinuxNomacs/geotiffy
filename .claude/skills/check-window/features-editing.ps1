@@ -11,7 +11,7 @@ function Enter-Text($field,$text){ $type=New-Object Windows.Automation.PropertyC
   $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -Milliseconds 500; "entered $text" }
 try {
   Start-Sleep -Seconds 2
-  Press 'More for fields'; Press 'Edit'; Start-Sleep 1; Press 'Zoom to all'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-start.png")
+  Press 'Layer fields'; Press 'Edit of fields'; Start-Sleep 1; Press 'Zoom to all'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-start.png")
   Enter-Text 'Name of the new column' 'note'; Press 'Add column'; Start-Sleep 2; [Shot]::Save($h,"$Out\edit-added.png")
   Enter-Text 'Column to calculate' 'half'; Enter-Text 'Expression to calculate' 'trees / 2'; Press 'Calculate'; Start-Sleep 2
   [Shot]::Save($h,"$Out\edit-calculated.png")

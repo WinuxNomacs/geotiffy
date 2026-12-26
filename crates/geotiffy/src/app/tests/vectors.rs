@@ -61,11 +61,9 @@ fn a_vector_file_alone_is_shown_whole_with_its_description() {
 
     // Nothing that works on pixels is offered, and "Analyse" has the shape tools. "Edit" opens the tools for the features in the
     // panel "Edit".
-    click(&mut window, "More for areas");
-    assert!(window.query_by_label("Export").is_none());
-    window.get_by_label("Zoom to layer");
-    window.get_by_label("Analyse");
-    click(&mut window, "Edit");
+    assert!(window.query_by_label("Export of areas").is_none());
+    window.get_by_label("Analyse of areas");
+    click(&mut window, "Edit of areas");
     let app = super::app(&mut window);
     assert!(app.vectors[&layer].edits.is_some());
     assert!(app.panels[crate::app::EDIT].is_open);
