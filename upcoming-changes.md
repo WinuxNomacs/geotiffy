@@ -1023,7 +1023,15 @@ Progress (on `maps-for-print-6`):
   name holds (`/ \ : * ? " < > |`, control letters), device names get `_`, an empty name takes the page's number, a long one is cut
   at 200 bytes, names that differ only in case get " (2)". `NewFile::check` checks every name against the files there and the
   sources before the first is written. Tests in `crates/core/tests/atlas.rs`, each seen to fail with its code broken; the core's
-  1098 tests pass, clippy clean. Next: step 4, `print` and Python on `print_files`.
+  1098 tests pass, clippy clean.
+- **Built and tested, 2026-12-26: step 4, `print` and Python.** `Project::print_files` takes a page by its number (counted from 0) and
+  makes the atlas's pages itself, so the command line and Python only pass it on. `geotiffy print` writes through it, gains `--page N`
+  (from 1), and prints the name of each file it wrote when the name asks for a file of each page; one file says nothing, as before.
+  Python: `geotiffy.Atlas(layer, where=None, order=None, descending=False, others="faded")` (`where`, as everywhere in Python, is the
+  engine's `only`), `Layout(atlas=)`, `MapItem(follows=, marks=geotiffy.Marks(map, colour, width))`, and `project.print(path, page=)`
+  returns the files written, as `pathlib.Path`s. Tests: `print_writes_an_atlas_...` in `crates/geotiffy/tests/command_line.rs`, three in
+  `crates/python/tests/test_layouts.py`, and the guide's layout example now has an atlas; each seen to fail with its code broken. The
+  documents (`docs/command-line.md`, `docs/python.md`, README, CHANGELOG) say all but the window's part. Next: step 5, the designer.
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.
