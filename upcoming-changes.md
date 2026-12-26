@@ -19,17 +19,19 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 1. ~~Fix: widgets that share an ID in egui~~: done on 2026-12-26.
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-   - **To fix first, on its own branch** (seen in the code on 2026-12-26, not yet reproduced): a layout is previewed and printed from the files as
-     they are on the disk (`current_project`), and "Layouts" does not say so when a layer has edits that are not saved. The page then lacks them.
-4. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
-   Next: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
+4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
+   are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
+   `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
 5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is ready to build): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
-6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
+   Before the map tiles, by the user's choice (2026-12-26). **Next.**
+6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
+   Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
+7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
    only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
-7. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
-8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
-9. The review before the release, and 0.2.0.
+8. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
+9. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
+10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -585,7 +587,7 @@ library and no decision.
 
 **Where:** `geotiffy tiles <file or project> <result>` with `--levels 14-21`, `--format`, `--tile-size`, `--quality`, `--theme`; Python `save_tiles` of a project and a
 raster; in the window "Save map tiles" below "Save picture" in the menu "File", with the count and estimate above the button. Edits that are not saved are
-not in the tiles, since a project names its files as they are on the disk: the form says so and names the layers, as the fix for layouts will.
+not in the tiles, since a project names its files as they are on the disk: the form names those layers, with `lacking_edits`, as "Layouts" does.
 
 **Opening `.mbtiles`:** GDAL's driver is switched on, which needs its driver for vector tiles (`OGR_ENABLE_DRIVER_MVT`) built too. That one is never offered a
 file. The result is a raster of four bands with its levels as overviews, only read. A file of vector tiles gets a message of ours, since GDAL gives none.
@@ -1350,6 +1352,9 @@ No decision is open for this part.
 4. **The toolbar** as in the design, without "Jobs", which comes with part 2. "Measure" and "View" become menus, whose buttons show when something in them is on.
 5. **The list "Tool:"** gets the field to search and the headings. A search also finds the shape tools and opens them directly. Words people use are
    kept beside each tool's name in `analysing.rs` and `shaping.rs`. Arrow keys and Enter choose; Escape closes.
+
+6. **The bar of "Layouts"** (found on 2026-12-26): in a window 1000 wide with a panel on each side, "Export" and "Back to the map" have no room and
+   cannot be pressed. It goes on in a second row, as the toolbar does.
 
 **What it costs in tests:** about 130 places in the window tests open a layer's menu by "More for ...", and the scripts of `check-window` do too. Those that go on to
 "Style", "Analyse", "Edit" or "Export" are moved to one helper first, on the window as it is, so that the change itself touches one place.

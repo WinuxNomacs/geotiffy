@@ -330,7 +330,12 @@ impl App {
         let top = (self.toolbar.bottom() + 6.0).max(window.top());
         let room = Rect::from_min_max(egui::pos2(window.left(), top), window.max);
         let bar = Rect::from_min_size(room.min, vec2(room.width(), 30.0));
-        let below = Rect::from_min_max(egui::pos2(room.left(), bar.bottom()), room.max);
+        let lacking = self.lacking_edits();
+        let notice = Rect::from_min_size(
+            bar.left_bottom(),
+            vec2(room.width(), if lacking.is_some() { 22.0 } else { 0.0 }),
+        );
+        let below = Rect::from_min_max(egui::pos2(room.left(), notice.bottom()), room.max);
         let lists = Rect::from_min_size(below.min, vec2(LIST_WIDTH, below.height()));
         let settings = Rect::from_min_max(
             egui::pos2(
@@ -348,6 +353,10 @@ impl App {
             &mut ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 2.0)))),
             frame,
         );
+        if let Some(lacking) = &lacking {
+            let place = UiBuilder::new().max_rect(notice.shrink2(vec2(8.0, 2.0)));
+            super::layers::warning(&mut ui.new_child(place), lacking);
+        }
         self.show_layout_lists(&mut ui.new_child(UiBuilder::new().max_rect(lists.shrink(8.0))));
         if !self.layouts.is_empty() {
             self.show_page(ui, page_room);
@@ -880,6 +889,9 @@ impl App {
         let modal = egui::Modal::new(Id::unique("export layout")).show(context, |ui| {
             ui.set_max_width(380.0);
             ui.heading("Export");
+            if let Some(lacking) = self.lacking_edits() {
+                super::layers::warning(ui, &lacking);
+            }
             ui.label(
                 "The page as a PDF or a PNG file, by the name it is given, printed as `geotiffy print` prints it. In a \
                  PDF, lines, shapes and text stay sharp at any size, and maps are placed on the earth.",

@@ -440,6 +440,83 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
     assert!(app(&mut window).project_has_changes());
 }
 
+/// The texture of the first item of the layout, as it was printed last.
+fn printed(window: &mut Window) -> egui::TextureId {
+    let preview = app(window).designer.previews.last_of(0).unwrap();
+    preview.texture.as_ref().unwrap().id()
+}
+
+#[test]
+fn layouts_name_the_layers_whose_edits_they_lack_and_print_them_once_they_are_saved() {
+    const LACKS: &str =
+        "Pages show the files as they are saved. Not in them yet: the edits of map.";
+    let (_folder, path) = hills();
+    let mut window = editing::open_to_edit(&path);
+    // Room for the whole bar beside the panels.
+    window.set_size(vec2(1600.0, 900.0));
+    window.run_steps(4);
+    button(&mut window, "Layouts");
+    button(&mut window, "Add");
+    wait(&mut window, "the previews", is_quiet);
+    assert!(window.query_by_label(LACKS).is_none());
+    let before = printed(&mut window);
+    button(&mut window, "Back to the map");
+    editing::change_pixel(&mut window, "1000");
+    button(&mut window, "Layouts");
+    wait(&mut window, "the previews", is_quiet);
+    window.get_by_label(LACKS);
+    let edited = printed(&mut window);
+    // The dialog says so too.
+    button(&mut window, "Export");
+    assert_eq!(window.query_all_by_label(LACKS).count(), 2);
+    button(&mut window, "Cancel");
+    button(&mut window, "Back to the map");
+    editing::press(&mut window, "Save");
+    button(&mut window, "Layouts");
+    wait(&mut window, "the previews", is_quiet);
+    assert!(window.query_by_label(LACKS).is_none());
+    let saved = printed(&mut window);
+    assert!(
+        saved != before && saved != edited,
+        "the page shows the old file"
+    );
+}
+
+#[test]
+fn layouts_name_vector_layers_with_edits_and_print_them_once_they_are_saved() {
+    const LACKS: &str =
+        "Pages show the files as they are saved. Not in them yet: the edits of fields.";
+    let (_folder, _path, mut window) = table::open_fields();
+    // Room for the whole bar beside the panels.
+    window.set_size(vec2(1600.0, 900.0));
+    window.run_steps(4);
+    button(&mut window, "Layouts");
+    button(&mut window, "Add");
+    wait(&mut window, "the previews", is_quiet);
+    let before = printed(&mut window);
+    button(&mut window, "Back to the map");
+    click(&mut window, "Edit");
+    write_in(&mut window, "Column to calculate", "field");
+    write_in(&mut window, "Expression to calculate", "upper(field)");
+    click(&mut window, "Calculate");
+    wait(&mut window, "the calculated column", is_quiet);
+    button(&mut window, "Layouts");
+    wait(&mut window, "the previews", is_quiet);
+    window.get_by_label(LACKS);
+    let edited = printed(&mut window);
+    button(&mut window, "Back to the map");
+    click(&mut window, "Save");
+    wait(&mut window, "the saved file", is_quiet);
+    button(&mut window, "Layouts");
+    wait(&mut window, "the previews", is_quiet);
+    assert!(window.query_by_label(LACKS).is_none());
+    let saved = printed(&mut window);
+    assert!(
+        saved != before && saved != edited,
+        "the page shows the old file"
+    );
+}
+
 /// How many pages a PDF of maps has: each has the viewports of its maps.
 fn pages_in(pdf: &Path) -> usize {
     let bytes = fs::read(pdf).unwrap();

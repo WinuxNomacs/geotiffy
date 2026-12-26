@@ -13,6 +13,7 @@ use geotiffy_core::{
     ThemeLayer,
 };
 
+use super::feature_editing::FeatureEdits;
 use super::jobs::{self, Job};
 use super::view::View;
 use super::views::Split;
@@ -932,6 +933,26 @@ impl App {
             map_number: self.map_number,
             then,
         });
+    }
+
+    /// Whether a layer has edits that its file does not hold, also when another file does.
+    pub(super) fn is_ahead_of_its_file(&self, layer: LayerId) -> bool {
+        let edits = || self.vectors.get(&layer)?.edits.as_ref();
+        self.editing.mark(layer).is_some() || edits().is_some_and(FeatureEdits::has_unsaved)
+    }
+
+    /// What is made from the files of the map, as pages are, lacks these edits. `None` when there are none.
+    pub(super) fn lacking_edits(&self) -> Option<String> {
+        let edited: Vec<&str> = (self.map.layers().iter())
+            .filter(|layer| self.is_ahead_of_its_file(layer.id()))
+            .map(|layer| layer.name.as_str())
+            .collect();
+        (!edited.is_empty()).then(|| {
+            format!(
+                "Pages show the files as they are saved. Not in them yet: the edits of {}.",
+                edited.join(", ")
+            )
+        })
     }
 
     fn saved_text(&self, file: &Path) -> String {

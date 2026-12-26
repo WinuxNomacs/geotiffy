@@ -4,7 +4,7 @@ use super::*;
 use crate::app::table::{Combine, PickBy, Picking};
 
 /// Four fields and a well, in the panel "Table". In the order of the file: south, north, east, South, well.
-fn open_fields() -> (TempDir, PathBuf, Window) {
+pub(super) fn open_fields() -> (TempDir, PathBuf, Window) {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("fields.geojson");
     write_fields(
