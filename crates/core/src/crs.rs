@@ -161,6 +161,57 @@ impl Crs {
     }
 }
 
+/// Where a map lies on the earth, as a PDF says it: its corners as latitude and longitude in the system's own geographic
+/// system, and the system.
+#[derive(Debug, Clone)]
+pub(crate) struct OnEarth {
+    /// Latitude and longitude, in degrees.
+    pub degrees: Vec<(f64, f64)>,
+    pub is_projected: bool,
+    pub epsg: Option<i32>,
+    /// As OGC's Well-Known Text, version 1, which PDF readers take.
+    pub wkt: String,
+}
+
+impl Crs {
+    /// Where points in it lie, for a PDF. Fails for a system that is neither projected nor geographic, and for points that
+    /// lie nowhere on the earth.
+    pub(crate) fn on_earth(&self, points: &[(f64, f64)]) -> Result<OnEarth> {
+        engine::start();
+        let reference = self.reference()?;
+        let is_projected = reference.is_projected();
+        if !is_projected && !reference.is_geographic() {
+            return Err(Error::new(format!(
+                "its coordinate system {} is neither projected nor in degrees",
+                self.name
+            )));
+        }
+        let mut geographic = reference.geog_cs()?;
+        geographic.set_axis_mapping_strategy(AxisMappingStrategy::TraditionalGisOrder);
+        let mut points = points.to_vec();
+        if is_projected {
+            Conversion::from_to(&reference, &geographic)?.convert(&mut points);
+        }
+        let is_place = |&(longitude, latitude): &(f64, f64)| {
+            longitude.is_finite() && latitude.is_finite() && latitude.abs() <= 90.0
+        };
+        if !points.iter().all(is_place) {
+            return Err(Error::new("its corners lie nowhere on the earth"));
+        }
+        Ok(OnEarth {
+            degrees: points
+                .iter()
+                .map(|&(longitude, latitude)| (latitude, longitude))
+                .collect(),
+            is_projected,
+            epsg: self.epsg,
+            // From the definition itself: the system of the register, which `reference` may give, comes out in other words in
+            // a thread that has used PROJ before than in a new one, and the same page must give the same file.
+            wkt: SpatialRef::from_definition(self.definition()?)?.to_wkt()?,
+        })
+    }
+}
+
 /// Takes points from one coordinate system to another, always as easting and northing, or longitude and latitude.
 pub(crate) struct Conversion(CoordTransform);
 

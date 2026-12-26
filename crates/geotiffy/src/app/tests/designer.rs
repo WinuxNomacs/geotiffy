@@ -370,7 +370,7 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
     let made = layout(&mut window);
     let picture = folder.path().join("page.png");
     let chosen = picture.clone();
-    app(&mut window).export_layout_as(&context, 72, move || Ok(Some(chosen)));
+    app(&mut window).export_layout_as(&context, 72, None, move || Ok(Some(chosen)));
     wait(&mut window, "the page", is_quiet);
     let message = app(&mut window).messages.pop().unwrap_or_default();
     assert!(message.starts_with("Saved "), "{message}");
@@ -387,6 +387,7 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
         web: &web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     };
     let printed = project
         .print_layout(
@@ -405,6 +406,29 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
         (page.width, page.height)
     );
     assert_eq!(pixels, page.rgba);
+    // A name ending in .pdf makes a PDF, the same as print makes, with JPEG pictures when they are asked for.
+    let pdf = folder.path().join("page.pdf");
+    let chosen = pdf.clone();
+    app(&mut window).export_layout_as(&context, 72, Some(60), move || Ok(Some(chosen)));
+    wait(&mut window, "the PDF", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(
+        message.starts_with("Saved ") && message.contains("page.pdf"),
+        "{message}"
+    );
+    let printing = geotiffy_core::Printing {
+        jpeg: Some(60),
+        ..printing
+    };
+    let printed = folder.path().join("printed.pdf");
+    project
+        .print_layout_pdf(kept, &printed, &[], false, &printing, &mut |_| {
+            std::ops::ControlFlow::Continue(())
+        })
+        .unwrap();
+    let exported = fs::read(&pdf).unwrap();
+    assert!(exported.windows(9).any(|it| it == b"DCTDecode"));
+    assert!(exported == fs::read(&printed).unwrap());
     // A change to the page is a change of the project.
     window.key_press(Key::ArrowRight);
     window.run_steps(2);

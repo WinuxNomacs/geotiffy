@@ -413,6 +413,7 @@ fn print(
         web: &web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     };
     project.print_layout(layout, &printing, &mut go_on)
 }
@@ -807,6 +808,7 @@ fn what_a_page_names_that_the_project_lacks_is_an_error_that_names_the_item() {
         web: &web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     };
     let error = project
         .print("Overview", &printing, &mut go_on)
@@ -997,6 +999,7 @@ fn printing(web: &geotiffy_core::Web, dots_per_inch: u32) -> geotiffy_core::Prin
         web,
         own: &[],
         in_3d: None,
+        jpeg: None,
     }
 }
 

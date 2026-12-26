@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use crate::canvas::{Canvas, Pixels, narrow};
 use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
 use crate::feature_colours::{ColourBy, Painter};
 use crate::features::{Features, ShapeKind, between, is_a_place};
 use crate::features_3d::In3d;
-use crate::ink::Ink;
 use crate::labels::Label;
 use crate::picture::Picture;
 use crate::placed::{Area, MAX_DRAWING};
@@ -676,6 +676,21 @@ impl PlacedFeatures {
             height,
             rgba: vec![0; width * height * 4],
         };
+        let mut canvas = Pixels::new(&mut picture.rgba, width, height);
+        self.draw_on(&mut canvas, style, area, (width, height), left_out);
+        Ok(picture)
+    }
+
+    /// Draws part of the map on a canvas of `width` by `height` pixels, without the features that `left_out` says yes to,
+    /// as [`Self::draw_leaving_out`] does.
+    pub(crate) fn draw_on<C: Canvas>(
+        &self,
+        canvas: &mut C,
+        style: &VectorStyle,
+        area: Area,
+        (width, height): (usize, usize),
+        left_out: &[bool],
+    ) {
         let features = &*self.features;
         let painter = style.colours.painter(features);
         let widest = f64::from(painter.widest() * style.look_scale) / 2.0;
@@ -689,7 +704,6 @@ impl PlacedFeatures {
             });
         }
 
-        let mut ink = Ink::new(width, height);
         let kind = |shape: usize| features.shapes[shape].0;
         let rings = |shape: usize| {
             let (first, end) = between(&features.shapes, shape, |shape| shape.1);
@@ -706,7 +720,7 @@ impl PlacedFeatures {
         // What the ink holds is drawn in, and of which feature in which pass.
         let last = std::cell::Cell::new((plain, usize::MAX));
         // Lays the ink of the feature before over the picture when a shape of another one comes, and says how to draw the shape.
-        let inked = |ink: &mut Ink, rgba: &mut [u8], shape: usize, pass: Pass| {
+        let inked = |canvas: &mut C, shape: usize, pass: Pass| {
             if painter.is_plain() {
                 return Some(plain);
             }
@@ -715,68 +729,68 @@ impl PlacedFeatures {
             let (before, was) = last.get();
             let now = paint(shape, pass);
             if key != was {
-                ink.print_faded(rgba, before.colour, before.alpha);
+                canvas.lay(before.colour, before.alpha);
                 last.set((now.unwrap_or(plain), key));
             }
             now
         };
         // Between passes, all that was drawn is laid over the picture.
-        let flush = |ink: &mut Ink, rgba: &mut [u8]| {
+        let flush = |canvas: &mut C| {
             let (before, _) = last.get();
-            ink.print_faded(rgba, before.colour, before.alpha);
+            canvas.lay(before.colour, before.alpha);
             last.set((plain, usize::MAX));
         };
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Polygon)
         {
-            let Some(paint) = inked(&mut ink, &mut picture.rgba, shape, Pass::Fill) else {
+            let Some(paint) = inked(canvas, shape, Pass::Fill) else {
                 continue;
             };
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, true, &mut |from, to| {
-                    tile.side(&mut ink, from, to);
+                    tile.side(canvas, from, to);
                 });
+                canvas.close_ring();
             }
-            ink.fill(paint.fill);
+            canvas.fill(paint.fill);
         }
         // The lines lie over all fills.
-        flush(&mut ink, &mut picture.rgba);
+        flush(canvas);
 
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) != ShapeKind::Points)
         {
-            let Some(paint) = inked(&mut ink, &mut picture.rgba, shape, Pass::Lines) else {
+            let Some(paint) = inked(canvas, shape, Pass::Lines) else {
                 continue;
             };
             for ring in rings(shape) {
                 self.pieces(ring, &tile, &reach, false, &mut |from, to| {
-                    tile.line(&mut ink, from, to, paint.width);
+                    tile.line(canvas, from, to, paint.width);
                 });
             }
         }
         // With a colour for each feature, the points lie over all lines, as the lines lie over all fills: whether the points
         // of a feature share the ink of its lines must not depend on what else the tile holds.
         if !painter.is_plain() {
-            flush(&mut ink, &mut picture.rgba);
+            flush(canvas);
         }
         for &shape in found
             .iter()
             .filter(|&&shape| kind(shape) == ShapeKind::Points)
         {
-            if inked(&mut ink, &mut picture.rgba, shape, Pass::Points).is_none() {
+            if inked(canvas, shape, Pass::Points).is_none() {
                 continue;
             }
             for ring in rings(shape) {
                 let (first, end) = between(&features.rings, ring, |&end| end);
                 for &point in &self.corners()[first..end] {
-                    tile.point(&mut ink, point, style.size, style.shape);
+                    tile.point(canvas, point, style.size, style.shape);
                 }
             }
         }
-        flush(&mut ink, &mut picture.rgba);
-        Ok(picture)
+        flush(canvas);
     }
 
     /// Gives the pieces of a ring that a tile needs, as pairs of corners on the map. For a fill, a run of corners that lies
@@ -1012,9 +1026,9 @@ impl Tile {
     }
 
     /// Draws a point of the map, as wide and as high as `size`.
-    fn point(&self, ink: &mut Ink, at: (f64, f64), size: f32, shape: PointShape) {
+    fn point(&self, canvas: &mut impl Canvas, at: (f64, f64), size: f32, shape: PointShape) {
         if shape == PointShape::Circle {
-            self.line(ink, at, at, size);
+            self.line(canvas, at, at, size);
             return;
         }
         let (x, y) = self.pixel(at);
@@ -1039,21 +1053,22 @@ impl Tile {
                 let width = (size / 4.0).max(1.0).min(size);
                 // The round ends of the lines stay within the size.
                 let arm = (1.0 - f64::from(width) / f64::from(size)).max(0.0);
-                self.line(ink, on_map((-arm, 0.0)), on_map((arm, 0.0)), width);
-                self.line(ink, on_map((0.0, -arm)), on_map((0.0, arm)), width);
+                self.line(canvas, on_map((-arm, 0.0)), on_map((arm, 0.0)), width);
+                self.line(canvas, on_map((0.0, -arm)), on_map((0.0, arm)), width);
                 return;
             }
             PointShape::Circle => return,
         };
         for (index, &from) in corners.iter().enumerate() {
             let to = corners[(index + 1) % corners.len()];
-            self.side(ink, on_map(from), on_map(to));
+            self.side(canvas, on_map(from), on_map(to));
         }
-        ink.fill(1.0);
+        canvas.close_ring();
+        canvas.fill(1.0);
     }
 
     /// Draws a line from one place on the map to another, with what lies far outside the tile cut off first.
-    fn line(&self, ink: &mut Ink, from: (f64, f64), to: (f64, f64), width: f32) {
+    fn line(&self, canvas: &mut impl Canvas, from: (f64, f64), to: (f64, f64), width: f32) {
         let (from, to) = (self.pixel(from), self.pixel(to));
         let edge = f64::from(width) / 2.0 + 2.0;
         let Some((from, to)) = cut(
@@ -1063,57 +1078,13 @@ impl Tile {
         ) else {
             return;
         };
-        ink.line(narrow(from), narrow(to), width);
+        canvas.line(narrow(from), narrow(to), width);
     }
 
-    /// Adds a side of an outline. What lies above or below the tile adds nothing, and what lies left of it adds as much as a side
-    /// straight down its left edge. Cutting it so, before the numbers are made shorter, keeps them exact.
-    fn side(&self, ink: &mut Ink, from: (f64, f64), to: (f64, f64)) {
-        let (from, to) = (self.pixel(from), self.pixel(to));
-        let (width, height) = self.size;
-        let Some((from, to)) = cut(from, to, [f64::NEG_INFINITY, 0.0, f64::INFINITY, height])
-        else {
-            return;
-        };
-        // Where it crosses the left and the right edge, in order.
-        let along = |x: f64| (x - from.0) / (to.0 - from.0);
-        let mut parts = [0.0, along(0.0), along(width), 1.0];
-        for part in &mut parts[1..3] {
-            if !part.is_finite() {
-                *part = 0.0;
-            }
-            *part = part.clamp(0.0, 1.0);
-        }
-        parts.sort_unstable_by(f64::total_cmp);
-        let at = |part: f64| {
-            (
-                from.0 + (to.0 - from.0) * part,
-                from.1 + (to.1 - from.1) * part,
-            )
-        };
-        for pair in parts.windows(2) {
-            let (one, other) = (at(pair[0]), at(pair[1]));
-            if one == other {
-                continue;
-            }
-            // What lies beside the tile is laid on its edge. On the left it fills the rows; on the right it fills nothing,
-            // but the fill adds up only as far as sides reach, and without it would stop short of the right edge.
-            match (one.0 + other.0) / 2.0 {
-                middle if middle < 0.0 => ink.side((0.0, narrow(one).1), (0.0, narrow(other).1)),
-                middle if middle > width => {
-                    ink.side(
-                        (width as f32, narrow(one).1),
-                        (width as f32, narrow(other).1),
-                    );
-                }
-                _ => ink.side(narrow(one), narrow(other)),
-            }
-        }
+    /// Adds a side of an outline, from one place on the map to another.
+    fn side(&self, canvas: &mut impl Canvas, from: (f64, f64), to: (f64, f64)) {
+        canvas.side(self.pixel(from), self.pixel(to));
     }
-}
-
-fn narrow((x, y): (f64, f64)) -> (f32, f32) {
-    (x as f32, y as f32)
 }
 
 /// The part of a line from one point to another that lies within the edges west, north, east and south, in that direction.

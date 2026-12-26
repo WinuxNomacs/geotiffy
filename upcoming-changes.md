@@ -15,14 +15,15 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 1. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-2. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-3. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-4. Coming from QGIS: its styles and projects, raster attribute tables.
-5. The georeferencer.
-6. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+2. A tag line for Geotiffy (the user, 2026-12-26, [request](#request-a-tag-line)): small, between parts of a phase.
+3. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+5. Coming from QGIS: its styles and projects, raster attribute tables.
+6. The georeferencer.
+7. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
    their layout, and how easy they are to use (the user, 2026-12-22).
-7. Other languages, once the text of the interface has settled.
-8. The review before the release, and 0.2.0.
+8. Other languages, once the text of the interface has settled.
+9. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -52,7 +53,7 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user: drafted ([planning](#planning-maps-for-print)), on branch `maps-for-print`, with the user's four decisions. Part 1, decorations, is done and merged ([plan and progress](#plan-of-part-1-decorations-2026-12-25)). Part 2, 3D outside the window, is done and merged ([plan and progress](#plan-of-part-2-3d-outside-the-window-2026-12-25)). Part 3, legends in the core and the layout model, is done and merged ([plan and progress](#plan-of-part-3-legends-in-the-core-and-the-layout-model-drafted-2026-12-25)). Part 4, the designer in the window, is done and merged ([plan and progress](#plan-of-part-4-the-designer-in-the-window-drafted-2026-12-26)). Next: plan part 5, PDF output, with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user: drafted ([planning](#planning-maps-for-print)), on branch `maps-for-print`, with the user's four decisions. Part 1, decorations, is done and merged ([plan and progress](#plan-of-part-1-decorations-2026-12-25)). Part 2, 3D outside the window, is done and merged ([plan and progress](#plan-of-part-2-3d-outside-the-window-2026-12-25)). Part 3, legends in the core and the layout model, is done and merged ([plan and progress](#plan-of-part-3-legends-in-the-core-and-the-layout-model-drafted-2026-12-25)). Part 4, the designer in the window, is done and merged ([plan and progress](#plan-of-part-4-the-designer-in-the-window-drafted-2026-12-26)). Part 5, PDF output, is done and merged ([plan and progress](#plan-of-part-5-pdf-drafted-2026-12-26)). Next: part 6, the atlas. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
@@ -789,6 +790,181 @@ Progress (on `maps-for-print-4`):
 - **Done and merged, 2026-12-26.** Full suites before the merge: Windows 1631 Rust tests and Python 252, el9 1628 and Python 263, all
   passing; clippy, fmt, `cargo deny`, ruff and mypy clean; `check-window` passed on Windows (view, empty, press-buttons, designer); no
   personal data in what the branch adds.
+
+### Plan of part 5: PDF (drafted 2026-12-26)
+
+What the code has (read 2026-12-26):
+- A page is printed as `Laid` items in order (`page.rs`): marks in points (lines with round ends, convex fills, text in the built-in
+  font) and pictures in pixels, laid over white. Every item but a map item is marks already, or a picture (3D, picture items).
+- A map item is one picture: `draw_on_page` and `map_picture::draw_map` draw its layers from the bottom up, in strips. Rasters carry
+  their shading, contour lines and contour labels in their pixels. Vector layers (`PlacedFeatures::draw_leaving_out`) are drawn in
+  three passes, fills, then lines, then points. Each pass is laid down together in one colour, so overlaps do not darken, or feature by
+  feature when a rule gives the colours. Each layer is laid over at its opacity. Labels are placed once for the whole picture and
+  printed over edges ("halos").
+- Polygons are filled even-odd. Letters are their outlines filled, with a line of 1 pixel around them, since the font is a light one.
+- `geotiffy print`, the designer's "Export" and Python's `print` refuse `.pdf`. GDAL is built with its JPEG driver.
+
+Design:
+- **One walk, two outputs.** The drawing of vector layers, contour lines and labels is split in two:
+  - a walk that chooses what is drawn: the shapes within reach, the passes, each shape's paint, the pieces cut to the item, and
+    labels placed once;
+  - a `Canvas` that it draws on (`crates/core/src/canvas.rs`): the pixel canvas is today's ink, unchanged, and the PDF canvas
+    writes paths and text.
+  The walk is generic over the canvas, so pixels cost what they do now (the timing test of a million corners). Every existing test
+  passes unchanged first.
+- **The PDF** (`crates/core/src/pdf.rs`, written with `pdf-writer`): one page, of the layout's size in points. Its items are written
+  in order:
+  - **Marks:** lines stroked with round ends and corners, fills, and text.
+  - **A map item**, clipped to its rectangle, with its layers from the bottom up:
+    - Pixel layers that follow each other (rasters with their shading, basemaps) become one picture at the chosen resolution, its
+      see-through parts in a soft mask. A vector layer between two pixel layers splits them.
+    - Vector layers are paths: polygons filled even-odd, and points in their shapes (circles as curves). A pass laid down together is
+      a transparency group, faded once as the pixels are, and so is a layer's opacity.
+    - Contour lines are lines. Their labels, and those of features, are text. Halos are paths around the letters' outlines, under
+      all letters, so that text is copied once.
+    - The grid is marks.
+  - **A 3D map item** is a picture.
+  - **A picture item** is kept at its own pixels, and made smaller only when it has more than the chosen resolution needs.
+  - **A picture past the size bound** is split into pictures side by side, each reaching a pixel under the next, so that no hairline
+    shows where they meet. Memory is held per piece, so the 100-million-pixel bound of a PNG page does not apply.
+- **Text:** the built-in font is embedded whole (Type 0, by glyph, with its widths), with a ToUnicode map. Each piece of text also
+  carries its text as written (ActualText), so copying a label gives it exactly, letters the font lacks included (they are drawn as
+  the font's sign for those). The 1-pixel line around letters is kept at the chosen resolution: the text is filled and stroked.
+- **JPEG, as a choice** (the user's decision): pictures are lossless at first. "Export" (a tick and a quality), `print --jpeg 85` and
+  Python's `print(..., jpeg=85)` make the pictures of rasters, basemaps and 3D views JPEG at that quality (1 to 100), through GDAL's JPEG
+  driver into memory; their soft masks stay lossless. Picture items keep their own pixels. It is refused for a PNG, with a message saying
+  so.
+- **Georeferenced maps** (the user's decision): each map item seen from above that has a coordinate system is a viewport of the page
+  with the geospatial measure of ISO 32000-2 (`/VP`, `/Measure` of subtype `/GEO`): its rectangle on the page, its corners in
+  degrees (`/GPTS`, through PROJ), and its system (`/GCS`, with its EPSG code where it has one and its WKT). For a map item partly off
+  the page, the part on it. Without a coordinate system, or in 3D, a map item carries none, and the notes say so.
+- **The document:** its title is the layout's name and its creator "Geotiffy" with the version. The credits of the basemaps go in the
+  document's information, as the PNG's Copyright. It has no date, so the same layout gives the same file. PDF 1.7, colours as RGB.
+- **Where:**
+  - `geotiffy print project.geotiffy out.pdf`, with `--dpi` as the resolution of the pictures in it;
+  - "Export" on the page "Layouts", whose dialog offers PNG and PDF and goes by the file's name;
+  - Python's `project.print("out.pdf")`.
+  Each file is written through `new_file.rs`, as a PNG is.
+- **Tests:**
+  - every existing test, unchanged;
+  - each item's PDF, rendered by a reader, against the PNG of the same page at the same resolution, within a tolerance written in
+    the test: overlapping fills of one layer, a layer at half opacity over another, labels with halos, contour lines, a grid;
+  - the text of labels and text items, as a PDF reader extracts it, including a label with a letter the font lacks;
+  - names that PDF must escape (parentheses, a backslash, letters beyond Latin) in the title and in texts;
+  - a map item past the bound, as several pictures whose joins do not show;
+  - the same layout gives the same bytes twice;
+  - JPEG pictures within a tolerance of the lossless ones, smaller, and refused for a PNG;
+  - the corners of a georeferenced map item, read back, against PROJ (a UTM map and one in degrees), and none for a map without a
+    system or in 3D;
+  - the window's "Export" to PDF; `print` and Python.
+- **Readers for the tests only** (in `[dev-dependencies]` and the Python test group, never in the program):
+  - `hayro` 0.10.0, which renders PDFs in Rust. Released 2026-12-07, MIT or Apache-2.0, last pushed 2026-12-25, no advisory in OSV.
+    One main author (2187 commits, the next has 34). It brings `vello_cpu`, `kurbo`, `hayro-interpret` and its font, cmap and
+    colour crates.
+  - `pypdf` 7.4.2, which extracts text in Python. Released 2026-12-19, BSD-3-Clause, needing nothing on Python 3.11 and later. OSV
+    lists 120 advisories over its history, about hostile files, which the tests' own files are not.
+  - Weighed against a reader of our own: it would check only that we read back what we wrote.
+  - Read from crates.io, GitHub, PyPI and OSV on 2026-12-26.
+- **What can go wrong** (each gets a test):
+  - hairlines between pictures;
+  - a page of 5000 mm a side, which is 14173 points, within the 14400 that Acrobat takes (from memory: to be checked against the
+    PDF reference);
+  - a layer with millions of corners: corners closer than half a pixel at the chosen resolution are left out, as in pixels;
+  - thousands of features coloured by a rule: a group for a feature only where it is faded and has more than one shape;
+  - readers that draw a line of no length as nothing: points are curves, not such lines.
+
+Steps:
+1. The canvas split, with pixels unchanged.
+2. The PDF writer for marks, pictures and the font.
+3. Map items in layers.
+4. JPEG pictures and georeferencing.
+5. `print`, the designer and Python.
+6. Docs, check-window and the full suites.
+
+Decided by the user, 2026-12-26:
+- **Pictures are lossless, with JPEG as a choice** in "Export", `print` and Python.
+- **Map items seen from above are georeferenced** in the PDF.
+- **No PDF layers to show and hide in this part** (optional content): everything always shows. They could come later.
+- **Only layouts write PDF:** "Save picture", `geotiffy picture` and Python's `picture()` stay PNG.
+
+Progress (on `maps-for-print-5`):
+- Planned, 2026-12-26, with the user's four decisions.
+- **Built and tested, 2026-12-26: step 1, the canvas split.** `crates/core/src/canvas.rs`: the trait `Canvas` (sides and fills, lines,
+  the edges of letters, letters, laying down) and `Pixels`, today's ink, with the tile's cutting of sides moved into it unchanged. The
+  walk of features (`PlacedFeatures::draw_on`), contour lines (`draw_contours_on`) and labels (`Labels::draw_on`) draw on it. All 1072
+  tests of the core pass unchanged; the timing of a million corners is as on `main` (polygons, all of them: 40.6 ms here, 40.8 there).
+- **Built and tested, 2026-12-26: step 2, the PDF writer** (`crates/core/src/pdf.rs`, `Project::print_layout_pdf` and `print_pdf` in
+  `page.rs`). Each object is written to the file as it is made, with a table of where they begin written by us (pdf-writer builds a
+  whole file in memory). Marks, pictures with a soft mask, the font embedded whole with its widths and a ToUnicode map, text with
+  ActualText, groups faded once, and a canvas that writes paths (used from step 3). The page is laid out once for both outputs
+  (`lay_out`); a picture item keeps its own pixels in a PDF where the page would only make them larger. Map items are still one
+  picture each until step 3. Tests in `crates/core/tests/printing_pdf.rs`, each seen to fail on a break: hayro draws the PDF of a page of
+  every kind of item as its PNG (measured: a mean difference of 0.54 of 255 and 0.16% of pixels far apart at 72 dots per inch), the
+  title with characters to escape, the table finding every object, the same bytes twice. `hayro` is in the core's dev-dependencies only,
+  without its fonts, so a font we failed to embed is not drawn in another.
+- **Built and tested, 2026-12-26: step 3, map items in layers** (`crates/core/src/map_pdf.rs`, `draw_placed_with` and the `pdf` of
+  `draw_on_page` in `project.rs`, `Output::Pdf` and `Laid::Ops` in `page.rs`). The PDF is opened before the page is laid out, and each
+  map writes its pictures into it as it is drawn. Rasters and basemaps that follow each other are one picture, in pieces of at most 4096
+  pixels a side, each reaching a pixel under the next. A vector layer is paths and text; a raster with contour lines is its picture
+  without them, its lines traced a piece at a time. A layer below full opacity is one group. A map is cut to the part of its item on
+  the page. Shapes stay at the item's resolution, since nothing in drawing them grows with it; labels, of features and of contour lines,
+  are placed over the whole map, whose grid of places takes a byte for 16 pixels (870 MB for a page 5 m a side at 600 dots per inch), so
+  past 100 million pixels they are placed in as many times fewer and drawn that much larger. Tests, each seen to fail on a break: a map of polygons that overlap, a line, points,
+  labels and contour lines with theirs is drawn by hayro as its PNG, at full opacity and at 0.5 over 0.7 (measured: 0.25 and 0.29 of
+  255; fills that got darker where they overlap make 1.43); the labels are text, in order; written at 72 dots per inch and drawn at 288,
+  the features stay sharp (0.0000005 far apart, against 0.0018 for pictures of them made larger); a map of 5669 by 2764 pixels is two
+  pictures that overlap by a pixel, and with contour lines and features shows what its PNG does at 600 dots per inch (0.2; a piece out
+  of place makes 3 or more). hayro draws no hairline between pictures side by side even without the overlap, so that is checked in the
+  file. The labels of a map of 547 million pixels (a page 1 m a side at 600) show as at 72 dots per inch, drawn at 20 (0.004; labels left
+  small or too large make 0.022 and 0.046). All 1077 tests of the core passed before that last change.
+- **Built and tested, 2026-12-26: step 4, first half, JPEG pictures.** `Printing.jpeg` (a quality from 1 to 100, `None` by default)
+  makes the pictures of maps, from above and in 3D, JPEG through GDAL's MEM and JPEG drivers in `/vsimem` (`pdf.rs`); what they cover
+  stays a lossless soft mask, and picture items are always kept as they are (in a PDF they are always "stretched", never JPEG). A
+  picture of a page, or of an item, refuses a quality ("only a PDF can have JPEG pictures: a picture of a page is lossless"), and so
+  does a PDF one out of range. Tests, each seen to fail on a break: the kinds of the pictures (a lossless mask, a JPEG, the picture item
+  lossless), the JPEG half the size of the lossless one (16980 bytes against 35067), 0.14 apart and 3 at most when drawn; the refusals.
+  Tried and left out: filling the colours under see-through pixels from their neighbours before the JPEG, against a dark seam at the
+  edge. Measured at an edge from black to grey 215, the seam is 2 levels at quality 85 and 3 at 30, and the filling changed the largest
+  difference from 8 to 6, so it was not worth its code.
+- **Built and tested, 2026-12-26: step 4, second half, georeferencing.** Each map item seen from above in a coordinate system is
+  a viewport of its page (`/VP`, with `/Measure /GEO` as ISO 32000-2 describes): its box is the part of the item on the page, and its four
+  corners are given in degrees of the system's own geographic base (`crs.rs`, `on_earth`), with the system's EPSG code and WKT. The
+  viewports are written by hand, with nine decimals, since `pdf-writer` writes only f32 numbers (about a metre off). A map with no
+  coordinate system, in 3D, or in a system neither projected nor in degrees carries none, and the notes of the print say why. Tests,
+  each seen to fail on a break (latitude and longitude swapped, the whole item instead of its part, the box not turned upright, corners
+  not converted, the note for 3D left out): a map in UTM half off the page on either side, a map in degrees, and the two without.
+  Not yet read by a geospatial PDF reader: this machine has none (the GDAL of rasterio has no PDF driver; no QGIS). The user can open
+  a printed PDF in QGIS, Acrobat or Avenza to check it.
+- **Built, 2026-12-26: step 5, `print` to a PDF, "Export" and Python.** `geotiffy print out.pdf [--jpeg Q]` (`print.rs`, refusing
+  `--jpeg` for a PNG), the dialog "Export" on the page "Layouts" (resolution, a tick "JPEG pictures in a PDF" and its quality; the file
+  dialog offers PDF first and PNG, and goes by the name: `saving::page_name`), and Python's `project.print("out.pdf", jpeg=85)`, read
+  back in its tests with pypdf 7.4.2 (the text with a letter the font lacks, the viewport, the kinds of pictures). Found on the way: the
+  system of the EPSG register (`registered` in `crs.rs`) comes out in other words (WKT without some AUTHORITY) in a thread that has used
+  PROJ before than in a new one, so the same page gave other bytes in the window's job thread; the WKT of a viewport is now written
+  from the file's own definition. Other uses of `reference()` may differ the same way between threads (the same system, other words):
+  not looked into further. The page size: Annex C of ISO 32000 says pages should be at most 14,400 units a side, and 5000 mm is 14,173
+  points, so no `UserUnit` is needed (read 2026-12-26 at kb.datalogics.com and pdfa.org, which says PDF 2.0 sets no limit).
+- **Step 6, 2026-12-26:** README, CHANGELOG, `docs/command-line.md` and `docs/python.md` say how to print to PDF. THIRD-PARTY.txt names
+  `pdf-writer` and `ryu`. Windows: 1642 tests passed, 5 skipped; Python: all passed (253, 12 skipped); clippy, fmt, deny, ruff and mypy
+  clean; check-window as expected, and the dialog "Export" seen drawn (rendered in a test). Linux (el9): 1639 tests passed, 5 skipped;
+  Python 264 passed, 1 skipped. Merged into `main`.
+  Not measured, from the plan's list of what can go wrong: the time and memory of a PDF of features with millions of corners, and
+  of thousands of features coloured by a rule. Worth a measurement in a performance phase.
+
+## Request: a tag line
+
+The user's request (2026-12-26, from `new.md`): a tag line along the lines of "better than basic support for GeoTIFF formats on all
+operating systems". The idea is that Geotiffy is meant to be almost as simple and easy to reach for as Paint on Windows, so that people
+don't expect it to replace ArcGIS or QGIS entirely. A short, attractive statement of its intentions, to advertise it to people who might
+use it.
+
+- Builds on: what Geotiffy says of itself today: "View, edit and analyse GeoTIFF files" (the README's first line, the program's and
+  the Python package's descriptions, so PyPI's), and "Reads, analyses and edits GeoTIFF rasters" (the core's).
+- Proposed: one change on `main` (a doc tweak), after part 5 of maps for print: a few wordings for the user to choose from, then the
+  same line in the README, the splash's alt text, the descriptions in `Cargo.toml` and `pyproject.toml`, `crates/python/README.md`, and
+  the installer's and the Linux desktop file's comments, where each has one.
+- Open: the wording (the user's to choose). Note against it: the goal of 2026-12-12 is 90% of what QGIS does, so a line that promises
+  less than QGIS should still not undersell that: "simple to reach for" rather than "basic".
 
 ## Planning: the map, arranged
 

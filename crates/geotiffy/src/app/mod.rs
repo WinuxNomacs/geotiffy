@@ -2760,9 +2760,12 @@ impl App {
         let Some(order) = self.order(context.pixels_per_point()) else {
             return;
         };
-        self.start_saving(context, Box::new(ask), move |file, overwrite| {
-            saving::save(&order, &file, overwrite)
-        });
+        self.start_saving(
+            context,
+            Box::new(ask),
+            saving::png_name,
+            move |file, overwrite| saving::save(&order, &file, overwrite),
+        );
     }
 
     /// Saves the picture of the 3D view once the graphics card has given it.
@@ -2795,18 +2798,20 @@ impl App {
                     credits,
                     ..
                 } = picturing;
-                self.start_saving(context, ask, move |file, overwrite| {
+                self.start_saving(context, ask, saving::png_name, move |file, overwrite| {
                     saving::save_view(&picture, &file, &sources, &credits, overwrite)
                 });
             }
         }
     }
 
-    /// Asks where to save a picture, in a thread, and saves it there with `save`.
+    /// Asks where to save a picture, in a thread, and saves it there with `save`, under the name that `name` makes of the
+    /// one chosen.
     fn start_saving(
         &mut self,
         context: &egui::Context,
         ask: AskWhere,
+        name: fn(PathBuf) -> (PathBuf, bool),
         save: impl FnOnce(PathBuf, bool) -> Result<String, String> + Send + 'static,
     ) {
         let is_writing = Arc::new(AtomicBool::new(false));
@@ -2816,7 +2821,7 @@ impl App {
                 return Ok(None);
             };
             writing.store(true, Ordering::Relaxed);
-            let (file, overwrite) = saving::png_name(chosen);
+            let (file, overwrite) = name(chosen);
             save(file, overwrite).map(Some)
         });
         self.saving = Some(Saving { job, is_writing });

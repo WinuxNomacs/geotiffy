@@ -1,5 +1,6 @@
 //! Labels of points, lines and polygons: which features get one, where it goes, and the picture of them.
 
+use crate::canvas::{Canvas, Pixels};
 use crate::error::{Error, Result, printable};
 use crate::feature_colours::{Quantity, is_short};
 use crate::features::{Entry, Features, ShapeKind, between};
@@ -752,16 +753,32 @@ impl Labels {
             return;
         }
         let shown: Vec<&PlacedLabel> = shown.collect();
-        let mut ink = Ink::new(self.width, rows);
+        let mut canvas = Pixels::new(rgba, self.width, rows);
+        self.draw_on(&mut canvas, &shown, first);
+    }
+
+    /// Draws `shown` of them on a canvas whose top is the row `top` of the picture they were placed in.
+    pub(crate) fn draw_on(&self, canvas: &mut impl Canvas, shown: &[&PlacedLabel], top: f32) {
         let writer = Writer::new(self.size);
+        let place = |label: &PlacedLabel| (label.from.0, label.from.1 - top);
         // All edges below all letters, so that the edge of one label never lies over the letters of another.
-        for (edge, colour) in [(edge, self.edge), (WEIGHT, self.colour)] {
-            for label in &shown {
-                let from = (label.from.0, label.from.1 - first);
-                writer.draw(&label.written, &mut ink, from, label.direction, edge);
-            }
-            ink.print(rgba, colour);
+        for label in shown {
+            let from = place(label);
+            canvas.edges(
+                &writer,
+                &label.written,
+                from,
+                label.direction,
+                self.edge_width(),
+            );
         }
+        canvas.lay(self.edge, 1.0);
+        for label in shown {
+            let from = place(label);
+            let (written, direction) = (&label.written, label.direction);
+            canvas.letters(&writer, written, &label.text, from, direction, WEIGHT);
+        }
+        canvas.lay(self.colour, 1.0);
     }
 
     fn edge_width(&self) -> f32 {

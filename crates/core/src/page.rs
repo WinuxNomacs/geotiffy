@@ -7,7 +7,7 @@ use gdal::GdalOpenFlags;
 use gdal::raster::ResampleAlg;
 
 use crate::basemap::Service;
-use crate::crs::Crs;
+use crate::crs::{Crs, OnEarth};
 use crate::decorations::{Decorations, Mark, Sketch, north_arrow_within, scale_bar_within};
 use crate::engine;
 use crate::error::{Error, Result};
@@ -18,6 +18,8 @@ use crate::layout::{
 };
 use crate::legend::{LegendKey, Symbol};
 use crate::map_picture::MOST_PIXELS;
+use crate::new_file::NewFile;
+use crate::pdf::{About, Ops, Pdf, PdfFile};
 use crate::picture::Picture;
 use crate::placed::Area;
 use crate::placed_features::PointShape;
@@ -50,6 +52,19 @@ pub struct Printing<'a> {
     pub own: &'a [Service],
     /// Without it, a map item seen in 3D cannot be printed.
     pub in_3d: Option<&'a DrawIn3d<'a>>,
+    /// Only for a PDF: the quality from 1 to 100 of the pictures of its maps as JPEG, which are lossless without it. Picture
+    /// items keep their pixels, and what is see-through stays lossless.
+    pub jpeg: Option<u8>,
+}
+
+/// What a printed picture says to a quality of JPEG.
+fn check_lossless(printing: &Printing) -> Result<()> {
+    match printing.jpeg {
+        Some(_) => Err(Error::new(
+            "only a PDF can have JPEG pictures: a picture of a page is lossless",
+        )),
+        None => Ok(()),
+    }
 }
 
 const INK: [u8; 4] = [33, 33, 33, 255];
@@ -74,18 +89,75 @@ impl Project {
         printing: &Printing,
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
+        self.print_layout(self.layout_named(layout)?, printing, on_progress)
+    }
+
+    /// Prints its layout of this name as a PDF file, as [`Project::print_layout_pdf`] does.
+    pub fn print_pdf(
+        &self,
+        layout: &str,
+        file: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        printing: &Printing,
+        on_progress: OnProgress,
+    ) -> Result<PrintedPdf> {
+        let layout = self.layout_named(layout)?;
+        self.print_layout_pdf(layout, file, sources, overwrite, printing, on_progress)
+    }
+
+    /// Prints a layout of its layers as a PDF file of one page, as [`Project::print_layout`] prints a picture: lines,
+    /// shapes and text are written as such, and rasters, basemaps and 3D views as pictures at the resolution that
+    /// `printing` asks for. `sources` are the files it shows: it never replaces one of them.
+    pub fn print_layout_pdf(
+        &self,
+        layout: &ProjectLayout,
+        file: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        printing: &Printing,
+        on_progress: OnProgress,
+    ) -> Result<PrintedPdf> {
+        let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH).and_then(|()| {
+            if let Some(quality) = printing.jpeg
+                && !(1..=100).contains(&quality)
+            {
+                return Err(Error::new(format!(
+                    "the quality of JPEG pictures is from 1 to 100, not {quality}"
+                )));
+            }
+            if !(file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf")) {
+                return Err(Error::new(format!(
+                    "cannot write {}: its name must end in .pdf",
+                    file.display()
+                )));
+            }
+            print_pdf(
+                self,
+                layout,
+                file,
+                sources,
+                overwrite,
+                printing,
+                on_progress,
+            )
+        });
+        printed
+            .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
+    }
+
+    fn layout_named(&self, layout: &str) -> Result<&ProjectLayout> {
         let layouts = &self.arranged.layouts;
-        let Some(found) = layouts.iter().find(|it| it.name == layout) else {
+        layouts.iter().find(|it| it.name == layout).ok_or_else(|| {
             let names: Vec<&str> = layouts.iter().map(|it| it.name.as_str()).collect();
-            return Err(Error::new(match names.is_empty() {
+            Error::new(match names.is_empty() {
                 true => "the project has no layouts".to_owned(),
                 false => format!(
                     "the project has no layout {layout}: it has {}",
                     names.join(", ")
                 ),
-            }));
-        };
-        self.print_layout(found, printing, on_progress)
+            })
+        })
     }
 
     /// Prints a layout of its layers as a picture, at the resolution that `printing` asks for. What it names that the
@@ -98,6 +170,7 @@ impl Project {
         on_progress: OnProgress,
     ) -> Result<MapPicture> {
         let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH)
+            .and_then(|()| check_lossless(printing))
             .and_then(|()| print(self, layout, printing, None, on_progress));
         printed
             .map(|(picture, ..)| picture)
@@ -115,6 +188,7 @@ impl Project {
         on_progress: OnProgress,
     ) -> Result<PrintedItem> {
         let printed = check_dots(printing.dots_per_inch, &PREVIEW_DOTS_PER_INCH).and_then(|()| {
+            check_lossless(printing)?;
             if item >= layout.items.len() {
                 return Err(Error::new(format!(
                     "it has {} items, and no item {}",
@@ -133,6 +207,17 @@ impl Project {
             })
             .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
     }
+}
+
+/// A layout printed as a PDF file.
+#[derive(Debug)]
+pub struct PrintedPdf {
+    /// Of the services whose tiles it shows.
+    pub credits: Vec<String>,
+    /// What could not be drawn as asked.
+    pub notes: Vec<String>,
+    /// Whether a picture of a map was drawn from samples, since a file is large and has no overviews.
+    pub is_rough: bool,
 }
 
 /// One item of a layout, printed alone.
@@ -173,7 +258,19 @@ struct DrawnMap {
     keys: Option<Vec<ShownKey>>,
     /// The picture of the part of the item on the page, and where it begins there in pixels.
     picture: Option<(Picture, isize, isize)>,
+    /// Instead of the picture in a PDF: what lays the part down.
+    ops: Option<MapOps>,
     grid: Sketch,
+}
+
+/// What lays down the part of a map item on the page in a PDF, in its pixels.
+struct MapOps {
+    ops: Ops,
+    /// Where it begins on the page, and its width and height.
+    at: [isize; 2],
+    size: [usize; 2],
+    /// Where its corners lie on the earth, when that is known.
+    on_earth: Option<OnEarth>,
 }
 
 /// Pixels of a page from its top left.
@@ -217,6 +314,17 @@ impl Pixels {
 enum Laid {
     Marks(Vec<Mark>),
     Picture(Picture, isize, isize),
+    /// A picture item stretched over a rectangle of pixels: left, top, width and height. Only a PDF has these: a picture
+    /// item keeps its own pixels there where the page would only make them larger, and is never a JPEG.
+    Stretched(Picture, [f64; 4]),
+    /// What lays down a map in a PDF, with the name of its item.
+    Ops(MapOps, String),
+}
+
+/// What a page is printed as: a PDF is written as the page is laid out.
+enum Output<'a> {
+    Picture,
+    Pdf(&'a mut PdfFile),
 }
 
 /// Pixels of a page, from `left` and `top` up to but not including `right` and `bottom`.
@@ -305,6 +413,7 @@ fn compose(picture: &mut Picture, canvas: Clip, laid: Vec<Laid>, pixels_per_poin
     for laid in laid {
         match laid {
             Laid::Marks(more) => marks.extend(more),
+            Laid::Stretched(..) | Laid::Ops(..) => unreachable!("only a PDF has these"),
             Laid::Picture(over, left, top) => {
                 print(&mut marks, picture);
                 lay_over_within(picture, &over, left - canvas.left, top - canvas.top);
@@ -352,6 +461,101 @@ fn print(
         bottom: height as isize,
     };
     let pixels_per_point = (f64::from(dots) / 72.0) as f32;
+    let LaidPage {
+        laid,
+        credits,
+        notes,
+        is_rough,
+        area,
+    } = lay_out(
+        project,
+        layout,
+        printing,
+        only,
+        page_clip,
+        &mut Output::Picture,
+        on_progress,
+    )?;
+    // A page is white; an item alone is as large as what it draws.
+    let (canvas, paper) = match only {
+        None => (page_clip, 255),
+        Some(_) => {
+            let mut canvas: Option<Clip> = None;
+            let mut take = |more: Clip| {
+                if more.width() == 0 || more.height() == 0 {
+                    return;
+                }
+                canvas = Some(canvas.map_or(more, |canvas| Clip {
+                    left: canvas.left.min(more.left),
+                    top: canvas.top.min(more.top),
+                    right: canvas.right.max(more.right),
+                    bottom: canvas.bottom.max(more.bottom),
+                }));
+            };
+            for laid in &laid {
+                match laid {
+                    Laid::Marks(marks) => {
+                        marks
+                            .iter()
+                            .for_each(|mark| take(reach(mark, pixels_per_point)));
+                    }
+                    Laid::Stretched(..) | Laid::Ops(..) => unreachable!("only a PDF has these"),
+                    Laid::Picture(picture, left, top) => take(Clip {
+                        left: *left,
+                        top: *top,
+                        right: left + picture.width as isize,
+                        bottom: top + picture.height as isize,
+                    }),
+                }
+            }
+            (canvas.unwrap_or(Clip::NONE).within(page_clip), 0)
+        }
+    };
+    let (canvas_width, canvas_height) = (canvas.width(), canvas.height());
+    if canvas_width.saturating_mul(canvas_height) > MOST_PIXELS {
+        return Err(Error::new(format!(
+            "its item would be {canvas_width} by {canvas_height} pixels at {dots} dots per inch, more than {} million",
+            MOST_PIXELS / 1_000_000
+        )));
+    }
+    let mut picture = Picture {
+        width: canvas_width,
+        height: canvas_height,
+        rgba: vec![paper; canvas_width * canvas_height * 4],
+    };
+    compose(&mut picture, canvas, laid, pixels_per_point);
+    Ok((
+        MapPicture {
+            drawing: crate::placed::Drawing { picture, is_rough },
+            credits,
+            notes,
+        },
+        (canvas.left.max(0) as usize, canvas.top.max(0) as usize),
+        area,
+    ))
+}
+
+/// What a page, or an item of it alone, lays down, in order, with the credits of its maps, what could not be drawn, and
+/// the area of the item `only` when it is a map seen from above.
+struct LaidPage {
+    laid: Vec<Laid>,
+    credits: Vec<String>,
+    notes: Vec<String>,
+    is_rough: bool,
+    area: Option<Area>,
+}
+
+/// Lays out the items of a page, or only the item `only`, with the pictures of map items within `page_clip`.
+fn lay_out(
+    project: &Project,
+    layout: &ProjectLayout,
+    printing: &Printing,
+    only: Option<usize>,
+    page_clip: Clip,
+    output: &mut Output,
+    on_progress: OnProgress,
+) -> Result<LaidPage> {
+    let dots = printing.dots_per_inch;
     let mut credits: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut is_rough = false;
@@ -393,6 +597,10 @@ fn print(
             true => page_clip,
             false => Clip::NONE,
         };
+        let pdf = match output {
+            Output::Pdf(pdf) if with_picture => Some(&mut **pdf),
+            _ => None,
+        };
         let drawn = draw_map(
             project,
             item,
@@ -401,6 +609,7 @@ fn print(
             clip,
             printing,
             needs_keys(&map.name) && (only.is_none() || !with_picture),
+            pdf,
             on_progress,
         )
         .map_err(|error| {
@@ -469,6 +678,9 @@ fn print(
                 let drawn = maps.get_mut(map.name.as_str()).expect("each map is drawn");
                 if let Some((picture, left, top)) = drawn.picture.take() {
                     laid.push(Laid::Picture(picture, left, top));
+                }
+                if let Some(ops) = drawn.ops.take() {
+                    laid.push(Laid::Ops(ops, map.name.clone()));
                 }
                 laid.push(moved(drawn.grid.marks.clone(), origin));
             }
@@ -546,11 +758,18 @@ fn print(
             }
             ItemContent::Picture(picture) => {
                 let pixels = Pixels::of(item, dots);
-                let fitted = fitted_picture(&picture.file, pixels).map_err(|error| {
-                    wrong(error.context(format_args!("cannot read {}", picture.file.display())))
-                })?;
-                if let Some((fitted, left, top)) = fitted {
-                    laid.push(Laid::Picture(fitted, left, top));
+                let keep_smaller = matches!(output, Output::Pdf(_));
+                let fitted =
+                    fitted_picture(&picture.file, pixels, keep_smaller).map_err(|error| {
+                        wrong(error.context(format_args!("cannot read {}", picture.file.display())))
+                    })?;
+                if let Some((fitted, place)) = fitted {
+                    let is_exact =
+                        fitted.width as f64 == place[2] && fitted.height as f64 == place[3];
+                    laid.push(match is_exact && !keep_smaller {
+                        true => Laid::Picture(fitted, place[0] as isize, place[1] as isize),
+                        false => Laid::Stretched(fitted, place),
+                    });
                 }
             }
         }
@@ -566,62 +785,123 @@ fn print(
             }]));
         }
     }
-    // A page is white; an item alone is as large as what it draws.
-    let (canvas, paper) = match only {
-        None => (page_clip, 255),
-        Some(_) => {
-            let mut canvas: Option<Clip> = None;
-            let mut take = |more: Clip| {
-                if more.width() == 0 || more.height() == 0 {
-                    return;
+    Ok(LaidPage {
+        laid,
+        credits,
+        notes,
+        is_rough,
+        area,
+    })
+}
+
+/// Writes a layout as a PDF file.
+fn print_pdf(
+    project: &Project,
+    layout: &ProjectLayout,
+    file: &Path,
+    sources: &[&Path],
+    overwrite: bool,
+    printing: &Printing,
+    on_progress: OnProgress,
+) -> Result<PrintedPdf> {
+    if let Some(mistake) = layout.mistake(project.layers.len()) {
+        return Err(Error::new(format!("it {mistake}")));
+    }
+    let dots = printing.dots_per_inch;
+    let (width_mm, height_mm) = layout.page.size();
+    let pixels = |mm: f64| ((mm / 25.4 * f64::from(dots)).round() as isize).max(1);
+    let page_clip = Clip {
+        left: 0,
+        top: 0,
+        right: pixels(width_mm),
+        bottom: pixels(height_mm),
+    };
+    let size = (width_mm * POINTS_PER_MM, height_mm * POINTS_PER_MM);
+    let pixels_per_point = f64::from(dots) / 72.0;
+    let cannot = |error: std::io::Error| Error::new(error.to_string());
+    let cannot_write =
+        |error: Error| error.context(format_args!("cannot write {}", file.display()));
+    let new = NewFile::create(file, sources, overwrite).map_err(cannot_write)?;
+    let out =
+        (std::fs::File::create_new(new.path())).map_err(|error| cannot_write(cannot(error)))?;
+    let mut pdf = Pdf::new(std::io::BufWriter::new(out), printing.jpeg)
+        .map_err(|error| cannot_write(cannot(error)))?;
+    // The pictures of maps are written into the file as they are drawn.
+    let LaidPage {
+        laid,
+        credits,
+        notes,
+        is_rough,
+        ..
+    } = lay_out(
+        project,
+        layout,
+        printing,
+        None,
+        page_clip,
+        &mut Output::Pdf(&mut pdf),
+        on_progress,
+    )?;
+    let write = || -> Result<()> {
+        let mut ops = pdf.page_ops(size.1);
+        for laid in &laid {
+            match laid {
+                Laid::Marks(marks) => marks.iter().for_each(|mark| pdf.mark(&mut ops, mark)),
+                Laid::Picture(picture, left, top) => {
+                    let at = |pixels: f64| pixels / pixels_per_point;
+                    let place = (
+                        at(*left as f64),
+                        at(*top as f64),
+                        at(picture.width as f64),
+                        at(picture.height as f64),
+                    );
+                    // The picture of a map seen in 3D.
+                    pdf.picture(&mut ops, picture, place, true)
+                        .map_err(cannot)?;
                 }
-                canvas = Some(canvas.map_or(more, |canvas| Clip {
-                    left: canvas.left.min(more.left),
-                    top: canvas.top.min(more.top),
-                    right: canvas.right.max(more.right),
-                    bottom: canvas.bottom.max(more.bottom),
-                }));
-            };
-            for laid in &laid {
-                match laid {
-                    Laid::Marks(marks) => {
-                        marks
-                            .iter()
-                            .for_each(|mark| take(reach(mark, pixels_per_point)));
+                Laid::Stretched(picture, [left, top, width, height]) => {
+                    let at = |pixels: f64| pixels / pixels_per_point;
+                    let place = (at(*left), at(*top), at(*width), at(*height));
+                    // A picture item keeps its pixels as they are.
+                    pdf.picture(&mut ops, picture, place, false)
+                        .map_err(cannot)?;
+                }
+                Laid::Ops(map, name) => {
+                    let ([left, top], [width, height]) = (map.at, map.size);
+                    let to_points = 1.0 / pixels_per_point;
+                    let (left, top) = (left as f64 * to_points, top as f64 * to_points);
+                    if let Some(on_earth) = &map.on_earth {
+                        let (right, bottom) = (
+                            left + width as f64 * to_points,
+                            top + height as f64 * to_points,
+                        );
+                        let place = [left, top, right, bottom];
+                        pdf.place_on_earth(name, place, size.1, on_earth.clone());
                     }
-                    Laid::Picture(picture, left, top) => take(Clip {
-                        left: *left,
-                        top: *top,
-                        right: left + picture.width as isize,
-                        bottom: top + picture.height as isize,
-                    }),
+                    ops.raw("q");
+                    ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
+                    // Only the part of the item on the page: lines and labels reach past it.
+                    ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
+                    ops.append(&map.ops);
+                    ops.raw("Q");
                 }
             }
-            (canvas.unwrap_or(Clip::NONE).within(page_clip), 0)
         }
+        let about = About {
+            title: &layout.name,
+            credits: &credits,
+        };
+        let out = pdf.finish(ops, size, &about).map_err(cannot)?;
+        out.into_inner()
+            .map_err(|error| cannot(error.into_error()))?;
+        new.finish()
     };
-    let (canvas_width, canvas_height) = (canvas.width(), canvas.height());
-    if canvas_width.saturating_mul(canvas_height) > MOST_PIXELS {
-        return Err(Error::new(format!(
-            "its item would be {canvas_width} by {canvas_height} pixels at {dots} dots per inch, more than {} million",
-            MOST_PIXELS / 1_000_000
-        )));
-    }
-    let mut picture = Picture {
-        width: canvas_width,
-        height: canvas_height,
-        rgba: vec![paper; canvas_width * canvas_height * 4],
-    };
-    compose(&mut picture, canvas, laid, pixels_per_point);
-    Ok((
-        MapPicture {
-            drawing: crate::placed::Drawing { picture, is_rough },
-            credits,
-            notes,
-        },
-        (canvas.left.max(0) as usize, canvas.top.max(0) as usize),
-        area,
-    ))
+    write().map_err(cannot_write)?;
+    Ok(PrintedPdf {
+        credits,
+        notes,
+        is_rough,
+    })
 }
 
 /// The size in points of the map item of this name.
@@ -656,6 +936,7 @@ fn draw_map(
     clip: Clip,
     printing: &Printing,
     needs_keys: bool,
+    pdf: Option<&mut PdfFile>,
     on_progress: OnProgress,
 ) -> Result<(DrawnMap, MapPicture)> {
     let theme = map.theme.as_deref();
@@ -682,7 +963,11 @@ fn draw_map(
     let points = (item.width * POINTS_PER_MM, item.height * POINTS_PER_MM);
     let pixels_per_point = (f64::from(printing.dots_per_inch) / 72.0) as f32;
     let mut notes = Vec::new();
+    let is_pdf = pdf.is_some();
     if let Some(scene) = scene {
+        if is_pdf {
+            notes.push("the PDF does not place it on the earth: it is seen in 3D".to_owned());
+        }
         let Some(in_3d) = printing.in_3d else {
             return Err(Error::new(
                 "it is seen in 3D, which this program cannot print",
@@ -726,6 +1011,7 @@ fn draw_map(
             project: drawn,
             keys,
             picture,
+            ops: None,
             grid: Sketch::default(),
         };
         let picture = MapPicture {
@@ -743,6 +1029,8 @@ fn draw_map(
         return Ok((drawn_map, picture));
     }
     let scale = map.scale;
+    // The part of it on the page, on the map.
+    let mut part = None;
     let mut frame = |place: Area, crs: Option<&Crs>| -> Result<ItemFrame> {
         let middle = (
             (place.west + place.east) / 2.0,
@@ -784,6 +1072,7 @@ fn draw_map(
             north: down(top as f64),
             south: down((top + height as isize) as f64),
         };
+        part = Some(drawn);
         Ok(ItemFrame {
             whole,
             drawn,
@@ -797,9 +1086,36 @@ fn draw_map(
         pixels_per_point,
         printing.web,
         printing.own,
+        pdf,
         on_progress,
     )?;
     let area = on_page.area;
+    // In a PDF, where its corners lie on the earth: from the bottom left, up, then across.
+    let on_earth = match (is_pdf, &on_page.crs, part) {
+        (false, ..) | (_, _, None) => None,
+        (true, None, _) => {
+            notes.push(
+                "the PDF does not place it on the earth: the map has no coordinate system"
+                    .to_owned(),
+            );
+            None
+        }
+        (true, Some(crs), Some(part)) => {
+            let corners = [
+                (part.west, part.south),
+                (part.west, part.north),
+                (part.east, part.north),
+                (part.east, part.south),
+            ];
+            match crs.on_earth(&corners) {
+                Ok(on_earth) => Some(on_earth),
+                Err(error) => {
+                    notes.push(format!("the PDF does not place it on the earth: {error}"));
+                    None
+                }
+            }
+        }
+    };
     let ruler = Ruler::new(on_page.crs.as_ref()).ok();
     let middle = (
         (area.west + area.east) / 2.0,
@@ -836,7 +1152,19 @@ fn draw_map(
         heading: 0.0,
         project: drawn,
         keys: on_page.keys,
-        picture: (width > 0 && height > 0).then_some((drawn_picture, left, top)),
+        picture: (width > 0 && height > 0 && on_page.ops.is_none()).then_some((
+            drawn_picture,
+            left,
+            top,
+        )),
+        ops: (on_page.ops)
+            .filter(|_| width > 0 && height > 0)
+            .map(|ops| MapOps {
+                ops,
+                at: [left, top],
+                size: [width, height],
+                on_earth,
+            }),
         grid,
     };
     Ok((drawn_map, picture))
@@ -911,9 +1239,14 @@ fn lay_over_within(page: &mut Picture, picture: &Picture, left: isize, top: isiz
 /// The most pixels of a picture file that is read.
 const MOST_PICTURE_PIXELS: usize = 400 * 1000 * 1000;
 
-/// A PNG or JPEG file as large as fits in `pixels`, and where it begins on the page, centred. `None` when it is too small
-/// to show.
-fn fitted_picture(file: &Path, pixels: Pixels) -> Result<Option<(Picture, isize, isize)>> {
+/// A PNG or JPEG file as large as fits in `pixels`, centred, with where it lies on the page in whole pixels: left, top,
+/// width and height. With `keep_smaller`, a picture that would be made larger keeps its own pixels instead, which are
+/// then fewer than those of where it lies. `None` when it is too small to show.
+fn fitted_picture(
+    file: &Path,
+    pixels: Pixels,
+    keep_smaller: bool,
+) -> Result<Option<(Picture, [f64; 4])>> {
     let is_known = (file.extension().and_then(|it| it.to_str()))
         .is_some_and(|ending| ["png", "jpg", "jpeg"].contains(&ending.to_lowercase().as_str()));
     if !is_known {
@@ -937,6 +1270,18 @@ fn fitted_picture(file: &Path, pixels: Pixels) -> Result<Option<(Picture, isize,
     if fitted_width == 0 || fitted_height == 0 {
         return Ok(None);
     }
+    let left = pixels.left + (room_width - fitted_width as f64) / 2.0;
+    let top = pixels.top + (room_height - fitted_height as f64) / 2.0;
+    let place = [
+        left.round(),
+        top.round(),
+        fitted_width as f64,
+        fitted_height as f64,
+    ];
+    let (fitted_width, fitted_height, factor) = match keep_smaller && factor > 1.0 {
+        true => (width, height, 1.0),
+        false => (fitted_width, fitted_height, factor),
+    };
     let bands = dataset.raster_count();
     let read = |number: usize| -> Result<Vec<u8>> {
         let band = dataset.rasterband(number)?;
@@ -1016,14 +1361,12 @@ fn fitted_picture(file: &Path, pixels: Pixels) -> Result<Option<(Picture, isize,
             )));
         }
     }
-    let left = pixels.left + (room_width - fitted_width as f64) / 2.0;
-    let top = pixels.top + (room_height - fitted_height as f64) / 2.0;
     let picture = Picture {
         width: fitted_width,
         height: fitted_height,
         rgba,
     };
-    Ok(Some((picture, left.round() as isize, top.round() as isize)))
+    Ok(Some((picture, place)))
 }
 
 /// A line of text that fits in `room` points, shortened with an ellipsis where it does not.
@@ -1539,6 +1882,7 @@ mod tests {
             project,
             keys: Some(keys),
             picture: None,
+            ops: None,
             grid: Sketch::default(),
         }
     }
@@ -1640,6 +1984,7 @@ mod tests {
             web: &web,
             own: &[],
             in_3d: None,
+            jpeg: None,
         };
         let text = TextItem {
             text: "{project}, {date}\nat {scale} in {crs}".into(),

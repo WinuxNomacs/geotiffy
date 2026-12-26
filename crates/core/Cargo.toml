@@ -25,6 +25,7 @@ gdal-src.workspace = true
 # Only for its "bundled" feature, which makes `gdal` link the GDAL built by crates/gdal-src.
 gdal-sys.workspace = true
 png.workspace = true
+pdf-writer.workspace = true
 quick-xml.workspace = true
 robust.workspace = true
 rstar.workspace = true
@@ -36,4 +37,5 @@ ureq.workspace = true
 rustls.workspace = true
 
 [dev-dependencies]
+hayro.workspace = true
 test-files.workspace = true

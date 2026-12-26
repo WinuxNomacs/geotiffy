@@ -1595,7 +1595,7 @@ Colour ramps
 
 ================================================================================
 ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, accesskit_winit 0.34.3, aws-lc-sys 0.48.0, owned_ttf_parser
-0.25.3, spirv 0.4.0+sdk-1.4.341.0
+0.25.3, ryu 1.0.23, spirv 0.4.0+sdk-1.4.341.0
 ================================================================================
 
 Apache License 2.0
@@ -2911,7 +2911,7 @@ Apache License 2.0
    limitations under the License.
 
 ================================================================================
-color 0.3.3, half 2.7.1, linebender_resource_handle 0.1.1
+color 0.3.3, half 2.7.1, linebender_resource_handle 0.1.1, pdf-writer 0.16.0
 ================================================================================
 
 MIT License

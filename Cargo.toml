@@ -48,6 +48,10 @@ libc = "=0.2.191"
 objc2 = "=0.6.5"
 log = "=0.4.35"
 png = "=0.18.1"
+# Writes the objects of a PDF: the pages, their paths, text and pictures are ours.
+pdf-writer = "=0.16.0"
+# Draws PDFs, only in the tests: what we write is checked by a reader that is not ours.
+hayro = { version = "=0.10.0", default-features = false }
 # Reads KML and GPX. The version that egui brings in on Linux, so that there is one copy; it expands no entities of a DTD.
 quick-xml = { version = "=0.41.0", default-features = false }
 # "abi3-py311": one build for Python 3.11 and all later versions.

@@ -9,7 +9,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection};
 use crate::ink::Ink;
 
 /// The font of the window, so that a map looks the same wherever it is drawn. It has Latin, Greek and Cyrillic letters.
-const FONT: &[u8] = epaint_default_fonts::UBUNTU_LIGHT;
+pub(crate) const FONT: &[u8] = epaint_default_fonts::UBUNTU_LIGHT;
 
 /// How far a curve may lie from the straight pieces it is drawn as, in pixels.
 const FLATNESS: f32 = 0.05;
@@ -30,7 +30,7 @@ pub(crate) struct Writer {
 /// Text as letters of the font, each with where it begins on the line.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Written {
-    letters: Vec<(GlyphId, f32)>,
+    pub(crate) letters: Vec<(GlyphId, f32)>,
     /// From the beginning of the first letter to the end of the last, in pixels.
     pub(crate) width: f32,
     /// How many of its characters the font lacks. Each is drawn as the sign that the font has for that.
@@ -108,6 +108,79 @@ impl Writer {
                 ink.fill(1.0);
             }
         }
+    }
+}
+
+impl Writer {
+    /// The size of its letters, in pixels: the height of a line of them.
+    pub(crate) fn size(&self) -> f32 {
+        self.size
+    }
+
+    /// Gives the outlines of the letters to `pen` as the font has them, curves and all, where [`Writer::draw`] would draw
+    /// them.
+    pub(crate) fn trace(
+        &self,
+        written: &Written,
+        from: (f32, f32),
+        direction: (f32, f32),
+        pen: &mut impl OutlinePen,
+    ) {
+        let up = (direction.1, -direction.0);
+        for &(letter, start) in &written.letters {
+            let Some(outline) = self.outlines.get(letter) else {
+                continue;
+            };
+            let place = |x: f32, y: f32| {
+                let along = start + x;
+                (
+                    from.0 + direction.0 * along + up.0 * y,
+                    from.1 + direction.1 * along + up.1 * y,
+                )
+            };
+            let mut placing = Placing {
+                pen: &mut *pen,
+                place,
+            };
+            let settings = DrawSettings::unhinted(Size::new(self.size), LocationRef::default());
+            let _ = outline.draw(settings, &mut placing);
+        }
+    }
+}
+
+/// Hands an outline on to another pen, each of its places moved to where it is drawn.
+struct Placing<'a, P: OutlinePen, Place: Fn(f32, f32) -> (f32, f32)> {
+    pen: &'a mut P,
+    place: Place,
+}
+
+impl<P: OutlinePen, Place: Fn(f32, f32) -> (f32, f32)> OutlinePen for Placing<'_, P, Place> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let (x, y) = (self.place)(x, y);
+        self.pen.move_to(x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        let (x, y) = (self.place)(x, y);
+        self.pen.line_to(x, y);
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let ((cx0, cy0), (x, y)) = ((self.place)(cx0, cy0), (self.place)(x, y));
+        self.pen.quad_to(cx0, cy0, x, y);
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (c0, c1, to) = (
+            (self.place)(cx0, cy0),
+            (self.place)(cx1, cy1),
+            (self.place)(x, y),
+        );
+        self.pen.curve_to(c0.0, c0.1, c1.0, c1.1, to.0, to.1);
+    }
+
+    fn close(&mut self) {
+        self.pen.close();
     }
 }
 

@@ -33,6 +33,8 @@ Issues = "https://github.com/WinuxNomacs/geotiffy/issues"
 dev = [
     "mypy==2.4.1",
     "pyproj==3.8.0; python_version >= '3.12'",
+    # What reads the PDFs that print writes.
+    "pypdf==7.4.2",
     "pytest==9.2.0",
     # What the results are compared with. It needs Python 3.12.
     "rasterio==1.5.2; python_version >= '3.12'",

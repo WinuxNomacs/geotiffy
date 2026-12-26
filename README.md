@@ -127,7 +127,7 @@ geotiffy picture elevation.tif print.png --scale-bar --north-arrow --grid=degree
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
-geotiffy print survey.geotiffy page.png --layout Site --dpi 300    # a layout of a project: its page of paper
+geotiffy print survey.geotiffy page.pdf --layout Site --dpi 300    # a layout of a project: its page of paper, as PDF or PNG
 ```
 
 [docs/command-line.md](docs/command-line.md) describes the commands, their JSON output and the exit codes.
@@ -269,7 +269,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   their legends, scale bars, north arrows, texts and pictures. Each is drawn on the page as it will print. "Add:" and a drag on the page
   puts one there; it is moved and sized with the mouse, snapping to the margins and to the others (not with Alt held), or with the arrow
   keys, and its settings are beside the page. "Move the map" pans what a map shows by a drag in it. Ctrl+Z undoes. "Export" prints the page
-  as a PNG file, the same as `geotiffy print` gives, and projects keep the layouts.
+  as a PDF file, with lines and text sharp at any size and maps placed on the earth, and JPEG pictures if asked, or as a PNG file, the
+  same as `geotiffy print` gives; projects keep the layouts.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
