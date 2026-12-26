@@ -25,7 +25,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
    only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
 7. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
-8. The review before the release, and 0.2.0.
+8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
+9. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -35,8 +36,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **After the release**
 
+- Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
 - Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
-  ([what is known](#later-3d)). First in this list, as the other main result of photogrammetry.
+  ([what is known](#later-3d)). It goes early, as the other main result of photogrammetry.
 - Moved here on 2026-12-26, to be built when users ask: remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
   styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
 - Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
@@ -1169,6 +1171,29 @@ aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built
 2. **Reports for accuracy and change belong to this phase.**
 3. **Units follow the system's region at first:** US units where it is the United States, metric elsewhere; "Settings" changes them.
 
+## Request: DJI missions and flight planning
+
+The user's request (2026-12-23, for later): DJI WPML in KMZ files, for better editing and writing of KMZ, and with it route planning for drone
+flights, mirrored from the open-source web mission planner that the user owns. Placed on 2026-12-26 with the user, in two parts. Not designed yet.
+
+**What the code has today** (read 2026-12-26): nothing reads or writes WPML. Saving a KMZ keeps every file in it that the edit does not change
+(`a_kmz_keeps_every_other_file_in_it` in `crates/core/tests/editing_features.rs`, with a made-up `wpmz/waylines.wpml`). A KMZ without a KML at its top
+is refused (`features/markup.rs`: "it holds no KML at its top").
+
+**To check first, all from training knowledge:** that DJI keeps `template.kml` and `waylines.wpml` in the folder `wpmz`, with no KML at the top, so that a
+real mission is refused today; and that heights are given relative to takeoff, to the ground or to the ellipsoid. From DJI's documentation of WPML
+and a real file.
+
+1. **Open missions** (before 0.2.0, small, after "Height systems"): the route and waypoints as a layer that is only read, on the map and over the
+   ground in 3D. What its heights are relative to is always shown, and a height that cannot be placed is not guessed.
+2. **Plan flights** (after 0.2.0, a large phase of its own): draw a survey area, follow the terrain of a raster, write a mission. It widens the goal from
+   working with GeoTIFFs to preparing the flight.
+   - **Safety:** a drone flies what is written. A wrong height reference can fly it into the ground, so each mission is read back and compared,
+     and its lowest height above the terrain is shown before it is saved.
+
+**Needed from the user when it is planned:** the mission planner's repository and its licence, and a mission exported by DJI's software. That file holds
+real places: it stays in `data/`, and the tests write their own.
+
 ## Request: a tag line
 
 The user's request (2026-12-26, from `new.md`): a tag line along the lines of "better than basic support for GeoTIFF formats on all
@@ -1482,7 +1507,7 @@ becomes the message "the operation failed on feature N", never a crash.
   metres that GeoJSON turns into degrees.
 - **Writers of our own for KML, KMZ, GPX and CSV** (the user, 2026-12-23). They keep everything of the original file that the edit did not
   change: a KML's styles, folders, overlays and elements our reader passes over stay as they were, and only the features changed are
-  written anew; a KMZ keeps its pictures and every other file in it, such as a DJI mission's WPML (see "Open decisions"). GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
+  written anew; a KMZ keeps its pictures and every other file in it, such as a DJI mission's WPML ([request](#request-dji-missions-and-flight-planning)). GPX holds waypoints, routes and tracks with a few fixed fields, so other columns go into its
   extensions, and a CSV holds points only: what does not fit is said before saving.
 - **Selection** lives with the layer in the window, drawn over the map and in 3D. Every tool takes "Only the selected features" when there are
   some; the command line takes `--where <expression>`, and Python a list of rows or the expression.
@@ -6827,10 +6852,6 @@ QGIS is GPL-2.0 and this program is MIT or Apache-2.0: follow its behaviour, but
   - **For WebODM the better way** is a plugin that runs Geotiffy on the server, beside the files, through the Python SDK: WebODM's plugins can bring Python
     packages, pages and background jobs. The browser then only shows pictures and sends what was drawn. So the SDK should need no window, draw any part
     of a map to a picture, and make every edit that the window makes.
-- DJI WPML in KMZ files, for better editing and writing of KMZ, and with it route planning for drone flights (the user, 2026-12-23, for
-  later): to be reviewed, and the route planning mirrored from the open-source web mission planner the user owns (which project, and its
-  licence, to be given when it is planned). Not placed yet. Until then the KMZ writer of the vector phase keeps every file of a KMZ that it
-  does not change, such as the `wpmz` folder of a DJI mission (from training knowledge, to be checked), so that no mission is lost on saving.
 - WebP, LZMA and JPEG XL compression, each of which needs one more library (after the first release: JPEG XL and WebP files
   are marked "Later" in the feature list).
 
