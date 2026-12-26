@@ -776,3 +776,253 @@ fn jpeg_pictures_are_refused_for_a_picture_of_a_page_and_at_a_quality_that_canno
         assert!(!file.exists());
     }
 }
+
+/// A viewport of a PDF that places a map on the earth, as read back from its file.
+#[derive(Debug)]
+struct ReadViewport {
+    name: String,
+    /// Left, bottom, right and top, in points from the bottom left of the page.
+    bounds: Vec<f64>,
+    /// Latitude, longitude, four times: the bottom left, top left, top right and bottom right.
+    degrees: Vec<f64>,
+    system: String,
+    epsg: Option<i32>,
+    wkt: String,
+}
+
+fn from_hex(hex: &str) -> Vec<u8> {
+    (hex.as_bytes().chunks(2))
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn viewports(bytes: &[u8]) -> Vec<ReadViewport> {
+    let text = String::from_utf8_lossy(bytes);
+    let between = |text: &str, from: &str, to: &str| -> String {
+        let start = text.find(from).unwrap() + from.len();
+        text[start..start + text[start..].find(to).unwrap()].to_owned()
+    };
+    let numbers = |list: String| -> Vec<f64> {
+        list.split_whitespace()
+            .map(|number| number.parse().unwrap())
+            .collect()
+    };
+    (text.split("/Type /Viewport").skip(1))
+        .map(|viewport| {
+            let name = from_hex(&between(viewport, "/Name <FEFF", ">"));
+            let units: Vec<u16> = (name.chunks(2))
+                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                .collect();
+            ReadViewport {
+                name: String::from_utf16(&units).unwrap(),
+                bounds: numbers(between(viewport, "/BBox [", "]")),
+                degrees: numbers(between(viewport, "/GPTS [", "]")),
+                system: between(viewport, "/GCS <</Type /", " "),
+                epsg: viewport
+                    .contains("/EPSG ")
+                    .then(|| between(viewport, "/EPSG ", " ").parse().unwrap()),
+                wkt: String::from_utf8(from_hex(&between(viewport, "/WKT <", ">"))).unwrap(),
+            }
+        })
+        .collect()
+}
+
+/// Where the corners of the part of the map item of `every_kind` that is on a page of 360 points lie on the map: from the
+/// rectangle of a viewport, through the whole item, which shows `place` in full around its middle.
+fn corners_on_map(bounds: &[f64], place: [f64; 4], item: [f64; 4]) -> Vec<(f64, f64)> {
+    let mm = 72.0 / 25.4;
+    let [west, south, east, north] = place;
+    let [x, y, width, height] = item.map(|it| it * mm);
+    let per_point = ((east - west) / width).max((north - south) / height);
+    let middle = ((west + east) / 2.0, (south + north) / 2.0);
+    let easting = |left: f64| middle.0 + (left - (x + width / 2.0)) * per_point;
+    let northing = |up: f64| middle.1 - ((360.0 - up) - (y + height / 2.0)) * per_point;
+    let [left, bottom, right, top] = [bounds[0], bounds[1], bounds[2], bounds[3]];
+    vec![
+        (easting(left), northing(bottom)),
+        (easting(left), northing(top)),
+        (easting(right), northing(top)),
+        (easting(right), northing(bottom)),
+    ]
+}
+
+#[test]
+fn a_map_item_in_a_pdf_says_where_the_corners_of_its_part_on_the_page_lie_on_the_earth() {
+    let (folder, project) = hills();
+    let web = geotiffy_core::Web::new(None);
+    let place = [500_500.0, 4_981_500.0, 502_500.0, 4_982_500.0];
+    // Wholly on the page, and with its left a fifth off it.
+    for x in [5.0, -24.0] {
+        let mut layout = every_kind(folder.path());
+        layout.items[0].x = x;
+        let file = folder.path().join(format!("placed {x}.pdf"));
+        let printing = printing(&web, 72);
+        let printed = project
+            .print_layout_pdf(&layout, &file, &[], false, &printing, &mut go_on)
+            .unwrap();
+        assert!(printed.notes.is_empty(), "{:?}", printed.notes);
+        let found = viewports(&fs::read(&file).unwrap());
+        let [viewport] = &found[..] else {
+            panic!("{found:?}")
+        };
+        assert_eq!(
+            (
+                viewport.name.as_str(),
+                viewport.system.as_str(),
+                viewport.epsg
+            ),
+            ("Map 1", "PROJCS", Some(UTM as i32))
+        );
+        assert!(
+            viewport.wkt.starts_with("PROJCS[\"WGS 84 / UTM zone 31N\""),
+            "{}",
+            viewport.wkt
+        );
+        // The page's rectangle of the item, or its part from the edge of the page.
+        let left = (x.max(0.0) * 72.0 / 25.4).round();
+        let right = ((x + 120.0) * 72.0 / 25.4).round();
+        assert_eq!(
+            viewport.bounds,
+            [left, 360.0 - 298.0, right, 360.0 - 14.0],
+            "at {x}"
+        );
+        let corners = corners_on_map(&viewport.bounds, place, [x, 5.0, 120.0, 100.0]);
+        let (utm, degrees) = (Crs::from_epsg(UTM).unwrap(), Crs::from_epsg(4326).unwrap());
+        let expected = geotiffy_core::convert_points(&utm, &degrees, &corners).unwrap();
+        for (corner, expected) in viewport.degrees.chunks(2).zip(expected) {
+            let (longitude, latitude) = expected.unwrap();
+            // A billionth of a degree is a tenth of a millimetre.
+            assert!(
+                (corner[0] - latitude).abs() < 1e-8 && (corner[1] - longitude).abs() < 1e-8,
+                "at {x}: {corner:?} against {latitude} {longitude}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_map_in_degrees_is_placed_on_the_earth_by_its_own_corners() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("hills.tif");
+    test_files::write_hills(&file, 4326, (2.0, 45.2), (0.001, -0.001));
+    let (_hills_folder, mut project) = hills();
+    project.crs = Some(Crs::from_epsg(4326).unwrap());
+    if let LayerContent::File { file: shown, .. } = &mut project.layers[0].content {
+        *shown = file.clone();
+    }
+    let place = [2.05, 45.05, 2.25, 45.15];
+    let mut layout = every_kind(folder.path());
+    if let ItemContent::Map(map) = &mut layout.items[0].content {
+        map.place = MapPlace::Area {
+            west: place[0],
+            south: place[1],
+            east: place[2],
+            north: place[3],
+        };
+        map.grid = None;
+    }
+    let web = geotiffy_core::Web::new(None);
+    let pdf = folder.path().join("degrees.pdf");
+    project
+        .print_layout_pdf(&layout, &pdf, &[], false, &printing(&web, 72), &mut go_on)
+        .unwrap();
+    let found = viewports(&fs::read(&pdf).unwrap());
+    let [viewport] = &found[..] else {
+        panic!("{found:?}")
+    };
+    assert_eq!(
+        (viewport.system.as_str(), viewport.epsg),
+        ("GEOGCS", Some(4326))
+    );
+    assert!(
+        viewport.wkt.starts_with("GEOGCS[\"WGS 84\""),
+        "{}",
+        viewport.wkt
+    );
+    let corners = corners_on_map(&viewport.bounds, place, [5.0, 5.0, 120.0, 100.0]);
+    for (corner, (longitude, latitude)) in viewport.degrees.chunks(2).zip(corners) {
+        assert!(
+            (corner[0] - latitude).abs() < 1e-8 && (corner[1] - longitude).abs() < 1e-8,
+            "{corner:?} against {latitude} {longitude}"
+        );
+    }
+}
+
+#[test]
+fn a_map_without_a_coordinate_system_or_in_3d_is_not_placed_on_the_earth_and_the_notes_say_so() {
+    let (folder, project) = hills();
+    let web = geotiffy_core::Web::new(None);
+    // A picture as a raster, which says nothing of where it lies.
+    let picture = folder.path().join("plain.png");
+    fs::write(
+        &picture,
+        test_files::png(60, 40, |x, y| [(x * 4) as u8, (y * 6) as u8, 90]),
+    )
+    .unwrap();
+    let mut plain = project.clone();
+    plain.crs = None;
+    plain.view = None;
+    if let LayerContent::File { file, style, .. } = &mut plain.layers[0].content {
+        *file = picture.clone();
+        *style = Raster::open(&picture).unwrap().first_style().unwrap();
+    }
+    let mut layout = every_kind(folder.path());
+    layout.items.truncate(1);
+    if let ItemContent::Map(map) = &mut layout.items[0].content {
+        map.place = MapPlace::View(1);
+        map.grid = None;
+    }
+    let file = folder.path().join("plain.pdf");
+    let printed = plain
+        .print_layout_pdf(&layout, &file, &[], false, &printing(&web, 72), &mut go_on)
+        .unwrap();
+    assert!(viewports(&fs::read(&file).unwrap()).is_empty());
+    assert_eq!(
+        printed.notes,
+        ["map Map 1: the PDF does not place it on the earth: the map has no coordinate system"]
+    );
+    // Seen in 3D, by a stand-in for the 3D view.
+    let mut seen = project.clone();
+    seen.scene = Some(geotiffy_core::ProjectScene {
+        heights: 0,
+        camera: geotiffy_core::Camera {
+            target: (501_500.0, 4_982_000.0),
+            height: 0.0,
+            heading: 0.0,
+            tilt: 0.5,
+            distance: 2000.0,
+        },
+        exaggeration: 1.0,
+        is_lit: false,
+    });
+    let in_3d = |_: &Project,
+                 _: &geotiffy_core::ProjectScene,
+                 (width, height): (usize, usize),
+                 _: geotiffy_core::OnProgress| {
+        Ok(geotiffy_core::MapPicture {
+            drawing: geotiffy_core::Drawing {
+                picture: Picture {
+                    width,
+                    height,
+                    rgba: vec![128; width * height * 4],
+                },
+                is_rough: false,
+            },
+            credits: Vec::new(),
+            notes: Vec::new(),
+        })
+    };
+    let printing = geotiffy_core::Printing {
+        in_3d: Some(&in_3d),
+        ..printing(&web, 72)
+    };
+    let file = folder.path().join("seen.pdf");
+    let printed = seen
+        .print_layout_pdf(&layout, &file, &[], false, &printing, &mut go_on)
+        .unwrap();
+    assert!(viewports(&fs::read(&file).unwrap()).is_empty());
+    assert_eq!(
+        printed.notes,
+        ["map Map 1: the PDF does not place it on the earth: it is seen in 3D"]
+    );
+}

@@ -926,7 +926,16 @@ Progress (on `maps-for-print-5`):
   Tried and left out: filling the colours under see-through pixels from their neighbours before the JPEG, against a dark seam at the
   edge. Measured at an edge from black to grey 215, the seam is 2 levels at quality 85 and 3 at 30, and the filling changed the largest
   difference from 8 to 6, so it was not worth its code.
-- Next: step 4, second half, georeferencing.
+- **Built and tested, 2026-12-26: step 4, second half, georeferencing.** Each map item seen from above in a coordinate system is
+  a viewport of its page (`/VP`, with `/Measure /GEO` as ISO 32000-2 describes): its box is the part of the item on the page, and its four
+  corners are given in degrees of the system's own geographic base (`crs.rs`, `on_earth`), with the system's EPSG code and WKT. The
+  viewports are written by hand, with nine decimals, since `pdf-writer` writes only f32 numbers (about a metre off). A map with no
+  coordinate system, in 3D, or in a system neither projected nor in degrees carries none, and the notes of the print say why. Tests,
+  each seen to fail on a break (latitude and longitude swapped, the whole item instead of its part, the box not turned upright, corners
+  not converted, the note for 3D left out): a map in UTM half off the page on either side, a map in degrees, and the two without.
+  Not yet read by a geospatial PDF reader: this machine has none (the GDAL of rasterio has no PDF driver; no QGIS). The user can open
+  a printed PDF in QGIS, Acrobat or Avenza to check it.
+- Next: step 5, `print` to a PDF, the designer's "Export" and Python.
 
 ## Request: a tag line
 

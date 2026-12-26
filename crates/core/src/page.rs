@@ -7,7 +7,7 @@ use gdal::GdalOpenFlags;
 use gdal::raster::ResampleAlg;
 
 use crate::basemap::Service;
-use crate::crs::Crs;
+use crate::crs::{Crs, OnEarth};
 use crate::decorations::{Decorations, Mark, Sketch, north_arrow_within, scale_bar_within};
 use crate::engine;
 use crate::error::{Error, Result};
@@ -216,6 +216,8 @@ pub struct PrintedPdf {
     pub credits: Vec<String>,
     /// What could not be drawn as asked.
     pub notes: Vec<String>,
+    /// Whether a picture of a map was drawn from samples, since a file is large and has no overviews.
+    pub is_rough: bool,
 }
 
 /// One item of a layout, printed alone.
@@ -256,9 +258,19 @@ struct DrawnMap {
     keys: Option<Vec<ShownKey>>,
     /// The picture of the part of the item on the page, and where it begins there in pixels.
     picture: Option<(Picture, isize, isize)>,
-    /// Instead of the picture in a PDF: what lays the part down in its pixels, where it begins, and its width and height.
-    ops: Option<(Ops, [isize; 2], [usize; 2])>,
+    /// Instead of the picture in a PDF: what lays the part down.
+    ops: Option<MapOps>,
     grid: Sketch,
+}
+
+/// What lays down the part of a map item on the page in a PDF, in its pixels.
+struct MapOps {
+    ops: Ops,
+    /// Where it begins on the page, and its width and height.
+    at: [isize; 2],
+    size: [usize; 2],
+    /// Where its corners lie on the earth, when that is known.
+    on_earth: Option<OnEarth>,
 }
 
 /// Pixels of a page from its top left.
@@ -305,8 +317,8 @@ enum Laid {
     /// A picture item stretched over a rectangle of pixels: left, top, width and height. Only a PDF has these: a picture
     /// item keeps its own pixels there where the page would only make them larger, and is never a JPEG.
     Stretched(Picture, [f64; 4]),
-    /// What lays down a map in a PDF, in its pixels: where it begins on the page, and its width and height.
-    Ops(Ops, [isize; 2], [usize; 2]),
+    /// What lays down a map in a PDF, with the name of its item.
+    Ops(MapOps, String),
 }
 
 /// What a page is printed as: a PDF is written as the page is laid out.
@@ -667,8 +679,8 @@ fn lay_out(
                 if let Some((picture, left, top)) = drawn.picture.take() {
                     laid.push(Laid::Picture(picture, left, top));
                 }
-                if let Some((ops, at, size)) = drawn.ops.take() {
-                    laid.push(Laid::Ops(ops, at, size));
+                if let Some(ops) = drawn.ops.take() {
+                    laid.push(Laid::Ops(ops, map.name.clone()));
                 }
                 laid.push(moved(drawn.grid.marks.clone(), origin));
             }
@@ -819,6 +831,7 @@ fn print_pdf(
         laid,
         credits,
         notes,
+        is_rough,
         ..
     } = lay_out(
         project,
@@ -853,14 +866,23 @@ fn print_pdf(
                     pdf.picture(&mut ops, picture, place, false)
                         .map_err(cannot)?;
                 }
-                Laid::Ops(map, [left, top], [width, height]) => {
+                Laid::Ops(map, name) => {
+                    let ([left, top], [width, height]) = (map.at, map.size);
                     let to_points = 1.0 / pixels_per_point;
-                    let (left, top) = (*left as f64 * to_points, *top as f64 * to_points);
+                    let (left, top) = (left as f64 * to_points, top as f64 * to_points);
+                    if let Some(on_earth) = &map.on_earth {
+                        let (right, bottom) = (
+                            left + width as f64 * to_points,
+                            top + height as f64 * to_points,
+                        );
+                        let place = [left, top, right, bottom];
+                        pdf.place_on_earth(name, place, size.1, on_earth.clone());
+                    }
                     ops.raw("q");
                     ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
                     // Only the part of the item on the page: lines and labels reach past it.
-                    ops.op(&[0.0, 0.0, *width as f64, *height as f64], "re W n");
-                    ops.append(map);
+                    ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
+                    ops.append(&map.ops);
                     ops.raw("Q");
                 }
             }
@@ -875,7 +897,11 @@ fn print_pdf(
         new.finish()
     };
     write().map_err(cannot_write)?;
-    Ok(PrintedPdf { credits, notes })
+    Ok(PrintedPdf {
+        credits,
+        notes,
+        is_rough,
+    })
 }
 
 /// The size in points of the map item of this name.
@@ -937,7 +963,11 @@ fn draw_map(
     let points = (item.width * POINTS_PER_MM, item.height * POINTS_PER_MM);
     let pixels_per_point = (f64::from(printing.dots_per_inch) / 72.0) as f32;
     let mut notes = Vec::new();
+    let is_pdf = pdf.is_some();
     if let Some(scene) = scene {
+        if is_pdf {
+            notes.push("the PDF does not place it on the earth: it is seen in 3D".to_owned());
+        }
         let Some(in_3d) = printing.in_3d else {
             return Err(Error::new(
                 "it is seen in 3D, which this program cannot print",
@@ -999,6 +1029,8 @@ fn draw_map(
         return Ok((drawn_map, picture));
     }
     let scale = map.scale;
+    // The part of it on the page, on the map.
+    let mut part = None;
     let mut frame = |place: Area, crs: Option<&Crs>| -> Result<ItemFrame> {
         let middle = (
             (place.west + place.east) / 2.0,
@@ -1040,6 +1072,7 @@ fn draw_map(
             north: down(top as f64),
             south: down((top + height as isize) as f64),
         };
+        part = Some(drawn);
         Ok(ItemFrame {
             whole,
             drawn,
@@ -1057,6 +1090,32 @@ fn draw_map(
         on_progress,
     )?;
     let area = on_page.area;
+    // In a PDF, where its corners lie on the earth: from the bottom left, up, then across.
+    let on_earth = match (is_pdf, &on_page.crs, part) {
+        (false, ..) | (_, _, None) => None,
+        (true, None, _) => {
+            notes.push(
+                "the PDF does not place it on the earth: the map has no coordinate system"
+                    .to_owned(),
+            );
+            None
+        }
+        (true, Some(crs), Some(part)) => {
+            let corners = [
+                (part.west, part.south),
+                (part.west, part.north),
+                (part.east, part.north),
+                (part.east, part.south),
+            ];
+            match crs.on_earth(&corners) {
+                Ok(on_earth) => Some(on_earth),
+                Err(error) => {
+                    notes.push(format!("the PDF does not place it on the earth: {error}"));
+                    None
+                }
+            }
+        }
+    };
     let ruler = Ruler::new(on_page.crs.as_ref()).ok();
     let middle = (
         (area.west + area.east) / 2.0,
@@ -1100,7 +1159,12 @@ fn draw_map(
         )),
         ops: (on_page.ops)
             .filter(|_| width > 0 && height > 0)
-            .map(|ops| (ops, [left, top], [width, height])),
+            .map(|ops| MapOps {
+                ops,
+                at: [left, top],
+                size: [width, height],
+                on_earth,
+            }),
         grid,
     };
     Ok((drawn_map, picture))

@@ -14,6 +14,7 @@ use skrifa::outline::OutlinePen;
 use skrifa::{FontRef, MetadataProvider};
 
 use crate::canvas::Canvas;
+use crate::crs::OnEarth;
 use crate::decorations::Mark;
 use crate::engine;
 use crate::error::{Error, Result};
@@ -69,6 +70,12 @@ impl<W: Write> Out<W> {
         };
         self.offsets[(id.get() - 1) as usize] = Some(self.at);
         self.bytes(chunk.as_bytes())
+    }
+
+    /// Writes an object whose body is given as it is.
+    fn written(&mut self, id: Ref, body: &str) -> io::Result<()> {
+        self.offsets[(id.get() - 1) as usize] = Some(self.at);
+        self.bytes(format!("{} 0 obj\n{body}\nendobj\n\n", id.get()).as_bytes())
     }
 
     /// Writes the table of where the objects begin, and gives the file back.
@@ -204,6 +211,36 @@ impl Ops {
     }
 }
 
+/// A viewport with the geospatial measure of ISO 32000-2 (section 12.10), as the body of its object: the unit square of its
+/// rectangle, from its bottom left, at the latitudes and longitudes of its corners. Written by hand, since pdf-writer has
+/// numbers only as f32, which would put a corner up to a metre away.
+fn viewport_object(viewport: &Viewport) -> String {
+    const CORNERS: &str = "[0 0 0 1 1 1 1 0]";
+    let on_earth = &viewport.on_earth;
+    let [left, bottom, right, top] = viewport.bounds;
+    // Nine places of a degree are finer than a millimetre.
+    let degrees: Vec<String> = (on_earth.degrees.iter())
+        .flat_map(|&(latitude, longitude)| [latitude, longitude])
+        .map(|degree| format!("{degree:.9}"))
+        .collect();
+    let kind = match on_earth.is_projected {
+        true => "PROJCS",
+        false => "GEOGCS",
+    };
+    let epsg = on_earth
+        .epsg
+        .map(|code| format!("/EPSG {code} "))
+        .unwrap_or_default();
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02X}")).collect() };
+    format!(
+        "<</Type /Viewport /BBox [{left} {bottom} {right} {top}] /Name {} /Measure <</Type /Measure /Subtype /GEO \
+         /Bounds {CORNERS} /LPTS {CORNERS} /GPTS [{}] /PDU [/M /SQM /DEG] /GCS <</Type /{kind} {epsg}/WKT <{}>>>>>>>",
+        text_string(&viewport.name),
+        degrees.join(" "),
+        hex(on_earth.wkt.as_bytes()),
+    )
+}
+
 /// Colours of `width` by `height` pixels, three bytes each, as a JPEG of a quality from 1 to 100, written by GDAL in memory.
 fn jpeg(colours: &[u8], width: usize, height: usize, quality: u8) -> Result<Vec<u8>> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -258,6 +295,17 @@ pub(crate) struct Pdf<W: Write> {
     font: Ref,
     /// The quality of pictures that may be JPEG, from 1 to 100: `None` keeps them lossless.
     jpeg: Option<u8>,
+    /// Maps placed on the earth.
+    viewports: Vec<Viewport>,
+}
+
+/// A rectangle of the page that shows a map, and where its corners lie on the earth.
+struct Viewport {
+    name: String,
+    /// Left, bottom, right and top, in points from the bottom left of the page, as a PDF counts them.
+    bounds: [f32; 4],
+    /// From the bottom left corner, up, then across: as the measure's corners of the unit square.
+    on_earth: OnEarth,
 }
 
 /// What the document says of itself.
@@ -280,7 +328,25 @@ impl<W: Write> Pdf<W> {
             glyphs: BTreeMap::new(),
             font,
             jpeg,
+            viewports: Vec::new(),
         })
+    }
+
+    /// Says that a rectangle of the page, `left`, `top`, `right` and `bottom` in points from its top left, shows a map whose
+    /// corners lie where `on_earth` says: the bottom left, top left, top right and bottom right.
+    pub(crate) fn place_on_earth(
+        &mut self,
+        name: &str,
+        [left, top, right, bottom]: [f64; 4],
+        page_height: f64,
+        on_earth: OnEarth,
+    ) {
+        let up = |y: f64| (page_height - y) as f32;
+        self.viewports.push(Viewport {
+            name: name.to_owned(),
+            bounds: [left as f32, up(bottom), right as f32, up(top)],
+            on_earth,
+        });
     }
 
     /// The operators that begin the content of a page `height` points high, which turn it so that places are counted
@@ -554,12 +620,24 @@ impl<W: Write> Pdf<W> {
         self.out.object(|chunk| {
             chunk.stream(contents, &data).filter(Filter::FlateDecode);
         })?;
+        let viewports: Vec<Ref> = (self.viewports.iter())
+            .map(|viewport| {
+                let id = self.out.reserve();
+                self.out.written(id, &viewport_object(viewport))?;
+                Ok(id)
+            })
+            .collect::<io::Result<_>>()?;
         self.out.object(|chunk| {
             let mut page = chunk.page(page_id);
             page.parent(pages);
             page.media_box(Rect::new(0.0, 0.0, width as f32, height as f32));
             page.contents(contents);
             page.pair(Name(b"Resources"), resources);
+            if !viewports.is_empty() {
+                page.insert(Name(b"VP"))
+                    .array()
+                    .items(viewports.iter().copied());
+            }
         })?;
         self.out.object(|chunk| {
             chunk.pages(pages).kids([page_id]).count(1);
