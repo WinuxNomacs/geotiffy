@@ -52,6 +52,7 @@ mod look_file;
 mod made_by;
 mod map;
 mod map_contours;
+mod map_pdf;
 mod map_picture;
 mod new_file;
 mod numbers;

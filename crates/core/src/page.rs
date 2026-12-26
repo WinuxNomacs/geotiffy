@@ -19,7 +19,7 @@ use crate::layout::{
 use crate::legend::{LegendKey, Symbol};
 use crate::map_picture::MOST_PIXELS;
 use crate::new_file::NewFile;
-use crate::pdf::{About, Pdf};
+use crate::pdf::{About, Ops, Pdf, PdfFile};
 use crate::picture::Picture;
 use crate::placed::Area;
 use crate::placed_features::PointShape;
@@ -234,6 +234,8 @@ struct DrawnMap {
     keys: Option<Vec<ShownKey>>,
     /// The picture of the part of the item on the page, and where it begins there in pixels.
     picture: Option<(Picture, isize, isize)>,
+    /// Instead of the picture in a PDF: what lays the part down in its pixels, where it begins, and its width and height.
+    ops: Option<(Ops, [isize; 2], [usize; 2])>,
     grid: Sketch,
 }
 
@@ -281,13 +283,14 @@ enum Laid {
     /// A picture stretched over a rectangle of pixels: left, top, width and height. Only a PDF has these: a picture item
     /// keeps its own pixels there where the page would only make them larger.
     Stretched(Picture, [f64; 4]),
+    /// What lays down a map in a PDF, in its pixels: where it begins on the page, and its width and height.
+    Ops(Ops, [isize; 2], [usize; 2]),
 }
 
-/// What a page is printed as.
-#[derive(Clone, Copy, PartialEq)]
-enum Output {
+/// What a page is printed as: a PDF is written as the page is laid out.
+enum Output<'a> {
     Picture,
-    Pdf,
+    Pdf(&'a mut PdfFile),
 }
 
 /// Pixels of a page, from `left` and `top` up to but not including `right` and `bottom`.
@@ -376,7 +379,7 @@ fn compose(picture: &mut Picture, canvas: Clip, laid: Vec<Laid>, pixels_per_poin
     for laid in laid {
         match laid {
             Laid::Marks(more) => marks.extend(more),
-            Laid::Stretched(..) => unreachable!("only a PDF has stretched pictures"),
+            Laid::Stretched(..) | Laid::Ops(..) => unreachable!("only a PDF has these"),
             Laid::Picture(over, left, top) => {
                 print(&mut marks, picture);
                 lay_over_within(picture, &over, left - canvas.left, top - canvas.top);
@@ -436,7 +439,7 @@ fn print(
         printing,
         only,
         page_clip,
-        Output::Picture,
+        &mut Output::Picture,
         on_progress,
     )?;
     // A page is white; an item alone is as large as what it draws.
@@ -462,7 +465,7 @@ fn print(
                             .iter()
                             .for_each(|mark| take(reach(mark, pixels_per_point)));
                     }
-                    Laid::Stretched(..) => unreachable!("only a PDF has stretched pictures"),
+                    Laid::Stretched(..) | Laid::Ops(..) => unreachable!("only a PDF has these"),
                     Laid::Picture(picture, left, top) => take(Clip {
                         left: *left,
                         top: *top,
@@ -515,7 +518,7 @@ fn lay_out(
     printing: &Printing,
     only: Option<usize>,
     page_clip: Clip,
-    output: Output,
+    output: &mut Output,
     on_progress: OnProgress,
 ) -> Result<LaidPage> {
     let dots = printing.dots_per_inch;
@@ -560,6 +563,10 @@ fn lay_out(
             true => page_clip,
             false => Clip::NONE,
         };
+        let pdf = match output {
+            Output::Pdf(pdf) if with_picture => Some(&mut **pdf),
+            _ => None,
+        };
         let drawn = draw_map(
             project,
             item,
@@ -568,6 +575,7 @@ fn lay_out(
             clip,
             printing,
             needs_keys(&map.name) && (only.is_none() || !with_picture),
+            pdf,
             on_progress,
         )
         .map_err(|error| {
@@ -636,6 +644,9 @@ fn lay_out(
                 let drawn = maps.get_mut(map.name.as_str()).expect("each map is drawn");
                 if let Some((picture, left, top)) = drawn.picture.take() {
                     laid.push(Laid::Picture(picture, left, top));
+                }
+                if let Some((ops, at, size)) = drawn.ops.take() {
+                    laid.push(Laid::Ops(ops, at, size));
                 }
                 laid.push(moved(drawn.grid.marks.clone(), origin));
             }
@@ -713,7 +724,7 @@ fn lay_out(
             }
             ItemContent::Picture(picture) => {
                 let pixels = Pixels::of(item, dots);
-                let keep_smaller = output == Output::Pdf;
+                let keep_smaller = matches!(output, Output::Pdf(_));
                 let fitted =
                     fitted_picture(&picture.file, pixels, keep_smaller).map_err(|error| {
                         wrong(error.context(format_args!("cannot read {}", picture.file.display())))
@@ -771,6 +782,17 @@ fn print_pdf(
         right: pixels(width_mm),
         bottom: pixels(height_mm),
     };
+    let size = (width_mm * POINTS_PER_MM, height_mm * POINTS_PER_MM);
+    let pixels_per_point = f64::from(dots) / 72.0;
+    let cannot = |error: std::io::Error| Error::new(error.to_string());
+    let cannot_write =
+        |error: Error| error.context(format_args!("cannot write {}", file.display()));
+    let new = NewFile::create(file, sources, overwrite).map_err(cannot_write)?;
+    let out =
+        (std::fs::File::create_new(new.path())).map_err(|error| cannot_write(cannot(error)))?;
+    let mut pdf =
+        Pdf::new(std::io::BufWriter::new(out)).map_err(|error| cannot_write(cannot(error)))?;
+    // The pictures of maps are written into the file as they are drawn.
     let LaidPage {
         laid,
         credits,
@@ -782,16 +804,10 @@ fn print_pdf(
         printing,
         None,
         page_clip,
-        Output::Pdf,
+        &mut Output::Pdf(&mut pdf),
         on_progress,
     )?;
-    let size = (width_mm * POINTS_PER_MM, height_mm * POINTS_PER_MM);
-    let pixels_per_point = f64::from(dots) / 72.0;
     let write = || -> Result<()> {
-        let new = NewFile::create(file, sources, overwrite)?;
-        let cannot = |error: std::io::Error| Error::new(error.to_string());
-        let out = std::fs::File::create_new(new.path()).map_err(cannot)?;
-        let mut pdf = Pdf::new(std::io::BufWriter::new(out)).map_err(cannot)?;
         let mut ops = pdf.page_ops(size.1);
         for laid in &laid {
             match laid {
@@ -811,6 +827,16 @@ fn print_pdf(
                     let place = (at(*left), at(*top), at(*width), at(*height));
                     pdf.picture(&mut ops, picture, place).map_err(cannot)?;
                 }
+                Laid::Ops(map, [left, top], [width, height]) => {
+                    let to_points = 1.0 / pixels_per_point;
+                    let (left, top) = (*left as f64 * to_points, *top as f64 * to_points);
+                    ops.raw("q");
+                    ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
+                    // Only the part of the item on the page: lines and labels reach past it.
+                    ops.op(&[0.0, 0.0, *width as f64, *height as f64], "re W n");
+                    ops.append(map);
+                    ops.raw("Q");
+                }
             }
         }
         let about = About {
@@ -822,7 +848,7 @@ fn print_pdf(
             .map_err(|error| cannot(error.into_error()))?;
         new.finish()
     };
-    write().map_err(|error| error.context(format_args!("cannot write {}", file.display())))?;
+    write().map_err(cannot_write)?;
     Ok(PrintedPdf { credits, notes })
 }
 
@@ -858,6 +884,7 @@ fn draw_map(
     clip: Clip,
     printing: &Printing,
     needs_keys: bool,
+    pdf: Option<&mut PdfFile>,
     on_progress: OnProgress,
 ) -> Result<(DrawnMap, MapPicture)> {
     let theme = map.theme.as_deref();
@@ -928,6 +955,7 @@ fn draw_map(
             project: drawn,
             keys,
             picture,
+            ops: None,
             grid: Sketch::default(),
         };
         let picture = MapPicture {
@@ -999,6 +1027,7 @@ fn draw_map(
         pixels_per_point,
         printing.web,
         printing.own,
+        pdf,
         on_progress,
     )?;
     let area = on_page.area;
@@ -1038,7 +1067,14 @@ fn draw_map(
         heading: 0.0,
         project: drawn,
         keys: on_page.keys,
-        picture: (width > 0 && height > 0).then_some((drawn_picture, left, top)),
+        picture: (width > 0 && height > 0 && on_page.ops.is_none()).then_some((
+            drawn_picture,
+            left,
+            top,
+        )),
+        ops: (on_page.ops)
+            .filter(|_| width > 0 && height > 0)
+            .map(|ops| (ops, [left, top], [width, height])),
         grid,
     };
     Ok((drawn_map, picture))
@@ -1756,6 +1792,7 @@ mod tests {
             project,
             keys: Some(keys),
             picture: None,
+            ops: None,
             grid: Sketch::default(),
         }
     }

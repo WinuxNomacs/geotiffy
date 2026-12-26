@@ -26,8 +26,11 @@ use crate::legend::{LegendKey, VectorKey, raster_key, vector_key};
 use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
 use crate::map::Scales;
+use crate::map_pdf::write_map;
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
+use crate::pdf::{Ops, PdfFile};
+use crate::picture::Picture;
 use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
@@ -635,7 +638,9 @@ impl Project {
     /// picture whose points are `pixels_per_point` pixels: lines, points, labels and contour lines are as many points wide
     /// as in the window. `frame` gives, from the place to show (the view, or else all that the layers cover) and the
     /// coordinate system of the map, the area of the whole item, and the part of it to draw with its pixels. With `with_keys`,
-    /// it says what the colours of the layers stand for, with the ranges of rasters found as they are for the picture.
+    /// it says what the colours of the layers stand for, with the ranges of rasters found as they are for the picture. With
+    /// `pdf`, the layers are written into it instead of a picture, and the operators that lay them down are given.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_on_page(
         &self,
         frame: &mut dyn FnMut(Area, Option<&Crs>) -> Result<ItemFrame>,
@@ -643,6 +648,7 @@ impl Project {
         pixels_per_point: f32,
         web: &Web,
         own: &[Service],
+        pdf: Option<&mut PdfFile>,
         on_progress: OnProgress,
     ) -> Result<OnPage> {
         let opened = self.open_shown(&[], own, on_progress)?;
@@ -704,18 +710,50 @@ impl Project {
             pixels_per_point: f64::from(pixels_per_point),
             on_paper: true,
         };
-        let (mut drawn, _) = draw_placed(
-            &placed,
-            at,
-            Some(item.drawn),
-            size,
-            points,
-            web,
-            on_progress,
-        )?;
+        let (mut drawn, ops) = match pdf {
+            None => {
+                let (drawn, _) = draw_placed(
+                    &placed,
+                    at,
+                    Some(item.drawn),
+                    size,
+                    points,
+                    web,
+                    on_progress,
+                )?;
+                (drawn, None)
+            }
+            Some(pdf) => {
+                let write = |layers: &[Drawn], area, width, height| {
+                    write_map(pdf, layers, area, width, height)
+                };
+                let (((ops, is_rough), credits, notes), _) = draw_placed_with(
+                    &placed,
+                    at,
+                    Some(item.drawn),
+                    size,
+                    points,
+                    web,
+                    on_progress,
+                    write,
+                )?;
+                let picture = Picture {
+                    width: 0,
+                    height: 0,
+                    rgba: Vec::new(),
+                };
+                let drawn = MapPicture {
+                    drawing: Drawing { picture, is_rough },
+                    credits,
+                    notes,
+                };
+                (drawn, Some(ops))
+            }
+        };
         notes.append(&mut drawn.notes);
         Ok(OnPage {
             picture: MapPicture { notes, ..drawn },
+            ops,
             area: item.whole,
             crs,
             keys,
@@ -1469,7 +1507,10 @@ pub(crate) struct ItemFrame {
 /// A map item of a page, drawn: its picture, the area of the whole item, the coordinate system of the map, and what its
 /// layers say of their colours.
 pub(crate) struct OnPage {
+    /// Empty when it was written into a PDF.
     pub picture: MapPicture,
+    /// That lay it down in a PDF, in its pixels from the top left.
+    pub ops: Option<Ops>,
     pub area: Area,
     pub crs: Option<Crs>,
     /// When they were asked for.
@@ -1554,6 +1595,41 @@ fn draw_placed(
     web: &Web,
     on_progress: OnProgress,
 ) -> Result<(MapPicture, Area)> {
+    let ((drawing, credits, notes), area) = draw_placed_with(
+        layers,
+        scales,
+        area,
+        size,
+        points,
+        web,
+        on_progress,
+        draw_map,
+    )?;
+    let picture = MapPicture {
+        drawing,
+        credits,
+        notes,
+    };
+    Ok((picture, area))
+}
+
+/// What was drawn, with the credits of the basemaps it shows and what could not be drawn.
+type Credited<T> = (T, Vec<String>, Vec<String>);
+
+/// Gets the layers ready to be drawn, as [`draw_placed`] does, and draws them with `draw`, which takes them from the
+/// bottom up with the area and the width and height in pixels. It gives what `draw` gives, with the credits of the
+/// basemaps and what could not be drawn, and the area.
+#[allow(clippy::too_many_arguments)]
+fn draw_placed_with<T>(
+    layers: &[Placed],
+    scales: Option<(&[Scales], &Ruler)>,
+    area: Option<Area>,
+    size: PictureSize,
+    points: Points,
+    web: &Web,
+    on_progress: OnProgress,
+    draw: impl FnOnce(&[Drawn], Area, usize, usize) -> Result<T>,
+) -> Result<(Credited<T>, Area)> {
     let pixels_per_point = points.pixels_per_point;
     let rasters = || {
         layers.iter().filter_map(|layer| match layer {
@@ -1696,12 +1772,8 @@ fn draw_placed(
             _ => None,
         })
         .collect();
-    let picture = MapPicture {
-        drawing: draw_map(&drawn, area, width, height)?,
-        credits,
-        notes,
-    };
-    Ok((picture, area))
+    let drawn = draw(&drawn, area, width, height)?;
+    Ok(((drawn, credits, notes), area))
 }
 
 fn read(file: &Path) -> Result<Project> {

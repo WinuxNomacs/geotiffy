@@ -271,6 +271,40 @@ fn a_page_written_as_pdf_is_drawn_by_another_reader_as_its_picture_shows_it() {
     }
 }
 
+/// The texts of a PDF, in order, as its content streams give them for copying: each run of letters says what it is.
+fn texts(bytes: &[u8]) -> Vec<String> {
+    let mut texts = Vec::new();
+    let (open, close) = (b"stream\n".as_slice(), b"endstream".as_slice());
+    let mut rest = bytes;
+    while let Some(start) = rest.windows(open.len()).position(|window| window == open) {
+        let after = &rest[start + open.len()..];
+        let end = (after.windows(close.len()))
+            .position(|window| window == close)
+            .unwrap();
+        let mut content = Vec::new();
+        let decoded = std::io::Read::read_to_end(
+            &mut flate2::read::ZlibDecoder::new(&after[..end]),
+            &mut content,
+        );
+        rest = &after[end + close.len()..];
+        if decoded.is_err() {
+            continue;
+        }
+        let mark = b"/ActualText <FEFF".as_slice();
+        let mut inside = content.as_slice();
+        while let Some(at) = inside.windows(mark.len()).position(|window| window == mark) {
+            let hex = &inside[at + mark.len()..];
+            let hex = &hex[..hex.iter().position(|&byte| byte == b'>').unwrap()];
+            let units: Vec<u16> = (hex.chunks(4))
+                .map(|unit| u16::from_str_radix(std::str::from_utf8(unit).unwrap(), 16).unwrap())
+                .collect();
+            texts.push(String::from_utf16(&units).unwrap());
+            inside = &inside[at + mark.len()..];
+        }
+    }
+    texts
+}
+
 /// A text of the information of a PDF, as a reader gives its bytes: UTF-16 after its mark, or else one byte a letter.
 fn information(bytes: &[u8]) -> String {
     match bytes.strip_prefix(&[0xfe, 0xff]) {
@@ -340,4 +374,281 @@ fn a_pdf_is_named_after_its_layout_finds_each_of_its_objects_and_is_the_same_eac
         );
     }
     assert!(lines.next().unwrap().starts_with("trailer"));
+}
+
+/// Polygons that overlap, a line and points in UTM, named, with a label of their names. The file is in degrees.
+fn features(folder: &Path, opacity: f32) -> ProjectLayer {
+    let (utm, degrees) = (Crs::from_epsg(UTM).unwrap(), Crs::from_epsg(4326).unwrap());
+    let in_degrees = |corners: &[(f64, f64)]| -> String {
+        let corners = geotiffy_core::convert_points(&utm, &degrees, corners).unwrap();
+        let corners: Vec<String> = (corners.iter())
+            .map(|corner| {
+                let (x, y) = corner.unwrap();
+                format!("[{x}, {y}]")
+            })
+            .collect();
+        corners.join(", ")
+    };
+    let square = |west: f64, south: f64| {
+        let side = 700.0;
+        in_degrees(&[
+            (west, south),
+            (west + side, south),
+            (west + side, south + side),
+            (west, south + side),
+            (west, south),
+        ])
+    };
+    let feature = |name: &str, geometry: String| {
+        format!(
+            r#"{{"type": "Feature", "properties": {{"name": "{name}"}}, "geometry": {geometry}}}"#
+        )
+    };
+    let features = [
+        feature(
+            "West field",
+            format!(
+                r#"{{"type": "Polygon", "coordinates": [[{}]]}}"#,
+                square(500_700.0, 4_981_600.0)
+            ),
+        ),
+        feature(
+            "East field",
+            format!(
+                r#"{{"type": "Polygon", "coordinates": [[{}]]}}"#,
+                square(501_100.0, 4_981_700.0)
+            ),
+        ),
+        feature(
+            "Road",
+            format!(
+                r#"{{"type": "LineString", "coordinates": [{}]}}"#,
+                in_degrees(&[
+                    (500_550.0, 4_982_400.0),
+                    (501_500.0, 4_982_100.0),
+                    (502_400.0, 4_982_350.0)
+                ])
+            ),
+        ),
+        feature(
+            "Well",
+            format!(
+                r#"{{"type": "MultiPoint", "coordinates": [{}]}}"#,
+                in_degrees(&[(502_000.0, 4_981_700.0), (502_300.0, 4_981_900.0)])
+            ),
+        ),
+    ];
+    let file = folder.join("features.geojson");
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        features.join(", ")
+    );
+    fs::write(&file, text).unwrap();
+    ProjectLayer {
+        scales: Default::default(),
+        shade: None,
+        content: LayerContent::Vector {
+            file,
+            style: geotiffy_core::VectorStyle {
+                colour: [200, 40, 40],
+                width: 2.0,
+                size: 8.0,
+                fill: 0.6,
+                shape: geotiffy_core::PointShape::Square,
+                label: Some(geotiffy_core::Label {
+                    by: geotiffy_core::Quantity::Column("name".into()),
+                    size: 11.0,
+                    colour: [20, 20, 120],
+                }),
+                ..geotiffy_core::VectorStyle::nth(0)
+            },
+            assumed: None,
+            table: None,
+            layer: None,
+        },
+        name: "Features".into(),
+        is_visible: true,
+        opacity,
+    }
+}
+
+/// A page of one map item, of the area that the features lie in.
+fn one_map(x: f64, width: f64) -> ProjectLayout {
+    let mut map = item(
+        x,
+        5.0,
+        width,
+        117.0,
+        ItemContent::Map(MapItem {
+            name: "Map 1".into(),
+            place: MapPlace::Area {
+                west: 500_500.0,
+                south: 4_981_500.0,
+                east: 502_500.0,
+                north: 4_982_500.0,
+            },
+            theme: None,
+            scale: None,
+            grid: None,
+        }),
+    );
+    map.frame = Some(Frame::default());
+    page("Map", vec![map])
+}
+
+/// The hills with contour lines and their labels, at an opacity, under the features at another, the first in the list on
+/// top.
+fn hills_and_features(
+    folder: &Path,
+    project: &Project,
+    with_contours: bool,
+    opacities: (f32, f32),
+) -> Project {
+    let mut project = project.clone();
+    let hills = &mut project.layers[0];
+    hills.opacity = opacities.1;
+    if let LayerContent::File { style, .. } = &mut hills.content
+        && with_contours
+    {
+        style.contours = Some(geotiffy_core::ContourLines {
+            has_labels: true,
+            colour: [60, 30, 0],
+            ..geotiffy_core::ContourLines::new()
+        });
+    }
+    project.layers.insert(0, features(folder, opacities.0));
+    project
+}
+
+#[test]
+fn lines_shapes_labels_and_contour_lines_of_a_map_are_drawn_from_a_pdf_as_its_picture_shows_them_at_any_opacity()
+ {
+    let (folder, project) = hills();
+    let layout = one_map(5.0, 244.0);
+    let web = geotiffy_core::Web::new(None);
+    let printing = printing(&web, 144);
+    for opacities in [(1.0, 1.0), (0.5, 0.7)] {
+        let project = hills_and_features(folder.path(), &project, true, opacities);
+        let picture = project
+            .print_layout(&layout, &printing, &mut go_on)
+            .unwrap();
+        let file = folder.path().join(format!("map {opacities:?}.pdf"));
+        project
+            .print_layout_pdf(&layout, &file, &[], false, &printing, &mut go_on)
+            .unwrap();
+        let bytes = fs::read(&file).unwrap();
+        // The labels are text that a reader finds, those of the features after those of the lines below them.
+        let found = texts(&bytes);
+        let of_features = ["West field", "East field", "Road", "Well"];
+        assert!(found.ends_with(&of_features.map(String::from)), "{found:?}");
+        assert!(
+            found.len() > 4
+                && found[..found.len() - 4]
+                    .iter()
+                    .all(|text| text.parse::<f64>().is_ok()),
+            "{found:?}"
+        );
+        let drawn = rendered(&file, 144);
+        let (mean, far) = apart(&drawn, &picture.drawing.picture);
+        // Measured: 0.25 and 0.00003 at full opacity, 0.29 and 0.000001 at less. Overlapping fills that got darker where
+        // they meet make the first 1.43.
+        assert!(mean < 0.75 && far < 0.001, "{opacities:?}: {mean} {far}");
+    }
+}
+
+#[test]
+fn lines_shapes_and_points_of_a_map_in_a_pdf_stay_sharp_when_it_is_drawn_larger() {
+    let (folder, project) = hills();
+    let mut project = hills_and_features(folder.path(), &project, false, (1.0, 1.0));
+    if let LayerContent::Vector { style, .. } = &mut project.layers[0].content {
+        style.label = None;
+    }
+    let layout = one_map(5.0, 244.0);
+    let web = geotiffy_core::Web::new(None);
+    let file = folder.path().join("map.pdf");
+    project
+        .print_layout_pdf(&layout, &file, &[], false, &printing(&web, 72), &mut go_on)
+        .unwrap();
+    // Drawn four times as fine as it was written, it is the picture at that resolution, but for the hills.
+    let picture = project
+        .print_layout(&layout, &printing(&web, 288), &mut go_on)
+        .unwrap();
+    let (mean, far) = apart(&rendered(&file, 288), &picture.drawing.picture);
+    // Measured: 0.26, and 0.0000005 far apart. Pictures of the features made larger are 0.54, and 0.0018 far apart.
+    assert!(mean < 0.4 && far < 0.0002, "{mean} {far}");
+}
+
+#[test]
+fn a_map_too_large_for_one_picture_is_written_into_a_pdf_in_pieces_that_show_it_as_its_picture_does()
+ {
+    let (folder, project) = hills();
+    // Contour lines are traced a piece at a time too.
+    let project = hills_and_features(folder.path(), &project, true, (1.0, 1.0));
+    // 240 mm at 600 dots per inch is 5669 pixels: two pieces across.
+    let layout = one_map(5.0, 240.0);
+    let web = geotiffy_core::Web::new(None);
+    let file = folder.path().join("large.pdf");
+    project
+        .print_layout_pdf(&layout, &file, &[], false, &printing(&web, 600), &mut go_on)
+        .unwrap();
+    let bytes = fs::read(&file).unwrap();
+    let pictures = (bytes.windows(b"/Subtype/Image".len()))
+        .filter(|window| *window == b"/Subtype/Image")
+        .count();
+    assert_eq!(pictures, 2);
+    // The first reaches a pixel under the second, which other readers may otherwise draw a hairline between.
+    let has = |text: &str| {
+        bytes
+            .windows(text.len())
+            .any(|window| window == text.as_bytes())
+    };
+    assert!(has("/Width 4097") && has("/Width 1573"));
+    // Together they show what the picture of the page does.
+    let picture = project
+        .print_layout(&layout, &printing(&web, 600), &mut go_on)
+        .unwrap();
+    let (mean, far) = apart(&rendered(&file, 600), &picture.drawing.picture);
+    // Measured: 0.2, and 0.00002 far apart. A piece of a picture or of contour lines out of its place makes them 3 and
+    // 0.02 or more.
+    assert!(mean < 0.5 && far < 0.0001, "{mean} {far}");
+}
+
+#[test]
+fn labels_of_a_map_larger_than_a_picture_may_be_are_placed_in_fewer_pixels_and_drawn_as_large_on_paper()
+ {
+    let (folder, project) = hills();
+    let mut project = hills_and_features(folder.path(), &project, false, (1.0, 1.0));
+    // Only the features: a raster of half a billion pixels would take long.
+    project.layers.truncate(1);
+    let mut layout = one_map(5.0, 990.0);
+    layout.page.paper = Paper::Own {
+        width: 1000.0,
+        height: 1000.0,
+    };
+    layout.items[0].height = 990.0;
+    let web = geotiffy_core::Web::new(None);
+    let write = |dots_per_inch: u32| {
+        let file = folder.path().join(format!("large {dots_per_inch}.pdf"));
+        project
+            .print_layout_pdf(
+                &layout,
+                &file,
+                &[],
+                false,
+                &printing(&web, dots_per_inch),
+                &mut go_on,
+            )
+            .unwrap();
+        file
+    };
+    // 23386 pixels a side: 547 million.
+    let fine = write(600);
+    let found = texts(&fs::read(&fine).unwrap());
+    assert_eq!(found, ["West field", "East field", "Road", "Well"]);
+    // As they are at a resolution where they have their places in all of its pixels.
+    let coarse = write(72);
+    let (mean, far) = apart(&rendered(&fine, 20), &rendered(&coarse, 20));
+    // Measured, of a page that is mostly white: 0.004, and 0.000011 far apart. Labels left as small as in the fewer
+    // pixels make 0.022 and 0.00023; labels as large in them as in all of its pixels 0.046 and 0.0005.
+    assert!(mean < 0.01 && far < 0.00005, "{mean} {far}");
 }

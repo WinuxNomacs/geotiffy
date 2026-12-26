@@ -15,14 +15,15 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 1. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-2. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-3. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-4. Coming from QGIS: its styles and projects, raster attribute tables.
-5. The georeferencer.
-6. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+2. A tag line for Geotiffy (the user, 2026-12-26, [request](#request-a-tag-line)): small, between parts of a phase.
+3. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+4. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+5. Coming from QGIS: its styles and projects, raster attribute tables.
+6. The georeferencer.
+7. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
    their layout, and how easy they are to use (the user, 2026-12-22).
-7. Other languages, once the text of the interface has settled.
-8. The review before the release, and 0.2.0.
+8. Other languages, once the text of the interface has settled.
+9. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -901,6 +902,37 @@ Progress (on `maps-for-print-5`):
   every kind of item as its PNG (measured: a mean difference of 0.54 of 255 and 0.16% of pixels far apart at 72 dots per inch), the
   title with characters to escape, the table finding every object, the same bytes twice. `hayro` is in the core's dev-dependencies only,
   without its fonts, so a font we failed to embed is not drawn in another.
+- **Built and tested, 2026-12-26: step 3, map items in layers** (`crates/core/src/map_pdf.rs`, `draw_placed_with` and the `pdf` of
+  `draw_on_page` in `project.rs`, `Output::Pdf` and `Laid::Ops` in `page.rs`). The PDF is opened before the page is laid out, and each
+  map writes its pictures into it as it is drawn. Rasters and basemaps that follow each other are one picture, in pieces of at most 4096
+  pixels a side, each reaching a pixel under the next. A vector layer is paths and text; a raster with contour lines is its picture
+  without them, its lines traced a piece at a time. A layer below full opacity is one group. A map is cut to the part of its item on
+  the page. Shapes stay at the item's resolution, since nothing in drawing them grows with it; labels, of features and of contour lines,
+  are placed over the whole map, whose grid of places takes a byte for 16 pixels (870 MB for a page 5 m a side at 600 dots per inch), so
+  past 100 million pixels they are placed in as many times fewer and drawn that much larger. Tests, each seen to fail on a break: a map of polygons that overlap, a line, points,
+  labels and contour lines with theirs is drawn by hayro as its PNG, at full opacity and at 0.5 over 0.7 (measured: 0.25 and 0.29 of
+  255; fills that got darker where they overlap make 1.43); the labels are text, in order; written at 72 dots per inch and drawn at 288,
+  the features stay sharp (0.0000005 far apart, against 0.0018 for pictures of them made larger); a map of 5669 by 2764 pixels is two
+  pictures that overlap by a pixel, and with contour lines and features shows what its PNG does at 600 dots per inch (0.2; a piece out
+  of place makes 3 or more). hayro draws no hairline between pictures side by side even without the overlap, so that is checked in the
+  file. The labels of a map of 547 million pixels (a page 1 m a side at 600) show as at 72 dots per inch, drawn at 20 (0.004; labels left
+  small or too large make 0.022 and 0.046). All 1077 tests of the core passed before that last change.
+- Next: step 4, JPEG pictures and georeferencing.
+
+## Request: a tag line
+
+The user's request (2026-12-26, from `new.md`): a tag line along the lines of "better than basic support for GeoTIFF formats on all
+operating systems". The idea is that Geotiffy is meant to be almost as simple and easy to reach for as Paint on Windows, so that people
+don't expect it to replace ArcGIS or QGIS entirely. A short, attractive statement of its intentions, to advertise it to people who might
+use it.
+
+- Builds on: what Geotiffy says of itself today: "View, edit and analyse GeoTIFF files" (the README's first line, the program's and
+  the Python package's descriptions, so PyPI's), and "Reads, analyses and edits GeoTIFF rasters" (the core's).
+- Proposed: one change on `main` (a doc tweak), after part 5 of maps for print: a few wordings for the user to choose from, then the
+  same line in the README, the splash's alt text, the descriptions in `Cargo.toml` and `pyproject.toml`, `crates/python/README.md`, and
+  the installer's and the Linux desktop file's comments, where each has one.
+- Open: the wording (the user's to choose). Note against it: the goal of 2026-12-12 is 90% of what QGIS does, so a line that promises
+  less than QGIS should still not undersell that: "simple to reach for" rather than "basic".
 
 ## Planning: the map, arranged
 

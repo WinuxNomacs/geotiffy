@@ -121,7 +121,7 @@ impl Ops {
         write!(self.bytes, "{rounded} ").expect("memory takes all");
     }
 
-    fn op(&mut self, numbers: &[f64], operator: &str) {
+    pub(crate) fn op(&mut self, numbers: &[f64], operator: &str) {
         for &number in numbers {
             self.number(number);
         }
@@ -129,7 +129,7 @@ impl Ops {
         self.bytes.push(b'\n');
     }
 
-    fn raw(&mut self, text: &str) {
+    pub(crate) fn raw(&mut self, text: &str) {
         self.bytes.extend_from_slice(text.as_bytes());
         self.bytes.push(b'\n');
     }
@@ -140,7 +140,7 @@ impl Ops {
         self.op(&[part(red), part(green), part(blue)], "RG");
     }
 
-    fn append(&mut self, other: &Ops) {
+    pub(crate) fn append(&mut self, other: &Ops) {
         self.bytes.extend_from_slice(&other.bytes);
     }
 
@@ -210,6 +210,9 @@ fn text_string(text: &str) -> String {
     written.push('>');
     written
 }
+
+/// A PDF of one page, being written into a file.
+pub(crate) type PdfFile = Pdf<io::BufWriter<std::fs::File>>;
 
 /// A PDF of one page, being written.
 pub(crate) struct Pdf<W: Write> {
@@ -432,7 +435,7 @@ impl<W: Write> Pdf<W> {
 
     /// A group of `content`, which lies within `bounds` (left, top, right and bottom), laid down at once covering
     /// `alpha` of what lies below: where its parts meet, nothing gets darker.
-    fn group(
+    pub(crate) fn group(
         &mut self,
         ops: &mut Ops,
         content: &Ops,
@@ -627,6 +630,9 @@ struct Pending {
     strength: f32,
 }
 
+/// Corners joined by lines.
+type Run = Vec<(f32, f32)>;
+
 /// Lines, shapes and letters in pixels of a picture, written as the paths and text of a PDF.
 pub(crate) struct PdfCanvas<'a, W: Write> {
     pdf: &'a mut Pdf<W>,
@@ -637,7 +643,7 @@ pub(crate) struct PdfCanvas<'a, W: Write> {
     rings: Vec<Vec<(f64, f64)>>,
     is_open: bool,
     /// Lines being added, of one width, as runs of corners.
-    lines: Option<(f32, Vec<Vec<(f32, f32)>>)>,
+    lines: Option<(f32, Vec<Run>)>,
     pending: Pending,
     error: Option<io::Error>,
 }
@@ -829,11 +835,9 @@ impl<W: Write> Canvas for PdfCanvas<'_, W> {
 fn clipped(ring: &[(f64, f64)], [left, top, right, bottom]: [f64; 4]) -> Vec<(f64, f64)> {
     let mut corners = ring.to_vec();
     // Each edge in turn: what is inside, and where a side crosses it.
-    let edges: [(
-        fn((f64, f64), f64) -> bool,
-        fn((f64, f64), (f64, f64), f64) -> (f64, f64),
-        f64,
-    ); 4] = [
+    type Inside = fn((f64, f64), f64) -> bool;
+    type Across = fn((f64, f64), (f64, f64), f64) -> (f64, f64);
+    let edges: [(Inside, Across, f64); 4] = [
         (|at, edge| at.0 >= edge, across_x, left),
         (|at, edge| at.0 <= edge, across_x, right),
         (|at, edge| at.1 >= edge, across_y, top),
