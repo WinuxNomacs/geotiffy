@@ -20,7 +20,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
 3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-5. The interface, built around surveyors' jobs ([draft](#planning-the-interface-built-around-surveyors-jobs)): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
 6. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
    only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
@@ -1163,11 +1163,11 @@ aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built
 - Two widgets that share an ID, as in "Analyse" before: the window tests stop at one.
 - A job gives other numbers than its tool: both are run in one test and compared.
 
-### Open decisions (the user's)
+### Decided by the user, 2026-12-26
 
-1. How a job looks: steps in a panel beside the map (proposed), a window of its own that leads through pages, or only shortcuts that open the right tool.
-2. Whether reports for accuracy and change belong to this phase (proposed) or to a later one.
-3. What the program starts with for units: following the system's region (proposed), always metric, or asked once.
+1. **A job is steps in a panel beside the map,** not a window of its own and not only a shortcut to a tool.
+2. **Reports for accuracy and change belong to this phase.**
+3. **Units follow the system's region at first:** US units where it is the United States, metric elsewhere; "Settings" changes them.
 
 ## Request: a tag line
 
