@@ -145,6 +145,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In Python, `project.layouts` holds `geotiffy.Layout`s of a `Page` and items (`MapItem`, `LegendItem`, `ScaleBarItem`, `NorthArrowItem`,
   `TextItem`, `PictureItem`), and `project.print("page.png", dpi=300)` prints one. The window keeps the layouts of a project it opens and
   saves them with it, following layers that are removed or moved, and bookmarks and map themes that are renamed.
+  "Layouts" on its toolbar makes them, in the place of the map: each item drawn by the engine as it prints, added by a drag, moved and sized
+  with snapping (Alt held does not snap) or by the arrow keys, its settings beside the page, "Move the map" to pan what a map shows, undo
+  and redo, and "Export" to a PNG file. `Project::print_item` in Rust prints one item alone, from 10 dots per inch.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

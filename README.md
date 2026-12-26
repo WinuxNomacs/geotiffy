@@ -265,6 +265,11 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   and a click or a drag there moves the view in use.
 - "Decorations" on the toolbar puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
   corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
+- "Layouts" on the toolbar makes pages of paper to print, in the place of the map: maps of a view, a bookmark or an area of their own, with
+  their legends, scale bars, north arrows, texts and pictures. Each is drawn on the page as it will print. "Add:" and a drag on the page
+  puts one there; it is moved and sized with the mouse, snapping to the margins and to the others (not with Alt held), or with the arrow
+  keys, and its settings are beside the page. "Move the map" pans what a map shows by a drag in it. Ctrl+Z undoes. "Export" prints the page
+  as a PNG file, the same as `geotiffy print` gives, and projects keep the layouts.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
 - "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in

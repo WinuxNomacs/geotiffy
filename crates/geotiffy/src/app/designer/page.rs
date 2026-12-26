@@ -132,6 +132,7 @@ impl App {
         let page_size = layout.page.size();
         let zoom = *(self.designer.page.zoom).get_or_insert_with(|| Zoom::fitted(room, page_size));
         let response = ui.allocate_rect(room, Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The page"));
         let painter = ui.painter_at(room);
         painter.rect_filled(room, 0.0, Color32::from_gray(150));
         let page_rect = zoom.rect(
