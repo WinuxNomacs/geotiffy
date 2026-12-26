@@ -429,7 +429,7 @@ impl Jpeg2000 {
             opacity: opacity_band,
             levels: usize::from(self.levels),
             place,
-            compression: "JPEG2000",
+            compression: Some("JPEG2000"),
             format: "JPEG 2000",
         })
     }

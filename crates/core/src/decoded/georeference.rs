@@ -146,7 +146,7 @@ impl Grid {
         }
         // From the middle of the first pixel to its corner.
         tags(
-            &system,
+            Some(&system),
             [
                 x - (across.0 + down.0) / 2.0,
                 across.0,
@@ -160,7 +160,7 @@ impl Grid {
 }
 
 /// The tags that GDAL writes for this place.
-fn tags(system: &SpatialRef, transform: [f64; 6]) -> Option<Place> {
+pub(super) fn tags(system: Option<&SpatialRef>, transform: [f64; 6]) -> Option<Place> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let path = format!(
         "/vsimem/geotiffy-place-{}.tif",
@@ -169,7 +169,9 @@ fn tags(system: &SpatialRef, transform: [f64; 6]) -> Option<Place> {
     let written = || {
         let driver = gdal::DriverManager::get_driver_by_name("GTiff").ok()?;
         let mut file = driver.create_with_band_type::<u8, _>(&path, 1, 1, 1).ok()?;
-        file.set_spatial_ref(system).ok()?;
+        if let Some(system) = system {
+            file.set_spatial_ref(system).ok()?;
+        }
         file.set_geo_transform(&transform).ok()?;
         file.close().ok()
     };

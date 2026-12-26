@@ -86,7 +86,7 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since JSON has no such numbers. What is not
 known is `null`.
 
-Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
+Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, XYZ text whose points lie on a grid (`.xyz`), SRTM heights (`.hgt`), a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
 `picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change` and the picture of `picture`.
 
 ## info
@@ -96,7 +96,7 @@ What the file says about itself. Its pixels are not read.
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes |
-| `format` | `GeoTIFF`, `PNG`, `JPEG`, `ERDAS Imagine`, `ASCII grid`, `GeoPackage`, `KML` or `KMZ` |
+| `format` | `GeoTIFF`, `PNG`, `JPEG`, `WebP`, `JPEG 2000`, `JPEG XL`, `GeoTIFF with JPEG XL`, `ERDAS Imagine`, `ASCII grid`, `XYZ text`, `SRTM heights`, `GeoPackage`, `KML` or `KMZ` |
 | `layer` | The name of the raster of a GeoPackage or the picture of a KML or KMZ, and `null` for other files |
 | `width`, `height` | In pixels |
 | `compression` | Such as `DEFLATE`, or `null` for none |

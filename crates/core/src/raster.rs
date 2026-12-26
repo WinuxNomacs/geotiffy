@@ -41,9 +41,11 @@ const FORMATS: [(&str, &str, &[&str]); 6] = [
 ];
 
 /// The kinds that are decoded here, as `decoded.rs` names them.
-const DECODED: [(&str, &[&str]); 2] = [
+const DECODED: [(&str, &[&str]); 4] = [
     ("JPEG 2000", &["jp2", "j2k", "jpx", "j2c", "jpc"]),
     ("JPEG XL", &["jxl"]),
+    ("SRTM heights", &["hgt"]),
+    ("XYZ text", &["xyz"]),
 ];
 
 /// An open raster file, for reading.
@@ -212,8 +214,9 @@ impl Raster {
             .copied()
     }
 
-    /// Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
-    /// GeoPackage. Reads its description, not its pixels.
+    /// Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is,
+    /// SRTM heights (`.hgt`), XYZ text whose points lie on a grid (`.xyz`), or the only raster of a GeoPackage. Reads its
+    /// description, not its pixels, but for the text, which is read through to find its grid.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Raster::open_layer(path, None)
     }
@@ -577,7 +580,7 @@ fn open_decoded(path: &Path, file_size: u64) -> Result<Option<Raster>> {
         },
     )?;
     let mut info = describe(&dataset, path.to_owned(), format, file_size)?;
-    info.compression = Some(compression.into());
+    info.compression = compression.map(str::to_owned);
     Ok(Some(Raster::new(dataset, info)))
 }
 

@@ -11,7 +11,7 @@ use crate::error::{Error, Result, printable};
 use super::picture::{self, Numbers, Picture, Source, Tiles};
 use super::tiff::{self, Field, Order, Structure};
 use super::units::{self, Ahead, Attempt, Failure};
-use super::{MOST_DECODED, jpeg_xl, jpeg2000};
+use super::{MOST_DECODED, jpeg_xl, jpeg2000, srtm, xyz};
 
 /// The numbers by which TIFF files say that they hold JPEG XL: GDAL's, and that of DNG 1.7.
 const JPEG_XL: [u64; 2] = [50_002, 52_546];
@@ -125,7 +125,7 @@ impl Virtual {
         let length = about.len();
         let new = Arc::new(Virtual {
             number: NEXT.fetch_add(1, Ordering::Relaxed),
-            contents: Contents::of(&file, length)?,
+            contents: Contents::of(&file, length, path)?,
             file,
             length,
         });
@@ -153,11 +153,11 @@ impl Virtual {
     }
 
     /// The kind of file and of compression, when it is decoded here.
-    pub(super) fn kind(&self) -> Option<(&'static str, &'static str)> {
+    pub(super) fn kind(&self) -> Option<(&'static str, Option<&'static str>)> {
         match &self.contents {
             Contents::Plain => None,
             Contents::Picture { picture, .. } => Some((picture.format, picture.compression)),
-            Contents::Tiff { .. } => Some((super::TIFF_WITH_JPEG_XL, "JXL")),
+            Contents::Tiff { .. } => Some((super::TIFF_WITH_JPEG_XL, Some("JXL"))),
         }
     }
 
@@ -256,7 +256,7 @@ impl Drop for Virtual {
 }
 
 impl Contents {
-    fn of(file: &File, length: u64) -> Result<Contents> {
+    fn of(file: &File, length: u64, path: &Path) -> Result<Contents> {
         let read = |at: u64, bytes: usize| read_exactly(file, length, at, bytes);
         let head = read(0, 12.min(length as usize))?;
         let is = |signature: &[u8]| head.starts_with(signature);
@@ -276,6 +276,14 @@ impl Contents {
         }
         if is(jpeg_xl::SIGNATURE) || is(jpeg_xl::BARE_SIGNATURE) {
             let (picture, source) = jpeg_xl::open(&read, length)?;
+            return of_picture(picture, Box::new(source));
+        }
+        if srtm::is_named_so(path) {
+            let (picture, source) = srtm::open(path, length)?;
+            return of_picture(picture, Box::new(source));
+        }
+        if xyz::is_named_so(path) && !head.contains(&0) {
+            let (picture, source) = xyz::open(&read, length, path)?;
             return of_picture(picture, Box::new(source));
         }
         if is(b"II") || is(b"MM") {

@@ -31,6 +31,11 @@ pub(super) const PLACE: [u16; 6] = [33550, 33922, 34264, 34735, 34736, 34737];
 /// They point to other structures in the file, which is not copied.
 const POINTERS: [u16; 4] = [330, 34665, 34853, 40965];
 
+/// What GDAL writes of its own: a text of XML, and the value that stands for no data.
+const GDAL_METADATA: u16 = 42112;
+const GDAL_NODATA: u16 = 42113;
+
+const ASCII: u16 = 2;
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
 const LONG8: u16 = 16;
@@ -88,6 +93,24 @@ impl Field {
     pub(super) fn shorts(tag: u16, values: &[u16], order: Order) -> Field {
         let values: Vec<u64> = values.iter().map(|&value| value.into()).collect();
         Field::of(tag, SHORT, &values, order)
+    }
+
+    fn text(tag: u16, text: &str, order: Order) -> Field {
+        let bytes = text.bytes().chain([0]).map(u64::from);
+        Field::of(tag, ASCII, &bytes.collect::<Vec<_>>(), order)
+    }
+
+    /// The value that stands for no data.
+    pub(super) fn nodata(value: &str, order: Order) -> Field {
+        Field::text(GDAL_NODATA, value, order)
+    }
+
+    /// What the numbers of the first band are measured in.
+    pub(super) fn unit(name: &str, order: Order) -> Field {
+        let text = format!(
+            "<GDALMetadata><Item name=\"UNITTYPE\" sample=\"0\" role=\"unittype\">{name}</Item></GDALMetadata>"
+        );
+        Field::text(GDAL_METADATA, &text, order)
     }
 
     pub(super) fn long(tag: u16, value: u32, order: Order) -> Field {
