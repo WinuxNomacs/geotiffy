@@ -143,7 +143,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   texts with fields (`{date}`, `{project}`, `{scale}`, `{crs}`) and pictures (version 9). `geotiffy print map.geotiffy page.png --dpi 300`
   prints one as a PNG picture, its lines and labels as many points wide on paper as a style says. Maps seen in 3D print too.
   In Python, `project.layouts` holds `geotiffy.Layout`s of a `Page` and items (`MapItem`, `LegendItem`, `ScaleBarItem`, `NorthArrowItem`,
-  `TextItem`, `PictureItem`), and `project.print("page.png", dpi=300)` prints one.
+  `TextItem`, `PictureItem`), and `project.print("page.png", dpi=300)` prints one. The window keeps the layouts of a project it opens and
+  saves them with it, following layers that are removed or moved, and bookmarks and map themes that are renamed.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

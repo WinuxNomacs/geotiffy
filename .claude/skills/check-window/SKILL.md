@@ -186,6 +186,18 @@ only", small crosses in place of the lines (`decorations-crosses.png`). "decorat
 over the hills. In 3D (`decorations-3d.png`), the map has none of them and the panel says "The 3D view shows none of them." Run it
 again with `-Warp` into another `-Out` folder.
 
+After a change to how the window keeps layouts, make a project of the hills with a layout, with the Python of `crates/python/.venv`, then
+open it, save it from the menu "File" and print it:
+
+```powershell
+& crates\python\.venv\Scripts\python.exe -I .claude/skills/check-window/make_layout.py $out
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/layouts.ps1 -Out $out -File "$out\site.geotiffy"
+```
+
+Expect the window titled "site - Geotiffy" with the hills (`layouts-opened.png`), "saved again: True", "layouts kept: True" and "print
+exit code: 0". `layouts-page.png` is an A5 page: the hills in a frame, below it the legend "hills" with its ramp from -4.9 to 647.1, a
+scale bar to 5 km, a north arrow, and "site, " with the date of today at the bottom.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >
