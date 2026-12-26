@@ -381,7 +381,7 @@ def give_up(engine: _engine.Editing, views: weakref.WeakSet[Raster]) -> None:
 def warn_about_losses(file: str, is_lossy: bool, loses_layout: bool) -> None:
     """For the line that called the method that calls this."""
     if is_lossy:
-        message = f"{file} is a JPEG inside, so a little detail is lost where pixels changed"
+        message = f"{file} is stored as JPEG or WebP, so a little detail is lost where pixels changed"
         warnings.warn(message, LossySave, stacklevel=3)
     if loses_layout:
         message = f'{file} is not cloud-optimized any more: convert(..., layout="cog") makes one that is'

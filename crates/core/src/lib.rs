@@ -20,6 +20,7 @@ mod counting;
 mod crs;
 mod cut;
 mod damage;
+mod decoded;
 mod decorations;
 mod description;
 mod distance;

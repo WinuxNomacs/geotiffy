@@ -11,8 +11,8 @@ pub struct Download {
     pub sha256: &'static str,
 }
 
-/// To update GDAL, PROJ or libpng, change both values. The release page of GDAL and PROJ lists the digest. That of libpng
-/// is of the file that SourceForge has, whose contents are compared with the tag on GitHub.
+/// To update GDAL, PROJ, libpng or libwebp, change both values. The release page of GDAL and PROJ lists the digest. Those of
+/// libpng and libwebp are of the files that SourceForge and Google have, whose contents are compared with the tags on GitHub.
 pub const GDAL_VERSION: &str = "3.13.4";
 const GDAL_SHA256: &str = "5322358853bffd5d62f1123cfffb54197cfef71fb750fc5b5d549ad795f005ca";
 pub const PROJ_VERSION: &str = "9.9.0";
@@ -21,6 +21,9 @@ const PROJ_SHA256: &str = "791a0610547eeabb17006cfd49cdbd2034f3240f47ed5e88a1031
 /// version or a later one.
 pub const PNG_VERSION: &str = "1.6.59";
 const PNG_SHA256: &str = "86a3e4b501f7f50e392c4e456ea158893e9a595b1c63eb88c7bb9f6cf8772dad";
+/// Reads and writes WebP, alone and inside GeoTIFF and GeoPackage files.
+pub const WEBP_VERSION: &str = "1.6.0";
+const WEBP_SHA256: &str = "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564";
 
 /// The datum grids, from the commit of the release 1.25.0 of OSGeo/PROJ-data. Their licences are in NOTICES.md.
 const GRIDS_COMMIT: &str = "cdab44864a36a9f3c3e90a36637c5d8a86e624c6";
@@ -128,6 +131,16 @@ pub fn png() -> Download {
             "https://downloads.sourceforge.net/project/libpng/libpng16/{PNG_VERSION}/libpng-{PNG_VERSION}.tar.gz"
         ),
         sha256: PNG_SHA256,
+    }
+}
+
+pub fn webp() -> Download {
+    Download {
+        path: format!("third_party/libwebp-{WEBP_VERSION}.tar.gz"),
+        url: format!(
+            "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-{WEBP_VERSION}.tar.gz"
+        ),
+        sha256: WEBP_SHA256,
     }
 }
 

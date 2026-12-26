@@ -82,16 +82,20 @@ pub(super) enum Pack {
     Deflate,
     Zstd,
     Jpeg,
+    Webp,
+    WebpLossless,
     Rounded,
 }
 
 impl Pack {
-    const ALL: [Pack; 6] = [
+    const ALL: [Pack; 8] = [
         Pack::Deflate,
         Pack::Zstd,
         Pack::Lzw,
         Pack::None,
+        Pack::WebpLossless,
         Pack::Jpeg,
+        Pack::Webp,
         Pack::Rounded,
     ];
 
@@ -102,6 +106,8 @@ impl Pack {
             Pack::Deflate => "Deflate",
             Pack::Zstd => "Zstandard",
             Pack::Jpeg => "JPEG, loses detail",
+            Pack::Webp => "WebP, loses detail",
+            Pack::WebpLossless => "WebP, lossless",
             Pack::Rounded => "LERC, loses detail",
         }
     }
@@ -248,6 +254,10 @@ impl Request {
             Pack::Jpeg => Compression::Jpeg {
                 quality: form.quality,
             },
+            Pack::Webp => Compression::Webp {
+                quality: Some(form.quality),
+            },
+            Pack::WebpLossless => Compression::Webp { quality: None },
             Pack::Rounded => Compression::Rounded {
                 tolerance: number(&form.tolerance)
                     .ok_or("Say by how much rounding may change a value")?,
@@ -526,14 +536,20 @@ impl Making {
             }
         });
         match form.pack {
-            Pack::Jpeg => {
+            Pack::Jpeg | Pack::Webp => {
                 labelled(ui, "Quality:", |ui, label| {
                     ui.add(egui::Slider::new(&mut form.quality, 1..=100))
                         .labelled_by(label);
                 });
+                let format = match form.pack {
+                    Pack::Webp => "WebP",
+                    _ => "JPEG",
+                };
                 warning(
                     ui,
-                    "JPEG changes the pixels for good. It suits photographs, not measurements.",
+                    &format!(
+                        "{format} changes the pixels for good. It suits photographs, not measurements."
+                    ),
                 );
             }
             Pack::Rounded => {
@@ -541,7 +557,9 @@ impl Making {
                 field(ui, "At most:", &mut form.tolerance, "0.01", hint);
                 warning(ui, "Rounding changes the values for good.");
             }
-            Pack::Zstd => note(ui, "Older programs may not be able to open it."),
+            Pack::Zstd | Pack::WebpLossless => {
+                note(ui, "Older programs may not be able to open it.")
+            }
             _ => {}
         }
         let name = |layout: Layout| match layout {

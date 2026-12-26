@@ -1,5 +1,5 @@
 //! Builds PROJ and GDAL from their official release archives, as static libraries. GDAL gets the few formats that the
-//! program opens and a newer libpng, and PROJ the datum grids.
+//! program opens, a newer libpng and libwebp, and PROJ the datum grids.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -25,7 +25,12 @@ fn main() {
     let out = PathBuf::from(required_env("OUT_DIR"));
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).expect("cannot create the build folder");
-    for archive in [downloads::gdal(), downloads::proj(), downloads::png()] {
+    for archive in [
+        downloads::gdal(),
+        downloads::proj(),
+        downloads::png(),
+        downloads::webp(),
+    ] {
         let bytes = read(workspace, &archive);
         unpack(&bytes, &out)
             .unwrap_or_else(|error| panic!("cannot unpack {}: {error}", archive.path));
@@ -51,6 +56,16 @@ fn main() {
     let msvc = required_env("CARGO_CFG_TARGET_ENV") == "msvc";
     let proj = build_proj(workspace, &out, &gdal, msvc);
     let proj_library = static_library(&proj, "proj");
+    let webp = build_webp(&out, msvc);
+    let [webp_library, sharp_library] = ["webp", "sharpyuv"].map(|name| {
+        // On Windows its files have names that begin with "lib" too.
+        let name = if msvc {
+            format!("lib{name}")
+        } else {
+            name.to_owned()
+        };
+        static_library(&webp, &name)
+    });
     let zstd = PathBuf::from(required_env("DEP_ZSTD_ROOT"));
     let deflate = PathBuf::from(required_env("DEP_LIBDEFLATE_ROOT"));
     let zstd_include = required_env("DEP_ZSTD_INCLUDE");
@@ -73,6 +88,7 @@ fn main() {
         ("GDAL_ENABLE_DRIVER_GTIFF", "ON"),
         ("GDAL_ENABLE_DRIVER_PNG", "ON"),
         ("GDAL_ENABLE_DRIVER_JPEG", "ON"),
+        ("GDAL_ENABLE_DRIVER_WEBP", "ON"),
         ("GDAL_ENABLE_DRIVER_HFA", "ON"),
         ("GDAL_ENABLE_DRIVER_AAIGRID", "ON"),
         // For contour lines. GeoJSON and Shapefile are always there.
@@ -84,6 +100,7 @@ fn main() {
         ("OGR_ENABLE_DRIVER_GPKG", "ON"),
         // Never load code from a folder on the user's machine.
         ("GDAL_AUTOLOAD_PLUGINS", "OFF"),
+        ("GDAL_USE_WEBP", "ON"),
         ("GDAL_USE_ZSTD", "ON"),
         ("GDAL_USE_DEFLATE", "ON"),
         ("GDAL_FIND_PACKAGE_PROJ_MODE", "MODULE"),
@@ -99,6 +116,8 @@ fn main() {
             "Deflate_LIBRARY_RELEASE",
             cmake_path(&static_library(&deflate, "deflate")),
         )
+        .define("WEBP_INCLUDE_DIR", cmake_path(&webp.join("include")))
+        .define("WEBP_LIBRARY", cmake_path(&webp_library))
         .define("ZSTD_INCLUDE_DIR", cmake_path(Path::new(&zstd_include)))
         .define("ZSTD_LIBRARY", cmake_path(&static_library(&zstd, "zstd")))
         .define(
@@ -126,6 +145,15 @@ fn main() {
         library.parent().expect("a file has a folder").display()
     );
     println!("cargo:rustc-link-lib=static=gdal");
+    for library in [&webp_library, &sharp_library] {
+        let folder = library.parent().expect("a file has a folder");
+        let name = library.file_stem().and_then(|name| name.to_str());
+        let name = name.expect("a library has a name");
+        // On Windows the name is that of the file, and elsewhere without the "lib" before it.
+        let name = if msvc { name } else { &name["lib".len()..] };
+        println!("cargo:rustc-link-search=native={}", folder.display());
+        println!("cargo:rustc-link-lib=static={name}");
+    }
     println!(
         "cargo:rustc-link-search=native={}",
         proj_library
@@ -524,6 +552,36 @@ fn renew_png(out: &Path, gdal: &Path) {
         &settings[end..]
     );
     fs::write(old.join("pnglibconf.h"), settings).expect("cannot write the settings of libpng");
+}
+
+/// Builds the library of WebP without its programs, and returns the folder it is installed in.
+fn build_webp(out: &Path, msvc: bool) -> PathBuf {
+    let source = out.join(format!("libwebp-{}", downloads::WEBP_VERSION));
+    let mut config = cmake::Config::new(source);
+    config
+        .out_dir(out.join("webp"))
+        .define("BUILD_SHARED_LIBS", "OFF")
+        // Without it, two threads that begin at once could disturb each other. It starts none unless it is asked to.
+        .define("WEBP_USE_THREAD", "ON");
+    for part in [
+        "ANIM_UTILS",
+        "CWEBP",
+        "DWEBP",
+        "GIF2WEBP",
+        "IMG2WEBP",
+        "VWEBP",
+        "WEBPINFO",
+        "LIBWEBPMUX",
+        "WEBPMUX",
+        "EXTRAS",
+    ] {
+        config.define(format!("WEBP_BUILD_{part}"), "OFF");
+    }
+    if msvc {
+        // Rust always links the release C++ runtime, also in debug builds.
+        config.profile("Release");
+    }
+    config.build()
 }
 
 /// Builds PROJ with the datum grids inside, and returns the folder it is installed in. The grids are TIFF files, which it

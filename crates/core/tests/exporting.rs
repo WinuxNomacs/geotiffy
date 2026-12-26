@@ -536,6 +536,12 @@ fn what_is_hidden_stays_hidden() {
             layout: Layout::CloudOptimized,
             ..Default::default()
         },
+        // A mask here, as for JPEG.
+        ConvertOptions {
+            bands: vec![1, 2, 3],
+            compression: Compression::Webp { quality: Some(90) },
+            ..Default::default()
+        },
         ConvertOptions {
             pixel_size: Some(2.0),
             ..Default::default()
@@ -723,6 +729,44 @@ fn a_value_that_becomes_the_nodata_value_is_moved_beside_it() {
 }
 
 #[test]
+fn webp_keeps_opacity_exactly_and_colours_nearly_or_exactly() {
+    let source = Raster::open(photograph()).unwrap();
+    let plain = export(&photograph(), &Default::default());
+    for layout in [Layout::Tiles, Layout::CloudOptimized] {
+        let stored = |quality| {
+            let options = ConvertOptions {
+                compression: Compression::Webp { quality },
+                layout,
+                ..Default::default()
+            };
+            export(&photograph(), &options)
+        };
+        let [(_lossy, lossy), (_exact, exact)] = [Some(90), None].map(stored);
+        for result in [&lossy, &exact] {
+            let info = result.info();
+            assert_eq!(info.compression.as_deref(), Some("WEBP"));
+            assert_eq!((info.bands.len(), info.opacity_band), (4, Some(4)));
+            assert!(!info.has_mask);
+            assert_eq!(read(result, 4), read(&source, 4));
+        }
+        let shown = read(&source, 4);
+        let mut off = 0.0;
+        for band in 1..=3 {
+            let pixels = read(&source, band);
+            assert!(read(&exact, band) == pixels, "{layout:?} {band}");
+            let pairs = pixels.into_iter().zip(read(&lossy, band)).zip(&shown);
+            for ((old, new), _) in pairs.filter(|(_, opacity)| **opacity > 0.0) {
+                off += (old - new).abs();
+            }
+        }
+        let mean = off / (3 * shown.iter().filter(|opacity| **opacity > 0.0).count()) as f64;
+        assert!(mean > 0.0 && mean < 4.0, "{layout:?}: {mean}");
+        let sizes = [&lossy, &exact, &plain.1].map(|raster| raster.info().file_size);
+        assert!(sizes.is_sorted(), "{layout:?}: {sizes:?}");
+    }
+}
+
+#[test]
 fn jpeg_changes_colours_a_little_and_rounding_no_more_than_allowed() {
     let source = Raster::open(photograph()).unwrap();
     for layout in [Layout::Tiles, Layout::Strips, Layout::CloudOptimized] {
@@ -904,6 +948,7 @@ fn what_cannot_be_done_is_refused_with_the_reason() {
         ..nothing()
     };
     let jpeg = |quality| compressed(Compression::Jpeg { quality });
+    let webp = |quality| compressed(Compression::Webp { quality });
     let rounded = |tolerance| compressed(Compression::Rounded { tolerance });
     let far = [(900.0, 900.0), (950.0, 900.0), (950.0, 950.0)];
     let tiny = [(50.6, 50.6), (50.8, 50.6), (50.7, 50.8)];
@@ -926,6 +971,17 @@ fn what_cannot_be_done_is_refused_with_the_reason() {
         (&heights, resized(0.000_1), "more than fits on the disk"),
         (&heights, resized(1e-12), "cannot convert"),
         (&heights, jpeg(90), "8 bits"),
+        (&heights, webp(None), "WebP holds whole numbers of 8 bits"),
+        (&unplaced, webp(None), "WebP holds three bands"),
+        (&unplaced, webp(Some(0)), "the quality of WebP goes from 1"),
+        (
+            &photograph(),
+            ConvertOptions {
+                layout: Layout::Strips,
+                ..webp(Some(90))
+            },
+            "only stored in tiles",
+        ),
         (&heights, rounded(0.0), "more than 0"),
         (&heights, picked(&[2]), "no band 2"),
         (&satellite, picked(&[0]), "no band 0"),

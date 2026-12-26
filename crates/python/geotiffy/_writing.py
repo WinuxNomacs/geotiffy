@@ -148,8 +148,8 @@ def create(
     names, units: of the bands.
     scale, offset: the pixels stand for themselves times the scale plus the offset.
     opacity: the last band says how opaque pixels are.
-    compression: `quality`, from 1 to 100 and usually 90, is for "jpeg", and `tolerance`, the most that a value may change,
-        for "lerc".
+    compression: `quality`, from 1 to 100 and usually 90, is for "jpeg" and "webp", and `tolerance`, the most that a value
+        may change, for "lerc".
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
     """
     name = to_kind(dtype)

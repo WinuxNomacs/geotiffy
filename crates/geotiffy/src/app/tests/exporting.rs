@@ -306,6 +306,11 @@ fn lossy_compression_is_pointed_out() {
     choose(&mut window, "Compress:", "JPEG, loses detail");
     window.get_by_label_contains("JPEG changes the pixels for good");
     window.get_by_label_contains("JPEG holds whole numbers of 8 bits");
+    choose(&mut window, "Compress:", "WebP, loses detail");
+    window.get_by_label_contains("WebP changes the pixels for good");
+    choose(&mut window, "Compress:", "WebP, lossless");
+    window.get_by_label_contains("Older programs may not be able to open it");
+    assert!(window.query_by_label("Quality:").is_none());
 }
 
 #[test]

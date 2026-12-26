@@ -13,6 +13,7 @@ mod contour_lines;
 mod contours;
 mod converting;
 mod datums;
+mod decoded;
 mod decorations;
 mod densities_and_distance;
 mod drawing;

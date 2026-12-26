@@ -9,6 +9,7 @@ import sys
 import time
 import warnings
 from functools import partial
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -93,6 +94,17 @@ def test_a_fork_works_out_a_viewshed_after_its_parent_did(source):
 
     assert in_forks(work) == [0, 0, 0, 0]
     assert geotiffy.open(source).viewshed(eye, as_far_as=300).seen_area == expected
+
+
+def test_a_fork_decodes_jpeg_2000_after_its_parent_did():
+    # Several tiles are decoded at once, on threads of the engine.
+    path = Path(__file__).parents[2] / "core" / "tests" / "data" / "decoded" / "colours.jp2"
+    expected = geotiffy.open(path).read(None, raw=True)
+
+    def work(_):
+        assert np.array_equal(geotiffy.open(path).read(None, raw=True), expected)
+
+    assert in_forks(work) == [0, 0, 0, 0]
 
 
 def test_a_file_opened_before_a_fork_is_refused_in_it(source):

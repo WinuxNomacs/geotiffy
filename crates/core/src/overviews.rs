@@ -239,17 +239,20 @@ impl Raster {
 
     fn overview_options(&self) -> Result<CslStringList> {
         let info = self.info();
-        // Photographs stored as JPEG would need several times the space in any other way.
-        let is_photograph = info
-            .compression
-            .as_ref()
-            .is_some_and(|name| name.contains("JPEG") && !name.contains("JPEG2000"))
-            && [1, 3].contains(&info.bands.len())
-            && info.bands.iter().all(|band| band.data_type == "Byte");
+        // Photographs stored as JPEG or WebP would need several times the space in any other way.
+        let is_stored_as = |kind: &str, bands: [usize; 2]| {
+            (info.compression.as_ref())
+                .is_some_and(|name| name.contains(kind) && !name.contains("JPEG2000"))
+                && bands.contains(&info.bands.len())
+                && info.bands.iter().all(|band| band.data_type == "Byte")
+        };
         let mut options = CslStringList::new();
         options.set_name_value("BIGTIFF", "IF_SAFER")?;
         options.set_name_value("INTERLEAVE", "PIXEL")?;
-        if is_photograph {
+        if is_stored_as("WEBP", [3, 4]) {
+            options.set_name_value("COMPRESS", "WEBP")?;
+            options.set_name_value("WEBP_LEVEL", "85")?;
+        } else if is_stored_as("JPEG", [1, 3]) {
             options.set_name_value("COMPRESS", "JPEG")?;
             options.set_name_value("JPEG_QUALITY", "85")?;
             if info.bands.len() == 3 {

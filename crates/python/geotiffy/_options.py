@@ -50,8 +50,8 @@ class Changes(Place, total=False):
         nearest one that fits, and "stretch" spreads `range`, or all values, over what it holds. The file then says how to get
         the old values back, and `Raster.read` does it.
     range: the lowest and the highest value to stretch.
-    compression: "deflate" unless told otherwise. `quality`, from 1 to 100 and usually 90, is for "jpeg", and `tolerance`, the
-        most that a value may change, for "lerc".
+    compression: "deflate" unless told otherwise. `quality`, from 1 to 100 and usually 90, is for "jpeg" and "webp", and
+        `tolerance`, the most that a value may change, for "lerc".
     layout: "tiles", "strips", or "cog" for a cloud-optimized file.
     like: a raster, or the path of one, whose pixels the result is to have: its coordinate system, the size of its pixels and
         where they lie. Where the sources do not reach, the result has no data. Not with `crs` or `pixel_size`.
@@ -102,8 +102,8 @@ def storing(
     compression: str, quality: int | None, tolerance: float | None, layout: str, overwrite: bool, record: bool = False
 ) -> dict[str, Any]:
     """How to store pixels, as the engine takes it."""
-    if quality is not None and compression != "jpeg":
-        raise ValueError('a quality belongs to the compression "jpeg"')
+    if quality is not None and compression not in ("jpeg", "webp"):
+        raise ValueError('a quality belongs to the compression "jpeg" or "webp"')
     if (tolerance is None) == (compression == "lerc"):
         raise ValueError('a tolerance, the most that a value may change, belongs to the compression "lerc"')
     if quality is not None and not 1 <= quality <= 100:

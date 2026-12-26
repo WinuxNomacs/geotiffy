@@ -181,23 +181,6 @@ fn names(path: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// A file with tiles of this kind says so, and one that does not is known by how a tile begins.
-fn refuse_webp(dataset: &Dataset, table: &str) -> Result<()> {
-    let text = table.replace('\'', "''");
-    let said = format!(
-        "SELECT 1 FROM gpkg_extensions WHERE table_name = '{text}' AND lower(extension_name) = 'gpkg_webp'"
-    );
-    let name = table.replace('"', "\"\"");
-    let start = format!("SELECT hex(substr(tile_data, 1, 12)) FROM \"{name}\" LIMIT 1");
-    let begins_so = |start: &String| start.starts_with("52494646") && start.ends_with("57454250");
-    if !found(dataset, &said).is_empty() || found(dataset, &start).iter().any(begins_so) {
-        return Err(Error::new(
-            "its tiles are WebP pictures, which are not read: those of PNG, JPEG and TIFF are",
-        ));
-    }
-    Ok(())
-}
-
 /// Opens one raster of a database: the one named, or the only one. Returns its name with it.
 pub(crate) fn open(path: &Path, named: Option<&str>) -> Result<(Dataset, String)> {
     let mut names = names(path)?;
@@ -234,7 +217,6 @@ pub(crate) fn open(path: &Path, named: Option<&str>) -> Result<(Dataset, String)
     let dataset = open_database(path, Some(&name))?
         .filter(|dataset| dataset.raster_count() > 0)
         .ok_or_else(|| Error::new(format!("its raster {} cannot be opened", printable(&name))))?;
-    refuse_webp(&dataset, &name)?;
     Ok((dataset, name))
 }
 

@@ -39,6 +39,36 @@ fn write_colours(path: &Path, kind: &str, options: &[&str]) {
     fs::remove_file(plain).unwrap();
 }
 
+/// GDAL reads them from a file that is not on the disk, and so does what shows the edits.
+#[test]
+fn what_is_decoded_here_is_edited_and_saved_as_a_new_geotiff() {
+    for (name, kind) in [
+        ("heights.jp2", "JPEG 2000"),
+        ("inside.tif", "GeoTIFF with JPEG XL"),
+    ] {
+        let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/decoded");
+        let (folder, path) = folder_with(|path| {
+            fs::copy(samples.join(name), path).unwrap();
+        });
+        let before = saved(&path, 1);
+        let mut editing = start(&path);
+        assert!(!editing.saving().unwrap().can_replace, "{name}");
+        edit(&mut editing, &set(placed(&SQUARE), &[5.0]));
+        let error = save_failure(&editing);
+        assert!(error.contains(&format!("of the kind {kind}")), "{error}");
+        let result = folder.path().join("new.tif");
+        editing
+            .save_as(&result, false, false, &mut go_on)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let after = saved(&result, 1);
+        assert!(after == unsaved(&editing, 1), "{name}");
+        for (index, (before, after)) in before.into_iter().zip(after).enumerate() {
+            let expected = if in_square(index, 300) { 5.0 } else { before };
+            assert_eq!(after, expected, "{name}: {index}");
+        }
+    }
+}
+
 #[test]
 fn other_kinds_of_file_are_saved_as_a_new_geotiff() {
     let (folder, path) = folder_with(|path| write_colours(path, "PNG", &[]));
@@ -109,7 +139,7 @@ fn a_cloud_optimized_file_stays_one() {
 }
 
 #[test]
-fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
+fn a_file_that_loses_detail_changes_only_in_the_blocks_with_edits() {
     for (kind, options) in [
         (
             "GTiff",
@@ -123,6 +153,8 @@ fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
         ),
         ("GTiff", &["COMPRESS=JPEG", "TILED=YES", "INTERLEAVE=BAND"]),
         ("COG", &["COMPRESS=JPEG", "BLOCKSIZE=256"]),
+        ("GTiff", &["COMPRESS=WEBP", "TILED=YES", "WEBP_LEVEL=98"]),
+        ("COG", &["COMPRESS=WEBP", "BLOCKSIZE=256", "QUALITY=98"]),
     ] {
         let (_folder, path) = folder_with(|path| write_colours(path, kind, options));
         let before = saved(&path, 1);
@@ -133,16 +165,39 @@ fn a_jpeg_file_changes_only_in_the_blocks_with_edits() {
         edit(&mut editing, &set(placed(&SQUARE), &[200.0]));
         save(&mut editing);
         let info = Raster::open(&path).unwrap().info().clone();
-        assert!(info.compression.unwrap().contains("JPEG"));
+        let kept = info.compression.unwrap();
+        assert!(kept.contains(&options[0]["COMPRESS=".len()..]), "{kept}");
         for (index, (new, old)) in saved(&path, 1).iter().zip(&before).enumerate() {
             let (x, y) = (index % 1100, index / 1100);
             if in_square(index, 1100) {
-                // What JPEG makes of a sharp edge.
+                // What JPEG and WebP make of a sharp edge.
                 assert!((new - 200.0).abs() < 40.0, "{kind} {x} {y}: {new}");
             } else if x >= 256 || y >= 256 {
                 assert_eq!(new, old, "{kind} {x} {y}");
             }
         }
+    }
+}
+
+#[test]
+fn a_lossless_webp_file_stays_one_and_takes_edits_exactly() {
+    for (kind, option) in [("GTiff", "WEBP_LOSSLESS=YES"), ("COG", "QUALITY=100")] {
+        let options = ["COMPRESS=WEBP", option];
+        let (_folder, path) = folder_with(|path| write_colours(path, kind, &options));
+        let mut editing = start(&path);
+        let saving = editing.saving().unwrap();
+        assert!(saving.can_replace && !saving.is_lossy && !saving.loses_layout);
+        edit(&mut editing, &set(placed(&SQUARE), &[7.0, 80.0, 200.0]));
+        let expected = [1, 2, 3].map(|band| unsaved(&editing, band));
+        save(&mut editing);
+        assert!(
+            [1, 2, 3].map(|band| saved(&path, band)) == expected,
+            "{kind}"
+        );
+        let info = Raster::open(&path).unwrap().info().clone();
+        assert_eq!(info.compression.as_deref(), Some("WEBP"), "{kind}");
+        let layout = test_files::storage(&path, "LAYOUT");
+        assert_eq!(layout.as_deref() == Some("COG"), kind == "COG");
     }
 }
 

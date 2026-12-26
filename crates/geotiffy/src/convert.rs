@@ -142,10 +142,10 @@ pub struct Changes {
 /// How a new raster is stored.
 #[derive(Args)]
 pub struct Storing {
-    /// How to store the pixels. Only jpeg and lerc change them
+    /// How to store the pixels. Only jpeg, webp and lerc change them
     #[arg(long, value_enum, default_value_t = Compress::Deflate)]
     compression: Compress,
-    /// For jpeg, from 1 to 100: the lower, the smaller the file and the more detail is lost. 90 by default
+    /// For jpeg and webp, from 1 to 100: the lower, the smaller the file and the more detail is lost. 90 by default
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=100))]
     quality: Option<u8>,
     /// For lerc: no value changes by more than this
@@ -172,6 +172,10 @@ enum Compress {
     Zstd,
     /// For photographs: much smaller, but loses detail
     Jpeg,
+    /// For photographs of three bands: smaller than jpeg, and keeps how opaque pixels are. Older programs cannot read it
+    Webp,
+    /// The same without losing anything
+    WebpLossless,
     /// For heights and other fractions: rounds them, within --tolerance
     Lerc,
 }
@@ -252,8 +256,8 @@ pub fn wrong(message: &str) -> ! {
 
 impl Storing {
     fn compression(&self) -> Compression {
-        if self.quality.is_some() && self.compression != Compress::Jpeg {
-            wrong("--quality is for --compression jpeg");
+        if self.quality.is_some() && !matches!(self.compression, Compress::Jpeg | Compress::Webp) {
+            wrong("--quality is for --compression jpeg and webp");
         }
         if self.tolerance.is_some() && self.compression != Compress::Lerc {
             wrong("--tolerance is for --compression lerc");
@@ -266,6 +270,10 @@ impl Storing {
             Compress::Jpeg => Compression::Jpeg {
                 quality: self.quality.unwrap_or(90),
             },
+            Compress::Webp => Compression::Webp {
+                quality: Some(self.quality.unwrap_or(90)),
+            },
+            Compress::WebpLossless => Compression::Webp { quality: None },
             Compress::Lerc => match self.tolerance {
                 Some(tolerance) => Compression::Rounded { tolerance },
                 None => wrong("--compression lerc needs --tolerance: how much a value may change"),

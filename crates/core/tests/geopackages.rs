@@ -904,26 +904,37 @@ fn a_raster_of_a_geopackage_is_a_source_as_any_other_and_is_never_changed() {
 }
 
 #[test]
+fn a_raster_whose_tiles_are_webp_pictures_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let [photo, site] = ["photo.tif", "site.gpkg"].map(|name| folder.path().join(name));
+    // More than one tile, in colours that change slowly.
+    test_files::write_bytes(&photo, (600, 400, 3), CORNER, 30.0, |x, y, band| {
+        (20 + x / 5 + y / 8 + band * 20) as u8
+    });
+    add_to_geopackage(&site, "photo", "WEBP", &photo);
+    let (stored, source) = (Raster::open(&site).unwrap(), Raster::open(&photo).unwrap());
+    assert_eq!(stored.info().bands.len(), 3);
+    for band in 1..=3 {
+        let pairs = whole(&stored, band).into_iter().zip(whole(&source, band));
+        let off: Vec<f64> = pairs.map(|(new, old)| (new - old).abs()).collect();
+        let mean = off.iter().sum::<f64>() / off.len() as f64;
+        let farthest = off.into_iter().fold(0.0, f64::max);
+        assert!(mean < 3.0 && farthest <= 20.0, "{band}: {mean} {farthest}");
+    }
+    let bytes = fs::read(&site).unwrap();
+    assert!(bytes.windows(7).any(|bytes| bytes == b"WEBPVP8"));
+}
+
+#[test]
 fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
     let folder = tempfile::tempdir().unwrap();
     let (ground, photo) = write_ground_and_photo(folder.path());
     let site = folder.path().join("site.gpkg");
     add_to_geopackage(&site, "ground", "TIFF", &ground);
-    for name in [
-        "plain",
-        "said",
-        "broken",
-        "endless",
-        "it's \"odd\"; DROP TABLE plain --",
-    ] {
+    for name in ["broken", "endless", "it's \"odd\"; DROP TABLE broken --"] {
         add_to_geopackage(&site, name, "PNG", &photo);
     }
     let statements = [
-        // How a picture in WebP begins, in a file that does not say that it has such tiles, and in one that does.
-        "UPDATE plain SET tile_data = x'524946461a000000574542505650384c0d0000002f00000010071011118888fe07'",
-        "CREATE TABLE IF NOT EXISTS gpkg_extensions (table_name TEXT, column_name TEXT, extension_name TEXT NOT NULL, \
-         definition TEXT NOT NULL, scope TEXT NOT NULL)",
-        "INSERT INTO gpkg_extensions VALUES ('said', 'tile_data', 'gpkg_webp', 'http://www.geopackage.org/spec120/#extension_tiles_webp', 'read-write')",
         "UPDATE broken SET tile_data = x'89504e470d0a1a0a00000000'",
         "UPDATE gpkg_tile_matrix_set SET max_x = min_x + 3e10, min_y = max_y - 3e10 WHERE table_name = 'endless'",
         "UPDATE gpkg_contents SET max_x = min_x + 3e10, min_y = max_y - 3e10 WHERE table_name = 'endless'",
@@ -935,14 +946,7 @@ fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
     let names: Vec<String> = (Raster::layers(&site).unwrap().into_iter())
         .map(|raster| raster.name)
         .collect();
-    assert_eq!(names.len(), 6, "{names:?}");
-    for name in ["plain", "said"] {
-        let message = refusal(&site, Some(name));
-        assert!(
-            message.contains("its tiles are WebP pictures, which are not read"),
-            "{message}"
-        );
-    }
+    assert_eq!(names.len(), 4, "{names:?}");
     let window = Window {
         x: 0,
         y: 0,
@@ -965,7 +969,7 @@ fn a_raster_that_cannot_be_read_is_a_message_and_the_others_open() {
     assert_eq!(endless.read(1, far, 10, 10).unwrap().len(), 100);
     drop(endless);
     // A name is only ever a name.
-    let odd = Raster::open_layer(&site, Some("it's \"odd\"; DROP TABLE plain --")).unwrap();
+    let odd = Raster::open_layer(&site, Some("it's \"odd\"; DROP TABLE broken --")).unwrap();
     let source = Raster::open(&photo).unwrap();
     assert!(whole(&odd, 1) == whole(&source, 1));
     let ground_again = Raster::open_layer(&site, Some("ground")).unwrap();

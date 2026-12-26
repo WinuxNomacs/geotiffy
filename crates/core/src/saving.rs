@@ -38,7 +38,7 @@ const KEEPING: f64 = 0.2;
 pub struct Saving {
     /// Whether the file itself can hold the edits. If not, only a new GeoTIFF file can.
     pub can_replace: bool,
-    /// Blocks of pixels in which something has changed lose a little detail, since the file stores them as JPEG.
+    /// Blocks of pixels in which something has changed lose a little detail, since the file stores them as JPEG or WebP.
     pub is_lossy: bool,
     /// The file is cloud-optimized now, and will not be any more.
     pub loses_layout: bool,
@@ -73,11 +73,11 @@ impl Editing {
     pub fn saving(&self) -> Result<Saving> {
         let file = self.open()?;
         let is_geotiff = file.info().format == "GeoTIFF";
-        let is_jpeg = is_jpeg(&file);
+        let is_lossy = loses_detail(&file);
         Ok(Saving {
             can_replace: is_geotiff,
-            is_lossy: is_geotiff && is_jpeg,
-            loses_layout: is_cloud_optimized(&file) && is_jpeg,
+            is_lossy: is_geotiff && is_lossy,
+            loses_layout: is_cloud_optimized(&file) && is_lossy,
         })
     }
 
@@ -306,6 +306,7 @@ impl Editing {
                     None => Compression::None,
                     Some("LZW") => Compression::Lzw,
                     Some("ZSTD") => Compression::Zstd,
+                    Some("WEBP") => Compression::Webp { quality: None },
                     // Others are rare or lose detail, and this one loses none.
                     Some(_) => Compression::Deflate,
                 },
@@ -322,8 +323,8 @@ impl Editing {
                 layout: Layout::Tiles,
             }));
         }
-        let is_jpeg = is_jpeg(file);
-        if is_cloud_optimized(file) && !is_jpeg {
+        let is_lossy = loses_detail(file);
+        if is_cloud_optimized(file) && !is_lossy {
             return Ok(Way::Anew(anew()));
         }
         if is_classic(&self.path)? {
@@ -336,7 +337,7 @@ impl Editing {
                 })
                 .sum();
             if size.saturating_add(written) > MOST_IN_CLASSIC {
-                if is_jpeg {
+                if is_lossy {
                     return Err(Error::new(
                         "the file would grow beyond 4 GB, the most that this kind of TIFF holds",
                     ));
@@ -520,7 +521,7 @@ impl Editing {
                     with_layer(copy, layer, group.level, |band| {
                         read_raw(band, window, &mut stored)?;
                         match wanted == stored {
-                            // Writing it again would cost space, and detail in a JPEG file.
+                            // Writing it again would cost space, and detail in a JPEG or WebP file.
                             true => Ok(()),
                             false => write_raw(band, window, &wanted),
                         }
@@ -577,7 +578,7 @@ impl Editing {
         let copy = Raster::open(new.path()).map_err(unreadable)?;
         let file = Raster::open(&self.path)?;
         self.check_description(&copy, &file)?;
-        let is_jpeg = is_jpeg(&file);
+        let is_lossy = loses_detail(&file);
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
         let groups = self.groups(&copy)?;
         let all: usize = groups.iter().map(|group| group.blocks()).sum();
@@ -623,8 +624,8 @@ impl Editing {
                         read_raw(band, window, &mut stored)
                     })
                     .map_err(unreadable)?;
-                    // What JPEG stores is never quite what it was given.
-                    if wanted != stored && !(is_jpeg && !is_mask) {
+                    // What JPEG and WebP store is never quite what they were given.
+                    if wanted != stored && !(is_lossy && !is_mask) {
                         return Err(Error::new(format!(
                             "the new file differs in its pixels, in the {} x {} from {}, {}",
                             window.width, window.height, window.x, window.y
@@ -764,8 +765,18 @@ fn close(raster: Raster) -> Result<()> {
     engine::system_error().map_or(closed, Err)
 }
 
-pub(crate) fn is_jpeg(file: &Raster) -> bool {
-    (file.info().compression.as_deref()).is_some_and(|name| name.contains("JPEG"))
+/// Whether the file stores its pixels as JPEG, or as WebP that is not lossless.
+pub(crate) fn loses_detail(file: &Raster) -> bool {
+    match file.info().compression.as_deref() {
+        Some("WEBP") => {
+            let kept =
+                (file.dataset()).metadata_item("COMPRESSION_REVERSIBILITY", "IMAGE_STRUCTURE");
+            // GDAL finds it out from the first block.
+            !kept.is_some_and(|kept| kept.starts_with("LOSSLESS"))
+        }
+        Some(name) => name.contains("JPEG"),
+        None => false,
+    }
 }
 
 fn is_cloud_optimized(file: &Raster) -> bool {

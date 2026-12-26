@@ -6,3 +6,6 @@
 *.ico binary
 *.bmp binary
 *.db binary
+*.jp2 binary
+*.j2k binary
+*.jxl binary

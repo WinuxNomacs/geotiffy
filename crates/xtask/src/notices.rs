@@ -18,7 +18,7 @@ const CARGO_ABOUT: &str = "0.9.3";
 
 /// Where the notice of a library that is not written in Rust is found.
 enum Text {
-    /// A file in the archive of GDAL, PROJ or libpng.
+    /// A file in the archive of GDAL, PROJ, libpng or libwebp.
     File(&'static str),
     /// The first comment of such a file.
     Comment(&'static str),
@@ -62,6 +62,10 @@ const NATIVE: &[(&str, &[Text])] = &[
         &[Comment("gdal/frmts/gtiff/libgeotiff/geotiff.h")],
     ),
     ("libpng", &[File("libpng/LICENSE")]),
+    (
+        "libwebp",
+        &[File("libwebp/COPYING"), File("libwebp/PATENTS")],
+    ),
     ("zlib and infback9", &[Comment("gdal/frmts/zlib/zlib.h")]),
     ("minizip", &[File("gdal/port/LICENCE_minizip")]),
     (
@@ -363,7 +367,7 @@ fn run_json(command: &mut Command, name: &str) -> Result<Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|error| format!("{name}: {error}"))
 }
 
-/// The archives of GDAL, PROJ and libpng. `gdal/LICENSE.TXT` is a file in the first, whatever its version.
+/// The archives of GDAL, PROJ, libpng and libwebp. `gdal/LICENSE.TXT` is a file in the first, whatever its version.
 struct Archives(Vec<(&'static str, Download, Vec<String>)>);
 
 impl Archives {
@@ -372,6 +376,7 @@ impl Archives {
             ("gdal", downloads::gdal()),
             ("proj", downloads::proj()),
             ("libpng", downloads::png()),
+            ("libwebp", downloads::webp()),
         ];
         let archives = archives.into_iter().map(|(name, archive)| {
             let names = tar(&["-tzf", &archive.path])
@@ -401,7 +406,14 @@ impl Archives {
     fn check_that_all_are_known(&self) -> Result<(), String> {
         let looks_like_one = |path: &str| {
             let name = path.rsplit('/').next().unwrap_or_default().to_uppercase();
-            let words = ["LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE"];
+            let words = [
+                "LICENSE",
+                "LICENCE",
+                "COPYING",
+                "COPYRIGHT",
+                "NOTICE",
+                "PATENTS",
+            ];
             words.iter().any(|word| name.contains(word))
         };
         let found: BTreeSet<String> = (self.0.iter())

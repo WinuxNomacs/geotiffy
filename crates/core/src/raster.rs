@@ -10,6 +10,7 @@ use gdal::{Dataset, DatasetOptions, GdalOpenFlags, Metadata};
 
 use crate::accuracy::{Accuracy, accuracy};
 use crate::crs::{self, Crs};
+use crate::decoded;
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::features::{Markup, is_database};
@@ -30,12 +31,19 @@ pub(crate) const MAX_BLOCK_BYTES: usize = 1024 * 1024 * 1024;
 
 /// The kinds of file that can be opened: GDAL's name for each, ours, and what their names end in. GDAL tries no other, and
 /// `crates/gdal-src` builds no other.
-const FORMATS: [(&str, &str, &[&str]); 5] = [
+const FORMATS: [(&str, &str, &[&str]); 6] = [
     ("GTiff", "GeoTIFF", &["tif", "tiff"]),
     ("PNG", "PNG", &["png"]),
     ("JPEG", "JPEG", &["jpg", "jpeg"]),
+    ("WEBP", "WebP", &["webp"]),
     ("HFA", "ERDAS Imagine", &["img"]),
     ("AAIGrid", "ASCII grid", &["asc"]),
+];
+
+/// The kinds that are decoded here, as `decoded.rs` names them.
+const DECODED: [(&str, &[&str]); 2] = [
+    ("JPEG 2000", &["jp2", "j2k", "jpx", "j2c", "jpc"]),
+    ("JPEG XL", &["jxl"]),
 ];
 
 /// An open raster file, for reading.
@@ -198,10 +206,13 @@ impl Raster {
 
     /// What the names of files that can be opened usually end in, without the dot.
     pub fn endings() -> impl Iterator<Item = &'static str> {
-        FORMATS.iter().flat_map(|format| format.2).copied()
+        let decoded = DECODED.iter().flat_map(|format| format.1);
+        (FORMATS.iter().flat_map(|format| format.2))
+            .chain(decoded)
+            .copied()
     }
 
-    /// Opens a GeoTIFF, PNG, JPEG, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
+    /// Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is, or the only raster of a
     /// GeoPackage. Reads its description, not its pixels.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Raster::open_layer(path, None)
@@ -515,18 +526,32 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
             "only the rasters of a GeoPackage, KML or KMZ have names: this file is one raster",
         ));
     }
-    let dataset = Dataset::open_ex(
+    if decoded::is_picture(&path) {
+        return open_decoded(&path, metadata.len())?
+            .ok_or_else(|| Error::new("the file has changed while it was opened"));
+    }
+    let opened = Dataset::open_ex(
         &path,
         DatasetOptions {
             open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
             allowed_drivers: Some(&FORMATS.map(|format| format.0)),
             ..Default::default()
         },
-    )
-    .map_err(|error| match error {
+    );
+    if matches!(&opened, Err(GdalError::NullPointer { msg, .. }) if msg.contains("missing codec")) {
+        engine::forget_error();
+        if let Some(raster) = open_decoded(&path, metadata.len())? {
+            return Ok(raster);
+        }
+    }
+    let dataset = opened.map_err(|error| match error {
         // No message: none of the drivers recognised the file.
         GdalError::NullPointer { msg, .. } if msg.is_empty() => {
-            let names = FORMATS.map(|format| format.1).join(", ");
+            let decoded = DECODED.iter().map(|format| format.0);
+            let names: Vec<&str> = (FORMATS.iter().map(|format| format.1))
+                .chain(decoded)
+                .collect();
+            let names = names.join(", ");
             Error::new(format!("not one of the kinds that can be opened: {names}"))
         }
         error => Error::from(error).about_opening(&path),
@@ -536,6 +561,24 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
         .ok_or_else(|| Error::new(format!("GDAL opened it as {driver}")))?;
     let info = describe(&dataset, path, format.1, metadata.len())?;
     Ok(Raster::new(dataset, info))
+}
+
+/// A picture that is decoded here, or `None` for any other file.
+fn open_decoded(path: &Path, file_size: u64) -> Result<Option<Raster>> {
+    let Some((name, format, compression)) = decoded::stand_in(path)? else {
+        return Ok(None);
+    };
+    let dataset = Dataset::open_ex(
+        &name,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+            allowed_drivers: Some(&["GTiff"]),
+            ..Default::default()
+        },
+    )?;
+    let mut info = describe(&dataset, path.to_owned(), format, file_size)?;
+    info.compression = Some(compression.into());
+    Ok(Some(Raster::new(dataset, info)))
 }
 
 /// What [`RasterInfo::format`] says of a raster that a file of GDAL computes.

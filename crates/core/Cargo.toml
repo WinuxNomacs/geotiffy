@@ -24,6 +24,8 @@ geographiclib-rs.workspace = true
 gdal-src.workspace = true
 # Only for its "bundled" feature, which makes `gdal` link the GDAL built by crates/gdal-src.
 gdal-sys.workspace = true
+hayro-jpeg2000.workspace = true
+jxl.workspace = true
 png.workspace = true
 pdf-writer.workspace = true
 quick-xml.workspace = true

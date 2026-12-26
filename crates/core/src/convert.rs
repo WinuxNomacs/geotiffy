@@ -40,6 +40,11 @@ pub enum Compression {
     Jpeg {
         quality: u8,
     },
+    /// For photographs, with three bands of 8 bits and one that says how opaque they are, if there is one. Smaller than JPEG.
+    /// Loses detail as that does, or none without a quality.
+    Webp {
+        quality: Option<u8>,
+    },
     /// For heights and other fractions. No value changes by more than `tolerance`.
     Rounded {
         tolerance: f64,
@@ -47,6 +52,14 @@ pub enum Compression {
 }
 
 impl Compression {
+    /// Whether values come out near what they were, and not within a bound that is known. No value can then stand for no data.
+    pub(crate) fn loses_detail(self) -> bool {
+        matches!(
+            self,
+            Compression::Jpeg { .. } | Compression::Webp { quality: Some(_) }
+        )
+    }
+
     /// In words, for the record of how a file was made.
     pub(crate) fn words(self) -> String {
         match self {
@@ -55,6 +68,10 @@ impl Compression {
             Compression::Deflate => "Deflate".to_owned(),
             Compression::Zstd => "Zstandard".to_owned(),
             Compression::Jpeg { quality } => format!("JPEG, quality {quality}"),
+            Compression::Webp {
+                quality: Some(quality),
+            } => format!("WebP, quality {quality}"),
+            Compression::Webp { quality: None } => "WebP, lossless".to_owned(),
             Compression::Rounded { tolerance } => {
                 format!("rounded to within {}", number_text(tolerance))
             }
@@ -760,7 +777,7 @@ impl<'a> Plan<'a> {
             && !is_stretched
             && (opacity.is_none() || keeps_opacity)
             && match options.compression {
-                Compression::Jpeg { .. } => nodata.is_none(),
+                compression if compression.loses_detail() => nodata.is_none(),
                 // Rounding could turn the nodata value into another.
                 Compression::Rounded { .. } => nodata.is_none_or(f64::is_nan),
                 _ => true,
@@ -902,7 +919,7 @@ impl<'a> Plan<'a> {
             Marking::None
         } else if keeps_opacity {
             Marking::Opacity
-        } else if is_jpeg || hides && !shows_parts {
+        } else if options.compression.loses_detail() || hides && !shows_parts {
             Marking::Mask
         } else if matches!(options.compression, Compression::Rounded { .. }) {
             Marking::Nodata(f64::NAN)
@@ -1167,7 +1184,7 @@ impl<'a> Plan<'a> {
             }
         }
 
-        if matches!(compression, Compression::Jpeg { .. }) {
+        if compression.loses_detail() {
             return check_blocks(copy, on_progress);
         }
         let tolerance = match compression {
@@ -1289,6 +1306,20 @@ pub(crate) fn check_storing(
                 "JPEG holds one or three bands: choose some of them, or another compression"
             } else if has_palette {
                 "JPEG would mix the values of the palette: choose another compression"
+            } else {
+                return Ok(());
+            }
+        }
+        Compression::Webp { quality } => {
+            if quality.is_some_and(|quality| !(1..=100).contains(&quality)) {
+                "the quality of WebP goes from 1 to 100"
+            } else if numbers != Some(Numbers::UInt8) {
+                "WebP holds whole numbers of 8 bits: choose that kind of number too, or another compression"
+            } else if colours != 3 {
+                "WebP holds three bands, and one that says how opaque they are: choose three, or another compression"
+            } else if options.layout == Layout::Strips {
+                // One holds at most 16,383 pixels, and programs that need strips do not know WebP.
+                "WebP is only stored in tiles: choose another layout, or another compression"
             } else {
                 return Ok(());
             }
@@ -1538,6 +1569,7 @@ impl Store {
             Compression::Deflate => "DEFLATE",
             Compression::Zstd => "ZSTD",
             Compression::Jpeg { .. } => "JPEG",
+            Compression::Webp { .. } => "WEBP",
             Compression::Rounded { .. } => "LERC_DEFLATE",
         };
         let mut settings = vec![
@@ -1571,6 +1603,14 @@ impl Store {
                     settings.push("PHOTOMETRIC=YCBCR".into());
                 }
             }
+            // GDAL takes this quality for "lose nothing" there.
+            Compression::Webp { quality } if cloud_optimized => {
+                settings.push(format!("QUALITY={}", quality.unwrap_or(100)));
+            }
+            Compression::Webp {
+                quality: Some(quality),
+            } => settings.push(format!("WEBP_LEVEL={quality}")),
+            Compression::Webp { quality: None } => settings.push("WEBP_LOSSLESS=YES".into()),
             Compression::Rounded { tolerance } => {
                 settings.push(format!("MAX_Z_ERROR={tolerance}"));
             }

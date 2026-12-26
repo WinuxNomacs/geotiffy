@@ -973,6 +973,28 @@ fn convert_changes_the_area_grid_bands_and_numbers() {
     // A hundredth of a degree at the equator is 1113 m.
     assert_eq!(about["width"], 23);
 
+    let photo = folder.path().join("photo.tif");
+    test_files::write_bytes(
+        &photo,
+        (300, 200, 3),
+        (500_000.0, 4_983_000.0),
+        10.0,
+        |x, y, band| (x / 3 + y / 4 + (x * 7 + y * 5) % 23 + band * 9) as u8,
+    );
+    let mut sizes = Vec::new();
+    // The exit code of `compare` is 3 when pixels differ.
+    for (options, code) in [
+        ("--compression webp --quality 30", 3),
+        ("--compression webp", 3),
+        ("--compression webp-lossless", 0),
+    ] {
+        assert_eq!(info(&photo, options)["compression"], "WEBP");
+        sizes.push(fs::metadata(&result).unwrap().len());
+        let compared = geotiffy().arg("compare").args([&photo, &result]).output();
+        assert_eq!(compared.unwrap().status.code(), Some(code), "{options}");
+    }
+    assert!(sizes[0] < sizes[1], "{sizes:?}");
+
     let bands = folder.path().join("bands.tif");
     test_files::write_satellite(&bands);
     let about = info(&bands, "--bands 4,2");
@@ -4755,7 +4777,7 @@ fn edit_says_what_is_wrong_and_what_is_lost() {
     let (code, errors) = edit(&[&["cloud.tif", "new.tif"], &pixel[..]].concat());
     assert_eq!(code, Some(0), "{errors}");
     assert!(
-        errors.contains("the new file is a JPEG inside")
+        errors.contains("the new file is stored as JPEG or WebP")
             && errors.contains("the new file is not cloud-optimized any more"),
         "{errors}"
     );
@@ -7605,4 +7627,29 @@ fn features_take_the_values_of_a_raster_at_points_in_polygons_and_on_their_corne
     assert_eq!(code, Some(1));
     assert!(errors.contains("none.tif"), "{errors}");
     assert!(!Path::new(&at("refused.gpkg")).exists());
+}
+
+#[test]
+fn a_jpeg_2000_or_jpeg_xl_picture_is_described_and_made_a_geotiff() {
+    let folder = tempfile::tempdir().unwrap();
+    let result = folder.path().join("new.tif");
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/data/decoded");
+    for (name, format, bands) in [
+        ("colours.jp2", "JPEG 2000", 3),
+        ("heights.jxl", "JPEG XL", 1),
+        ("strips.tif", "GeoTIFF with JPEG XL", 3),
+    ] {
+        let path = samples.join(name);
+        let about = run(&["info", "--json"], &path);
+        let about: serde_json::Value = serde_json::from_str(&stdout(&about)).unwrap();
+        assert_eq!(about["format"], format, "{name}");
+        assert_eq!(about["bands"].as_array().unwrap().len(), bands, "{name}");
+        let arguments = ["convert".as_ref(), path.as_os_str(), result.as_os_str()];
+        let made = geotiffy().args(arguments).arg("--overwrite").output();
+        let made = made.unwrap();
+        assert!(made.status.success(), "{name}: {made:?}");
+        // The exit code of `compare` is 3 when pixels differ.
+        let compared = geotiffy().arg("compare").args([&path, &result]).output();
+        assert_eq!(compared.unwrap().status.code(), Some(0), "{name}");
+    }
 }
