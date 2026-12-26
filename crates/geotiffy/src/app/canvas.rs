@@ -652,7 +652,12 @@ impl App {
         view.scale = position.pixel_size * f64::from(context.pixels_per_point());
     }
 
-    fn show_tools(&mut self, context: &egui::Context, window: Rect, frame: Option<&eframe::Frame>) {
+    pub(super) fn show_tools(
+        &mut self,
+        context: &egui::Context,
+        window: Rect,
+        frame: Option<&eframe::Frame>,
+    ) {
         let tools = egui::Area::new(Id::unique("tools"))
             .fixed_pos(window.min + vec2(8.0, 8.0))
             .constrain(false)
@@ -811,6 +816,16 @@ impl App {
             .clicked()
         {
             self.toggling = Some(super::DECORATIONS);
+        }
+        let layouts = egui::Button::new("Layouts").selected(self.designer.is_open);
+        let hint =
+            "Pages to print: maps with their legends, scale bars, north arrows, texts and pictures";
+        if ui.add(layouts).on_hover_text(hint).clicked() {
+            self.designer.is_open = !self.designer.is_open;
+        }
+        // What works on the map waits while the page "Layouts" is in its place.
+        if self.designer.is_open {
+            ui.disable();
         }
         ui.separator();
         for (text, kind, hint) in [

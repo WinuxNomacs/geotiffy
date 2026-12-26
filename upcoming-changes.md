@@ -720,7 +720,8 @@ draws 3D on a `Card` (a device and queue, which eframe's `RenderState` has). "Se
   (the central area), and "Back to the map" in its bar, the button again, or Escape with nothing chosen goes back. The map's tools on the
   toolbar (measuring, split, 3D) are off while it shows.
 - **The page "Layouts":** a column on the left with the list of layouts (Add, Duplicate, Rename, Delete, which asks) and, below it, the
-  items of the chosen layout, topmost first (click to choose, drag to reorder). The page in
+  items of the chosen layout, topmost first (click to choose; Forward, Back, To the top and To the bottom in the item's settings reorder
+  it). The page in
   the middle on grey, fitted at first; the wheel zooms about the pointer, a drag with the middle button or with Space held pans, "Fit"
   fits again. A column on the right with the settings of the chosen item, or of the page when none is (paper, landscape, a size of one's
   own, margin). A bar above: "Add:" Map, Legend, Scale bar, North arrow, Text, Picture; "Export"; "Back to the map".
@@ -772,6 +773,14 @@ Progress (on `maps-for-print-4`):
   out each item as marks and pictures in order, which a page lays on white and an item on nothing, so the two agree (a test lays every
   item printed alone on white and gets the page, at 72 and 150). `PrintLayout::rename_map`, `remove_item`, `new_map_name`. Tests in
   `crates/core/tests/layouts.rs`, each seen to fail on a break (nine breaks).
+- **Built and tested, 2026-12-26: the page, adding, the settings of each kind, "Move the map", undo and export** (steps 2 to 4), in
+  `crates/geotiffy/src/app/designer/`: `mod.rs` (the page "Layouts", its bar, lists, keys, export), `page.rs` (the page drawn, zoom,
+  gestures), `previews.rs` (items printed in jobs, at a resolution from the zoom, at most 3 at once), `settings.rs`, `snapping.rs` and
+  `history.rs` (each with unit tests). Undo and redo are no change of their own (a first build took them as one, which cleared what
+  could be redone). Window tests in `app/tests/designer.rs` (six), each seen to fail on a break (six breaks); all 523 tests of the
+  program pass. Note for tests: at the window size of the tests the page is drawn at about 0.7 pixels a millimetre, so a handle reaches
+  about 10 mm: grab items away from their corners and the middles of their edges. Next: step 5, the docs, check-window and the full
+  suites.
 
 ## Planning: the map, arranged
 

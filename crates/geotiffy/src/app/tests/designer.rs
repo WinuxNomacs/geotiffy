@@ -1,0 +1,412 @@
+//! The page "Layouts", which makes pages to print in the place of the map.
+
+use super::*;
+use geotiffy_core::{ItemContent, MapPlace, Page, Paper};
+
+fn hills() -> (TempDir, PathBuf) {
+    file(|path| test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0)))
+}
+
+fn button(window: &mut Window, label: &str) {
+    window
+        .get_by_role_and_label(egui::Role::Button, label)
+        .click();
+    window.run_steps(4);
+}
+
+/// The hills, and the page "Layouts" with a new layout on it, its items printed.
+fn designing() -> (TempDir, Window) {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    button(&mut window, "Layouts");
+    button(&mut window, "Add");
+    wait(&mut window, "the previews", is_quiet);
+    (folder, window)
+}
+
+fn layout(window: &mut Window) -> geotiffy_core::PrintLayout {
+    let app = app(window);
+    app.layouts[app.designer.chosen].clone()
+}
+
+fn rectangle(item: &geotiffy_core::PageItem) -> [f64; 4] {
+    [item.x, item.y, item.width, item.height]
+}
+
+fn is_near(one: [f64; 4], other: [f64; 4], within: f64) -> bool {
+    one.iter()
+        .zip(other)
+        .all(|(one, other)| (one - other).abs() <= within)
+}
+
+/// Where a place of the page is in the window, in millimetres from its top left.
+fn on_page(window: &mut Window, at: (f64, f64)) -> egui::Pos2 {
+    app(window).designer.page.on_screen(at)
+}
+
+/// Drags on the page with the left button, in steps, with these keys held.
+fn drag_on_page(window: &mut Window, from: (f64, f64), to: (f64, f64), modifiers: Modifiers) {
+    let (from, to) = (on_page(window, from), on_page(window, to));
+    window.event(egui::Event::ModifiersChanged(modifiers));
+    window.hover_at(from);
+    window.step();
+    let press = |window: &mut Window, place, pressed| {
+        window.event(egui::Event::PointerButton {
+            pos: place,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        });
+        window.step();
+    };
+    press(window, from, true);
+    for step in 1..=10 {
+        window.hover_at(from + (to - from) * step as f32 / 10.0);
+        window.step();
+    }
+    press(window, to, false);
+    window.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    window.run_steps(2);
+}
+
+fn click_on_page(window: &mut Window, at: (f64, f64)) {
+    let at = on_page(window, at);
+    window.hover_at(at);
+    window.step();
+    window.drag_at(at);
+    window.step();
+    window.drop_at(at);
+    window.run_steps(30);
+}
+
+#[test]
+fn the_page_layouts_takes_the_place_of_the_map_and_a_new_layout_has_a_map_of_view_one() {
+    let (_folder, mut window) = designing();
+    assert!(app(&mut window).designer.is_open);
+    assert!(
+        !is_enabled(&window, "Measure length"),
+        "the map's tools wait"
+    );
+    let layout = layout(&mut window);
+    assert_eq!(layout.name, "Layout");
+    assert_eq!(
+        layout.page,
+        Page {
+            paper: Paper::A4,
+            landscape: true,
+            margin: 10.0
+        }
+    );
+    assert_eq!(layout.items.len(), 1);
+    assert_eq!(rectangle(&layout.items[0]), [10.0, 10.0, 277.0, 190.0]);
+    let ItemContent::Map(map) = &layout.items[0].content else {
+        panic!()
+    };
+    assert_eq!(
+        (map.name.as_str(), &map.place),
+        ("Map 1", &MapPlace::View(1))
+    );
+    // The engine printed it, and the page shows that.
+    let preview = app(&mut window).designer.previews.last_of(0).unwrap();
+    assert!(preview.texture.is_some() && preview.problem.is_none());
+    // Another is named apart.
+    button(&mut window, "Add");
+    let names: Vec<String> = app(&mut window)
+        .layouts
+        .iter()
+        .map(|it| it.name.clone())
+        .collect();
+    assert_eq!(names, ["Layout", "Layout 2"]);
+    // Escape goes back to the map, and so does "Back to the map".
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    assert!(!app(&mut window).designer.is_open);
+    assert!(is_enabled(&window, "Measure length"));
+    button(&mut window, "Layouts");
+    assert!(app(&mut window).designer.is_open);
+    button(&mut window, "Back to the map");
+    assert!(!app(&mut window).designer.is_open);
+}
+
+#[test]
+fn items_are_added_by_a_drag_or_a_click_and_snap_to_margins_and_items_unless_alt_is_held() {
+    let (_folder, mut window) = designing();
+    // A legend drawn as a rectangle, of the only map.
+    button(&mut window, "Legend");
+    drag_on_page(&mut window, (200.0, 140.0), (240.0, 175.0), Modifiers::NONE);
+    let layout_now = layout(&mut window);
+    assert_eq!(layout_now.items.len(), 2);
+    let legend = &layout_now.items[1];
+    assert!(
+        is_near(rectangle(legend), [200.0, 140.0, 40.0, 35.0], 0.5),
+        "{:?}",
+        rectangle(legend)
+    );
+    assert!(matches!(&legend.content, ItemContent::Legend(legend) if legend.map == "Map 1"));
+    assert_eq!(app(&mut window).designer.item, Some(1));
+    assert!(app(&mut window).designer.adding.is_none());
+    // A text by a click, at its own size.
+    button(&mut window, "Text");
+    click_on_page(&mut window, (40.0, 30.0));
+    let text = &layout(&mut window).items[2];
+    assert!(
+        is_near(rectangle(text), [40.0, 30.0, 80.0, 12.0], 0.5),
+        "{:?}",
+        rectangle(text)
+    );
+    // Moved near the left margin, its left edge snaps to it.
+    let reach = 6.0 / f64::from(app(&mut window).designer.page.scale());
+    let near = 10.0 + reach / 2.0;
+    // Grabbed a quarter along, away from the handles of its corners and edges.
+    drag_on_page(
+        &mut window,
+        (60.0, 36.0),
+        (60.0 - (40.0 - near), 36.0),
+        Modifiers::NONE,
+    );
+    let text = &layout(&mut window).items[2];
+    assert_eq!(text.x, 10.0, "snapped to the margin");
+    assert_eq!(text.width, 80.0, "moved, not stretched");
+    // With Alt held it goes where it is put, even next to the margin.
+    drag_on_page(
+        &mut window,
+        (30.0, 36.0),
+        (30.0 + reach / 4.0, 56.0),
+        Modifiers::ALT,
+    );
+    let text = &layout(&mut window).items[2];
+    assert!(
+        is_near(rectangle(text), [10.0 + reach / 4.0, 50.0, 80.0, 12.0], 0.3),
+        "{:?}",
+        rectangle(text)
+    );
+    // The bottom right handle of the legend, near the right margin, snaps its right edge to it.
+    let legend = layout(&mut window).items[1].clone();
+    let corner = (legend.x + legend.width, legend.y + legend.height);
+    app(&mut window).designer.item = Some(1);
+    window.run_steps(2);
+    drag_on_page(
+        &mut window,
+        corner,
+        (287.0 - reach / 2.0, corner.1 + 5.0),
+        Modifiers::NONE,
+    );
+    let legend = &layout(&mut window).items[1];
+    assert_eq!(legend.x + legend.width, 287.0, "snapped to the margin");
+    assert!((legend.y + legend.height - (corner.1 + 5.0)).abs() < 0.5);
+    assert!((legend.x - 200.0).abs() < 0.5, "its left edge stays");
+}
+
+#[test]
+fn keys_move_copy_and_delete_the_item_chosen_and_undo_takes_back_a_drag_as_one_step() {
+    let (_folder, mut window) = designing();
+    button(&mut window, "Text");
+    click_on_page(&mut window, (40.0, 30.0));
+    let start = rectangle(&layout(&mut window).items[1]);
+    window.key_press(Key::ArrowRight);
+    window.run_steps(2);
+    window.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    window.run_steps(2);
+    let moved = rectangle(&layout(&mut window).items[1]);
+    assert!(
+        is_near(
+            moved,
+            [start[0] + 1.0, start[1] + 10.0, start[2], start[3]],
+            1e-9
+        ),
+        "{moved:?}"
+    );
+    window.key_press_modifiers(Modifiers::COMMAND, Key::D);
+    window.run_steps(2);
+    assert_eq!(layout(&mut window).items.len(), 3);
+    assert_eq!(app(&mut window).designer.item, Some(2));
+    window.key_press(Key::Delete);
+    window.run_steps(2);
+    assert_eq!(layout(&mut window).items.len(), 2);
+    // A drag over many frames is one step.
+    drag_on_page(&mut window, (61.0, 46.0), (131.0, 101.0), Modifiers::ALT);
+    let dragged = rectangle(&layout(&mut window).items[1]);
+    assert!(
+        is_near(
+            dragged,
+            [moved[0] + 70.0, moved[1] + 55.0, moved[2], moved[3]],
+            0.5
+        ),
+        "{dragged:?}"
+    );
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    window.run_steps(2);
+    assert_eq!(rectangle(&layout(&mut window).items[1]), moved);
+    window.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    window.run_steps(2);
+    assert_eq!(rectangle(&layout(&mut window).items[1]), dragged);
+    // Back past the copy that was deleted, and past the keys, each a step.
+    for _ in 0..5 {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        window.run_steps(2);
+    }
+    assert_eq!(layout(&mut window).items.len(), 2);
+    assert_eq!(rectangle(&layout(&mut window).items[1]), start);
+    // Escape lets go of the item, then goes back to the map.
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    assert_eq!(app(&mut window).designer.item, None);
+    assert!(app(&mut window).designer.is_open);
+}
+
+#[test]
+fn deleting_a_map_takes_its_legend_along_and_an_item_that_cannot_be_drawn_says_why() {
+    let (_folder, mut window) = designing();
+    button(&mut window, "Legend");
+    click_on_page(&mut window, (200.0, 140.0));
+    button(&mut window, "Scale bar");
+    click_on_page(&mut window, (20.0, 180.0));
+    button(&mut window, "Text");
+    click_on_page(&mut window, (20.0, 20.0));
+    assert_eq!(layout(&mut window).items.len(), 4);
+    // A bookmark that is not there.
+    let place = {
+        let app = app(&mut window);
+        let layout = &mut app.layouts[app.designer.chosen];
+        let ItemContent::Map(map) = &mut layout.items[0].content else {
+            panic!()
+        };
+        map.place = MapPlace::Bookmark("Gone".into());
+        0
+    };
+    wait(&mut window, "the previews", is_quiet);
+    let problem = (app(&mut window).designer.previews.last_of(place))
+        .and_then(|preview| preview.problem.clone())
+        .unwrap_or_default();
+    assert!(problem.contains("Gone"), "{problem}");
+    // Its reason shows beside the page too, once it is chosen.
+    app(&mut window).designer.item = Some(0);
+    window.run_steps(3);
+    window.get_by_label_contains("Gone");
+    button(&mut window, "Delete item");
+    let kinds: Vec<&str> = layout(&mut window)
+        .items
+        .iter()
+        .map(|item| item.content.kind())
+        .collect();
+    assert_eq!(kinds, ["text"]);
+}
+
+#[test]
+fn the_settings_change_the_item_chosen_and_move_the_map_moves_what_it_shows() {
+    let (_folder, mut window) = designing();
+    app(&mut window).designer.item = Some(0);
+    window.run_steps(3);
+    // "Move the map": a drag inside it moves what it shows, by as much of the earth as the drag is of the item.
+    window.get_by_label("Move the map").click();
+    window.run_steps(3);
+    let before = app(&mut window).designer.previews.area_of(0).unwrap();
+    drag_on_page(&mut window, (100.0, 100.0), (127.7, 100.0), Modifiers::NONE);
+    let layout_now = layout(&mut window);
+    let item = &layout_now.items[0];
+    assert!(
+        is_near(rectangle(item), [10.0, 10.0, 277.0, 190.0], 1e-9),
+        "the item stays"
+    );
+    let ItemContent::Map(map) = &item.content else {
+        panic!()
+    };
+    let MapPlace::Area {
+        west,
+        east,
+        south,
+        north,
+    } = map.place
+    else {
+        panic!("{:?}", map.place)
+    };
+    // 27.7 mm of 277 is a tenth of its width, to the west.
+    let shift = before.width() / 10.0;
+    assert!(
+        (west - (before.west - shift)).abs() < before.width() * 0.003,
+        "{west} {before:?}"
+    );
+    assert!((east - (before.east - shift)).abs() < before.width() * 0.003);
+    assert!((south - before.south).abs() < before.height() * 0.003);
+    assert!((north - before.north).abs() < before.height() * 0.003);
+    // A scale typed.
+    window.get_by_label("At a scale of 1:").click();
+    window.run_steps(3);
+    let ItemContent::Map(map) = &layout(&mut window).items[0].content else {
+        panic!()
+    };
+    assert_eq!(map.scale, Some(25_000.0));
+    // A legend leaves out the layer that is unticked.
+    button(&mut window, "Legend");
+    click_on_page(&mut window, (200.0, 140.0));
+    window.get_by_label("map in the legend").click();
+    window.run_steps(3);
+    let id = app(&mut window).map.layers()[0].id();
+    let ItemContent::Legend(legend) = &layout(&mut window).items[1].content else {
+        panic!()
+    };
+    assert_eq!(legend.left_out, [id]);
+    // A text's fields are put in by their buttons.
+    button(&mut window, "Text");
+    click_on_page(&mut window, (20.0, 20.0));
+    button(&mut window, "{scale}");
+    let ItemContent::Text(text) = &layout(&mut window).items[2].content else {
+        panic!()
+    };
+    assert_eq!(text.text, "Text{scale}");
+}
+
+#[test]
+fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_project() {
+    let (folder, mut window) = designing();
+    button(&mut window, "Text");
+    click_on_page(&mut window, (20.0, 180.0));
+    let context = window.ctx.clone();
+    let file = folder.path().join("site.geotiffy");
+    let chosen = file.clone();
+    app(&mut window).save_project_with(None, &context, move || Ok(Some((chosen, false))));
+    wait(&mut window, "the project", is_quiet);
+    assert!(!app(&mut window).project_has_changes());
+    let made = layout(&mut window);
+    let picture = folder.path().join("page.png");
+    let chosen = picture.clone();
+    app(&mut window).export_layout_as(&context, 72, move || Ok(Some(chosen)));
+    wait(&mut window, "the page", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved "), "{message}");
+    // The project keeps it, and prints the same page.
+    let project = Project::load(&file).unwrap();
+    assert_eq!(project.arranged.layouts.len(), 1);
+    let kept = &project.arranged.layouts[0];
+    assert_eq!(kept.items.len(), made.items.len());
+    let web = geotiffy_core::Web::new(None);
+    let printing = geotiffy_core::Printing {
+        dots_per_inch: 72,
+        date: crate::print::local_date(),
+        project: "site".into(),
+        web: &web,
+        own: &[],
+        in_3d: None,
+    };
+    let printed = project
+        .print_layout(
+            kept,
+            &printing,
+            &mut |_| std::ops::ControlFlow::Continue(()),
+        )
+        .unwrap();
+    let decoder = png::Decoder::new(std::io::BufReader::new(fs::File::open(&picture).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let page = &printed.drawing.picture;
+    assert_eq!(
+        (info.width as usize, info.height as usize),
+        (page.width, page.height)
+    );
+    assert_eq!(pixels, page.rgba);
+    // A change to the page is a change of the project.
+    window.key_press(Key::ArrowRight);
+    window.run_steps(2);
+    assert!(app(&mut window).project_has_changes());
+}

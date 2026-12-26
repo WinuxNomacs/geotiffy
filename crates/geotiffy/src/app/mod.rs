@@ -9,6 +9,7 @@ mod chart;
 mod comparing;
 mod computing;
 mod decorating;
+mod designer;
 mod downloads;
 mod editing;
 mod exporting;
@@ -141,6 +142,11 @@ pub fn run(file: Option<PathBuf>) -> Result<(), Box<dyn Error>> {
             let mut app = App::new(&context.egui_ctx);
             if let Some(state) = &context.wgpu_render_state {
                 app.scene_card = Some(scene3d::install(state));
+                app.print_card = Some(Arc::new(geotiffy_scene::Card {
+                    device: state.device.clone(),
+                    queue: state.queue.clone(),
+                    info: state.adapter.get_info(),
+                }));
             }
             let settings =
                 (context.storage).and_then(|storage| eframe::get_value(storage, settings::KEY));
@@ -410,6 +416,8 @@ struct App {
     whole_map: whole_map::WholeMap,
     /// The scale bar, north arrow, grid, title and note, which the project keeps.
     decorating: decorating::Decorating,
+    /// The page "Layouts", which makes them.
+    designer: designer::Designer,
     crs_choice: Option<CrsChoice>,
     messages: Vec<String>,
     about: Option<About>,
@@ -440,6 +448,8 @@ struct App {
 
     /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
     scene_card: Option<scene3d::OnCard>,
+    /// The window's graphics card, which pages to print draw their maps in 3D on.
+    print_card: Option<Arc<geotiffy_scene::Card>>,
     /// The panel "Table", with what is chosen in it.
     table: table::Table,
     /// Features being saved as a new file.
@@ -654,6 +664,7 @@ impl App {
             layouts: Vec::new(),
             whole_map: whole_map::WholeMap::default(),
             decorating: decorating::Decorating::default(),
+            designer: designer::Designer::default(),
             crs_choice: None,
             messages: Vec::new(),
             about: None,
@@ -671,6 +682,7 @@ impl App {
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
             scene_card: None,
+            print_card: None,
             table: table::Table::new(),
             saving_features: None,
         }
@@ -722,7 +734,10 @@ impl App {
         panels::show_docked(ui, &mut panels, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
         });
-        egui::CentralPanel::no_frame().show(ui, |ui| self.show_map(ui, frame));
+        egui::CentralPanel::no_frame().show(ui, |ui| match self.designer.is_open {
+            true => self.show_designer(ui, frame),
+            false => self.show_map(ui, frame),
+        });
         panels::show_floating(&context, window, &mut panels, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
         });

@@ -1,0 +1,614 @@
+//! The column on the right of the page "Layouts": the settings of the item chosen, or of the page when none is.
+
+use eframe::egui::{self, RichText, Ui};
+use geotiffy_core::{
+    Align, Crs, DEGREES, FRAME_WIDTHS, Frame, ItemContent, MOST_COLUMNS, MapPlace, North,
+    PAGE_SIDES, Paper, TEXT_SIZES, Units,
+};
+
+use super::super::decorating::{grid_settings, name_list, north_name};
+use super::super::panels::{name, name_field};
+use super::super::table::sentence;
+use super::{App, item_name};
+
+/// What the column keeps between frames.
+#[derive(Default)]
+pub struct SettingsState {
+    /// The name of a map item as typed, until it is given.
+    name_typed: Option<(usize, String)>,
+    /// The code of the grid's coordinate system as typed, while "Another" is chosen.
+    grid_code: Option<String>,
+    /// Whether the system of a code is in degrees, once asked.
+    in_degrees: Option<(u32, bool)>,
+}
+
+fn small(ui: &mut Ui, text: impl Into<String>) {
+    ui.add(egui::Label::new(RichText::new(text.into()).weak().small()).wrap());
+}
+
+fn colour(ui: &mut Ui, label: &str, colour: &mut [u8; 4]) {
+    let button = ui.color_edit_button_srgba_unmultiplied(colour);
+    name(&button, label);
+}
+
+fn millimetres(ui: &mut Ui, label: &str, value: &mut f64, range: std::ops::RangeInclusive<f64>) {
+    ui.label(format!("{label}:"));
+    let drag = egui::DragValue::new(value)
+        .range(range)
+        .speed(0.5)
+        .max_decimals(1)
+        .suffix(" mm");
+    name(&ui.add(drag), label);
+}
+
+impl App {
+    pub(super) fn show_layout_settings(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
+        let chosen = self.designer.chosen;
+        match self.designer.item {
+            Some(place)
+                if self
+                    .layouts
+                    .get(chosen)
+                    .is_some_and(|layout| place < layout.items.len()) =>
+            {
+                self.show_item_settings(ui, place, frame)
+            }
+            _ => self.show_page_settings(ui),
+        }
+    }
+
+    fn show_page_settings(&mut self, ui: &mut Ui) {
+        let Some(layout) = self.layouts.get_mut(self.designer.chosen) else {
+            return;
+        };
+        ui.strong("Page");
+        let page = &mut layout.page;
+        ui.horizontal(|ui| {
+            ui.label("Paper:");
+            let list = egui::ComboBox::from_id_salt("paper")
+                .selected_text(match page.paper {
+                    Paper::Own { .. } => "Of its own size".to_owned(),
+                    paper => paper.name().to_owned(),
+                })
+                .show_ui(ui, |ui| {
+                    for paper in Paper::NAMED {
+                        let (width, height) = paper.size();
+                        let entry = ui.selectable_label(page.paper == paper, paper.name());
+                        if entry
+                            .on_hover_text(format!("{width} by {height} mm"))
+                            .clicked()
+                        {
+                            page.paper = paper;
+                        }
+                    }
+                    let is_own = matches!(page.paper, Paper::Own { .. });
+                    if ui.selectable_label(is_own, "Of its own size").clicked() && !is_own {
+                        let (width, height) = page.size();
+                        page.paper = Paper::Own { width, height };
+                    }
+                });
+            name_list(&list.response, "Paper");
+        });
+        match &mut page.paper {
+            Paper::Own { width, height } => {
+                ui.horizontal(|ui| millimetres(ui, "Width", width, PAGE_SIDES));
+                ui.horizontal(|ui| millimetres(ui, "Height", height, PAGE_SIDES));
+            }
+            _ => {
+                ui.checkbox(&mut page.landscape, "Across")
+                    .on_hover_text("With its longer side across");
+            }
+        }
+        let (width, height) = page.size();
+        ui.horizontal(|ui| {
+            millimetres(
+                ui,
+                "Margin",
+                &mut page.margin,
+                0.0..=width.min(height) / 2.0,
+            )
+        });
+        small(
+            ui,
+            format!(
+                "{width} by {height} mm. Items snap to the margins, and to the edges and middles of the page and of each other (not with Alt held)."
+            ),
+        );
+        ui.add_space(8.0);
+        small(
+            ui,
+            "Click an item to choose it, drag it to move it, and its handles to size it. Arrow keys move it, Delete takes it away, Ctrl+D copies it.",
+        );
+    }
+
+    fn show_item_settings(&mut self, ui: &mut Ui, place: usize, frame: Option<&eframe::Frame>) {
+        let chosen = self.designer.chosen;
+        let maps: Vec<String> = (self.layouts[chosen].items.iter())
+            .filter_map(|item| match &item.content {
+                ItemContent::Map(map) => Some(map.name.clone()),
+                _ => None,
+            })
+            .collect();
+        let item_count = self.layouts[chosen].items.len();
+        let title = item_name(&self.layouts[chosen].items[place].content);
+        ui.strong(title);
+        // Its place on the page, and its order.
+        {
+            let item = &mut self.layouts[chosen].items[place];
+            let reach = -(PAGE_SIDES.end() * 2.0)..=PAGE_SIDES.end() * 2.0;
+            egui::Grid::new("place of the item")
+                .num_columns(4)
+                .show(ui, |ui| {
+                    millimetres(ui, "Left", &mut item.x, reach.clone());
+                    millimetres(ui, "Top", &mut item.y, reach.clone());
+                    ui.end_row();
+                    millimetres(ui, "Width", &mut item.width, 1.0..=*reach.end());
+                    millimetres(ui, "Height", &mut item.height, 1.0..=*reach.end());
+                    ui.end_row();
+                });
+        }
+        ui.horizontal_wrapped(|ui| {
+            let layout = &mut self.layouts[chosen];
+            let mut to = None;
+            if ui
+                .add_enabled(place + 1 < item_count, egui::Button::new("Forward"))
+                .on_hover_text("Over the item above it")
+                .clicked()
+            {
+                to = Some(place + 1);
+            }
+            if ui
+                .add_enabled(place > 0, egui::Button::new("Back"))
+                .on_hover_text("Under the item below it")
+                .clicked()
+            {
+                to = Some(place - 1);
+            }
+            if ui
+                .add_enabled(place + 1 < item_count, egui::Button::new("To the top"))
+                .clicked()
+            {
+                to = Some(item_count - 1);
+            }
+            if ui
+                .add_enabled(place > 0, egui::Button::new("To the bottom"))
+                .clicked()
+            {
+                to = Some(0);
+            }
+            if let Some(to) = to {
+                let item = layout.items.remove(place);
+                layout.items.insert(to, item);
+                self.designer.item = Some(to);
+            }
+        });
+        let Some(place) = self.designer.item else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            if ui.button("Delete item").on_hover_text("Take it away (Delete). A map takes its legends, scale bars and north arrows with it.").clicked() {
+                self.layouts[chosen].remove_item(place);
+                self.designer.item = None;
+            }
+        });
+        let Some(place) = self.designer.item else {
+            return;
+        };
+        // Its frame and background.
+        {
+            let item = &mut self.layouts[chosen].items[place];
+            ui.horizontal(|ui| {
+                let mut has = item.frame.is_some();
+                if ui
+                    .checkbox(&mut has, "Frame")
+                    .on_hover_text("A line around it")
+                    .changed()
+                {
+                    item.frame = has.then(Frame::default);
+                }
+                if let Some(frame) = &mut item.frame {
+                    let drag = egui::DragValue::new(&mut frame.width)
+                        .range(FRAME_WIDTHS)
+                        .speed(0.1)
+                        .suffix(" pt");
+                    name(&ui.add(drag), "Width of the frame");
+                    colour(ui, "Colour of the frame", &mut frame.colour);
+                }
+            });
+            ui.horizontal(|ui| {
+                let mut has = item.background.is_some();
+                if ui
+                    .checkbox(&mut has, "Background")
+                    .on_hover_text("A colour under what it shows")
+                    .changed()
+                {
+                    item.background = has.then_some([255, 255, 255, 255]);
+                }
+                if let Some(background) = &mut item.background {
+                    colour(ui, "Colour of the background", background);
+                }
+            });
+        }
+        ui.separator();
+        let is_map = matches!(
+            self.layouts[chosen].items[place].content,
+            ItemContent::Map(_)
+        );
+        match is_map {
+            true => self.show_map_item_settings(ui, place),
+            false => self.show_other_settings(ui, place, &maps, frame),
+        }
+        if let Some(preview) = self.designer.previews.last_of(place) {
+            for note in &preview.notes {
+                small(ui, format!("{}.", sentence(note)));
+            }
+            if let Some(problem) = &preview.problem {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("{}.", sentence(problem)),
+                );
+            }
+        }
+    }
+
+    fn show_map_item_settings(&mut self, ui: &mut Ui, place: usize) {
+        let chosen = self.designer.chosen;
+        let themes: Vec<String> = self
+            .map
+            .themes()
+            .iter()
+            .map(|theme| theme.name.clone())
+            .collect();
+        let bookmarks: Vec<String> = self
+            .bookmarks
+            .iter()
+            .map(|bookmark| bookmark.name.clone())
+            .collect();
+        let (first, second) = self.views_in_order();
+        let place_of = |view: &super::super::MapView| view.view.map(|it| it.area(view.canvas));
+        let views = [place_of(first), second.and_then(place_of)];
+        let has_second = second.is_some();
+        let crs = self.map.crs().cloned();
+        let ItemContent::Map(map) = &self.layouts[chosen].items[place].content else {
+            return;
+        };
+        let old_name = map.name.clone();
+        // Its name, which others name it by.
+        let state = &mut self.designer.settings;
+        let typed = match &mut state.name_typed {
+            Some((typed_for, typed)) if *typed_for == place => typed,
+            other => {
+                *other = Some((place, old_name.clone()));
+                &mut other.as_mut().expect("set above").1
+            }
+        };
+        let mut renamed = None;
+        ui.horizontal(|ui| {
+            ui.label("Name:");
+            let edit = ui.add(
+                egui::TextEdit::singleline(typed)
+                    .char_limit(200)
+                    .desired_width(140.0),
+            );
+            name_field(&edit, "Name of the map", typed);
+            if edit.lost_focus() {
+                renamed = Some(typed.trim().to_owned());
+            }
+        });
+        if let Some(new) = renamed {
+            let layout = &mut self.layouts[chosen];
+            let is_free = layout.map_item(&new).is_none();
+            if !new.is_empty() && new != old_name && is_free {
+                layout.rename_map(&old_name, &new);
+            }
+            self.designer.settings.name_typed = None;
+        }
+        let ItemContent::Map(map) = &mut self.layouts[chosen].items[place].content else {
+            return;
+        };
+        ui.horizontal(|ui| {
+            ui.label("Shows:");
+            let shown = match &map.place {
+                MapPlace::View(view) => format!("View {view}"),
+                MapPlace::Bookmark(name) => format!("The bookmark {name}"),
+                MapPlace::Area { .. } => "A place of its own".to_owned(),
+            };
+            let list = egui::ComboBox::from_id_salt("map place")
+                .selected_text(shown)
+                .width(160.0)
+                .show_ui(ui, |ui| {
+                    for view in 1..=2u8 {
+                        if view == 2 && !has_second && map.place != MapPlace::View(2) {
+                            continue;
+                        }
+                        let text = format!("View {view}");
+                        let entry = ui.selectable_label(map.place == MapPlace::View(view), text);
+                        if entry
+                            .on_hover_text(
+                                "As the view shows the map, and with its map theme, also in 3D",
+                            )
+                            .clicked()
+                        {
+                            map.place = MapPlace::View(view);
+                        }
+                    }
+                    for bookmark in &bookmarks {
+                        let is = map.place == MapPlace::Bookmark(bookmark.clone());
+                        if ui
+                            .selectable_label(is, format!("The bookmark {bookmark}"))
+                            .clicked()
+                        {
+                            map.place = MapPlace::Bookmark(bookmark.clone());
+                        }
+                    }
+                });
+            name_list(&list.response, "What the map shows");
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (number, area) in views.iter().enumerate() {
+                let Some(area) = area else {
+                    continue;
+                };
+                let text = format!("Take the place of view {}", number + 1);
+                let hint =
+                    "Show what the view shows now, as a place of its own that stays where it is";
+                if ui.button(text).on_hover_text(hint).clicked() {
+                    map.place = MapPlace::Area {
+                        west: area.west,
+                        south: area.south,
+                        east: area.east,
+                        north: area.north,
+                    };
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Theme:");
+            let shown = map
+                .theme
+                .clone()
+                .unwrap_or_else(|| "That of the view".to_owned());
+            let list = egui::ComboBox::from_id_salt("map theme")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(map.theme.is_none(), "That of the view")
+                        .clicked()
+                    {
+                        map.theme = None;
+                    }
+                    for theme in &themes {
+                        if ui
+                            .selectable_label(map.theme.as_ref() == Some(theme), theme)
+                            .clicked()
+                        {
+                            map.theme = Some(theme.clone());
+                        }
+                    }
+                });
+            name_list(&list.response, "Theme of the map");
+        });
+        ui.horizontal(|ui| {
+            let mut has_scale = map.scale.is_some();
+            let check = ui.checkbox(&mut has_scale, "At a scale of 1:");
+            let hint = "How many times smaller than the earth the map is at its middle; else its place fills it";
+            if check.on_hover_text(hint).changed() {
+                map.scale = has_scale.then_some(25_000.0);
+            }
+            match &mut map.scale {
+                Some(scale) => {
+                    let speed = *scale * 0.005;
+                    let drag = egui::DragValue::new(scale).range(1.0..=1e9).speed(speed).max_decimals(0);
+                    name(&ui.add(drag), "Scale of the map");
+                }
+                None => _ = ui.weak("its place fills it"),
+            }
+        });
+        let mut has_grid = map.grid.is_some();
+        let check = ui.checkbox(&mut has_grid, "Grid");
+        if check
+            .on_hover_text(
+                "Lines of equal coordinates, with the coordinates along the left and bottom edges",
+            )
+            .changed()
+        {
+            map.grid = has_grid.then(geotiffy_core::Grid::default);
+        }
+        if let Some(grid) = &mut map.grid {
+            let state = &mut self.designer.settings;
+            let in_degrees = match grid.epsg {
+                None => crs.as_ref().is_some_and(Crs::is_geographic),
+                Some(DEGREES) => true,
+                Some(code) => match state.in_degrees {
+                    Some((known, is)) if known == code => is,
+                    _ => {
+                        let is = Crs::from_epsg(code).is_ok_and(|crs| crs.is_geographic());
+                        state.in_degrees = Some((code, is));
+                        is
+                    }
+                },
+            };
+            ui.indent("grid of the map", |ui| {
+                grid_settings(ui, grid, &mut state.grid_code, None, in_degrees)
+            });
+        }
+        ui.add_space(4.0);
+        let hint = "Drag inside the map to move what it shows, and turn the wheel over it to show more or less";
+        ui.checkbox(&mut self.designer.moving_map, "Move the map")
+            .on_hover_text(hint);
+        if self.designer.moving_map {
+            small(
+                ui,
+                "A drag inside the chosen map moves what it shows, which becomes a place of its own; the wheel over it shows more or less of it.",
+            );
+        }
+    }
+
+    fn show_other_settings(
+        &mut self,
+        ui: &mut Ui,
+        place: usize,
+        maps: &[String],
+        frame: Option<&eframe::Frame>,
+    ) {
+        let chosen = self.designer.chosen;
+        let layers: Vec<(geotiffy_core::LayerId, String)> = (self.map.layers().iter())
+            .map(|layer| (layer.id(), layer.name.clone()))
+            .collect();
+        let mut pick = false;
+        let item = &mut self.layouts[chosen].items[place];
+        let map_list = |ui: &mut Ui, label: &str, map: &mut String| {
+            ui.horizontal(|ui| {
+                ui.label("Of:");
+                let list = egui::ComboBox::from_id_salt(label)
+                    .selected_text(map.as_str())
+                    .show_ui(ui, |ui| {
+                        for name in maps {
+                            if ui.selectable_label(map == name, name).clicked() {
+                                *map = name.clone();
+                            }
+                        }
+                    });
+                name_list(&list.response, label);
+            });
+        };
+        match &mut item.content {
+            ItemContent::Map(_) => {}
+            ItemContent::Legend(legend) => {
+                map_list(ui, "Map of the legend", &mut legend.map);
+                ui.horizontal(|ui| {
+                    ui.label("Title:");
+                    let edit =
+                        ui.add(egui::TextEdit::singleline(&mut legend.title).char_limit(200));
+                    name_field(&edit, "Title of the legend", &legend.title);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Columns:");
+                    let drag = egui::DragValue::new(&mut legend.columns).range(1..=MOST_COLUMNS);
+                    name(&ui.add(drag), "Columns of the legend");
+                });
+                ui.label("Layers:");
+                for (id, layer) in &layers {
+                    let mut is_listed = !legend.left_out.contains(id);
+                    let check = ui.checkbox(&mut is_listed, layer);
+                    check.widget_info(|| {
+                        let label = format!("{layer} in the legend");
+                        egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_listed, label)
+                    });
+                    if check.changed() {
+                        match is_listed {
+                            true => legend.left_out.retain(|other| other != id),
+                            false => legend.left_out.push(*id),
+                        }
+                    }
+                }
+                small(ui, "Those its map shows, as it shows them.");
+            }
+            ItemContent::ScaleBar(bar) => {
+                map_list(ui, "Map of the scale bar", &mut bar.map);
+                ui.horizontal(|ui| {
+                    ui.label("Units:");
+                    let list = egui::ComboBox::from_id_salt("bar units")
+                        .selected_text(sentence(bar.units.name()))
+                        .show_ui(ui, |ui| {
+                            for units in [Units::Metric, Units::Imperial, Units::Nautical] {
+                                ui.selectable_value(&mut bar.units, units, sentence(units.name()));
+                            }
+                        });
+                    name_list(&list.response, "Units of the scale bar");
+                });
+            }
+            ItemContent::NorthArrow(arrow) => {
+                map_list(ui, "Map of the north arrow", &mut arrow.map);
+                ui.horizontal(|ui| {
+                    ui.label("To:");
+                    let list = egui::ComboBox::from_id_salt("arrow north")
+                        .selected_text(north_name(arrow.north))
+                        .show_ui(ui, |ui| {
+                            for north in [North::True, North::Grid] {
+                                ui.selectable_value(&mut arrow.north, north, north_name(north));
+                            }
+                        });
+                    name_list(&list.response, "North of the arrow");
+                });
+            }
+            ItemContent::Text(text) => {
+                let edit = ui.add(
+                    egui::TextEdit::multiline(&mut text.text)
+                        .desired_rows(3)
+                        .char_limit(5000),
+                );
+                name_field(&edit, "Text", &text.text);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Add:");
+                    for (field, hint) in [
+                        ("{date}", "The date it is printed on"),
+                        ("{project}", "The name of the project's file"),
+                        ("{scale}", "The scale of its map"),
+                        ("{crs}", "The coordinate system of its map"),
+                    ] {
+                        if ui.small_button(field).on_hover_text(hint).clicked() {
+                            text.text.push_str(field);
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Size:");
+                    let drag = egui::DragValue::new(&mut text.size)
+                        .range(TEXT_SIZES)
+                        .speed(0.2)
+                        .suffix(" pt");
+                    name(&ui.add(drag), "Size of the text");
+                    colour(ui, "Colour of the text", &mut text.colour);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Lines:");
+                    for (align, label) in [
+                        (Align::Left, "Left"),
+                        (Align::Centre, "Centre"),
+                        (Align::Right, "Right"),
+                    ] {
+                        ui.selectable_value(&mut text.align, align, label);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Scale and system of:");
+                    let shown = text
+                        .map
+                        .clone()
+                        .unwrap_or_else(|| "The first map".to_owned());
+                    let list = egui::ComboBox::from_id_salt("text map")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(text.map.is_none(), "The first map")
+                                .clicked()
+                            {
+                                text.map = None;
+                            }
+                            for name in maps {
+                                if ui
+                                    .selectable_label(text.map.as_ref() == Some(name), name)
+                                    .clicked()
+                                {
+                                    text.map = Some(name.clone());
+                                }
+                            }
+                        });
+                    name_list(&list.response, "Map of the text");
+                });
+            }
+            ItemContent::Picture(picture) => {
+                ui.label(picture.file.display().to_string());
+                pick = ui
+                    .button("Another picture…")
+                    .on_hover_text("A PNG or JPEG file")
+                    .clicked();
+            }
+        }
+        if pick {
+            let context = ui.ctx().clone();
+            self.pick_picture(Some(place), &context, frame);
+        }
+    }
+}

@@ -112,7 +112,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
 
 /// The computer's date today, as 2026-12-25.
 #[cfg(windows)]
-fn local_date() -> String {
+pub(crate) fn local_date() -> String {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
     // SAFETY: GetLocalTime only fills the structure it is given.
     let now = unsafe {
@@ -125,7 +125,7 @@ fn local_date() -> String {
 
 /// The computer's date today, as 2026-12-25.
 #[cfg(unix)]
-fn local_date() -> String {
+pub(crate) fn local_date() -> String {
     // SAFETY: time and localtime_r only fill what they are given.
     let now = unsafe {
         let seconds = libc::time(std::ptr::null_mut());
