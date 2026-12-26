@@ -186,6 +186,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **WebP:** `.webp` pictures open as rasters, and so do GeoTIFFs and GeoPackages with WebP inside. "Export" has "WebP, loses detail" and
   "WebP, lossless" under "Compress:", for photographs with three bands of 8 bits: smaller than JPEG, and a band that says how opaque
   pixels are stays one. `--compression webp` (with `--quality`) and `--compression webp-lossless` do the same, as in Python.
+- **JPEG 2000 and JPEG XL:** `.jp2`, `.j2k` and `.jxl` files open as rasters, and so do GeoTIFFs with JPEG XL inside. They are
+  decoded a tile at a time, use the smaller versions a file holds, and lie where GeoJP2, GMLJP2 or a world file says.
+  They are only read: edits and exports go to a new GeoTIFF. A file without tiles opens up to about 9,400 x 9,400 pixels in three colours.
 - **KML, KMZ and GPX:** each folder of a KML or KMZ that holds places is a layer, named after its folders ("Survey - Wells"), and so are
   the waypoints, routes, tracks and track points of a GPX. They open as a GeoPackage does, through the dialog "Layers of a KML file" when
   there are several, and `geotiffy info`, `--layer NAME`, projects, styles beside the file (`site.kml.Wells.style.json`) and Python

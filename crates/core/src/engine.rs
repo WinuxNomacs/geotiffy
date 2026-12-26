@@ -26,6 +26,7 @@ pub(crate) fn start() {
         // SAFETY: only sets a flag. Curves then come as lines with many corners, which is what all of this program knows.
         unsafe { OGRSetNonLinearGeometriesEnabledFlag(0) };
         gdal::DriverManager::register_all();
+        crate::decoded::register();
     });
 }
 
@@ -95,6 +96,12 @@ unsafe extern "C" fn keep_system_error(
     let text = printable(&text.to_string_lossy());
     // The first one is the cause of the others.
     let first = SYSTEM_ERROR.take().unwrap_or(text);
+    SYSTEM_ERROR.set(Some(first));
+}
+
+/// Keeps why a file of ours could not be read, for the function of GDAL that is reading it on this thread.
+pub(crate) fn keep_reason(reason: String) {
+    let first = SYSTEM_ERROR.take().unwrap_or(reason);
     SYSTEM_ERROR.set(Some(first));
 }
 

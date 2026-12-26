@@ -39,6 +39,36 @@ fn write_colours(path: &Path, kind: &str, options: &[&str]) {
     fs::remove_file(plain).unwrap();
 }
 
+/// GDAL reads them from a file that is not on the disk, and so does what shows the edits.
+#[test]
+fn what_is_decoded_here_is_edited_and_saved_as_a_new_geotiff() {
+    for (name, kind) in [
+        ("heights.jp2", "JPEG 2000"),
+        ("inside.tif", "GeoTIFF with JPEG XL"),
+    ] {
+        let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/decoded");
+        let (folder, path) = folder_with(|path| {
+            fs::copy(samples.join(name), path).unwrap();
+        });
+        let before = saved(&path, 1);
+        let mut editing = start(&path);
+        assert!(!editing.saving().unwrap().can_replace, "{name}");
+        edit(&mut editing, &set(placed(&SQUARE), &[5.0]));
+        let error = save_failure(&editing);
+        assert!(error.contains(&format!("of the kind {kind}")), "{error}");
+        let result = folder.path().join("new.tif");
+        editing
+            .save_as(&result, false, false, &mut go_on)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let after = saved(&result, 1);
+        assert!(after == unsaved(&editing, 1), "{name}");
+        for (index, (before, after)) in before.into_iter().zip(after).enumerate() {
+            let expected = if in_square(index, 300) { 5.0 } else { before };
+            assert_eq!(after, expected, "{name}: {index}");
+        }
+    }
+}
+
 #[test]
 fn other_kinds_of_file_are_saved_as_a_new_geotiff() {
     let (folder, path) = folder_with(|path| write_colours(path, "PNG", &[]));

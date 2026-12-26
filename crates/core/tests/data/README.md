@@ -1,7 +1,7 @@
 # Test data
 
-Small pieces of real files, for what generated ones don't show. The only real rasters in this repo: see the test data
-rule in [CLAUDE.md](../../../../CLAUDE.md).
+Small pieces of real files, for what generated ones don't show, and files made elsewhere. The only real rasters in this
+repo are those of aukerman: see the test data rule in [CLAUDE.md](../../../../CLAUDE.md).
 
 ## aukerman
 
@@ -16,3 +16,9 @@ pixels are slightly smaller.
   under CC0-1.0: aerial photos of a public park, taken in 2016.
 - **Made** on 2026-12-12 by processing the photos in WebODM (ODX 3.8.7) with the DSM and DTM options on, then cutting
   the same area out of each result with rasterio 1.5.2. The pixels are unchanged; overviews were left out.
+
+## decoded
+
+Small synthetic files, made by `decoded/make.py` on 2026-12-26 with rasterio 1.5.2, imagecodecs 2026.11.11 and tifffile
+2026.12.12: nothing here can write JPEG 2000 or JPEG XL. Every pixel follows from a formula that the tests know too, and
+where they lie is made up.

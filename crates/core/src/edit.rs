@@ -426,9 +426,11 @@ impl Editing {
     fn show(&self) -> Result<EditedView> {
         let file = self.open()?;
         let about = self.about();
+        // For a picture that is decoded here, GDAL opens another name than its path.
+        let opened = PathBuf::from(gdal::Metadata::description(file.dataset())?);
         Shown {
             masks_overviews: about.has_mask && self.masks_overviews(&file)?,
-            source: self.tie.as_deref().unwrap_or(&self.path),
+            source: self.tie.as_deref().unwrap_or(&opened),
             pieces: &self.pieces,
             changed: &self.over_file(),
             now: &about.description,
