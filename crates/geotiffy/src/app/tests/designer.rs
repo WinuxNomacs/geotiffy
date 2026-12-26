@@ -370,7 +370,9 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
     let made = layout(&mut window);
     let picture = folder.path().join("page.png");
     let chosen = picture.clone();
-    app(&mut window).export_layout_as(&context, 72, None, move || Ok(Some(chosen)));
+    app(&mut window).export_layout_as(&context, (72, None), (None, false), move || {
+        Ok(Some(chosen))
+    });
     wait(&mut window, "the page", is_quiet);
     let message = app(&mut window).messages.pop().unwrap_or_default();
     assert!(message.starts_with("Saved "), "{message}");
@@ -410,7 +412,9 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
     // A name ending in .pdf makes a PDF, the same as print makes, with JPEG pictures when they are asked for.
     let pdf = folder.path().join("page.pdf");
     let chosen = pdf.clone();
-    app(&mut window).export_layout_as(&context, 72, Some(60), move || Ok(Some(chosen)));
+    app(&mut window).export_layout_as(&context, (72, Some(60)), (None, false), move || {
+        Ok(Some(chosen))
+    });
     wait(&mut window, "the PDF", is_quiet);
     let message = app(&mut window).messages.pop().unwrap_or_default();
     assert!(
@@ -434,4 +438,146 @@ fn a_layout_made_on_the_page_is_exported_as_print_prints_it_and_kept_with_the_pr
     window.key_press(Key::ArrowRight);
     window.run_steps(2);
     assert!(app(&mut window).project_has_changes());
+}
+
+/// How many pages a PDF of maps has: each has the viewports of its maps.
+fn pages_in(pdf: &Path) -> usize {
+    let bytes = fs::read(pdf).unwrap();
+    bytes.windows(4).filter(|it| it == b"/VP[").count()
+}
+
+#[test]
+fn an_atlas_turns_its_pages_on_the_page_and_exports_them_into_one_pdf_or_a_file_of_each() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[("Upper", 10.0, 10.0, 20.0), ("Lower", 60.0, 60.0, 20.0)],
+    );
+    let mut window = open(&[&path, &fields]);
+    button(&mut window, "Layouts");
+    button(&mut window, "Add");
+    wait(&mut window, "the previews", is_quiet);
+    // The settings of the page have the atlas, of the only layer of features.
+    click(&mut window, "One page for each feature of:");
+    wait(&mut window, "the pages", is_quiet);
+    let atlas = layout(&mut window).atlas.expect("an atlas");
+    let id = (app(&mut window).map.layers().iter())
+        .find(|layer| layer.name.contains("fields"))
+        .map(|layer| layer.id());
+    assert_eq!(Some(atlas.layer), id);
+    // Two squares and a point.
+    window.get_by_label("3 pages.");
+    window.get_by_label_contains("No map follows");
+    window.get_by_label("Page 1 of 3");
+    // The map follows the feature of each page.
+    app(&mut window).designer.item = Some(0);
+    window.run_steps(3);
+    click(&mut window, "Follows the feature");
+    wait(&mut window, "the previews", is_quiet);
+    let ItemContent::Map(map) = &layout(&mut window).items[0].content else {
+        panic!()
+    };
+    assert_eq!(map.follows, Some(geotiffy_core::USUAL_MARGIN));
+    let first = app(&mut window).designer.previews.area_of(0).unwrap();
+    assert!(!is_enabled(&window, "Previous"));
+    button(&mut window, "Next");
+    wait(&mut window, "the previews", is_quiet);
+    window.get_by_label("Page 2 of 3");
+    let second = app(&mut window).designer.previews.area_of(0).unwrap();
+    // The lower square is 50 pixels of 10 m to the east of the upper one.
+    let moved = (second.west + second.east - first.west - first.east) / 2.0;
+    assert!((moved - 500.0).abs() < 1.0, "{first:?} {second:?}");
+    // A text gives what a column of the page's feature holds.
+    button(&mut window, "Text");
+    click_on_page(&mut window, (20.0, 180.0));
+    button(&mut window, "{feature.field}");
+    let ItemContent::Text(text) = &layout(&mut window).items[1].content else {
+        panic!()
+    };
+    assert_eq!(text.text, "Text{feature.field}");
+    // A second map marks where the first lies.
+    button(&mut window, "Map");
+    drag_on_page(&mut window, (200.0, 130.0), (280.0, 190.0), Modifiers::ALT);
+    wait(&mut window, "the previews", is_quiet);
+    click(&mut window, "Marks where");
+    wait(&mut window, "the previews", is_quiet);
+    let ItemContent::Map(locator) = &layout(&mut window).items[2].content else {
+        panic!()
+    };
+    let marks = locator.marks.as_ref().expect("marks");
+    assert_eq!(marks.map, "Map 1");
+    assert!(
+        app(&mut window)
+            .designer
+            .previews
+            .last_of(2)
+            .unwrap()
+            .problem
+            .is_none()
+    );
+
+    // A file of each page, named by its field.
+    let context = window.ctx.clone();
+    let named = folder.path().join("{feature.field}.png");
+    app(&mut window).export_layout_as(&context, (72, None), (None, false), move || Ok(Some(named)));
+    wait(&mut window, "the files", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved 3 files"), "{message}");
+    for name in ["Upper.png", "Lower.png", "well.png"] {
+        assert!(folder.path().join(name).is_file(), "{name}");
+    }
+    // Again, they are there already and stop it, unless they may be replaced.
+    let named = folder.path().join("{feature.field}.png");
+    app(&mut window).export_layout_as(&context, (72, None), (None, false), move || Ok(Some(named)));
+    wait(&mut window, "the files", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.contains("exists already"), "{message}");
+    let named = folder.path().join("{feature.field}.png");
+    app(&mut window).export_layout_as(&context, (72, None), (None, true), move || Ok(Some(named)));
+    wait(&mut window, "the files", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved 3 files"), "{message}");
+    // All in one PDF, and only the page shown.
+    let all = folder.path().join("all.pdf");
+    let chosen = all.clone();
+    app(&mut window).export_layout_as(&context, (72, None), (None, false), move || {
+        Ok(Some(chosen))
+    });
+    wait(&mut window, "the PDF", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved "), "{message}");
+    assert_eq!(pages_in(&all), 3);
+    let page = app(&mut window).designer.atlas.page();
+    assert_eq!(page.as_ref().map(|(_, page)| *page), Some(1));
+    let one = folder.path().join("one.pdf");
+    let chosen = one.clone();
+    app(&mut window).export_layout_as(&context, (72, None), (page, false), move || {
+        Ok(Some(chosen))
+    });
+    wait(&mut window, "the PDF", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved "), "{message}");
+    assert_eq!(pages_in(&one), 1);
+    // The page shown as a picture is the one of its file.
+    let page = app(&mut window).designer.atlas.page();
+    let one = folder.path().join("one.png");
+    let chosen = one.clone();
+    app(&mut window).export_layout_as(&context, (72, None), (page, false), move || {
+        Ok(Some(chosen))
+    });
+    wait(&mut window, "the picture", is_quiet);
+    let message = app(&mut window).messages.pop().unwrap_or_default();
+    assert!(message.starts_with("Saved "), "{message}");
+    let pixels = |name: &str| {
+        let file = fs::File::open(folder.path().join(name)).unwrap();
+        let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        pixels
+    };
+    assert!(pixels("one.png") == pixels("Lower.png"));
+    assert!(pixels("one.png") != pixels("Upper.png"));
 }

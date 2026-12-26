@@ -2,8 +2,9 @@
 
 use eframe::egui::{self, RichText, Ui};
 use geotiffy_core::{
-    Align, Crs, DEGREES, FRAME_WIDTHS, Frame, ItemContent, MOST_COLUMNS, MapPlace, North,
-    PAGE_SIDES, Paper, TEXT_SIZES, Units,
+    Align, Atlas, Crs, DEGREES, FRAME_WIDTHS, Frame, ItemContent, LayerData, LayerId, MARGINS,
+    MOST_COLUMNS, MapPlace, Marks, North, Others, PAGE_SIDES, Paper, TEXT_SIZES, USUAL_MARGIN,
+    Units,
 };
 
 use super::super::decorating::{grid_settings, name_list, north_name};
@@ -20,6 +21,41 @@ pub struct SettingsState {
     grid_code: Option<String>,
     /// Whether the system of a code is in degrees, once asked.
     in_degrees: Option<(u32, bool)>,
+    /// The expression of the atlas as typed, until it is given.
+    only_typed: Option<String>,
+}
+
+/// What the other features of an atlas's layer are called in the settings.
+fn others_name(others: Others) -> &'static str {
+    match others {
+        Others::Faded => "Faded",
+        Others::Styled => "As styled",
+        Others::Hidden => "Hidden",
+    }
+}
+
+impl App {
+    /// The vector layers of the map, with their names and the names of their columns.
+    fn vector_layers(&self) -> Vec<(LayerId, String, Vec<String>)> {
+        (self.map.layers().iter())
+            .filter_map(|layer| match &layer.data {
+                LayerData::Vector(vector) => {
+                    let columns = vector.info.columns.iter();
+                    let columns = columns.map(|column| column.name.clone()).collect();
+                    Some((layer.id(), layer.name.clone(), columns))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The columns of the layer of the atlas of the layout shown, if it has one.
+    fn atlas_columns(&self) -> Option<Vec<String>> {
+        let atlas = self.layouts.get(self.designer.chosen)?.atlas.as_ref()?;
+        let vectors = self.vector_layers();
+        let (_, _, columns) = vectors.into_iter().find(|(id, ..)| *id == atlas.layer)?;
+        Some(columns)
+    }
 }
 
 fn small(ui: &mut Ui, text: impl Into<String>) {
@@ -119,6 +155,157 @@ impl App {
             ui,
             "Click an item to choose it, drag it to move it, and its handles to size it. Arrow keys move it, Delete takes it away, Ctrl+D copies it.",
         );
+        ui.add_space(8.0);
+        self.show_atlas_settings(ui);
+    }
+
+    /// The atlas of the layout: a page for each feature of a vector layer.
+    fn show_atlas_settings(&mut self, ui: &mut Ui) {
+        let vectors = self.vector_layers();
+        let Some(layout) = self.layouts.get_mut(self.designer.chosen) else {
+            return;
+        };
+        let has_follower = layout.following_map().is_some();
+        ui.strong("Atlas");
+        let mut has = layout.atlas.is_some();
+        let can = has || !vectors.is_empty();
+        let check = ui.add_enabled(
+            can,
+            egui::Checkbox::new(&mut has, "One page for each feature of:"),
+        );
+        let check = match can {
+            true => check.on_hover_text("Each feature a page, which a map that follows it shows"),
+            false => {
+                check.on_disabled_hover_text("Open a layer of points, lines or polygons first")
+            }
+        };
+        if check.changed() {
+            layout.atlas = match (has, vectors.first()) {
+                (true, Some((layer, ..))) => Some(Atlas {
+                    layer: *layer,
+                    only: None,
+                    order: None,
+                    descending: false,
+                    others: Others::Faded,
+                }),
+                _ => None,
+            };
+            self.designer.settings.only_typed = None;
+        }
+        let Some(atlas) = &mut layout.atlas else {
+            small(
+                ui,
+                "A page for each feature of a layer that an expression chooses, with a map that follows it.",
+            );
+            return;
+        };
+        let columns = (vectors.iter())
+            .find(|(id, ..)| *id == atlas.layer)
+            .map(|(_, _, columns)| columns.clone())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            let shown = (vectors.iter())
+                .find(|(id, ..)| *id == atlas.layer)
+                .map_or("A layer the map no longer has", |(_, name, _)| {
+                    name.as_str()
+                });
+            let list = egui::ComboBox::from_id_salt("atlas layer")
+                .selected_text(shown)
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    for (id, name, _) in &vectors {
+                        if ui.selectable_label(atlas.layer == *id, name).clicked()
+                            && atlas.layer != *id
+                        {
+                            atlas.layer = *id;
+                            atlas.order = None;
+                        }
+                    }
+                });
+            name_list(&list.response, "Layer of the atlas");
+        });
+        ui.horizontal(|ui| {
+            ui.label("Only where:");
+            let state = &mut self.designer.settings;
+            let typed = state.only_typed.get_or_insert_with(|| atlas.only.clone().unwrap_or_default());
+            let edit = ui.add(
+                egui::TextEdit::singleline(typed)
+                    .char_limit(5000)
+                    .hint_text("every feature")
+                    .desired_width(150.0),
+            );
+            name_field(&edit, "Expression of the atlas", typed);
+            let edit = edit.on_hover_text("An expression over the columns, as the panel \"Table\" takes it: height > 10 and kind = 'peak'");
+            if edit.lost_focus() {
+                let text = typed.trim().to_owned();
+                atlas.only = (!text.is_empty()).then_some(text);
+                state.only_typed = None;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("In the order of:");
+            let shown = atlas.order.clone().unwrap_or_else(|| "The file".to_owned());
+            let list = egui::ComboBox::from_id_salt("atlas order")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(atlas.order.is_none(), "The file")
+                        .clicked()
+                    {
+                        atlas.order = None;
+                    }
+                    for column in &columns {
+                        if ui
+                            .selectable_label(atlas.order.as_ref() == Some(column), column)
+                            .clicked()
+                        {
+                            atlas.order = Some(column.clone());
+                        }
+                    }
+                });
+            name_list(&list.response, "Order of the pages");
+            ui.add_enabled(
+                atlas.order.is_some(),
+                egui::Checkbox::new(&mut atlas.descending, "Highest first"),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label("Other features:");
+            let list = egui::ComboBox::from_id_salt("atlas others")
+                .selected_text(others_name(atlas.others))
+                .show_ui(ui, |ui| {
+                    for others in Others::ALL {
+                        ui.selectable_value(&mut atlas.others, others, others_name(others));
+                    }
+                });
+            name_list(&list.response, "Other features of the layer");
+        });
+        let atlas_state = &self.designer.atlas;
+        match atlas_state.shown() {
+            Some(Ok(pages)) => {
+                let without = match pages.without_place {
+                    0 => String::new(),
+                    1 => " One feature it chose has no place, and no page.".to_owned(),
+                    count => format!(" {count} features it chose have no place, and no page."),
+                };
+                let count = match pages.len() {
+                    0 => "No pages: no feature with a place was chosen.".to_owned(),
+                    1 => "1 page.".to_owned(),
+                    count => format!("{count} pages."),
+                };
+                small(ui, format!("{count}{without}"));
+            }
+            Some(Err(problem)) => {
+                ui.colored_label(ui.visuals().error_fg_color, format!("No pages: {problem}."));
+            }
+            None => small(ui, "The pages are being worked out."),
+        }
+        if !has_follower {
+            small(
+                ui,
+                "No map follows the feature of each page yet: a map's settings have \"Follows the feature\".",
+            );
+        }
     }
 
     fn show_item_settings(&mut self, ui: &mut Ui, place: usize, frame: Option<&eframe::Frame>) {
@@ -264,6 +451,14 @@ impl App {
             .iter()
             .map(|bookmark| bookmark.name.clone())
             .collect();
+        let has_atlas = self.layouts[chosen].atlas.is_some();
+        let others: Vec<String> = (self.layouts[chosen].items.iter().enumerate())
+            .filter(|(other, _)| *other != place)
+            .filter_map(|(_, item)| match &item.content {
+                ItemContent::Map(map) => Some(map.name.clone()),
+                _ => None,
+            })
+            .collect();
         let (first, second) = self.views_in_order();
         let place_of = |view: &super::super::MapView| view.view.map(|it| it.area(view.canvas));
         let views = [place_of(first), second.and_then(place_of)];
@@ -404,6 +599,71 @@ impl App {
                 None => _ = ui.weak("its place fills it"),
             }
         });
+        // In an atlas, the feature of each page.
+        let mut follows = map.follows.is_some();
+        let mut now_follows = false;
+        ui.horizontal(|ui| {
+            let can = has_atlas || follows;
+            let check = ui.add_enabled(can, egui::Checkbox::new(&mut follows, "Follows the feature"));
+            let check = match can {
+                true => check.on_hover_text("Shows the feature of each page of the atlas, with room around it. One map at most"),
+                false => check.on_disabled_hover_text("For a layout with an atlas, which the page's settings give it"),
+            };
+            if check.changed() {
+                map.follows = follows.then_some(USUAL_MARGIN);
+                now_follows = follows;
+            }
+            if let Some(margin) = &mut map.follows {
+                let drag = egui::DragValue::new(margin)
+                    .range(MARGINS)
+                    .speed(0.5)
+                    .max_decimals(0)
+                    .suffix(" % around it");
+                name(&ui.add(drag), "Room around the feature");
+            }
+        });
+        if map.follows.is_some() && !has_atlas {
+            small(ui, "The layout has no atlas: it shows its own place.");
+        }
+        // Where another map lies.
+        ui.horizontal(|ui| {
+            let mut has_marks = map.marks.is_some();
+            let can = !others.is_empty() || has_marks;
+            let check = ui.add_enabled(can, egui::Checkbox::new(&mut has_marks, "Marks where"));
+            let check = match can {
+                true => check.on_hover_text(
+                    "Draws the rectangle that another map shows, so that this one locates it",
+                ),
+                false => check.on_disabled_hover_text("Add another map first"),
+            };
+            if check.changed() {
+                map.marks = has_marks.then(|| Marks::of(&others[0]));
+            }
+            if let Some(marks) = &mut map.marks {
+                let list = egui::ComboBox::from_id_salt("marked map")
+                    .selected_text(marks.map.as_str())
+                    .show_ui(ui, |ui| {
+                        for other in &others {
+                            if ui.selectable_label(&marks.map == other, other).clicked() {
+                                marks.map = other.clone();
+                            }
+                        }
+                    });
+                name_list(&list.response, "Map it marks");
+                ui.label("lies");
+            }
+        });
+        if let Some(marks) = &mut map.marks {
+            ui.horizontal(|ui| {
+                ui.add_space(20.0);
+                let drag = egui::DragValue::new(&mut marks.width)
+                    .range(FRAME_WIDTHS)
+                    .speed(0.1)
+                    .suffix(" pt");
+                name(&ui.add(drag), "Width of the marks");
+                colour(ui, "Colour of the marks", &mut marks.colour);
+            });
+        }
         let mut has_grid = map.grid.is_some();
         let check = ui.checkbox(&mut has_grid, "Grid");
         if check
@@ -432,6 +692,16 @@ impl App {
                 grid_settings(ui, grid, &mut state.grid_code, None, in_degrees)
             });
         }
+        // One map follows at most.
+        if now_follows {
+            for (other, item) in self.layouts[chosen].items.iter_mut().enumerate() {
+                if let ItemContent::Map(map) = &mut item.content
+                    && other != place
+                {
+                    map.follows = None;
+                }
+            }
+        }
         ui.add_space(4.0);
         let hint = "Drag inside the map to move what it shows, and turn the wheel over it to show more or less";
         ui.checkbox(&mut self.designer.moving_map, "Move the map")
@@ -452,6 +722,7 @@ impl App {
         frame: Option<&eframe::Frame>,
     ) {
         let chosen = self.designer.chosen;
+        let columns = self.atlas_columns();
         let layers: Vec<(geotiffy_core::LayerId, String)> = (self.map.layers().iter())
             .map(|layer| (layer.id(), layer.name.clone()))
             .collect();
@@ -549,6 +820,23 @@ impl App {
                     ] {
                         if ui.small_button(field).on_hover_text(hint).clicked() {
                             text.text.push_str(field);
+                        }
+                    }
+                    if let Some(columns) = &columns {
+                        for (field, hint) in [
+                            ("{page}", "The number of the page of the atlas"),
+                            ("{pages}", "How many pages the atlas has"),
+                        ] {
+                            if ui.small_button(field).on_hover_text(hint).clicked() {
+                                text.text.push_str(field);
+                            }
+                        }
+                        for column in columns {
+                            let field = format!("{{feature.{column}}}");
+                            let hint = format!("What the feature of the page holds in {column}");
+                            if ui.small_button(&field).on_hover_text(hint).clicked() {
+                                text.text.push_str(&field);
+                            }
                         }
                     }
                 });

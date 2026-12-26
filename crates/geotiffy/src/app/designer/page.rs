@@ -167,10 +167,27 @@ impl App {
             };
             let printer = self.printer();
             let project = Arc::new(project);
-            let previews =
-                self.designer
-                    .previews
-                    .of(&context, (&project, map), &layout, dots, &printer);
+            // The pages of its atlas, made anew when the map or the atlas changes.
+            let atlas_key = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (
+                    map,
+                    serde_json::to_string(&layout.atlas).unwrap_or_default(),
+                )
+                    .hash(&mut hasher);
+                hasher.finish()
+            };
+            let atlas = &mut self.designer.atlas;
+            atlas.follow(&context, &project, (place, &layout), atlas_key);
+            let page = atlas.page();
+            let previews = self.designer.previews.of(
+                &context,
+                (&project, map),
+                (&layout, &page),
+                dots,
+                &printer,
+            );
             let layout = &self.layouts[place];
             for (item, preview) in layout.items.iter().zip(previews) {
                 draw_item(&painter, room, &zoom, item, preview);

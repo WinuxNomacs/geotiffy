@@ -359,6 +359,15 @@ pub fn save_view(
 
 /// What to tell the user of a page printed as a PDF.
 pub fn said_of_pdf(file: &Path, credits: &[String], notes: &[String], is_rough: bool) -> String {
+    format!(
+        "Saved {}.{}",
+        file.display(),
+        said_of_pages(credits, notes, is_rough)
+    )
+}
+
+/// What to tell the user of pages printed, after the files they are in.
+fn said_of_pages(credits: &[String], notes: &[String], is_rough: bool) -> String {
     let rough = match is_rough {
         true => " It is rough, since a layer has no overviews yet.",
         false => "",
@@ -366,10 +375,35 @@ pub fn said_of_pdf(file: &Path, credits: &[String], notes: &[String], is_rough: 
     let notes: String = (notes.iter())
         .map(|note| format!(" Left out: {note}."))
         .collect();
+    format!("{rough}{notes}{}", credit_note(credits))
+}
+
+/// What to tell the user of pages printed into files: of one, as of a PDF.
+pub fn said_of_files(
+    files: &[PathBuf],
+    credits: &[String],
+    notes: &[String],
+    is_rough: bool,
+) -> String {
+    let (Some(first), Some(last), true) = (files.first(), files.last(), files.len() > 1) else {
+        let file = files.first().map_or(Path::new(""), PathBuf::as_path);
+        return said_of_pdf(file, credits, notes, is_rough);
+    };
+    let name = |file: &Path| {
+        file.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let folder = first
+        .parent()
+        .map_or(String::new(), |folder| format!(" in {}", folder.display()));
     format!(
-        "Saved {}.{rough}{notes}{}",
-        file.display(),
-        credit_note(credits)
+        "Saved {} files{folder}, from {} to {}.{}",
+        files.len(),
+        name(first),
+        name(last),
+        said_of_pages(credits, notes, is_rough)
     )
 }
 
