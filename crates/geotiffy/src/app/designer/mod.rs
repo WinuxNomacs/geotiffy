@@ -803,7 +803,7 @@ impl App {
                 let (width, height) = layout.page.size();
                 let pixels = |mm: f64| (mm / 25.4 * f64::from(choice.dots)).round();
                 ui.weak(format!(
-                    "A PNG of {} by {} pixels; in a PDF, the pictures of rasters, basemaps and 3D views.",
+                    "A PNG is {} by {} pixels. In a PDF, only the pictures of rasters, basemaps and 3D views are in pixels.",
                     pixels(width),
                     pixels(height)
                 ));
