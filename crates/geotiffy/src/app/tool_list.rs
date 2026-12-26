@@ -123,6 +123,13 @@ impl ToolList {
                         ui.add_space(if place > 0 { 6.0 } else { 0.0 });
                         ui.label(RichText::new(heading).weak().small());
                     }
+                    // Said once, above those that need it.
+                    if let Some(needs) = entry.needs
+                        && (place == 0 || found[place - 1].needs != entry.needs)
+                    {
+                        ui.add_space(if place > 0 { 6.0 } else { 0.0 });
+                        ui.label(RichText::new(needs).weak().small());
+                    }
                     let is_marked = place == self.marked && entry.needs.is_none();
                     let mut button = egui::Button::selectable(is_marked, entry.name);
                     if let Some(list) = entry.inside {
@@ -134,9 +141,6 @@ impl ToolList {
                         let role = egui::Role::Button;
                         egui::WidgetInfo::selected(role, is_enabled, is_marked, entry.name)
                     });
-                    if let Some(needs) = entry.needs {
-                        ui.label(RichText::new(needs).weak().small());
-                    }
                     if is_marked && has_moved {
                         button.scroll_to_me(None);
                     }

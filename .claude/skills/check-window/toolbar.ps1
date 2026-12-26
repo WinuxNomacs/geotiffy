@@ -2,7 +2,7 @@
 # "Tool:" with its headings, a search in it, and a search for what the map has no layer for. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
-function Type-Text($text){ foreach($letter in $text.ToCharArray()){ [Shot]::Letter($h,$letter) }; Start-Sleep -Milliseconds 500 }
+function Type-Text($text){ foreach($letter in $text.ToCharArray()){ [Shot]::Key($h,[int][char]::ToUpper($letter)) }; Start-Sleep -Milliseconds 500 }
 try {
   Start-Sleep -Seconds 3
   $name=[IO.Path]::GetFileNameWithoutExtension($File)

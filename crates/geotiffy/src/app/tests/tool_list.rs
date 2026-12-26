@@ -110,4 +110,9 @@ fn a_tool_whose_layer_is_not_on_the_map_is_found_and_says_what_it_needs() {
     press(&mut window, egui::Key::Enter);
     press(&mut window, egui::Key::Escape);
     assert_eq!(tool(&window, "Tool:"), "Histogram");
+    // For several tools it is said once.
+    open_list(&mut window, "Tool:");
+    search(&mut window, "polygons");
+    assert!(is_listed(&window, "Rasterize") && is_listed(&window, "Voronoi polygons"));
+    window.get_by_label("Needs a layer of points, lines or polygons on the map.");
 }

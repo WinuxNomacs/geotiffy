@@ -140,6 +140,8 @@ geotiffy print survey.geotiffy "{feature.name}.pdf" --layout Fields   # an atlas
 
 Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each becomes a layer, which can be moved, hidden,
 renamed and made see-through. Layers in other coordinate systems are placed where they belong.
+A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
+rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
@@ -186,11 +188,11 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   layers of the map. It asks what the numbers are in (the coordinate system of the map, longitudes and latitudes, or an EPSG code), and
   says how many rows are points and whether they lie on the map before the layer is made. Rows that are no points are left out and
   counted under the layer. A project keeps how each table was read, and opens it without asking.
-  "Style" in the "..." menu of such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
+  "Style" under such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
   triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
   along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
-- "Background:" on the bar above the map chooses what shows where the layers have nothing to show: the grid, a sky, deep space,
+- "Background" in the menu "View" on the toolbar chooses what shows where the layers have nothing to show: the grid, a sky, deep space,
   a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a floor under the ground, and
   the stars lie all round. Geotiffy remembers the choice on each computer.
 - "3D" on the bar above the map shows it in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
@@ -199,13 +201,13 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   Home work too. "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
   the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, labels included, and projects keep it;
   `geotiffy picture --view` draws it without the window. A click on the ground
-  tells the values there, and "Measure length" and "Measure area" take their corners from the ground, with the results of the flat map for
+  tells the values there, and "Measure" takes its corners from the ground, with the results of the flat map for
   the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
 - In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them
   on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
   labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
   relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
-- "Table" in the "..." menu of a vector layer opens the panel "Table" below the map, with a row for each feature. A click on the title of a
+- "Table" under a vector layer opens the panel "Table" below the map, with a row for each feature. A click on the title of a
   column sorts by it, and a second click from the end; the line below sums the column up: how many features have an entry, how many
   different ones, the lowest, highest, mean, median and sum of numbers, the most common texts. An expression such as
   `field = 'south' and $area > 1000` ([the language](docs/command-line.md#expressions)) selects features, or with "Filter" leaves only
@@ -215,7 +217,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
   that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
   a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
-- "Edit" in the "..." menu of a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
+- "Edit" under a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
   share one undo. In the table, a double-click on a cell changes it, a right click on
   the title of a column renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
   what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
@@ -232,7 +234,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   into the layer being edited, this one or another, with the values of the columns of the same name. "New layer" in the "..." menu of the
   panel "Layers" makes an empty GeoPackage, GeoJSON (in degrees) or Shapefile (which starts with the column "id") for one kind of shape or
   any, in the coordinate system of the map, and opens it to be edited.
-- "Analyse" in the "..." menu of a vector layer opens the shape tools ("Tool: Shape tools"). "Buffer", "Dissolve" (by the values of
+- "Analyse" under a vector layer opens the shape tools ("Tool: Shape tools"). "Buffer", "Dissolve" (by the values of
   columns, or all into one), "Hull" (convex or concave, around each feature, all, or those of the same values), "Centroids" (or a point
   inside each shape), "Simplify" (borders that polygons share stay shared), "Densify", "Polygons to lines", "Lines to polygons", "Parts"
   and "Fix shapes" write a new file, from all the features or only the selected ones, that becomes a layer. Distances are in metres for a
@@ -254,7 +256,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - The shape tools "Values at points", "Statistics in polygons" and "Heights from a raster" give features the values of a raster layer:
   the value at each point, numbers about the pixels in each polygon (mean, median, most common value, the share of each class and
   others), or the height of the ground on each corner, with corners along the edges so that a line follows it.
-- Click to see the values of every layer at that place. "Measure length" and "Measure area" measure on the curved earth, not on
+- Click to see the values of every layer at that place. "Measure" on the toolbar measures a length or an area on the curved earth, not on
   the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
 - "Scales" in the "..." menu of a layer draws it only between a closest and a farthest scale, typed or taken from the map as it is shown;
   projects keep them.
@@ -264,10 +266,10 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   opacity and style, to be brought back with a click. Projects keep both, and `geotiffy picture --theme NAME` draws a theme.
 - "Split" on the toolbar shows a second view of the map, beside or below, each in 2D or in 3D and with a map theme of its own. The views
   can follow each other, so that a flat map beside a 3D view shows where its camera is. Projects keep them.
-- "Bookmarks" on the toolbar keeps the place of the view in use under a name, its camera too in 3D, to go back to with a click; projects
-  keep them, and `geotiffy picture --bookmark NAME` draws one. "Whole map" shows every layer small, with the place of each view on it,
+- "Bookmarks" in the menu "View" on the toolbar keeps the place of the view in use under a name, its camera too in 3D, to go back to with a click; projects
+  keep them, and `geotiffy picture --bookmark NAME` draws one. "Whole map" in the same menu shows every layer small, with the place of each view on it,
   and a click or a drag there moves the view in use.
-- "Decorations" on the toolbar puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
+- "Decorations" in the menu "View" puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
   corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
 - "Layouts" on the toolbar makes pages of paper to print, in the place of the map: maps of a view, a bookmark or an area of their own, with
   their legends, scale bars, north arrows, texts and pictures. Each is drawn on the page as it will print. "Add:" and a drag on the page
@@ -280,7 +282,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   page shown. Pages show the files as they are saved, and the layers with edits that are not saved are named.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
   shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
-- "Style" in the "..." menu of a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
+- "Style" under a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
   one of 15 colour ramps, or the palette of the file. The values at which the first and the last colour begin come from the
   whole file or from what the map shows, with or without outliers, or are typed in, or dragged on the histogram of the band
   while the map follows. Below each layer a legend shows what its colours stand for.
@@ -297,13 +299,13 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   that stand for no data.
 - "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
   be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
-- "Export" in the "..." menu of a layer makes a new file from it, a GeoTIFF or another kind ("Format:"): the whole, a part drawn on the map or typed in, or the
+- "Export" under a layer makes a new file from it, a GeoTIFF or another kind ("Format:"): the whole, a part drawn on the map or typed in, or the
   inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression,
   or on the pixels of another layer ("Grid:"), so that two surveys can be compared pixel by pixel.
   The panel shows how large the result will be before anything is written, and the new file becomes a layer.
 - The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
   It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
-- "Analyse" in the "..." menu of a layer shows how often its values occur (a histogram), the values along a line drawn on the
+- "Analyse" under a layer shows how often its values occur (a histogram), the values along a line drawn on the
   map, for several layers at once, or how many pixels and how much ground each value covers. Charts are in a panel below
   the map. The numbers can be saved as CSV, for spreadsheets.
 - "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
@@ -343,7 +345,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
   to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
   which leave out those without data. A formula, and the terrain and statistics below, can also be a live layer on the map instead
-  of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" in its "..." menu writes it.
+  of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" under it writes it.
   Projects keep live layers, and Python makes them too.
   "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and
   satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
@@ -357,7 +359,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   as an index line, and can leave out the tiny rings that noise makes. "Polygons" draws a
   polygon around each patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small
   ones. "Colours of the style" writes a layer as it looks on the map, in full resolution.
-- "Edit" in the "..." menu of a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
+- "Edit" under a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
   a brush paints, or that another layer marks, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
   surface; "Smooth what is filled" evens out the seams in large areas), levelled to the ground around them (a plane through it, or its
   lowest, for a building on a slope), copied from another layer (a patch from another survey, which can meet the heights at its
