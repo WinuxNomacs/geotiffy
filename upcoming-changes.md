@@ -1341,6 +1341,17 @@ The draft above was checked against the code on 2026-12-26: its counts hold (28 
 No decision is open for this part.
 
 1. **Before anything changes:** the clicks and fields of the six jobs are counted in the real window, on synthetic files, and written here.
+   Done on 2026-12-26, with `make_jobs.py` and `jobs.ps1` of the skill `check-window`. From the layers on the map to the file, with every
+   setting left as it is where that works; a choice from a list is two clicks, and naming files is counted apart:
+
+   | Job | Clicks | Fields | Files named | Ends in |
+   | --- | --- | --- | --- | --- |
+   | Compare two surveys, lined up first | 16 | 0 | 2 | CSV, no report |
+   | Clean to bare ground | 13 | 0 | 2 | GeoTIFF |
+   | Contours and sections for CAD | 13 | 0 | 2 | two DXF files |
+   | A page for the client | 12 | 1 | 1 | PDF |
+   | Measure stockpiles | 10 | 1 | 1 | report |
+   | Check accuracy | 5 | 0 | 1 | CSV, no report |
 2. **The chosen layer.** There is none today: each panel has its own. A click on the name of a row chooses it, and a layer just opened is chosen. Kept
    in the window, not in projects.
    - The panel "Style" follows the chosen layer. "Analyse", "Edit" and "Export" hold forms that may be half filled in, so they change only when
