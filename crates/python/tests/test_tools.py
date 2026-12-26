@@ -339,8 +339,8 @@ def test_every_way_to_store_reaches_the_file(hills, heights, tmp_path):
     geotiffy.open(tmp_path / "photo.tif").convert(tmp_path / "webp.tif", compression="webp", quality=20)
     geotiffy.open(tmp_path / "photo.tif").convert(tmp_path / "exact.tif", compression="webp-lossless")
     assert geotiffy.open(tmp_path / "webp.tif").compression == "WEBP"
-    assert not same(tmp_path / "webp.tif", photo)
-    assert same(tmp_path / "exact.tif", photo)
+    assert not np.array_equal(geotiffy.open(tmp_path / "webp.tif").read(None, raw=True), photo)
+    assert np.array_equal(geotiffy.open(tmp_path / "exact.tif").read(None, raw=True), photo)
     raster.convert(tmp_path / "cog.tif", layout="cog")
     # What such a file says about itself at its start.
     assert b"LAYOUT=IFDS_BEFORE_DATA" in (tmp_path / "cog.tif").read_bytes()[:200]
