@@ -68,7 +68,7 @@ fn a_rectangle_drawn_on_the_map_is_exported() {
     assert!(app(&mut window).identified.is_some());
     click(&mut window, "Draw again");
     assert!(app(&mut window).exporting.making.is_drawing());
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(!app(&mut window).exporting.making.is_drawing());
     wait(&mut window, "what will be made", is_quiet);
 }

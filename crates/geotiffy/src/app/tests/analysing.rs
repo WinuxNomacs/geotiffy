@@ -101,12 +101,12 @@ fn a_profile_shows_the_layers_with_heights_along_a_drawn_line() {
 fn one_tool_at_a_time_takes_the_clicks_on_the_map() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     analyse(&mut window, "map");
     choose(&mut window, "Tool:", "Profile along a line");
     assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).analysing.is_drawing());
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(!app(&mut window).analysing.is_drawing());
     click(&mut window, "Draw a line");
     open_panel(&mut window, "map", "Export");
@@ -479,7 +479,7 @@ fn a_drawn_area_is_kept_of_what_is_calculated() {
     click(&mut window, "Draw again");
     assert_eq!(is_drawing(&mut window), [false, true]);
     click(&mut window, "Close the panel Export");
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert_eq!(is_drawing(&mut window), [false, false]);
     click(&mut window, "Draw again");
     choose(&mut window, "Tool:", "Histogram");
@@ -1411,7 +1411,7 @@ fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
 fn a_volume_is_measured_inside_a_drawn_outline() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     use_tool(&mut window, "map", "Volume");
     // The outline can be drawn at once.
     assert!(app(&mut window).here.measuring.is_none());

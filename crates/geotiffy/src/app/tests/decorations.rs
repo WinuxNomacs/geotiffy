@@ -8,17 +8,9 @@ fn hills() -> (TempDir, PathBuf) {
     file(|path| test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0)))
 }
 
-/// Opens or closes the panel with the button of the toolbar, which has the name of the panel's title.
+/// Opens or closes the panel with its entry in the menu "View".
 fn toggle_panel(window: &mut Window) {
-    let is_button = |node: &egui_kittest::Node<'_>| {
-        node.accesskit_node().role() == egui::accesskit::Role::Button
-    };
-    window
-        .get_all_by_label("Decorations")
-        .find(is_button)
-        .unwrap()
-        .click();
-    window.run_steps(4);
+    from_menu(window, "View", "Decorations");
 }
 
 fn decorations(window: &mut Window) -> Decorations {

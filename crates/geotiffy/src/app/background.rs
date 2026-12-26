@@ -1,9 +1,12 @@
 //! What shows behind the layers where the map has nothing to show: on the 2D map here, in the 3D view by `fs_sky` in
 //! `crates/scene/src/scene.wgsl`. It belongs to the window, not to the map: it stays still when the map moves.
 
-use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use eframe::egui::containers::menu::{MenuConfig, SubMenuButton};
+use eframe::egui::{
+    Color32, Mesh, Painter, PopupCloseBehavior, Pos2, Rect, Stroke, Ui, pos2, vec2,
+};
 
-use super::{panels, scene3d};
+use super::panels::name;
 
 /// The backgrounds to choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,32 +114,30 @@ fn colour_of(text: &str) -> Option<Color32> {
 }
 
 /// The list "Background:" on the toolbar of the map, with a button for the colour of one's own when it is chosen.
+/// The entry "Background" of a menu. It stays open while backgrounds are tried.
 pub fn choose(ui: &mut Ui, background: &mut Background) {
-    scene3d::keep_together(ui, 230.0);
-    // In a row of their own, so that the label stays level with the list when they begin a row of the toolbar.
-    ui.horizontal(|ui| {
-        let label = ui.label("Background:");
-        egui::ComboBox::from_id_salt("background")
-            .selected_text(background.kind.name())
-            .show_ui(ui, |ui| {
-                for kind in Kind::ALL {
-                    let entry = ui.selectable_value(&mut background.kind, kind, kind.name());
-                    entry.on_hover_text(kind.hint());
-                }
-            })
-            .response
-            .labelled_by(label.id)
-            .on_hover_text(
-                "What shows behind the layers where they have nothing to show, on the map and in 3D",
-            );
-        if background.kind == Kind::Colour {
-            let [red, green, blue, _] = background.colour.to_array();
-            let mut colour = [red, green, blue];
-            let button = ui.color_edit_button_srgb(&mut colour);
-            panels::name(&button, "Colour of the background");
-            background.colour = Color32::from_rgb(colour[0], colour[1], colour[2]);
+    let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    let menu = SubMenuButton::new("Background").config(stays).ui(ui, |ui| {
+        for kind in Kind::ALL {
+            let entry = ui.selectable_value(&mut background.kind, kind, kind.name());
+            entry.on_hover_text(kind.hint());
         }
     });
+    menu.0.on_hover_text(
+        "What shows behind the layers where they have nothing to show, on the map and in 3D",
+    );
+}
+
+/// The colour of one's own, while that is the background.
+pub fn choose_colour(ui: &mut Ui, background: &mut Background) {
+    if background.kind == Kind::Colour {
+        let [red, green, blue, _] = background.colour.to_array();
+        let mut colour = [red, green, blue];
+        let button = ui.color_edit_button_srgb(&mut colour);
+        name(&button, "Colour of the background");
+        button.on_hover_text("The colour of the background");
+        background.colour = Color32::from_rgb(colour[0], colour[1], colour[2]);
+    }
 }
 
 pub fn draw(painter: &Painter, window: Rect, background: Background, is_dark: bool) {

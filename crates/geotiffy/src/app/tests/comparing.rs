@@ -335,7 +335,7 @@ fn clicks_on_the_line_reach_the_map_and_its_tools() {
     window.run_steps(2);
     assert!(app(&mut window).here.pointer.is_some());
 
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     let aside = on_line + vec2(60.0, 0.0);
     for place in [on_line, aside] {
         drag(&mut window, place, place);

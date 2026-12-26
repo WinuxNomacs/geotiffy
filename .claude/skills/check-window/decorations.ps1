@@ -12,7 +12,7 @@ function Enter-Text($field,$text){ $type=New-Object Windows.Automation.PropertyC
   $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -Milliseconds 500; "entered $text" }
 try {
   Start-Sleep -Seconds 3
-  Press 'Decorations'; [Shot]::Save($h, "$Out\decorations-panel.png")
+  Press 'View'; Press 'Decorations'; [Shot]::Save($h, "$Out\decorations-panel.png")
   Press 'Title'; Enter-Text 'Text of the title' 'Hills'
   Press 'North arrow'
   Press 'Scale bar'; Choose 'Units of the scale bar' 'Imperial'

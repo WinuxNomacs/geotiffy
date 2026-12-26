@@ -103,7 +103,7 @@ fn the_scene_shows_the_heights_under_a_sky_and_says_how_high_the_pointer_is() {
     let floor = pixel(&mut window, beyond);
     assert!(floor.0.iter().take(3).all(|part| *part < 110), "{floor:?}");
     // Under the sky, grey.
-    choose(&mut window, "Background:", "Sky");
+    choose_background(&mut window, "Sky");
     let sky = pixel(&mut window, beyond);
     assert!(
         sky.0[0].abs_diff(133) < 4 && sky.0[2].abs_diff(148) < 4,
@@ -111,12 +111,12 @@ fn the_scene_shows_the_heights_under_a_sky_and_says_how_high_the_pointer_is() {
     );
     assert!(pixel(&mut window, canvas.center()) != sky);
     // Plain is as dark as the window, and a colour of one's own is that colour.
-    choose(&mut window, "Background:", "Plain");
+    choose_background(&mut window, "Plain");
     assert_eq!(pixel(&mut window, beyond).0, [22, 24, 29, 255]);
     window.ctx.set_theme(egui::Theme::Light);
     window.run_steps(2);
     assert_eq!(pixel(&mut window, beyond).0, [236, 239, 243, 255]);
-    choose(&mut window, "Background:", "Colour");
+    choose_background(&mut window, "Colour");
     app(&mut window).background.colour = egui::Color32::from_rgb(120, 40, 40);
     window.run_steps(2);
     assert_eq!(pixel(&mut window, beyond).0, [120, 40, 40, 255]);
@@ -313,7 +313,7 @@ fn measuring_on_the_ground_gives_what_the_flat_map_gives_for_the_same_places() {
     let (_folder, mut window) = hills_in_3d();
     let canvas = app(&mut window).here.canvas;
     let measure = |window: &mut Window, tool: &str| {
-        click(window, tool);
+        from_menu(window, "Measure on the map", tool);
         let corners = [vec2(-120.0, 60.0), vec2(30.0, 130.0), vec2(150.0, 40.0)];
         let corners = corners.map(|by| canvas.center() + by);
         for at in corners {

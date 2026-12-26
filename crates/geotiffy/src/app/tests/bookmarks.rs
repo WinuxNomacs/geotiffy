@@ -15,17 +15,9 @@ pub(super) fn type_name(window: &mut Window, name: &str) {
     window.run_steps(2);
 }
 
-/// Opens or closes the panel with the button of the toolbar, which has the name of the panel's title.
+/// Opens or closes the panel with its entry in the menu "View".
 pub(super) fn toggle_panel(window: &mut Window) {
-    let is_button = |node: &egui_kittest::Node<'_>| {
-        node.accesskit_node().role() == egui::accesskit::Role::Button
-    };
-    window
-        .get_all_by_label("Bookmarks")
-        .find(is_button)
-        .unwrap()
-        .click();
-    window.run_steps(4);
+    from_menu(window, "View", "Bookmarks");
 }
 
 fn bookmarks(window: &mut Window) -> Vec<String> {

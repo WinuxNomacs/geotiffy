@@ -861,11 +861,11 @@ fn overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round() {
 fn drawing_for_an_edit_ends_other_tools_and_ends_with_the_panel() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open_to_edit(&path);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     choose(&mut window, "Change:", "A drawn rectangle");
     assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).editing.is_drawing());
-    click(&mut window, "Measure area");
+    from_menu(&mut window, "Measure on the map", "Measure area");
     assert!(!app(&mut window).editing.is_drawing());
     click(&mut window, "Draw it on the map");
     assert!(app(&mut window).editing.is_drawing() && app(&mut window).here.measuring.is_none());
@@ -1229,9 +1229,9 @@ fn a_brush_paints_each_stroke_as_one_edit_and_the_left_button_does_not_move_the_
     assert!(!is_enabled(&window, "Undo"));
 
     // Another tool puts the brush down, and so does closing the panel.
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(app(&mut window).brush().is_none());
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     choose(&mut window, "Change:", "A brush");
     assert!(app(&mut window).brush().is_some());
     click(&mut window, "Close the panel Edit");

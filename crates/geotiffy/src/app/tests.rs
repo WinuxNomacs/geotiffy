@@ -232,6 +232,22 @@ fn open_panel(window: &mut Window, layer: &str, panel: &str) {
     click(window, &format!("{panel} of {layer}"));
 }
 
+/// Presses an entry in a menu of the toolbar. The title of a panel can say the same.
+fn from_menu(window: &mut Window, menu: &str, entry: &str) {
+    click(window, menu);
+    let entries = window.query_all_by_role_and_label(egui::Role::Button, entry);
+    entries.last().unwrap().click();
+    window.run_steps(4);
+}
+
+fn choose_background(window: &mut Window, background: &str) {
+    from_menu(window, "View", "Background");
+    click(window, background);
+    // The menu stays open, to try others.
+    window.key_press(egui::Key::Escape);
+    window.run_steps(4);
+}
+
 #[derive(Debug)]
 struct Dropped(PathBuf);
 

@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Rect, RichText, Ui, vec2};
+use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers, Popup, Rect, RichText, Ui, vec2};
 use geotiffy_core::{Area, FINEST_LEVEL, LayerData, LayerId, Styled};
 
 use super::about::About;
 use super::measuring::{Kind, Measuring};
+use super::panels::name;
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
 use super::views::Split;
@@ -16,6 +17,25 @@ use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, labels, meas
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
+
+/// The panels that the menu "View" opens and closes.
+const VIEW_PANELS: [(&str, usize, &str); 3] = [
+    (
+        "Bookmarks",
+        super::BOOKMARKS,
+        "Places kept under names, to go back to",
+    ),
+    (
+        "Whole map",
+        super::WHOLE_MAP,
+        "Every layer, small, with the place of each view on it",
+    ),
+    (
+        "Decorations",
+        super::DECORATIONS,
+        "A scale bar, a north arrow, a grid, a title and a note over the map",
+    ),
+];
 
 impl App {
     /// The views of the map, with what lies over them all: the toolbar, the credits, the messages.
@@ -753,7 +773,6 @@ impl App {
     }
 
     fn show_buttons(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
-        let context = ui.ctx().clone();
         let button = |ui: &mut Ui, text: &str, is_possible: bool, hint: &str| {
             ui.add_enabled(is_possible, egui::Button::new(text))
                 .on_hover_text(hint)
@@ -771,16 +790,6 @@ impl App {
                 None => self.here.view = Some(View::of(&all, self.here.canvas.size())),
             }
         }
-        let top = (self.map.layers().iter())
-            .find(|layer| layer.is_visible && self.position(layer.id()).is_some())
-            .map(|layer| layer.id());
-        let hint = "One pixel of the top layer for each pixel of the screen";
-        if button(ui, "Actual size", top.is_some(), hint)
-            && let Some(top) = top
-        {
-            self.show_actual_size(top, &context);
-        }
-        ui.separator();
         let can_go_back = self.here.history.can_go_back();
         if button(ui, "Back", can_go_back, "The view before this one")
             && let Some(view) = &mut self.here.view
@@ -793,93 +802,37 @@ impl App {
         {
             self.here.history.forward(view);
         }
-        let is_open = self.panels_open[super::BOOKMARKS];
-        let bookmarks = egui::Button::new("Bookmarks").selected(is_open);
-        if (ui.add(bookmarks))
-            .on_hover_text("Places kept under names, to go back to")
-            .clicked()
-        {
-            self.toggling = Some(super::BOOKMARKS);
-        }
-        let is_open = self.panels_open[super::WHOLE_MAP];
-        let whole = egui::Button::new("Whole map").selected(is_open);
-        if (ui.add(whole))
-            .on_hover_text("Every layer, small, with the place of each view on it")
-            .clicked()
-        {
-            self.toggling = Some(super::WHOLE_MAP);
-        }
-        let is_open = self.panels_open[super::DECORATIONS];
-        let decorations = egui::Button::new("Decorations").selected(is_open);
-        if (ui.add(decorations))
-            .on_hover_text("A scale bar, a north arrow, a grid, a title and a note over the map")
-            .clicked()
-        {
-            self.toggling = Some(super::DECORATIONS);
-        }
+        // What works on the map waits while the page "Layouts" is in its place.
+        let has_map = !self.designer.is_open;
+        self.show_3d_button(ui, has_map);
+        let has_view = has_map && self.here.view.is_some();
+        let split = egui::Button::new("Split").selected(self.second.is_some());
+        let split = ui.add_enabled(has_view, split);
+        Popup::menu(&split).show(|ui| self.show_split_menu(ui));
+        split.on_hover_text("Show a second view of the map, beside or below this one");
+        ui.separator();
+        let measure = egui::Button::new("Measure").selected(self.here.measuring.is_some());
+        let measure = ui.add_enabled(has_view, measure);
+        // Panels have a button "Measure" too.
+        name(&measure, "Measure on the map");
+        Popup::menu(&measure).show(|ui| self.show_measure_menu(ui));
+        measure.on_hover_text("Measure a length or an area on the map");
         let layouts = egui::Button::new("Layouts").selected(self.designer.is_open);
         let hint =
             "Pages to print: maps with their legends, scale bars, north arrows, texts and pictures";
         if ui.add(layouts).on_hover_text(hint).clicked() {
             self.designer.is_open = !self.designer.is_open;
         }
-        // What works on the map waits while the page "Layouts" is in its place.
-        if self.designer.is_open {
-            ui.disable();
+        let mut panels = VIEW_PANELS.iter();
+        let is_on = panels.any(|(_, panel, _)| self.panels_open[*panel]);
+        let view = ui.add(egui::Button::new("View").selected(is_on));
+        Popup::menu(&view).show(|ui| self.show_view_menu(ui));
+        view.on_hover_text("Bookmarks, a small map of everything, decorations and the background");
+        background::choose_colour(ui, &mut self.background);
+        if has_map && self.here.scene.is_some() {
+            ui.separator();
+            self.show_3d_settings(ui);
         }
-        ui.separator();
-        for (text, kind, hint) in [
-            (
-                "Measure length",
-                Kind::Length,
-                "Click along a line on the map",
-            ),
-            (
-                "Measure area",
-                Kind::Area,
-                "Click around an area on the map",
-            ),
-        ] {
-            let is_chosen = (self.here.measuring.as_ref()).is_some_and(|it| it.kind == kind);
-            let button = egui::Button::new(text).selected(is_chosen);
-            let button = ui
-                .add_enabled(self.here.view.is_some(), button)
-                .on_hover_text(hint);
-            if button.clicked() {
-                self.here.measuring = (!is_chosen).then(|| Measuring::new(kind));
-                self.stop_drawing_but(None);
-            }
-        }
-        ui.separator();
-        background::choose(ui, &mut self.background);
-        ui.separator();
-        let hint = "Show a second view of the map, beside or below this one";
-        let menu = ui.add_enabled_ui(self.here.view.is_some(), |ui| {
-            ui.menu_button("Split", |ui| {
-                for (text, split, hint) in [
-                    (
-                        "Beside",
-                        Split::Beside,
-                        "Two views of the map, side by side",
-                    ),
-                    (
-                        "Below",
-                        Split::Below,
-                        "Two views of the map, one above the other",
-                    ),
-                ] {
-                    let is_chosen = (self.second.as_ref()).is_some_and(|it| it.split == split);
-                    let button = egui::Button::new(text).selected(is_chosen);
-                    if ui.add(button).on_hover_text(hint).clicked() {
-                        self.split(split);
-                        ui.close();
-                    }
-                }
-            })
-        });
-        menu.inner.response.on_hover_text(hint);
-        ui.separator();
-        self.show_3d_tools(ui);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);
         if self.moving.is_some()
             || self.saving.as_ref().is_some_and(is_writing)
@@ -892,6 +845,66 @@ impl App {
         {
             ui.spinner();
         }
+    }
+
+    fn show_split_menu(&mut self, ui: &mut Ui) {
+        for (text, split, hint) in [
+            (
+                "Beside",
+                Split::Beside,
+                "Two views of the map, side by side",
+            ),
+            (
+                "Below",
+                Split::Below,
+                "Two views of the map, one above the other",
+            ),
+        ] {
+            let is_chosen = (self.second.as_ref()).is_some_and(|it| it.split == split);
+            let button = egui::Button::new(text).selected(is_chosen);
+            if ui.add(button).on_hover_text(hint).clicked() {
+                self.split(split);
+            }
+        }
+    }
+
+    fn show_measure_menu(&mut self, ui: &mut Ui) {
+        for (text, kind, hint) in [
+            ("Length", Kind::Length, "Click along a line on the map"),
+            ("Area", Kind::Area, "Click around an area on the map"),
+        ] {
+            let is_chosen = (self.here.measuring.as_ref()).is_some_and(|it| it.kind == kind);
+            let button = ui.add(egui::Button::new(text).selected(is_chosen));
+            name(&button, &format!("Measure {}", text.to_lowercase()));
+            if button.on_hover_text(hint).clicked() {
+                self.here.measuring = (!is_chosen).then(|| Measuring::new(kind));
+                self.stop_drawing_but(None);
+            }
+        }
+    }
+
+    /// What is needed less often.
+    fn show_view_menu(&mut self, ui: &mut Ui) {
+        let top = (self.map.layers().iter())
+            .find(|layer| layer.is_visible && self.position(layer.id()).is_some())
+            .map(|layer| layer.id());
+        let actual = ui.add_enabled(top.is_some(), egui::Button::new("Actual size"));
+        let hint = "One pixel of the top layer for each pixel of the screen";
+        if actual.on_hover_text(hint).clicked()
+            && let Some(top) = top
+        {
+            let context = ui.ctx().clone();
+            self.show_actual_size(top, &context);
+        }
+        for (text, panel, hint) in VIEW_PANELS {
+            let button = egui::Button::new(text).selected(self.panels_open[panel]);
+            if ui.add(button).on_hover_text(hint).clicked() {
+                self.toggling = Some(panel);
+            }
+        }
+        ui.add_enabled_ui(!self.designer.is_open, |ui| {
+            background::choose(ui, &mut self.background);
+        });
     }
 
     fn show_messages(&mut self, context: &egui::Context, window: Rect) {

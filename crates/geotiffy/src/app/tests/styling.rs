@@ -267,7 +267,7 @@ fn a_range_from_the_view_stays_until_it_is_asked_for_again() {
     open_panel(&mut window, "map", "Style");
     choose(&mut window, "Range:", "Lowest to highest");
     let whole = range(&mut window, 0);
-    click(&mut window, "Actual size");
+    from_menu(&mut window, "View", "Actual size");
     app(&mut window).here.view.as_mut().unwrap().scale /= 10.0;
     click(&mut window, "In what the map shows");
     wait(&mut window, "the range", is_quiet);
