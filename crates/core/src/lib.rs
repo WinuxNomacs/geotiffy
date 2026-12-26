@@ -7,6 +7,7 @@ mod areas;
 mod around;
 mod basemap;
 mod bookmark;
+mod canvas;
 mod change;
 mod classes;
 mod colouring;

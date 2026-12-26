@@ -1,11 +1,11 @@
 //! Contour lines over the colours of a raster on a map. Each picture reads the values of the band where it lies and a little
 //! around it, so that the lines of pictures side by side meet at their edges.
 
+use crate::canvas::{Canvas, Pixels};
 use crate::contours::{Levels, trace};
 use crate::error::Result;
 use crate::feature_colours::Quantity;
 use crate::identify::number_text;
-use crate::ink::Ink;
 use crate::labels::{Label, Labels, along_lines};
 use crate::picture::Picture;
 use crate::placed::{Area, PlacedRaster};
@@ -42,13 +42,24 @@ impl PlacedRaster {
     /// as wide.
     pub fn draw_contours(&self, picture: &mut Picture, style: &Style, area: Area) -> Result<()> {
         let (width, height) = (picture.width, picture.height);
+        let mut canvas = Pixels::new(&mut picture.rgba, width, height);
+        self.draw_contours_on(&mut canvas, style, area, (width, height))
+    }
+
+    /// The same on a canvas of `width` by `height` pixels.
+    pub(crate) fn draw_contours_on(
+        &self,
+        canvas: &mut impl Canvas,
+        style: &Style,
+        area: Area,
+        (width, height): (usize, usize),
+    ) -> Result<()> {
         let Some(interval) = self.contour_interval(style, area.width() / width as f64)? else {
             return Ok(());
         };
         let lines = style.contours.as_ref().expect("it has contour lines");
         // Enough for half the width of a heavier line, and the pixel beyond.
         let border = (lines.width * lines.scale + 2.0).ceil() as usize;
-        let mut ink = Ink::new(width, height);
         let every = Levels::Every {
             interval,
             base: 0.0,
@@ -67,13 +78,13 @@ impl PlacedRaster {
                 } * lines.scale;
                 let at = |(x, y): (f64, f64)| (x as f32, y as f32);
                 for &[from, to] in line.array_windows() {
-                    ink.line(at(from), at(to), wide);
+                    canvas.line(at(from), at(to), wide);
                 }
             },
         )?;
         // Too many lines in so little room would take long: none are drawn.
         if is_drawn {
-            ink.print(&mut picture.rgba, lines.colour);
+            canvas.lay(lines.colour, 1.0);
         }
         Ok(())
     }
