@@ -888,6 +888,10 @@ Decided by the user, 2026-12-26:
 
 Progress (on `maps-for-print-5`):
 - Planned, 2026-12-26, with the user's four decisions.
+- **Built and tested, 2026-12-26: step 1, the canvas split.** `crates/core/src/canvas.rs`: the trait `Canvas` (sides and fills, lines,
+  the edges of letters, letters, laying down) and `Pixels`, today's ink, with the tile's cutting of sides moved into it unchanged. The
+  walk of features (`PlacedFeatures::draw_on`), contour lines (`draw_contours_on`) and labels (`Labels::draw_on`) draw on it. All 1072
+  tests of the core pass unchanged; the timing of a million corners is as on `main` (polygons, all of them: 40.6 ms here, 40.8 there).
 
 ## Planning: the map, arranged
 
