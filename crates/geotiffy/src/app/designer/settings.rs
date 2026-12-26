@@ -264,11 +264,11 @@ impl App {
                     }
                 });
             name_list(&list.response, "Order of the pages");
-            ui.add_enabled(
-                atlas.order.is_some(),
-                egui::Checkbox::new(&mut atlas.descending, "Highest first"),
-            );
         });
+        // On a line of its own: beside the list, it is wider than the column.
+        if atlas.order.is_some() {
+            ui.checkbox(&mut atlas.descending, "Highest first");
+        }
         ui.horizontal(|ui| {
             ui.label("Other features:");
             let list = egui::ComboBox::from_id_salt("atlas others")
