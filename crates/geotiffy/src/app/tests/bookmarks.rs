@@ -7,7 +7,7 @@ fn hills() -> (TempDir, PathBuf) {
 }
 
 /// Types a name into the field that has the keys, and ends it.
-fn type_name(window: &mut Window, name: &str) {
+pub(super) fn type_name(window: &mut Window, name: &str) {
     window.key_press_modifiers(Modifiers::COMMAND, Key::A);
     window.event(egui::Event::Text(name.into()));
     window.step();
@@ -16,7 +16,7 @@ fn type_name(window: &mut Window, name: &str) {
 }
 
 /// Opens or closes the panel with the button of the toolbar, which has the name of the panel's title.
-fn toggle_panel(window: &mut Window) {
+pub(super) fn toggle_panel(window: &mut Window) {
     let is_button = |node: &egui_kittest::Node<'_>| {
         node.accesskit_node().role() == egui::accesskit::Role::Button
     };

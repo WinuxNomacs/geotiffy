@@ -45,7 +45,7 @@ pub enum Drawn<'a> {
 const STRIP: usize = 4 * 1024 * 1024;
 
 /// The most pixels in the whole picture: 400 MB of memory.
-const MOST_PIXELS: usize = 100 * 1000 * 1000;
+pub(crate) const MOST_PIXELS: usize = 100 * 1000 * 1000;
 
 /// Draws rasters over each other, the first one at the bottom. Where there is no data the picture is see-through.
 pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Result<Drawing> {
@@ -103,7 +103,8 @@ impl Drawn<'_> {
                     let Some(interval) = interval else {
                         return Ok(None);
                     };
-                    let size = ContourLines::LABEL_SIZE;
+                    let scale = style.contours.as_ref().map_or(1.0, |lines| lines.scale);
+                    let size = ContourLines::LABEL_SIZE * scale;
                     raster.contour_labels(style, interval, area, (width, height), size)
                 };
                 labels().map_err(|error: Error| {

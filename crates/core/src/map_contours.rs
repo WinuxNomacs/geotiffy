@@ -24,9 +24,9 @@ impl PlacedRaster {
         let Some(range) = self.band_range(band, &style.finish)? else {
             return Ok(None);
         };
-        // Across the raster, in pixels of the picture.
+        // Across the raster, in points of the picture.
         let extent = self.extent();
-        let across = extent.width().max(extent.height()) / pixel;
+        let across = extent.width().max(extent.height()) / (pixel * f64::from(lines.scale));
         let span = range.high() - range.low();
         if !(span > 0.0 && across.is_finite() && across > 0.0) {
             return Ok(None);
@@ -47,7 +47,7 @@ impl PlacedRaster {
         };
         let lines = style.contours.as_ref().expect("it has contour lines");
         // Enough for half the width of a heavier line, and the pixel beyond.
-        let border = (lines.width + 2.0).ceil() as usize;
+        let border = (lines.width * lines.scale + 2.0).ceil() as usize;
         let mut ink = Ink::new(width, height);
         let every = Levels::Every {
             interval,
@@ -64,7 +64,7 @@ impl PlacedRaster {
                 let wide = match number % ContourLines::HEAVIER == 0 {
                     true => 2.0 * lines.width,
                     false => lines.width,
-                };
+                } * lines.scale;
                 let at = |(x, y): (f64, f64)| (x as f32, y as f32);
                 for &[from, to] in line.array_windows() {
                     ink.line(at(from), at(to), wide);

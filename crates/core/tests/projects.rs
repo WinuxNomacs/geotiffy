@@ -141,7 +141,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 9.into()),
+            changed(&|it| it["geotiffy_project"] = 10.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -915,6 +915,7 @@ fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_doe
         themes: Vec::new(),
         bookmarks: Vec::new(),
         decorations: Default::default(),
+        layouts: Vec::new(),
     };
     let mut other = project.layers[0].style().unwrap().clone();
     let Colours::Ramp { ramp, .. } = &mut other.colours else {

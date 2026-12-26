@@ -99,6 +99,10 @@ impl App {
                             && let Some(kept) =
                                 self.bookmarks.iter_mut().find(|it| it.name == bookmark)
                         {
+                            // The map items of the layouts that show it follow it.
+                            for layout in &mut self.layouts {
+                                layout.rename_bookmark(&bookmark, &new);
+                            }
                             kept.name = new;
                         }
                         self.bookmark_renaming = None;

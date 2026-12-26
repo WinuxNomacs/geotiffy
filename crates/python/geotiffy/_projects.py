@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import operator
 import os
@@ -17,6 +18,7 @@ from . import _engine
 from ._basics import Bounds, Path, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
 from ._decorations import Decorations
+from ._layouts import Layout, to_layouts
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
 from ._raster import Raster, Statistic, Terrain, to_over, to_pixels, to_sides, to_within
 
@@ -518,6 +520,7 @@ class Project:
         themes: Mapping[str, Theme] | None = None,
         bookmarks: Mapping[str, Bookmark] | None = None,
         decorations: Decorations | None = None,
+        layouts: Mapping[str, Layout] | None = None,
     ) -> None:
         """
         layers: from the top down, and groups of them. `layers` is then the list of all layers, also those in groups, and
@@ -530,6 +533,7 @@ class Project:
         themes: map themes by their names, as `themes` keeps them.
         bookmarks: places by their names, as `bookmarks` keeps them.
         decorations: what is drawn over the map, as `decorations` keeps it.
+        layouts: pages to print by their names, as `layouts` keeps them.
         """
         self.layers: list[Layer] = []
         self.groups: list[Group] = []
@@ -542,6 +546,9 @@ class Project:
         self.themes: dict[str, Theme] = dict(themes or {})
         self.bookmarks: dict[str, Bookmark] = dict(bookmarks or {})
         self.decorations: Decorations = Decorations() if decorations is None else decorations
+        self.layouts: dict[str, Layout] = dict(layouts or {})
+        # The file it was read from or last written to, whose name a text of a layout can show.
+        self._file: str | None = None
         self._crs = None if crs is None else to_crs(crs)
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
@@ -612,6 +619,28 @@ class Project:
     def save(self, path: Path, *, overwrite: bool = False) -> None:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""
         _engine.save_project(self._given(), to_path(path), overwrite)
+        self._file = to_path(path)
+
+    def print(self, path: Path, layout: str | None = None, *, dpi: int = 300, overwrite: bool = False) -> None:
+        """Prints a layout of `layouts` to a PNG file: its page, white where nothing is drawn.
+
+        layout: its name. A project with one layout needs none.
+        dpi: how many pixels an inch of paper is, from 72 to 600.
+
+        {date} in a text is the computer's date, and {project} the name of the file the project was read from or last written
+        to, without its ending, or nothing before it has one.
+        """
+        if layout is None:
+            if not self.layouts:
+                raise ValueError("the project has no layouts")
+            if len(self.layouts) > 1:
+                raise ValueError(f"the project has several layouts: name the one to print: {', '.join(self.layouts)}")
+            layout = next(iter(self.layouts))
+        if isinstance(dpi, bool) or not isinstance(dpi, int):
+            raise TypeError(f"dpi is a whole number, and not {type(dpi).__name__}")
+        name = "" if self._file is None else PurePath(self._file).stem
+        today = datetime.date.today().isoformat()
+        warn_of(*_engine.print_project(self._given(), str(layout), to_path(path), dpi, overwrite, today, name))
 
     def __repr__(self) -> str:
         groups = f", {len(self.groups)} groups" if self.groups else ""
@@ -648,6 +677,7 @@ class Project:
             "views": (first_theme, second),
             "bookmarks": [to_bookmark(name, bookmark) for name, bookmark in self.bookmarks.items()],
             "decorations": to_decorations(self.decorations),
+            "layouts": to_layouts(self.layouts, layers),
         }
 
 
@@ -857,6 +887,10 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
         bookmark._camera = about["camera"]
         project.bookmarks[about["name"]] = bookmark
     project.decorations = Decorations._of(loaded["decorations"])
+    for text in loaded["layouts"]:
+        name, layout = Layout._of(text, project.layers)
+        project.layouts[name] = layout
+    project._file = to_path(path)
     return project
 
 

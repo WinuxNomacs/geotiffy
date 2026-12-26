@@ -19,6 +19,7 @@ mod open_files;
 mod output;
 mod overviews;
 mod picture;
+mod print;
 mod profile;
 mod progress;
 mod sample;
@@ -206,6 +207,8 @@ enum Command {
     },
     /// Draw a file as a PNG picture
     Picture(picture::Arguments),
+    /// Print a layout of a project: its page as a PNG picture
+    Print(print::Arguments),
     /// Open a file or a project in the window
     View { file: PathBuf },
     /// Print the licences of Geotiffy and of everything built into it
@@ -287,6 +290,7 @@ fn main() -> ExitCode {
         Some(Command::Drape(arguments)) => from_raster::drape(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
+        Some(Command::Print(arguments)) => print::run(&arguments),
         Some(Command::View { file }) => view(file),
         Some(Command::Licences) => output::print(geotiffy_core::LICENCES),
         None => match arguments.file {

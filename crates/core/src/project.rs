@@ -21,6 +21,8 @@ use crate::features::{
 use crate::features_3d::In3d;
 use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
+use crate::layout::{ItemContent, MOST_LAYOUTS, ProjectLayout};
+use crate::legend::{LegendKey, VectorKey, raster_key, vector_key};
 use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
 use crate::map::Scales;
@@ -30,7 +32,7 @@ use crate::placed::{Area, Drawing, PlacedRaster};
 use crate::placed_features::{PlacedFeatures, VectorStyle};
 use crate::raster::Raster;
 use crate::relief::Shade;
-use crate::ruler::Ruler;
+use crate::ruler::{PAPER_POINTS_PER_METRE, POINTS_PER_METRE, Ruler};
 use crate::scene::{Camera, EXAGGERATION, MOST_TILT};
 use crate::style::Style;
 use crate::style_file::{Document, Lamp};
@@ -47,8 +49,10 @@ pub const MOST_LAYERS: usize = 1000;
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
-/// without the scales of layers, groups, map themes, a second view and bookmarks, and 7 without decorations.
-const VERSION: u32 = 8;
+/// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, and 8 without
+/// layouts to print.
+const VERSION: u32 = 9;
+const VERSION_WITHOUT_LAYOUTS: u32 = 8;
 const VERSION_WITHOUT_DECORATIONS: u32 = 7;
 const VERSION_WITHOUT_ARRANGING: u32 = 6;
 const VERSION_WITHOUT_FITS: u32 = 5;
@@ -141,6 +145,8 @@ pub struct Arranged {
     pub bookmarks: Vec<Bookmark>,
     /// What lies over the map to read it by.
     pub decorations: Decorations,
+    /// Pages to print, in the order they were made.
+    pub layouts: Vec<ProjectLayout>,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -210,6 +216,23 @@ impl Arranged {
                 .is_some_and(|camera| camera_of(CameraEntry::of(&camera)).is_err())
             {
                 return wrong("has a camera that makes no sense");
+            }
+        }
+        None
+    }
+
+    /// What is wrong with the layouts of a project of this many layers, if anything.
+    fn layout_mistake(&self, layers: usize) -> Option<String> {
+        if self.layouts.len() > MOST_LAYOUTS {
+            return Some(format!("it has more than {MOST_LAYOUTS} layouts"));
+        }
+        for (place, layout) in self.layouts.iter().enumerate() {
+            let wrong = |what: &str| Some(format!("layout {} {what}", place + 1));
+            if let Some(mistake) = layout.mistake(layers) {
+                return wrong(&mistake);
+            }
+            if (self.layouts[..place].iter()).any(|other| other.name == layout.name) {
+                return wrong("has the name of another one");
             }
         }
         None
@@ -493,9 +516,23 @@ impl Project {
     fn near_files(&self, project: &Path) -> Vec<&Path> {
         let name = |file: &Path| computer(file).map(|name| name.to_lowercase());
         let own = name(project);
-        (self.layers.iter().filter_map(ProjectLayer::file))
+        (self.files())
             .filter(|file| name(file).is_none_or(|name| Some(name) == own))
             .collect()
+    }
+
+    /// The files it names: those of its layers, and the pictures of its layouts.
+    pub fn files(&self) -> impl Iterator<Item = &Path> {
+        let pictures = (self
+            .arranged
+            .layouts
+            .iter()
+            .flat_map(|layout| &layout.items))
+        .filter_map(|item| match &item.content {
+            ItemContent::Picture(picture) => Some(picture.file.as_path()),
+            _ => None,
+        });
+        (self.layers.iter().filter_map(ProjectLayer::file)).chain(pictures)
     }
 
     /// Reads a project. Its layers' files are not looked at: one that is missing is for the caller to show.
@@ -505,13 +542,14 @@ impl Project {
         })
     }
 
-    /// The computers other than this one that the files of the layers lie on, and that opening them would connect to.
+    /// The computers other than this one that the files of the layers and of the layouts' pictures lie on, and that opening
+    /// them would connect to.
     /// Windows offers them the user's login when it does. Files beside the project lie where it does, and are not
     /// counted.
     pub fn other_computers(&self, project: &Path) -> Vec<String> {
         let own = computer(project).map(|name| name.to_lowercase());
-        let mut names: Vec<String> = (self.layers.iter())
-            .filter_map(ProjectLayer::computer)
+        let mut names: Vec<String> = (self.files())
+            .filter_map(computer)
             .filter(|name| Some(name.to_lowercase()) != own)
             .collect();
         names.sort_by_key(|name| name.to_lowercase());
@@ -574,7 +612,15 @@ impl Project {
         // Without one, every layer is drawn.
         let ruler = Ruler::new(crs.as_ref()).ok();
         let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
-        let (mut drawn, area) = draw_placed(&placed, at, self.view, size.into(), web, on_progress)?;
+        let (mut drawn, area) = draw_placed(
+            &placed,
+            at,
+            self.view,
+            size.into(),
+            Points::WINDOW,
+            web,
+            on_progress,
+        )?;
         notes.append(&mut drawn.notes);
         let picture = &mut drawn.drawing.picture;
         // A pixel of the picture counts as a point of the window.
@@ -583,6 +629,102 @@ impl Project {
         sketch.print_over(picture, 1.0);
         notes.extend(sketch.notes);
         Ok(MapPicture { notes, ..drawn })
+    }
+
+    /// Draws the shown layers for a map item of a printed page, as [`Project::draw`] does but for its decorations, in a
+    /// picture whose points are `pixels_per_point` pixels: lines, points, labels and contour lines are as many points wide
+    /// as in the window. `frame` gives, from the place to show (the view, or else all that the layers cover) and the
+    /// coordinate system of the map, the area of the whole item, and the part of it to draw with its pixels. With `with_keys`,
+    /// it says what the colours of the layers stand for, with the ranges of rasters found as they are for the picture.
+    pub(crate) fn draw_on_page(
+        &self,
+        frame: &mut dyn FnMut(Area, Option<&Crs>) -> Result<ItemFrame>,
+        with_keys: bool,
+        pixels_per_point: f32,
+        web: &Web,
+        own: &[Service],
+        on_progress: OnProgress,
+    ) -> Result<OnPage> {
+        let opened = self.open_shown(&[], own, on_progress)?;
+        let mut notes = opened.notes.clone();
+        let rasters: Vec<Option<Style>> = (opened.layers.iter())
+            .map(|layer| match &layer.content {
+                Shown::Raster(style, ..) => {
+                    let mut style = style.clone();
+                    if let Some(lines) = &mut style.contours {
+                        lines.scale = pixels_per_point;
+                    }
+                    Some(style)
+                }
+                _ => None,
+            })
+            .collect();
+        let vectors: Vec<Option<VectorStyle>> = (opened.layers.iter())
+            .map(|layer| match &layer.content {
+                Shown::Vector(style, _) => Some(style.clone().in_pixels(pixels_per_point)),
+                _ => None,
+            })
+            .collect();
+        let placed: Vec<Placed> = (opened.layers.iter().zip(rasters.iter().zip(&vectors)))
+            .filter_map(|(layer, (raster_style, vector_style))| {
+                Some(match &layer.content {
+                    Shown::Raster(_, raster, shading) => {
+                        let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
+                        Placed::Raster(raster, raster_style.as_ref()?, layer.opacity, shade)
+                    }
+                    Shown::Basemap(basemap) => Placed::Basemap(basemap, layer.opacity),
+                    Shown::Vector(_, features) => {
+                        Placed::Vector(features, vector_style.as_ref()?, layer.opacity)
+                    }
+                })
+            })
+            .collect();
+        let everything = (placed.iter())
+            .filter_map(|placed| match placed {
+                Placed::Raster(raster, ..) => Some(raster.extent()),
+                Placed::Vector(features, ..) => features.extent(),
+                Placed::Basemap(..) => None,
+            })
+            .reduce(|all, extent| all.with(&extent))
+            .map(Area::with_a_size);
+        let Some(place) = self.view.or(everything) else {
+            return Err(Error::new("the project shows nothing to draw"));
+        };
+        let crs = opened.crs.clone();
+        let item = frame(place, crs.as_ref())?;
+        let keys = match with_keys {
+            true => Some(shown_keys(&opened, Some(item.drawn))?),
+            false => None,
+        };
+        let scales: Vec<Scales> = opened.layers.iter().map(|layer| layer.scales).collect();
+        let ruler = Ruler::new(crs.as_ref()).ok();
+        let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
+        let size = PictureSize::Exactly(item.width, item.height);
+        let points = Points {
+            pixels_per_point: f64::from(pixels_per_point),
+            on_paper: true,
+        };
+        let (mut drawn, _) = draw_placed(
+            &placed,
+            at,
+            Some(item.drawn),
+            size,
+            points,
+            web,
+            on_progress,
+        )?;
+        notes.append(&mut drawn.notes);
+        Ok(OnPage {
+            picture: MapPicture { notes, ..drawn },
+            area: item.whole,
+            crs,
+            keys,
+        })
+    }
+
+    /// What the shown layers say of their colours, from the top down, as a legend lists them: basemaps say nothing.
+    pub(crate) fn keys(&self, own: &[Service], on_progress: OnProgress) -> Result<Vec<ShownKey>> {
+        shown_keys(&self.open_shown(&[], own, on_progress)?, None)
     }
 
     /// Opens the shown layers to draw them, from the bottom up, with the coordinate system of the map, as
@@ -899,6 +1041,9 @@ impl Project {
         if let Some(mistake) = self.arranged.decorations.mistake() {
             return Err(Error::new(mistake));
         }
+        if let Some(mistake) = self.arranged.layout_mistake(self.layers.len()) {
+            return Err(Error::new(mistake));
+        }
         if let Some(view) = self.view
             && !([view.west, view.south, view.east, view.north].iter()).all(|it| it.is_finite())
         {
@@ -1005,8 +1150,10 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if !self.arranged.decorations.is_empty() {
+            geotiffy_project: if !self.arranged.layouts.is_empty() {
                 VERSION
+            } else if !self.arranged.decorations.is_empty() {
+                VERSION_WITHOUT_LAYOUTS
             } else if self.layers.iter().any(|layer| !layer.scales.is_open())
                 || !self.arranged.groups.is_empty()
                 || !self.arranged.themes.is_empty()
@@ -1064,6 +1211,24 @@ impl Project {
                 .collect(),
             decorations: (!self.arranged.decorations.is_empty())
                 .then(|| self.arranged.decorations.clone()),
+            layouts: (self.arranged.layouts.iter())
+                .map(|layout| {
+                    // Layers count from the top, from 1, as everywhere in the file.
+                    let mut layout = layout.clone().with_layers(|place| Some(place + 1));
+                    for item in &mut layout.items {
+                        if let ItemContent::Picture(picture) = &mut item.content {
+                            let name = match relative(&picture.file, folder) {
+                                Some(name) => name,
+                                None => (picture.file.to_str()).map(str::to_owned).ok_or_else(|| {
+                                    Error::new(format!("the name {} is not text", picture.file.display()))
+                                })?,
+                            };
+                            picture.file = PathBuf::from(name);
+                        }
+                    }
+                    Ok(layout)
+                })
+                .collect::<Result<_>>()?,
         })
     }
 
@@ -1248,6 +1413,7 @@ impl PlacedRaster {
             None,
             Some(area),
             PictureSize::Exactly(width, height),
+            Points::WINDOW,
             web,
             on_progress,
         )?;
@@ -1292,6 +1458,75 @@ pub struct OpenedProject {
     _lives: HashMap<usize, Live>,
 }
 
+/// Where a map item of a page lies on the map: the area of the whole item, and the part of it to draw, in so many pixels.
+pub(crate) struct ItemFrame {
+    pub whole: Area,
+    pub drawn: Area,
+    pub width: usize,
+    pub height: usize,
+}
+
+/// A map item of a page, drawn: its picture, the area of the whole item, the coordinate system of the map, and what its
+/// layers say of their colours.
+pub(crate) struct OnPage {
+    pub picture: MapPicture,
+    pub area: Area,
+    pub crs: Option<Crs>,
+    /// When they were asked for.
+    pub keys: Option<Vec<ShownKey>>,
+}
+
+/// What a shown layer says of its colours, with its place in the list.
+pub(crate) struct ShownKey {
+    pub place: usize,
+    pub key: Option<LegendKey>,
+    /// For a vector layer: how its swatches look, what its colours are by, and how much its fill covers.
+    pub vector: Option<(VectorKey, f32)>,
+}
+
+/// With the ranges of rasters as a map of `area` finds them, or those of the whole files, as a map in 3D does.
+fn shown_keys(opened: &OpenedProject, area: Option<Area>) -> Result<Vec<ShownKey>> {
+    let layers = opened.layers.iter().rev();
+    let keys = layers.filter_map(|layer| match &layer.content {
+        Shown::Raster(style, raster, _) => {
+            let found = match area {
+                Some(area) => raster.find_ranges(style, area),
+                None => raster.raster().find_ranges(style),
+            };
+            Some(found.map(|style| ShownKey {
+                place: layer.place,
+                key: raster_key(raster.raster().info(), &style),
+                vector: None,
+            }))
+        }
+        Shown::Vector(style, features) => {
+            let info = features.features().info();
+            let key = vector_key(style, [info.points, info.lines, info.polygons]);
+            Some(Ok(ShownKey {
+                place: layer.place,
+                key: Some(key.key.clone()),
+                vector: Some((key, style.fill)),
+            }))
+        }
+        Shown::Basemap(_) => None,
+    });
+    keys.collect()
+}
+
+/// How many pixels of a picture a point is, and whether it is a point of paper, 72 to an inch, or of a window, 96.
+#[derive(Clone, Copy)]
+struct Points {
+    pixels_per_point: f64,
+    on_paper: bool,
+}
+
+impl Points {
+    const WINDOW: Points = Points {
+        pixels_per_point: 1.0,
+        on_paper: false,
+    };
+}
+
 /// A layer of a picture, with its opacity.
 #[derive(Clone)]
 enum Placed<'a> {
@@ -1308,15 +1543,18 @@ enum Placed<'a> {
 
 /// Draws layers over each other, the first one at the bottom, over an area or else all that the rasters and features cover.
 /// With the scales of each layer, and what measures the scale of the picture, a layer is drawn only at its scales; the
-/// area it covers counts all the same.
+/// area it covers counts all the same. `points` says how many pixels of the picture a point is, and what a point is: what
+/// measures the scale, and how fine the tiles of basemaps are.
 fn draw_placed(
     layers: &[Placed],
     scales: Option<(&[Scales], &Ruler)>,
     area: Option<Area>,
     size: PictureSize,
+    points: Points,
     web: &Web,
     on_progress: OnProgress,
 ) -> Result<(MapPicture, Area)> {
+    let pixels_per_point = points.pixels_per_point;
     let rasters = || {
         layers.iter().filter_map(|layer| match layer {
             Placed::Raster(raster, ..) => Some(*raster),
@@ -1390,8 +1628,12 @@ fn draw_placed(
                 (area.west + area.east) / 2.0,
                 (area.south + area.north) / 2.0,
             );
-            // A pixel of the picture counts as a point of the window.
-            let scale = ruler.scale(middle, area.width() / width.max(1) as f64);
+            let across = width.max(1) as f64 / pixels_per_point;
+            let scale = ruler.scale(middle, area.width() / across);
+            let scale = scale.map(|scale| match points.on_paper {
+                true => scale * PAPER_POINTS_PER_METRE / POINTS_PER_METRE,
+                false => scale,
+            });
             (layers.iter().zip(scales))
                 .filter(|(_, scales)| scales.contains(scale))
                 .map(|(layer, _)| layer.clone())
@@ -1407,10 +1649,14 @@ fn draw_placed(
             Placed::Vector(..) => Ok((None, None)),
             Placed::Basemap(basemap, _) => {
                 let service = basemap.service();
-                let Some(level) = basemap.level(area, width, height) else {
+                // A pixel of a tile for a point.
+                let in_points =
+                    |pixels: usize| ((pixels as f64 / pixels_per_point).round() as usize).max(1);
+                let (across, down) = (in_points(width), in_points(height));
+                let Some(level) = basemap.level(area, across, down) else {
                     return Ok((None, None));
                 };
-                let needed = basemap.needed(area, width, height, level);
+                let needed = basemap.needed(area, across, down, level);
                 let (tiles, errors) = web.tiles(service, &needed, on_progress)?;
                 let is_new = !service.credit.is_empty() && !credits.contains(&service.credit);
                 if is_new && !tiles.is_empty() {
@@ -1659,6 +1905,34 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     }
     if let Some(decorations) = document.decorations {
         arranged.decorations = decorations.checked().map_err(Error::new)?;
+    }
+    if document.layouts.len() > MOST_LAYOUTS {
+        return Err(Error::new(format!(
+            "it has more than {MOST_LAYOUTS} layouts"
+        )));
+    }
+    arranged.layouts = (document.layouts.into_iter().enumerate())
+        .map(|(place, layout)| {
+            // A layer 0 becomes one that no project has, which the check below refuses.
+            let layout =
+                layout.with_layers(|layer: usize| Some(layer.checked_sub(1).unwrap_or(usize::MAX)));
+            let mut layout = layout.printable();
+            for item in &mut layout.items {
+                if let ItemContent::Picture(picture) = &mut item.content {
+                    let name = picture.file.to_str().unwrap_or("");
+                    picture.file = resolve(name, folder).ok_or_else(|| {
+                        Error::new(format!(
+                            "layout {} has a picture whose file cannot be named",
+                            place + 1
+                        ))
+                    })?;
+                }
+            }
+            Ok(layout)
+        })
+        .collect::<Result<_>>()?;
+    if let Some(mistake) = arranged.layout_mistake(layers.len()) {
+        return Err(Error::new(mistake));
     }
     Ok(Project {
         arranged,
@@ -2063,6 +2337,8 @@ struct ProjectFile {
     bookmarks: Vec<BookmarkEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decorations: Option<Decorations>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layouts: Vec<ProjectLayout>,
 }
 
 /// A bookmark in a project file.

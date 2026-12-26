@@ -405,6 +405,8 @@ struct App {
     /// Places kept under names, which the project keeps.
     bookmarks: Vec<geotiffy_core::Bookmark>,
     bookmark_renaming: bookmarks::BookmarkRenaming,
+    /// Pages to print, which the project keeps.
+    layouts: Vec<geotiffy_core::PrintLayout>,
     whole_map: whole_map::WholeMap,
     /// The scale bar, north arrow, grid, title and note, which the project keeps.
     decorating: decorating::Decorating,
@@ -649,6 +651,7 @@ impl App {
             theme_renaming: None,
             bookmarks: Vec::new(),
             bookmark_renaming: None,
+            layouts: Vec::new(),
             whole_map: whole_map::WholeMap::default(),
             decorating: decorating::Decorating::default(),
             crs_choice: None,
@@ -877,6 +880,7 @@ impl App {
             scales_typed: &mut self.scales_typed,
             themes_open: &mut self.themes_open,
             theme_renaming: &mut self.theme_renaming,
+            layouts: &mut self.layouts,
             view_themes: std::iter::once(&mut self.here.theme)
                 .chain(self.second.as_mut().map(|second| &mut second.other.theme))
                 .collect(),

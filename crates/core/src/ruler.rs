@@ -30,6 +30,9 @@ pub struct Measure {
 /// Points of a window to the metre. Screens differ: this is what map programs agree on, 96 points to an inch.
 pub const POINTS_PER_METRE: f64 = 96.0 / 0.0254;
 
+/// Points of paper to the metre: 72 to an inch.
+pub const PAPER_POINTS_PER_METRE: f64 = 72.0 / 0.0254;
+
 /// A direction, in degrees clockwise from north, from 0 up to 360.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bearing {

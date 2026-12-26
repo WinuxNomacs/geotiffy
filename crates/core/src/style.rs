@@ -34,6 +34,9 @@ pub struct ContourLines {
     pub has_labels: bool,
     /// Whether the lines are drawn without the colours under them.
     pub is_alone: bool,
+    /// How many pixels of the picture stand for one of `width`, of their spacing and of the text of their labels, as for a
+    /// printed page. It belongs to the picture, so style files do not keep it.
+    pub scale: f32,
 }
 
 impl ContourLines {
@@ -56,6 +59,7 @@ impl ContourLines {
             width: 1.0,
             has_labels: true,
             is_alone: false,
+            scale: 1.0,
         }
     }
 

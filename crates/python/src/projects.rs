@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Decorations, Features, Formula,
-    LEAST_SHARE, LayerContent, MapPicture, PointTable, Project, ProjectGroup, ProjectLayer,
-    ProjectRow, ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales,
-    SecondView, Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer,
-    VectorStyle,
+    LEAST_SHARE, LayerContent, MapPicture, OnProgress, PointTable, Printing, Project, ProjectGroup,
+    ProjectLayer, ProjectLayout, ProjectRow, ProjectScene, ProjectSplit, ProjectTheme,
+    ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade, Style, Styled, TableColumn,
+    TableReading, ThemeLayer, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -34,6 +34,8 @@ pub struct Given {
     bookmarks: Vec<BookmarkOf>,
     /// As the text that a project file holds, or `None` for none.
     decorations: Option<String>,
+    /// Each as [`ProjectLayout::to_json`] writes it.
+    layouts: Vec<String>,
 }
 
 /// The views of a project that the window saved, which Python keeps as they are: the map theme of the first, and the second
@@ -493,6 +495,7 @@ pub struct Loaded {
     views: ViewsOf,
     bookmarks: Vec<LoadedBookmark>,
     decorations: Option<String>,
+    layouts: Vec<String>,
 }
 
 #[derive(IntoPyObject)]
@@ -671,6 +674,10 @@ impl Given {
             depth,
         });
         let themes = self.themes.into_iter().map(GivenTheme::theme);
+        let layouts = (self.layouts.iter())
+            .map(|text| ProjectLayout::from_json(text, layers.len()))
+            .collect::<geotiffy_core::Result<_>>()
+            .map_err(failed)?;
         let project = Project {
             arranged: Arranged {
                 groups: groups.collect(),
@@ -683,6 +690,7 @@ impl Given {
                     Some(text) => Decorations::from_json(text).map_err(failed)?,
                     None => Decorations::default(),
                 },
+                layouts,
             },
             scene,
             crs: read(self.crs)?,
@@ -803,6 +811,11 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         views: views_of(&project.views),
         bookmarks,
         decorations: (!arranged.decorations.is_empty()).then(|| arranged.decorations.to_json()),
+        layouts: arranged
+            .layouts
+            .iter()
+            .map(ProjectLayout::to_json)
+            .collect(),
     };
     Ok((loaded, computers))
 }
@@ -854,6 +867,50 @@ pub fn save_project_picture(
         let picture = &drawn.drawing.picture;
         (picture.save_png_credited(&file, &sources, overwrite, &drawn.credits)).map_err(failed)?;
         Ok((drawn.drawing.is_rough, drawn.notes))
+    })
+}
+
+/// Prints a layout of the project, by its name, to a PNG file. Returns whether the page is rough, and what it lacks.
+#[pyfunction]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn print_project(
+    py: Python,
+    project: Given,
+    layout: String,
+    file: PathBuf,
+    dots_per_inch: u32,
+    overwrite: bool,
+    date: String,
+    name: String,
+) -> PyResult<(bool, Vec<String>)> {
+    py.detach(|| {
+        let styles: Vec<PathBuf> = (project.layers.iter())
+            .filter_map(|layer| layer.style.file().map(Path::to_owned))
+            .collect();
+        let (project, known) = project.project()?;
+        let web = web();
+        let in_3d = |project: &Project, scene: &ProjectScene, size, on_progress: OnProgress| {
+            let card = geotiffy_scene::card(false)?;
+            geotiffy_scene::picture_on(&card, project, scene, size, &web, &known, on_progress)
+        };
+        let printing = Printing {
+            dots_per_inch,
+            date,
+            project: name,
+            web: &web,
+            own: &known,
+            in_3d: Some(&in_3d),
+        };
+        let printed = job::run(None, |on_progress| {
+            project.print(&layout, &printing, on_progress)
+        })?;
+        let sources: Vec<&Path> = (project.files())
+            .chain(styles.iter().map(PathBuf::as_path))
+            .collect();
+        let picture = &printed.drawing.picture;
+        (picture.save_png_credited(&file, &sources, overwrite, &printed.credits))
+            .map_err(failed)?;
+        Ok((printed.drawing.is_rough, printed.notes))
     })
 }
 

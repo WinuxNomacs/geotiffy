@@ -389,7 +389,7 @@ impl Decorator {
             items.push((arrow.place, Item::north_arrow(turn)));
         }
         if let Some(bar) = &decorations.scale_bar {
-            match bar.item(&view, ruler) {
+            match bar.item(&view, ruler, None) {
                 Ok((item, note)) => {
                     sketch.notes.extend(note);
                     items.push((bar.place, item));
@@ -487,8 +487,93 @@ struct Item {
     size: (f32, f32),
 }
 
+/// A decoration drawn on its own, as on a printed page.
+pub(crate) struct Alone {
+    /// From its top left, in points.
+    pub(crate) marks: Vec<Mark>,
+    /// Its width and height in points.
+    pub(crate) size: (f32, f32),
+    /// What it could not show as it should.
+    pub(crate) note: Option<String>,
+}
+
+/// A scale bar for a map of `area` in `crs`, `size` points wide and high, at most `longest` points long, with a note when it is
+/// in map units; or why there is none.
+pub(crate) fn scale_bar_within(
+    bar: &ScaleBar,
+    area: Area,
+    crs: Option<&Crs>,
+    size: (f32, f32),
+    longest: f32,
+) -> Result<Alone, String> {
+    let ruler = Ruler::new(crs).unwrap_or_else(|_| Ruler::new(None).expect("a flat ruler"));
+    let (item, note) = bar.item(&View { area, size }, &ruler, Some(longest))?;
+    Ok(Alone {
+        marks: item.marks,
+        size: item.size,
+        note,
+    })
+}
+
+/// A north arrow for a map of `area` in `crs`, `size` points wide and high, turned clockwise by `more` radians besides, with a
+/// note when it cannot point to true north. Without an area, as for a map seen in 3D, it is turned by `more` alone.
+pub(crate) fn north_arrow_within(
+    arrow: &NorthArrow,
+    area: Option<Area>,
+    crs: Option<&Crs>,
+    size: (f32, f32),
+    more: f64,
+) -> Alone {
+    let (turn, note) = match area {
+        Some(area) => {
+            let ruler = Ruler::new(crs).unwrap_or_else(|_| Ruler::new(None).expect("a flat ruler"));
+            arrow.turn(&View { area, size }, &ruler)
+        }
+        None => (0.0, None),
+    };
+    let item = Item::north_arrow(turn + more);
+    Alone {
+        marks: item.marks,
+        size: item.size,
+        note,
+    }
+}
+
 impl Mark {
-    fn moved(self, (x, y): (f32, f32)) -> Mark {
+    /// Made `factor` times larger, from the top left.
+    pub(crate) fn scaled(self, factor: f32) -> Mark {
+        let at = |(x, y): (f32, f32)| (x * factor, y * factor);
+        match self {
+            Mark::Line {
+                points,
+                width,
+                colour,
+            } => Mark::Line {
+                points: points.into_iter().map(at).collect(),
+                width: width * factor,
+                colour,
+            },
+            Mark::Fill { corners, colour } => Mark::Fill {
+                corners: corners.into_iter().map(at).collect(),
+                colour,
+            },
+            Mark::Text {
+                text,
+                from,
+                size,
+                rise,
+                colour,
+            } => Mark::Text {
+                text,
+                from: at(from),
+                size: size * factor,
+                rise: rise * factor,
+                colour,
+            },
+        }
+    }
+
+    pub(crate) fn moved(self, (x, y): (f32, f32)) -> Mark {
         let at = |(a, b): (f32, f32)| (a + x, b + y);
         match self {
             Mark::Line {
@@ -641,8 +726,14 @@ impl NorthArrow {
 }
 
 impl ScaleBar {
-    /// The bar, with a note when it is in map units; or why there is none.
-    fn item(&self, view: &View, ruler: &Ruler) -> Result<(Item, Option<String>), String> {
+    /// The bar, at most `longest` points long or else a fifth of the view, with a note when it is in map units; or why there
+    /// is none.
+    fn item(
+        &self,
+        view: &View,
+        ruler: &Ruler,
+        longest: Option<f32>,
+    ) -> Result<(Item, Option<String>), String> {
         const ACROSS: f64 = 100.0;
         let middle = view.middle();
         let half = ACROSS / 2.0 * view.units_per_point();
@@ -655,7 +746,7 @@ impl ScaleBar {
         };
         let per_point = measured.value / ACROSS;
         // At most a fifth of the view, and never too short to read.
-        let longest = (f64::from(view.size.0) / 5.0).max(40.0) * per_point;
+        let longest = f64::from(longest.unwrap_or((view.size.0 / 5.0).max(40.0))) * per_point;
         let (length, unit, words) = match measured.in_metres {
             false => (nice_below(longest), 1.0, "units"),
             true => match self.units {
