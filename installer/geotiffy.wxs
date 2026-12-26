@@ -4,7 +4,7 @@
   <!-- The upgrade code says that all versions are one product. It must never change. -->
   <Package Name="Geotiffy" Manufacturer="WinuxNomacs" Version="$(Version)" Scope="perUserOrMachine"
            UpgradeCode="DBCD4A19-ABA0-46C0-8D7E-4D574717A2A7">
-    <SummaryInformation Description="Geotiffy $(Version): view, edit and analyse GeoTIFF files" />
+    <SummaryInformation Description="Geotiffy $(Version): GeoTIFFs made simple" />
     <!-- After InstallInitialize, removing the old version belongs to the same transaction: when the new one fails, the
          old one comes back. -->
     <MajorUpgrade Schedule="afterInstallInitialize"
@@ -90,7 +90,7 @@
         <!-- For "Default apps" in the settings of Windows. -->
         <RegistryKey Root="HKMU" Key="Software\geotiffy\Capabilities">
           <RegistryValue Name="ApplicationName" Value="Geotiffy" />
-          <RegistryValue Name="ApplicationDescription" Value="View, edit and analyse GeoTIFF files" />
+          <RegistryValue Name="ApplicationDescription" Value="GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS" />
           <RegistryValue Key="FileAssociations" Name=".geotiffy" Value="geotiffy.Project" />
           <RegistryValue Key="FileAssociations" Name=".tif" Value="geotiffy.GeoTIFF" />
           <RegistryValue Key="FileAssociations" Name=".tiff" Value="geotiffy.GeoTIFF" />
@@ -103,7 +103,7 @@
       <Component Id="StartMenu" Directory="ProgramMenuFolder">
         <RegistryValue Root="HKMU" Key="Software\geotiffy" Name="StartMenu" Value="1" Type="integer" KeyPath="yes" />
         <Shortcut Id="StartMenu" Name="Geotiffy" Target="[APPLICATIONFOLDER]geotiffy.exe" WorkingDirectory="PersonalFolder"
-                  Description="View, edit and analyse GeoTIFF files" />
+                  Description="GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS" />
       </Component>
     </ComponentGroup>
 
@@ -121,7 +121,7 @@
     <Component Id="Desktop" Directory="DesktopFolder">
       <RegistryValue Root="HKMU" Key="Software\geotiffy" Name="Desktop" Value="1" Type="integer" KeyPath="yes" />
       <Shortcut Id="Desktop" Name="Geotiffy" Target="[APPLICATIONFOLDER]geotiffy.exe" WorkingDirectory="PersonalFolder"
-                Description="View, edit and analyse GeoTIFF files" />
+                Description="GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS" />
     </Component>
 
     <StandardDirectory Id="ProgramMenuFolder" />

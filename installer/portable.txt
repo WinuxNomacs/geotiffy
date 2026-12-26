@@ -1,5 +1,5 @@
 Geotiffy VERSION
-View, edit and analyse GeoTIFF files.
+GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
 
 Start Geotiffy to open the window, or use it in a terminal: "geotiffy --help" lists its commands.
 Nothing needs to be installed. To remove it, delete this folder.

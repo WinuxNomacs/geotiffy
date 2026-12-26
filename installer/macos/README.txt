@@ -1,5 +1,5 @@
 Geotiffy VERSION
-View, edit and analyse GeoTIFF files.
+GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
 
 Drag Geotiffy to Applications, then start it from there. To open a GeoTIFF with it, choose Open With > Geotiffy in the Finder;
 projects (.geotiffy) open with it by themselves.

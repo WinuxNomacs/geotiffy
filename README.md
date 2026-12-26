@@ -1,8 +1,10 @@
-![Geotiffy: view, edit and analyse GeoTIFFs. Three map layers float above each other, and the pixels of the uppermost rise into a mountain](assets/splash.jpg)
+![Geotiffy: GeoTIFFs made simple. Three map layers float above each other, and the pixels of the uppermost rise into a mountain](assets/splash.jpg)
 
 # Geotiffy
 
-View, edit and analyse GeoTIFF files, and read PNG, JPEG, ERDAS Imagine and ASCII grid files, from one self-contained program: a native desktop app, a command line for
+GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
+
+It views, edits and analyses GeoTIFF files, and reads PNG, JPEG, ERDAS Imagine and ASCII grid files, as a native desktop app, a command line for
 automation, and an SDK for Rust and Python, all on the same engine.
 
 **Status: the first release.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)

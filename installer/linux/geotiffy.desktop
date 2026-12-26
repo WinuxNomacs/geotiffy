@@ -2,7 +2,7 @@
 Type=Application
 Name=Geotiffy
 GenericName=GeoTIFF viewer
-Comment=View, edit and analyse GeoTIFF files
+Comment=GeoTIFFs made simple: open, fix, analyse and map them
 Exec=geotiffy %f
 Icon=geotiffy
 Terminal=false

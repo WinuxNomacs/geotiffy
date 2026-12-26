@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "geotiffy"
-description = "View, edit and analyse GeoTIFF files"
+description = "GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 readme = "README.md"

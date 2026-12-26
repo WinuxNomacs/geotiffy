@@ -1,4 +1,4 @@
-"""View, edit and analyse GeoTIFF files.
+"""GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS.
 
     import geotiffy
 

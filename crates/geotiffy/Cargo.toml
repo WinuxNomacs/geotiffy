@@ -1,6 +1,6 @@
 [package]
 name = "geotiffy"
-description = "View, edit and analyse GeoTIFF files"
+description = "GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

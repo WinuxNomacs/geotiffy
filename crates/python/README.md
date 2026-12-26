@@ -1,6 +1,6 @@
 # Geotiffy
 
-View, edit and analyse GeoTIFF files from Python. GDAL and PROJ are inside the package, so numpy is all that it brings along.
+GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from Python. GDAL and PROJ are inside the package, so numpy is all that it brings along.
 
 ```
 pip install geotiffy

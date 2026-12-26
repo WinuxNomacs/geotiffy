@@ -15,7 +15,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 1. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
    2026-12-20).
-2. A tag line for Geotiffy (the user, 2026-12-26, [request](#request-a-tag-line)): small, between parts of a phase.
+2. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
 3. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
 4. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
 5. Coming from QGIS: its styles and projects, raster attribute tables.
@@ -963,7 +963,9 @@ use it.
 - Proposed: one change on `main` (a doc tweak), after part 5 of maps for print: a few wordings for the user to choose from, then the
   same line in the README, the splash's alt text, the descriptions in `Cargo.toml` and `pyproject.toml`, `crates/python/README.md`, and
   the installer's and the Linux desktop file's comments, where each has one.
-- Open: the wording (the user's to choose). Note against it: the goal of 2026-12-12 is 90% of what QGIS does, so a line that promises
+- **Done, 2026-12-26:** the user chose "GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one
+  small program", with "self-contained" in place of "small", since the program is 103 MB. Written into each place above (PyPI shows it
+  from the next release). Was open: the wording (the user's to choose). Note against it: the goal of 2026-12-12 is 90% of what QGIS does, so a line that promises
   less than QGIS should still not undersell that: "simple to reach for" rather than "basic".
 
 ## Planning: the map, arranged
