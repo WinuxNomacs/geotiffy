@@ -458,7 +458,6 @@ fn system_beside(path: &Path) -> Option<SpatialRef> {
 }
 
 /// What all points have in common, and where those of each piece of the text lie.
-#[expect(clippy::type_complexity)]
 fn survey(
     lines: &Lines,
     read: ReadAt<'_>,
