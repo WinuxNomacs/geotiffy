@@ -212,10 +212,25 @@ impl Decorating {
         let Some(grid) = &mut self.decorations.grid else {
             return;
         };
+        let spacing = drawn.and_then(|sketch| sketch.spacing);
+        grid_settings(ui, grid, &mut self.code_typed, spacing, in_degrees);
+    }
+}
+
+/// The settings of a grid: its system, spacing, lines or crosses, and coordinates. `code_typed` keeps the EPSG code as typed
+/// while "Another system" is chosen, and `drawn_spacing` is the spacing it was last drawn with.
+pub fn grid_settings(
+    ui: &mut Ui,
+    grid: &mut Grid,
+    code_typed: &mut Option<String>,
+    drawn_spacing: Option<(f64, f64)>,
+    in_degrees: bool,
+) {
+    {
         let was_in = grid.epsg;
         ui.horizontal(|ui| {
             ui.label("In:");
-            let chosen = match (&self.code_typed, grid.epsg) {
+            let chosen = match (&*code_typed, grid.epsg) {
                 (Some(_), _) => "Another system",
                 (None, None) => "The map's system",
                 (None, Some(DEGREES)) => "Degrees",
@@ -231,23 +246,23 @@ impl Decorating {
                         entry.clicked()
                     };
                     if choose(ui, "The map's system", "The coordinates of the map") {
-                        (grid.epsg, self.code_typed) = (None, None);
+                        (grid.epsg, *code_typed) = (None, None);
                     }
                     if choose(ui, "Degrees", "Longitudes and latitudes") {
-                        (grid.epsg, self.code_typed) = (Some(DEGREES), None);
+                        (grid.epsg, *code_typed) = (Some(DEGREES), None);
                     }
                     if choose(ui, "Another system", "A coordinate system by its EPSG code")
-                        && self.code_typed.is_none()
+                        && code_typed.is_none()
                     {
                         let typed = grid.epsg.filter(|code| *code != DEGREES);
-                        self.code_typed = Some(typed.map(|it| it.to_string()).unwrap_or_default());
+                        *code_typed = Some(typed.map(|it| it.to_string()).unwrap_or_default());
                     }
                 });
             name_list(&list.response, "System of the grid");
         });
-        let is_another = self.code_typed.is_some() || grid.epsg.is_some_and(|code| code != DEGREES);
+        let is_another = code_typed.is_some() || grid.epsg.is_some_and(|code| code != DEGREES);
         if is_another {
-            let typed = (self.code_typed)
+            let typed = code_typed
                 .get_or_insert_with(|| grid.epsg.map(|it| it.to_string()).unwrap_or_default());
             ui.horizontal(|ui| {
                 ui.label("EPSG:");
@@ -268,7 +283,6 @@ impl Decorating {
         if grid.epsg != was_in {
             grid.spacing = None;
         }
-        let drawn_spacing = drawn.and_then(|sketch| sketch.spacing);
         let minutes = grid.degrees == Degrees::Minutes;
         ui.horizontal(|ui| {
             let mut is_own = grid.spacing.is_some();
@@ -347,7 +361,7 @@ fn switch<T>(
 }
 
 /// Gives a list a name for screen readers, and for tests, which its label alone does not give it.
-fn name_list(response: &egui::Response, name: &str) {
+pub(super) fn name_list(response: &egui::Response, name: &str) {
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, response.enabled(), name));
 }
@@ -376,7 +390,7 @@ fn place(ui: &mut Ui, what: &str, place: &mut Place) {
     });
 }
 
-fn north_name(north: North) -> &'static str {
+pub(super) fn north_name(north: North) -> &'static str {
     match north {
         North::True => "True north",
         North::Grid => "Grid north",

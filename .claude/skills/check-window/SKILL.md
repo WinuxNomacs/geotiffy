@@ -198,6 +198,19 @@ Expect the window titled "site - Geotiffy" with the hills (`layouts-opened.png`)
 exit code: 0". `layouts-page.png` is an A5 page: the hills in a frame, below it the legend "hills" with its ramp from -4.9 to 647.1, a
 scale bar to 5 km, a north arrow, and "site, " with the date of today at the bottom.
 
+After a change to the page "Layouts", drive it on the hills:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/designer.ps1 -Out $out -File "$out\hills.tif"
+```
+
+Expect "page.png exists: True" and `exit code 0x0`. `designer-map.png` shows the page "Layouts" with the lists on the left, an A4 page
+across with the hills in "Map 1" and the settings of the page on the right; `designer-undone.png` has the items "Text: Text", "Legend of
+Map 1" and "Map 1", the legend (hills, -4.9 to 647.1) drawn on the page, and the text chosen with its handles at 62.9 mm from the left
+(five steps right, one undone). `page.png` is 3508 x 2480 pixels: the page as printed at 300 dots per inch, with the legend and "Text".
+`designer-back.png` is the map again, saying where the page was saved. The script adds items by clicks: the page follows a drag only
+where the pointer hovers, and the driver's posted movements leave the real mouse elsewhere, so drags are left to the window tests.
+
 ## macOS
 
 Visual Studio Code, or the terminal that runs the checks, needs the permission to record the screen (System Settings > Privacy & Security >

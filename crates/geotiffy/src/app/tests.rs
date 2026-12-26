@@ -21,6 +21,7 @@ mod comparing;
 mod contours;
 mod decorations;
 mod densities;
+mod designer;
 mod editing;
 mod exporting;
 mod file_layers;
@@ -130,6 +131,7 @@ fn is_quiet(app: &App) -> bool {
         && app.finding_file.is_none()
         && app.basemaps.is_idle()
         && app.whole_map.is_idle()
+        && app.designer.is_idle()
         && !app.here.scene.as_ref().is_some_and(|scene| scene.is_lifting())
         && app.second.as_ref().is_none_or(|second| {
             second.other.labels.is_idle() && !second.other.scene.as_ref().is_some_and(|scene| scene.is_lifting())

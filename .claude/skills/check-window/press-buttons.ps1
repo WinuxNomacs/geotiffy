@@ -74,7 +74,11 @@ try {
   # Another layer of the same hills: the shift it finds is none, or says why there is none.
   Choose 'Tool:' 'Line up'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\lineup.png")
   # The hills since another layer: the totals, the change on the map, and its areas written to a file that becomes a layer.
-  Choose 'Tool:' 'Cut and fill'; Press 'Measure'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\cut-and-fill.png")
+  Choose 'Tool:' 'Cut and fill'; Press 'Measure'
+  # It took 9 seconds once on a busy machine, where a wait of 3 stopped the script: wait for its result instead, up to a minute.
+  $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Show the change on the map'); $since=Get-Date
+  while(-not $w.FindFirst($T::Descendants,$shown) -and ((Get-Date)-$since).TotalSeconds -lt 60){ Start-Sleep -Milliseconds 250 }
+  Start-Sleep 1; [Shot]::Save($h,"$Out\cut-and-fill.png")
   Press 'Show the change on the map'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\change.png")
   Remove-Item "$Out\changes.gpkg" -ErrorAction SilentlyContinue; Press 'Write the areas'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'changes'))){ throw 'no dialog to write areas with' }

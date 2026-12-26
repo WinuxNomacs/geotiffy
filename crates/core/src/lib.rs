@@ -169,9 +169,9 @@ pub use job::OnProgress;
 pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
 pub use layout::{
     Align, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MOST_COLUMNS, MOST_ITEMS,
-    MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, PAGE_SIDES, POINTS_PER_MM, Page, PageItem,
-    Paper, PictureItem, PrintLayout, ProjectLayout, ScaleBarItem, TEXT_SIZES, TextItem,
-    USUAL_DOTS_PER_INCH,
+    MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, PAGE_SIDES, POINTS_PER_MM,
+    PREVIEW_DOTS_PER_INCH, Page, PageItem, Paper, PictureItem, PrintLayout, ProjectLayout,
+    ScaleBarItem, TEXT_SIZES, TextItem, USUAL_DOTS_PER_INCH,
 };
 pub use legend::{
     LegendKey, MOST_LISTED, Symbol, VectorKey, class_names, class_spread, number, range_texts,
@@ -191,7 +191,7 @@ pub use numbers::Numbers;
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};
 pub use package::{Contents, FileRaster};
-pub use page::{DrawIn3d, Printing};
+pub use page::{DrawIn3d, PrintedItem, Printing};
 pub use patches::Patches;
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};

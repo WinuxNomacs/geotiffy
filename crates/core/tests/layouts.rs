@@ -988,3 +988,278 @@ fn a_legend_writes_the_values_at_the_ends_of_a_ramp_as_its_map_finds_them() {
     assert!(differing(&inside, &low, 30) > 10);
     assert!(differing(&inside, &whole_file, 30) > 10);
 }
+
+fn printing(web: &geotiffy_core::Web, dots_per_inch: u32) -> geotiffy_core::Printing<'_> {
+    geotiffy_core::Printing {
+        dots_per_inch,
+        date: "2026-12-25".into(),
+        project: "map".into(),
+        web,
+        own: &[],
+        in_3d: None,
+    }
+}
+
+/// Lays an item printed alone over a page, where it lies on it.
+fn lay_on(page: &mut geotiffy_core::Picture, printed: &geotiffy_core::PrintedItem) {
+    let picture = &printed.picture.drawing.picture;
+    for row in 0..picture.height {
+        for column in 0..picture.width {
+            let over = pixel(picture, column, row);
+            let at = ((printed.top + row) * page.width + printed.left + column) * 4;
+            let alpha = f32::from(over[3]) / 255.0;
+            for channel in 0..3 {
+                let below = f32::from(page.rgba[at + channel]);
+                page.rgba[at + channel] =
+                    (f32::from(over[channel]) * alpha + below * (1.0 - alpha)).round() as u8;
+            }
+        }
+    }
+}
+
+#[test]
+fn each_item_printed_alone_is_what_the_page_shows_where_it_lies_and_see_through_around_it() {
+    let (folder, _file, project) = hills();
+    let logo = folder.path().join("logo.png");
+    fs::write(&logo, test_files::png(40, 20, |_, _| [255, 0, 0])).unwrap();
+    let mut map = item(-20.0, 5.0, 120.0, 100.0, map_item("Map 1", INSIDE));
+    map.frame = Some(Frame::default());
+    if let ItemContent::Map(map) = &mut map.content {
+        map.grid = Some(Grid::default());
+    }
+    let mut legend = item(
+        105.0,
+        5.0,
+        60.0,
+        60.0,
+        ItemContent::Legend(LegendItem {
+            map: "Map 1".into(),
+            title: "Key".into(),
+            columns: 1,
+            left_out: Vec::new(),
+        }),
+    );
+    legend.background = Some([240, 240, 200, 255]);
+    let mut picture = item(
+        200.0,
+        70.0,
+        40.0,
+        40.0,
+        ItemContent::Picture(PictureItem { file: logo }),
+    );
+    picture.frame = Some(Frame {
+        width: 4.0,
+        colour: [0, 128, 0, 255],
+    });
+    let items = vec![
+        map,
+        legend,
+        item(
+            105.0,
+            70.0,
+            60.0,
+            15.0,
+            ItemContent::ScaleBar(ScaleBarItem {
+                map: "Map 1".into(),
+                units: Units::Metric,
+            }),
+        ),
+        item(
+            170.0,
+            70.0,
+            20.0,
+            20.0,
+            ItemContent::NorthArrow(NorthArrowItem {
+                map: "Map 1".into(),
+                north: North::True,
+            }),
+        ),
+        // Its words reach past its rectangle.
+        item(
+            170.0,
+            5.0,
+            20.0,
+            10.0,
+            ItemContent::Text(TextItem {
+                text: "Hills at {scale}, {date}".into(),
+                size: 14.0,
+                align: Align::Left,
+                colour: [0, 0, 0, 255],
+                map: None,
+            }),
+        ),
+        picture,
+    ];
+    let layout = page(items);
+    let web = geotiffy_core::Web::new(None);
+    for dots_per_inch in [72, 150] {
+        let whole = project
+            .print_layout(&layout, &printing(&web, dots_per_inch), &mut go_on)
+            .unwrap();
+        let whole = whole.drawing.picture;
+        let mut laid = geotiffy_core::Picture {
+            width: whole.width,
+            height: whole.height,
+            rgba: vec![255; whole.rgba.len()],
+        };
+        for place in 0..layout.items.len() {
+            let printed = project
+                .print_item(&layout, place, &printing(&web, dots_per_inch), &mut go_on)
+                .unwrap();
+            let alone = &printed.picture.drawing.picture;
+            let kind = layout.items[place].content.kind();
+            assert!(alone.width > 0 && alone.height > 0, "{kind}");
+            assert!(
+                printed.left + alone.width <= whole.width
+                    && printed.top + alone.height <= whole.height,
+                "{kind} is within the page"
+            );
+            if kind != "map" {
+                let clear = alone.rgba.as_chunks::<4>().0.iter().filter(|it| it[3] == 0);
+                assert!(
+                    clear.count() > 0,
+                    "{kind} is see-through around what it draws"
+                );
+            }
+            lay_on(&mut laid, &printed);
+        }
+        assert_eq!(differing(&laid, &whole, 2), 0, "at {dots_per_inch}");
+    }
+    // The map partly off the page begins at its left edge, and says what it shows of the earth, also off the page;
+    // its legend holds only what the legend draws, and has no area.
+    let map = project
+        .print_item(&layout, 0, &printing(&web, 72), &mut go_on)
+        .unwrap();
+    assert_eq!(map.left, 0);
+    let area = map.area.unwrap();
+    let MapPlace::Area {
+        west,
+        east,
+        south,
+        north,
+    } = INSIDE
+    else {
+        panic!()
+    };
+    // The place, 2000 by 1000 m, fitted into 120 by 100 mm: 2000 m across, 2000 * 100 / 120 m up.
+    assert!(
+        (area.west - west).abs() < 1e-6 && (area.east - east).abs() < 1e-6,
+        "{area:?}"
+    );
+    let up = 2000.0 * 100.0 / 120.0;
+    let middle = (south + north) / 2.0;
+    assert!((area.south - (middle - up / 2.0)).abs() < 1e-6, "{area:?}");
+    assert!((area.north - (middle + up / 2.0)).abs() < 1e-6, "{area:?}");
+    let legend = project
+        .print_item(&layout, 1, &printing(&web, 72), &mut go_on)
+        .unwrap();
+    assert_eq!(legend.area, None);
+    let mm = |pixels: usize| pixels as f64 * 25.4 / 72.0;
+    // A pixel more on each side, for the edges of what it draws.
+    assert!((mm(legend.left) - 105.0).abs() < 1.0, "{}", legend.left);
+    assert!(mm(legend.picture.drawing.picture.width) < 62.0);
+}
+
+#[test]
+fn an_item_is_previewed_more_coarsely_than_a_page_is_printed() {
+    let (_folder, _file, project) = hills();
+    let layout = ProjectLayout {
+        page: Page {
+            paper: Paper::A0,
+            landscape: false,
+            margin: 10.0,
+        },
+        ..page(vec![item(
+            0.0,
+            0.0,
+            841.0,
+            1189.0,
+            map_item("Map 1", INSIDE),
+        )])
+    };
+    let web = geotiffy_core::Web::new(None);
+    let preview = project
+        .print_item(&layout, 0, &printing(&web, 10), &mut go_on)
+        .unwrap();
+    // 841 by 1189 mm at 10 dots per inch.
+    let picture = &preview.picture.drawing.picture;
+    assert_eq!((picture.width, picture.height), (331, 468));
+    let refused = |result: geotiffy_core::Result<()>| result.unwrap_err().to_string();
+    let error = refused(
+        project
+            .print_item(&layout, 0, &printing(&web, 9), &mut go_on)
+            .map(drop),
+    );
+    assert!(
+        error.contains("it can be printed at 10 to 600 dots per inch, not at 9"),
+        "{error}"
+    );
+    let error = refused(
+        project
+            .print_layout(&layout, &printing(&web, 10), &mut go_on)
+            .map(drop),
+    );
+    assert!(
+        error.contains("it can be printed at 72 to 600 dots per inch, not at 10"),
+        "{error}"
+    );
+    let error = refused(
+        project
+            .print_item(&layout, 1, &printing(&web, 72), &mut go_on)
+            .map(drop),
+    );
+    assert!(error.contains("it has 1 items, and no item 2"), "{error}");
+}
+
+#[test]
+fn a_map_item_renamed_or_removed_takes_the_items_that_name_it_along() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut layout = every_kind(folder.path());
+    layout
+        .items
+        .push(item(0.0, 0.0, 50.0, 50.0, map_item("Map 2", INSIDE)));
+    assert_eq!(layout.new_map_name(), "Map 3");
+    layout.rename_map("Map 1", "Overview");
+    let named: Vec<Option<&str>> = (layout.items.iter())
+        .map(|item| match &item.content {
+            ItemContent::Map(map) => Some(map.name.as_str()),
+            ItemContent::Text(text) => text.map.as_deref(),
+            content => content.map(),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            Some("Overview"),
+            Some("Overview"),
+            Some("Overview"),
+            Some("Overview"),
+            Some("Overview"),
+            None,
+            Some("Map 2")
+        ]
+    );
+    assert_eq!(layout.new_map_name(), "Map 1");
+    // Its legend, scale bar and north arrow go with it; the text stays, with the first map.
+    layout.remove_item(0);
+    let kinds: Vec<&str> = layout
+        .items
+        .iter()
+        .map(|item| item.content.kind())
+        .collect();
+    assert_eq!(kinds, ["text", "picture", "map"]);
+    let ItemContent::Text(text) = &layout.items[0].content else {
+        panic!()
+    };
+    assert_eq!(text.map, None);
+    // Another item goes alone.
+    layout.remove_item(1);
+    let kinds: Vec<&str> = layout
+        .items
+        .iter()
+        .map(|item| item.content.kind())
+        .collect();
+    assert_eq!(kinds, ["text", "map"]);
+    layout.remove_item(5);
+    assert_eq!(layout.items.len(), 2);
+}

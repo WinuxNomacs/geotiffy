@@ -19,6 +19,8 @@ pub const PAGE_SIDES: RangeInclusive<f64> = 10.0..=5000.0;
 /// Dots per inch of a printed page.
 pub const DOTS_PER_INCH: RangeInclusive<u32> = 72..=600;
 pub const USUAL_DOTS_PER_INCH: u32 = 300;
+/// Of a preview of an item, which may be coarser than a printed page: a whole A0 page fits a screen at 10.
+pub const PREVIEW_DOTS_PER_INCH: RangeInclusive<u32> = 10..=600;
 /// Of a text item, in points.
 pub const TEXT_SIZES: RangeInclusive<f32> = 1.0..=500.0;
 /// Of a frame, in points.
@@ -427,6 +429,56 @@ impl<L> PrintLayout<L> {
                 map.theme = Some(new.to_owned());
             }
         }
+    }
+
+    /// Its map item `old` is called `new`, and so are the items that name it.
+    pub fn rename_map(&mut self, old: &str, new: &str) {
+        for item in &mut self.items {
+            let name = match &mut item.content {
+                ItemContent::Map(map) => Some(&mut map.name),
+                ItemContent::Legend(legend) => Some(&mut legend.map),
+                ItemContent::ScaleBar(bar) => Some(&mut bar.map),
+                ItemContent::NorthArrow(arrow) => Some(&mut arrow.map),
+                ItemContent::Text(text) => text.map.as_mut(),
+                ItemContent::Picture(_) => None,
+            };
+            if let Some(name) = name
+                && name == old
+            {
+                *name = new.to_owned();
+            }
+        }
+    }
+
+    /// Takes away its item at this place. A map item takes its legends, scale bars and north arrows with it, and the
+    /// texts that named it take the first map item that is left.
+    pub fn remove_item(&mut self, place: usize) {
+        if place >= self.items.len() {
+            return;
+        }
+        let removed = self.items.remove(place);
+        let ItemContent::Map(map) = removed.content else {
+            return;
+        };
+        self.items.retain(|item| match &item.content {
+            ItemContent::Text(_) => true,
+            content => content.map() != Some(map.name.as_str()),
+        });
+        for item in &mut self.items {
+            if let ItemContent::Text(text) = &mut item.content
+                && text.map.as_deref() == Some(map.name.as_str())
+            {
+                text.map = None;
+            }
+        }
+    }
+
+    /// A name for a new map item that no other one has: "Map 1", "Map 2" and so on.
+    pub fn new_map_name(&self) -> String {
+        (1..)
+            .map(|number| format!("Map {number}"))
+            .find(|name| self.map_item(name).is_none())
+            .expect("a name is free")
     }
 
     /// The map item of this name.

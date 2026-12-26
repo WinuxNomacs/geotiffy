@@ -765,7 +765,7 @@ impl App {
     }
 
     /// The first view, on the left or at the top, and the second, if any.
-    fn views_in_order(&self) -> (&MapView, Option<&MapView>) {
+    pub(super) fn views_in_order(&self) -> (&MapView, Option<&MapView>) {
         match &self.second {
             Some(second) if second.first != self.here.number => (&second.other, Some(&self.here)),
             Some(second) => (&self.here, Some(&second.other)),
@@ -988,6 +988,7 @@ impl App {
         self.bookmarks.clear();
         self.bookmark_renaming = None;
         self.layouts.clear();
+        self.designer.forget();
         self.decorating.set(Default::default());
         self.set_project(None, context);
     }
@@ -1127,6 +1128,7 @@ impl App {
                 .with_layers(|place| places.get(&place).copied())
         });
         self.layouts = layouts.collect();
+        self.designer.forget();
     }
 
     fn set_project(&mut self, project: Option<Current>, context: &egui::Context) {
