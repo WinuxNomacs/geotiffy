@@ -700,8 +700,12 @@ Progress (on `maps-for-print-3`):
   `{project}` from the file the project was read from or last written to. Handed over as JSON (`ProjectLayout::to_json`, `from_json`:
   layers from 0, whole file names). A printed legend now finds the ranges of rasters as its map does, so a ramp has the numbers of its
   ends (seen missing on a page printed to look at). Tests in `crates/python/tests/test_layouts.py`, an example in `docs/python.md`, and
-  `layouts::a_legend_writes_the_values_at_the_ends_of_a_ramp_as_its_map_finds_them`, each seen to fail on a break. Next: the window
-  keeps the layouts of a project it opens and saves.
+  `layouts::a_legend_writes_the_values_at_the_ends_of_a_ramp_as_its_map_finds_them`, each seen to fail on a break.
+- **Built and tested, 2026-12-25: the window keeps layouts** (`App.layouts`, `projects.rs`: `layouts_as_project`, `arranged_of`): a
+  project's layouts come back as its layers open and are saved with it; a legend loses a removed layer and follows the others' places;
+  map items follow renamed bookmarks and map themes (`PrintLayout::rename_bookmark`, `rename_theme`); a new map has none. Test in
+  `app/tests/layouts.rs`, each of its six parts seen to fail on a break. Next: `check-window`, then the full suites on Windows and el9,
+  `cargo deny`, the personal-data scan, and the merge.
 
 ## Planning: the map, arranged
 
