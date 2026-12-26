@@ -112,6 +112,22 @@ impl VectorStyle {
         }
     }
 
+    /// The same in a picture whose points are `pixels_per_point` pixels: its widths, sizes and labels made as many times
+    /// larger.
+    pub fn in_pixels(self, pixels_per_point: f32) -> VectorStyle {
+        let label = self.label.map(|label| crate::labels::Label {
+            size: label.size * pixels_per_point,
+            ..label
+        });
+        VectorStyle {
+            width: self.width * pixels_per_point,
+            size: self.size * pixels_per_point,
+            label,
+            look_scale: self.look_scale * pixels_per_point,
+            ..self
+        }
+    }
+
     /// How far a line or a point reaches beyond its place, in pixels: half its width, or as far as the corner of a square.
     pub fn reach(&self) -> f64 {
         let corner = match self.shape {

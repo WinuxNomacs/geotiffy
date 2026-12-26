@@ -1,0 +1,1430 @@
+//! A layout printed as a picture: its page white, and each item drawn in its rectangle, the first at the bottom.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use gdal::GdalOpenFlags;
+use gdal::raster::ResampleAlg;
+
+use crate::basemap::Service;
+use crate::crs::Crs;
+use crate::decorations::{Decorations, Mark, Sketch, north_arrow_within, scale_bar_within};
+use crate::engine;
+use crate::error::{Error, Result};
+use crate::job::OnProgress;
+use crate::layout::{
+    Align, DOTS_PER_INCH, ItemContent, LegendItem, MapItem, MapPlace, POINTS_PER_MM, PageItem,
+    ProjectLayout, TextItem,
+};
+use crate::legend::{LegendKey, Symbol};
+use crate::map_picture::MOST_PIXELS;
+use crate::picture::Picture;
+use crate::placed::Area;
+use crate::placed_features::PointShape;
+use crate::project::{ItemFrame, MapPicture, Project, ProjectScene, ShownKey};
+use crate::ruler::{PAPER_POINTS_PER_METRE, POINTS_PER_METRE, Ruler};
+use crate::text::Writer;
+use crate::web::Web;
+
+/// Draws a map item seen in 3D: the project as the item draws it, its 3D view, and the width and height in pixels. It gives
+/// the picture, and what could not be drawn.
+pub type DrawIn3d<'a> = dyn Fn(&Project, &ProjectScene, (usize, usize), OnProgress) -> Result<(Picture, Vec<String>)>
+    + 'a;
+
+/// How a layout is printed.
+pub struct Printing<'a> {
+    /// Within [`DOTS_PER_INCH`].
+    pub dots_per_inch: u32,
+    /// What `{date}` becomes, such as 2026-12-25.
+    pub date: String,
+    /// What `{project}` becomes: the name of the project's file without its ending.
+    pub project: String,
+    /// What basemaps are downloaded through, as for [`Project::draw`].
+    pub web: &'a Web,
+    /// The services this computer knows, as for [`Project::draw`].
+    pub own: &'a [Service],
+    /// Without it, a map item seen in 3D cannot be printed.
+    pub in_3d: Option<&'a DrawIn3d<'a>>,
+}
+
+const INK: [u8; 4] = [33, 33, 33, 255];
+const FAINT: [u8; 4] = [100, 100, 100, 255];
+const EDGE: [u8; 4] = [120, 120, 120, 255];
+const PADDING: f32 = 4.0;
+const TITLE_SIZE: f32 = 14.0;
+const GROUP_SIZE: f32 = 11.0;
+const LAYER_SIZE: f32 = 10.0;
+const ENTRY_SIZE: f32 = 9.0;
+const SWATCH: (f32, f32) = (16.0, 10.0);
+const BETWEEN: f32 = 3.0;
+const COLUMN_GAP: f32 = 10.0;
+const RAMP_LONGEST: f32 = 120.0;
+const DEEPER: f32 = 8.0;
+
+impl Project {
+    /// Prints its layout of this name as a picture, as [`Project::print_layout`] does.
+    pub fn print(
+        &self,
+        layout: &str,
+        printing: &Printing,
+        on_progress: OnProgress,
+    ) -> Result<MapPicture> {
+        let layouts = &self.arranged.layouts;
+        let Some(found) = layouts.iter().find(|it| it.name == layout) else {
+            let names: Vec<&str> = layouts.iter().map(|it| it.name.as_str()).collect();
+            return Err(Error::new(match names.is_empty() {
+                true => "the project has no layouts".to_owned(),
+                false => format!(
+                    "the project has no layout {layout}: it has {}",
+                    names.join(", ")
+                ),
+            }));
+        };
+        self.print_layout(found, printing, on_progress)
+    }
+
+    /// Prints a layout of its layers as a picture, at the resolution that `printing` asks for. What it names that the
+    /// project lacks, a view, bookmark, map theme, map item or file, is an error that names the item, so that no page is
+    /// printed with a hole in it. The notes say what was left out.
+    pub fn print_layout(
+        &self,
+        layout: &ProjectLayout,
+        printing: &Printing,
+        on_progress: OnProgress,
+    ) -> Result<MapPicture> {
+        print(self, layout, printing, on_progress)
+            .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
+    }
+}
+
+/// A map item, drawn.
+struct DrawnMap {
+    /// What the map shows of the earth, with its coordinate system. `None` when it is seen in 3D.
+    area: Option<Area>,
+    crs: Option<Crs>,
+    /// How many times smaller than the earth it is, where that is known.
+    scale: Option<f64>,
+    /// Which way a camera looks, clockwise from north in radians, when it is seen in 3D.
+    heading: f64,
+    /// The project as the item shows it, and what its layers say of their colours, when a legend asks.
+    project: Project,
+    keys: Option<Vec<ShownKey>>,
+    /// The picture of the part of the item on the page, and where it begins there in pixels.
+    picture: Option<(Picture, usize, usize)>,
+    grid: Sketch,
+}
+
+/// Pixels of a page from its top left.
+#[derive(Clone, Copy)]
+struct Pixels {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Pixels {
+    fn of(item: &PageItem<usize>, dots_per_inch: u32) -> Pixels {
+        let at = |mm: f64| mm / 25.4 * f64::from(dots_per_inch);
+        Pixels {
+            left: at(item.x),
+            top: at(item.y),
+            right: at(item.x + item.width),
+            bottom: at(item.y + item.height),
+        }
+    }
+
+    /// The whole pixels of it that lie on a page of this size: left, top, width and height.
+    fn on_page(&self, (width, height): (usize, usize)) -> (usize, usize, usize, usize) {
+        let clamp = |value: f64, most: usize| (value.round().max(0.0) as usize).min(most);
+        let (left, right) = (clamp(self.left, width), clamp(self.right, width));
+        let (top, bottom) = (clamp(self.top, height), clamp(self.bottom, height));
+        (left, top, right - left, bottom - top)
+    }
+}
+
+fn print(
+    project: &Project,
+    layout: &ProjectLayout,
+    printing: &Printing,
+    on_progress: OnProgress,
+) -> Result<MapPicture> {
+    if let Some(mistake) = layout.mistake(project.layers.len()) {
+        return Err(Error::new(format!("it {mistake}")));
+    }
+    let dots = printing.dots_per_inch;
+    if !DOTS_PER_INCH.contains(&dots) {
+        return Err(Error::new(format!(
+            "it can be printed at {} to {} dots per inch, not at {dots}",
+            DOTS_PER_INCH.start(),
+            DOTS_PER_INCH.end()
+        )));
+    }
+    let (width_mm, height_mm) = layout.page.size();
+    let pixels = |mm: f64, dots: u32| ((mm / 25.4 * f64::from(dots)).round() as usize).max(1);
+    let size = |dots: u32| (pixels(width_mm, dots), pixels(height_mm, dots));
+    let (width, height) = size(dots);
+    if width.saturating_mul(height) > MOST_PIXELS {
+        let fits = (*DOTS_PER_INCH.start()..dots)
+            .rev()
+            .find(|&dots| size(dots).0 * size(dots).1 <= MOST_PIXELS);
+        return Err(Error::new(format!(
+            "its page of {width_mm} by {height_mm} mm would be {width} by {height} pixels at {dots} dots per inch, more \
+             than {} million{}",
+            MOST_PIXELS / 1_000_000,
+            match fits {
+                Some(dots) => format!(": it fits at {dots} dots per inch"),
+                None => ": it is too large to print as a picture".to_owned(),
+            }
+        )));
+    }
+    let pixels_per_point = (f64::from(dots) / 72.0) as f32;
+    let mut page = Picture {
+        width,
+        height,
+        rgba: vec![255; width * height * 4],
+    };
+    let mut credits: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    // Every map item first: the others name them, and may lie under them.
+    let needs_keys = |name: &str| {
+        (layout.items.iter())
+            .any(|item| matches!(&item.content, ItemContent::Legend(legend) if legend.map == name))
+    };
+    let mut maps: HashMap<&str, DrawnMap> = HashMap::new();
+    for (place, item) in layout.items.iter().enumerate() {
+        let ItemContent::Map(map) = &item.content else {
+            continue;
+        };
+        let pixels = Pixels::of(item, dots);
+        let drawn = draw_map(
+            project,
+            item,
+            map,
+            pixels,
+            (width, height),
+            printing,
+            needs_keys(&map.name),
+            on_progress,
+        )
+        .map_err(|error| {
+            error.context(format_args!(
+                "cannot draw its map {} (item {})",
+                map.name,
+                place + 1
+            ))
+        })?;
+        for credit in &drawn.1.credits {
+            if !credits.contains(credit) {
+                credits.push(credit.clone());
+            }
+        }
+        notes.extend(
+            drawn
+                .1
+                .notes
+                .iter()
+                .map(|note| format!("map {}: {note}", map.name)),
+        );
+        maps.insert(&map.name, drawn.0);
+    }
+    let first_map = layout.items.iter().find_map(|item| match &item.content {
+        ItemContent::Map(map) => Some(map.name.as_str()),
+        _ => None,
+    });
+    // Marks are gathered while nothing else is drawn over them, and printed together.
+    let mut marks = Sketch::default();
+    for (place, item) in layout.items.iter().enumerate() {
+        let origin = (
+            (item.x * POINTS_PER_MM) as f32,
+            (item.y * POINTS_PER_MM) as f32,
+        );
+        let size = (
+            (item.width * POINTS_PER_MM) as f32,
+            (item.height * POINTS_PER_MM) as f32,
+        );
+        let corners = rectangle(origin, size);
+        if let Some(colour) = item.background {
+            marks.marks.push(Mark::Fill {
+                corners: corners.clone(),
+                colour,
+            });
+        }
+        let wrong =
+            |error: Error| error.context(format_args!("cannot draw its item {}", place + 1));
+        let of_map = |name: &str| {
+            maps.get(name).ok_or_else(|| {
+                wrong(Error::new(format!(
+                    "it is the {} of the map {name}, which the page does not have",
+                    item.content.kind()
+                )))
+            })
+        };
+        match &item.content {
+            ItemContent::Map(map) => {
+                let drawn = &maps[map.name.as_str()];
+                if let Some((picture, left, top)) = &drawn.picture {
+                    marks.print_over(&mut page, pixels_per_point);
+                    marks.marks.clear();
+                    lay_over(&mut page, picture, *left, *top);
+                }
+                (marks.marks).extend(
+                    drawn
+                        .grid
+                        .marks
+                        .iter()
+                        .map(|mark| mark.clone().moved(origin)),
+                );
+            }
+            ItemContent::Legend(legend) => {
+                let drawn = of_map(&legend.map)?;
+                let (placed, note) = legend_marks(legend, drawn, size);
+                marks
+                    .marks
+                    .extend(placed.into_iter().map(|mark| mark.moved(origin)));
+                notes.extend(note.map(|note| format!("item {}: {note}", place + 1)));
+            }
+            ItemContent::ScaleBar(bar) => {
+                let drawn = of_map(&bar.map)?;
+                let Some(area) = drawn.area else {
+                    notes.push(format!(
+                        "item {}: the scale bar is left out: the map {} is seen in 3D",
+                        place + 1,
+                        bar.map
+                    ));
+                    continue;
+                };
+                let map_size = map_points(&layout.items, &bar.map);
+                let longest = (size.0 - 2.0 * PADDING - 30.0).max(10.0);
+                let scale_bar = crate::decorations::ScaleBar {
+                    units: bar.units,
+                    place: crate::decorations::Place::BottomLeft,
+                };
+                match scale_bar_within(&scale_bar, area, drawn.crs.as_ref(), map_size, longest) {
+                    Ok(bar) => {
+                        let at = (origin.0, origin.1 + (size.1 - bar.size.1) / 2.0);
+                        marks
+                            .marks
+                            .extend(bar.marks.into_iter().map(|mark| mark.moved(at)));
+                        notes.extend(bar.note.map(|note| format!("item {}: {note}", place + 1)));
+                    }
+                    Err(note) => notes.push(format!("item {}: {note}", place + 1)),
+                }
+            }
+            ItemContent::NorthArrow(arrow) => {
+                let drawn = of_map(&arrow.map)?;
+                let map_size = map_points(&layout.items, &arrow.map);
+                let north = crate::decorations::NorthArrow {
+                    north: arrow.north,
+                    place: crate::decorations::Place::TopRight,
+                };
+                let arrow = north_arrow_within(
+                    &north,
+                    drawn.area,
+                    drawn.crs.as_ref(),
+                    map_size,
+                    -drawn.heading,
+                );
+                let wide = arrow.size.0;
+                let factor = size.0.min(size.1) / wide.max(1.0);
+                let side = wide * factor;
+                let at = (
+                    origin.0 + (size.0 - side) / 2.0,
+                    origin.1 + (size.1 - side) / 2.0,
+                );
+                let placed = (arrow.marks.into_iter()).map(|mark| mark.scaled(factor).moved(at));
+                marks.marks.extend(placed);
+                notes.extend(arrow.note.map(|note| format!("item {}: {note}", place + 1)));
+            }
+            ItemContent::Text(text) => {
+                let named = text.map.as_deref().or(first_map);
+                let uses_map = text.text.contains("{scale}") || text.text.contains("{crs}");
+                let drawn = match named {
+                    Some(name) if uses_map || text.map.is_some() => Some(of_map(name)?),
+                    _ => None,
+                };
+                if uses_map && drawn.is_none() {
+                    return Err(wrong(Error::new(
+                        "it names {scale} or {crs}, and the page has no map",
+                    )));
+                }
+                let (placed, note) = text_marks(text, drawn, printing, size);
+                marks
+                    .marks
+                    .extend(placed.into_iter().map(|mark| mark.moved(origin)));
+                notes.extend(note.map(|note| format!("item {}: {note}", place + 1)));
+            }
+            ItemContent::Picture(picture) => {
+                let pixels = Pixels::of(item, dots);
+                let fitted = fitted_picture(&picture.file, pixels).map_err(|error| {
+                    wrong(error.context(format_args!("cannot read {}", picture.file.display())))
+                })?;
+                if let Some((fitted, left, top)) = fitted {
+                    marks.print_over(&mut page, pixels_per_point);
+                    marks.marks.clear();
+                    lay_over_within(&mut page, &fitted, left, top);
+                }
+            }
+        }
+        if let Some(frame) = item.frame
+            && frame.width > 0.0
+        {
+            let mut around = corners;
+            around.push(around[0]);
+            marks.marks.push(Mark::Line {
+                points: around,
+                width: frame.width,
+                colour: frame.colour,
+            });
+        }
+    }
+    marks.print_over(&mut page, pixels_per_point);
+    Ok(MapPicture {
+        drawing: crate::placed::Drawing {
+            picture: page,
+            is_rough: false,
+        },
+        credits,
+        notes,
+    })
+}
+
+/// The size in points of the map item of this name.
+fn map_points(items: &[PageItem<usize>], name: &str) -> (f32, f32) {
+    let item = items
+        .iter()
+        .find(|item| matches!(&item.content, ItemContent::Map(map) if map.name == name));
+    item.map_or((1.0, 1.0), |item| {
+        (
+            (item.width * POINTS_PER_MM) as f32,
+            (item.height * POINTS_PER_MM) as f32,
+        )
+    })
+}
+
+fn rectangle((x, y): (f32, f32), (width, height): (f32, f32)) -> Vec<(f32, f32)> {
+    vec![
+        (x, y),
+        (x + width, y),
+        (x + width, y + height),
+        (x, y + height),
+    ]
+}
+
+/// Draws a map item, with the picture of its part on the page, `page` pixels wide and high.
+#[allow(clippy::too_many_arguments)]
+fn draw_map(
+    project: &Project,
+    item: &PageItem<usize>,
+    map: &MapItem,
+    pixels: Pixels,
+    page: (usize, usize),
+    printing: &Printing,
+    needs_keys: bool,
+    on_progress: OnProgress,
+) -> Result<(DrawnMap, MapPicture)> {
+    let theme = map.theme.as_deref();
+    let (drawn, scene) = match &map.place {
+        MapPlace::View(view) => project.as_drawn(Some(usize::from(*view)), theme, None)?,
+        MapPlace::Bookmark(name) => project.as_drawn(None, theme, Some(name))?,
+        &MapPlace::Area {
+            west,
+            south,
+            east,
+            north,
+        } => {
+            let mut at = project.clone();
+            at.view = Some(Area {
+                west,
+                south,
+                east,
+                north,
+            });
+            at.as_drawn(None, theme, None)?
+        }
+    };
+    let (left, top, width, height) = pixels.on_page(page);
+    let points = (item.width * POINTS_PER_MM, item.height * POINTS_PER_MM);
+    let pixels_per_point = (f64::from(printing.dots_per_inch) / 72.0) as f32;
+    let mut notes = Vec::new();
+    if let Some(scene) = scene {
+        let Some(in_3d) = printing.in_3d else {
+            return Err(Error::new(
+                "it is seen in 3D, which this program cannot print",
+            ));
+        };
+        if map.scale.is_some() {
+            notes.push("its scale is left out: it is seen in 3D".to_owned());
+        }
+        if map.grid.is_some() {
+            notes.push("its grid is left out: it is seen in 3D".to_owned());
+        }
+        let keys = match needs_keys {
+            true => Some(drawn.keys(printing.own, on_progress)?),
+            false => None,
+        };
+        let whole = (
+            ((pixels.right - pixels.left).round() as usize).max(1),
+            ((pixels.bottom - pixels.top).round() as usize).max(1),
+        );
+        let picture = match width > 0 && height > 0 {
+            true => {
+                let (picture, more) = in_3d(&drawn, &scene, whole, on_progress)?;
+                notes.extend(more);
+                // Only the part on the page.
+                let (from_left, from_top) = (
+                    (left as f64 - pixels.left).round().max(0.0) as usize,
+                    (top as f64 - pixels.top).round().max(0.0) as usize,
+                );
+                Some((cut(&picture, from_left, from_top, width, height), left, top))
+            }
+            false => None,
+        };
+        let drawn_map = DrawnMap {
+            area: None,
+            crs: drawn.crs.clone(),
+            scale: None,
+            heading: scene.camera.heading.to_radians(),
+            project: drawn,
+            keys,
+            picture,
+            grid: Sketch::default(),
+        };
+        let picture = MapPicture {
+            drawing: crate::placed::Drawing {
+                picture: Picture {
+                    width: 0,
+                    height: 0,
+                    rgba: Vec::new(),
+                },
+                is_rough: false,
+            },
+            credits: Vec::new(),
+            notes,
+        };
+        return Ok((drawn_map, picture));
+    }
+    let scale = map.scale;
+    let mut frame = |place: Area, crs: Option<&Crs>| -> Result<ItemFrame> {
+        let middle = (
+            (place.west + place.east) / 2.0,
+            (place.south + place.north) / 2.0,
+        );
+        let fitted = (place.width() / points.0).max(place.height() / points.1);
+        let per_point = match scale {
+            None => fitted,
+            Some(scale) => {
+                let ruler = Ruler::new(crs)?;
+                let Some(measured) = paper_scale(&ruler, middle, fitted) else {
+                    return Err(Error::new(match crs {
+                        None => {
+                            "it has a scale, and the map has no coordinate system to measure it by"
+                        }
+                        Some(_) => "it has a scale, and its middle is nowhere on the earth",
+                    }));
+                };
+                fitted * scale / measured
+            }
+        };
+        let whole = Area {
+            west: middle.0 - per_point * points.0 / 2.0,
+            east: middle.0 + per_point * points.0 / 2.0,
+            south: middle.1 - per_point * points.1 / 2.0,
+            north: middle.1 + per_point * points.1 / 2.0,
+        };
+        let across = |pixel: f64| {
+            whole.west + (pixel - pixels.left) / (pixels.right - pixels.left) * whole.width()
+        };
+        let down = |pixel: f64| {
+            whole.north - (pixel - pixels.top) / (pixels.bottom - pixels.top) * whole.height()
+        };
+        // Off the page, a pixel stands in for it.
+        let (width, height) = (width.max(1), height.max(1));
+        let drawn = Area {
+            west: across(left as f64),
+            east: across((left + width) as f64),
+            north: down(top as f64),
+            south: down((top + height) as f64),
+        };
+        Ok(ItemFrame {
+            whole,
+            drawn,
+            width,
+            height,
+        })
+    };
+    let on_page = drawn.draw_on_page(
+        &mut frame,
+        pixels_per_point,
+        printing.web,
+        printing.own,
+        on_progress,
+    )?;
+    let area = on_page.area;
+    let ruler = Ruler::new(on_page.crs.as_ref()).ok();
+    let middle = (
+        (area.west + area.east) / 2.0,
+        (area.south + area.north) / 2.0,
+    );
+    let measured = ruler.and_then(|ruler| paper_scale(&ruler, middle, area.width() / points.0));
+    let mut grid = Sketch::default();
+    if map.grid.is_some() {
+        let decorations = Decorations {
+            grid: map.grid,
+            ..Decorations::default()
+        };
+        grid = decorations.sketch(
+            area,
+            on_page.crs.as_ref(),
+            (points.0 as f32, points.1 as f32),
+        );
+        notes.append(&mut grid.notes);
+    }
+    let mut picture = on_page.picture;
+    let drawn_picture = std::mem::replace(
+        &mut picture.drawing.picture,
+        Picture {
+            width: 0,
+            height: 0,
+            rgba: Vec::new(),
+        },
+    );
+    picture.notes.extend(notes);
+    let drawn_map = DrawnMap {
+        area: Some(area),
+        crs: on_page.crs,
+        scale: measured,
+        heading: 0.0,
+        project: drawn,
+        keys: Some(on_page.keys),
+        picture: (width > 0 && height > 0).then_some((drawn_picture, left, top)),
+        grid,
+    };
+    Ok((drawn_map, picture))
+}
+
+/// How many times smaller than the earth a map on paper is, at a place where a point of paper is this long in units of the
+/// map. `None` without a known place on the earth.
+fn paper_scale(ruler: &Ruler, place: (f64, f64), units_per_point: f64) -> Option<f64> {
+    let in_window = ruler.scale(place, units_per_point)?;
+    Some(in_window * PAPER_POINTS_PER_METRE / POINTS_PER_METRE)
+}
+
+/// The part of a picture that begins at a pixel, at most so large.
+fn cut(picture: &Picture, left: usize, top: usize, width: usize, height: usize) -> Picture {
+    let width = width.min(picture.width.saturating_sub(left));
+    let height = height.min(picture.height.saturating_sub(top));
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for row in top..top + height {
+        let start = (row * picture.width + left) * 4;
+        rgba.extend_from_slice(&picture.rgba[start..start + width * 4]);
+    }
+    Picture {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// Lays a picture over the page from a pixel, as far as the page reaches. Where it is see-through, the page shows.
+fn lay_over(page: &mut Picture, picture: &Picture, left: usize, top: usize) {
+    let width = picture.width.min(page.width.saturating_sub(left));
+    let height = picture.height.min(page.height.saturating_sub(top));
+    for row in 0..height {
+        for column in 0..width {
+            let from = (row * picture.width + column) * 4;
+            let to = ((top + row) * page.width + left + column) * 4;
+            let alpha = u32::from(picture.rgba[from + 3]);
+            if alpha == 0 {
+                continue;
+            }
+            for channel in 0..3 {
+                let over = u32::from(picture.rgba[from + channel]);
+                let below = u32::from(page.rgba[to + channel]);
+                page.rgba[to + channel] =
+                    ((over * alpha + below * (255 - alpha) + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
+/// The same from a pixel that may lie off the page, to the left or above.
+fn lay_over_within(page: &mut Picture, picture: &Picture, left: isize, top: isize) {
+    let (from_left, from_top) = ((-left).max(0) as usize, (-top).max(0) as usize);
+    let part = cut(picture, from_left, from_top, picture.width, picture.height);
+    lay_over(page, &part, left.max(0) as usize, top.max(0) as usize);
+}
+
+/// The most pixels of a picture file that is read.
+const MOST_PICTURE_PIXELS: usize = 400 * 1000 * 1000;
+
+/// A PNG or JPEG file as large as fits in `pixels`, and where it begins on the page, centred. `None` when it is too small
+/// to show.
+fn fitted_picture(file: &Path, pixels: Pixels) -> Result<Option<(Picture, isize, isize)>> {
+    let is_known = (file.extension().and_then(|it| it.to_str()))
+        .is_some_and(|ending| ["png", "jpg", "jpeg"].contains(&ending.to_lowercase().as_str()));
+    if !is_known {
+        return Err(Error::new(
+            "it is not a PNG or JPEG file, which are the kinds a page shows",
+        ));
+    }
+    let dataset =
+        engine::open_read_only(file, GdalOpenFlags::GDAL_OF_RASTER, &["PNG", "JPEG"], &[])?
+            .ok_or_else(|| Error::new("it is not a PNG or JPEG picture"))?;
+    let (width, height) = dataset.raster_size();
+    if width == 0 || height == 0 || width.saturating_mul(height) > MOST_PICTURE_PIXELS {
+        return Err(Error::new("it has no pixels, or too many"));
+    }
+    let (room_width, room_height) = (pixels.right - pixels.left, pixels.bottom - pixels.top);
+    let factor = (room_width / width as f64).min(room_height / height as f64);
+    let (fitted_width, fitted_height) = (
+        (width as f64 * factor).round() as usize,
+        (height as f64 * factor).round() as usize,
+    );
+    if fitted_width == 0 || fitted_height == 0 {
+        return Ok(None);
+    }
+    let bands = dataset.raster_count();
+    let read = |number: usize| -> Result<Vec<u8>> {
+        let band = dataset.rasterband(number)?;
+        let alg = match factor < 1.0 {
+            true => ResampleAlg::Average,
+            false => ResampleAlg::Bilinear,
+        };
+        let buffer = band.read_as::<u8>(
+            (0, 0),
+            (width, height),
+            (fitted_width, fitted_height),
+            Some(alg),
+        )?;
+        Ok(buffer.data().to_vec())
+    };
+    let pixels_count = fitted_width * fitted_height;
+    let mut rgba = vec![255; pixels_count * 4];
+    let palette = match bands {
+        1 => dataset.rasterband(1)?.color_table().map(|table| {
+            (0..table.entry_count())
+                .map(|entry| {
+                    table.entry_as_rgb(entry).map_or([0, 0, 0, 0], |colour| {
+                        let part = |value: i16| value.clamp(0, 255) as u8;
+                        [
+                            part(colour.r),
+                            part(colour.g),
+                            part(colour.b),
+                            part(colour.a),
+                        ]
+                    })
+                })
+                .collect::<Vec<[u8; 4]>>()
+        }),
+        _ => None,
+    };
+    match (bands, palette) {
+        (1, Some(palette)) => {
+            // A palette is read by the nearest value: an average of two colours' numbers is a third colour.
+            let band = dataset.rasterband(1)?;
+            let buffer = band.read_as::<u8>(
+                (0, 0),
+                (width, height),
+                (fitted_width, fitted_height),
+                Some(ResampleAlg::NearestNeighbour),
+            )?;
+            for (pixel, value) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(buffer.data()) {
+                *pixel = palette
+                    .get(usize::from(*value))
+                    .copied()
+                    .unwrap_or([0, 0, 0, 0]);
+            }
+        }
+        (1 | 2, _) => {
+            let grey = read(1)?;
+            let alpha = if bands == 2 { Some(read(2)?) } else { None };
+            for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let level = grey[index];
+                *pixel = [
+                    level,
+                    level,
+                    level,
+                    alpha.as_ref().map_or(255, |alpha| alpha[index]),
+                ];
+            }
+        }
+        (3 | 4, _) => {
+            let parts: Vec<Vec<u8>> = (1..=bands).map(read).collect::<Result<_>>()?;
+            for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                for (channel, part) in parts.iter().enumerate() {
+                    pixel[channel] = part[index];
+                }
+            }
+        }
+        _ => {
+            return Err(Error::new(format!(
+                "it has {bands} bands, and a picture has 1 to 4"
+            )));
+        }
+    }
+    let left = pixels.left + (room_width - fitted_width as f64) / 2.0;
+    let top = pixels.top + (room_height - fitted_height as f64) / 2.0;
+    let picture = Picture {
+        width: fitted_width,
+        height: fitted_height,
+        rgba,
+    };
+    Ok(Some((picture, left.round() as isize, top.round() as isize)))
+}
+
+/// A line of text that fits in `room` points, shortened with an ellipsis where it does not.
+fn fitting(text: &str, writer: &Writer, room: f32) -> String {
+    if writer.write(text).width <= room {
+        return text.to_owned();
+    }
+    let mut letters: Vec<char> = text.chars().collect();
+    while !letters.is_empty() {
+        letters.pop();
+        let shorter: String = letters.iter().collect::<String>().trim_end().to_owned() + "…";
+        if writer.write(&shorter).width <= room {
+            return shorter;
+        }
+    }
+    String::new()
+}
+
+fn text_at(text: String, size: f32, from: (f32, f32), colour: [u8; 4]) -> Mark {
+    let writer = Writer::new(size);
+    Mark::Text {
+        text,
+        from,
+        size,
+        rise: writer.rise,
+        colour,
+    }
+}
+
+/// A scale as people write it, such as 1:25,000.
+fn scale_text(scale: f64) -> String {
+    let digits = format!("{}", scale.round().max(1.0) as u64);
+    let mut grouped = String::new();
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("1:{grouped}")
+}
+
+/// The lines of a text item with its fields filled in, from the top left of a rectangle `size` points wide and high.
+fn text_marks(
+    text: &TextItem,
+    map: Option<&DrawnMap>,
+    printing: &Printing,
+    size: (f32, f32),
+) -> (Vec<Mark>, Option<String>) {
+    let mut note = None;
+    let scale = match map {
+        Some(map) => match map.scale {
+            Some(scale) => scale_text(scale),
+            None => {
+                if text.text.contains("{scale}") {
+                    note = Some(match map.area {
+                        None => "{scale} is left out: its map is seen in 3D".to_owned(),
+                        Some(_) => {
+                            "{scale} is left out: the scale of its map is not known".to_owned()
+                        }
+                    });
+                }
+                String::new()
+            }
+        },
+        None => String::new(),
+    };
+    let crs = map.map_or(String::new(), |map| match &map.crs {
+        Some(crs) => crs.name.clone(),
+        None => "no coordinate system".to_owned(),
+    });
+    let writer = Writer::new(text.size);
+    let height = (writer.rise + writer.fall) * 1.2;
+    let mut marks = Vec::new();
+    for (row, line) in text.text.split('\n').enumerate() {
+        let line = line
+            .replace("{date}", &printing.date)
+            .replace("{project}", &printing.project)
+            .replace("{scale}", &scale)
+            .replace("{crs}", &crs);
+        let width = writer.write(&line).width;
+        let x = match text.align {
+            Align::Left => 0.0,
+            Align::Centre => (size.0 - width) / 2.0,
+            Align::Right => size.0 - width,
+        };
+        let y = row as f32 * height + writer.rise;
+        marks.push(text_at(line, text.size, (x, y), text.colour));
+    }
+    (marks, note)
+}
+
+/// A row of a legend.
+enum Row {
+    Title(String),
+    Group(String, usize),
+    Layer(String, usize),
+    /// A swatch and its words, how deep in groups.
+    Swatch([u8; 4], Symbol, f32, String, usize, f32),
+    Ramp(Vec<[u8; 4]>, usize),
+    Ends(String, String, usize),
+    Words(String, usize, f32),
+}
+
+impl Row {
+    fn height(&self) -> f32 {
+        let line = |size: f32| {
+            let writer = Writer::new(size);
+            writer.rise + writer.fall
+        };
+        match self {
+            Row::Title(_) => line(TITLE_SIZE) + 2.0,
+            Row::Group(..) => line(GROUP_SIZE),
+            Row::Layer(..) => line(LAYER_SIZE),
+            Row::Swatch(.., size) => line(*size).max(SWATCH.1),
+            Row::Ramp(..) => SWATCH.1,
+            Row::Ends(..) | Row::Words(..) => line(ENTRY_SIZE),
+        }
+    }
+}
+
+/// What a legend shows of the layers of its map, placed in a rectangle `size` points wide and high, from its top left, and
+/// a note when not all of it fits.
+fn legend_marks(
+    legend: &LegendItem<usize>,
+    map: &DrawnMap,
+    size: (f32, f32),
+) -> (Vec<Mark>, Option<String>) {
+    let mut rows = Vec::new();
+    if !legend.title.trim().is_empty() {
+        rows.push(Row::Title(legend.title.clone()));
+    }
+    let project = &map.project;
+    // The groups around each layer, from the outermost in.
+    let mut groups_of: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut around: Vec<usize> = Vec::new();
+    for row in &project.arranged.rows {
+        around.truncate(row.depth);
+        match row.is_group {
+            true => around.push(row.place),
+            false => _ = groups_of.insert(row.place, around.clone()),
+        }
+    }
+    let mut named: Vec<usize> = Vec::new();
+    for shown in map.keys.iter().flatten() {
+        if legend.left_out.contains(&shown.place) {
+            continue;
+        }
+        let groups = groups_of.get(&shown.place).cloned().unwrap_or_default();
+        // Headings of the groups not named yet; a group left behind is not named again.
+        let same = named
+            .iter()
+            .zip(&groups)
+            .take_while(|(one, other)| one == other)
+            .count();
+        named.truncate(same);
+        for (depth, group) in groups.iter().enumerate().skip(same) {
+            if let Some(found) = project.arranged.groups.get(*group) {
+                rows.push(Row::Group(found.name.clone(), depth));
+            }
+            named.push(*group);
+        }
+        let depth = groups.len();
+        let name = project
+            .layers
+            .get(shown.place)
+            .map_or(String::new(), |layer| layer.name.clone());
+        let (symbol, fill, by) = match &shown.vector {
+            Some((key, fill)) => (key.symbol, *fill, key.by.clone()),
+            None => (Symbol::Square, 1.0, None),
+        };
+        match &shown.key {
+            Some(LegendKey::One(colour)) => {
+                rows.push(Row::Swatch(*colour, symbol, fill, name, depth, LAYER_SIZE));
+                continue;
+            }
+            _ => rows.push(Row::Layer(name, depth)),
+        }
+        if let Some(by) = by {
+            rows.push(Row::Words(by, depth, ENTRY_SIZE));
+        }
+        match &shown.key {
+            None | Some(LegendKey::One(_)) => {}
+            Some(LegendKey::Note(words)) => rows.push(Row::Words(words.clone(), depth, ENTRY_SIZE)),
+            Some(LegendKey::Ramp { colours, ends }) => {
+                rows.push(Row::Ramp(colours.clone(), depth));
+                if let Some((low, high)) = ends {
+                    rows.push(Row::Ends(low.clone(), high.clone(), depth));
+                }
+            }
+            Some(
+                LegendKey::Swatches { entries, count, .. } | LegendKey::Palette { entries, count },
+            ) => {
+                for (colour, words) in entries {
+                    rows.push(Row::Swatch(
+                        *colour,
+                        symbol,
+                        fill,
+                        words.clone(),
+                        depth,
+                        ENTRY_SIZE,
+                    ));
+                }
+                if *count > entries.len() {
+                    rows.push(Row::Words(
+                        format!("and {} more", count - entries.len()),
+                        depth,
+                        ENTRY_SIZE,
+                    ));
+                }
+            }
+        }
+    }
+    let columns = f32::from(legend.columns.max(1));
+    let column_width = ((size.0 - 2.0 * PADDING - (columns - 1.0) * COLUMN_GAP) / columns).max(1.0);
+    let mut marks = Vec::new();
+    let mut column = 0.0;
+    let mut y = PADDING;
+    let mut top = PADDING;
+    let total = rows.len();
+    let mut placed = 0;
+    for row in rows {
+        let height = row.height();
+        if y + height > size.1 - PADDING && y > top {
+            column += 1.0;
+            y = top;
+            if column >= columns {
+                break;
+            }
+        }
+        if y + height > size.1 - PADDING {
+            break;
+        }
+        let left = PADDING + column * (column_width + COLUMN_GAP);
+        let text_row = |words: &str, size: f32, x: f32, colour: [u8; 4]| {
+            let writer = Writer::new(size);
+            let room = column_width - (x - left);
+            text_at(
+                fitting(words, &writer, room),
+                size,
+                (x, y + writer.rise),
+                colour,
+            )
+        };
+        let indent = |depth: usize| left + depth as f32 * DEEPER;
+        match &row {
+            Row::Title(words) => {
+                marks.push(text_row(words, TITLE_SIZE, left, INK));
+                // The title spans every column.
+                top = y + height + BETWEEN;
+            }
+            Row::Group(words, depth) => {
+                marks.push(text_row(words, GROUP_SIZE, indent(*depth), INK))
+            }
+            Row::Layer(words, depth) => {
+                marks.push(text_row(words, LAYER_SIZE, indent(*depth), INK))
+            }
+            Row::Swatch(colour, symbol, fill, words, depth, size) => {
+                let x = indent(*depth);
+                let box_top = y + (height - SWATCH.1) / 2.0;
+                marks.extend(swatch(*colour, *symbol, *fill, (x, box_top)));
+                let writer = Writer::new(*size);
+                let words = fitting(
+                    words,
+                    &writer,
+                    column_width - (x - left) - SWATCH.0 - BETWEEN,
+                );
+                let line = y + (height - (writer.rise + writer.fall)) / 2.0 + writer.rise;
+                marks.push(text_at(words, *size, (x + SWATCH.0 + BETWEEN, line), INK));
+            }
+            Row::Ramp(colours, depth) => {
+                let x = indent(*depth);
+                let long = (column_width - (x - left)).min(RAMP_LONGEST);
+                let step = long / colours.len().max(1) as f32;
+                for (index, colour) in colours.iter().enumerate() {
+                    let from = x + index as f32 * step;
+                    // A hair wider, so that no gap shows between two.
+                    marks.push(Mark::Fill {
+                        corners: rectangle((from, y), (step + 0.05, SWATCH.1)),
+                        colour: *colour,
+                    });
+                }
+            }
+            Row::Ends(low, high, depth) => {
+                let x = indent(*depth);
+                let long = (column_width - (x - left)).min(RAMP_LONGEST);
+                let writer = Writer::new(ENTRY_SIZE);
+                marks.push(text_at(
+                    low.clone(),
+                    ENTRY_SIZE,
+                    (x, y + writer.rise),
+                    FAINT,
+                ));
+                if high != low {
+                    let width = writer.write(high).width;
+                    marks.push(text_at(
+                        high.clone(),
+                        ENTRY_SIZE,
+                        (x + long - width, y + writer.rise),
+                        FAINT,
+                    ));
+                }
+            }
+            Row::Words(words, depth, size) => {
+                marks.push(text_row(words, *size, indent(*depth), FAINT))
+            }
+        }
+        if !matches!(row, Row::Title(_)) {
+            y += height + BETWEEN;
+        } else {
+            y = top;
+        }
+        placed += 1;
+    }
+    let note = (placed < total).then(|| {
+        format!(
+            "the legend of {} shows {placed} of its {total} rows: make it larger, or give it more columns",
+            legend.map
+        )
+    });
+    (marks, note)
+}
+
+/// A swatch of a colour from its top left, drawn as the features look.
+fn swatch(colour: [u8; 4], symbol: Symbol, fill: f32, (x, y): (f32, f32)) -> Vec<Mark> {
+    let (width, height) = SWATCH;
+    let middle = (x + width / 2.0, y + height / 2.0);
+    let corners = |count: usize, radius: f32, turn: f32| -> Vec<(f32, f32)> {
+        (0..count)
+            .map(|step| {
+                let angle = turn + step as f32 / count as f32 * std::f32::consts::TAU;
+                (
+                    middle.0 + radius * angle.sin(),
+                    middle.1 - radius * angle.cos(),
+                )
+            })
+            .collect()
+    };
+    match symbol {
+        Symbol::Square => vec![
+            Mark::Fill {
+                corners: rectangle((x, y), SWATCH),
+                colour,
+            },
+            Mark::Line {
+                points: [rectangle((x, y), SWATCH), vec![(x, y)]].concat(),
+                width: 0.5,
+                colour: EDGE,
+            },
+        ],
+        Symbol::Area => {
+            let [red, green, blue, opacity] = colour;
+            let covered = (f32::from(opacity) * fill.clamp(0.0, 1.0)).round() as u8;
+            vec![
+                Mark::Fill {
+                    corners: rectangle((x, y), SWATCH),
+                    colour: [red, green, blue, covered],
+                },
+                Mark::Line {
+                    points: [rectangle((x, y), SWATCH), vec![(x, y)]].concat(),
+                    width: 1.0,
+                    colour,
+                },
+            ]
+        }
+        Symbol::Line => vec![Mark::Line {
+            points: vec![(x + 1.0, middle.1), (x + width - 1.0, middle.1)],
+            width: 2.0,
+            colour,
+        }],
+        Symbol::Point(shape) => {
+            const RADIUS: f32 = 4.0;
+            match shape {
+                PointShape::Circle => vec![Mark::Fill {
+                    corners: corners(24, RADIUS, 0.0),
+                    colour,
+                }],
+                PointShape::Square => vec![Mark::Fill {
+                    corners: rectangle(
+                        (middle.0 - RADIUS, middle.1 - RADIUS),
+                        (2.0 * RADIUS, 2.0 * RADIUS),
+                    ),
+                    colour,
+                }],
+                PointShape::Triangle => vec![Mark::Fill {
+                    corners: corners(3, RADIUS * 1.15, 0.0),
+                    colour,
+                }],
+                PointShape::Diamond => vec![Mark::Fill {
+                    corners: corners(4, RADIUS * 1.2, 0.0),
+                    colour,
+                }],
+                PointShape::Cross => vec![
+                    Mark::Line {
+                        points: vec![(middle.0 - RADIUS, middle.1), (middle.0 + RADIUS, middle.1)],
+                        width: 1.5,
+                        colour,
+                    },
+                    Mark::Line {
+                        points: vec![(middle.0, middle.1 - RADIUS), (middle.0, middle.1 + RADIUS)],
+                        width: 1.5,
+                        colour,
+                    },
+                ],
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::legend::VectorKey;
+    use crate::map::Scales;
+    use crate::placed_features::VectorStyle;
+    use crate::project::{LayerContent, ProjectGroup, ProjectLayer, ProjectRow};
+
+    fn layer(name: &str) -> ProjectLayer {
+        ProjectLayer {
+            name: name.into(),
+            is_visible: true,
+            opacity: 1.0,
+            content: LayerContent::Vector {
+                file: name.into(),
+                style: VectorStyle::nth(0),
+                assumed: None,
+                table: None,
+                layer: None,
+            },
+            shade: None,
+            scales: Scales::default(),
+        }
+    }
+
+    /// Hills, then the group Water with Rivers of one colour and Lakes by depth in it.
+    fn drawn() -> DrawnMap {
+        let mut project = Project {
+            crs: None,
+            view: None,
+            layers: vec![layer("Hills"), layer("Rivers"), layer("Lakes")],
+            scene: None,
+            arranged: Default::default(),
+            views: Default::default(),
+        };
+        project.arranged.groups = vec![ProjectGroup {
+            name: "Water".into(),
+            is_visible: true,
+            is_open: true,
+        }];
+        let row = |is_group, place, depth| ProjectRow {
+            is_group,
+            place,
+            depth,
+        };
+        project.arranged.rows = vec![
+            row(false, 0, 0),
+            row(true, 0, 0),
+            row(false, 1, 1),
+            row(false, 2, 1),
+        ];
+        let vector = |key: LegendKey, by: Option<&str>, symbol| {
+            Some((
+                VectorKey {
+                    by: by.map(str::to_owned),
+                    key,
+                    symbol,
+                },
+                0.5,
+            ))
+        };
+        let entries =
+            ["shallow", "middle", "deep"].map(|words| ([0, 0, 200, 255], words.to_owned()));
+        let keys = vec![
+            ShownKey {
+                place: 0,
+                key: Some(LegendKey::Ramp {
+                    colours: vec![[0, 0, 0, 255], [255, 255, 255, 255]],
+                    ends: Some(("10".into(), "90".into())),
+                }),
+                vector: None,
+            },
+            ShownKey {
+                place: 1,
+                key: Some(LegendKey::One([0, 0, 255, 255])),
+                vector: vector(LegendKey::One([0, 0, 255, 255]), None, Symbol::Line),
+            },
+            ShownKey {
+                place: 2,
+                key: Some(LegendKey::Swatches {
+                    entries: entries.to_vec(),
+                    count: 3,
+                    one: "class",
+                    many: "classes",
+                }),
+                vector: vector(
+                    LegendKey::Swatches {
+                        entries: entries.to_vec(),
+                        count: 3,
+                        one: "class",
+                        many: "classes",
+                    },
+                    Some("By depth"),
+                    Symbol::Area,
+                ),
+            },
+        ];
+        DrawnMap {
+            area: None,
+            crs: None,
+            scale: Some(25_000.0),
+            heading: 0.0,
+            project,
+            keys: Some(keys),
+            picture: None,
+            grid: Sketch::default(),
+        }
+    }
+
+    fn texts(marks: &[Mark]) -> Vec<(String, (f32, f32))> {
+        let texts = marks.iter().filter_map(|mark| match mark {
+            Mark::Text { text, from, .. } => Some((text.clone(), *from)),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    fn legend(columns: u8, left_out: Vec<usize>) -> LegendItem<usize> {
+        LegendItem {
+            map: "Map 1".into(),
+            title: "Legend".into(),
+            columns,
+            left_out,
+        }
+    }
+
+    #[test]
+    fn a_legend_lists_the_layers_of_its_map_under_their_groups_with_their_keys() {
+        let (marks, note) = legend_marks(&legend(1, Vec::new()), &drawn(), (200.0, 400.0));
+        let words: Vec<String> = texts(&marks).into_iter().map(|(text, _)| text).collect();
+        let expected = [
+            "Legend", "Hills", "10", "90", "Water", "Rivers", "Lakes", "By depth", "shallow",
+            "middle", "deep",
+        ];
+        assert_eq!(words, expected);
+        assert_eq!(note, None);
+        // Rivers is a layer of one colour: its swatch stands beside its name, as a line.
+        let at = |name: &str| {
+            texts(&marks)
+                .into_iter()
+                .find(|(text, _)| text == name)
+                .unwrap()
+                .1
+        };
+        assert!(
+            at("Rivers").0 > at("Water").0 + SWATCH.0,
+            "inside the group, after its swatch"
+        );
+        let lines = marks.iter().filter(|mark| {
+            matches!(
+                mark,
+                Mark::Line {
+                    colour: [0, 0, 255, 255],
+                    ..
+                }
+            )
+        });
+        assert_eq!(lines.count(), 1);
+        // The fill of Lakes covers as much as its layer's does.
+        let filled = marks.iter().filter(|mark| {
+            matches!(
+                mark,
+                Mark::Fill {
+                    colour: [0, 0, 200, 128],
+                    ..
+                }
+            )
+        });
+        assert_eq!(filled.count(), 3);
+        // A layer left out is not listed, and its group stays.
+        let (marks, _) = legend_marks(&legend(1, vec![2]), &drawn(), (200.0, 400.0));
+        let words: Vec<String> = texts(&marks).into_iter().map(|(text, _)| text).collect();
+        assert_eq!(words, ["Legend", "Hills", "10", "90", "Water", "Rivers"]);
+    }
+
+    #[test]
+    fn a_legend_fills_its_columns_and_says_what_does_not_fit() {
+        let (marks, note) = legend_marks(&legend(2, Vec::new()), &drawn(), (300.0, 100.0));
+        assert_eq!(note, None);
+        let found = texts(&marks);
+        let column_of = |name: &str| found.iter().find(|(text, _)| text == name).unwrap().1.0;
+        assert!(column_of("deep") > column_of("Hills") + 100.0, "{found:?}");
+        let (marks, note) = legend_marks(&legend(1, Vec::new()), &drawn(), (300.0, 100.0));
+        let shown = texts(&marks).len();
+        assert!(shown < 11, "{shown}");
+        let note = note.unwrap();
+        assert!(note.starts_with("the legend of Map 1 shows "), "{note}");
+        assert!(
+            note.ends_with(" rows: make it larger, or give it more columns"),
+            "{note}"
+        );
+        // A name too long for its column ends in an ellipsis.
+        let (marks, _) = legend_marks(&legend(1, Vec::new()), &drawn(), (40.0, 400.0));
+        assert!(texts(&marks).iter().any(|(text, _)| text.ends_with('…')));
+    }
+
+    #[test]
+    fn the_fields_of_a_text_are_filled_in_and_its_lines_aligned() {
+        let web = Web::new(None);
+        let printing = Printing {
+            dots_per_inch: 300,
+            date: "2026-12-25".into(),
+            project: "harbour".into(),
+            web: &web,
+            own: &[],
+            in_3d: None,
+        };
+        let text = TextItem {
+            text: "{project}, {date}\nat {scale} in {crs}".into(),
+            size: 12.0,
+            align: Align::Right,
+            colour: INK,
+            map: None,
+        };
+        let (marks, note) = text_marks(&text, Some(&drawn()), &printing, (300.0, 50.0));
+        let found = texts(&marks);
+        let words: Vec<&str> = found.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(
+            words,
+            ["harbour, 2026-12-25", "at 1:25,000 in no coordinate system"]
+        );
+        assert_eq!(note, None);
+        let writer = Writer::new(12.0);
+        for (text, (x, _)) in &found {
+            assert!(
+                (x + writer.write(text).width - 300.0).abs() < 0.01,
+                "{text} ends at the right"
+            );
+        }
+        assert!(found[1].1.1 > found[0].1.1);
+        // In 3D, a map has no scale.
+        let mut in_3d = drawn();
+        in_3d.scale = None;
+        let (_, note) = text_marks(&text, Some(&in_3d), &printing, (300.0, 50.0));
+        assert_eq!(
+            note.as_deref(),
+            Some("{scale} is left out: its map is seen in 3D")
+        );
+    }
+
+    #[test]
+    fn a_scale_is_written_with_its_thousands_apart() {
+        assert_eq!(scale_text(25_000.0), "1:25,000");
+        assert_eq!(scale_text(999.4), "1:999");
+        assert_eq!(scale_text(1_234_567.0), "1:1,234,567");
+    }
+}

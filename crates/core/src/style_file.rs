@@ -517,6 +517,7 @@ impl Document {
                     width: lines.width,
                     has_labels: lines.labels,
                     is_alone: lines.alone,
+                    scale: 1.0,
                 })
             }
             None => None,
@@ -737,6 +738,7 @@ mod tests {
                     width: 0.5,
                     has_labels: false,
                     is_alone: true,
+                    scale: 1.0,
                 }),
             };
             let text = serde_json::to_vec(&Document::of(&style)).unwrap();

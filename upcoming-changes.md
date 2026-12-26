@@ -681,7 +681,14 @@ Progress (on `maps-for-print-3`):
   six kinds of item), kept in projects as version 9 only when there are layouts, picture files named from the project's folder. Tests in
   `crates/core/tests/layouts.rs` (kept and read back, the sizes of paper, the lines of a text, every mistake refused when saved and when
   read), each seen to fail on a break. Not yet: the window and Python drop a project's layouts when they save it (their steps of this
-  part). Next: printing a page to a picture.
+  part).
+- **Built and tested, 2026-12-25: printing a page to a picture.** `crates/core/src/page.rs` (`Project::print`, `Printing`): map items
+  through `Project::draw_on_page` (contour lines and vector styles scaled to the pixels, layers shown by their scale on paper at 72
+  points an inch, basemap tiles a pixel a point), legends in columns with their notes, scale bars and north arrows fitted to their items,
+  texts with their fields, pictures from PNG and JPEG fitted and centred, frames and backgrounds; a map item partly off the page draws the
+  part on it. 3D map items go through the `in_3d` hook the caller gives. Tests in `crates/core/tests/layouts.rs` and `page.rs`, each seen
+  to fail on a break (the one of a map item partly off the page was given a line at a known column when a break of one pixel passed it,
+  since that break moved its reference too). Next: the command `geotiffy print`.
 
 ## Planning: the map, arranged
 
