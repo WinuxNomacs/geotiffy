@@ -554,6 +554,46 @@ fn texts_say_what_the_feature_of_the_page_holds_and_which_page_it_is() {
 }
 
 #[test]
+fn an_atlas_printed_as_one_pdf_has_a_page_for_each_feature_in_its_order_each_placed_on_the_earth() {
+    let (folder, project) = hills_and_sites();
+    let layout = atlas(Others::Faded);
+    let web = Web::new(None);
+    let file = folder.path().join("atlas.pdf");
+    (project.print_layout_pdf(
+        &layout,
+        &file,
+        &[],
+        false,
+        &printing(&web, None),
+        &mut go_on,
+    ))
+    .unwrap();
+    let bytes = fs::read(&file).unwrap();
+    let pdf = hayro::hayro_syntax::Pdf::new(bytes.clone()).unwrap();
+    assert_eq!(pdf.pages().len(), 3);
+    let found = texts(&bytes);
+    let wanted = [
+        "Beta, page 1 of 3",
+        "Gamma, page 2 of 3",
+        "Epsilon, page 3 of 3",
+    ];
+    let at: Vec<Option<usize>> = (wanted.iter())
+        .map(|text| found.iter().position(|found| found == text))
+        .collect();
+    assert!(
+        at.iter().all(Option::is_some) && at.is_sorted(),
+        "{found:?}"
+    );
+    // Each page says where its own maps lie on the earth.
+    let text = String::from_utf8_lossy(&bytes);
+    assert_eq!(text.matches("/VP[").count(), 3);
+    assert_eq!(text.matches("/Type /Viewport").count(), 6);
+    // The locator is the same on each page, and its picture is written once: with the three of the map that follows, and
+    // the two that say what those cover, six. Each written for its page would be ten.
+    assert_eq!(text.matches("/Image").count(), 6);
+}
+
+#[test]
 fn a_page_that_the_atlas_does_not_have_is_an_error_that_says_how_many_it_has() {
     let (_folder, project) = hills_and_sites();
     let mut layout = atlas(Others::Faded);

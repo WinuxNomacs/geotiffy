@@ -61,36 +61,64 @@ pub struct Printing<'a> {
     pub page: Option<AtlasPage<'a>>,
 }
 
-/// The page of the atlas of `layout` that `printing` asks for, or else the first, with the pages when they are made here.
-/// `None` for a layout without an atlas.
-fn atlas_page<'a>(
+/// The pages of the atlas of `layout` to print: the one that `printing` asks for, or else all of them, or only the first
+/// unless `all`, with the pages in `made` when they are made here. A layout without an atlas has one page, `None`.
+pub(crate) fn pages_to_print<'a>(
     project: &Project,
     layout: &ProjectLayout,
     printing: &Printing<'a>,
     made: &'a mut Option<AtlasPages>,
+    all: bool,
     on_progress: OnProgress,
-) -> Result<Option<AtlasPage<'a>>> {
-    let page = match (&layout.atlas, printing.page) {
-        (None, _) => return Ok(None),
-        (Some(_), Some(page)) => page,
-        (Some(_), None) => {
-            let pages = made.insert(
-                project
-                    .atlas_pages(layout, on_progress)?
-                    .expect("it has an atlas"),
-            );
-            AtlasPage { pages, page: 0 }
-        }
+) -> Result<Vec<Option<AtlasPage<'a>>>> {
+    let (pages, chosen) = match (&layout.atlas, printing.page) {
+        (None, _) => return Ok(vec![None]),
+        (Some(_), Some(page)) => (page.pages, Some(page.page)),
+        (Some(_), None) => match project.atlas_pages(layout, on_progress)? {
+            Some(pages) => (&*made.insert(pages), None),
+            None => return Ok(vec![None]),
+        },
     };
-    if page.page >= page.pages.len() {
-        return Err(Error::new(match page.pages.len() {
-            0 => {
-                "its atlas has no pages: no feature of its layer with a place was chosen".to_owned()
-            }
-            count => format!("its atlas has {count} pages, and no page {}", page.page + 1),
-        }));
+    if pages.is_empty() {
+        return Err(Error::new(
+            "its atlas has no pages: no feature of its layer with a place was chosen",
+        ));
     }
-    Ok(Some(page))
+    let page = |page| Some(AtlasPage { pages, page });
+    match chosen {
+        Some(chosen) if chosen >= pages.len() => Err(Error::new(format!(
+            "its atlas has {} pages, and no page {}",
+            pages.len(),
+            chosen + 1
+        ))),
+        Some(chosen) => Ok(vec![page(chosen)]),
+        None if all => Ok((0..pages.len()).map(page).collect()),
+        None => Ok(vec![page(0)]),
+    }
+}
+
+/// Pages by their numbers, as people read them: "page 2", "pages 2, 5 and 7".
+fn pages_text(pages: &[usize]) -> String {
+    const MOST: usize = 10;
+    let mut named: Vec<String> = pages.iter().take(MOST).map(usize::to_string).collect();
+    if pages.len() > MOST {
+        named.push(format!("{} more", pages.len() - MOST));
+    }
+    match named.split_last() {
+        Some((last, [])) => format!("page {last}"),
+        Some((last, rest)) => format!("pages {} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The notes of the pages, each once: one that is not on every page says on which.
+fn notes_of_pages(noted: Vec<(String, Vec<usize>)>, count: usize) -> Vec<String> {
+    (noted.into_iter())
+        .map(|(note, on)| match on.len() == count {
+            true => note,
+            false => format!("{}: {note}", pages_text(&on)),
+        })
+        .collect()
 }
 
 /// What a printed picture says to a quality of JPEG.
@@ -472,7 +500,8 @@ fn print(
         return Err(Error::new(format!("it {mistake}")));
     }
     let mut made = None;
-    let page = atlas_page(project, layout, printing, &mut made, on_progress)?;
+    let pages = pages_to_print(project, layout, printing, &mut made, false, on_progress)?;
+    let page = pages.into_iter().next().flatten();
     let dots = printing.dots_per_inch;
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64, dots: u32| ((mm / 25.4 * f64::from(dots)).round() as usize).max(1);
@@ -873,7 +902,7 @@ fn lay_out(
     })
 }
 
-/// Writes a layout as a PDF file.
+/// Writes a layout as a PDF file: a page, or a page for each page of its atlas.
 fn print_pdf(
     project: &Project,
     layout: &ProjectLayout,
@@ -887,7 +916,7 @@ fn print_pdf(
         return Err(Error::new(format!("it {mistake}")));
     }
     let mut made = None;
-    let page = atlas_page(project, layout, printing, &mut made, on_progress)?;
+    let pages = pages_to_print(project, layout, printing, &mut made, true, on_progress)?;
     let dots = printing.dots_per_inch;
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64| ((mm / 25.4 * f64::from(dots)).round() as isize).max(1);
@@ -907,73 +936,55 @@ fn print_pdf(
         (std::fs::File::create_new(new.path())).map_err(|error| cannot_write(cannot(error)))?;
     let mut pdf = Pdf::new(std::io::BufWriter::new(out), printing.jpeg)
         .map_err(|error| cannot_write(cannot(error)))?;
-    // The pictures of maps are written into the file as they are drawn.
-    let LaidPage {
-        laid,
-        credits,
-        notes,
-        is_rough,
-        ..
-    } = lay_out(
-        project,
-        layout,
-        printing,
-        page,
-        None,
-        page_clip,
-        &mut Output::Pdf(&mut pdf),
-        on_progress,
-    )?;
-    let write = || -> Result<()> {
-        let mut ops = pdf.page_ops(size.1);
-        for laid in &laid {
-            match laid {
-                Laid::Marks(marks) => marks.iter().for_each(|mark| pdf.mark(&mut ops, mark)),
-                Laid::Picture(picture, left, top) => {
-                    let at = |pixels: f64| pixels / pixels_per_point;
-                    let place = (
-                        at(*left as f64),
-                        at(*top as f64),
-                        at(picture.width as f64),
-                        at(picture.height as f64),
-                    );
-                    // The picture of a map seen in 3D.
-                    pdf.picture(&mut ops, picture, place, true)
-                        .map_err(cannot)?;
-                }
-                Laid::Stretched(picture, [left, top, width, height]) => {
-                    let at = |pixels: f64| pixels / pixels_per_point;
-                    let place = (at(*left), at(*top), at(*width), at(*height));
-                    // A picture item keeps its pixels as they are.
-                    pdf.picture(&mut ops, picture, place, false)
-                        .map_err(cannot)?;
-                }
-                Laid::Ops(map, name) => {
-                    let ([left, top], [width, height]) = (map.at, map.size);
-                    let to_points = 1.0 / pixels_per_point;
-                    let (left, top) = (left as f64 * to_points, top as f64 * to_points);
-                    if let Some(on_earth) = &map.on_earth {
-                        let (right, bottom) = (
-                            left + width as f64 * to_points,
-                            top + height as f64 * to_points,
-                        );
-                        let place = [left, top, right, bottom];
-                        pdf.place_on_earth(name, place, size.1, on_earth.clone());
-                    }
-                    ops.raw("q");
-                    ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
-                    // Only the part of the item on the page: lines and labels reach past it.
-                    ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
-                    ops.append(&map.ops);
-                    ops.raw("Q");
-                }
+    let count = pages.len();
+    let mut credits: Vec<String> = Vec::new();
+    let mut noted: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut is_rough = false;
+    for (index, &page) in pages.iter().enumerate() {
+        // The progress of all the pages.
+        let mut on_page =
+            |done: f64| on_progress((index as f64 + done.clamp(0.0, 1.0)) / count as f64);
+        // The pictures of maps are written into the file as they are drawn.
+        let laid = lay_out(
+            project,
+            layout,
+            printing,
+            page,
+            None,
+            page_clip,
+            &mut Output::Pdf(&mut pdf),
+            &mut on_page,
+        );
+        let laid = match (laid, page) {
+            (Ok(laid), _) => laid,
+            (Err(error), None) => return Err(error),
+            (Err(error), Some(page)) => {
+                return Err(error.context(format_args!("its page {}", page.page + 1)));
+            }
+        };
+        is_rough |= laid.is_rough;
+        for credit in laid.credits {
+            if !credits.contains(&credit) {
+                credits.push(credit);
             }
         }
-        let about = About {
-            title: &layout.name,
-            credits: &credits,
-        };
-        let out = pdf.finish(ops, size, &about).map_err(cannot)?;
+        for note in laid.notes {
+            match noted.iter_mut().find(|(seen, _)| *seen == note) {
+                Some((_, on)) => on.push(index + 1),
+                None => noted.push((note, vec![index + 1])),
+            }
+        }
+        let ops = page_ops(&mut pdf, &laid.laid, size, pixels_per_point)
+            .map_err(|error| cannot_write(cannot(error)))?;
+        pdf.add_page(ops, size)
+            .map_err(|error| cannot_write(cannot(error)))?;
+    }
+    let about = About {
+        title: &layout.name,
+        credits: &credits,
+    };
+    let write = || -> Result<()> {
+        let out = pdf.finish(&about).map_err(cannot)?;
         out.into_inner()
             .map_err(|error| cannot(error.into_error()))?;
         new.finish()
@@ -981,9 +992,61 @@ fn print_pdf(
     write().map_err(cannot_write)?;
     Ok(PrintedPdf {
         credits,
-        notes,
+        notes: notes_of_pages(noted, count),
         is_rough,
     })
+}
+
+/// What lays down a page that has been laid out, in a PDF: its marks, pictures and maps.
+fn page_ops(
+    pdf: &mut PdfFile,
+    laid: &[Laid],
+    size: (f64, f64),
+    pixels_per_point: f64,
+) -> std::io::Result<Ops> {
+    let mut ops = pdf.page_ops(size.1);
+    for laid in laid {
+        match laid {
+            Laid::Marks(marks) => marks.iter().for_each(|mark| pdf.mark(&mut ops, mark)),
+            Laid::Picture(picture, left, top) => {
+                let at = |pixels: f64| pixels / pixels_per_point;
+                let place = (
+                    at(*left as f64),
+                    at(*top as f64),
+                    at(picture.width as f64),
+                    at(picture.height as f64),
+                );
+                // The picture of a map seen in 3D.
+                pdf.picture(&mut ops, picture, place, true)?;
+            }
+            Laid::Stretched(picture, [left, top, width, height]) => {
+                let at = |pixels: f64| pixels / pixels_per_point;
+                let place = (at(*left), at(*top), at(*width), at(*height));
+                // A picture item keeps its pixels as they are.
+                pdf.picture(&mut ops, picture, place, false)?;
+            }
+            Laid::Ops(map, name) => {
+                let ([left, top], [width, height]) = (map.at, map.size);
+                let to_points = 1.0 / pixels_per_point;
+                let (left, top) = (left as f64 * to_points, top as f64 * to_points);
+                if let Some(on_earth) = &map.on_earth {
+                    let (right, bottom) = (
+                        left + width as f64 * to_points,
+                        top + height as f64 * to_points,
+                    );
+                    let place = [left, top, right, bottom];
+                    pdf.place_on_earth(name, place, size.1, on_earth.clone());
+                }
+                ops.raw("q");
+                ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
+                // Only the part of the item on the page: lines and labels reach past it.
+                ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
+                ops.append(&map.ops);
+                ops.raw("Q");
+            }
+        }
+    }
+    Ok(ops)
 }
 
 /// The size in points of the map item of this name.
@@ -2251,5 +2314,23 @@ mod tests {
         assert_eq!(scale_text(25_000.0), "1:25,000");
         assert_eq!(scale_text(999.4), "1:999");
         assert_eq!(scale_text(1_234_567.0), "1:1,234,567");
+    }
+
+    #[test]
+    fn a_note_of_some_pages_of_an_atlas_says_on_which_and_one_of_every_page_is_given_once() {
+        let noted = vec![
+            ("all".to_owned(), vec![1, 2, 3]),
+            ("one".to_owned(), vec![2]),
+            ("two".to_owned(), vec![1, 3]),
+        ];
+        assert_eq!(
+            notes_of_pages(noted, 3),
+            ["all", "page 2: one", "pages 1 and 3: two"]
+        );
+        let many: Vec<usize> = (1..=12).collect();
+        assert_eq!(
+            pages_text(&many),
+            "pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more"
+        );
     }
 }
