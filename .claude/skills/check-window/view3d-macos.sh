@@ -55,11 +55,11 @@ else
     # Below the middle, on the hills: the values there, and a line measured over them, finished with Enter.
     click $cx $((cy + 120)); sleep 2
     shot 3d-values
-    ax press "Measure on the map" >/dev/null \&\& sleep 0.5 \&\& ax press "Measure length"
+    ax press "Measure on the map" >/dev/null && sleep 0.5 && ax press "Measure length"
     for by in -150 0 150; do click $((cx + by)) $((cy + 80 + ${by#-} / 3)); done
     key 36; sleep 2
     shot 3d-measured
-    ax press "Measure on the map" >/dev/null \&\& sleep 0.5 \&\& ax press "Measure length"
+    ax press "Measure on the map" >/dev/null && sleep 0.5 && ax press "Measure length"
     if [ -n "$lifted" ]; then
         ax press File; sleep 0.5; ax press Open; sleep 2
         # The system's dialog: Cmd+Shift+G takes a whole path, and Return opens it.

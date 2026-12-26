@@ -42,6 +42,7 @@ mod styling;
 mod table;
 mod tables;
 mod themes;
+mod tool_list;
 mod vectors;
 mod views;
 mod whole_map;
@@ -290,6 +291,11 @@ fn range(window: &mut Window, channel: usize) -> (f64, f64) {
 fn choose(window: &mut Window, list: &str, entry: &str) {
     let list = window.get_by_role_and_label(egui::Role::ComboBox, list);
     list.click();
+    window.run_steps(4);
+    // A long list scrolls.
+    window
+        .get_by_role_and_label(egui::Role::Button, entry)
+        .scroll_to_me();
     window.run_steps(4);
     window
         .get_by_role_and_label(egui::Role::Button, entry)

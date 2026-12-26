@@ -110,9 +110,15 @@ fn closing_the_window_while_overviews_are_built_leaves_no_trace() {
     let mut window = window();
     app(&mut window).waiting.push_back(path);
     wait(&mut window, "the first overviews", |app| {
-        app.building
-            .as_ref()
-            .is_some_and(|build| build.progress.done() > 0.0)
+        let Some(build) = &app.building else {
+            return false;
+        };
+        let has_begun = build.progress.done() > 0.0;
+        if has_begun {
+            // They could be done before the window closes.
+            build.progress.hold();
+        }
+        has_begun
     });
     app(&mut window).close();
     assert_eq!(names(&folder), ["map.tif"]);

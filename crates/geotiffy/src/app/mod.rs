@@ -59,6 +59,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod tiles;
+mod tool_list;
 mod vector_styling;
 mod vectors;
 mod view;
