@@ -159,7 +159,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy print map.geotiffy atlas.pdf` writes one PDF of all the pages; with `{page}` or `{feature.name}` in the name of the file,
   a file of each page, PDF or PNG, named after it and made a name every system holds, and `--page 3` prints one. In Python,
   `geotiffy.Layout(..., atlas=geotiffy.Atlas(layer, where="height > 10", order="name"))`, `MapItem(follows=20, marks=Marks("Map 1"))`,
-  and `project.print("{feature.name}.pdf", page=None)`, which returns the files it wrote.
+  and `project.print("{feature.name}.pdf", page=None)`, which returns the files it wrote. In the window, the settings of the page give
+  a layout its atlas, "Previous" and "Next" above the page turn its pages, and "Export" writes them all, a file of each, or the page
+  shown, with a bar of its progress and "Stop".
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

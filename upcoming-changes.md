@@ -1031,7 +1031,17 @@ Progress (on `maps-for-print-6`):
   engine's `only`), `Layout(atlas=)`, `MapItem(follows=, marks=geotiffy.Marks(map, colour, width))`, and `project.print(path, page=)`
   returns the files written, as `pathlib.Path`s. Tests: `print_writes_an_atlas_...` in `crates/geotiffy/tests/command_line.rs`, three in
   `crates/python/tests/test_layouts.py`, and the guide's layout example now has an atlas; each seen to fail with its code broken. The
-  documents (`docs/command-line.md`, `docs/python.md`, README, CHANGELOG) say all but the window's part. Next: step 5, the designer.
+  documents (`docs/command-line.md`, `docs/python.md`, README, CHANGELOG) say all but the window's part.
+- **Built and tested, 2026-12-26: step 5, the designer.** `designer/atlas.rs` makes the pages in a job whenever the map or the atlas
+  changes, and keeps the page shown; the previews print that page. The settings of the page (no item chosen) have "Atlas": "One page
+  for each feature of:" a vector layer, "Only where:" (given when the field loses focus), "In the order of:" with "Highest first",
+  "Other features:", and how many pages there are or why there are none. A map's settings have "Follows the feature" with the room
+  around it (one map at most) and "Marks where" another map lies, with its colour and width; a text's "Add:" has `{page}`, `{pages}`
+  and `{feature.COLUMN}`. The bar has "Previous", "Page N of M" and "Next". "Export" asks for all pages in one PDF, each in a file of
+  its own (suggested `{layout} {page}.pdf`, with "Replace files of the same names", since the file dialog asked about none of them),
+  or the page shown; an atlas exports through `print_layout_files`, with a progress bar and "Stop" in the bar. Test
+  `an_atlas_turns_its_pages_...` in `app/tests/designer.rs`, seen to fail with each of four breaks; the program's 525 tests pass,
+  clippy clean. README and CHANGELOG say the window's part. Next: check-window (`atlas.ps1`, new), then step 6.
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.
