@@ -1015,6 +1015,15 @@ Progress (on `maps-for-print-6`):
   pictures and PDF now take); texts fill in `{feature.COLUMN}`, `{page}` and `{pages}`; a locator draws the rectangle of the map it
   marks, cut at its own edges (`clipped_pieces`, shared with the grid). Tests in `crates/core/tests/atlas.rs`, each seen to fail with
   its code broken; the core's 1093 tests pass.
+- **Built and tested, 2026-12-26: step 3, PDF of many pages and the file names.** `pdf.rs` writes a page at a time (`add_page`, then
+  `finish`), and a picture the same on many pages (a locator's) once, known by a hash with keys of its own (`RandomState`), so no file
+  can be made to look the same. `print_layout_pdf` of an atlas is a page for each feature; a note of some pages names them ("pages 1
+  and 3: ..."). `print_files.rs`: `Project::print_files` and `print_layout_files` follow the rule above, with `{page}`, `{pages}`,
+  `{feature.COLUMN}`, `{layout}`, `{project}` and `{date}` in the name of the file (not its folder); values lose what no system's
+  name holds (`/ \ : * ? " < > |`, control letters), device names get `_`, an empty name takes the page's number, a long one is cut
+  at 200 bytes, names that differ only in case get " (2)". `NewFile::check` checks every name against the files there and the
+  sources before the first is written. Tests in `crates/core/tests/atlas.rs`, each seen to fail with its code broken; the core's
+  1098 tests pass, clippy clean. Next: step 4, `print` and Python on `print_files`.
 
 Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
 in this part.
