@@ -676,7 +676,12 @@ Progress (on `maps-for-print-3`):
 - **Built and tested, 2026-12-25: legends in the core.** `crates/core/src/legend.rs`: `raster_key` and `vector_key` (with what a key is
   by, and the symbol of its swatches from the kinds of features), and the number texts moved from the window. The window's legend draws
   the core's keys; its 431 tests pass unchanged. Tests in `crates/core/tests/legends.rs`, each seen to fail on a break (the one of unique
-  values was made sharper when its break passed it: quarters print the same either way, 0.1 in 32 bits does not). Next: the layout model.
+  values was made sharper when its break passed it: quarters print the same either way, 0.1 in 32 bits does not).
+- **Built and tested, 2026-12-25: the layout model.** `crates/core/src/layout.rs` (`PrintLayout`, `Page`, `Paper`, `PageItem` and the
+  six kinds of item), kept in projects as version 9 only when there are layouts, picture files named from the project's folder. Tests in
+  `crates/core/tests/layouts.rs` (kept and read back, the sizes of paper, the lines of a text, every mistake refused when saved and when
+  read), each seen to fail on a break. Not yet: the window and Python drop a project's layouts when they save it (their steps of this
+  part). Next: printing a page to a picture.
 
 ## Planning: the map, arranged
 
