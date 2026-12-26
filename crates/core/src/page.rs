@@ -40,6 +40,7 @@ pub type DrawIn3d<'a> = dyn Fn(
     + 'a;
 
 /// How a layout is printed.
+#[derive(Clone)]
 pub struct Printing<'a> {
     /// Within [`DOTS_PER_INCH`].
     pub dots_per_inch: u32,
@@ -112,7 +113,7 @@ fn pages_text(pages: &[usize]) -> String {
 }
 
 /// The notes of the pages, each once: one that is not on every page says on which.
-fn notes_of_pages(noted: Vec<(String, Vec<usize>)>, count: usize) -> Vec<String> {
+pub(crate) fn notes_of_pages(noted: Vec<(String, Vec<usize>)>, count: usize) -> Vec<String> {
     (noted.into_iter())
         .map(|(note, on)| match on.len() == count {
             true => note,
@@ -122,7 +123,7 @@ fn notes_of_pages(noted: Vec<(String, Vec<usize>)>, count: usize) -> Vec<String>
 }
 
 /// What a printed picture says to a quality of JPEG.
-fn check_lossless(printing: &Printing) -> Result<()> {
+pub(crate) fn check_lossless(printing: &Printing) -> Result<()> {
     match printing.jpeg {
         Some(_) => Err(Error::new(
             "only a PDF can have JPEG pictures: a picture of a page is lossless",
@@ -182,20 +183,16 @@ impl Project {
         printing: &Printing,
         on_progress: OnProgress,
     ) -> Result<PrintedPdf> {
-        let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH).and_then(|()| {
-            if let Some(quality) = printing.jpeg
-                && !(1..=100).contains(&quality)
-            {
-                return Err(Error::new(format!(
-                    "the quality of JPEG pictures is from 1 to 100, not {quality}"
-                )));
-            }
-            if !(file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf")) {
+        let printed = check_pdf(printing).and_then(|()| {
+            if !is_pdf(file) {
                 return Err(Error::new(format!(
                     "cannot write {}: its name must end in .pdf",
                     file.display()
                 )));
             }
+            check_mistakes(self, layout)?;
+            let mut made = None;
+            let pages = pages_to_print(self, layout, printing, &mut made, true, on_progress)?;
             print_pdf(
                 self,
                 layout,
@@ -203,6 +200,7 @@ impl Project {
                 sources,
                 overwrite,
                 printing,
+                &pages,
                 on_progress,
             )
         });
@@ -210,7 +208,7 @@ impl Project {
             .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
     }
 
-    fn layout_named(&self, layout: &str) -> Result<&ProjectLayout> {
+    pub(crate) fn layout_named(&self, layout: &str) -> Result<&ProjectLayout> {
         let layouts = &self.arranged.layouts;
         layouts.iter().find(|it| it.name == layout).ok_or_else(|| {
             let names: Vec<&str> = layouts.iter().map(|it| it.name.as_str()).collect();
@@ -297,7 +295,31 @@ pub struct PrintedItem {
     pub area: Option<Area>,
 }
 
-fn check_dots(dots: u32, within: &std::ops::RangeInclusive<u32>) -> Result<()> {
+/// Whether a file is a PDF by its name.
+pub(crate) fn is_pdf(file: &Path) -> bool {
+    (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"))
+}
+
+/// Whether a layout can be printed as a PDF as `printing` asks.
+pub(crate) fn check_pdf(printing: &Printing) -> Result<()> {
+    check_dots(printing.dots_per_inch, &DOTS_PER_INCH)?;
+    match printing.jpeg {
+        Some(quality) if !(1..=100).contains(&quality) => Err(Error::new(format!(
+            "the quality of JPEG pictures is from 1 to 100, not {quality}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// What a layout names that the project lacks, or holds that cannot be.
+pub(crate) fn check_mistakes(project: &Project, layout: &ProjectLayout) -> Result<()> {
+    match layout.mistake(project.layers.len()) {
+        Some(mistake) => Err(Error::new(format!("it {mistake}"))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn check_dots(dots: u32, within: &std::ops::RangeInclusive<u32>) -> Result<()> {
     match within.contains(&dots) {
         true => Ok(()),
         false => Err(Error::new(format!(
@@ -489,16 +511,14 @@ fn compose(picture: &mut Picture, canvas: Clip, laid: Vec<Laid>, pixels_per_poin
 
 /// Prints a whole layout, or only the item `only` of it on its own, see-through where it draws nothing. It gives the
 /// picture, where it begins on the page in pixels, and the area of `only` when it is a map seen from above.
-fn print(
+pub(crate) fn print(
     project: &Project,
     layout: &ProjectLayout,
     printing: &Printing,
     only: Option<usize>,
     on_progress: OnProgress,
 ) -> Result<(MapPicture, (usize, usize), Option<Area>)> {
-    if let Some(mistake) = layout.mistake(project.layers.len()) {
-        return Err(Error::new(format!("it {mistake}")));
-    }
+    check_mistakes(project, layout)?;
     let mut made = None;
     let pages = pages_to_print(project, layout, printing, &mut made, false, on_progress)?;
     let page = pages.into_iter().next().flatten();
@@ -902,21 +922,18 @@ fn lay_out(
     })
 }
 
-/// Writes a layout as a PDF file: a page, or a page for each page of its atlas.
-fn print_pdf(
+/// Writes a layout as a PDF file of these pages: of its atlas, or `None` for a layout without one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn print_pdf(
     project: &Project,
     layout: &ProjectLayout,
     file: &Path,
     sources: &[&Path],
     overwrite: bool,
     printing: &Printing,
+    pages: &[Option<AtlasPage>],
     on_progress: OnProgress,
 ) -> Result<PrintedPdf> {
-    if let Some(mistake) = layout.mistake(project.layers.len()) {
-        return Err(Error::new(format!("it {mistake}")));
-    }
-    let mut made = None;
-    let pages = pages_to_print(project, layout, printing, &mut made, true, on_progress)?;
     let dots = printing.dots_per_inch;
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64| ((mm / 25.4 * f64::from(dots)).round() as isize).max(1);
@@ -1563,7 +1580,6 @@ fn text_at(text: String, size: f32, from: (f32, f32), colour: [u8; 4]) -> Mark {
     }
 }
 
-/// A scale as people write it, such as 1:25,000.
 /// A line with `{feature.COLUMN}` filled in from the feature of an atlas page, and whether it was left as it is since there
 /// is no page. A column that the atlas's layer lacks is an error.
 pub(crate) fn feature_fields(line: &str, page: Option<AtlasPage>) -> Result<(String, bool)> {
@@ -1676,6 +1692,7 @@ fn locator(
     Ok(pieces.into_iter().map(line).collect())
 }
 
+/// A scale as people write it, such as 1:25,000.
 fn scale_text(scale: f64) -> String {
     let digits = format!("{}", scale.round().max(1.0) as u64);
     let mut grouped = String::new();

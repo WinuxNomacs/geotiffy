@@ -26,7 +26,8 @@ fn go_on(_: f64) -> std::ops::ControlFlow<()> {
 }
 
 /// A file of features in degrees, given in UTM: squares by their west, south, east and north, a point, and one without a
-/// place. Their names and heights are Alpha 5, Beta 20, Gamma 15 (the point), Delta 30 (without a place) and Epsilon 12.
+/// place. Their names, heights and kinds are Alpha 5 Peak, Beta 20 peak, Gamma 15 Spring/Well (the point), Delta 30 Peak
+/// (without a place) and Epsilon 12 Peak.
 fn sites(folder: &Path) -> PathBuf {
     let (utm, degrees) = (Crs::from_epsg(UTM).unwrap(), Crs::from_epsg(4326).unwrap());
     let in_degrees = |corners: &[(f64, f64)]| -> Vec<String> {
@@ -54,8 +55,13 @@ fn sites(folder: &Path) -> PathBuf {
         format!(r#"{{"type": "Point", "coordinates": {at}}}"#)
     };
     let feature = |name: &str, height: u32, geometry: &str| {
+        let kind = match name {
+            "Beta" => "peak",
+            "Gamma" => "Spring/Well",
+            _ => "Peak",
+        };
         format!(
-            r#"{{"type": "Feature", "properties": {{"name": "{name}", "height": {height}}}, "geometry": {geometry}}}"#
+            r#"{{"type": "Feature", "properties": {{"name": "{name}", "height": {height}, "kind": "{kind}"}}, "geometry": {geometry}}}"#
         )
     };
     let features = [
@@ -250,7 +256,7 @@ fn the_pages_of_an_atlas_are_the_chosen_features_with_a_place_in_the_order_of_a_
     assert_eq!(made.value(2, "height").as_deref(), Some("12"));
     assert_eq!(made.value(0, "owner"), None);
     assert_eq!(made.value(3, "name"), None);
-    assert_eq!(made.columns(), ["name", "height"]);
+    assert_eq!(made.columns(), ["name", "height", "kind"]);
     // Without an order, as in the file; without an expression, all of them.
     let atlas = layout.atlas.as_mut().unwrap();
     atlas.order = None;
@@ -618,4 +624,183 @@ fn a_page_that_the_atlas_does_not_have_is_an_error_that_says_how_many_it_has() {
         error.ends_with("its atlas has no pages: no feature of its layer with a place was chosen"),
         "{error}"
     );
+}
+
+fn names(files: &[PathBuf]) -> Vec<String> {
+    (files.iter())
+        .map(|file| file.file_name().unwrap().to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_field_of_its_pages_in_the_name_of_a_file_makes_a_file_of_each_page_named_after_it() {
+    let (folder, project) = hills_and_sites();
+    let layout = atlas(Others::Faded);
+    let web = Web::new(None);
+    let file = folder
+        .path()
+        .join("{layout} {feature.name} {page} of {pages}.pdf");
+    let printed = (project.print_layout_files(
+        &layout,
+        &file,
+        &[],
+        false,
+        &printing(&web, None),
+        &mut go_on,
+    ))
+    .unwrap();
+    assert_eq!(
+        names(&printed.files),
+        [
+            "Sites Beta 1 of 3.pdf",
+            "Sites Gamma 2 of 3.pdf",
+            "Sites Epsilon 3 of 3.pdf"
+        ]
+    );
+    for (file, name) in printed.files.iter().zip(["Beta", "Gamma", "Epsilon"]) {
+        assert_eq!(file.parent(), Some(folder.path()));
+        let bytes = fs::read(file).unwrap();
+        let pdf = hayro::hayro_syntax::Pdf::new(bytes.clone()).unwrap();
+        assert_eq!(pdf.pages().len(), 1);
+        let found = texts(&bytes);
+        assert!(
+            (found.iter()).any(|text| text.starts_with(&format!("{name}, page"))),
+            "{found:?}"
+        );
+    }
+    // A picture of each page. What no name can hold becomes _, and names that differ only in case are told apart.
+    let file = folder.path().join("{feature.kind}.png");
+    let printed = (project.print_layout_files(
+        &layout,
+        &file,
+        &[],
+        false,
+        &printing(&web, None),
+        &mut go_on,
+    ))
+    .unwrap();
+    assert_eq!(
+        names(&printed.files),
+        ["peak.png", "Spring_Well.png", "Peak (2).png"]
+    );
+    for file in &printed.files {
+        let bytes = fs::read(file).unwrap();
+        let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!((number(16), number(20)), (720, 360));
+    }
+    // Only the page asked for.
+    let made = pages(&project, &layout);
+    let page = Some(AtlasPage {
+        pages: &made,
+        page: 1,
+    });
+    let file = folder.path().join("{page} of {pages}.pdf");
+    let printed = (project.print_layout_files(
+        &layout,
+        &file,
+        &[],
+        false,
+        &printing(&web, page),
+        &mut go_on,
+    ))
+    .unwrap();
+    assert_eq!(names(&printed.files), ["2 of 3.pdf"]);
+}
+
+#[test]
+fn the_files_of_an_atlas_are_checked_before_any_is_written_and_a_picture_holds_one_page() {
+    let (folder, project) = hills_and_sites();
+    let mut layout = atlas(Others::Faded);
+    let web = Web::new(None);
+    let at = |name: &str| folder.path().join(name);
+    let error = |layout: &ProjectLayout, file: &Path, sources: &[&Path], overwrite: bool| {
+        (project.print_layout_files(
+            layout,
+            file,
+            sources,
+            overwrite,
+            &printing(&web, None),
+            &mut go_on,
+        ))
+        .unwrap_err()
+        .to_string()
+    };
+    let found = error(&layout, &at("all.png"), &[], false);
+    assert!(
+        found.ends_with("cannot print the layout Sites: its atlas has 3 pages, and a PNG picture holds one: put {page} in the name of the file for a file of each"),
+        "{found}"
+    );
+    assert!(!at("all.png").exists());
+    // A file that exists, or one that is read, stops all of them before any is written.
+    fs::write(at("3.pdf"), "kept").unwrap();
+    let found = error(&layout, &at("{page}.pdf"), &[], false);
+    assert!(
+        found.ends_with(&format!(
+            "cannot write {}: it exists already",
+            at("3.pdf").display()
+        )),
+        "{found}"
+    );
+    assert!(!at("1.pdf").exists() && !at("2.pdf").exists());
+    assert_eq!(fs::read_to_string(at("3.pdf")).unwrap(), "kept");
+    let found = error(&layout, &at("{page}.pdf"), &[&at("3.pdf")], true);
+    assert!(
+        found.ends_with(&format!(
+            "cannot write {}: it is the file being read",
+            at("3.pdf").display()
+        )),
+        "{found}"
+    );
+    assert!(!at("1.pdf").exists());
+    let found = error(&layout, &at("{page}.tif"), &[], false);
+    assert!(
+        found.ends_with(": its name must end in .pdf or .png"),
+        "{found}"
+    );
+    let found = error(&layout, &at("{feature.owner}.pdf"), &[], false);
+    assert!(
+        found.ends_with("the name of the file names the column owner, which the layer of the atlas does not have"),
+        "{found}"
+    );
+    layout.atlas = None;
+    let found = error(&layout, &at("{feature.name}.pdf"), &[], false);
+    assert!(
+        found.ends_with("the name of the file has {feature.name}, and the layout is not an atlas"),
+        "{found}"
+    );
+}
+
+#[test]
+fn a_name_of_a_file_made_of_fields_is_one_that_every_system_can_hold() {
+    let (folder, project) = hills_and_sites();
+    let mut layout = atlas(Others::Faded);
+    layout.atlas = None;
+    let web = Web::new(None);
+    let named = |project_name: &str, file: &str| {
+        let printing = geotiffy_core::Printing {
+            project: project_name.into(),
+            ..printing(&web, None)
+        };
+        let printed = (project.print_layout_files(
+            &layout,
+            &folder.path().join(file),
+            &[],
+            true,
+            &printing,
+            &mut go_on,
+        ))
+        .unwrap();
+        names(&printed.files).remove(0)
+    };
+    assert_eq!(named("a/b:c*d", "{project}.pdf"), "a_b_c_d.pdf");
+    assert_eq!(named("con", "{project}.pdf"), "_con.pdf");
+    assert_eq!(named("Lpt1", "{project}.x.pdf"), "_Lpt1.x.pdf");
+    assert_eq!(named("", "{project}.pdf"), "1.pdf");
+    // Too long, it is cut where a letter ends.
+    let long = format!("a{}", "é".repeat(150));
+    let name = named(&long, "{project}.pdf");
+    assert_eq!(name, format!("a{}.pdf", "é".repeat(99)));
+    // What is not a field stays as it is, and so does a name without fields.
+    assert_eq!(named("x", "{other} {date}.pdf"), "{other} 2026-12-26.pdf");
+    assert_eq!(named("x", "plain.pdf"), "plain.pdf");
 }
