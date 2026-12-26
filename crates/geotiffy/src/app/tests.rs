@@ -27,6 +27,7 @@ mod file_layers;
 mod groups;
 mod indices;
 mod interpolating;
+mod layouts;
 mod live;
 mod map;
 mod projects;

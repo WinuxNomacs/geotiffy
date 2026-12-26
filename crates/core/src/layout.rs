@@ -404,6 +404,31 @@ impl<L> PrintLayout<L> {
         }
     }
 
+    /// Its map items that show the bookmark `old` show it under its new name.
+    pub fn rename_bookmark(&mut self, old: &str, new: &str) {
+        for item in &mut self.items {
+            if let ItemContent::Map(MapItem {
+                place: MapPlace::Bookmark(name),
+                ..
+            }) = &mut item.content
+                && name == old
+            {
+                *name = new.to_owned();
+            }
+        }
+    }
+
+    /// Its map items drawn with the map theme `old` are drawn with it under its new name.
+    pub fn rename_theme(&mut self, old: &str, new: &str) {
+        for item in &mut self.items {
+            if let ItemContent::Map(map) = &mut item.content
+                && map.theme.as_deref() == Some(old)
+            {
+                map.theme = Some(new.to_owned());
+            }
+        }
+    }
+
     /// The map item of this name.
     pub fn map_item(&self, name: &str) -> Option<&MapItem> {
         self.items.iter().find_map(|item| match &item.content {

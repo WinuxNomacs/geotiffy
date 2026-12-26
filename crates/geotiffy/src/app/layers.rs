@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
     Area, Crs, GroupId, LayerData, LayerId, Listed, LiveOf, Map, MissingLook, MoveTo, Part,
-    RasterInfo, RowAt, Scales, Shade, Style, Table, VectorInfo, VectorStyle, number_text,
+    PrintLayout, RasterInfo, RowAt, Scales, Shade, Style, Table, VectorInfo, VectorStyle,
+    number_text,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -179,6 +180,8 @@ pub struct Panel<'a> {
     pub theme_renaming: &'a mut ThemeRenaming,
     /// The themes that the views are drawn with.
     pub view_themes: Vec<&'a mut Option<String>>,
+    /// The layouts, whose map items name themes.
+    pub layouts: &'a mut Vec<PrintLayout>,
     pub actions: &'a mut Vec<Action>,
 }
 
@@ -269,11 +272,14 @@ impl Panel<'_> {
                             && !new.is_empty()
                             && self.map.rename_theme(&theme, new.clone())
                         {
-                            // The views drawn with it follow it.
+                            // The views drawn with it follow it, and the map items of the layouts.
                             for view_theme in &mut self.view_themes {
                                 if view_theme.as_ref() == Some(&theme) {
                                     **view_theme = Some(new.clone());
                                 }
+                            }
+                            for layout in self.layouts.iter_mut() {
+                                layout.rename_theme(&theme, &new);
                             }
                         }
                         *self.theme_renaming = None;

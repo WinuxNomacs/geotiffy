@@ -740,7 +740,7 @@ impl App {
                 .filter(|current| current.saved.layers.len() == entries.len())
                 .map(|current| current.saved.arranged.clone())
                 .unwrap_or_default(),
-            false => arranged_of(&self.map, &entries),
+            false => arranged_of(&self.map, &self.layouts, &entries),
         };
         arranged.bookmarks = self.bookmarks.clone();
         arranged.decorations = self.decorating.decorations.clone();
@@ -987,6 +987,7 @@ impl App {
         self.map.set_themes(Vec::new());
         self.bookmarks.clear();
         self.bookmark_renaming = None;
+        self.layouts.clear();
         self.decorating.set(Default::default());
         self.set_project(None, context);
     }
@@ -1054,6 +1055,7 @@ impl App {
     /// Groups the layers of the project being opened as it does, those that are open so far, below any others.
     fn arrange_as_project(&mut self) {
         self.themes_as_project();
+        self.layouts_as_project();
         let Some(current) = &self.project else {
             return;
         };
@@ -1111,6 +1113,20 @@ impl App {
         });
         let themes = themes.collect();
         self.map.set_themes(themes);
+    }
+
+    /// The layouts of the project being opened, whose legends leave out those of its layers that are open so far.
+    fn layouts_as_project(&mut self) {
+        let Some(current) = &self.project else {
+            return;
+        };
+        let places = &self.project_places;
+        let layouts = (current.saved.arranged.layouts.iter()).map(|layout| {
+            layout
+                .clone()
+                .with_layers(|place| places.get(&place).copied())
+        });
+        self.layouts = layouts.collect();
     }
 
     fn set_project(&mut self, project: Option<Current>, context: &egui::Context) {
@@ -1331,8 +1347,8 @@ pub fn raster_endings() -> Vec<String> {
         .collect()
 }
 
-/// How the layers of a map are grouped, and its map themes, for a project of these entries.
-fn arranged_of(map: &Map, entries: &[Entry]) -> Arranged {
+/// How the layers of a map are grouped, its map themes and the layouts, for a project of these entries.
+fn arranged_of(map: &Map, layouts: &[geotiffy_core::PrintLayout], entries: &[Entry]) -> Arranged {
     let place_of = |id: LayerId| entries.iter().position(|entry| entry.id == Some(id));
     let groups: Vec<geotiffy_core::GroupId> = map.groups().map(|group| group.id()).collect();
     let themes = map.themes().iter().map(|theme| {
@@ -1352,8 +1368,10 @@ fn arranged_of(map: &Map, entries: &[Entry]) -> Arranged {
             groups: shown.collect(),
         }
     });
+    let layouts = (layouts.iter()).map(|layout| layout.clone().with_layers(place_of));
     let mut arranged = Arranged {
         themes: themes.collect(),
+        layouts: layouts.collect(),
         ..Arranged::default()
     };
     if groups.is_empty() {
