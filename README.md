@@ -130,6 +130,7 @@ geotiffy picture fields.geojson fields.png            # points, lines and polygo
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
 geotiffy print survey.geotiffy page.pdf --layout Site --dpi 300    # a layout of a project: its page of paper, as PDF or PNG
+geotiffy print survey.geotiffy "{feature.name}.pdf" --layout Fields   # an atlas: a file of each feature, named after it
 ```
 
 [docs/command-line.md](docs/command-line.md) describes the commands, their JSON output and the exit codes.

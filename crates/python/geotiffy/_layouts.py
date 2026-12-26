@@ -18,8 +18,10 @@ if TYPE_CHECKING:
 
 PaperName: TypeAlias = Literal["A5", "A4", "A3", "A2", "A1", "A0", "Letter", "Legal", "Tabloid"]
 Align: TypeAlias = Literal["left", "centre", "right"]
+Others: TypeAlias = Literal["faded", "styled", "hidden"]
 
 INK = "#212121"
+MARKS = "#d7191c"
 PAGE_SIDES = (10.0, 5000.0)
 MOST_COLUMNS = 10
 
@@ -135,6 +137,26 @@ class Item:
         return given
 
 
+@dataclass(frozen=True)
+class Marks:
+    """Where another map item lies, drawn on a map item as the rectangle that map shows: a map that locates it.
+
+    map: the other map item, by its name.
+    colour: of the line, as #rrggbb or #rrggbbaa.
+    width: of the line, in points, from 0 to 20.
+    """
+
+    map: str
+    colour: str = MARKS
+    width: float = 1.5
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.map, str):
+            raise TypeError(f"marks name a map item by its name, a str, and not {type(self.map).__name__}")
+        to_colour(self.colour)
+        object.__setattr__(self, "width", to_number(self.width, "the width of marks"))
+
+
 @dataclass(kw_only=True)
 class MapItem(Item):
     """A part of the map, of one of three places: `view`, 1 or 2, as the window keeps that view, from above or in 3D, with its
@@ -145,6 +167,9 @@ class MapItem(Item):
     theme: a map theme of the project to draw it as, in the place of that of the view.
     scale: 25000 to draw it at 1:25,000 at the middle of its place. Without it, the place fills the item.
     grid: lines of equal coordinates over it, as the decorations draw them.
+    follows: in a layout with an atlas, the room in percent, from 0 to 500, that it leaves around the feature of each page,
+        which it shows in the place of its own: at its scale, only centred on it. One map item of a layout at most.
+    marks: where another map item lies, as a rectangle over this one.
     """
 
     name: str = "Map 1"
@@ -154,6 +179,8 @@ class MapItem(Item):
     theme: str | None = None
     scale: float | None = None
     grid: MapGrid | None = None
+    follows: float | None = None
+    marks: Marks | None = None
 
     def _content(self) -> dict[str, Any]:
         places = [place for place in (self.view, self.bookmark, self.area) if place is not None]
@@ -178,6 +205,16 @@ class MapItem(Item):
             if not isinstance(self.grid, MapGrid):
                 raise TypeError(f"a grid is a geotiffy.MapGrid, and not {type(self.grid).__name__}")
             content["grid"] = {key: value for key, value in vars(self.grid).items() if value is not None}
+        if self.follows is not None:
+            content["follows"] = to_number(self.follows, "the room around the feature a map follows")
+        if self.marks is not None:
+            if not isinstance(self.marks, Marks):
+                raise TypeError(f"marks are a geotiffy.Marks, and not {type(self.marks).__name__}")
+            content["marks"] = {
+                "map": self.marks.map,
+                "colour": to_colour(self.marks.colour),
+                "width": self.marks.width,
+            }
         return content
 
 
@@ -250,6 +287,33 @@ class PictureItem(Item):
 AnyItem: TypeAlias = MapItem | LegendItem | ScaleBarItem | NorthArrowItem | TextItem | PictureItem
 
 
+@dataclass(frozen=True)
+class Atlas:
+    """A page for each feature of a vector layer of the project: a map item that `follows` shows the feature, the others are
+    drawn as `others` says, and texts fill in {feature.COLUMN}, {page} and {pages}.
+
+    layer: a vector layer of the project.
+    where: an expression that chooses the features, as `Vector.select` takes it. Without it, all of them. A feature without
+        a place has no page.
+    order: the column the pages are in the order of. Without it, that of the file.
+    descending: the highest first.
+    others: the other features of the layer, "faded", drawn as "styled", or "hidden".
+    """
+
+    layer: Layer
+    where: str | None = None
+    order: str | None = None
+    descending: bool = False
+    others: Others = "faded"
+
+    def __post_init__(self) -> None:
+        for value, what in ((self.where, "the expression of an atlas"), (self.order, "the column of its order")):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{what} is a str, and not {type(value).__name__}")
+        object.__setattr__(self, "descending", bool(self.descending))
+        one_of(self.others, Others, "the other features of an atlas are")
+
+
 @dataclass
 class Layout:
     """A page to print, with its items, drawn in their order, the first at the bottom. A project keeps it under a name in
@@ -260,10 +324,13 @@ class Layout:
         geotiffy.LegendItem(rectangle=(220, 10, 67, 100)),
         geotiffy.TextItem(rectangle=(220, 180, 67, 20), text="{project}, {date}"),
     ])
+
+    atlas: a page for each feature of a layer, as `Atlas` says.
     """
 
     page: Page = field(default_factory=Page)
     items: list[AnyItem] = field(default_factory=list)
+    atlas: Atlas | None = None
 
     def __post_init__(self) -> None:
         self.items = list(self.items)
@@ -307,7 +374,22 @@ class Layout:
                 items.append(item._given("picture", {"file": os.path.abspath(os.fspath(item.file))}))
             else:
                 raise TypeError(f"a layout holds items such as a geotiffy.MapItem, and not {type(item).__name__}")
-        return json.dumps({"name": str(name), "page": self.page._given(), "items": items})
+        given: dict[str, Any] = {"name": str(name), "page": self.page._given(), "items": items}
+        if self.atlas is not None:
+            if not isinstance(self.atlas, Atlas):
+                raise TypeError(f"an atlas is a geotiffy.Atlas, and not {type(self.atlas).__name__}")
+            place = next((place for place, kept in enumerate(layers) if kept is self.atlas.layer), None)
+            if place is None:
+                raise ValueError(f"an atlas is of {self.atlas.layer!r}, which is not a layer of the project")
+            atlas: dict[str, Any] = {"layer": place, "others": self.atlas.others}
+            if self.atlas.where is not None:
+                atlas["only"] = self.atlas.where
+            if self.atlas.order is not None:
+                atlas["order"] = self.atlas.order
+            if self.atlas.descending:
+                atlas["descending"] = True
+            given["atlas"] = atlas
+        return json.dumps(given)
 
     @classmethod
     def _of(cls, text: str, layers: list[Layer]) -> tuple[str, Layout]:
@@ -327,6 +409,7 @@ class Layout:
                 place = content["place"]
                 area = place.get("area")
                 grid = content.get("grid")
+                marks = content.get("marks")
                 items.append(
                     MapItem(
                         **common,
@@ -337,6 +420,10 @@ class Layout:
                         theme=content.get("theme"),
                         scale=content.get("scale"),
                         grid=None if grid is None else MapGrid(**grid),
+                        follows=content.get("follows"),
+                        marks=None
+                        if marks is None
+                        else Marks(marks["map"], colour_text(marks["colour"]), marks["width"]),
                     )
                 )
             elif "legend" in about:
@@ -371,7 +458,17 @@ class Layout:
                 )
             else:
                 items.append(PictureItem(**common, file=about["picture"]["file"]))
-        return kept["name"], Layout(Page._of(kept["page"]), items)
+        about = kept.get("atlas")
+        atlas = None
+        if about is not None:
+            atlas = Atlas(
+                layers[about["layer"]],
+                about.get("only"),
+                about.get("order"),
+                about.get("descending", False),
+                about["others"],
+            )
+        return kept["name"], Layout(Page._of(kept["page"]), items, atlas)
 
 
 def to_layouts(layouts: dict[str, Layout], layers: list[Layer]) -> list[str]:

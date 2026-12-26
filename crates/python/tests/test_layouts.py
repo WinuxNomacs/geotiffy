@@ -175,3 +175,96 @@ def test_the_parts_of_a_layout_are_checked_when_they_are_made():
     stranger = geotiffy.LegendItem(rectangle=(0, 0, 10, 10), left_out=[geotiffy.Layer("elsewhere.tif")])
     with pytest.raises(ValueError, match=r"a legend leaves out .*, which is not a layer of the project"):
         geotiffy.Project(layouts={"Site": geotiffy.Layout(items=[stranger])}).save("never.geotiffy")
+
+
+def sites(hills, tmp_path):
+    """The hills under three squares, and a layout with an atlas of two of them, B before A: a map that follows each, one of
+    the hills that marks where it lies, and a text of its name and page."""
+    from conftest import write_polygons
+
+    squares = tmp_path / "sites.geojson"
+    write_polygons(
+        squares,
+        {"name": "A", "corners": [[500200, 4982200], [500600, 4982200], [500600, 4982600], [500200, 4982600]]},
+        {"name": "B", "corners": [[501500, 4982100], [502300, 4982100], [502300, 4982900], [501500, 4982900]]},
+        {"name": "C", "corners": [[502500, 4982500], [502900, 4982500], [502900, 4982900], [502500, 4982900]]},
+    )
+    layer = geotiffy.Layer(squares)
+    whole = (500_000, 4_982_000, 503_000, 4_983_000)
+    layout = geotiffy.Layout(
+        geotiffy.Page((200, 100)),
+        [
+            geotiffy.MapItem(rectangle=(0, 0, 100, 100), name="Site", area=whole, follows=25),
+            geotiffy.MapItem(
+                rectangle=(100, 0, 100, 100), name="Where", area=whole, marks=geotiffy.Marks("Site", width=2)
+            ),
+            geotiffy.TextItem(rectangle=(5, 5, 190, 10), text="{feature.name} {page}/{pages}"),
+        ],
+        geotiffy.Atlas(layer, where="name <> 'C'", order="name", descending=True, others="hidden"),
+    )
+    return geotiffy.Project([layer, geotiffy.Layer(hills)], layouts={"Sites": layout}), layout
+
+
+def test_a_project_keeps_an_atlas_with_its_map_that_follows_the_feature_and_one_that_marks_it(hills, tmp_path):
+    project, layout = sites(hills, tmp_path)
+    file = tmp_path / "sites.geotiffy"
+    project.save(file)
+    kept = json.loads(file.read_text("utf-8"))["layouts"][0]
+    assert kept["atlas"]["layer"] == 1, "layers count from 1 in the file"
+    assert kept["atlas"]["only"] == "name <> 'C'"
+    opened = geotiffy.open_project(file)
+    read = opened.layouts["Sites"]
+    assert read.atlas is not None and read.atlas.layer is opened.layers[0]
+    assert read.items == layout.items
+    assert (read.atlas.where, read.atlas.order, read.atlas.descending, read.atlas.others) == (
+        "name <> 'C'",
+        "name",
+        True,
+        "hidden",
+    )
+
+
+def test_an_atlas_is_printed_as_one_pdf_or_a_file_of_each_page_named_after_it(hills, tmp_path):
+    project, _ = sites(hills, tmp_path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        files = project.print(tmp_path / "atlas.pdf", dpi=72)
+    assert files == [tmp_path / "atlas.pdf"]
+    reader = pypdf.PdfReader(tmp_path / "atlas.pdf")
+    assert [page.extract_text().strip() for page in reader.pages] == ["B 1/2", "A 2/2"]
+    files = project.print(tmp_path / "{feature.name}.png", dpi=72)
+    assert files == [tmp_path / "B.png", tmp_path / "A.png"]
+    assert png_size(tmp_path / "B.png") == (567, 283), "200 by 100 mm at 72 dots per inch"
+    files = project.print(tmp_path / "{page} of {pages}.pdf", dpi=72, page=2)
+    assert files == [tmp_path / "2 of 2.pdf"]
+    assert pypdf.PdfReader(tmp_path / "2 of 2.pdf").pages[0].extract_text().strip() == "A 2/2"
+
+    with pytest.raises(geotiffy.Error, match="its atlas has 2 pages, and no page 3"):
+        project.print(tmp_path / "no.pdf", page=3)
+    with pytest.raises(geotiffy.Error, match=r"a PNG picture holds one: put \{page\} in the name of the file"):
+        project.print(tmp_path / "no.png", dpi=72)
+    with pytest.raises(ValueError, match="the pages of an atlas are counted from 1, and not 0"):
+        project.print(tmp_path / "no.pdf", page=0)
+    project.layouts["Sites"].atlas = None
+    with pytest.raises(
+        geotiffy.Error, match="cannot print the layout Sites: it has no atlas, and so no pages to choose"
+    ):
+        project.print(tmp_path / "no.pdf", page=1)
+    assert not (tmp_path / "no.pdf").exists() and not (tmp_path / "no.png").exists()
+
+
+def test_the_parts_of_an_atlas_are_checked_when_they_are_made(hills):
+    with pytest.raises(
+        ValueError, match="the other features of an atlas are faded, styled or hidden, and not 'dimmed'"
+    ):
+        geotiffy.Atlas(geotiffy.Layer(hills), others="dimmed")  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="the expression of an atlas is a str, and not int"):
+        geotiffy.Atlas(geotiffy.Layer(hills), where=3)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="a colour is written as #rrggbb"):
+        geotiffy.Marks("Site", colour="red")
+    stranger = geotiffy.Layout(atlas=geotiffy.Atlas(geotiffy.Layer("elsewhere.geojson")))
+    with pytest.raises(ValueError, match=r"an atlas is of .*, which is not a layer of the project"):
+        geotiffy.Project(layouts={"Site": stranger}).save("never.geotiffy")
+    raster = geotiffy.Layout(atlas=geotiffy.Atlas(geotiffy.Layer(hills)))
+    with pytest.raises(geotiffy.Error, match="holds no points, lines or polygons"):
+        geotiffy.Project([raster.atlas.layer], layouts={"Site": raster}).print("never.pdf")  # type: ignore[union-attr]

@@ -1,5 +1,6 @@
 # What the compiled part offers to the Python code beside it. Scripts use `geotiffy` itself.
 import os
+import pathlib
 from collections.abc import Callable
 from typing import Any, TypeAlias, final
 
@@ -382,7 +383,8 @@ def print_project(
     overwrite: bool,
     date: str,
     name: str,
-) -> tuple[bool, list[str]]: ...
+    page: int | None,
+) -> tuple[bool, list[str], list[pathlib.Path]]: ...
 
 # Those that make a raster return a sentence when places in it can be off.
 def convert(

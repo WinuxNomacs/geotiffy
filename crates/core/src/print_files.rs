@@ -48,7 +48,9 @@ pub fn is_of_each_page(file: &Path) -> bool {
 }
 
 impl Project {
-    /// Prints its layout of this name into files, as [`Project::print_layout_files`] does.
+    /// Prints its layout of this name into files, as [`Project::print_layout_files`] does: with `page`, counted from 0, only
+    /// that page of its atlas.
+    #[allow(clippy::too_many_arguments)]
     pub fn print_files(
         &self,
         layout: &str,
@@ -56,10 +58,34 @@ impl Project {
         sources: &[&Path],
         overwrite: bool,
         printing: &Printing,
+        page: Option<usize>,
         on_progress: OnProgress,
     ) -> Result<PrintedFiles> {
         let layout = self.layout_named(layout)?;
-        self.print_layout_files(layout, file, sources, overwrite, printing, on_progress)
+        let Some(page) = page else {
+            return self.print_layout_files(
+                layout,
+                file,
+                sources,
+                overwrite,
+                printing,
+                on_progress,
+            );
+        };
+        let pages = match self.atlas_pages(layout, on_progress) {
+            Ok(Some(pages)) => Ok(pages),
+            Ok(None) => Err(Error::new(
+                "it has no atlas, and so no pages to choose from",
+            )),
+            Err(error) => Err(error),
+        }
+        .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))?;
+        let mut one = printing.clone();
+        one.page = Some(AtlasPage {
+            pages: &pages,
+            page,
+        });
+        self.print_layout_files(layout, file, sources, overwrite, &one, on_progress)
     }
 
     /// Prints a layout of its layers into a file: a PDF when its name ends in .pdf, as [`Project::print_layout_pdf`]

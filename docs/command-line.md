@@ -68,7 +68,7 @@ geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--s
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
-geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--other-computers] [--overwrite]
+geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--page NUMBER] [--other-computers] [--overwrite]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
@@ -1797,8 +1797,8 @@ is still 0. [`geotiffy overviews`](#overviews) builds them, and so does opening 
 
 ## print
 
-Prints a layout of a [project](#projects) as a PDF file of one page when the result's name ends in `.pdf`, else as a PNG picture of its
-page, white where nothing is drawn. A layout is a page of paper with
+Prints a layout of a [project](#projects) as a PDF file when the result's name ends in `.pdf`, or as a PNG picture of its page, white
+where nothing is drawn, when it ends in `.png`. A layout is a page of paper with
 maps, their legends, scale bars and north arrows, texts and pictures, each in a rectangle, drawn in their order, the first at the bottom
 (see `layouts` in [Projects](#projects)).
 
@@ -1809,7 +1809,17 @@ maps, their legends, scale bars and north arrows, texts and pictures, each in a 
   3D views, and has no such bound.
 - `--jpeg QUALITY`: for a PDF, makes those pictures JPEG of this quality, from 1 to 100, for a smaller file. They are lossless without
   it; what they leave see-through stays lossless, and picture items keep their own pixels. With a PNG it is an error.
+- `--page NUMBER`: only this page of the layout's atlas, counted from 1.
 - `--other-computers` and `--overwrite` as for [`picture`](#picture).
+
+A layout with an atlas is a page for each feature of a vector layer (see `atlas` in [Projects](#projects)), and prints as one PDF of all
+its pages. With `{page}` or `{feature.COLUMN}` in the result's name, not in its folder, it prints a file of each page instead, a PDF or a
+PNG picture, and the command prints the name of each file it wrote, one a line, in the order of the pages: `pages/{feature.name}.pdf`.
+The name may also hold `{pages}`, `{layout}`, `{project}` and `{date}`. What no system's names can hold (`/ \ : * ? " < > |` and
+control characters) becomes `_`, so that no value of a column writes outside the folder; a name Windows keeps for a device, such as
+`CON`, gets a `_` before it; an empty name takes the page's number; a long one is cut at 200 bytes; and names that differ only in case
+get ` (2)`, ` (3)` and on. Every file is checked, against what exists and against the files the project reads, before the first is
+written. A PNG picture holds one page: for an atlas of more pages without such a field, it is an error that says to add `{page}`.
 
 A map item shows its place as `picture` draws it, filling the item, or at its scale around the middle of its place. What a style
 gives in pixels, the widths of lines, the sizes of points and labels and the spacing of contour lines, is that many points on paper (1/72
@@ -1821,8 +1831,14 @@ A legend lists, under its title, the layers its map shows, from the top down, un
 stand for, as the window's legend does: a ramp with the texts of both ends, a colour for each class or value, or a note. A layer of one
 colour has it beside its name. The rows flow into the columns, and those that do not fit are left out, with a note that says how many.
 A scale bar and a north arrow fill their rectangles. A text is written in lines, with its fields filled in: `{date}` the computer's date,
-as 2026-12-25, `{project}` the name of the project's file without `.geotiffy`, and `{scale}` (as 1:25,000) and `{crs}` of its map. A
-picture is fitted into its rectangle, in the middle.
+as 2026-12-25, `{project}` the name of the project's file without `.geotiffy`, and `{scale}` (as 1:25,000) and `{crs}` of its map; in an
+atlas, `{feature.COLUMN}` what the page's feature holds in that column, `{page}` and `{pages}`. A picture is fitted into its rectangle,
+in the middle.
+
+On each page of an atlas, the map item that follows the feature shows it, with room around it; at a scale of its own, it is only centred
+on it, and a point is centred in the item's own place. Every map draws the atlas layer's other features as the atlas says: faded, at 30%
+of the layer's opacity, as styled, or hidden. A map that marks another draws the rectangle that map shows on the page, cut at its own
+edges. Notes of some pages say which: `pages 1 and 3: ...`.
 
 What a layout names that the project lacks, a view, a bookmark, a map theme, a map item or a file, is an error that names the item, so
 that no page is printed with a hole in it. What cannot be drawn as asked is said in a note on stderr, and the exit code is still 0; tiles
@@ -1964,14 +1980,26 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   - `map`: a `name`, which the other items name it by, each once, and its `place`: `{ "view": 1 }` (or 2) as the window keeps that view,
     from above or in 3D, with its map theme; `{ "bookmark": "Site" }`; or `{ "area": { "west": 500000, "south": 4982000, "east": 501000,
     "north": 4983000 } }` in the map's coordinate system. `theme` draws it as a map theme shows it; `scale` (1 or more) draws it at 1:N at
-    the middle of its place, where without it the place fills the item; `grid` is as in `decorations`.
+    the middle of its place, where without it the place fills the item; `grid` is as in `decorations`. `follows` (0 to 500), in a layout
+    with an atlas, makes it show the feature of each page with that many percent of its width and height around it, in the place of its
+    own; one map item of a layout at most. `marks` draws where another map item lies, a rectangle: `{ "map": "Map 1", "colour": [215,
+    25, 28, 255], "width": 1.5 }`, the colour and the width in points (0 to 20) as here when left out; renaming that map renames it, and
+    removing it takes the marks away.
   - `legend` of the map item `map`: its `title` ("Legend" when left out, none when empty), `columns` (1 to 10, 1 when left out), and the
     layers it does not list in `left_out`, counted from the top, from 1.
   - `scale_bar` of the map item `map`, in `units` (`metric` when left out), and `north_arrow`, to `north` (`true` when left out).
-  - `text`: its `text`, at most 5000 characters, with `{date}`, `{project}`, `{scale}` and `{crs}` filled in when it is printed; `size` in
+  - `text`: its `text`, at most 5000 characters, with `{date}`, `{project}`, `{scale}` and `{crs}` filled in when it is printed, and in an
+    atlas `{feature.COLUMN}`, `{page}` and `{pages}` (left as typed, with a note, in a layout without one); `size` in
     points (1 to 500, 12 when left out), `align` (`left`, `centre` or `right`) and `colour`; `map` names the map item of `{scale}` and
     `{crs}`, the first when left out.
   - `picture`: a PNG or JPEG `file`, named as the files of layers are.
+
+  A layout's `atlas` makes it a page for each feature of a vector layer: `"atlas": { "layer": 2, "only": "height > 10", "order":
+  "height", "descending": true, "others": "faded" }`. `layer` is counted from the top, from 1; `only` is an expression that chooses the
+  features, as `--where` takes it, all of them when left out; `order` is the column the pages are in the order of, that of the file when
+  left out, and `descending` puts the highest first; `others` is how the maps draw the layer's other features, `faded` (when left out),
+  `styled` or `hidden`. A feature without a place has no page, and an atlas has at most 10000 pages. Removing the layer takes the atlas
+  away; the layout stays.
 - A project with layouts is version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 

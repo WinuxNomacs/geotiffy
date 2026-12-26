@@ -153,6 +153,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   3D views as pictures at the resolution asked, in pieces when they are large. They are lossless, or JPEG with `--jpeg 85`, `jpeg=85` or
   the tick in "Export". Each map item seen from above in a coordinate system is placed on the earth, for readers that know of it. The
   same layout gives the same file.
+- **Atlases:** a layout with an atlas is a page for each feature of a vector layer that an expression chooses, in the order of a column.
+  A map item that follows shows the feature of each page with room around it, every map fades the layer's other features (or draws them
+  as styled, or hides them), a map can mark where another one lies, and texts fill in `{feature.COLUMN}`, `{page}` and `{pages}`.
+  `geotiffy print map.geotiffy atlas.pdf` writes one PDF of all the pages; with `{page}` or `{feature.name}` in the name of the file,
+  a file of each page, PDF or PNG, named after it and made a name every system holds, and `--page 3` prints one. In Python,
+  `geotiffy.Layout(..., atlas=geotiffy.Atlas(layer, where="height > 10", order="name"))`, `MapItem(follows=20, marks=Marks("Map 1"))`,
+  and `project.print("{feature.name}.pdf", page=None)`, which returns the files it wrote.
 - **Labels:** "Label by:" in the panel "Style" of such a layer writes at each feature what it holds in a column, or its height, in a size
   and a colour: beside a point, inside a polygon, and along a line. Labels that would lie over others are left out until the map is zoomed
   in. Style files, projects, saved pictures and `geotiffy picture --style` carry them, and so does `geotiffy.VectorStyle(label={"column":

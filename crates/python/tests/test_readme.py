@@ -120,7 +120,8 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "directions.tif",
         "doubled.tif",
     ]
-    results += ["drained.tif", "everything.png", "farms.gpkg", "feet.tif", "fields.tif", "flags.tif", "greenness.tif"]
+    results += ["drained.tif", "everything.png", "farms.gpkg", "feet.tif", "field south.pdf", "fields.tif", "flags.tif"]
+    results += ["greenness.tif"]
     results += ["near.tif"]
     results += ["heat.tif", "to-class-3.tif", "to-points.tif"]
     results += ["fields-with-heights.gpkg", "points-over-surface.gpkg", "points-with-surface.gpkg"]
@@ -204,6 +205,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     survey = (folder / "survey.csv").read_text().splitlines()
     assert survey[:2] == ["nr;x;y;z;checked;label", "1;391500,5;5817500;61,5;yes;point 1"]
     assert "photo 256 256 4" in printed
+    assert "field south.pdf')]" in printed
     # The survey lies about as far below the surface as the geoid lies above the ellipsoid in Berlin.
     assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM96)" in printed
     assert geotiffy.open("photo.tif").format == "GeoTIFF"
