@@ -767,6 +767,11 @@ full suites.
 
 Progress (on `maps-for-print-4`):
 - Planned, 2026-12-26, with the user's four decisions.
+- **Built and tested, 2026-12-26: the core.** `Project::print_item` (`crates/core/src/page.rs`): an item alone, see-through around
+  what it draws and cut to it, at 10 to 600 dots per inch (`PREVIEW_DOTS_PER_INCH`), with the area a map item shows. The printer now lays
+  out each item as marks and pictures in order, which a page lays on white and an item on nothing, so the two agree (a test lays every
+  item printed alone on white and gets the page, at 72 and 150). `PrintLayout::rename_map`, `remove_item`, `new_map_name`. Tests in
+  `crates/core/tests/layouts.rs`, each seen to fail on a break (nine breaks).
 
 ## Planning: the map, arranged
 
