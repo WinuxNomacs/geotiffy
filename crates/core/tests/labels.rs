@@ -60,6 +60,7 @@ fn a_map_picture_has_the_labels_of_a_layer_whole_where_its_strips_meet() {
         features: &placed,
         style: &style,
         opacity,
+        left_out: &[],
     };
     let map = draw_map(&[layer(1.0)], area, 2100, 2100).unwrap().picture;
 
@@ -126,6 +127,7 @@ fn a_map_picture_has_the_labels_of_a_layer_whole_where_its_strips_meet() {
         features: &placed,
         style: &by_nothing,
         opacity: 1.0,
+        left_out: &[],
     };
     assert!(draw_map(&[plain], area, 2100, 2100).unwrap().picture.rgba == without);
 }

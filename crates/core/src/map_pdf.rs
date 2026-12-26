@@ -77,6 +77,7 @@ pub(crate) fn write_map<W: Write>(
                     features,
                     style,
                     opacity,
+                    left_out,
                 },
                 _,
             ) => {
@@ -87,14 +88,20 @@ pub(crate) fn write_map<W: Write>(
                 let labels = match style.label.is_some() {
                     true => {
                         let style = style.clone().in_pixels(1.0 / fewer.factor as f32);
-                        let labels = features.labels(&style, area, fewer.width, fewer.height)?;
+                        let labels = features.labels_leaving_out(
+                            &style,
+                            area,
+                            fewer.width,
+                            fewer.height,
+                            left_out,
+                        )?;
                         (!labels.is_empty()).then_some(labels)
                     }
                     false => None,
                 };
                 let mut inner = Ops::default();
                 let mut canvas = PdfCanvas::new(pdf, &mut inner, size.bounds());
-                features.draw_on(&mut canvas, style, area, (width, height), &[]);
+                features.draw_on(&mut canvas, style, area, (width, height), left_out);
                 canvas.finish().map_err(written)?;
                 if let Some(labels) = &labels {
                     draw_labels(pdf, &mut inner, labels, size, fewer)?;

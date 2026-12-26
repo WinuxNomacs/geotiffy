@@ -42,6 +42,33 @@ impl NewFile {
         sources: &[&Path],
         overwrite: bool,
     ) -> Result<Self> {
+        let result = NewFile::check(result, others, sources, overwrite)?;
+        let (Some(parent), Some(name)) = (result.parent(), result.file_name()) else {
+            return Err(Error::new("it has no file name"));
+        };
+        let folder = tempfile::Builder::new()
+            .prefix("geotiffy-unfinished-")
+            .tempdir_in(parent)
+            .map_err(|error| {
+                Error::new(format!("cannot write in {}: {}", parent.display(), error))
+            })?;
+        Ok(NewFile {
+            unfinished: folder.path().join(name),
+            folder,
+            result,
+            others,
+            overwrite,
+        })
+    }
+
+    /// Whether a file could be written there as [`NewFile::create_with`] would, without writing anything, and the whole
+    /// path it would have: for several files, which are all checked before the first is written.
+    pub(crate) fn check(
+        result: &Path,
+        others: &'static [&'static str],
+        sources: &[&Path],
+        overwrite: bool,
+    ) -> Result<PathBuf> {
         let mut result = std::path::absolute(result).map_err(cannot)?;
         // Write to where a link points, rather than replace the link.
         if fs::symlink_metadata(&result).is_ok_and(|found| found.is_symlink()) {
@@ -70,7 +97,7 @@ impl NewFile {
             }
         }
         refuse_existing(&result, others, overwrite)?;
-        let (Some(parent), Some(name)) = (result.parent(), result.file_name()) else {
+        let Some(parent) = result.parent().filter(|_| result.file_name().is_some()) else {
             return Err(Error::new("it has no file name"));
         };
         if !parent.is_dir() {
@@ -79,19 +106,7 @@ impl NewFile {
                 parent.display()
             )));
         }
-        let folder = tempfile::Builder::new()
-            .prefix("geotiffy-unfinished-")
-            .tempdir_in(parent)
-            .map_err(|error| {
-                Error::new(format!("cannot write in {}: {}", parent.display(), error))
-            })?;
-        Ok(NewFile {
-            unfinished: folder.path().join(name),
-            folder,
-            result,
-            others,
-            overwrite,
-        })
+        Ok(result)
     }
 
     /// Where to write for now. No file exists there yet.

@@ -5,6 +5,7 @@
 mod accuracy;
 mod areas;
 mod around;
+mod atlas;
 mod basemap;
 mod bookmark;
 mod canvas;
@@ -69,6 +70,7 @@ mod pixels;
 mod placed;
 mod placed_features;
 mod polygonize;
+mod print_files;
 mod profile;
 mod project;
 mod ramps;
@@ -112,6 +114,7 @@ mod zones;
 
 pub use accuracy::{Accuracy, MissingGrid, accuracy};
 pub use around::{FARTHEST_AROUND, Statistic};
+pub use atlas::{AtlasPage, AtlasPages};
 pub use basemap::{Basemap, Corner, FINEST_LEVEL, MOST_TILES, Piece, Service, TileNumber, Tiles};
 pub use bookmark::Bookmark;
 pub use change::{
@@ -171,10 +174,11 @@ pub use indices::{
 pub use job::OnProgress;
 pub use labels::{Label, LabelAtPixel, Labels, LabelsAt, PlacedLabel};
 pub use layout::{
-    Align, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MOST_COLUMNS, MOST_ITEMS,
-    MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, PAGE_SIDES, POINTS_PER_MM,
-    PREVIEW_DOTS_PER_INCH, Page, PageItem, Paper, PictureItem, PrintLayout, ProjectLayout,
-    ScaleBarItem, TEXT_SIZES, TextItem, USUAL_DOTS_PER_INCH,
+    Align, Atlas, DOTS_PER_INCH, FRAME_WIDTHS, Frame, ItemContent, LegendItem, MARGINS,
+    MOST_COLUMNS, MOST_ITEMS, MOST_LAYOUTS, MOST_PAGES, MapItem, MapPlace, Marks, NorthArrowItem,
+    Others, PAGE_SIDES, POINTS_PER_MM, PREVIEW_DOTS_PER_INCH, Page, PageItem, Paper, PictureItem,
+    PrintLayout, ProjectLayout, ScaleBarItem, TEXT_SIZES, TextItem, USUAL_DOTS_PER_INCH,
+    USUAL_MARGIN,
 };
 pub use legend::{
     LegendKey, MOST_LISTED, Symbol, VectorKey, class_names, class_spread, number, range_texts,
@@ -201,6 +205,7 @@ pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};
 pub use placed_features::{Found, OnFeature, PlacedFeatures, PointShape, Reach, VectorStyle};
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
+pub use print_files::{PrintedFiles, is_of_each_page};
 pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{
     Arranged, LEAST_SHARE, LayerContent, MOST_LAYERS, MapPicture, OpenedProject, PROJECT_ENDING,

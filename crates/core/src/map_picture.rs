@@ -31,11 +31,12 @@ pub enum Drawn<'a> {
         tiles: &'a Tiles,
         opacity: f32,
     },
-    /// Points, lines and polygons.
+    /// Points, lines and polygons, without the features that `left_out` says yes to, by their number.
     Vector {
         features: &'a PlacedFeatures,
         style: &'a VectorStyle,
         opacity: f32,
+        left_out: &'a [bool],
     },
     /// Another layer, of which only what lies in `within` is shown.
     Part { of: &'a Drawn<'a>, within: Area },
@@ -92,9 +93,12 @@ impl Drawn<'_> {
     fn labels(&self, area: Area, width: usize, height: usize) -> Result<Option<Labels>> {
         match *self {
             Drawn::Vector {
-                features, style, ..
+                features,
+                style,
+                left_out,
+                ..
             } if style.label.is_some() => {
-                let labels = features.labels(style, area, width, height)?;
+                let labels = features.labels_leaving_out(style, area, width, height, left_out)?;
                 Ok((!labels.is_empty()).then_some(labels))
             }
             Drawn::Raster { raster, style, .. } => {
@@ -171,8 +175,9 @@ impl Drawn<'_> {
                 features,
                 style,
                 opacity,
+                left_out,
             } => {
-                let picture = features.draw(style, area, width, height);
+                let picture = features.draw_leaving_out(style, area, width, height, left_out);
                 let mut picture = picture.map_err(|error| {
                     let file = &features.features().info().path;
                     error.context(format_args!("cannot draw {}", file.display()))

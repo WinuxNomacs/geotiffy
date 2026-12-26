@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use eframe::egui;
 use geotiffy_core::{
-    Area, ItemContent, PREVIEW_DOTS_PER_INCH, PageItem, Printing, Project, ProjectLayout, Service,
+    Area, AtlasPage, AtlasPages, ItemContent, PREVIEW_DOTS_PER_INCH, PageItem, Printing, Project,
+    ProjectLayout, Service,
 };
 
 use super::super::downloads::SharedWeb;
@@ -24,6 +25,9 @@ const LONGEST_SIDE: usize = 8192;
 const AT_ONCE: usize = 3;
 
 type Printed = Result<PrintedAt, String>;
+
+/// The pages of an atlas, and the one to print.
+pub type OnPage = Option<(Arc<AtlasPages>, usize)>;
 
 /// An item as it was printed.
 pub struct Preview {
@@ -94,12 +98,12 @@ impl Previews {
     }
 
     /// The preview of each item of `layout`, printed from `project` at `dots` per inch, or what stands in for it while it is
-    /// printed. `map` tells the map apart from another: what it shows, and how.
+    /// printed. `map` tells the map apart from another: what it shows, and how. Of an atlas, of the page `page` says.
     pub fn of(
         &mut self,
         context: &egui::Context,
         (project, map): (&Arc<Project>, u64),
-        layout: &ProjectLayout,
+        (layout, page): (&ProjectLayout, &OnPage),
         dots: u32,
         printer: &Printer,
     ) -> Vec<Option<&Preview>> {
@@ -114,6 +118,10 @@ impl Previews {
             let dots = within_bounds(dots, item);
             let mut hasher = DefaultHasher::new();
             (map, dots).hash(&mut hasher);
+            // Each page of an atlas is printed apart, and so are pages made anew.
+            if let Some((pages, page)) = page {
+                (Arc::as_ptr(pages) as usize, page).hash(&mut hasher);
+            }
             // Where it lies only matters where the page cuts it.
             let is_cut = item.x < 0.0
                 || item.y < 0.0
@@ -158,8 +166,9 @@ impl Previews {
                 continue;
             }
             let (project, layout, printer) = (project.clone(), layout.clone(), printer.clone());
+            let page = page.clone();
             let job = Job::start(context, move || {
-                print(&project, &layout, place, dots, &printer)
+                print(&project, &layout, place, dots, &printer, &page)
             });
             self.jobs.insert(place, (key, job));
         }
@@ -259,6 +268,7 @@ fn print(
     place: usize,
     dots: u32,
     printer: &Printer,
+    page: &OnPage,
 ) -> Result<PrintedAt, String> {
     let web = printer.web.get();
     let own = &printer.own[..];
@@ -283,6 +293,7 @@ fn print(
         own,
         in_3d: Some(&in_3d),
         jpeg: None,
+        page: (page.as_ref()).map(|(pages, page)| AtlasPage { pages, page: *page }),
     };
     let go_on = &mut |_| std::ops::ControlFlow::Continue(());
     let printed = (project.print_item(layout, place, &printing, go_on)).map_err(|error| {

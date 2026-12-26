@@ -23,7 +23,19 @@ from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthA
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
 from ._flow import FlowField
-from ._layouts import Frame, Layout, LegendItem, MapItem, NorthArrowItem, Page, PictureItem, ScaleBarItem, TextItem
+from ._layouts import (
+    Atlas,
+    Frame,
+    Layout,
+    LegendItem,
+    MapItem,
+    Marks,
+    NorthArrowItem,
+    Page,
+    PictureItem,
+    ScaleBarItem,
+    TextItem,
+)
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place
 from ._projects import Bookmark, Group, Layer, Project, Theme, ThemeLayer, open_project
@@ -99,6 +111,7 @@ from ._vector_editing import VectorEdited, VectorEditing
 from ._writing import NewRaster, create, write
 
 __all__ = [
+    "Atlas",
     "Band",
     "BandComparison",
     "Basemap",
@@ -152,6 +165,7 @@ __all__ = [
     "MadeShapes",
     "MapGrid",
     "MapItem",
+    "Marks",
     "NewRaster",
     "NorthArrow",
     "NorthArrowItem",

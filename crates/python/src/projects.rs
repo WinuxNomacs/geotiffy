@@ -870,8 +870,8 @@ pub fn save_project_picture(
     })
 }
 
-/// Prints a layout of the project, by its name, to a PDF file when its name ends in .pdf, else to a PNG file. Returns whether
-/// the page is rough, and what it lacks.
+/// Prints a layout of the project, by its name, into files as `Project::print_files` does, with `page` counted from 0. Returns
+/// whether a page is rough, what they lack, and the files written.
 #[pyfunction]
 #[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
 pub fn print_project(
@@ -884,7 +884,8 @@ pub fn print_project(
     overwrite: bool,
     date: String,
     name: String,
-) -> PyResult<(bool, Vec<String>)> {
+    page: Option<usize>,
+) -> PyResult<(bool, Vec<String>, Vec<PathBuf>)> {
     py.detach(|| {
         let styles: Vec<PathBuf> = (project.layers.iter())
             .filter_map(|layer| layer.style.file().map(Path::to_owned))
@@ -903,24 +904,23 @@ pub fn print_project(
             own: &known,
             in_3d: Some(&in_3d),
             jpeg,
+            page: None,
         };
         let sources: Vec<&Path> = (project.files())
             .chain(styles.iter().map(PathBuf::as_path))
             .collect();
-        let is_pdf = (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"));
-        if is_pdf {
-            let printed = job::run(None, |on_progress| {
-                project.print_pdf(&layout, &file, &sources, overwrite, &printing, on_progress)
-            })?;
-            return Ok((printed.is_rough, printed.notes));
-        }
         let printed = job::run(None, |on_progress| {
-            project.print(&layout, &printing, on_progress)
+            project.print_files(
+                &layout,
+                &file,
+                &sources,
+                overwrite,
+                &printing,
+                page,
+                on_progress,
+            )
         })?;
-        let picture = &printed.drawing.picture;
-        (picture.save_png_credited(&file, &sources, overwrite, &printed.credits))
-            .map_err(failed)?;
-        Ok((printed.drawing.is_rough, printed.notes))
+        Ok((printed.is_rough, printed.notes, printed.files))
     })
 }
 

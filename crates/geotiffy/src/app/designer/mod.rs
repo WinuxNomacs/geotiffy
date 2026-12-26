@@ -2,6 +2,7 @@
 //! the left, the page in the middle, where items are added, moved and sized, and the settings of the item chosen on the right.
 //! The engine prints each item, as `geotiffy print` would, and the page shows what it printed.
 
+mod atlas;
 mod history;
 mod page;
 mod previews;
@@ -120,6 +121,10 @@ pub struct Designer {
     /// A picture file being chosen, for a new item or for the item at this place.
     picking: Option<(Option<usize>, Job<Chosen>)>,
     settings: settings::SettingsState,
+    /// The pages of the atlas of the layout shown, and the page shown.
+    pub(in crate::app) atlas: atlas::AtlasState,
+    /// How far an export of many pages is, which can be stopped.
+    exported: Option<super::jobs::Progress>,
 }
 
 /// What the dialog "Export" chooses.
@@ -129,12 +134,27 @@ struct ExportChoice {
     /// Whether the pictures of maps in a PDF are JPEG, and of what quality.
     jpeg: bool,
     quality: u8,
+    /// Which pages of an atlas, and into which files.
+    pages: ExportPages,
+    /// Whether files of each page may replace files of their names, which the file dialog did not ask about.
+    replace: bool,
+}
+
+/// The pages of an atlas that the dialog "Export" prints.
+#[derive(Clone, Copy, PartialEq)]
+enum ExportPages {
+    /// In one PDF.
+    All,
+    /// Each in a file of its own, named by the fields in the name of the file.
+    Each,
+    /// The page shown.
+    This,
 }
 
 impl Designer {
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.previews.is_idle() && self.picking.is_none()
+        self.previews.is_idle() && self.picking.is_none() && self.atlas.is_idle()
     }
 
     /// Forgets what it knew of the layouts: the map has others.
@@ -158,6 +178,7 @@ pub fn new_layout(name: String) -> PrintLayout {
     PrintLayout {
         name,
         page,
+        atlas: None,
         items: vec![PageItem {
             x: margin,
             y: margin,
@@ -170,6 +191,8 @@ pub fn new_layout(name: String) -> PrintLayout {
                 place: MapPlace::View(1),
                 theme: None,
                 scale: None,
+                follows: None,
+                marks: None,
                 grid: None,
             }),
         }],
@@ -231,6 +254,8 @@ pub fn new_item(
             place: MapPlace::View(1),
             theme: None,
             scale: None,
+            follows: None,
+            marks: None,
             grid: None,
         }),
         Kind::Legend => ItemContent::Legend(LegendItem {
@@ -389,6 +414,7 @@ impl App {
                 }
             }
             ui.separator();
+            self.show_atlas_pages(ui);
             let can_export =
                 !self.layouts.is_empty() && self.saving.is_none() && !self.is_opening_project();
             let export = ui.add_enabled(can_export, egui::Button::new("Export"));
@@ -400,7 +426,30 @@ impl App {
                     dots: geotiffy_core::USUAL_DOTS_PER_INCH,
                     jpeg: false,
                     quality: 85,
+                    pages: ExportPages::All,
+                    replace: false,
                 });
+            }
+            if self.saving.is_none() {
+                self.designer.exported = None;
+            }
+            let is_writing = (self.saving.as_ref())
+                .is_some_and(|saving| saving.is_writing.load(std::sync::atomic::Ordering::Relaxed));
+            if let (Some(progress), true) = (&self.designer.exported, is_writing) {
+                let done = progress.done();
+                let bar = egui::ProgressBar::new(done)
+                    .desired_width(120.0)
+                    .show_percentage();
+                ui.add(bar).on_hover_text("The pages being printed");
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(200));
+                let stop = ui.add_enabled(!progress.is_stopping(), egui::Button::new("Stop"));
+                if stop
+                    .on_hover_text("Stop printing: the files of the pages printed stay")
+                    .clicked()
+                {
+                    progress.stop();
+                }
             }
             ui.separator();
             let undo = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -450,6 +499,52 @@ impl App {
                 }
             });
         });
+    }
+
+    /// "Page 2 of 7" of the atlas of the layout shown, with buttons to turn its pages.
+    fn show_atlas_pages(&mut self, ui: &mut Ui) {
+        let has_atlas =
+            (self.layouts.get(self.designer.chosen)).is_some_and(|layout| layout.atlas.is_some());
+        if !has_atlas {
+            return;
+        }
+        let atlas = &mut self.designer.atlas;
+        let count = match atlas.shown() {
+            Some(Ok(pages)) => pages.len(),
+            _ => 0,
+        };
+        let page = atlas.page;
+        let back = ui.add_enabled(count > 0 && page > 0, egui::Button::new("Previous"));
+        if back
+            .on_hover_text("The page before, of the feature before")
+            .clicked()
+        {
+            atlas.turn(-1);
+        }
+        match (atlas.shown(), atlas.is_making()) {
+            (_, true) | (None, _) => {
+                ui.add(egui::Spinner::new());
+                ui.weak("Pages being worked out");
+            }
+            (Some(Ok(_)), false) if count == 0 => {
+                ui.weak("No pages");
+            }
+            (Some(Ok(_)), false) => {
+                ui.label(format!("Page {} of {count}", page + 1));
+            }
+            (Some(Err(_)), false) => {
+                ui.colored_label(ui.visuals().error_fg_color, "No pages")
+                    .on_hover_text("The settings of the page say why");
+            }
+        }
+        let next = ui.add_enabled(page + 1 < count, egui::Button::new("Next"));
+        if next
+            .on_hover_text("The page after, of the feature after")
+            .clicked()
+        {
+            atlas.turn(1);
+        }
+        ui.separator();
     }
 
     fn undo_layout(&mut self, again: bool) {
@@ -819,6 +914,32 @@ impl App {
                 );
                 name(&drag, "JPEG quality");
             });
+            let page = self.designer.atlas.page();
+            let has_atlas = (self.layouts.get(self.designer.chosen)).is_some_and(|layout| layout.atlas.is_some());
+            if has_atlas {
+                ui.add_space(4.0);
+                ui.label("Pages of the atlas:");
+                ui.radio_value(&mut choice.pages, ExportPages::All, "All, in one PDF");
+                ui.radio_value(&mut choice.pages, ExportPages::Each, "Each in a file of its own")
+                    .on_hover_text(
+                        "Named by the fields in the name of the file: {page}, {pages}, {layout}, {project}, {date}, and \
+                         {feature.column} for what a column of its feature holds",
+                    );
+                if choice.pages == ExportPages::Each {
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0);
+                        ui.checkbox(&mut choice.replace, "Replace files of the same names")
+                            .on_hover_text("Otherwise a file of one of their names stops the export before any is written");
+                    });
+                }
+                let this = match &page {
+                    Some((_, shown)) => format!("Page {} only", shown + 1),
+                    None => "The page shown only".to_owned(),
+                };
+                ui.add_enabled_ui(page.is_some(), |ui| {
+                    ui.radio_value(&mut choice.pages, ExportPages::This, this)
+                });
+            }
             ui.horizontal(|ui| {
                 if ui.button("Export…").clicked() {
                     export = true;
@@ -834,12 +955,19 @@ impl App {
             self.designer.exporting = None;
         }
         if export {
-            let name = self
-                .layouts
-                .get(self.designer.chosen)
-                .map_or("page".to_owned(), |layout| layout.name.clone());
+            let layout = self.layouts.get(self.designer.chosen);
+            let name = layout.map_or("page".to_owned(), |layout| layout.name.clone());
+            let has_atlas = layout.is_some_and(|layout| layout.atlas.is_some());
+            let page = (self.designer.atlas.page())
+                .filter(|_| has_atlas && choice.pages == ExportPages::This);
+            let suggested = match (has_atlas, choice.pages, &page) {
+                (true, ExportPages::Each, _) => "{layout} {page}.pdf".to_owned(),
+                (true, ExportPages::This, Some((_, shown))) => format!("{name} {}.pdf", shown + 1),
+                _ => format!("{name}.pdf"),
+            };
+            let replace = has_atlas && choice.pages == ExportPages::Each && choice.replace;
             let mut dialog = rfd::FileDialog::new()
-                .set_file_name(format!("{name}.pdf"))
+                .set_file_name(suggested)
                 .add_filter("PDF files", &["pdf"])
                 .add_filter("PNG pictures", &["png"]);
             if let Some(frame) = frame {
@@ -847,19 +975,21 @@ impl App {
             }
             let folders = self.folders.clone();
             let jpeg = choice.jpeg.then_some(choice.quality);
-            self.export_layout_as(context, choice.dots, jpeg, move || {
+            self.export_layout_as(context, (choice.dots, jpeg), (page, replace), move || {
                 super::open_dialog::ask_where_to_save(dialog, "Export the layout", &folders)
             });
         }
     }
 
     /// Prints the layout chosen at `dots` per inch into a file that `ask` finds, in a thread: a PDF when its name ends
-    /// in .pdf, whose pictures of maps are JPEG of the quality `jpeg` if there is one, else a PNG.
+    /// in .pdf, whose pictures of maps are JPEG of the quality `jpeg` if there is one, else a PNG. An atlas is printed
+    /// whole, or only at `page`, into one file or a file of each page as its name says, which may replace files of
+    /// their names when `replace` says so.
     pub(super) fn export_layout_as(
         &mut self,
         context: &egui::Context,
-        dots: u32,
-        jpeg: Option<u8>,
+        (dots, jpeg): (u32, Option<u8>),
+        (page, replace): (previews::OnPage, bool),
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
         let mut project = self.current_project();
@@ -871,6 +1001,8 @@ impl App {
         let printer = self.printer();
         let project_file = self.project.as_ref().map(|current| current.file.clone());
         let project = Arc::new(project);
+        let progress = layout.atlas.is_some().then(super::jobs::Progress::default);
+        self.designer.exported = progress.clone();
         self.start_saving(
             context,
             Box::new(ask),
@@ -910,6 +1042,7 @@ impl App {
                     own,
                     in_3d: Some(&in_3d),
                     jpeg: None,
+                    page: None,
                 };
                 let go_on = &mut |_| std::ops::ControlFlow::Continue(());
                 let sources: Vec<PathBuf> = (project_file.iter().cloned())
@@ -917,6 +1050,44 @@ impl App {
                     .collect();
                 let is_pdf =
                     (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"));
+                if let Some(progress) = progress {
+                    let of_each = geotiffy_core::is_of_each_page(&file);
+                    let printing = geotiffy_core::Printing {
+                        jpeg: jpeg.filter(|_| is_pdf),
+                        page: (page.as_ref())
+                            .map(|(pages, page)| geotiffy_core::AtlasPage { pages, page: *page }),
+                        ..printing
+                    };
+                    let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();
+                    let overwrite = match of_each {
+                        true => replace,
+                        false => overwrite,
+                    };
+                    let on_progress = &mut |done| progress.report(done);
+                    return match project.print_layout_files(
+                        &layout,
+                        &file,
+                        &sources,
+                        overwrite,
+                        &printing,
+                        on_progress,
+                    ) {
+                        Ok(printed) => Ok(super::saving::said_of_files(
+                            &printed.files,
+                            &printed.credits,
+                            &printed.notes,
+                            printed.is_rough,
+                        )),
+                        Err(error) if error.is_cancelled() && of_each => Ok(
+                            "The export was stopped: the files of the pages printed before stay."
+                                .to_owned(),
+                        ),
+                        Err(error) if error.is_cancelled() => {
+                            Ok("The export was stopped.".to_owned())
+                        }
+                        Err(error) => Err(error.to_string()),
+                    };
+                }
                 if is_pdf {
                     let printing = geotiffy_core::Printing { jpeg, ..printing };
                     let sources: Vec<&Path> = sources.iter().map(PathBuf::as_path).collect();

@@ -1851,6 +1851,83 @@ fn print_writes_the_page_of_a_layout_of_a_project_and_names_what_it_cannot_print
 }
 
 #[test]
+fn print_writes_an_atlas_as_one_pdf_or_a_file_of_each_page_and_says_which_files() {
+    let (folder, _path) = sample("sample.tif");
+    let at = |name: &str| folder.path().join(name);
+    let print = |result: &str, more: &[&str]| {
+        let output = (geotiffy()
+            .arg("print")
+            .arg(at("atlas.geotiffy"))
+            .arg(at(result)))
+        .args(["--dpi", "72"])
+        .args(more)
+        .output()
+        .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let square = |name: &str, west: f64, south: f64, east: f64, north: f64| {
+        json!({"type": "Feature", "properties": {"name": name}, "geometry": {"type": "Polygon", "coordinates": [[
+            [west, south], [east, south], [east, north], [west, north], [west, south]
+        ]]}})
+    };
+    let sites = json!({"type": "FeatureCollection",
+    "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}},
+    "features": [
+        square("South", 500_300.0, 4_982_520.0, 500_380.0, 4_982_580.0),
+        square("North", 500_150.0, 4_982_600.0, 500_250.0, 4_982_680.0),
+    ]});
+    fs::write(at("sites.geojson"), sites.to_string()).unwrap();
+    let style = json!({"geotiffy_style": 1, "show": {"ramp": {"band": {"number": 1, "range": "extremes", "within": "file"}, "colours": "viridis"}}});
+    let layers = json!([
+        {"file": "sample.tif", "name": "Sample", "shown": true, "opacity": 1.0, "style": style},
+        {"file": "sites.geojson", "name": "Sites", "shown": true, "opacity": 1.0,
+            "vector": {"colour": "#0000ff", "line_width": 1, "point_size": 6, "fill": 0.5}},
+    ]);
+    let place =
+        json!({"west": 500_100.0, "south": 4_982_500.0, "east": 500_400.0, "north": 4_982_700.0});
+    let layout = json!({"name": "Sites", "page": {"paper": "a5"}, "atlas": {"layer": 2, "order": "name"}, "items": [
+        {"x": 10.0, "y": 10.0, "width": 128.0, "height": 128.0, "map": {"name": "Map 1", "place": {"area": place}, "follows": 10.0}},
+        {"x": 10.0, "y": 150.0, "width": 128.0, "height": 20.0, "text": {"text": "{feature.name}", "size": 20.0}},
+    ]});
+    let project = json!({"geotiffy_project": 9, "crs": null, "view": null, "layers": layers, "layouts": [layout]});
+    fs::write(at("atlas.geotiffy"), project.to_string()).unwrap();
+    // One PDF of all the pages says nothing.
+    let (code, out, errors) = print("atlas.pdf", &[]);
+    assert_eq!((code, out.as_str()), (Some(0), ""), "{errors}");
+    let pdf = fs::read(at("atlas.pdf")).unwrap();
+    assert!(pdf.windows(8).any(|it| it == b"/Count 2"));
+    // A file of each page, in the order of the pages, says which.
+    let lines = |out: &str| -> Vec<String> { out.lines().map(str::to_owned).collect() };
+    let (code, out, errors) = print("{feature.name}.png", &[]);
+    assert_eq!(code, Some(0), "{errors}");
+    let named = |name: &str| at(name).display().to_string();
+    assert_eq!(lines(&out), [named("North.png"), named("South.png")]);
+    assert_eq!(size_of_png(&at("North.png")), (420, 595));
+    let (code, out, errors) = print("{page} of {pages}.pdf", &["--page", "2"]);
+    assert_eq!(code, Some(0), "{errors}");
+    assert_eq!(lines(&out), [named("2 of 2.pdf")]);
+    let (code, _, errors) = print("no.png", &[]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains(
+            "its atlas has 2 pages, and a PNG picture holds one: put {page} in the name of the file"
+        ),
+        "{errors}"
+    );
+    let (code, _, errors) = print("no.pdf", &["--page", "3"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("its atlas has 2 pages, and no page 3"),
+        "{errors}"
+    );
+    let (code, _, errors) = print("no.pdf", &["--page", "0"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("0 is not in 1.."), "{errors}");
+    assert!(!at("no.png").exists() && !at("no.pdf").exists());
+}
+
+#[test]
 fn picture_and_print_draw_a_view_of_a_project_in_3d_as_it_was_kept_and_a_bookmark_kept_in_3d_with_its_camera()
  {
     let folder = tempfile::tempdir().unwrap();

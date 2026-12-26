@@ -1,7 +1,8 @@
 //! Pages written as PDF: lines, shapes and text where the page has them, and pictures where its layers are pixels. Each
 //! object is written to the file as soon as it is made, so that a page of large pictures is not held whole in memory.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -295,8 +296,16 @@ pub(crate) struct Pdf<W: Write> {
     font: Ref,
     /// The quality of pictures that may be JPEG, from 1 to 100: `None` keeps them lossless.
     jpeg: Option<u8>,
-    /// Maps placed on the earth.
+    /// Maps placed on the earth, on the page being written.
     viewports: Vec<Viewport>,
+    /// The tree of pages, and the pages written so far.
+    pages: Ref,
+    kids: Vec<Ref>,
+    /// The pictures written so far, by what they hold, with their places in `objects`: a picture that is the same on
+    /// many pages, as a map that does not follow the feature of an atlas, is written once.
+    pictures: HashMap<(u64, usize, usize, Option<u8>), usize>,
+    /// With keys of its own, so that no file can be made whose pictures look the same to it.
+    hashing: RandomState,
 }
 
 /// A rectangle of the page that shows a map, and where its corners lie on the earth.
@@ -319,7 +328,7 @@ impl<W: Write> Pdf<W> {
     /// With `jpeg`, the quality of the pictures that may be JPEG.
     pub(crate) fn new(out: W, jpeg: Option<u8>) -> io::Result<Self> {
         let mut out = Out::new(out)?;
-        let (resources, font) = (out.reserve(), out.reserve());
+        let (resources, font, pages) = (out.reserve(), out.reserve(), out.reserve());
         Ok(Pdf {
             out,
             resources,
@@ -329,6 +338,10 @@ impl<W: Write> Pdf<W> {
             font,
             jpeg,
             viewports: Vec::new(),
+            pages,
+            kids: Vec::new(),
+            pictures: HashMap::new(),
+            hashing: RandomState::new(),
         })
     }
 
@@ -490,9 +503,33 @@ impl<W: Write> Pdf<W> {
         if picture.width == 0 || picture.height == 0 {
             return Ok(());
         }
+        let quality = self.jpeg.filter(|_| may_be_jpeg);
+        let held = (
+            self.hashing.hash_one(&picture.rgba),
+            picture.width,
+            picture.height,
+            quality,
+        );
+        let index = match self.pictures.get(&held) {
+            Some(&index) => index,
+            None => {
+                let index = self.write_picture(picture, quality)?;
+                self.pictures.insert(held, index);
+                index
+            }
+        };
+        ops.raw("q");
+        // A picture fills the square from 0 to 1 with its first row at the top, which in a page turned to count from
+        // its top is the bottom.
+        ops.op(&[width, 0.0, 0.0, -height, left, top + height], "cm");
+        ops.raw(&format!("/X{index} Do Q"));
+        Ok(())
+    }
+
+    /// Writes a picture, its colours a JPEG of `quality` if there is one, and gives its place in `objects`.
+    fn write_picture(&mut self, picture: &Picture, quality: Option<u8>) -> io::Result<usize> {
         let pixels = picture.rgba.as_chunks::<4>().0;
         let is_whole = pixels.iter().all(|pixel| pixel[3] == 255);
-        let quality = self.jpeg.filter(|_| may_be_jpeg);
         let colours: Vec<u8> = (pixels.iter())
             .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
             .collect();
@@ -534,12 +571,7 @@ impl<W: Write> Pdf<W> {
             }
         })?;
         self.objects.push(id);
-        ops.raw("q");
-        // A picture fills the square from 0 to 1 with its first row at the top, which in a page turned to count from
-        // its top is the bottom.
-        ops.op(&[width, 0.0, 0.0, -height, left, top + height], "cm");
-        ops.raw(&format!("/X{} Do Q", self.objects.len() - 1));
-        Ok(())
+        Ok(self.objects.len() - 1)
     }
 
     /// A group of `content`, which lies within `bounds` (left, top, right and bottom), laid down at once covering
@@ -572,13 +604,40 @@ impl<W: Write> Pdf<W> {
         Ok(())
     }
 
-    /// Writes the page of `width` by `height` points with its content, and all that it uses, and gives the file back.
-    pub(crate) fn finish(
-        mut self,
-        page: Ops,
-        (width, height): (f64, f64),
-        about: &About,
-    ) -> io::Result<W> {
+    /// Writes a page of `width` by `height` points with its content, and the maps on it that were placed on the earth.
+    /// What its pictures and letters use is written once, for all pages, by [`Pdf::finish`].
+    pub(crate) fn add_page(&mut self, page: Ops, (width, height): (f64, f64)) -> io::Result<()> {
+        let (contents, page_id) = (self.out.reserve(), self.out.reserve());
+        let data = compressed(&page.bytes);
+        self.out.object(|chunk| {
+            chunk.stream(contents, &data).filter(Filter::FlateDecode);
+        })?;
+        let viewports: Vec<Ref> = (std::mem::take(&mut self.viewports).iter())
+            .map(|viewport| {
+                let id = self.out.reserve();
+                self.out.written(id, &viewport_object(viewport))?;
+                Ok(id)
+            })
+            .collect::<io::Result<_>>()?;
+        let (pages, resources) = (self.pages, self.resources);
+        self.out.object(|chunk| {
+            let mut page = chunk.page(page_id);
+            page.parent(pages);
+            page.media_box(Rect::new(0.0, 0.0, width as f32, height as f32));
+            page.contents(contents);
+            page.pair(Name(b"Resources"), resources);
+            if !viewports.is_empty() {
+                page.insert(Name(b"VP"))
+                    .array()
+                    .items(viewports.iter().copied());
+            }
+        })?;
+        self.kids.push(page_id);
+        Ok(())
+    }
+
+    /// Writes what the pages use, the tree of them and what the document says of itself, and gives the file back.
+    pub(crate) fn finish(mut self, about: &About) -> io::Result<W> {
         let used = !self.glyphs.is_empty();
         if used {
             self.write_font()?;
@@ -609,38 +668,13 @@ impl<W: Write> Pdf<W> {
                 dict.insert(Name(b"Font")).dict().pair(Name(b"F"), font);
             }
         })?;
-        let (contents, page_id, pages, catalog, info) = (
-            self.out.reserve(),
-            self.out.reserve(),
-            self.out.reserve(),
-            self.out.reserve(),
-            self.out.reserve(),
-        );
-        let data = compressed(&page.bytes);
+        let (pages, catalog, info) = (self.pages, self.out.reserve(), self.out.reserve());
+        let kids = std::mem::take(&mut self.kids);
         self.out.object(|chunk| {
-            chunk.stream(contents, &data).filter(Filter::FlateDecode);
-        })?;
-        let viewports: Vec<Ref> = (self.viewports.iter())
-            .map(|viewport| {
-                let id = self.out.reserve();
-                self.out.written(id, &viewport_object(viewport))?;
-                Ok(id)
-            })
-            .collect::<io::Result<_>>()?;
-        self.out.object(|chunk| {
-            let mut page = chunk.page(page_id);
-            page.parent(pages);
-            page.media_box(Rect::new(0.0, 0.0, width as f32, height as f32));
-            page.contents(contents);
-            page.pair(Name(b"Resources"), resources);
-            if !viewports.is_empty() {
-                page.insert(Name(b"VP"))
-                    .array()
-                    .items(viewports.iter().copied());
-            }
-        })?;
-        self.out.object(|chunk| {
-            chunk.pages(pages).kids([page_id]).count(1);
+            chunk
+                .pages(pages)
+                .kids(kids.iter().copied())
+                .count(kids.len() as i32);
         })?;
         self.out.object(|chunk| {
             let mut dict = chunk.indirect(catalog).dict();

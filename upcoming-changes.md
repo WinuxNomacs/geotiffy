@@ -13,17 +13,21 @@ builds what the next needs. Each phase takes the raster features that [the featu
 gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while changing, water and sight, vector viewing) set the start
 ([why that order](#why-this-order)).
 
-1. Maps for print: scale bar, north arrow, grid, title, print layouts, and pictures of the 3D view from the command line and Python (the user,
-   2026-12-20).
-2. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
-3. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
-4. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
-5. Coming from QGIS: its styles and projects, raster attribute tables.
-6. The georeferencer.
-7. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
+1. Fix: two lists of the same label in the panel "Analyse" (such as "Layer:" twice) share one ID in egui, so they share the state of
+   their lists, and a debug build stops on the warning egui paints for it (a symbol of fire, U+1F525, that the font lacks). Found 2026-12-26: `cargo nextest
+   run` without `--release` fails `a_formula_over_two_layers_becomes_a_layer` and three other formula tests in `app/tests/analysing.rs`;
+   the optimised runs pass, as egui warns only in debug builds. The code (`styling::labelled`, `sources::Pick::choose`) is the same on
+   `main`. Fix on its own branch, see the tests fail first, and run the debug suite in full (it stopped at the first failures).
+2. ~~Maps for print~~ (the user, 2026-12-20): done on 2026-12-26.
+3. ~~A tag line for Geotiffy~~ (the user, 2026-12-26, [request](#request-a-tag-line)): done on 2026-12-26.
+4. More formats: JPEG 2000, WebP, JPEG XL, saving as other formats, map tiles, XYZ text, and the conversions of the feature list.
+5. Remote files (cloud-optimized GeoTIFF over HTTP) and a folder of tiles as one layer, with WMS and WMTS.
+6. Coming from QGIS: its styles and projects, raster attribute tables.
+7. The georeferencer.
+8. A review of the whole interface, so that it is one cohesive and intuitive setup: where panels, menus, tools and the settings page lie,
    their layout, and how easy they are to use (the user, 2026-12-22).
-8. Other languages, once the text of the interface has settled.
-9. The review before the release, and 0.2.0.
+9. Other languages, once the text of the interface has settled.
+10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17 and 2026-12-20). There is no need to release soon, so time is not a constraint.
 
@@ -53,10 +57,15 @@ and could not be made to fail again: 1,820 passes of the app's tests on the old 
 240 ms. That error is what a missed click on "Style" gives, since the panel then still shows the other layer. The fix waits for the panel
 before "Copy to", as other tests of the panel do, and checks that it shows the layer, so a missed click names itself. Then plan "What changed
 between two surveys" with the user: planned, with the user's two decisions ([planning](#planning-what-changed-between-two-surveys)). All four parts are done and merged, and the phase is complete (see "Done"). 3D is planned with the user, with their four decisions
-([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user: drafted ([planning](#planning-maps-for-print)), on branch `maps-for-print`, with the user's four decisions. Part 1, decorations, is done and merged ([plan and progress](#plan-of-part-1-decorations-2026-12-25)). Part 2, 3D outside the window, is done and merged ([plan and progress](#plan-of-part-2-3d-outside-the-window-2026-12-25)). Part 3, legends in the core and the layout model, is done and merged ([plan and progress](#plan-of-part-3-legends-in-the-core-and-the-layout-model-drafted-2026-12-25)). Part 4, the designer in the window, is done and merged ([plan and progress](#plan-of-part-4-the-designer-in-the-window-drafted-2026-12-26)). Part 5, PDF output, is done and merged ([plan and progress](#plan-of-part-5-pdf-drafted-2026-12-26)). Next: part 6, the atlas. macOS is merged, and nothing since 0.1.0 is released. Still to try
+([planning](#planning-3d)). Part 1, the 3D view in its place, is done and merged (see "Done"). Part 2, tools on the surface, is done and merged (see "Done"). Part 3, vectors at their heights, is done and merged (see "Done"). The user's check on the Mac (Metal) of all three parts passed on 2026-12-21, by script and by hand ([results](#the-check-on-the-mac-of-all-three-parts)), so the 3D phase is done (see "Done"). The one test that failed there showed a bug in live layers, now fixed (see "Done"). Next: plan phase 1, water and sight, with the user: planned, with the user's three decisions ([planning](#planning-water-and-sight)). Part 1, "Fill with water", is done and merged (see "Done"). Part 2, what can be seen, is done and merged (see "Done"). Part 3, water flow, tiled, is done and merged (see "Done"). Parts 4 and 5 are done and merged too, so the phase is complete (see "Done"). Next: phase 1, background themes: planned, with the user's four decisions ([planning](#planning-background-themes)), on branch `background-themes`. Both parts are done and merged, so the phase is complete (see "Done"). Next: plan phase 1, "Can I trust this surface", with the user: drafted ([planning](#planning-can-i-trust-this-surface)), on branch `surface-trust`, with the user's four decisions. All five parts are done and merged, so the phase is complete (see "Done"). Next: phase 1, "From raw surface to clean ground": planned, with the user's two decisions ([planning](#planning-from-raw-surface-to-clean-ground)), on branch `clean-ground`. Part 1, terrain over a distance and curvature, is done, merged and pushed ([results](#results-of-part-1-terrain-over-a-distance-and-curvature)). Part 2, statistics around each pixel, is done and merged ([results](#results-of-part-2-statistics-around-each-pixel)). Part 3, repairs in "Edit" (levelling, copying from another layer, spikes), is done and merged ([results](#results-of-part-3-repairs-in-edit)). Part 4, smoothing that keeps edges, is done and merged ([results](#results-of-part-4-smoothing-that-keeps-edges)). Part 5, index contours without tiny rings, is done and merged ([results](#results-of-part-5-index-contours-without-tiny-rings)). Part 6, suggest what is not ground, is done and merged ([results](#results-of-part-6-suggest-what-is-not-ground)), so the phase is complete (see "Done"). Next: plan phase 1, vector layers: editing and analysis, with the user: drafted ([planning](#planning-vector-layers-editing-and-analysis)), on branch `vector-editing`, with the user's four decisions. Part 1, the table and selection, is done and merged ([progress](#progress-of-part-1-the-table-and-selection)). Part 2, editing values and columns, is done and merged ([plan and progress](#plan-of-part-2-editing-values-and-columns-2026-12-23)). Part 3, editing shapes, is done and merged ([plan and progress](#plan-of-part-3-editing-shapes-drafted-2026-12-23)). Part 4, shapes from shapes, is done and merged ([plan and progress](#plan-of-part-4-shapes-from-shapes-drafted-2026-12-23)). Part 5, overlay and location, is done and merged ([plan and progress](#plan-of-part-5-overlay-and-location-drafted-2026-12-24)). Part 6, triangles and interpolation, is done and merged ([plan and progress](#plan-of-part-6-triangles-and-interpolation-drafted-2026-12-24)). Part 7, densities and distance, is done and merged ([plan and progress](#plan-of-part-7-densities-and-distance-drafted-2026-12-24)). Part 8, rasters into features, is done and merged ([plan and progress](#plan-of-part-8-rasters-into-features-drafted-2026-12-24)), so the phase is complete (see "Done"). Next: plan phase 1, the map, arranged, with the user: drafted ([planning](#planning-the-map-arranged)), on branch `map-arranged`, with the user's four decisions. Part 1, bearings and angles, is done and merged. Part 2, layers shown by scale, is done and merged. Part 3, groups and map themes, is done and merged. Part 4, several views, is done and merged. Part 5, bookmarks and a "Whole map" panel, is done and merged, so the phase is complete (see "Done"). Next: plan phase 1, maps for print, with the user: drafted ([planning](#planning-maps-for-print)), on branch `maps-for-print`, with the user's four decisions. Part 1, decorations, is done and merged ([plan and progress](#plan-of-part-1-decorations-2026-12-25)). Part 2, 3D outside the window, is done and merged ([plan and progress](#plan-of-part-2-3d-outside-the-window-2026-12-25)). Part 3, legends in the core and the layout model, is done and merged ([plan and progress](#plan-of-part-3-legends-in-the-core-and-the-layout-model-drafted-2026-12-25)). Part 4, the designer in the window, is done and merged ([plan and progress](#plan-of-part-4-the-designer-in-the-window-drafted-2026-12-26)). Part 5, PDF output, is done and merged ([plan and progress](#plan-of-part-5-pdf-drafted-2026-12-26)). Part 6, the atlas, is done and merged ([plan and progress](#plan-of-part-6-the-atlas-drafted-2026-12-26)), so the phase is complete (see "Done"). Next: the fix of the ID clash in the panel "Analyse", then plan "More formats" with the user. macOS is merged, and nothing since 0.1.0 is released. Still to try
 on the Mac by a person, when the user chooses: the trackpad on the 2D map, and light mode.
 
 **Done**
+
+- Maps for print (2026-12-26, branches `maps-for-print` to `maps-for-print-6`, [plan and decisions](#planning-maps-for-print)), in six
+  parts: decorations on the map, 3D outside the window, legends in the core and the layout model, the designer (the page "Layouts"),
+  PDF output, and the atlas. Where the code and tests of each part are is in its plan's "Progress". Full suites before the last merge
+  passed on Windows (1659, Python 256) and in el9 (1656, Python 267); the real window was checked (`designer.ps1`, `atlas.ps1`).
 
 - The map, arranged (2026-12-25, branches `map-arranged` to `map-arranged-5`, [plan and decisions](#planning-the-map-arranged)), in five
   parts: bearings and angles, layers shown by scale, groups and map themes, two views (each 2D or 3D, with a theme of its own), and
@@ -950,6 +959,106 @@ Progress (on `maps-for-print-5`):
   Python 264 passed, 1 skipped. Merged into `main`.
   Not measured, from the plan's list of what can go wrong: the time and memory of a PDF of features with millions of corners, and
   of thousands of features coloured by a rule. Worth a measurement in a performance phase.
+
+
+### Plan of part 6: the atlas (drafted 2026-12-26)
+
+What the code has (read 2026-12-26): a layout is one page (`layout.rs`); `page.rs` draws each map item from its place (a view, a
+bookmark or an area) at a typed scale or fitted, and fills `{date}`, `{project}`, `{scale}` and `{crs}`; `pdf.rs` writes the file as it
+goes but ends after one page (`Pdf::finish` writes the page, its resources, the font, the page tree and the catalog together); the
+panel "Table" filters features by an expression (`Features::select`) and sorts them by a column (`Features::sorted`).
+
+- **The model** (`layout.rs`, project version 9, as the layouts are, which is not released yet): `PrintLayout::atlas`, an `Atlas` with a vector layer of the
+  project (`L`, as legends name layers), a filter (an expression, as in the panel "Table"), an order by a column (up or down), and how
+  the map shows the layer's other features (`Others`: faded, as styled, hidden; faded at first, the user's decision). Each feature
+  that passes the filter is a page; at most 10,000 pages (a bound of our own, so that no layer makes a print without end). A layer
+  removed takes the atlas with it (as `with_layers` does with what it cannot name); the layout stays a page.
+- **The map that follows:** `MapItem::follows`, the margin around the feature in percent (10 at first); one map item of a layout at
+  most. Without a typed scale it fits the feature's extent in the map's system with the margin; with one it is centred on the feature
+  at that scale. A point, or a feature without width or height, is centred at the size the item's own place gives it. A map seen in 3D
+  cannot follow: the page says so when printed, and the designer beside the setting.
+- **The locator** (the user's decision: in this part): `MapItem::marks`, another map item by its name, with a colour and a width: a
+  rectangle where that map is, in this map's system (both are of the project's map). Renaming or removing the map item it names
+  renames it or takes the mark away, as for legends.
+- **Text fields:** `{feature.COLUMN}` (empty where the feature has no entry), `{page}` and `{pages}`. A column the layer lacks is an
+  error naming the item when printed, as a missing bookmark is. Without an atlas the fields are left as typed, with a note.
+- **Printing** (`page.rs`): the pages of an atlas are worked out first (filter, order, each feature's extent in the map's system);
+  each page is printed as a page is today, with the map of the feature, the other features as `Others` says (faded at 30% of the
+  layer's opacity), and the fields filled in. Notes that repeat are said once, with the pages they concern.
+- **Output, the same rule everywhere:** a file name with fields (`pages/{feature.name}.pdf`) gives one file for each page, a PDF or a
+  PNG; one without gives a PDF of all the pages, each map placed on the earth; a PNG without a field, for an atlas of more than one
+  page, is refused with a message saying to add `{page}`. Every name is worked out, and checked against the files there and the
+  sources, before a page is printed. Values of columns become safe file names: path separators, `..`, the characters Windows refuses,
+  control characters and reserved names (`CON`, `NUL`, ...) are replaced, so that no value writes outside the folder chosen (path
+  traversal); an empty name takes the page's number, and two pages of one name get `(2)`, `(3)`.
+- **PDF of many pages** (`pdf.rs`): `finish` split into a step for each page (its content, resources and viewports) and an end (the
+  font once, the page tree, the catalog), so a long atlas never holds more than a page in memory.
+- **Command line:** `geotiffy print project.geotiffy --layout NAME out.pdf` follows the rule above. **Python:** `geotiffy.Atlas(layer,
+  where=None, order=None, descending=False, others="faded")`, `Layout(atlas=)`, `MapItem(follows=10, marks=...)`, and
+  `project.print(path)` following the rule.
+- **The designer** (the user's decision: the settings beside the page): the settings column, when no item is chosen, shows "Atlas"
+  under "Page": a tick "One page for each feature of:" with the vector layers, "Only where:" (an expression), "In the order of:" (a
+  column, up or down), "Other features:" (faded, as styled, hidden). A map item's settings gain "Follows the atlas feature" with its
+  margin, and "Marks where … is" with another map item. A text item's "Add:" list gains `{page}`, `{pages}` and the layer's columns.
+  When the layout has an atlas, the bar shows "Page 3 of 40" with buttons for the previous and the next page, and the page in the
+  middle shows that feature. "Export" offers "All pages in one PDF", "One file for each page, named: `{layout} {page}`" and "This page
+  only"; printing many pages shows its progress page by page and can be stopped.
+
+What can go wrong (each gets a test): a filter that is wrong or selects nothing; a column named in a text that the layer lacks; a
+feature without a place, a point, a feature across the date line; more pages than the bound; two pages of one file name, a name made
+only of forbidden characters, a value holding `../`; a file that exists; a following map seen in 3D; a locator naming itself or a
+missing map; the atlas layer removed or moved in the list; a project of version 9 without an atlas opens as before.
+
+Steps: (1) the model and projects; (2) printing an atlas page in the core, with the fields, the others and the locator; (3) PDF of
+many pages and the file names; (4) `print` and Python; (5) the designer; (6) docs, full suites on Windows and el9, check-window, merge.
+
+Progress (on `maps-for-print-6`):
+- **Built and tested, 2026-12-26: step 1, the model.** `Atlas`, `Others`, `MapItem::follows` and `Marks` in `layout.rs`, kept in projects
+  (the layer counted from 1, as legends count them), checked when saved and read; renaming or removing a map renames or takes away the
+  marks of it. Tests in `crates/core/tests/layouts.rs`, each seen to fail with its code broken.
+- **Built and tested, 2026-12-26: step 2, an atlas page in the core.** `atlas.rs` makes the pages (`Project::atlas_pages`: the filter,
+  the order, without features that have no place, at most 10,000); `Printing::page` says which page to print, the first without one.
+  The map that follows fits the feature with its room around it (at a scale of its own only its middle counts; a point is centred in
+  the map's own place); every map of the page draws the other features of the layer as the atlas says (`draw_on_page`'s focus: the
+  layer drawn twice, the others at 30 % of its opacity, through a list of features left out that the drawing and the labels of
+  pictures and PDF now take); texts fill in `{feature.COLUMN}`, `{page}` and `{pages}`; a locator draws the rectangle of the map it
+  marks, cut at its own edges (`clipped_pieces`, shared with the grid). Tests in `crates/core/tests/atlas.rs`, each seen to fail with
+  its code broken; the core's 1093 tests pass.
+- **Built and tested, 2026-12-26: step 3, PDF of many pages and the file names.** `pdf.rs` writes a page at a time (`add_page`, then
+  `finish`), and a picture the same on many pages (a locator's) once, known by a hash with keys of its own (`RandomState`), so no file
+  can be made to look the same. `print_layout_pdf` of an atlas is a page for each feature; a note of some pages names them ("pages 1
+  and 3: ..."). `print_files.rs`: `Project::print_files` and `print_layout_files` follow the rule above, with `{page}`, `{pages}`,
+  `{feature.COLUMN}`, `{layout}`, `{project}` and `{date}` in the name of the file (not its folder); values lose what no system's
+  name holds (`/ \ : * ? " < > |`, control letters), device names get `_`, an empty name takes the page's number, a long one is cut
+  at 200 bytes, names that differ only in case get " (2)". `NewFile::check` checks every name against the files there and the
+  sources before the first is written. Tests in `crates/core/tests/atlas.rs`, each seen to fail with its code broken; the core's
+  1098 tests pass, clippy clean.
+- **Built and tested, 2026-12-26: step 4, `print` and Python.** `Project::print_files` takes a page by its number (counted from 0) and
+  makes the atlas's pages itself, so the command line and Python only pass it on. `geotiffy print` writes through it, gains `--page N`
+  (from 1), and prints the name of each file it wrote when the name asks for a file of each page; one file says nothing, as before.
+  Python: `geotiffy.Atlas(layer, where=None, order=None, descending=False, others="faded")` (`where`, as everywhere in Python, is the
+  engine's `only`), `Layout(atlas=)`, `MapItem(follows=, marks=geotiffy.Marks(map, colour, width))`, and `project.print(path, page=)`
+  returns the files written, as `pathlib.Path`s. Tests: `print_writes_an_atlas_...` in `crates/geotiffy/tests/command_line.rs`, three in
+  `crates/python/tests/test_layouts.py`, and the guide's layout example now has an atlas; each seen to fail with its code broken. The
+  documents (`docs/command-line.md`, `docs/python.md`, README, CHANGELOG) say all but the window's part.
+- **Built and tested, 2026-12-26: step 5, the designer.** `designer/atlas.rs` makes the pages in a job whenever the map or the atlas
+  changes, and keeps the page shown; the previews print that page. The settings of the page (no item chosen) have "Atlas": "One page
+  for each feature of:" a vector layer, "Only where:" (given when the field loses focus), "In the order of:" with "Highest first",
+  "Other features:", and how many pages there are or why there are none. A map's settings have "Follows the feature" with the room
+  around it (one map at most) and "Marks where" another map lies, with its colour and width; a text's "Add:" has `{page}`, `{pages}`
+  and `{feature.COLUMN}`. The bar has "Previous", "Page N of M" and "Next". "Export" asks for all pages in one PDF, each in a file of
+  its own (suggested `{layout} {page}.pdf`, with "Replace files of the same names", since the file dialog asked about none of them),
+  or the page shown; an atlas exports through `print_layout_files`, with a progress bar and "Stop" in the bar. Test
+  `an_atlas_turns_its_pages_...` in `app/tests/designer.rs`, seen to fail with each of four breaks; the program's 525 tests pass,
+  clippy clean. README and CHANGELOG say the window's part. In the real window (`atlas.ps1`, new), "Highest first" beside the list
+  was wider than the settings column and clipped it: it has a line of its own.
+- **Built and tested, 2026-12-26: step 6.** Full suites, optimised: Windows 1659 passed, Python 256; el9 1656, Python 267. Clippy, fmt,
+  deny, ruff and mypy clean; no personal data in the branch. An atlas of 200 points printed as one PDF at 72 dots per inch (best of 3):
+  a plain page 29 ms, each page of the atlas 5.5 ms more, so opening its file again for each page costs little at that size (a large
+  file was not measured). The debug suite showed the ID clash now first in "Up next", which is older than this part.
+
+Decided by the user, 2026-12-26: the atlas settings beside the page, under "Page"; the other features faded at first; a locator map
+in this part.
 
 ## Request: a tag line
 

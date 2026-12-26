@@ -21,7 +21,7 @@ use crate::features::{
 use crate::features_3d::In3d;
 use crate::formula::{Formula, Named};
 use crate::job::OnProgress;
-use crate::layout::{ItemContent, MOST_LAYOUTS, ProjectLayout};
+use crate::layout::{ItemContent, MOST_LAYOUTS, Others, ProjectLayout};
 use crate::legend::{LegendKey, VectorKey, raster_key, vector_key};
 use crate::live::{Live, Recipe};
 use crate::look_file::{ColourDocument, In3dDocument, LabelDocument, LookDocument};
@@ -587,7 +587,9 @@ impl Project {
                     Placed::Raster(raster, style, layer.opacity, shade)
                 }
                 Shown::Basemap(basemap) => Placed::Basemap(basemap, layer.opacity),
-                Shown::Vector(style, features) => Placed::Vector(features, style, layer.opacity),
+                Shown::Vector(style, features) => {
+                    Placed::Vector(features, style, layer.opacity, &[])
+                }
             })
             .collect();
         let scales: Vec<Scales> = opened.layers.iter().map(|layer| layer.scales).collect();
@@ -639,7 +641,8 @@ impl Project {
     /// as in the window. `frame` gives, from the place to show (the view, or else all that the layers cover) and the
     /// coordinate system of the map, the area of the whole item, and the part of it to draw with its pixels. With `with_keys`,
     /// it says what the colours of the layers stand for, with the ranges of rasters found as they are for the picture. With
-    /// `pdf`, the layers are written into it instead of a picture, and the operators that lay them down are given.
+    /// `pdf`, the layers are written into it instead of a picture, and the operators that lay them down are given. With
+    /// `focus`, the features of one layer but one are drawn as it says.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_on_page(
         &self,
@@ -648,6 +651,7 @@ impl Project {
         pixels_per_point: f32,
         web: &Web,
         own: &[Service],
+        focus: Option<Focus>,
         pdf: Option<&mut PdfFile>,
         on_progress: OnProgress,
     ) -> Result<OnPage> {
@@ -671,20 +675,71 @@ impl Project {
                 _ => None,
             })
             .collect();
-        let placed: Vec<Placed> = (opened.layers.iter().zip(rasters.iter().zip(&vectors)))
-            .filter_map(|(layer, (raster_style, vector_style))| {
-                Some(match &layer.content {
-                    Shown::Raster(_, raster, shading) => {
-                        let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
-                        Placed::Raster(raster, raster_style.as_ref()?, layer.opacity, shade)
+        // Of the focused layer: the features but the one, and the one alone.
+        let masks = focus.and_then(|focus| {
+            let layer = (opened.layers.iter()).find(|layer| layer.place == focus.layer)?;
+            let Shown::Vector(_, features) = &layer.content else {
+                return None;
+            };
+            let count = features.features().len();
+            let (mut but_one, mut alone) = (vec![false; count], vec![true; count]);
+            if focus.feature < count {
+                but_one[focus.feature] = true;
+                alone[focus.feature] = false;
+            }
+            Some((but_one, alone))
+        });
+        // A layer may be drawn twice: its other features faded, then the one.
+        let mut placed: Vec<Placed> = Vec::new();
+        let mut scales: Vec<Scales> = Vec::new();
+        for (layer, (raster_style, vector_style)) in
+            (opened.layers.iter()).zip(rasters.iter().zip(&vectors))
+        {
+            macro_rules! take {
+                ($one:expr) => {{
+                    placed.push($one);
+                    scales.push(layer.scales);
+                }};
+            }
+            match &layer.content {
+                Shown::Raster(_, raster, shading) => {
+                    let Some(style) = raster_style else {
+                        continue;
+                    };
+                    let shade = (shading.as_ref()).map(|(heights, shade)| (&**heights, *shade));
+                    take!(Placed::Raster(raster, style, layer.opacity, shade));
+                }
+                Shown::Basemap(basemap) => take!(Placed::Basemap(basemap, layer.opacity)),
+                Shown::Vector(_, features) => {
+                    let Some(style) = vector_style else {
+                        continue;
+                    };
+                    let opacity = layer.opacity;
+                    match (focus, &masks) {
+                        (Some(focus), Some((but_one, alone))) if layer.place == focus.layer => {
+                            match focus.others {
+                                Others::Styled => {
+                                    take!(Placed::Vector(features, style, opacity, &[]))
+                                }
+                                Others::Hidden => {
+                                    take!(Placed::Vector(features, style, opacity, alone))
+                                }
+                                Others::Faded => {
+                                    take!(Placed::Vector(
+                                        features,
+                                        style,
+                                        opacity * FADED,
+                                        but_one
+                                    ));
+                                    take!(Placed::Vector(features, style, opacity, alone));
+                                }
+                            }
+                        }
+                        _ => take!(Placed::Vector(features, style, opacity, &[])),
                     }
-                    Shown::Basemap(basemap) => Placed::Basemap(basemap, layer.opacity),
-                    Shown::Vector(_, features) => {
-                        Placed::Vector(features, vector_style.as_ref()?, layer.opacity)
-                    }
-                })
-            })
-            .collect();
+                }
+            }
+        }
         let everything = (placed.iter())
             .filter_map(|placed| match placed {
                 Placed::Raster(raster, ..) => Some(raster.extent()),
@@ -702,7 +757,6 @@ impl Project {
             true => Some(shown_keys(&opened, Some(item.drawn))?),
             false => None,
         };
-        let scales: Vec<Scales> = opened.layers.iter().map(|layer| layer.scales).collect();
         let ruler = Ruler::new(crs.as_ref()).ok();
         let at = ruler.as_ref().map(|ruler| (&scales[..], ruler));
         let size = PictureSize::Exactly(item.width, item.height);
@@ -1496,6 +1550,19 @@ pub struct OpenedProject {
     _lives: HashMap<usize, Live>,
 }
 
+/// How much of a layer's opacity the other features of an atlas page keep when they are faded.
+pub(crate) const FADED: f32 = 0.3;
+
+/// The feature of an atlas page in its layer, and how the other features of the layer are drawn.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Focus {
+    /// The layer, by its place in the list counted from 0.
+    pub layer: usize,
+    /// Counted from 0, as in the file.
+    pub feature: usize,
+    pub others: Others,
+}
+
 /// Where a map item of a page lies on the map: the area of the whole item, and the part of it to draw, in so many pixels.
 pub(crate) struct ItemFrame {
     pub whole: Area,
@@ -1579,7 +1646,8 @@ enum Placed<'a> {
         Option<(&'a PlacedRaster, Shade)>,
     ),
     Basemap(&'a Basemap, f32),
-    Vector(&'a PlacedFeatures, &'a VectorStyle, f32),
+    /// Without the features that the last says yes to, by their number.
+    Vector(&'a PlacedFeatures, &'a VectorStyle, f32, &'a [bool]),
 }
 
 /// Draws layers over each other, the first one at the bottom, over an area or else all that the rasters and features cover.
@@ -1651,7 +1719,7 @@ fn draw_placed_with<T>(
     // Lines and points reach beyond their corners by half their width: a picture of everything has room for them, and
     // for their soft edge. A look without lines and points needs none.
     let reach = layers.iter().filter_map(|layer| match layer {
-        Placed::Vector(features, style, _) if features.extent().is_some() => {
+        Placed::Vector(features, style, ..) if features.extent().is_some() => {
             let reach = style.reach();
             Some(if reach > 0.0 { reach + 1.0 } else { 0.0 })
         }
@@ -1764,10 +1832,11 @@ fn draw_placed_with<T>(
                 tiles,
                 opacity,
             }),
-            (&Placed::Vector(features, style, opacity), ..) => Some(Drawn::Vector {
+            (&Placed::Vector(features, style, opacity, left_out), ..) => Some(Drawn::Vector {
                 features,
                 style,
                 opacity,
+                left_out,
             }),
             _ => None,
         })

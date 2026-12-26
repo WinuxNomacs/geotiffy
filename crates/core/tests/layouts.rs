@@ -2,9 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Align, Crs, Frame, Grid, ItemContent, LayerContent, LegendItem, MOST_LAYOUTS, MapItem,
-    MapPlace, North, NorthArrowItem, Page, PageItem, Paper, PictureItem, Project, ProjectLayer,
-    ProjectLayout, Raster, ScaleBarItem, TextItem, Units,
+    Align, Atlas, Crs, Frame, Grid, ItemContent, LayerContent, LegendItem, MOST_LAYOUTS, MapItem,
+    MapPlace, Marks, North, NorthArrowItem, Others, Page, PageItem, Paper, PictureItem, Project,
+    ProjectLayer, ProjectLayout, Raster, ScaleBarItem, TextItem, Units,
 };
 use tempfile::TempDir;
 
@@ -64,6 +64,8 @@ fn map_item(name: &str, place: MapPlace) -> ItemContent<usize> {
         place,
         theme: None,
         scale: None,
+        follows: None,
+        marks: None,
         grid: None,
     })
 }
@@ -90,6 +92,7 @@ fn every_kind(folder: &Path) -> ProjectLayout {
             landscape: true,
             margin: 12.5,
         },
+        atlas: None,
         items: vec![
             map,
             item(
@@ -181,6 +184,91 @@ fn a_project_keeps_its_layouts_with_every_kind_of_item_and_only_then_older_progr
     assert_eq!(opened.arranged.layouts, [layout]);
 }
 
+/// Every kind of item, as an atlas of the first layer whose first map follows the feature, and a second map that marks it.
+fn an_atlas(folder: &Path) -> ProjectLayout {
+    let mut layout = every_kind(folder);
+    layout.atlas = Some(Atlas {
+        layer: 0,
+        only: Some("height > 10".into()),
+        order: Some("name".into()),
+        descending: true,
+        others: Others::Hidden,
+    });
+    if let ItemContent::Map(map) = &mut layout.items[0].content {
+        map.follows = Some(25.0);
+    }
+    let mut locator = map_item("Where", MapPlace::View(1));
+    if let ItemContent::Map(map) = &mut locator {
+        map.marks = Some(Marks::of("Map 1"));
+    }
+    layout.items.push(item(150.0, 120.0, 40.0, 40.0, locator));
+    layout
+}
+
+#[test]
+fn a_project_keeps_an_atlas_its_map_that_follows_the_feature_and_one_that_marks_it() {
+    let (folder, file, mut project) = hills();
+    let layout = an_atlas(folder.path());
+    project.arranged.layouts = vec![layout.clone()];
+    project.save(&file, false).unwrap();
+    let document = saved(&file);
+    let atlas = &document["layouts"][0]["atlas"];
+    // Layers count from the top, from 1, as everywhere in the file.
+    assert_eq!(
+        atlas,
+        &serde_json::json!({"layer": 1, "only": "height > 10", "order": "name", "descending": true, "others": "hidden"})
+    );
+    assert_eq!(document["layouts"][0]["items"][0]["map"]["follows"], 25.0);
+    assert_eq!(
+        document["layouts"][0]["items"][6]["map"]["marks"],
+        serde_json::json!({"map": "Map 1", "colour": [215, 25, 28, 255], "width": 1.5})
+    );
+    assert_eq!(Project::load(&file).unwrap().arranged.layouts, [layout]);
+    // What is left out is as at first.
+    let mut written = document.clone();
+    written["layouts"][0]["atlas"] = serde_json::json!({"layer": 1});
+    written["layouts"][0]["items"][6]["map"]["marks"] = serde_json::json!({"map": "Map 1"});
+    fs::write(&file, written.to_string()).unwrap();
+    let opened = Project::load(&file).unwrap();
+    let opened = &opened.arranged.layouts[0];
+    let atlas = opened.atlas.as_ref().unwrap();
+    assert_eq!(
+        (&atlas.only, &atlas.order, atlas.descending, atlas.others),
+        (&None, &None, false, Others::Faded)
+    );
+    let ItemContent::Map(locator) = &opened.items[6].content else {
+        panic!()
+    };
+    assert_eq!(locator.marks, Some(Marks::of("Map 1")));
+    // A layout without them is saved without them.
+    project.arranged.layouts = vec![every_kind(folder.path())];
+    project.save(&file, true).unwrap();
+    let document = saved(&file);
+    assert!(document["layouts"][0].get("atlas").is_none());
+    assert!(
+        document["layouts"][0]["items"][0]["map"]
+            .get("follows")
+            .is_none()
+    );
+    assert!(
+        document["layouts"][0]["items"][0]["map"]
+            .get("marks")
+            .is_none()
+    );
+}
+
+#[test]
+fn an_atlas_whose_layer_has_no_name_in_the_other_list_is_left_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let layout = an_atlas(folder.path());
+    let kept = layout.clone().with_layers(|place| Some(place + 3));
+    assert_eq!(kept.atlas.unwrap().layer, 3);
+    let gone = layout.with_layers(|place: usize| (place > 0).then_some(place));
+    assert_eq!(gone.atlas, None);
+    // The rest stays: the map still follows a feature once the layout is an atlas again.
+    assert!(gone.following_map().is_some());
+}
+
 #[test]
 fn a_page_has_the_size_of_its_paper_upright_or_across() {
     let page = |paper, landscape| Page {
@@ -223,7 +311,7 @@ fn a_text_keeps_its_lines_and_loses_other_control_characters_when_a_project_is_r
 #[test]
 fn layouts_that_make_no_sense_are_refused_when_saved_and_when_read_with_the_reason() {
     let (folder, file, mut project) = hills();
-    let good = every_kind(folder.path());
+    let good = an_atlas(folder.path());
     type Change = Box<dyn Fn(&mut Vec<ProjectLayout>)>;
     let on_item = |place: usize, change: fn(&mut PageItem<usize>)| -> Change {
         Box::new(move |layouts| change(&mut layouts[0].items[place]))
@@ -280,7 +368,58 @@ fn layouts_that_make_no_sense_are_refused_when_saved_and_when_read_with_the_reas
                 let map = layouts[0].items[0].clone();
                 layouts[0].items.push(map);
             }),
-            "layout 1 has an item 7 that is a map with the name of another one",
+            "layout 1 has an item 8 that is a map with the name of another one",
+        ),
+        (
+            Box::new(|layouts| layouts[0].atlas.as_mut().unwrap().layer = 1),
+            "layout 1 has an atlas of a layer that the project does not have",
+        ),
+        (
+            Box::new(|layouts| layouts[0].atlas.as_mut().unwrap().only = Some("height >".into())),
+            "layout 1 has an atlas whose expression is wrong",
+        ),
+        (
+            Box::new(|layouts| layouts[0].atlas.as_mut().unwrap().order = Some(String::new())),
+            "layout 1 has an atlas in the order of a column without a name",
+        ),
+        (
+            on_item(6, |item| {
+                let ItemContent::Map(map) = &mut item.content else {
+                    panic!()
+                };
+                map.follows = Some(10.0);
+            }),
+            "layout 1 has more than one map that follows the feature of an atlas",
+        ),
+        (
+            on_item(0, |item| {
+                let ItemContent::Map(map) = &mut item.content else {
+                    panic!()
+                };
+                map.follows = Some(501.0);
+            }),
+            "layout 1 has an item 1 that is a map that follows a feature with room around it not from 0 to 500 %",
+        ),
+        (
+            on_item(6, |item| {
+                let ItemContent::Map(map) = &mut item.content else {
+                    panic!()
+                };
+                map.marks = Some(Marks::of("Where"));
+            }),
+            "layout 1 has an item 7 that is a map that marks where it lies itself",
+        ),
+        (
+            on_item(6, |item| {
+                let ItemContent::Map(map) = &mut item.content else {
+                    panic!()
+                };
+                map.marks = Some(Marks {
+                    width: 30.0,
+                    ..Marks::of("Map 1")
+                });
+            }),
+            "layout 1 has an item 7 that is a map that marks another one with too wide a line",
         ),
         (
             on_item(0, |item| {
@@ -381,6 +520,19 @@ fn layouts_that_make_no_sense_are_refused_when_saved_and_when_read_with_the_reas
         error.contains("layout 1 has an item 2 that is a legend that leaves out a layer that the project does not have"),
         "{error}"
     );
+    let mut written = document.clone();
+    written["layouts"][0]["atlas"]["layer"] = 0.into();
+    fs::write(&file, written.to_string()).unwrap();
+    let error = Project::load(&file).unwrap_err().to_string();
+    assert!(
+        error.contains("layout 1 has an atlas of a layer that the project does not have"),
+        "{error}"
+    );
+    let mut written = document.clone();
+    written["layouts"][0]["atlas"]["others"] = "dimmed".into();
+    fs::write(&file, written.to_string()).unwrap();
+    let error = Project::load(&file).unwrap_err().to_string();
+    assert!(error.contains("unknown variant `dimmed`"), "{error}");
     // What it names that the project lacks is said when it is printed, so the page still opens to be put right.
     let mut named = project.clone();
     named.arranged.layouts[0].items[1].content = ItemContent::Legend(LegendItem {
@@ -414,6 +566,7 @@ fn print(
         own: &[],
         in_3d: None,
         jpeg: None,
+        page: None,
     };
     project.print_layout(layout, &printing, &mut go_on)
 }
@@ -430,6 +583,7 @@ fn page(items: Vec<PageItem<usize>>) -> ProjectLayout {
             landscape: false,
             margin: 10.0,
         },
+        atlas: None,
         items,
     }
 }
@@ -809,6 +963,7 @@ fn what_a_page_names_that_the_project_lacks_is_an_error_that_names_the_item() {
         own: &[],
         in_3d: None,
         jpeg: None,
+        page: None,
     };
     let error = project
         .print("Overview", &printing, &mut go_on)
@@ -1000,6 +1155,7 @@ fn printing(web: &geotiffy_core::Web, dots_per_inch: u32) -> geotiffy_core::Prin
         own: &[],
         in_3d: None,
         jpeg: None,
+        page: None,
     }
 }
 
@@ -1218,11 +1374,18 @@ fn an_item_is_previewed_more_coarsely_than_a_page_is_printed() {
 fn a_map_item_renamed_or_removed_takes_the_items_that_name_it_along() {
     let folder = tempfile::tempdir().unwrap();
     let mut layout = every_kind(folder.path());
-    layout
-        .items
-        .push(item(0.0, 0.0, 50.0, 50.0, map_item("Map 2", INSIDE)));
+    let mut locator = map_item("Map 2", INSIDE);
+    if let ItemContent::Map(map) = &mut locator {
+        map.marks = Some(Marks::of("Map 1"));
+    }
+    layout.items.push(item(0.0, 0.0, 50.0, 50.0, locator));
     assert_eq!(layout.new_map_name(), "Map 3");
     layout.rename_map("Map 1", "Overview");
+    let marks = |layout: &ProjectLayout| match &layout.items.last().unwrap().content {
+        ItemContent::Map(map) => map.marks.clone(),
+        _ => panic!(),
+    };
+    assert_eq!(marks(&layout), Some(Marks::of("Overview")));
     let named: Vec<Option<&str>> = (layout.items.iter())
         .map(|item| match &item.content {
             ItemContent::Map(map) => Some(map.name.as_str()),
@@ -1255,6 +1418,8 @@ fn a_map_item_renamed_or_removed_takes_the_items_that_name_it_along() {
         panic!()
     };
     assert_eq!(text.map, None);
+    // The map that marked it stays, and marks nothing.
+    assert_eq!(marks(&layout), None);
     // Another item goes alone.
     layout.remove_item(1);
     let kinds: Vec<&str> = layout

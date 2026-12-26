@@ -187,6 +187,19 @@ impl PlacedFeatures {
         width: usize,
         height: usize,
     ) -> Result<Labels> {
+        self.labels_leaving_out(style, area, width, height, &[])
+    }
+
+    /// As [`Self::labels`], without the features that `left_out` says yes to, by their number, as
+    /// [`PlacedFeatures::draw_leaving_out`] leaves them out.
+    pub fn labels_leaving_out(
+        &self,
+        style: &VectorStyle,
+        area: Area,
+        width: usize,
+        height: usize,
+        left_out: &[bool],
+    ) -> Result<Labels> {
         if width == 0 || height == 0 || !(area.width() > 0.0 && area.height() > 0.0) {
             return Err(Error::new(format!(
                 "cannot label {width} x {height} pixels"
@@ -221,6 +234,9 @@ impl PlacedFeatures {
             let (_, end) = between(&features.ends, feature, |&end| end);
             let (shapes, others) = rest.split_at(rest.partition_point(|&shape| shape < end));
             rest = others;
+            if left_out.get(feature) == Some(&true) {
+                continue;
+            }
             let Some(anchor) = self.anchor(shapes, &tile) else {
                 continue;
             };

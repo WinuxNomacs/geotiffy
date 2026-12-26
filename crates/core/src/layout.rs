@@ -28,6 +28,11 @@ pub const FRAME_WIDTHS: RangeInclusive<f32> = 0.0..=20.0;
 /// Of a legend.
 pub const MOST_COLUMNS: u8 = 10;
 pub const POINTS_PER_MM: f64 = 72.0 / 25.4;
+/// Of an atlas.
+pub const MOST_PAGES: usize = 10_000;
+/// Of the room around the feature that a map follows, in percent of the feature's width and height.
+pub const MARGINS: RangeInclusive<f64> = 0.0..=500.0;
+pub const USUAL_MARGIN: f64 = 10.0;
 const LONGEST_NAME: usize = 1000;
 const LONGEST_TEXT: usize = 5000;
 const INK: [u8; 4] = [33, 33, 33, 255];
@@ -39,6 +44,9 @@ const INK: [u8; 4] = [33, 33, 33, 255];
 pub struct PrintLayout<L = LayerId> {
     pub name: String,
     pub page: Page,
+    /// With one, the layout is printed as a page for each feature of a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atlas: Option<Atlas<L>>,
     /// Drawn in this order, the first at the bottom.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<PageItem<L>>,
@@ -70,6 +78,54 @@ impl Default for Page {
             landscape: false,
             margin: usual_margin(),
         }
+    }
+}
+
+/// A page for each feature of a layer of points, lines or polygons, whose map follows the feature, and whose texts say what
+/// the feature holds in its columns.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Atlas<L = LayerId> {
+    pub layer: L,
+    /// Only the features for which this expression is true, as the panel "Table" filters them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<String>,
+    /// The column whose values put the pages in order, the lowest first. `None`: in the order of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<String>,
+    /// The highest first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub descending: bool,
+    #[serde(default)]
+    pub others: Others,
+}
+
+/// How the map of an atlas page shows the other features of the atlas's layer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Others {
+    /// Fainter than the feature of the page.
+    #[default]
+    Faded,
+    /// As the layer's style draws them.
+    Styled,
+    /// Not at all.
+    Hidden,
+}
+
+impl Others {
+    pub const ALL: [Others; 3] = [Others::Faded, Others::Styled, Others::Hidden];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Others::Faded => "faded",
+            Others::Styled => "styled",
+            Others::Hidden => "hidden",
+        }
+    }
+
+    pub fn of_name(name: &str) -> Option<Others> {
+        Others::ALL.into_iter().find(|others| others.name() == name)
     }
 }
 
@@ -254,6 +310,47 @@ pub struct MapItem {
     pub scale: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<Grid>,
+    /// On the pages of an atlas, it shows the feature of the page, with this much room around it in percent of the
+    /// feature's width and height (within [`MARGINS`]); at its scale, if it has one, it is only centred on the feature. A
+    /// point, or a feature without a width or a height, is centred in what the map's place shows. One map of a layout at
+    /// most follows the feature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<f64>,
+    /// A rectangle where another map item of the page lies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Marks>,
+}
+
+/// Where another map item lies, drawn as a rectangle on a map item: a locator.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Marks {
+    /// The map item, by its name.
+    pub map: String,
+    #[serde(default = "mark_colour")]
+    pub colour: [u8; 4],
+    /// In points, within [`FRAME_WIDTHS`].
+    #[serde(default = "mark_width")]
+    pub width: f32,
+}
+
+fn mark_colour() -> [u8; 4] {
+    [215, 25, 28, 255]
+}
+
+fn mark_width() -> f32 {
+    1.5
+}
+
+impl Marks {
+    /// The rectangle of the map item of this name, as it is drawn at first.
+    pub fn of(map: &str) -> Marks {
+        Marks {
+            map: map.to_owned(),
+            colour: mark_colour(),
+            width: mark_width(),
+        }
+    }
 }
 
 /// What a map item shows.
@@ -378,7 +475,7 @@ pub struct PictureItem {
 impl<L> PrintLayout<L> {
     /// The same layout with the layers named another way. A layer that `name` has no name for is left out.
     pub fn with_layers<M>(self, mut name: impl FnMut(L) -> Option<M>) -> PrintLayout<M> {
-        let items = self.items.into_iter().map(|item| PageItem {
+        let items = (self.items.into_iter()).map(|item| PageItem {
             x: item.x,
             y: item.y,
             width: item.width,
@@ -399,11 +496,30 @@ impl<L> PrintLayout<L> {
                 ItemContent::Picture(picture) => ItemContent::Picture(picture),
             },
         });
+        let items: Vec<PageItem<M>> = items.collect();
+        let atlas = self.atlas.and_then(|atlas| {
+            Some(Atlas {
+                layer: name(atlas.layer)?,
+                only: atlas.only,
+                order: atlas.order,
+                descending: atlas.descending,
+                others: atlas.others,
+            })
+        });
         PrintLayout {
             name: self.name,
             page: self.page,
-            items: items.collect(),
+            atlas,
+            items,
         }
+    }
+
+    /// Its map item that follows the feature of an atlas page, if one does.
+    pub fn following_map(&self) -> Option<&MapItem> {
+        self.items.iter().find_map(|item| match &item.content {
+            ItemContent::Map(map) if map.follows.is_some() => Some(map),
+            _ => None,
+        })
     }
 
     /// Its map items that show the bookmark `old` show it under its new name.
@@ -434,6 +550,13 @@ impl<L> PrintLayout<L> {
     /// Its map item `old` is called `new`, and so are the items that name it.
     pub fn rename_map(&mut self, old: &str, new: &str) {
         for item in &mut self.items {
+            if let ItemContent::Map(MapItem {
+                marks: Some(marks), ..
+            }) = &mut item.content
+                && marks.map == old
+            {
+                marks.map = new.to_owned();
+            }
             let name = match &mut item.content {
                 ItemContent::Map(map) => Some(&mut map.name),
                 ItemContent::Legend(legend) => Some(&mut legend.map),
@@ -465,10 +588,16 @@ impl<L> PrintLayout<L> {
             content => content.map() != Some(map.name.as_str()),
         });
         for item in &mut self.items {
-            if let ItemContent::Text(text) = &mut item.content
-                && text.map.as_deref() == Some(map.name.as_str())
-            {
-                text.map = None;
+            match &mut item.content {
+                ItemContent::Text(text) if text.map.as_deref() == Some(map.name.as_str()) => {
+                    text.map = None;
+                }
+                ItemContent::Map(other)
+                    if (other.marks.as_ref()).is_some_and(|marks| marks.map == map.name) =>
+                {
+                    other.marks = None;
+                }
+                _ => {}
             }
         }
     }
@@ -493,6 +622,10 @@ impl<L> PrintLayout<L> {
     /// hold them.
     pub(crate) fn printable(mut self) -> Self {
         self.name = printable(&self.name);
+        if let Some(atlas) = &mut self.atlas {
+            atlas.only = atlas.only.as_deref().map(printable);
+            atlas.order = atlas.order.as_deref().map(printable);
+        }
         for item in &mut self.items {
             match &mut item.content {
                 ItemContent::Map(map) => {
@@ -500,6 +633,9 @@ impl<L> PrintLayout<L> {
                     map.theme = map.theme.as_deref().map(printable);
                     if let MapPlace::Bookmark(name) = &mut map.place {
                         *name = printable(name);
+                    }
+                    if let Some(marks) = &mut map.marks {
+                        marks.map = printable(&marks.map);
                     }
                 }
                 ItemContent::Legend(legend) => {
@@ -563,6 +699,25 @@ impl ProjectLayout {
         if self.items.len() > MOST_ITEMS {
             return Some(format!("has more than {MOST_ITEMS} items"));
         }
+        if let Some(atlas) = &self.atlas {
+            if atlas.layer >= layers {
+                return Some("has an atlas of a layer that the project does not have".to_owned());
+            }
+            if let Some(only) = &atlas.only
+                && let Err(mistake) = crate::expression::Expression::parse(only)
+            {
+                return Some(format!("has an atlas whose expression is wrong {mistake}"));
+            }
+            let is_long = |text: &Option<String>| {
+                (text.as_ref()).is_some_and(|text| text.chars().count() > LONGEST_TEXT)
+            };
+            if is_long(&atlas.only) || is_long(&atlas.order) {
+                return Some("has an atlas with too long an expression or column".to_owned());
+            }
+            if (atlas.order.as_ref()).is_some_and(|column| column.is_empty()) {
+                return Some("has an atlas in the order of a column without a name".to_owned());
+            }
+        }
         let mut maps: Vec<&str> = Vec::new();
         for (place, item) in self.items.iter().enumerate() {
             let wrong = |what: &str| Some(format!("has an item {} that {what}", place + 1));
@@ -613,6 +768,21 @@ impl ProjectLayout {
                     if let Some(mistake) = grid.mistake() {
                         return wrong(&format!("is a map whose grid is wrong: {mistake}"));
                     }
+                    if (map.follows).is_some_and(|margin| !MARGINS.contains(&margin)) {
+                        return wrong(&format!(
+                            "is a map that follows a feature with room around it not from {} to {} %",
+                            MARGINS.start(),
+                            MARGINS.end()
+                        ));
+                    }
+                    if let Some(marks) = &map.marks {
+                        if marks.map == map.name {
+                            return wrong("is a map that marks where it lies itself");
+                        }
+                        if !FRAME_WIDTHS.contains(&marks.width) {
+                            return wrong("is a map that marks another one with too wide a line");
+                        }
+                    }
                 }
                 ItemContent::Legend(legend) => {
                     if !(1..=MOST_COLUMNS).contains(&legend.columns) {
@@ -652,6 +822,11 @@ impl ProjectLayout {
                 }
                 ItemContent::ScaleBar(_) | ItemContent::NorthArrow(_) => {}
             }
+        }
+        let following = (self.items.iter())
+            .filter(|item| matches!(&item.content, ItemContent::Map(map) if map.follows.is_some()));
+        if following.count() > 1 {
+            return Some("has more than one map that follows the feature of an atlas".to_owned());
         }
         None
     }

@@ -787,7 +787,8 @@ A layout is a page to print: maps, their legends, scale bars and north arrows, t
 project keeps its layouts by their names, and `print` writes the page of one as a PDF or a PNG picture:
 
 ```python
-paged = geotiffy.Project([geotiffy.Layer("fields.geojson"), geotiffy.Layer("surface.tif")])
+fields = geotiffy.Layer("fields.geojson")
+paged = geotiffy.Project([fields, geotiffy.Layer("surface.tif")])
 paged.layouts["Site"] = geotiffy.Layout(geotiffy.Page("A4", landscape=True), [
     geotiffy.MapItem(rectangle=(10, 10, 200, 190), area=(391000, 5817000, 394000, 5819000), grid=geotiffy.MapGrid()),
     geotiffy.LegendItem(rectangle=(220, 10, 67, 120)),
@@ -795,8 +796,16 @@ paged.layouts["Site"] = geotiffy.Layout(geotiffy.Page("A4", landscape=True), [
     geotiffy.NorthArrowItem(rectangle=(243, 160, 20, 20)),
     geotiffy.TextItem(rectangle=(220, 185, 67, 15), text="Surveyed {date}\n{scale}", frame=geotiffy.Frame()),
 ])
-paged.print("page.pdf")                     # lines and text sharp at any size, the map placed on the earth
-paged.print("page.png", dpi=150)
+paged.print("page.pdf", "Site")             # lines and text sharp at any size, the map placed on the earth
+paged.print("page.png", "Site", dpi=150)
+
+paged.layouts["Fields"] = geotiffy.Layout(geotiffy.Page("A4"), [
+    geotiffy.MapItem(rectangle=(10, 10, 190, 190), area=(391000, 5817000, 394000, 5819000), follows=20),
+    geotiffy.MapItem(rectangle=(150, 210, 50, 50), name="Where", area=(391000, 5817000, 394000, 5819000),
+                     marks=geotiffy.Marks("Map 1")),
+    geotiffy.TextItem(rectangle=(10, 210, 130, 15), text="Field {feature.field}, page {page} of {pages}"),
+], atlas=geotiffy.Atlas(fields, order="field"))
+print(paged.print("field {feature.field}.pdf", "Fields"))   # a file of each field: [...Path('field south.pdf')]
 ```
 
 - `Page(paper="A4", landscape=False, margin=10)`: a size by its name, `"A5"` to `"A0"`, `"Letter"`, `"Legal"` or `"Tabloid"`, or the
@@ -813,9 +822,18 @@ paged.print("page.png", dpi=150)
   1", north="true")` fill their rectangles. `PictureItem(file=...)` fits a PNG or JPEG file into its rectangle.
 - `TextItem(text, size=12, align="left", colour="#212121", map=None)`, in points, fills in `{date}` (the computer's date),
   `{project}` (the name of the file the project was read from or last written to), and `{scale}` and `{crs}` of its map item, the
-  first when `map` names none.
-- `print(path, layout=None, dpi=300, jpeg=None, overwrite=False)` prints the layout of that name; a project with one layout needs none.
-  A path ending in `.pdf` makes a PDF, any other a PNG. `dpi` goes from 72 to 600: in a PDF it is the resolution of the pictures of
+  first when `map` names none; in an atlas, also `{feature.COLUMN}`, `{page}` and `{pages}`.
+- `Layout(page, items, atlas=None)`: with `Atlas(layer, where=None, order=None, descending=False, others="faded")`, a page for each
+  feature of a vector layer of the project that the expression `where` chooses (all without it), in the order of the column `order`
+  (the highest first with `descending=True`). A feature without a place has no page, and an atlas has at most 10,000. On each page, the
+  map item with `follows=20` shows the feature with 20 % of its width and height around it (at its `scale`, only centred on it), and
+  every map draws the layer's other features `"faded"`, as `"styled"`, or `"hidden"`. `MapItem(marks=Marks(map, colour="#d7191c",
+  width=1.5))` draws where another map item lies, as a rectangle: a map that locates it.
+- `print(path, layout=None, dpi=300, jpeg=None, page=None, overwrite=False)` prints the layout of that name, and returns the files it
+  wrote; a project with one layout needs none. A path ending in `.pdf` makes a PDF, one ending in `.png` a PNG. An atlas is one PDF of
+  all its pages, or `page`, counted from 1; with `{page}` or `{feature.COLUMN}` in the file's name, not its folder, it is a file of each
+  page, named after it, with `{pages}`, `{layout}`, `{project}` and `{date}` filled in too. What no system's names hold becomes `_`, and
+  every file is checked before the first is written. `dpi` goes from 72 to 600: in a PDF it is the resolution of the pictures of
   rasters, basemaps and 3D views, while lines, shapes and text are written as such and copy as written. `jpeg=85`, for a PDF, makes those
   pictures JPEG of that quality (1 to 100), for a smaller file. Each map item seen from above in a coordinate system is placed on the
   earth, as ISO 32000-2 describes, for readers that know of it. What it names that the project lacks, a view, a bookmark, a theme, a map item or a file, is a `geotiffy.Error` that

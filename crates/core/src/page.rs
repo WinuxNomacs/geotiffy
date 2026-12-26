@@ -6,6 +6,7 @@ use std::path::Path;
 use gdal::GdalOpenFlags;
 use gdal::raster::ResampleAlg;
 
+use crate::atlas::{AtlasPage, AtlasPages};
 use crate::basemap::Service;
 use crate::crs::{Crs, OnEarth};
 use crate::decorations::{Decorations, Mark, Sketch, north_arrow_within, scale_bar_within};
@@ -13,7 +14,7 @@ use crate::engine;
 use crate::error::{Error, Result};
 use crate::job::OnProgress;
 use crate::layout::{
-    Align, DOTS_PER_INCH, ItemContent, LegendItem, MapItem, MapPlace, POINTS_PER_MM,
+    Align, DOTS_PER_INCH, ItemContent, LegendItem, MapItem, MapPlace, Marks, POINTS_PER_MM,
     PREVIEW_DOTS_PER_INCH, PageItem, ProjectLayout, TextItem,
 };
 use crate::legend::{LegendKey, Symbol};
@@ -39,6 +40,7 @@ pub type DrawIn3d<'a> = dyn Fn(
     + 'a;
 
 /// How a layout is printed.
+#[derive(Clone)]
 pub struct Printing<'a> {
     /// Within [`DOTS_PER_INCH`].
     pub dots_per_inch: u32,
@@ -55,10 +57,73 @@ pub struct Printing<'a> {
     /// Only for a PDF: the quality from 1 to 100 of the pictures of its maps as JPEG, which are lossless without it. Picture
     /// items keep their pixels, and what is see-through stays lossless.
     pub jpeg: Option<u8>,
+    /// Of a layout with an atlas, the page to print. Without one, a picture or an item alone is of the first page, and a
+    /// PDF of all of them.
+    pub page: Option<AtlasPage<'a>>,
+}
+
+/// The pages of the atlas of `layout` to print: the one that `printing` asks for, or else all of them, or only the first
+/// unless `all`, with the pages in `made` when they are made here. A layout without an atlas has one page, `None`.
+pub(crate) fn pages_to_print<'a>(
+    project: &Project,
+    layout: &ProjectLayout,
+    printing: &Printing<'a>,
+    made: &'a mut Option<AtlasPages>,
+    all: bool,
+    on_progress: OnProgress,
+) -> Result<Vec<Option<AtlasPage<'a>>>> {
+    let (pages, chosen) = match (&layout.atlas, printing.page) {
+        (None, _) => return Ok(vec![None]),
+        (Some(_), Some(page)) => (page.pages, Some(page.page)),
+        (Some(_), None) => match project.atlas_pages(layout, on_progress)? {
+            Some(pages) => (&*made.insert(pages), None),
+            None => return Ok(vec![None]),
+        },
+    };
+    if pages.is_empty() {
+        return Err(Error::new(
+            "its atlas has no pages: no feature of its layer with a place was chosen",
+        ));
+    }
+    let page = |page| Some(AtlasPage { pages, page });
+    match chosen {
+        Some(chosen) if chosen >= pages.len() => Err(Error::new(format!(
+            "its atlas has {} pages, and no page {}",
+            pages.len(),
+            chosen + 1
+        ))),
+        Some(chosen) => Ok(vec![page(chosen)]),
+        None if all => Ok((0..pages.len()).map(page).collect()),
+        None => Ok(vec![page(0)]),
+    }
+}
+
+/// Pages by their numbers, as people read them: "page 2", "pages 2, 5 and 7".
+fn pages_text(pages: &[usize]) -> String {
+    const MOST: usize = 10;
+    let mut named: Vec<String> = pages.iter().take(MOST).map(usize::to_string).collect();
+    if pages.len() > MOST {
+        named.push(format!("{} more", pages.len() - MOST));
+    }
+    match named.split_last() {
+        Some((last, [])) => format!("page {last}"),
+        Some((last, rest)) => format!("pages {} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The notes of the pages, each once: one that is not on every page says on which.
+pub(crate) fn notes_of_pages(noted: Vec<(String, Vec<usize>)>, count: usize) -> Vec<String> {
+    (noted.into_iter())
+        .map(|(note, on)| match on.len() == count {
+            true => note,
+            false => format!("{}: {note}", pages_text(&on)),
+        })
+        .collect()
 }
 
 /// What a printed picture says to a quality of JPEG.
-fn check_lossless(printing: &Printing) -> Result<()> {
+pub(crate) fn check_lossless(printing: &Printing) -> Result<()> {
     match printing.jpeg {
         Some(_) => Err(Error::new(
             "only a PDF can have JPEG pictures: a picture of a page is lossless",
@@ -118,20 +183,16 @@ impl Project {
         printing: &Printing,
         on_progress: OnProgress,
     ) -> Result<PrintedPdf> {
-        let printed = check_dots(printing.dots_per_inch, &DOTS_PER_INCH).and_then(|()| {
-            if let Some(quality) = printing.jpeg
-                && !(1..=100).contains(&quality)
-            {
-                return Err(Error::new(format!(
-                    "the quality of JPEG pictures is from 1 to 100, not {quality}"
-                )));
-            }
-            if !(file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf")) {
+        let printed = check_pdf(printing).and_then(|()| {
+            if !is_pdf(file) {
                 return Err(Error::new(format!(
                     "cannot write {}: its name must end in .pdf",
                     file.display()
                 )));
             }
+            check_mistakes(self, layout)?;
+            let mut made = None;
+            let pages = pages_to_print(self, layout, printing, &mut made, true, on_progress)?;
             print_pdf(
                 self,
                 layout,
@@ -139,6 +200,7 @@ impl Project {
                 sources,
                 overwrite,
                 printing,
+                &pages,
                 on_progress,
             )
         });
@@ -146,7 +208,7 @@ impl Project {
             .map_err(|error| error.context(format_args!("cannot print the layout {}", layout.name)))
     }
 
-    fn layout_named(&self, layout: &str) -> Result<&ProjectLayout> {
+    pub(crate) fn layout_named(&self, layout: &str) -> Result<&ProjectLayout> {
         let layouts = &self.arranged.layouts;
         layouts.iter().find(|it| it.name == layout).ok_or_else(|| {
             let names: Vec<&str> = layouts.iter().map(|it| it.name.as_str()).collect();
@@ -233,7 +295,31 @@ pub struct PrintedItem {
     pub area: Option<Area>,
 }
 
-fn check_dots(dots: u32, within: &std::ops::RangeInclusive<u32>) -> Result<()> {
+/// Whether a file is a PDF by its name.
+pub(crate) fn is_pdf(file: &Path) -> bool {
+    (file.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("pdf"))
+}
+
+/// Whether a layout can be printed as a PDF as `printing` asks.
+pub(crate) fn check_pdf(printing: &Printing) -> Result<()> {
+    check_dots(printing.dots_per_inch, &DOTS_PER_INCH)?;
+    match printing.jpeg {
+        Some(quality) if !(1..=100).contains(&quality) => Err(Error::new(format!(
+            "the quality of JPEG pictures is from 1 to 100, not {quality}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// What a layout names that the project lacks, or holds that cannot be.
+pub(crate) fn check_mistakes(project: &Project, layout: &ProjectLayout) -> Result<()> {
+    match layout.mistake(project.layers.len()) {
+        Some(mistake) => Err(Error::new(format!("it {mistake}"))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn check_dots(dots: u32, within: &std::ops::RangeInclusive<u32>) -> Result<()> {
     match within.contains(&dots) {
         true => Ok(()),
         false => Err(Error::new(format!(
@@ -425,16 +511,17 @@ fn compose(picture: &mut Picture, canvas: Clip, laid: Vec<Laid>, pixels_per_poin
 
 /// Prints a whole layout, or only the item `only` of it on its own, see-through where it draws nothing. It gives the
 /// picture, where it begins on the page in pixels, and the area of `only` when it is a map seen from above.
-fn print(
+pub(crate) fn print(
     project: &Project,
     layout: &ProjectLayout,
     printing: &Printing,
     only: Option<usize>,
     on_progress: OnProgress,
 ) -> Result<(MapPicture, (usize, usize), Option<Area>)> {
-    if let Some(mistake) = layout.mistake(project.layers.len()) {
-        return Err(Error::new(format!("it {mistake}")));
-    }
+    check_mistakes(project, layout)?;
+    let mut made = None;
+    let pages = pages_to_print(project, layout, printing, &mut made, false, on_progress)?;
+    let page = pages.into_iter().next().flatten();
     let dots = printing.dots_per_inch;
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64, dots: u32| ((mm / 25.4 * f64::from(dots)).round() as usize).max(1);
@@ -471,6 +558,7 @@ fn print(
         project,
         layout,
         printing,
+        page,
         only,
         page_clip,
         &mut Output::Picture,
@@ -545,11 +633,14 @@ struct LaidPage {
     area: Option<Area>,
 }
 
-/// Lays out the items of a page, or only the item `only`, with the pictures of map items within `page_clip`.
+/// Lays out the items of a page, of the atlas page `page` if there is one, or only the item `only`, with the pictures of
+/// map items within `page_clip`.
+#[allow(clippy::too_many_arguments)]
 fn lay_out(
     project: &Project,
     layout: &ProjectLayout,
     printing: &Printing,
+    page: Option<AtlasPage>,
     only: Option<usize>,
     page_clip: Clip,
     output: &mut Output,
@@ -570,7 +661,10 @@ fn lay_out(
         };
         let item = &layout.items[only];
         match &item.content {
-            ItemContent::Map(map) => (map.name == name).then_some(true),
+            ItemContent::Map(map) if map.name == name => Some(true),
+            ItemContent::Map(map) => {
+                (map.marks.as_ref()).and_then(|marks| (marks.map == name).then_some(false))
+            }
             ItemContent::Text(text) => {
                 let uses_map = text.text.contains("{scale}") || text.text.contains("{crs}");
                 let named = text.map.as_deref().or(first_map);
@@ -608,6 +702,7 @@ fn lay_out(
             pixels,
             clip,
             printing,
+            page,
             needs_keys(&map.name) && (only.is_none() || !with_picture),
             pdf,
             on_progress,
@@ -675,6 +770,18 @@ fn lay_out(
         };
         match &item.content {
             ItemContent::Map(map) => {
+                let marked = match &map.marks {
+                    Some(marks) => {
+                        let Some(other) = maps.get(marks.map.as_str()) else {
+                            return Err(wrong(Error::new(format!(
+                                "it marks where the map {} lies, which the page does not have",
+                                marks.map
+                            ))));
+                        };
+                        Some((marks, other.area, other.crs.clone()))
+                    }
+                    None => None,
+                };
                 let drawn = maps.get_mut(map.name.as_str()).expect("each map is drawn");
                 if let Some((picture, left, top)) = drawn.picture.take() {
                     laid.push(Laid::Picture(picture, left, top));
@@ -683,6 +790,26 @@ fn lay_out(
                     laid.push(Laid::Ops(ops, map.name.clone()));
                 }
                 laid.push(moved(drawn.grid.marks.clone(), origin));
+                if let Some((marks, area, crs)) = marked {
+                    match (drawn.area, area) {
+                        (Some(own), Some(area)) => {
+                            let lines =
+                                locator(marks, area, crs.as_ref(), own, drawn.crs.as_ref(), size)
+                                    .map_err(wrong)?;
+                            laid.push(moved(lines, origin));
+                        }
+                        (None, _) => notes.push(format!(
+                            "item {}: where the map {} lies is not marked: this map is seen in 3D",
+                            place + 1,
+                            marks.map
+                        )),
+                        (_, None) => notes.push(format!(
+                            "item {}: where the map {} lies is not marked: it is seen in 3D",
+                            place + 1,
+                            marks.map
+                        )),
+                    }
+                }
             }
             ItemContent::Legend(legend) => {
                 let drawn = of_map(&legend.map)?;
@@ -752,7 +879,8 @@ fn lay_out(
                         "it names {scale} or {crs}, and the page has no map",
                     )));
                 }
-                let (placed, note) = text_marks(text, drawn, printing, size);
+                let (placed, note) =
+                    text_marks(text, drawn, printing, page, size).map_err(wrong)?;
                 laid.push(moved(placed, origin));
                 notes.extend(note.map(|note| format!("item {}: {note}", place + 1)));
             }
@@ -794,19 +922,18 @@ fn lay_out(
     })
 }
 
-/// Writes a layout as a PDF file.
-fn print_pdf(
+/// Writes a layout as a PDF file of these pages: of its atlas, or `None` for a layout without one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn print_pdf(
     project: &Project,
     layout: &ProjectLayout,
     file: &Path,
     sources: &[&Path],
     overwrite: bool,
     printing: &Printing,
+    pages: &[Option<AtlasPage>],
     on_progress: OnProgress,
 ) -> Result<PrintedPdf> {
-    if let Some(mistake) = layout.mistake(project.layers.len()) {
-        return Err(Error::new(format!("it {mistake}")));
-    }
     let dots = printing.dots_per_inch;
     let (width_mm, height_mm) = layout.page.size();
     let pixels = |mm: f64| ((mm / 25.4 * f64::from(dots)).round() as isize).max(1);
@@ -826,72 +953,55 @@ fn print_pdf(
         (std::fs::File::create_new(new.path())).map_err(|error| cannot_write(cannot(error)))?;
     let mut pdf = Pdf::new(std::io::BufWriter::new(out), printing.jpeg)
         .map_err(|error| cannot_write(cannot(error)))?;
-    // The pictures of maps are written into the file as they are drawn.
-    let LaidPage {
-        laid,
-        credits,
-        notes,
-        is_rough,
-        ..
-    } = lay_out(
-        project,
-        layout,
-        printing,
-        None,
-        page_clip,
-        &mut Output::Pdf(&mut pdf),
-        on_progress,
-    )?;
-    let write = || -> Result<()> {
-        let mut ops = pdf.page_ops(size.1);
-        for laid in &laid {
-            match laid {
-                Laid::Marks(marks) => marks.iter().for_each(|mark| pdf.mark(&mut ops, mark)),
-                Laid::Picture(picture, left, top) => {
-                    let at = |pixels: f64| pixels / pixels_per_point;
-                    let place = (
-                        at(*left as f64),
-                        at(*top as f64),
-                        at(picture.width as f64),
-                        at(picture.height as f64),
-                    );
-                    // The picture of a map seen in 3D.
-                    pdf.picture(&mut ops, picture, place, true)
-                        .map_err(cannot)?;
-                }
-                Laid::Stretched(picture, [left, top, width, height]) => {
-                    let at = |pixels: f64| pixels / pixels_per_point;
-                    let place = (at(*left), at(*top), at(*width), at(*height));
-                    // A picture item keeps its pixels as they are.
-                    pdf.picture(&mut ops, picture, place, false)
-                        .map_err(cannot)?;
-                }
-                Laid::Ops(map, name) => {
-                    let ([left, top], [width, height]) = (map.at, map.size);
-                    let to_points = 1.0 / pixels_per_point;
-                    let (left, top) = (left as f64 * to_points, top as f64 * to_points);
-                    if let Some(on_earth) = &map.on_earth {
-                        let (right, bottom) = (
-                            left + width as f64 * to_points,
-                            top + height as f64 * to_points,
-                        );
-                        let place = [left, top, right, bottom];
-                        pdf.place_on_earth(name, place, size.1, on_earth.clone());
-                    }
-                    ops.raw("q");
-                    ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
-                    // Only the part of the item on the page: lines and labels reach past it.
-                    ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
-                    ops.append(&map.ops);
-                    ops.raw("Q");
-                }
+    let count = pages.len();
+    let mut credits: Vec<String> = Vec::new();
+    let mut noted: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut is_rough = false;
+    for (index, &page) in pages.iter().enumerate() {
+        // The progress of all the pages.
+        let mut on_page =
+            |done: f64| on_progress((index as f64 + done.clamp(0.0, 1.0)) / count as f64);
+        // The pictures of maps are written into the file as they are drawn.
+        let laid = lay_out(
+            project,
+            layout,
+            printing,
+            page,
+            None,
+            page_clip,
+            &mut Output::Pdf(&mut pdf),
+            &mut on_page,
+        );
+        let laid = match (laid, page) {
+            (Ok(laid), _) => laid,
+            (Err(error), None) => return Err(error),
+            (Err(error), Some(page)) => {
+                return Err(error.context(format_args!("its page {}", page.page + 1)));
+            }
+        };
+        is_rough |= laid.is_rough;
+        for credit in laid.credits {
+            if !credits.contains(&credit) {
+                credits.push(credit);
             }
         }
-        let about = About {
-            title: &layout.name,
-            credits: &credits,
-        };
-        let out = pdf.finish(ops, size, &about).map_err(cannot)?;
+        for note in laid.notes {
+            match noted.iter_mut().find(|(seen, _)| *seen == note) {
+                Some((_, on)) => on.push(index + 1),
+                None => noted.push((note, vec![index + 1])),
+            }
+        }
+        let ops = page_ops(&mut pdf, &laid.laid, size, pixels_per_point)
+            .map_err(|error| cannot_write(cannot(error)))?;
+        pdf.add_page(ops, size)
+            .map_err(|error| cannot_write(cannot(error)))?;
+    }
+    let about = About {
+        title: &layout.name,
+        credits: &credits,
+    };
+    let write = || -> Result<()> {
+        let out = pdf.finish(&about).map_err(cannot)?;
         out.into_inner()
             .map_err(|error| cannot(error.into_error()))?;
         new.finish()
@@ -899,9 +1009,61 @@ fn print_pdf(
     write().map_err(cannot_write)?;
     Ok(PrintedPdf {
         credits,
-        notes,
+        notes: notes_of_pages(noted, count),
         is_rough,
     })
+}
+
+/// What lays down a page that has been laid out, in a PDF: its marks, pictures and maps.
+fn page_ops(
+    pdf: &mut PdfFile,
+    laid: &[Laid],
+    size: (f64, f64),
+    pixels_per_point: f64,
+) -> std::io::Result<Ops> {
+    let mut ops = pdf.page_ops(size.1);
+    for laid in laid {
+        match laid {
+            Laid::Marks(marks) => marks.iter().for_each(|mark| pdf.mark(&mut ops, mark)),
+            Laid::Picture(picture, left, top) => {
+                let at = |pixels: f64| pixels / pixels_per_point;
+                let place = (
+                    at(*left as f64),
+                    at(*top as f64),
+                    at(picture.width as f64),
+                    at(picture.height as f64),
+                );
+                // The picture of a map seen in 3D.
+                pdf.picture(&mut ops, picture, place, true)?;
+            }
+            Laid::Stretched(picture, [left, top, width, height]) => {
+                let at = |pixels: f64| pixels / pixels_per_point;
+                let place = (at(*left), at(*top), at(*width), at(*height));
+                // A picture item keeps its pixels as they are.
+                pdf.picture(&mut ops, picture, place, false)?;
+            }
+            Laid::Ops(map, name) => {
+                let ([left, top], [width, height]) = (map.at, map.size);
+                let to_points = 1.0 / pixels_per_point;
+                let (left, top) = (left as f64 * to_points, top as f64 * to_points);
+                if let Some(on_earth) = &map.on_earth {
+                    let (right, bottom) = (
+                        left + width as f64 * to_points,
+                        top + height as f64 * to_points,
+                    );
+                    let place = [left, top, right, bottom];
+                    pdf.place_on_earth(name, place, size.1, on_earth.clone());
+                }
+                ops.raw("q");
+                ops.op(&[to_points, 0.0, 0.0, to_points, left, top], "cm");
+                // Only the part of the item on the page: lines and labels reach past it.
+                ops.op(&[0.0, 0.0, width as f64, height as f64], "re W n");
+                ops.append(&map.ops);
+                ops.raw("Q");
+            }
+        }
+    }
+    Ok(ops)
 }
 
 /// The size in points of the map item of this name.
@@ -926,7 +1088,8 @@ fn rectangle((x, y): (f32, f32), (width, height): (f32, f32)) -> Vec<(f32, f32)>
     ]
 }
 
-/// Draws a map item, with the picture of its part within `clip`, a part of the page.
+/// Draws a map item, with the picture of its part within `clip`, a part of the page, on the atlas page `page` if there is
+/// one.
 #[allow(clippy::too_many_arguments)]
 fn draw_map(
     project: &Project,
@@ -935,6 +1098,7 @@ fn draw_map(
     pixels: Pixels,
     clip: Clip,
     printing: &Printing,
+    page: Option<AtlasPage>,
     needs_keys: bool,
     pdf: Option<&mut PdfFile>,
     on_progress: OnProgress,
@@ -978,6 +1142,9 @@ fn draw_map(
         }
         if map.grid.is_some() {
             notes.push("its grid is left out: it is seen in 3D".to_owned());
+        }
+        if map.follows.is_some() && page.is_some() {
+            notes.push("it does not follow the feature of the page: it is seen in 3D".to_owned());
         }
         let keys = match needs_keys {
             true => Some(drawn.keys(printing.own, on_progress)?),
@@ -1031,7 +1198,19 @@ fn draw_map(
     let scale = map.scale;
     // The part of it on the page, on the map.
     let mut part = None;
+    let following = map.follows.zip(page);
+    let mut has_no_place = false;
     let mut frame = |place: Area, crs: Option<&Crs>| -> Result<ItemFrame> {
+        let place = match following {
+            Some((margin, page)) => match page.pages.extent_on(page.page, crs)? {
+                Some(feature) => around_feature(feature, margin, place),
+                None => {
+                    has_no_place = true;
+                    place
+                }
+            },
+            None => place,
+        };
         let middle = (
             (place.west + place.east) / 2.0,
             (place.south + place.north) / 2.0,
@@ -1080,15 +1259,20 @@ fn draw_map(
             height,
         })
     };
+    let focus = page.and_then(|page| page.pages.focus(page.page));
     let on_page = drawn.draw_on_page(
         &mut frame,
         needs_keys,
         pixels_per_point,
         printing.web,
         printing.own,
+        focus,
         pdf,
         on_progress,
     )?;
+    if has_no_place {
+        notes.push("it shows its own place: the feature of the page lies nowhere on it".to_owned());
+    }
     let area = on_page.area;
     // In a PDF, where its corners lie on the earth: from the bottom left, up, then across.
     let on_earth = match (is_pdf, &on_page.crs, part) {
@@ -1396,6 +1580,118 @@ fn text_at(text: String, size: f32, from: (f32, f32), colour: [u8; 4]) -> Mark {
     }
 }
 
+/// A line with `{feature.COLUMN}` filled in from the feature of an atlas page, and whether it was left as it is since there
+/// is no page. A column that the atlas's layer lacks is an error.
+pub(crate) fn feature_fields(line: &str, page: Option<AtlasPage>) -> Result<(String, bool)> {
+    const FIELD: &str = "{feature.";
+    let mut filled = String::new();
+    let mut rest = line;
+    let mut left_as_typed = false;
+    while let Some(start) = rest.find(FIELD) {
+        let after = &rest[start + FIELD.len()..];
+        let Some(end) = after.find('}') else {
+            break;
+        };
+        let column = &after[..end];
+        filled.push_str(&rest[..start]);
+        match page {
+            Some(page) => match page.pages.value(page.page, column) {
+                Some(value) => filled.push_str(&value),
+                None => {
+                    return Err(Error::new(format!(
+                        "it names the column {column}, which the layer of the atlas does not have"
+                    )));
+                }
+            },
+            None => {
+                filled.push_str(&rest[start..start + FIELD.len() + end + 1]);
+                left_as_typed = true;
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    filled.push_str(rest);
+    Ok((filled, left_as_typed))
+}
+
+/// What a map that follows a feature shows: the feature with `margin` percent of its width and height around it, or, for a
+/// point, the place it would show moved to the middle of the feature. At a scale of the map's own, only the middle counts.
+fn around_feature(feature: Area, margin: f64, place: Area) -> Area {
+    let (x, y) = feature.centre();
+    if !(feature.width() > 0.0 || feature.height() > 0.0) {
+        let (width, height) = (place.width() / 2.0, place.height() / 2.0);
+        return Area {
+            west: x - width,
+            east: x + width,
+            south: y - height,
+            north: y + height,
+        };
+    }
+    let (across, up) = (
+        feature.width() * margin / 100.0,
+        feature.height() * margin / 100.0,
+    );
+    Area {
+        west: feature.west - across,
+        east: feature.east + across,
+        south: feature.south - up,
+        north: feature.north + up,
+    }
+}
+
+/// A rectangle where the area `marked`, in the system `from`, lies on a map item that shows `area` in the system `to`, `size`
+/// points wide and high: lines in points from the item's top left, cut off at its edges.
+fn locator(
+    marks: &Marks,
+    marked: Area,
+    from: Option<&Crs>,
+    area: Area,
+    to: Option<&Crs>,
+    size: (f32, f32),
+) -> Result<Vec<Mark>> {
+    // Each side in pieces, which stay straight in the same system and bend in another.
+    const PIECES: usize = 32;
+    let corners = [
+        (marked.west, marked.north),
+        (marked.east, marked.north),
+        (marked.east, marked.south),
+        (marked.west, marked.south),
+        (marked.west, marked.north),
+    ];
+    let mut ring: Vec<(f64, f64)> = Vec::new();
+    for pair in corners.windows(2) {
+        let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
+        for step in 0..PIECES {
+            let t = step as f64 / PIECES as f64;
+            ring.push((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t));
+        }
+    }
+    ring.push(corners[4]);
+    if let (Some(from), Some(to)) = (from, to)
+        && let Some(conversion) = crate::crs::Conversion::between(from, to)?
+    {
+        conversion.convert(&mut ring);
+    }
+    let in_points = |(x, y): (f64, f64)| {
+        let point = (
+            (x - area.west) / area.width() * f64::from(size.0),
+            (area.north - y) / area.height() * f64::from(size.1),
+        );
+        (point.0.is_finite() && point.1.is_finite()).then_some(point)
+    };
+    let points: Vec<Option<(f64, f64)>> = ring.into_iter().map(in_points).collect();
+    let pieces =
+        crate::decorations::clipped_pieces(&points, (f64::from(size.0), f64::from(size.1)));
+    let line = |piece: Vec<(f64, f64)>| Mark::Line {
+        points: (piece.into_iter())
+            .map(|(x, y)| (x as f32, y as f32))
+            .collect(),
+        width: marks.width,
+        colour: marks.colour,
+    };
+    Ok(pieces.into_iter().map(line).collect())
+}
+
 /// A scale as people write it, such as 1:25,000.
 fn scale_text(scale: f64) -> String {
     let digits = format!("{}", scale.round().max(1.0) as u64);
@@ -1409,13 +1705,15 @@ fn scale_text(scale: f64) -> String {
     format!("1:{grouped}")
 }
 
-/// The lines of a text item with its fields filled in, from the top left of a rectangle `size` points wide and high.
+/// The lines of a text item with its fields filled in, from the top left of a rectangle `size` points wide and high, on the
+/// atlas page `page` if there is one.
 fn text_marks(
     text: &TextItem,
     map: Option<&DrawnMap>,
     printing: &Printing,
+    page: Option<AtlasPage>,
     size: (f32, f32),
-) -> (Vec<Mark>, Option<String>) {
+) -> Result<(Vec<Mark>, Option<String>)> {
     let mut note = None;
     let scale = match map {
         Some(map) => match map.scale {
@@ -1441,12 +1739,19 @@ fn text_marks(
     let writer = Writer::new(text.size);
     let height = (writer.rise + writer.fall) * 1.2;
     let mut marks = Vec::new();
+    let (number, count) = page.map_or((1, 1), |page| (page.page + 1, page.pages.len()));
     for (row, line) in text.text.split('\n').enumerate() {
         let line = line
             .replace("{date}", &printing.date)
             .replace("{project}", &printing.project)
             .replace("{scale}", &scale)
-            .replace("{crs}", &crs);
+            .replace("{crs}", &crs)
+            .replace("{pages}", &count.to_string())
+            .replace("{page}", &number.to_string());
+        let (line, left_as_typed) = feature_fields(&line, page)?;
+        if left_as_typed {
+            note = Some("{feature...} is left as it is: the layout is not an atlas".to_owned());
+        }
         let width = writer.write(&line).width;
         let x = match text.align {
             Align::Left => 0.0,
@@ -1456,7 +1761,7 @@ fn text_marks(
         let y = row as f32 * height + writer.rise;
         marks.push(text_at(line, text.size, (x, y), text.colour));
     }
-    (marks, note)
+    Ok((marks, note))
 }
 
 /// A row of a legend.
@@ -1985,6 +2290,7 @@ mod tests {
             own: &[],
             in_3d: None,
             jpeg: None,
+            page: None,
         };
         let text = TextItem {
             text: "{project}, {date}\nat {scale} in {crs}".into(),
@@ -1993,7 +2299,8 @@ mod tests {
             colour: INK,
             map: None,
         };
-        let (marks, note) = text_marks(&text, Some(&drawn()), &printing, (300.0, 50.0));
+        let (marks, note) =
+            text_marks(&text, Some(&drawn()), &printing, None, (300.0, 50.0)).unwrap();
         let found = texts(&marks);
         let words: Vec<&str> = found.iter().map(|(text, _)| text.as_str()).collect();
         assert_eq!(
@@ -2012,7 +2319,7 @@ mod tests {
         // In 3D, a map has no scale.
         let mut in_3d = drawn();
         in_3d.scale = None;
-        let (_, note) = text_marks(&text, Some(&in_3d), &printing, (300.0, 50.0));
+        let (_, note) = text_marks(&text, Some(&in_3d), &printing, None, (300.0, 50.0)).unwrap();
         assert_eq!(
             note.as_deref(),
             Some("{scale} is left out: its map is seen in 3D")
@@ -2024,5 +2331,23 @@ mod tests {
         assert_eq!(scale_text(25_000.0), "1:25,000");
         assert_eq!(scale_text(999.4), "1:999");
         assert_eq!(scale_text(1_234_567.0), "1:1,234,567");
+    }
+
+    #[test]
+    fn a_note_of_some_pages_of_an_atlas_says_on_which_and_one_of_every_page_is_given_once() {
+        let noted = vec![
+            ("all".to_owned(), vec![1, 2, 3]),
+            ("one".to_owned(), vec![2]),
+            ("two".to_owned(), vec![1, 3]),
+        ];
+        assert_eq!(
+            notes_of_pages(noted, 3),
+            ["all", "page 2: one", "pages 1 and 3: two"]
+        );
+        let many: Vec<usize> = (1..=12).collect();
+        assert_eq!(
+            pages_text(&many),
+            "pages 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more"
+        );
     }
 }

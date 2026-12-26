@@ -204,12 +204,25 @@ After a change to the page "Layouts", drive it on the hills:
 powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/designer.ps1 -Out $out -File "$out\hills.tif"
 ```
 
-Expect "page.png exists: True" and `exit code 0x0`. `designer-map.png` shows the page "Layouts" with the lists on the left, an A4 page
+Expect "page.pdf exists: True" and `exit code 0x0`. `designer-map.png` shows the page "Layouts" with the lists on the left, an A4 page
 across with the hills in "Map 1" and the settings of the page on the right; `designer-undone.png` has the items "Text: Text", "Legend of
 Map 1" and "Map 1", the legend (hills, -4.9 to 647.1) drawn on the page, and the text chosen with its handles at 62.9 mm from the left
-(five steps right, one undone). `page.png` is 3508 x 2480 pixels: the page as printed at 300 dots per inch, with the legend and "Text".
+(five steps right, one undone). `page.pdf` is the page as printed, with the legend and "Text".
 `designer-back.png` is the map again, saying where the page was saved. The script adds items by clicks: the page follows a drag only
 where the pointer hovers, and the driver's posted movements leave the real mouse elsewhere, so drags are left to the window tests.
+
+After a change to atlases on that page, drive one on a file of `make_fields.py`:
+
+```powershell
+uv run --no-project python -I .claude/skills/check-window/make_fields.py "$out\fields.geojson"
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/atlas.ps1 -Out $out -File "$out\fields.geojson"
+```
+
+Expect "files: field 3.pdf, path 1.pdf, well 4.pdf, wood 2.pdf, wood 5.pdf" and `exit code 0x0`. `atlas-on.png` has "Page 1 of 5"
+above the page, and "Atlas" in the settings: "fields", "In the order of: trees", "Highest first" on a line of its own, "5 pages." and
+the hint that no map follows, all within the column. `atlas-next.png` is page 2: the field of 10 trees in the middle, the others faded;
+`atlas-text.png` adds "Textwood" at the bottom and the buttons `{page}`, `{pages}`, `{feature.kind}` and `{feature.trees}`;
+`atlas-export.png` is the dialog with "Pages of the atlas:", "Each in a file of its own" chosen and "Page 2 only".
 
 ## macOS
 

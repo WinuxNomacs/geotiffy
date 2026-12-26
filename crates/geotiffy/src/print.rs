@@ -3,7 +3,10 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use geotiffy_core::{DOTS_PER_INCH, Printing, Project, Service, USUAL_DOTS_PER_INCH, Web};
+use geotiffy_core::{
+    DOTS_PER_INCH, PrintedFiles, Printing, Project, Service, USUAL_DOTS_PER_INCH, Web,
+    is_of_each_page,
+};
 
 use crate::output;
 
@@ -11,7 +14,8 @@ use crate::output;
 pub struct Arguments {
     /// The project whose layout to print. It is only read
     project: PathBuf,
-    /// The file to write: a PDF when its name ends in .pdf, else a PNG picture
+    /// The file to write: a PDF when its name ends in .pdf, a PNG picture when it ends in .png. For an atlas, a name with
+    /// {page} or {feature.COLUMN} in it makes a file of each page
     result: PathBuf,
     /// The layout to print, by its name. It may be left out when the project has only one
     #[arg(long, value_name = "NAME")]
@@ -28,6 +32,9 @@ pub struct Arguments {
     /// you trust
     #[arg(long)]
     other_computers: bool,
+    /// Only this page of the layout's atlas, counted from 1
+    #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u32).range(1..))]
+    page: Option<u32>,
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
@@ -86,33 +93,34 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         own,
         in_3d: Some(&in_3d),
         jpeg: arguments.jpeg,
+        page: None,
     };
     let go_on = &mut |_| ControlFlow::Continue(());
     let sources: Vec<&Path> = [arguments.project.as_path()]
         .into_iter()
         .chain(project.files())
         .collect();
-    let (credits, notes, is_rough) = if is_pdf {
-        let printed = project.print_pdf(
-            &layout,
-            &arguments.result,
-            &sources,
-            arguments.overwrite,
-            &printing,
-            go_on,
-        )?;
-        (printed.credits, printed.notes, printed.is_rough)
-    } else {
-        let printed = project.print(&layout, &printing, go_on)?;
-        let drawing = &printed.drawing;
-        (drawing.picture).save_png_credited(
-            &arguments.result,
-            &sources,
-            arguments.overwrite,
-            &printed.credits,
-        )?;
-        (printed.credits, printed.notes, drawing.is_rough)
-    };
+    let printed = project.print_files(
+        &layout,
+        &arguments.result,
+        &sources,
+        arguments.overwrite,
+        &printing,
+        arguments.page.map(|page| page as usize - 1),
+        go_on,
+    )?;
+    let PrintedFiles {
+        files,
+        credits,
+        notes,
+        is_rough,
+    } = printed;
+    // A file of each page: which they are.
+    if is_of_each_page(&arguments.result) {
+        for file in &files {
+            println!("{}", file.display());
+        }
+    }
     for note in &notes {
         output::note(note);
     }

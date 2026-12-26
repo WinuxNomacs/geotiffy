@@ -6,6 +6,7 @@ import datetime
 import json
 import operator
 import os
+import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
@@ -628,17 +629,23 @@ class Project:
         *,
         dpi: int = 300,
         jpeg: int | None = None,
+        page: int | None = None,
         overwrite: bool = False,
-    ) -> None:
+    ) -> list[pathlib.Path]:
         """Prints a layout of `layouts` to a file: its page, white where nothing is drawn. A path ending in `.pdf` makes a PDF,
-        whose lines, shapes and text stay sharp at any size and whose maps seen from above are placed on the earth; any
-        other a PNG picture.
+        whose lines, shapes and text stay sharp at any size and whose maps seen from above are placed on the earth; one
+        ending in `.png` a PNG picture. Returns the files written.
+
+        An atlas is a PDF of all its pages. With {page} or {feature.COLUMN} in the name of the file, not its folder, it is a
+        file of each page, a PDF or a PNG, named after it; {pages}, {layout}, {project} and {date} may be there too. What no
+        system's name can hold becomes _. Every file is checked before the first is written.
 
         layout: its name. A project with one layout needs none.
         dpi: how many pixels an inch of paper is, from 72 to 600: in a PDF, that of the pictures of rasters, basemaps and
             3D views.
         jpeg: for a PDF, a quality from 1 to 100 that makes those pictures JPEG, for a smaller file. They are lossless
             without it, and a PNG always is.
+        page: only this page of its atlas, counted from 1.
 
         {date} in a text is the computer's date, and {project} the name of the file the project was read from or last written
         to, without its ending, or nothing before it has one.
@@ -656,9 +663,20 @@ class Project:
                 raise TypeError(f"jpeg is a whole number, and not {type(jpeg).__name__}")
             if not 1 <= jpeg <= 100:
                 raise ValueError(f"the quality of JPEG pictures is from 1 to 100, not {jpeg}")
+        if page is not None:
+            if isinstance(page, bool) or not isinstance(page, int):
+                raise TypeError(f"a page is a whole number, and not {type(page).__name__}")
+            if page < 1:
+                raise ValueError(f"the pages of an atlas are counted from 1, and not {page}")
         name = "" if self._file is None else PurePath(self._file).stem
         today = datetime.date.today().isoformat()
-        warn_of(*_engine.print_project(self._given(), str(layout), to_path(path), dpi, jpeg, overwrite, today, name))
+        given = self._given()
+        chosen = None if page is None else page - 1
+        is_rough, notes, files = _engine.print_project(
+            given, str(layout), to_path(path), dpi, jpeg, overwrite, today, name, chosen
+        )
+        warn_of(is_rough, notes)
+        return files
 
     def __repr__(self) -> str:
         groups = f", {len(self.groups)} groups" if self.groups else ""
