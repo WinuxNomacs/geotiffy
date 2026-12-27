@@ -8,7 +8,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
   with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
   two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools
-  "Check against points", "Volume" and "Cut and fill" do, which save the same reports. More jobs are to follow.
+  "Check against points", "Volume" and "Cut and fill" do, which save the same reports. "Clean to bare ground" finds what stands on a surface,
+  shows it in red to correct with a brush, and writes the ground without it. More jobs are to follow.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under
@@ -413,7 +414,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   Pingel's simple morphological filter (SMRF) with PDAL's defaults. It writes a mask with 1 there, drawn in one colour, to correct with "Edit".
   "Edit" then changes "The pixels another layer marks": "Filled from around them" gives the bare ground. Something wider than the widest
   building allowed counts as ground. `geotiffy not-ground dsm.tif mask.tif` and `geotiffy edit dsm.tif ground.tif --marked-by mask.tif
-  --fill`, and `raster.not_ground` and `marked_by=` of the edits in Python.
+  --fill`, and `raster.not_ground` and `marked_by=` of the edits in Python. `geotiffy ground dsm.tif ground.tif` and `raster.bare_ground` do it in
+  one step, with a corrected mask or without, and leave no data where the ground is too far away to fill from.
 
 ## 0.1.0 - 2026-12-16
 

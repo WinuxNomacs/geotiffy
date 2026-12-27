@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; next is part 4: bare ground, CAD and the page for the client): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; of [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground" is built, and CAD and the page for the client are next): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1454,8 +1454,8 @@ are drawn of the bare ground, and the page shows them.
 1. **"Clean to bare ground"** (branch `surveyor-interface-4-ground`): 1 "The surface", 2 "What stands on it" (the widest building, and how high above the
    ground; the rest under "More"; "Find it"), 3 "Correct it" (what was found is red on the map; the brush marks more or takes marks away, with undo),
    4 "The ground" (filled from the ground around, or no data; one file).
-   - The mask is a layer in a folder for temporary files, painted with the brush of the panel "Edit". It is no file to name or look after: it goes
-     when the ground is written or the job starts over, projects leave it out, and the panel says that it is lost when Geotiffy closes.
+   - The mask is a layer in a folder for temporary files, painted with the brush of the panel "Edit". It is no file to name or look after: it is hidden
+     when the ground is written, seen again in step 3, and gone when Geotiffy closes, which the panel says. Projects leave it out.
      "Save as" in the panel "Edit" keeps it for those who want it.
    - In the engine, writing the ground is one step (`bare_ground.rs`): also `geotiffy ground` and `raster.bare_ground`. A wood too wide to fill from its
      edges has no data in its middle; filling with "Edit" leaves the height of its trees there.
@@ -1467,8 +1467,11 @@ are drawn of the bare ground, and the page shows them.
    layout with map, title, legend, scale bar, north arrow and the coordinate system in place, exported as PDF, or opened in "Layouts" to change it.
 
 **What is built:**
-- *Item 1, in the engine, on the command line and in Python:* built and tested on Windows. Tests in `core/tests/ground.rs`, `command_line.rs` and
-  `test_tools.py`. Next: the job in the window.
+- *Item 1, "Clean to bare ground":* built. The engine (`bare_ground.rs`), `geotiffy ground` and `raster.bare_ground`, with tests in `core/tests/ground.rs`,
+  `command_line.rs` and `test_tools.py`; the job in `app/guide/ground.rs`, with tests in `app/tests/guide.rs`. 5 clicks and one file to name instead of
+  12 clicks and two (`jobs.ps1 -Job ground`), and 100 million pixels are written in 13 seconds. What is filled is not smoothed unless asked:
+  its seams hardly show. A surface that is live, has edits that are not saved or is one of several in its file is refused, with what to do.
+- Next: item 2, contours and sections for CAD.
 
 ### How it is judged
 

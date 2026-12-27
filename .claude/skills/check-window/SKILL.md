@@ -389,8 +389,9 @@ Expect no crash, an empty log, and pictures like those of Windows, with sharp te
 list "Tool:" (`tools.png`, under headings), and searches it (`tools-found.png`: what the map has no layer for is grey, last, and says what it needs once).
 
 The six jobs of a surveyor: `make_jobs.py <folder>` (run with the Python of `crates/python/.venv`) writes synthetic files and a project for each,
-and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `drawn`, `change`, `ground`, `cad`, `page`) does one and counts
-its clicks, fields and named files. `accuracy`, `stockpiles` and `change` go by the panel "Job" (`jobs.png`, `asked.png`; `change` moves a shifted survey first: `shifted.png`, `lined-up.png`), and `drawn` draws two piles in it (`drawn.png`, `measured.png`) and saves them as a layer (`saved.png`, `outlines.gpkg`). Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
+and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `drawn`, `change`, `ground`, `corrected`, `cad`, `page`) does one and counts
+its clicks, fields and named files. The folder is empty at first: a `result` that is there makes the dialog ask, and the script waits for ever. `accuracy`, `stockpiles` and `change` go by the panel "Job" (`jobs.png`, `asked.png`; `change` moves a shifted survey first: `shifted.png`, `lined-up.png`), and `drawn` draws two piles in it (`drawn.png`, `measured.png`) and saves them as a layer (`saved.png`, `outlines.gpkg`). `ground` finds four houses (`found.png`: red) and takes them off,
+and `corrected` keeps the second one, unmarked with the brush (`painted.png`). A drag is lost while the real mouse is outside the window, so strokes are clicks. Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
 looked for only in the script's own program. The counts before the interface changed are in `upcoming-changes.md`.
 
 ## Linux

@@ -492,6 +492,10 @@ impl Analysing {
         self.take(Tool::CutAndFill);
     }
 
+    pub fn find_ground(&mut self) {
+        self.take(Tool::NotGround);
+    }
+
     /// Opens the shape tools on a layer of points, lines or polygons.
     pub fn choose_features(&mut self, layer: LayerId) {
         self.shaping.layer = Some(layer);

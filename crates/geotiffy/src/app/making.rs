@@ -6,15 +6,16 @@ mod form;
 use std::path::{Path, PathBuf};
 
 use crate::lineup::{describe, heights_text};
+use crate::not_ground::taken_off_text;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions, Crs,
-    DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp, LinedUp,
-    Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo, Shape,
-    Style, Task, Terrain, VectorStyle, compute, convert, height_ratio, join, line_up, preview,
-    preview_computed, preview_contours, preview_joined, preview_polygons, write_change_areas,
-    write_contours, write_polygons,
+    Area, BareGround, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions,
+    Crs, DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp,
+    LinedUp, Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo,
+    Shape, Standing, Style, Task, Terrain, Under, VectorStyle, compute, convert, height_ratio,
+    join, line_up, preview, preview_computed, preview_contours, preview_joined, preview_polygons,
+    write_bare_ground, write_change_areas, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -94,6 +95,11 @@ pub enum Recipe {
         /// The least area that streams drain, in square metres, or that of about 1000 pixels.
         stream_area: Option<f64>,
     },
+    /// The first source without what the second one marks, at its own pixels.
+    BareGround {
+        band: usize,
+        under: Under,
+    },
 }
 
 /// The file of "Water flow".
@@ -141,6 +147,7 @@ impl Recipe {
                 | Recipe::Polygons { .. }
                 | Recipe::ChangeAreas { .. }
                 | Recipe::Flow { .. }
+                | Recipe::BareGround { .. }
         )
     }
 
@@ -159,7 +166,7 @@ impl Recipe {
                 preview_polygons(&sources[0], surveys.band, options)
             }
             // The form does not apply: the whole layer, as it is.
-            Recipe::Flow { band, .. } => {
+            Recipe::Flow { band, .. } | Recipe::BareGround { band, .. } => {
                 let one = ConvertOptions {
                     bands: vec![*band],
                     ..ConvertOptions::default()
@@ -292,6 +299,10 @@ impl Order {
                 )
             }
             Recipe::Flow { .. } => format!("Following the water over {from}"),
+            Recipe::BareGround { .. } => format!(
+                "Taking off what stands on the ground in {}",
+                self.sources[0].file_name()
+            ),
             Recipe::FromFeatures(from) => from.doing(),
             Recipe::Distance { .. } => format!("Measuring the distance to the cells of {from}"),
         }
@@ -347,6 +358,7 @@ impl Order {
             }
             Recipe::FromFeatures(from) => after(from.ending()),
             Recipe::Distance { .. } => after("distance"),
+            Recipe::BareGround { .. } => after("ground"),
             Recipe::Flow { made, .. } => match made {
                 FlowMade::Drained => after("drained"),
                 FlowMade::Directions => after("directions"),
@@ -568,6 +580,20 @@ impl Order {
                         let look = look_of_drawn_flow(*made, &flow);
                         return Ok(Made::Drawn(result.to_owned(), told, crs, Some(look)));
                     }
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
+                Recipe::BareGround { band, under } => {
+                    let how = BareGround {
+                        band: *band,
+                        under: *under,
+                        overwrite: options.overwrite,
+                        record: options.record,
+                    };
+                    let standing = Standing::Marked(&sources[1]);
+                    let taken_off =
+                        write_bare_ground(&sources[0], standing, &how, result, on_progress)?;
+                    let told =
+                        format!("Wrote {}. {}", result.display(), taken_off_text(&taken_off));
                     return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
             }
@@ -838,19 +864,31 @@ impl Making {
     /// What the file will be like, and the button that writes it.
     pub fn show_end(&mut self, ui: &mut Ui, button: &str, hint: &str, actions: &mut Vec<Action>) {
         self.show_outlook(ui);
+        if self.show_button(ui, button, hint) {
+            actions.push(Action::Write(self.maker));
+        }
+    }
+
+    /// The button alone, for what does not ask where to write. Returns whether it is pressed.
+    pub fn show_button(&mut self, ui: &mut Ui, button: &str, hint: &str) -> bool {
+        let mut is_pressed = false;
         ui.horizontal(|ui| {
             let is_possible = self.is_foretold()
                 && matches!(&self.foretold, Some((_, Ok(_))))
                 && self.writing.is_none();
             let button = ui.add_enabled(is_possible, egui::Button::new(button));
-            if button.on_hover_text(hint).clicked() {
-                actions.push(Action::Write(self.maker));
-            }
+            is_pressed = button.on_hover_text(hint).clicked();
             if self.maker == Maker::Export && ui.button("Start over").clicked() {
                 self.start_over();
             }
         });
         self.show_progress(ui);
+        is_pressed
+    }
+
+    /// Why the file cannot be made, when it cannot.
+    pub fn problem(&self) -> Option<&str> {
+        self.foretold.as_ref()?.1.as_ref().err().map(String::as_str)
     }
 
     fn show_outlook(&self, ui: &mut Ui) {
@@ -1080,7 +1118,7 @@ fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {
         Recipe::ChangeAreas { .. } => {
             return format!("Areas over {width} x {height} pixels of {size}.");
         }
-        Recipe::Flow { .. } => {
+        Recipe::Flow { .. } | Recipe::BareGround { .. } => {
             return format!("The whole layer, {width} x {height} pixels of {size}.");
         }
         _ => {}

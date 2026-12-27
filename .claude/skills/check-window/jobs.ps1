@@ -1,8 +1,8 @@
 # How many clicks and fields each of a surveyor's six jobs takes, from its layers on the map to the file handed over, as the window is.
-# Run from the repository root with -Job accuracy, stockpiles, change, ground, cad or page (or drawn: stockpiles whose outlines are drawn), and -Files the folder of make_jobs.py. Each
+# Run from the repository root with -Job accuracy, stockpiles, change, ground, cad or page (or drawn: stockpiles whose outlines are drawn, or corrected: ground whose marks are corrected), and -Files the folder of make_jobs.py. Each
 # job has a folder of its own as -Out, so that several can run at once. A choice from a list is two clicks. Naming the file is counted apart.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Files, [Parameter(Mandatory)][string]$Job)
-$project=$Job; if($Job -eq 'drawn'){ $project='stockpiles' }; $File=(Resolve-Path "$Files\$project.geotiffy").Path; $Out=(Resolve-Path $Out).Path
+$project=$Job; if($Job -eq 'drawn'){ $project='stockpiles' }; if($Job -eq 'corrected'){ $project='ground' }; $File=(Resolve-Path "$Files\$project.geotiffy").Path; $Out=(Resolve-Path $Out).Path
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 $script:clicks=0; $script:fields=0; $script:named=0
 function P($n,$wait=1){ $null=Press $n; $script:clicks++; Start-Sleep -Milliseconds (700*$wait) }
@@ -35,9 +35,14 @@ try {
       P 'Line them up'; Name-It 'Write to a file' 'lined-up' 8; [Shot]::Save($h,"$Out\lined-up.png")
       P 'Measure' 4; P 'Save the report'; Name-It 'Save report' 'result' }
     'ground' {
-      Tool 'surface' 'What is not ground'; Start-Sleep 2; P 'Write to a file'; Name-It 'Write to a file' 'mask' 5
-      Panel 'surface' 'Edit'; C 'Change:' 'The pixels another layer marks'; C 'They are:' 'Filled from around them'
-      P 'Change the pixels' 3; P 'Save as'; Name-It 'Save the edits as a new file' 'result' 5 }
+      P 'Jobs'; P 'Clean to bare ground' 2; [Shot]::Save($h,"$Out\asked.png"); P 'Find it' 4; [Shot]::Save($h,"$Out\found.png")
+      P 'Go on'; P 'Write the ground'; Name-It 'Write to a file' 'result' 5 }
+    # The same, with one house taken for ground by hand.
+    'corrected' {
+      P 'Jobs'; P 'Clean to bare ground' 2; P 'Find it' 4; P 'Unmark'; [Shot]::Save($h,"$Out\brush.png")
+      # Strokes of one click each: a drag is lost while the real mouse is elsewhere.
+      foreach($at in @(@(0.47,0.385),@(0.53,0.385),@(0.47,0.425),@(0.53,0.425))){ $to=At $at[0] $at[1]; M $to.X $to.Y; Start-Sleep 1 }
+      [Shot]::Save($h,"$Out\painted.png"); P 'Go on'; P 'Write the ground'; Name-It 'Write to a file' 'result' 5 }
     'cad' {
       Tool 'june' 'Contours'; C 'File:' 'DXF, for CAD'; P 'Write to a file'; Name-It 'Write to a file' 'contours' 5
       C 'Tool:' 'Sections across a line'; $from=At 0.3 0.5; M $from.X $from.Y; $to=At 0.7 0.5; M $to.X $to.Y; [Shot]::Key($h,0x0D); $script:clicks++; Start-Sleep 4

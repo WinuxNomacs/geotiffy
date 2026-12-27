@@ -17,6 +17,7 @@ libc.workspace = true
 rfd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
@@ -33,5 +34,4 @@ winresource.workspace = true
 [dev-dependencies]
 egui_kittest.workspace = true
 png.workspace = true
-tempfile.workspace = true
 test-files.workspace = true

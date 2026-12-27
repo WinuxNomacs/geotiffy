@@ -15,7 +15,7 @@ use crate::app::polygon_choice::polygon_layers;
 use crate::app::sources::candidates;
 use crate::app::styling::choice;
 use crate::app::view::View;
-use crate::app::{ANALYSE, App, EDIT, EXPORT, Leaving, Overviews, open_dialog};
+use crate::app::{ANALYSE, App, EDIT, EXPORT, JOB, Leaving, Overviews, open_dialog};
 
 impl App {
     pub(in crate::app) fn show_editor(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -201,7 +201,7 @@ impl App {
         layers
     }
 
-    fn why_not_to_edit(&self, layer: LayerId) -> Option<String> {
+    pub(in crate::app) fn why_not_to_edit(&self, layer: LayerId) -> Option<String> {
         if self
             .shown
             .get(&layer)
@@ -238,6 +238,10 @@ impl App {
         }
         if panel != Some(EDIT) {
             self.editing.stop_drawing();
+        }
+        if panel != Some(JOB) {
+            self.guide.put_brush_down();
+            self.editing.lend(None);
         }
         if panel != Some(crate::app::TABLE) {
             self.table.picking = None;
@@ -343,13 +347,13 @@ impl App {
         {
             self.leave(leaving, context);
         }
-        if self.panels_open[EDIT] {
+        let chosen = self.panels_open[EDIT].then(|| {
             let rasters = candidates(&self.map, &self.shown);
-            let chosen = self.editing.chosen(&rasters).map(|raster| raster.layer());
-            if let Some(layer) = chosen
-                && self.editing.is_new(layer)
-                && self.why_not_to_edit(layer).is_none()
-            {
+            self.editing.chosen(&rasters).map(|raster| raster.layer())
+        });
+        let wanted = [chosen.flatten(), self.guide.correcting()];
+        for layer in wanted.into_iter().flatten() {
+            if self.editing.is_new(layer) && self.why_not_to_edit(layer).is_none() {
                 self.edit(layer, Step::Begin, context);
             }
         }
@@ -367,17 +371,22 @@ impl App {
         self.panels[EDIT].is_open = true;
     }
 
-    /// The keys for the layer that the panel is about.
+    /// The keys for the layer that the panel is about, or for the marks that a job has the user correct.
     pub(in crate::app) fn editing_key(&self, context: &egui::Context) -> Option<Action> {
-        if !self.panels_open[EDIT] || self.question.is_some() {
+        if self.question.is_some() {
             return None;
         }
-        let rasters = candidates(&self.map, &self.shown);
-        let layer = self.editing.chosen(&rasters)?.layer();
+        let is_open = self.panels_open[EDIT];
+        let layer = match is_open {
+            true => (self.editing)
+                .chosen(&candidates(&self.map, &self.shown))?
+                .layer(),
+            false => self.guide.correcting()?,
+        };
         let is_typing = context.memory(|memory| memory.focused().is_some());
         let redo = Modifiers::COMMAND | Modifiers::SHIFT;
         let pressed = |keys, key| context.input_mut(|input| input.consume_key(keys, key));
-        let step = if pressed(Modifiers::COMMAND, Key::S) {
+        let step = if is_open && pressed(Modifiers::COMMAND, Key::S) {
             self.editing
                 .can_save(layer)
                 .then(|| self.editing.saving_step())
@@ -406,7 +415,15 @@ impl App {
             Leaving::RemoveGroup(_) => in_group.contains(layer),
             Leaving::Close | Leaving::New | Leaving::OpenProject => true,
         };
+        // The marks of a job go with the window. The job says so.
+        let marks = self.guide.marks().filter(|_| {
+            matches!(
+                leaving,
+                Leaving::Close | Leaving::New | Leaving::OpenProject
+            )
+        });
         (layers.filter(is_meant))
+            .filter(|layer| Some(*layer) != marks)
             .filter(|layer| self.editing.is_at_risk(*layer) || self.features_at_risk(*layer))
             .collect()
     }

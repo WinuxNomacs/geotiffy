@@ -740,6 +740,10 @@ impl App {
         if !self.panels_open[JOB] && self.analysing.computing.making.writing.is_none() {
             self.guide.rest();
         }
+        if !self.panels_open[JOB] {
+            self.guide.stop_correcting();
+            self.editing.lend(None);
+        }
         if !self.is_analysing() {
             self.analysing.rest();
         }
@@ -854,6 +858,11 @@ impl App {
             let is_raster =
                 layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
             self.guide.opened(layer, is_raster, file);
+            if let Some(replaced) = self.guide.take_replaced()
+                && self.map.layer(replaced).is_some()
+            {
+                self.remove_chosen(replaced);
+            }
         }
     }
 
@@ -937,7 +946,15 @@ impl App {
                     points: &points,
                     rasters: &rasters,
                 };
-                return (self.guide).show(ui, &mut self.analysing, around, actions);
+                let marks = self.guide.correcting();
+                let blocked = marks.and_then(|marks| self.why_not_to_edit(marks));
+                let had_brush = self.editing.has_lent();
+                let tools = (&mut self.analysing, &mut self.editing);
+                (self.guide).show(ui, tools, blocked.as_deref(), around, actions);
+                if !had_brush && self.editing.has_lent() {
+                    self.stop_drawing_but(Some(JOB));
+                }
+                return;
             }
             EDIT => return self.show_editor(ui, actions),
             BOOKMARKS => return self.show_bookmarks(ui),
@@ -1200,6 +1217,7 @@ impl App {
                     let added = self.add(opened, context);
                     match self.opening_layer.take() {
                         Some(queued) => self.opened_queued(queued, Some(added)),
+                        None if self.guide.is_own_file(&file) => {}
                         None => self.opened(&file),
                     }
                     None
@@ -1885,6 +1903,12 @@ impl App {
             Action::Edit(layer, step) => self.edit(layer, step, context),
             Action::SaveEditsAs(layer) => self.ask_where_to_save_edits(layer, context, frame),
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),
+            Action::FindNotGround => self.find_not_ground(context),
+            Action::SetVisible(layer, is_visible) => {
+                if let Some(layer) = self.map.layer_mut(layer) {
+                    layer.is_visible = is_visible;
+                }
+            }
             Action::ShowAnalysis(layer) if self.vectors.contains_key(&layer) => {
                 self.analysing.choose_features(layer);
                 self.open_analysis();
@@ -2949,6 +2973,16 @@ impl App {
         self.write(maker, order, context, ask);
     }
 
+    fn find_not_ground(&mut self, context: &egui::Context) {
+        let Some(order) = self.order_for(Maker::Analysis) else {
+            return;
+        };
+        match self.guide.place_for_marks(&order.suggested_name()) {
+            Ok(file) => self.write(Maker::Analysis, order, context, move || Ok(Some(file))),
+            Err(problem) => self.messages.push(problem),
+        }
+    }
+
     /// What the panel describes. `None` while something in it does not fit together.
     fn order_for(&mut self, maker: Maker) -> Option<making::Order> {
         let mut order = self.making(maker).order()?;
@@ -3099,10 +3133,11 @@ impl App {
                 Maker::Analysis => ("Wrote", "Writing the file"),
             };
             let made = writing.job.result();
+            let mut is_for_job = false;
             if maker == Maker::Analysis
                 && let Some(made) = &made
             {
-                self.guide.made(match made {
+                is_for_job = self.guide.made(match made {
                     Some(Made::Done(file, _)) => Some(file.as_path()),
                     _ => None,
                 });
@@ -3118,7 +3153,9 @@ impl App {
                         self.exporting.remember_joined(file.clone());
                     }
                     let told = told.unwrap_or_else(|| format!("{wrote} {}.", file.display()));
-                    self.messages.push(told);
+                    if !is_for_job {
+                        self.messages.push(told);
+                    }
                     if let Some(look) = writing.look {
                         self.looks_waiting.insert(file.clone(), look);
                     }
@@ -3216,6 +3253,7 @@ impl App {
         }
         self.reloading.clear();
         self.shown.clear();
+        self.guide.delete_files();
         // Nothing of these writes, so there is nothing to wait for.
         self.give_up_vector();
         self.vector_jobs.clear();

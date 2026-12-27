@@ -7,7 +7,7 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Candidate as Signs, Channel, Choice, Colours, ContourLines, ContourOptions, Formula,
     GroundFilter, Index, Levels, Light, LineFile, LiveOf, Numbers, Part, Patches, Polygonize, Ramp,
-    Reclassification, Row, Rule, Statistic, Style, Task, Terrain, UniqueValues, choose,
+    Reclassification, Row, Rule, Statistic, Style, Task, Terrain, Under, UniqueValues, choose,
 };
 
 use super::layers::{Action, note, warning};
@@ -873,37 +873,15 @@ impl Computing {
         actions: &mut Vec<Action>,
     ) {
         let Chosen { raster, band } = chosen;
-        let usual = GroundFilter::default();
-        let hint = "In metres across. Anything wider, such as a large hall, is taken for ground";
-        let empty = format!("{} m", 2.0 * usual.window);
-        field(
-            ui,
-            "Widest building or tree:",
-            &mut self.widest,
-            &empty,
-            hint,
-        );
-        let hint = "In percent, where 100 percent is as steep as 45 degrees. What rises more steeply stands on the ground";
-        let empty = format!("{} %", (usual.slope * 1e4).round() / 100.0);
-        field(ui, "Ground slopes up to:", &mut self.steepest, &empty, hint);
-        let hint = "In metres. What lies this much or less above or below the ground is ground, and more on slopes";
-        let empty = format!("{} m", usual.threshold);
-        field(
-            ui,
-            "Higher than the ground by:",
-            &mut self.above,
-            &empty,
-            hint,
-        );
+        self.ask_widest(ui);
+        self.ask_steepest(ui);
+        self.ask_above(ui);
         note(
             ui,
             "Marks with 1 what stands on the ground, such as buildings and trees, after Pingel's SMRF. Correct the mask in the panel \
              Edit, then fill the pixels it marks in the surface to get the bare ground.",
         );
-        if raster.info.crs.is_none() {
-            let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
-            note(ui, text);
-        }
+        note_about_metres(ui, raster);
         self.making.begin(("not-ground", Some(raster.layer())), 0);
         self.making.look = Some(Style::from(Colours::Values(UniqueValues::new(1))));
         ui.separator();
@@ -913,13 +891,7 @@ impl Computing {
                 let model = Model::of(raster.name, raster.info);
                 self.making.show_area(ui, model, around, actions);
                 note(ui, "The mask has the pixels of the file.");
-                let hint = "The ground is worked out on cells of this many metres, from the lowest pixel in each";
-                let empty = format!("{} m", usual.cell);
-                field(ui, "Cells of:", &mut self.cell, &empty, hint);
-                let hint = "So many times the slope of the ground is added to the height above it, since a small shift \
-                            gives a large difference on a slope";
-                let empty = usual.scalar.to_string();
-                field(ui, "The slope adds:", &mut self.slope_adds, &empty, hint);
+                self.ask_cells(ui);
                 self.making.show_storage(ui);
                 self.show_start_over(ui);
             });
@@ -931,8 +903,94 @@ impl Computing {
         self.show_end(ui, actions);
     }
 
+    /// What the job "Clean to bare ground" asks about what stands on the ground.
+    pub fn show_standing(&mut self, ui: &mut Ui, chosen: Chosen) {
+        self.ask_widest(ui);
+        self.ask_above(ui);
+        egui::CollapsingHeader::new("More")
+            .id_salt("more about what stands on the ground")
+            .show(ui, |ui| {
+                self.ask_steepest(ui);
+                self.ask_cells(ui);
+            });
+        note_about_metres(ui, chosen.raster);
+    }
+
+    /// Has the mask of what is not ground foretold for that job, which chooses nothing else about it. It is seen through.
+    pub fn ask_for_marks(&mut self, chosen: Chosen, filter: GroundFilter, around: Around) {
+        let Chosen { raster, band } = chosen;
+        (self.making).begin(("job-not-ground", Some(raster.layer())), 0);
+        let mut values = UniqueValues::new(1);
+        values.others = [0; 4];
+        values.add(1.0, None);
+        values.values_mut()[0].colour = [230, 30, 30, 150];
+        self.making.look = Some(Style::from(Colours::Values(values)));
+        let recipe = Recipe::Compute {
+            task: Box::new(Task::NotGround { band, filter }),
+            names: vec![(raster.name.to_owned(), 0)],
+        };
+        (self.making).ask(recipe, vec![raster.source.clone()], around);
+    }
+
+    /// Has the ground without what a layer marks foretold.
+    pub fn ask_for_ground(
+        &mut self,
+        chosen: Chosen,
+        marks: &Candidate,
+        under: Under,
+        around: Around,
+    ) {
+        let Chosen { raster, band } = chosen;
+        (self.making).begin(("job-ground", Some(raster.layer())), 0);
+        let sources = vec![raster.source.clone(), marks.source.clone()];
+        (self.making).ask(Recipe::BareGround { band, under }, sources, around);
+    }
+
+    fn ask_widest(&mut self, ui: &mut Ui) {
+        let hint = "In metres across. Anything wider, such as a large hall, is taken for ground";
+        let empty = format!("{} m", 2.0 * GroundFilter::default().window);
+        field(
+            ui,
+            "Widest building or tree:",
+            &mut self.widest,
+            &empty,
+            hint,
+        );
+    }
+
+    fn ask_steepest(&mut self, ui: &mut Ui) {
+        let hint = "In percent, where 100 percent is as steep as 45 degrees. What rises more steeply stands on the ground";
+        let usual = (GroundFilter::default().slope * 1e4).round() / 100.0;
+        let empty = format!("{usual} %");
+        field(ui, "Ground slopes up to:", &mut self.steepest, &empty, hint);
+    }
+
+    fn ask_above(&mut self, ui: &mut Ui) {
+        let hint = "In metres. What lies this much or less above or below the ground is ground, and more on slopes";
+        let empty = format!("{} m", GroundFilter::default().threshold);
+        field(
+            ui,
+            "Higher than the ground by:",
+            &mut self.above,
+            &empty,
+            hint,
+        );
+    }
+
+    fn ask_cells(&mut self, ui: &mut Ui) {
+        let usual = GroundFilter::default();
+        let hint =
+            "The ground is worked out on cells of this many metres, from the lowest pixel in each";
+        let empty = format!("{} m", usual.cell);
+        field(ui, "Cells of:", &mut self.cell, &empty, hint);
+        let hint = "So many times the slope of the ground is added to the height above it, since a small shift \
+                    gives a large difference on a slope";
+        let empty = usual.scalar.to_string();
+        field(ui, "The slope adds:", &mut self.slope_adds, &empty, hint);
+    }
+
     /// What is typed for "What is not ground", or why it is not a number. The engine says what is out of range.
-    fn ground_filter(&self) -> Result<GroundFilter, String> {
+    pub fn ground_filter(&self) -> Result<GroundFilter, String> {
         let usual = GroundFilter::default();
         let read = |text: &str, what: &str| match text.trim() {
             "" => Ok(None),
@@ -1492,6 +1550,13 @@ impl Computing {
     fn show_end(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let hint = "Writes a new file and adds it to the map. Those of the layers stay as they are";
         (self.making).show_end(ui, "Write to a file", hint, actions);
+    }
+}
+
+fn note_about_metres(ui: &mut Ui, raster: &Candidate) {
+    if raster.info.crs.is_none() {
+        let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
+        note(ui, text);
     }
 }
 
