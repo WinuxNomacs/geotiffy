@@ -314,7 +314,8 @@ of the nearest pixel instead. A point on a pixel without data has none; a pixel 
 count. `x` and `y` are in the coordinate system of the raster.
 
 The difference is the height of the surface less that of the point: above 0 where the surface lies higher. The heights of the points
-are taken to be in the [unit](#units) of the surface.
+are taken to be in the [unit](#units) of the surface. When the files name different systems for their heights, such as one above the
+ellipsoid and one above the sea, a note on stderr says so: [heights](#heights) converts them. The report says it too.
 
 In JSON, `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
 `on_no_data` and `without_height` count the points beside the raster, on pixels without data and without a height. `summary`, `null`
@@ -1775,6 +1776,9 @@ data count for neither.
 Before it sums, it looks for a shift between the surveys, as [lineup](#lineup) does. When they look shifted by more than a fifth of a
 pixel, a note on stderr says by how much: every slope would then show as cut on one side and fill on the other, which is not there.
 Line them up first.
+
+When the surveys name different systems for their heights, a note says that too: [heights](#heights) converts one of them. The report
+says it, and which one was converted when the file says how it was made (`--record`).
 
 - `--ignore-below HEIGHT`: in the unit of the heights of the later survey, 0 or more. By default 0, which ignores nothing.
 - `--areas FILE`: each patch of cut and each patch of fill whose pixels touch at a side becomes a polygon, numbered by its volume,

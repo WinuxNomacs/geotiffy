@@ -431,7 +431,7 @@ So comparing surveys is in two phases. Swipe and `compare` need neither piece, a
 
 ## Planning: height systems
 
-**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. Part 1 is being built.
+**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. All three parts are built; the last checks before the merge are running.
 
 **What was found (2026-12-27)**
 
@@ -486,7 +486,19 @@ compare heights.
 **Progress of part 2, the command line and Python** (same branch): `geotiffy heights` (`crates/geotiffy/src/heights.rs`) and `convert_heights` of rasters
 and layers with `height_models` (`crates/python/src/heights.rs`, `_heights.py`). `HeightsFrom::asked` and `way` in the engine take the names for both:
 `ellipsoid`, a model, or an EPSG code. A download needs `--download` or `download=True`. Found on the way: a Shapefile and GeoJSON lose what heights
-count from, which saving now says.
+count from, which saving now says. All tests pass on Linux too (1870, and 280 of Python).
+
+**Progress of part 3, the window and the jobs** (same branch), built:
+
+- **The tool "Convert heights"** of the panel "Analyse" (`app/heights.rs`), for rasters and for layers of points, lines and polygons. "Convert to:" starts empty,
+  and each model in the lists has its area, so no country is guessed. A model to download is named with its size and server first, and the button then
+  says so. "They count from:" follows the file, but for a column, of which nothing says it.
+- **`HeightMismatch`** in the engine compares two files, only when both name their heights. "Check accuracy" and "Compare two surveys" do not go past
+  it until the user presses "Convert the heights" or "Leave them as they are"; "Check against points" and "Cut and fill" warn and offer the same.
+- A check converts the points in memory. For two surveys a copy of the later one is written, as "Line them up" does, and becomes the later one.
+- **Reports** say what was converted, or that the two do not match. That of a change reads it from the record of how the file was made. `sample` and
+  `change` give a note. The hint of a shift by the height of the sea leads to the tool.
+- **Tests:** `app/tests/heights.rs`, three more in `core/tests/heights.rs`, and one place in `every_stop.rs`, each seen failing on a deliberate break.
 
 ## Planning: more formats
 

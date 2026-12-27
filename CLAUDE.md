@@ -70,6 +70,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   A panic "No glyph for" U+1F525 in one is egui's warning that two widgets share an ID, and so their state: give one of them a scope with `ui.push_id`.
 - `crates/geotiffy/src/app/sizes.rs`: what the window shows and takes sizes in, metric or US. Every size worked out by a tool goes through it, and a
   field for a size is a `Typed`. The engine's `measures.rs` has the units, and reports take one of its `Measures`.
+- `crates/geotiffy/src/app/heights.rs`: what heights count from, in the window. In its tests no model is ever downloaded or found on the computer:
+  use those inside the program, EGM2008 and EGM96.
 - `crates/geotiffy/src/app/look.rs` has the colours, and `keyboard.rs` what the keys go to. A list that scrolls uses `show_following`, and its rows `in_row`.
   Every widget needs a name: `app/tests/every_stop.rs` goes around with Tab, so give a new panel or job a place in it.
 - `crates/geotiffy/src/region.rs`: the country of the system, for the usual paper and units. Its part for macOS is only tried on a Mac.

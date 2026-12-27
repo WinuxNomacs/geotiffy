@@ -209,6 +209,10 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
   geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
   table of them, from the largest difference down, goes to each and saves as CSV. "Save the report" writes it in one HTML file, which says whether the largest RMSE allowed is met.
+- "Convert heights" counts the heights of a surface, or of points in their shapes or in a column, from something else: from the ellipsoid, as
+  satellite receivers give them, to the sea, by EGM2008, EGM96 or the model of a country, or back. The new file names what they count
+  from. "Check accuracy", "Compare two surveys", "Check against points" and "Cut and fill" warn when two files name different heights,
+  and "Convert the heights" brings them together; the reports say what was converted.
 - "Sections across a line" takes the line of the profile and its layers: sections square to it on the ground, every so many metres and so
   wide, drawn on the map. The chart shows one at a time, with "Previous" and "Next". With two surfaces it gives the cut and fill of each
   section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
