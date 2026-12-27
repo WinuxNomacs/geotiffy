@@ -144,7 +144,7 @@ A click on the name of a layer chooses it, and the buttons for its style, its an
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
 "Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map. The first is
-"Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or one drawn on the map), and a density where tonnes are
+"Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the map, each with a name), and a density where tonnes are
 wanted, which end in a report to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
@@ -314,7 +314,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   the map. The numbers can be saved as CSV, for spreadsheets.
 - "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
   whole numbers the area of each value in each zone, and its share. "Volume" measures how much lies above
-  and below a base, as for stockpiles and pits: a typed height, the ground as it is along a drawn outline, or another layer. With a
+  and below a base, as for stockpiles and pits: a typed height, the ground as it is along each outline, drawn or from a layer, or another layer. With a
   density it gives the tonnes, and "Save report" writes a report of the piles in one HTML file, every base side by side, with a picture
   and a section of each pile.
   "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from

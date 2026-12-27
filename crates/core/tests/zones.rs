@@ -4,7 +4,7 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Crs, Outlines, Raster, Ruler, Zone, ZoneName, Zoned, Zones};
+use geotiffy_core::{Crs, Outline, Outlines, Raster, Ruler, Zone, ZoneName, Zoned, Zones};
 use tempfile::TempDir;
 use test_files::{HEIGHT, WIDTH, hill};
 
@@ -19,6 +19,60 @@ fn folder() -> (TempDir, impl Fn(&str) -> PathBuf) {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().to_owned();
     (folder, move |name: &str| path.join(name))
+}
+
+#[test]
+fn outlines_are_saved_with_their_names_and_read_back_the_same() {
+    let (_folder, at) = folder();
+    let square = |west: f64, side: f64| {
+        let corners = [
+            (west, 0.0),
+            (west + side, 0.0),
+            (west + side, side),
+            (west, side),
+        ];
+        corners.map(at_pixel).to_vec()
+    };
+    let named = |name: &str, polygons| Outline {
+        name: name.to_owned(),
+        polygons,
+    };
+    let outlines = Outlines {
+        list: vec![
+            named(
+                "Gravel, 0/32",
+                vec![vec![square(2.0, 9.0), square(4.0, 3.0)]],
+            ),
+            named(
+                "Sand",
+                vec![vec![square(20.0, 5.0)], vec![square(30.0, 5.0)]],
+            ),
+        ],
+        crs: Some(Crs::from_epsg(32631).unwrap()),
+        fields: Vec::new(),
+        left_out: 0,
+    };
+    for file in ["piles.gpkg", "piles.shp"] {
+        let file = at(file);
+        assert_eq!(outlines.save(&file, false, &mut go_on).unwrap(), 2);
+        let back = Outlines::load(&file, None, Some("name")).unwrap();
+        let names: Vec<_> = back.list.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!(names, ["Gravel, 0/32", "Sand"]);
+        assert_eq!(back.crs.as_ref().unwrap().epsg, Some(32631));
+        let raster = at("hills.tif");
+        if !raster.exists() {
+            write_hills(&raster);
+        }
+        let raster = Raster::open(&raster).unwrap();
+        let zoned = |outlines: &Outlines| {
+            let found = raster.zones(1, &Zones::Outlines(outlines), &mut go_on);
+            found.unwrap().table().csv()
+        };
+        assert_eq!(zoned(&back), zoned(&outlines));
+        // What is there already stays.
+        let error = outlines.save(&file, false, &mut go_on).unwrap_err();
+        assert!(error.to_string().contains("exists"), "{error}");
+    }
 }
 
 fn write_hills(path: &Path) {

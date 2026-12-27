@@ -840,7 +840,7 @@ fn a_survey_is_lined_up_with_another_and_its_heights_brought_onto_unchanged_grou
     let order = app(&mut window).order_for(Maker::Analysis).unwrap();
     assert_eq!(order.suggested_name(), "after-lined-up.tif");
 
-    choose(&mut window, "Unchanged ground:", "A drawn outline");
+    choose(&mut window, "Unchanged ground:", "Drawn outlines");
     assert!(app(&mut window).analysing.is_drawing());
     assert!(!can_write(&window));
     for (x, y) in [(-40.0, -40.0), (40.0, -40.0), (40.0, 40.0), (-40.0, 40.0)] {
@@ -1430,7 +1430,8 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
     // As the engine finds it for the same outline.
     let raster = geotiffy_core::Raster::open(&path).unwrap();
     let crs = raster.info().crs.clone();
-    let outlines = geotiffy_core::Outlines::one(vec![places.to_vec()], crs);
+    let mut outlines = geotiffy_core::Outlines::one(vec![places.to_vec()], crs);
+    outlines.list[0].name = "Pile 1".into();
     let measure = |base: geotiffy_core::Base| {
         let mut go_on = |_| std::ops::ControlFlow::Continue(());
         let found = raster
@@ -1447,7 +1448,8 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
 
     // The same outline can be a zone.
     choose(&mut window, "Tool:", "Zones");
-    choose(&mut window, "Zones:", "A drawn outline");
+    choose(&mut window, "Zones:", "Drawn outlines");
+    assert!(!app(&mut window).analysing.is_drawing());
     click(&mut window, "Sum up");
     wait(&mut window, "the numbers", is_quiet);
     for label in ["Pixels", "Mean", "Standard deviation", "Sum"] {
@@ -1466,15 +1468,16 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
     assert_eq!(saved(&mut window, "level.csv"), measure(level));
 
     // Everything has no outline, so no base follows from one.
+    let areas = |window: &mut Window| app(window).analysing.areas().map(|it| it.len());
     choose(&mut window, "Within:", "Everything");
-    assert!(app(&mut window).analysing.drawn().is_none());
+    assert_eq!(areas(&mut window), None);
     choose(&mut window, "Base:", "Lowest of the outline");
-    assert!(app(&mut window).analysing.drawn().is_some());
+    assert_eq!(areas(&mut window), Some(1));
     choose(&mut window, "Base:", "Another layer");
     window.get_by_label("There is no other layer");
     // The outline goes with the tool.
     choose(&mut window, "Tool:", "Histogram");
-    assert!(app(&mut window).analysing.drawn().is_none());
+    assert_eq!(areas(&mut window), None);
 }
 
 #[test]
@@ -1597,7 +1600,7 @@ fn counted_values_have_names_only_from_a_style_of_their_band() {
 }
 
 #[test]
-fn a_new_outline_takes_the_numbers_of_the_old_one_away() {
+fn one_more_outline_takes_the_numbers_of_the_others_away() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
     use_tool(&mut window, "map", "Volume");
@@ -1612,8 +1615,19 @@ fn a_new_outline_takes_the_numbers_of_the_old_one_away() {
     click(&mut window, "Measure");
     wait(&mut window, "the volume", is_quiet);
     window.get_by_label("Volume of map");
-    click(&mut window, "Draw again");
+    click(&mut window, "Draw more");
+    window.get_by_label("Volume of map");
+    draw(&mut window);
+    assert!(window.query_by_label("Volume of map").is_none());
+    // Half an outline cannot be measured.
+    click_map(&mut window, 20.0, 20.0);
+    assert!(!is_enabled(&window, "Measure"));
+    window.key_press(Key::Escape);
     window.run_steps(2);
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("Volume of map");
+    click(&mut window, "Remove Pile 1");
     assert!(window.query_by_label("Volume of map").is_none());
 }
 

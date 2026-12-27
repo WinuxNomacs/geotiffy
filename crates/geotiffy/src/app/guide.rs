@@ -75,6 +75,11 @@ impl Guide {
         }
     }
 
+    /// The piles that were drawn are a layer now.
+    pub fn piles_saved(&mut self, layer: LayerId) {
+        self.stockpiles.saved(layer);
+    }
+
     /// A step asks for a file, as with its button "Open a file", whose dialog no test can answer.
     #[cfg(test)]
     pub fn ask_for_file(&mut self) {
@@ -154,6 +159,11 @@ impl Steps {
                 });
             }
         }
+    }
+
+    /// Stays at a step that has an answer, until it is said to go on.
+    fn stay_at(&mut self, step: usize) {
+        self.back_at = Some(step);
     }
 
     /// The open step has its answer, so the next one is at hand.

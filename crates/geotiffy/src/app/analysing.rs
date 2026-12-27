@@ -9,6 +9,7 @@ use geotiffy_core::{
     Ruler,
 };
 
+use super::areas::Areas;
 use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
@@ -538,7 +539,9 @@ impl Analysing {
     /// What is drawn for the tool in use: the line of the profile, or the outline of what is summed up.
     pub fn drawn(&self) -> Option<&Measuring> {
         match self.tool.sums() {
-            _ if self.takes_line() && !self.takes_profile_line() => self.summing.drawing.as_ref(),
+            _ if self.takes_line() && !self.takes_profile_line() => {
+                self.summing.areas.drawing.as_ref()
+            }
             _ => (self.drawing.as_ref()).filter(|_| self.takes_profile_line()),
         }
     }
@@ -556,13 +559,14 @@ impl Analysing {
     pub fn drawing(&mut self) -> &mut Option<Measuring> {
         match self.tool {
             Tool::Profile | Tool::Sections => &mut self.drawing,
-            _ => &mut self.summing.drawing,
+            _ => &mut self.summing.areas.drawing,
         }
     }
 
-    /// All that has been drawn.
-    pub fn drawings(&mut self) -> [&mut Option<Measuring>; 2] {
-        [&mut self.drawing, &mut self.summing.drawing]
+    /// The finished outlines of the tool in use, when it takes any.
+    pub fn areas(&self) -> Option<&Areas> {
+        let takes_outlines = self.takes_line() && !self.takes_profile_line();
+        takes_outlines.then_some(&self.summing.areas)
     }
 
     /// What is drawn of the area to keep in a new file, while a tool that makes one is in use.
@@ -578,7 +582,8 @@ impl Analysing {
     pub fn draw(&mut self) {
         match self.tool {
             Tool::Profile | Tool::Sections => self.drawing = Some(Measuring::new(Kind::Length)),
-            _ => self.summing.draw(),
+            Tool::Volume => self.summing.areas.start("Pile"),
+            _ => self.summing.areas.start("Area"),
         }
     }
 
@@ -741,7 +746,8 @@ impl Analysing {
             self.flowing.rest();
             actions.push(Action::ShowChart(self.has_chart()));
         }
-        if self.tool != before && self.takes_line() && self.drawing().is_none() {
+        let has_areas = self.areas().is_some_and(|areas| !areas.is_empty());
+        if self.tool != before && self.takes_line() && self.drawing().is_none() && !has_areas {
             actions.push(Action::Draw);
         }
         ui.separator();

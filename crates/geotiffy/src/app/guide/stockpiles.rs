@@ -4,9 +4,9 @@ use eframe::egui::Ui;
 use geotiffy_core::LayerId;
 
 use super::super::analysing::Analysing;
+use super::super::areas::{Areas, save_button};
 use super::super::layers::{Action, PolygonsFor, note, warning};
 use super::super::making::Around;
-use super::super::measuring::Measuring;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
 use super::super::sources::Candidate;
@@ -24,8 +24,12 @@ const TITLES: [&str; 4] = [
 #[derive(Clone, Copy, PartialEq)]
 enum Piles {
     Layer(LayerId),
+    /// On the map.
     Drawn,
 }
+
+/// The step where the piles are chosen or drawn.
+const PILES: usize = 1;
 
 #[derive(Default)]
 pub struct Stockpiles {
@@ -34,6 +38,8 @@ pub struct Stockpiles {
     piles: Option<Piles>,
     /// The layer whose column with the names has been looked for.
     named: Option<LayerId>,
+    /// They were being drawn a moment ago.
+    was_drawing: bool,
     /// A step has asked for a file, which is taken as its answer.
     pub asks_for_file: bool,
 }
@@ -51,6 +57,13 @@ impl Stockpiles {
         is_asked
     }
 
+    /// Those drawn have been saved as a layer.
+    pub fn saved(&mut self, layer: LayerId) {
+        if self.piles == Some(Piles::Drawn) {
+            self.piles = Some(Piles::Layer(layer));
+        }
+    }
+
     /// The surface: the chosen one, or else the only layer that shows heights.
     fn surface<'a, 'b>(&self, rasters: &'a [Candidate<'b>]) -> Option<&'a Candidate<'b>> {
         let chosen = (rasters.iter()).find(|it| Some(it.layer()) == self.surface);
@@ -59,10 +72,12 @@ impl Stockpiles {
         chosen.or(only)
     }
 
-    /// The piles: those chosen, or else the only layer with polygons.
-    fn piles(&self, layers: &[PolygonLayer], drawing: Option<&Measuring>) -> Option<Piles> {
+    /// The piles: those chosen, or else the only layer with polygons, or else those that the tool "Volume" drew.
+    fn piles(&self, layers: &[PolygonLayer], areas: &Areas) -> Option<Piles> {
         match self.piles {
-            Some(Piles::Drawn) if drawing.is_some() => return Some(Piles::Drawn),
+            Some(Piles::Drawn) if areas.drawing.is_some() || !areas.is_empty() => {
+                return self.piles;
+            }
             Some(Piles::Layer(layer)) if layers.iter().any(|it| it.layer == layer) => {
                 return self.piles;
             }
@@ -70,6 +85,7 @@ impl Stockpiles {
         }
         match layers {
             [only] => Some(Piles::Layer(only.layer)),
+            [] if !areas.is_empty() => Some(Piles::Drawn),
             _ => None,
         }
     }
@@ -86,7 +102,7 @@ impl Stockpiles {
         let rasters = around.rasters;
         let surface = self.surface(rasters);
         let mut answers = vec![surface.map(|it| it.name.to_owned())];
-        let piles = self.piles(around.polygons, analysing.summing.drawing.as_ref());
+        let piles = self.piles(around.polygons, &analysing.summing.areas);
         // What is the matter with them, when something is.
         let mut unread = None;
         answers.push(match piles {
@@ -114,10 +130,10 @@ impl Stockpiles {
             }
             Some(Piles::Drawn) => {
                 analysing.summing.measure_within(Within::Drawn);
-                let drawing = analysing.summing.drawing.as_ref();
-                drawing
-                    .filter(|it| it.shape().is_some() && !it.crosses_itself())
-                    .map(|_| "One, drawn on the map".to_owned())
+                match analysing.summing.areas.len() {
+                    0 => None,
+                    count => Some(format!("{count}, drawn on the map")),
+                }
             }
             None => None,
         });
@@ -133,11 +149,19 @@ impl Stockpiles {
             .is_some();
         answers.push(measured.then(|| summing.piles_measured_from()));
 
+        let is_drawing = piles == Some(Piles::Drawn) && analysing.summing.areas.drawing.is_some();
+        if is_drawing {
+            // The next pile can be drawn at once.
+            steps.stay_at(PILES);
+        } else if self.was_drawing {
+            steps.go_on();
+        }
+        self.was_drawing = is_drawing;
         let open = steps.open(&TITLES, &answers);
         let mut goes_on = false;
         steps.show(ui, &TITLES, &answers, |ui| match (open, subject) {
             (0, _) | (_, None) => goes_on = self.show_surface(ui, surface, rasters, actions),
-            (1, _) => {
+            (PILES, _) => {
                 goes_on = self.show_piles(ui, piles, analysing, around.polygons, actions);
                 if let Some(problem) = unread {
                     problem.show(ui);
@@ -158,11 +182,19 @@ impl Stockpiles {
                 let wanted = wanted.as_ref().and_then(|it| it.as_ref().ok());
                 if let Some((volumes, report)) = wanted.and_then(|it| summing.piles_measured(it)) {
                     show_piles(ui, volumes, report, summing.table(), actions);
+                    if piles == Some(Piles::Drawn) {
+                        save_button(ui, "Save the outlines as a layer", actions);
+                    }
                 }
             }
         });
         if goes_on {
             steps.go_on();
+        }
+        if is_drawing && steps.open(&TITLES, &answers) != PILES {
+            // The user has gone to another step, and does not draw on.
+            analysing.summing.areas.stop();
+            self.was_drawing = false;
         }
     }
 
@@ -208,7 +240,7 @@ impl Stockpiles {
         &mut self,
         ui: &mut Ui,
         piles: Option<Piles>,
-        analysing: &Analysing,
+        analysing: &mut Analysing,
         layers: &[PolygonLayer],
         actions: &mut Vec<Action>,
     ) -> bool {
@@ -223,39 +255,22 @@ impl Stockpiles {
             name(&choice, &format!("Piles {}", layer.name));
             if choice.clicked() {
                 self.piles = Some(of_layer);
+                analysing.summing.areas.stop();
                 is_chosen = true;
             }
         }
-        let drawing = (analysing.summing.drawing.as_ref()).filter(|_| piles == Some(Piles::Drawn));
+        let has_drawn = piles == Some(Piles::Drawn);
         ui.horizontal_wrapped(|ui| {
-            let text = match drawing {
-                Some(drawing) if drawing.is_finished() => "Draw again",
-                _ => "Draw one",
-            };
-            let is_drawing = drawing.is_some_and(|it| !it.is_finished());
-            if ui
-                .add_enabled(!is_drawing, eframe::egui::Button::new(text))
-                .clicked()
-            {
+            if !has_drawn && ui.button("Draw on the map").clicked() {
                 self.piles = Some(Piles::Drawn);
                 actions.push(Action::Draw);
-                is_chosen = true;
             }
             let hint = "Polygons, as GeoJSON, a Shapefile, a GeoPackage, KML or KMZ";
             self.open_button(ui, hint, actions);
         });
-        match drawing {
-            Some(drawing) if !drawing.is_finished() => note(
-                ui,
-                "Click around the pile on the map, and double-click or press Enter to finish.",
-            ),
-            Some(drawing) if drawing.crosses_itself() => {
-                warning(ui, "The outline crosses itself. Draw it again.");
-            }
-            Some(drawing) if drawing.shape().is_none() => {
-                warning(ui, "An outline takes three corners or more. Draw it again.");
-            }
-            _ => {}
+        if has_drawn {
+            ui.separator();
+            analysing.summing.show_areas(ui, actions);
         }
         is_chosen
     }

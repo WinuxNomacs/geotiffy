@@ -389,8 +389,8 @@ Expect no crash, an empty log, and pictures like those of Windows, with sharp te
 list "Tool:" (`tools.png`, under headings), and searches it (`tools-found.png`: what the map has no layer for is grey, last, and says what it needs once).
 
 The six jobs of a surveyor: `make_jobs.py <folder>` (run with the Python of `crates/python/.venv`) writes synthetic files and a project for each,
-and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `change`, `ground`, `cad`, `page`) does one and counts
-its clicks, fields and named files. `stockpiles` goes by the panel "Job" (`jobs.png`, `asked.png`). Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
+and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `drawn`, `change`, `ground`, `cad`, `page`) does one and counts
+its clicks, fields and named files. `stockpiles` goes by the panel "Job" (`jobs.png`, `asked.png`), and `drawn` draws two piles in it (`drawn.png`, `measured.png`) and saves them as a layer (`saved.png`, `outlines.gpkg`). Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
 looked for only in the script's own program. The counts before the interface changed are in `upcoming-changes.md`.
 
 ## Linux

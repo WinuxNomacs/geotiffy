@@ -6,6 +6,7 @@ use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result, printable};
 use crate::features::{self, Entry, Features, PointTable, ShapeKind};
 use crate::identify::number_text;
+use crate::job::OnProgress;
 use crate::package::Contents;
 use crate::placed::Area;
 use crate::raster::Window;
@@ -74,6 +75,12 @@ impl Outlines {
                 file.display()
             ))
         })
+    }
+
+    /// Writes them as a new file of the kind its name ends in, with their names in the column `name`. Returns how many
+    /// there are.
+    pub fn save(&self, result: &Path, overwrite: bool, on_progress: OnProgress) -> Result<usize> {
+        Features::of_outlines(self)?.save(result, None, None, overwrite, on_progress)
     }
 
     /// The polygons of features that have been read, in `crs`. They are called what the column `field` says, or else by

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
-    LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shape,
-    Shift, StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones,
+    LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shift,
+    StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones,
     height_ratio,
 };
 
@@ -17,11 +17,12 @@ pub mod piles;
 
 use crate::lineup::describe;
 
+use super::areas::Areas;
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
 use super::making::{Around, field};
-use super::measuring::{Kind as Drawing, Measuring, area_text};
+use super::measuring::area_text;
 use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::status::number_text;
@@ -102,7 +103,7 @@ impl Inside {
             Inside::Nowhere => "None",
             Inside::LayerPolygons => "The polygons of a layer",
             Inside::Polygons => "The polygons of a file",
-            Inside::Outline => "A drawn outline",
+            Inside::Outline => "Drawn outlines",
             Inside::Layer => "The values of a layer",
             Inside::Everything => "Everything",
         }
@@ -308,7 +309,7 @@ pub struct AreasWritten {
 pub struct Reported {
     source: Source,
     band: usize,
-    shapes: Shapes,
+    pub shapes: Shapes,
     against: Against,
     level: f64,
     other: Option<(Source, usize)>,
@@ -414,8 +415,8 @@ pub struct Summing {
     polygons: PolygonChoice,
     /// The column with the names of the polygons.
     names: Option<String>,
-    /// The outline.
-    pub drawing: Option<Measuring>,
+    /// The outlines drawn on the map.
+    pub areas: Areas,
     /// In tonnes for each cubic metre, as typed.
     density: String,
     running: Option<Running>,
@@ -488,7 +489,7 @@ impl Summing {
             other: Pick::default(),
             polygons: PolygonChoice::default(),
             names: None,
-            drawing: None,
+            areas: Areas::default(),
             density: String::new(),
             running: None,
             found: None,
@@ -513,10 +514,43 @@ impl Summing {
         self.unchanged == Inside::Outline
     }
 
-    pub fn draw(&mut self) {
-        // The numbers would seem to be about the new outline.
+    /// Keeps an outline that has just been finished on the map. Returns whether there is one more.
+    pub fn settle_areas(&mut self) -> bool {
+        let is_more = self.areas.settle();
+        if is_more {
+            self.forget_drawn();
+        }
+        is_more
+    }
+
+    /// The outlines are others now, and the numbers would seem to be about them.
+    fn forget_drawn(&mut self) {
         self.found.take_if(|(about, _)| about.is_drawn);
-        self.drawing = Some(Measuring::new(Drawing::Area));
+    }
+
+    /// The outlines drawn on the map, to be changed.
+    pub fn show_areas(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        if self.areas.show(ui, actions) {
+            self.forget_drawn();
+        }
+    }
+
+    /// Takes the polygons of a layer, which has the outlines `saved`, in place of those drawn. Returns whether it does: not
+    /// when others have been drawn since.
+    pub fn take_saved(&mut self, layer: LayerId, saved: &Outlines) -> bool {
+        let drawn = self.areas.outlines(None);
+        if drawn.is_none_or(|drawn| drawn.list != saved.list) {
+            return false;
+        }
+        self.areas.clear();
+        self.polygons.choose(layer);
+        self.names = Some("name".to_owned());
+        for inside in [&mut self.zones, &mut self.volume, &mut self.unchanged] {
+            if *inside == Inside::Outline {
+                *inside = Inside::LayerPolygons;
+            }
+        }
+        true
     }
 
     /// The polygons that make zones, or that volumes are measured in.
@@ -695,29 +729,13 @@ impl Summing {
                 }
                 None
             }
-            Inside::Outline => match &self.drawing {
-                Some(drawing) if drawing.is_finished() => {
-                    if ui.button("Draw again").clicked() {
-                        actions.push(Action::Draw);
-                    }
-                    if drawing.crosses_itself() {
-                        warning(ui, "The outline crosses itself.");
-                    }
-                    match drawing.shape() {
-                        Some(_) => None,
-                        None => Some("An outline takes three corners or more"),
-                    }
+            Inside::Outline => {
+                if before != inside && self.areas.is_empty() {
+                    actions.push(Action::Draw);
                 }
-                Some(_) => {
-                    Some("Click around it on the map, and double-click or press Enter to finish.")
-                }
-                None => {
-                    if ui.button("Draw an outline").clicked() || before != inside {
-                        actions.push(Action::Draw);
-                    }
-                    Some("Draw an outline on the map first")
-                }
-            },
+                self.show_areas(ui, actions);
+                self.areas.missing()
+            }
             Inside::Layer | Inside::Everything | Inside::Nowhere => None,
         }
     }
@@ -733,13 +751,7 @@ impl Summing {
                 polygons: self.polygons.file.clone()?,
                 names: self.names.clone(),
             }),
-            Inside::Outline => match self.drawing.as_ref()?.shape()? {
-                Shape::Polygons(polygons) => {
-                    let polygon = polygons.into_iter().next()?;
-                    Some(Shapes::Drawn(Outlines::one(polygon, map.cloned())))
-                }
-                Shape::Area(_) => None,
-            },
+            Inside::Outline => Some(Shapes::Drawn(self.areas.outlines(map)?)),
             Inside::Layer | Inside::Everything | Inside::Nowhere => None,
         }
     }
@@ -1005,6 +1017,7 @@ impl Summing {
         else {
             return;
         };
+        self.areas.stop();
         let report = shapes.clone();
         let report = report.and_then(|shapes| self.wanted(subject, rasters, shapes).ok());
         let report = report.map(Arc::new);

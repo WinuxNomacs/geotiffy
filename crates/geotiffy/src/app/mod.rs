@@ -1,6 +1,7 @@
 mod about;
 mod about_file;
 mod analysing;
+mod areas;
 mod background;
 mod basemaps;
 mod bookmarks;
@@ -397,6 +398,9 @@ struct App {
     copied_features: Option<feature_copying::CopiedFeatures>,
     /// A new vector layer being made, from "New layer".
     making_layer: Option<new_layer::MakingLayer>,
+    saving_outlines: Option<areas::SavingOutlines>,
+    /// The file that the drawn outlines were written to, until it is a layer, and what it holds.
+    outlines_saved: Option<(PathBuf, geotiffy_core::Outlines)>,
     /// The files of new layers, which open in the panel "Edit".
     edit_when_opened: Vec<PathBuf>,
     /// The user has said that the window may close.
@@ -660,6 +664,8 @@ impl App {
             after_saving: None,
             copied_features: None,
             making_layer: None,
+            saving_outlines: None,
+            outlines_saved: None,
             edit_when_opened: Vec::new(),
             may_close: false,
             choosing_polygons: None,
@@ -1136,6 +1142,7 @@ impl App {
         self.receive_vector_jobs(context);
         self.receive_saved_features(context);
         self.receive_new_layer();
+        self.receive_outlines();
         self.receive_overviews(context);
         self.receive_edits(context);
         self.receive_feature_edits(context);
@@ -1525,9 +1532,10 @@ impl App {
             if let Some(drawing) = &mut self.editing.drawing {
                 drawing.move_to(old, crs);
             }
-            for drawing in self.analysing.drawings().into_iter().flatten() {
+            if let Some(drawing) = &mut self.analysing.drawing {
                 drawing.move_to(old, crs);
             }
+            self.analysing.summing.areas.move_to(old, crs);
             let identified = self.identified.take();
             self.identified = identified.and_then(|it| it.moved(old, crs));
         }
@@ -1934,6 +1942,7 @@ impl App {
                     open_dialog::ask_where_to_save(dialog, "Save as DXF", &folders)
                 });
             }
+            Action::SaveOutlines => self.ask_where_to_save_outlines(context, frame),
             Action::SaveReport(reported) => {
                 let mut dialog = rfd::FileDialog::new()
                     .set_file_name(saving::possible_name(&reported.name))
@@ -2109,9 +2118,8 @@ impl App {
         });
         self.division = None;
         self.editing.drawing = None;
-        for drawing in self.analysing.drawings() {
-            *drawing = None;
-        }
+        self.analysing.drawing = None;
+        self.analysing.summing.areas.clear();
         self.identified = None;
     }
 

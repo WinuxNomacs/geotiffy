@@ -13,6 +13,7 @@ use gdal::vector::{
 use gdal::{Dataset, GdalOpenFlags};
 
 use crate::crs::Crs;
+use crate::cut::Outlines;
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::job::{OnProgress, report};
@@ -831,6 +832,32 @@ fn open_with(
     Ok(reading.finish())
 }
 
+impl Features {
+    /// Features made in memory: one for each outline, with its name in the column `name`.
+    pub(crate) fn of_outlines(outlines: &Outlines) -> Result<Features> {
+        let mut reading = Reading::empty();
+        reading.found.info.crs = outlines.crs.clone();
+        for outline in &outlines.list {
+            for polygon in &outline.polygons {
+                reading.add_made(ShapeKind::Polygon, polygon)?;
+            }
+            let has_polygons = !outline.polygons.is_empty();
+            reading.kinds[ShapeKind::Polygon as usize] += usize::from(has_polygons);
+            reading.without_place += usize::from(!has_polygons);
+            let shapes = reading.found.shapes.len() as u32;
+            reading.found.ends.push(shapes);
+        }
+        let mut features = reading.finish();
+        features.info.columns = vec![Column {
+            name: "name".to_owned(),
+            holds: Holds::Text,
+        }];
+        let names = outlines.list.iter().map(|it| Some(it.name.as_str().into()));
+        features.entries = vec![Entries::Text(names.collect()).into()];
+        Ok(features)
+    }
+}
+
 /// The shapes of one feature made in memory: the kind of each, and its rings.
 #[cfg(test)]
 pub(crate) type Shapes = Vec<(ShapeKind, Vec<Vec<(f64, f64)>>)>;
@@ -896,16 +923,7 @@ impl Features {
         reading.found.info.crs = crs;
         for shapes in features {
             for (kind, rings) in shapes {
-                for ring in rings {
-                    let found = &mut reading.found;
-                    found.corners.extend(ring);
-                    // As the reader of files closes outlines.
-                    if *kind == ShapeKind::Polygon && ring.first() != ring.last() {
-                        found.corners.push(ring[0]);
-                    }
-                    found.rings.push(found.corners.len() as u32);
-                }
-                reading.end_shape(*kind).unwrap();
+                reading.add_made(*kind, rings).unwrap();
                 reading.kinds[*kind as usize] += 1;
             }
             reading.without_place += usize::from(shapes.is_empty());
@@ -999,6 +1017,20 @@ impl Reading {
             kinds: [0; 3],
             without_place: 0,
         }
+    }
+
+    /// Adds a shape that comes from no file.
+    fn add_made(&mut self, kind: ShapeKind, rings: &[Vec<(f64, f64)>]) -> Result<()> {
+        for ring in rings {
+            let found = &mut self.found;
+            found.corners.extend(ring);
+            // As the reader of files closes outlines.
+            if kind == ShapeKind::Polygon && ring.first() != ring.last() {
+                found.corners.extend(ring.first());
+            }
+            found.rings.push(found.corners.len() as u32);
+        }
+        self.end_shape(kind)
     }
 
     fn add(&mut self, feature: &gdal::vector::Feature) -> Result<()> {
