@@ -643,6 +643,15 @@ class LinedUp:
 
 
 @dataclass(frozen=True)
+class TakenOff:
+    """What was taken off a surface to get the bare ground."""
+
+    pixels: int
+    empty: int
+    """Those of them that have no data now."""
+
+
+@dataclass(frozen=True)
 class Damage:
     """A block that cannot be read, or whose checksum is wrong."""
 

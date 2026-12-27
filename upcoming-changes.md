@@ -1446,6 +1446,30 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
   (`today` in `made_by.rs`, through GDAL's `VSILocalTime`).
 - **Done and merged on 2026-12-26:** 1747 tests on Windows and 1744 on Linux, and 262 and 274 in Python. Not tried on macOS.
 
+### Plan of part 4: bare ground, CAD, and a page for the client (2026-12-26)
+
+Three jobs that share little, so each is a branch of its own, tested and merged before the next. In the order in which one feeds the next: contours
+are drawn of the bare ground, and the page shows them.
+
+1. **"Clean to bare ground"** (branch `surveyor-interface-4-ground`): 1 "The surface", 2 "What stands on it" (the widest building, and how high above the
+   ground; the rest under "More"; "Find it"), 3 "Correct it" (what was found is red on the map; the brush marks more or takes marks away, with undo),
+   4 "The ground" (filled from the ground around, or no data; one file).
+   - The mask is a layer in a folder for temporary files, painted with the brush of the panel "Edit". It is no file to name or look after: it goes
+     when the ground is written or the job starts over, projects leave it out, and the panel says that it is lost when Geotiffy closes.
+     "Save as" in the panel "Edit" keeps it for those who want it.
+   - In the engine, writing the ground is one step (`bare_ground.rs`): also `geotiffy ground` and `raster.bare_ground`. A wood too wide to fill from its
+     edges has no data in its middle; filling with "Edit" leaves the height of its trees there.
+2. **"Contours and sections for CAD"** (branch `surveyor-interface-4-cad`): 1 "The ground", 2 "The contours" (every so many metres, suggested; index lines and tiny
+   rings under "More"; "Write the contours", DXF first), 3 "The sections" (may be left out: a line drawn on the map, every so many metres and so wide), whose
+   DXF is written. Both are the tools "Contours" and "Sections across a line".
+3. **"Make a page to print"** (branch `surveyor-interface-4-page`): 1 "What it shows" (the view of the map, or the whole of a layer), 2 "What it says" (title, and
+   a line for the client and the site), 3 "The paper" (A4 or A3, or Letter and Tabloid where the region uses them; the scale: round, or as the map is seen), 4 "The page": a new
+   layout with map, title, legend, scale bar, north arrow and the coordinate system in place, exported as PDF, or opened in "Layouts" to change it.
+
+**What is built:**
+- *Item 1, in the engine, on the command line and in Python:* built and tested on Windows. Tests in `core/tests/ground.rs`, `command_line.rs` and
+  `test_tools.py`. Next: the job in the window.
+
 ### How it is judged
 
 - For each job: from an empty map to the file handed over, count the clicks and the fields that must be filled in, before and after.

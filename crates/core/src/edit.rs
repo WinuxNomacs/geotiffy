@@ -443,9 +443,31 @@ impl Editing {
 
     /// Changes pixels. When it fails or is stopped, everything is as it was.
     pub fn edit(&mut self, edit: &Edit, on_progress: OnProgress) -> Result<Edited> {
+        self.edit_where(edit, None, on_progress)
+    }
+
+    /// Changes the pixels that an open raster marks, which can have edits of its own. `edit` names its file in its spot.
+    pub(crate) fn edit_marked(
+        &mut self,
+        edit: &Edit,
+        marks: &Raster,
+        on_progress: OnProgress,
+    ) -> Result<Edited> {
+        self.edit_where(edit, Some(marks), on_progress)
+    }
+
+    fn edit_where(
+        &mut self,
+        edit: &Edit,
+        marks: Option<&Raster>,
+        on_progress: OnProgress,
+    ) -> Result<Edited> {
         self.check_is_same()?;
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
-        let (mut window, mut chosen) = self.spot(&edit.spot, &reader.file)?;
+        let (mut window, mut chosen) = match marks {
+            Some(marks) => marked(&reader.file, marks)?,
+            None => self.spot(&edit.spot, &reader.file)?,
+        };
         let bands = self.bands(&reader.file, &edit.bands)?;
         if let Some(mut retouch) = self.retouch(edit, window, &reader.file, &bands)? {
             let mut start = 0.0;
@@ -1391,7 +1413,7 @@ impl Editing {
                 return Ok((pixel, None));
             }
             Spot::Inside(cut) => cut,
-            Spot::Marked { file: marks } => return marked(file, marks),
+            Spot::Marked { file: marks } => return marked(file, &Raster::open(marks)?),
             Spot::Stroke { line, crs, radius } => {
                 let is_real = |value: &f64| value.is_finite();
                 let points = line.iter().flat_map(|point| [point.0, point.1]);
@@ -1466,11 +1488,10 @@ impl Editing {
     }
 }
 
-/// The pixels of `file` that the first band of the file `marks` marks, read a few rows at a time, and the window around them.
-fn marked(file: &Raster, marks: &Path) -> Result<(Window, Option<Chosen>)> {
-    let other = Raster::open(marks)?;
+/// The pixels of `file` that the first band of `other` marks, read a few rows at a time, and the window around them.
+fn marked(file: &Raster, other: &Raster) -> Result<(Window, Option<Chosen>)> {
     other.number_band(1)?;
-    let plan = crate::task::values_together(&[(file, 1), (&other, 1)], true)?;
+    let plan = crate::task::values_together(&[(file, 1), (other, 1)], true)?;
     let values = plan.computed.as_ref().expect("they are always computed");
     let width = plan.window.width;
     let mut runs = Vec::new();
@@ -1500,7 +1521,7 @@ fn marked(file: &Raster, marks: &Path) -> Result<(Window, Option<Chosen>)> {
     if runs.is_empty() {
         return Err(Error::new(format!(
             "{} marks none of the pixels",
-            name_of(marks)
+            name_of(&other.info().path)
         )));
     }
     let west = runs.iter().map(|run| run.1).min().unwrap_or_default();

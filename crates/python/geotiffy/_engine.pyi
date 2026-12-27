@@ -14,6 +14,7 @@ __all__ = [
     "SavedCopy",
     "VectorEdits",
     "around",
+    "bare_ground",
     "basemap",
     "basemaps",
     "between",
@@ -463,6 +464,18 @@ def not_ground(
     options: _Options,
     progress: _Progress | None,
 ) -> str | None: ...
+def bare_ground(
+    raster: Raster,
+    result: str,
+    marks: _Source | None,
+    filter: tuple[float, float, float, float, float],
+    fills: bool,
+    smoothing: int | None,
+    band: int,
+    overwrite: bool,
+    record: bool,
+    progress: _Progress | None,
+) -> tuple[int, int]: ...
 def colours(raster: Raster, result: str, look: _Look, options: _Options, progress: _Progress | None) -> str | None: ...
 def contours(
     raster: Raster,

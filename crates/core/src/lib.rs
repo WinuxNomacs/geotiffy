@@ -6,6 +6,7 @@ mod accuracy;
 mod areas;
 mod around;
 mod atlas;
+mod bare_ground;
 mod basemap;
 mod bookmark;
 mod canvas;
@@ -119,6 +120,7 @@ mod zones;
 pub use accuracy::{Accuracy, MissingGrid, accuracy};
 pub use around::{FARTHEST_AROUND, Statistic};
 pub use atlas::{AtlasPage, AtlasPages};
+pub use bare_ground::{BareGround, Standing, TakenOff, Under, write_bare_ground};
 pub use basemap::{Basemap, Corner, FINEST_LEVEL, MOST_TILES, Piece, Service, TileNumber, Tiles};
 pub use bookmark::Bookmark;
 pub use change::{

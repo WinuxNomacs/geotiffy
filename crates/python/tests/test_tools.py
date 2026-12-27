@@ -875,7 +875,22 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
         assert 380 <= edited.pixels <= 400
         # Filled from around, the nearer counting more, which is near the plane but not on it.
         assert np.abs(edit.view().read() - ground).max() < 0.2
+        edit.save_as(tmp_path / "edited.tif")
         edit.close()
+
+    # The same in one step.
+    taken_off = raster.bare_ground(tmp_path / "ground.tif", not_ground=tmp_path / "mask.tif")
+    assert taken_off == geotiffy.TakenOff(pixels=edited.pixels, empty=0)
+    bare = geotiffy.open(tmp_path / "ground.tif").read()
+    assert np.array_equal(bare, geotiffy.open(tmp_path / "edited.tif").read())
+    assert raster.bare_ground(tmp_path / "found.tif", record=True) == taken_off
+    assert np.array_equal(bare, geotiffy.open(tmp_path / "found.tif").read())
+    left = raster.bare_ground(tmp_path / "empty.tif", not_ground=geotiffy.open(tmp_path / "mask.tif"), fill=False)
+    assert left.pixels == left.empty == edited.pixels
+    with pytest.raises(ValueError, match="smoothing is for what is filled"):
+        raster.bare_ground(tmp_path / "no.tif", fill=False, smoothing=3)
+    with pytest.raises(geotiffy.Error, match="nothing stands out"):
+        raster.bare_ground(tmp_path / "no.tif", threshold=10)
 
     # Every setting reaches the engine.
     raster.not_ground(tmp_path / "other.tif", window=30, slope=30, threshold=3, scalar=0.5, cell=2, record=True)

@@ -125,6 +125,8 @@ enum Command {
     Around(around::Arguments),
     /// Make a new GeoTIFF file that marks what stands above the ground, such as buildings and trees, with 1
     NotGround(not_ground::Arguments),
+    /// Make a new file with the bare ground: a surface without what stands on it, such as buildings and trees
+    Ground(not_ground::TakingOff),
     /// Make a new GeoTIFF file in colour, as a style shows another file
     Colours(terrain::Colouring),
     /// Draw lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage or a DXF drawing
@@ -253,6 +255,7 @@ fn main() -> ExitCode {
         Some(Command::Terrain(arguments)) => terrain::survey(&arguments),
         Some(Command::Around(arguments)) => around::run_around(&arguments),
         Some(Command::NotGround(arguments)) => not_ground::run_not_ground(&arguments),
+        Some(Command::Ground(arguments)) => not_ground::run_ground(&arguments),
         Some(Command::Colours(arguments)) => terrain::colour(&arguments),
         Some(Command::Contours(arguments)) => terrain::contour(&arguments),
         Some(Command::Polygons(arguments)) => compute::polygonize(&arguments),

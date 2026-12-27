@@ -155,7 +155,7 @@ mod _engine {
     use super::editing::{Editing, SavedCopy};
     #[pymodule_export]
     use super::making::{
-        around, build_overviews, calculate, change_areas, colours, contours, convert,
+        around, bare_ground, build_overviews, calculate, change_areas, colours, contours, convert,
         distance_to_cells, index_formula, join, line_up, live, not_ground, polygons, reclassify,
         sieve, terrain,
     };

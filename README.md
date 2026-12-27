@@ -105,7 +105,8 @@ geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nod
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position, *-curvature
 geotiffy around median ground.tif smooth.tif --within 5   # or mean, lowest, highest, range, spread, most-common
-geotiffy not-ground dsm.tif mask.tif                   # marks buildings and trees with 1; then: edit dsm.tif ground.tif --marked-by mask.tif --fill
+geotiffy ground dsm.tif ground.tif                      # the bare ground: the surface without buildings and trees
+geotiffy not-ground dsm.tif mask.tif                   # marks them with 1, to correct first; then: ground dsm.tif ground.tif --not-ground mask.tif
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
