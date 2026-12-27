@@ -13,7 +13,7 @@ use super::panels::name;
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
 use super::views::Split;
-use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, labels, measuring};
+use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, guide, labels, measuring};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
@@ -78,8 +78,11 @@ impl App {
             || !self.waiting_live.is_empty()
             || self.loading_project.is_some();
         if self.map.layers().is_empty() && !is_opening {
-            let chosen = show_hint(&context, window, &self.recent);
-            self.waiting.extend(chosen);
+            match show_hint(&context, window, &self.recent) {
+                Some(Hinted::File(file)) => self.waiting.push_back(file),
+                Some(Hinted::Job(job)) => self.starting = Some(job),
+                None => {}
+            }
         }
         self.show_tools(&context, window, frame);
         let credits = self.show_credits(&context, window);
@@ -779,6 +782,14 @@ impl App {
                 .clicked()
         };
         ui.menu_button("File", |ui| self.show_file_menu(ui, frame));
+        let jobs = ui.menu_button("Jobs", |ui| {
+            if let Some(job) = guide::choose(ui) {
+                self.starting = Some(job);
+                ui.close();
+            }
+        });
+        let hint = "What surveyors do most, step by step";
+        jobs.response.on_hover_text(hint);
         ui.separator();
         let all = self.everything();
         let hint = "Show every layer whole (Home)";
@@ -947,12 +958,17 @@ impl App {
     }
 }
 
-/// What to do on an empty map, and the files opened last, to open one of them again. Returns the one chosen.
-fn show_hint(context: &egui::Context, window: Rect, recent: &[PathBuf]) -> Option<PathBuf> {
+/// What an empty map offers.
+enum Hinted {
+    File(PathBuf),
+    Job(guide::SurveyJob),
+}
+
+/// What to do on an empty map: the jobs, and the files opened last, to open one of them again. Returns the one chosen.
+fn show_hint(context: &egui::Context, window: Rect, recent: &[PathBuf]) -> Option<Hinted> {
     egui::Area::new(Id::unique("hint"))
         .fixed_pos(window.center())
         .pivot(egui::Align2::CENTER_CENTER)
-        .interactable(!recent.is_empty())
         .show(context, |ui| {
             let text =
                 RichText::new("Drop rasters, vector files or a project here, or choose File, Open")
@@ -961,12 +977,15 @@ fn show_hint(context: &egui::Context, window: Rect, recent: &[PathBuf]) -> Optio
                 .inner_margin(16.0)
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(text).extend());
+                    ui.add_space(12.0);
+                    ui.weak("Or start with a job:");
+                    let job = guide::choose(ui).map(Hinted::Job);
                     if recent.is_empty() {
-                        return None;
+                        return job;
                     }
                     ui.add_space(12.0);
                     ui.weak("Opened last:");
-                    show_recent(ui, recent)
+                    job.or(show_recent(ui, recent).map(Hinted::File))
                 })
                 .inner
         })

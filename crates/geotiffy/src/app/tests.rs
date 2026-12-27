@@ -27,6 +27,7 @@ mod editing;
 mod exporting;
 mod file_layers;
 mod groups;
+mod guide;
 mod indices;
 mod interpolating;
 mod layouts;

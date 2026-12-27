@@ -390,7 +390,7 @@ list "Tool:" (`tools.png`, under headings), and searches it (`tools-found.png`: 
 
 The six jobs of a surveyor: `make_jobs.py <folder>` (run with the Python of `crates/python/.venv`) writes synthetic files and a project for each,
 and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `change`, `ground`, `cad`, `page`) does one and counts
-its clicks, fields and named files. Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
+its clicks, fields and named files. `stockpiles` goes by the panel "Job" (`jobs.png`, `asked.png`). Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
 looked for only in the script's own program. The counts before the interface changed are in `upcoming-changes.md`.
 
 ## Linux

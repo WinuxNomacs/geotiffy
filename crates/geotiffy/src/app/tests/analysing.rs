@@ -213,7 +213,7 @@ fn a_chart_can_float_and_dock_anywhere() {
 }
 
 /// Opens the panel with one of the tools that make a new file.
-fn use_tool(window: &mut Window, layer: &str, tool: &str) {
+pub(super) fn use_tool(window: &mut Window, layer: &str, tool: &str) {
     analyse(window, layer);
     choose(window, "Tool:", tool);
 }
@@ -531,7 +531,7 @@ fn the_panel_for_charts_is_open_while_a_tool_has_one() {
     assert!(has_chart(&window));
 }
 
-fn hills() -> (TempDir, PathBuf) {
+pub(super) fn hills() -> (TempDir, PathBuf) {
     let corner = (500_000.0, 4_983_000.0);
     file(|path| test_files::write_hills(path, 32631, corner, (10.0, -10.0)))
 }
@@ -1071,7 +1071,7 @@ fn files_beside_a_new_shapefile_are_not_replaced_unasked() {
 }
 
 /// What the button in "Results" would save, saved without a dialog.
-fn save_sums(window: &mut Window, result: &Path) -> String {
+pub(super) fn save_sums(window: &mut Window, result: &Path) -> String {
     let context = window.ctx.clone();
     let app_now = app(window);
     let rasters = candidates(&app_now.map, &app_now.shown);

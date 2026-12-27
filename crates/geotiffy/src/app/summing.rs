@@ -13,6 +13,8 @@ use geotiffy_core::{
     height_ratio,
 };
 
+pub mod piles;
+
 use crate::lineup::describe;
 
 use super::files::InUse;
@@ -300,7 +302,9 @@ pub struct AreasWritten {
     pub crs: Option<Crs>,
 }
 
-/// What a report of the piles is made from. It is made when it is saved, since it reads the surface again for each base.
+/// What volumes are measured of, and what a report of the piles is made from. It is made when it is saved, since it reads the
+/// surface again for each base.
+#[derive(PartialEq)]
 pub struct Reported {
     source: Source,
     band: usize,
@@ -686,16 +690,8 @@ impl Summing {
                 };
                 // Another file or layer may not have that column.
                 self.names.take_if(|name| !polygons.columns.contains(name));
-                let is_named = !matches!(outlined, Outlined::Unchanged);
-                if is_named && !polygons.columns.is_empty() {
-                    let numbers = "Their numbers";
-                    let chosen = self.names.clone();
-                    choice(ui, "Names:", chosen.as_deref().unwrap_or(numbers), |ui| {
-                        ui.selectable_value(&mut self.names, None, numbers);
-                        for column in &polygons.columns {
-                            ui.selectable_value(&mut self.names, Some(column.clone()), column);
-                        }
-                    });
+                if !matches!(outlined, Outlined::Unchanged) {
+                    choose_names(ui, &mut self.names, &polygons.columns);
                 }
                 None
             }
@@ -880,6 +876,86 @@ impl Summing {
         self.show_progress(ui, Kind::Zones);
     }
 
+    /// The base that volumes are measured from.
+    fn choose_base(&mut self, ui: &mut Ui, subject: Subject, rasters: &[Candidate]) {
+        choice(ui, "Base:", self.against.name(), |ui| {
+            for against in Against::ALL {
+                ui.selectable_value(&mut self.against, against, against.name());
+            }
+        });
+        note(ui, self.against.about());
+        match self.against {
+            Against::Rim(_) => {}
+            Against::Level => {
+                let unit = subject.unit().map(|unit| format!(", in {unit}"));
+                let hint = format!("As the heights of the layer{}", unit.unwrap_or_default());
+                field(ui, "Height:", &mut self.level, "", &hint);
+            }
+            Against::Layer => {
+                self.choose_other(ui, "Base layer:", subject, rasters);
+            }
+        }
+    }
+
+    /// The height and the layer of the base, as chosen, or what is missing.
+    fn base<'a, 'b>(
+        &self,
+        subject: Subject,
+        rasters: &'a [Candidate<'b>],
+    ) -> Result<(f64, Option<Subject<'a, 'b>>), &'static str> {
+        match self.against {
+            Against::Rim(_) => Ok((0.0, None)),
+            Against::Level => {
+                let typed = self.level.trim().parse().ok();
+                let level = typed.filter(|level: &f64| level.is_finite());
+                Ok((level.ok_or("Type the height of the base")?, None))
+            }
+            Against::Layer => {
+                let own = Some(subject.raster.layer());
+                let raster = self.other.chosen(rasters, own);
+                let raster = raster.ok_or("There is no other layer")?;
+                let band = self.other.band(raster);
+                Ok((0.0, Some(Subject { raster, band })))
+            }
+        }
+    }
+
+    pub fn choose_density(&mut self, ui: &mut Ui) {
+        let hint = "Tonnes for each cubic metre, to give the tonnes too. Empty for none";
+        field(ui, "Density:", &mut self.density, "t/m³", hint);
+    }
+
+    /// As typed, or what is wrong with it.
+    fn density(&self) -> Result<Option<f64>, &'static str> {
+        let typed = self.density.trim();
+        if typed.is_empty() {
+            return Ok(None);
+        }
+        let density = (typed.parse().ok()).filter(|it: &f64| it.is_finite() && *it > 0.0);
+        let wrong = "Type the density as a number more than 0, in tonnes for each cubic metre, or leave it empty";
+        density.map(Some).ok_or(wrong)
+    }
+
+    /// What the volumes are to be measured of: with the base and the density as they are chosen, inside `shapes`.
+    fn wanted(
+        &self,
+        subject: Subject,
+        rasters: &[Candidate],
+        shapes: Shapes,
+    ) -> Result<Reported, &'static str> {
+        let (level, other) = self.base(subject, rasters)?;
+        Ok(Reported {
+            source: subject.raster.source.clone(),
+            band: subject.band,
+            shapes,
+            against: self.against,
+            level,
+            other: other.map(|it| (it.raster.source.clone(), it.band)),
+            density: self.density()?,
+            name: format!("{}-report.html", subject.about(Kind::Volume).name),
+        })
+    }
+
     pub fn show_volume(
         &mut self,
         ui: &mut Ui,
@@ -894,115 +970,71 @@ impl Summing {
             Inside::Polygons,
             Inside::Everything,
         ];
-        choice(ui, "Base:", self.against.name(), |ui| {
-            for against in Against::ALL {
-                ui.selectable_value(&mut self.against, against, against.name());
-            }
-        });
-        note(ui, self.against.about());
-        let mut missing = None;
-        let mut level = 0.0;
-        let mut other = None;
-        // Without an outline there are no heights along it.
+        self.choose_base(ui, subject, rasters);
         let mut all = &ALL[..];
-        match self.against {
-            Against::Rim(_) => {
-                all = &ALL[..3];
-                if self.volume == Inside::Everything {
-                    self.volume = Inside::Outline;
-                }
-            }
-            Against::Level => {
-                let unit = subject.unit().map(|unit| format!(", in {unit}"));
-                let hint = format!("As the heights of the layer{}", unit.unwrap_or_default());
-                field(ui, "Height:", &mut self.level, "", &hint);
-                let typed = self.level.trim().parse().ok();
-                match typed.filter(|level: &f64| level.is_finite()) {
-                    Some(typed) => level = typed,
-                    None => missing = Some("Type the height of the base"),
-                }
-            }
-            Against::Layer => {
-                other = self.choose_other(ui, "Base layer:", subject, rasters);
-                if other.is_none() {
-                    missing = Some("There is no other layer");
-                }
+        // Without an outline there are no heights along it.
+        if let Against::Rim(_) = self.against {
+            all = &ALL[..3];
+            if self.volume == Inside::Everything {
+                self.volume = Inside::Outline;
             }
         }
         let without = self.show_inside(ui, Outlined::Volume, all, around.polygons, actions);
-        if subject.unit().is_none() && subject.raster.info.crs.is_some() {
-            note(
-                ui,
-                "The file does not say what its heights are measured in. They count as metres.",
-            );
-        }
-        field(
-            ui,
-            "Density:",
-            &mut self.density,
-            "",
-            "Tonnes for each cubic metre, to give the tonnes too. Empty for none",
-        );
-        let density = match self.density.trim() {
-            "" => None,
-            typed => match typed
-                .parse()
-                .ok()
-                .filter(|it: &f64| it.is_finite() && *it > 0.0)
-            {
-                Some(density) => Some(density),
-                None => {
-                    missing = missing.or(Some("Type the density as a number more than 0, in tonnes for each cubic metre, or leave it empty"));
-                    None
-                }
-            },
-        };
-        if self.start_button(ui, Kind::Volume, without.or(missing)) {
+        note_unit(ui, subject);
+        self.choose_density(ui);
+        let base = self.base(subject, rasters);
+        let missing = without
+            .or(base.as_ref().err().copied())
+            .or(self.density().err());
+        if self.start_button(ui, Kind::Volume, missing) {
             let shapes = self.shapes(self.volume, around.map);
-            let band = subject.band;
-            let mut about = subject.about(Kind::Volume);
-            about.is_drawn = self.volume == Inside::Outline;
-            about.polygons = self.polygons_of(self.volume);
-            let other_source = other.map(|it| (it.raster.source.clone(), it.band));
-            about
-                .sources
-                .extend(other_source.clone().map(|(source, _)| source));
-            let against = self.against;
-            let report = shapes.clone().map(|shapes| {
-                Arc::new(Reported {
-                    source: subject.raster.source.clone(),
-                    band,
-                    shapes,
-                    against,
-                    level,
-                    other: other_source,
-                    density,
-                    name: format!("{}-report.html", about.name),
-                })
-            });
-            let open = subject.opener();
-            let other = other.map(|other| (other.opener(), other.band));
-            self.start(ui.ctx(), about, move |progress| {
-                let outlines = shapes.map(Shapes::outlines).transpose()?;
-                let other = match other {
-                    Some((open, band)) => Some((open()?, band)),
-                    None => None,
-                };
-                let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
-                let base = base_of(against, level, other_raster);
-                let (_in_use, raster) = open()?;
-                let found = raster.volumes(band, outlines.as_ref(), &base, &mut |done| {
-                    progress.report(done)
-                });
-                let found = unless_stopped(found)?;
-                Ok(found.map(|volumes| Found::Volumes {
-                    volumes,
-                    density,
-                    report,
-                }))
-            });
+            self.measure(ui.ctx(), subject, rasters, shapes);
         }
         self.show_progress(ui, Kind::Volume);
+    }
+
+    /// Measures the volumes inside `shapes`, or of everything, as the base and the density are chosen.
+    fn measure(
+        &mut self,
+        context: &egui::Context,
+        subject: Subject,
+        rasters: &[Candidate],
+        shapes: Option<Shapes>,
+    ) {
+        let (Ok((level, other)), Ok(density)) = (self.base(subject, rasters), self.density())
+        else {
+            return;
+        };
+        let report = shapes.clone();
+        let report = report.and_then(|shapes| self.wanted(subject, rasters, shapes).ok());
+        let report = report.map(Arc::new);
+        let band = subject.band;
+        let against = self.against;
+        let mut about = subject.about(Kind::Volume);
+        about.is_drawn = self.volume == Inside::Outline;
+        about.polygons = self.polygons_of(self.volume);
+        (about.sources).extend(other.map(|other| other.raster.source.clone()));
+        let open = subject.opener();
+        let other = other.map(|other| (other.opener(), other.band));
+        self.start(context, about, move |progress| {
+            let outlines = shapes.map(Shapes::outlines).transpose()?;
+            let other = match other {
+                Some((open, band)) => Some((open()?, band)),
+                None => None,
+            };
+            let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
+            let base = base_of(against, level, other_raster);
+            let (_in_use, raster) = open()?;
+            let found = raster.volumes(band, outlines.as_ref(), &base, &mut |done| {
+                progress.report(done)
+            });
+            let found = unless_stopped(found)?;
+            Ok(found.map(|volumes| Found::Volumes {
+                volumes,
+                density,
+                report,
+            }))
+        });
     }
 
     /// The water that is shown, when there is any.
@@ -1199,12 +1231,7 @@ impl Summing {
             "" => Some(0.0),
             text => (text.parse().ok()).filter(|it: &f64| it.is_finite() && *it >= 0.0),
         };
-        if after.unit().is_none() && after.raster.info.crs.is_some() {
-            note(
-                ui,
-                "The file does not say what its heights are measured in. They count as metres.",
-            );
-        }
+        note_unit(ui, after);
         let missing = match (before, ignore_below) {
             (None, _) => Some("There is no other layer"),
             (_, None) => Some("The changes to ignore are those smaller than a number, 0 or more"),
@@ -1511,6 +1538,31 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
             ui.label(*label);
             ui.label(value);
             ui.end_row();
+        }
+    });
+}
+
+/// Says so when the heights count as metres though the file does not say it.
+fn note_unit(ui: &mut Ui, subject: Subject) {
+    if subject.unit().is_none() && subject.raster.info.crs.is_some() {
+        note(
+            ui,
+            "The file does not say what its heights are measured in. They count as metres.",
+        );
+    }
+}
+
+/// The column that names the polygons, where they have any.
+fn choose_names(ui: &mut Ui, names: &mut Option<String>, columns: &[String]) {
+    if columns.is_empty() {
+        return;
+    }
+    let numbers = "Their numbers";
+    let chosen = names.clone();
+    choice(ui, "Names:", chosen.as_deref().unwrap_or(numbers), |ui| {
+        ui.selectable_value(names, None, numbers);
+        for column in columns {
+            ui.selectable_value(names, Some(column.clone()), column);
         }
     });
 }
@@ -1829,6 +1881,11 @@ fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>, typed: Option<
             "The layer does not say that it is in metres, so there are no tonnes.",
         );
     }
+    warn_of_gaps(ui, found);
+}
+
+/// Says so when a base is uncertain, since parts of an outline have no heights.
+fn warn_of_gaps(ui: &mut Ui, found: &Volumes) {
     // Less than half a percent does not matter.
     let has_gaps = |volume: &&Volume| volume.rim_with_data.is_some_and(|share| share < 0.995);
     let gaps: Vec<&Volume> = found.volumes.iter().filter(has_gaps).collect();

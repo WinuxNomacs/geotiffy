@@ -114,9 +114,13 @@ impl Pick {
         without: Option<LayerId>,
     ) {
         self.choose_layer(ui, label, rasters, without);
-        let Some(chosen) = self.chosen(rasters, without) else {
-            return;
-        };
+        if let Some(chosen) = self.chosen(rasters, without) {
+            self.choose_band(ui, band_label, chosen);
+        }
+    }
+
+    /// The band, where there are several.
+    pub fn choose_band(&mut self, ui: &mut Ui, band_label: &str, chosen: &Candidate) {
         if chosen.info.bands.len() > 1 {
             let mut band = self.band(chosen);
             choice(ui, band_label, &band_name(chosen.info, band), |ui| {
