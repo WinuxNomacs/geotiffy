@@ -337,9 +337,25 @@ fn now() -> String {
     )
 }
 
-/// The date of today, in UTC, as `2026-12-22`.
+/// The date of today where this computer is, as `2026-12-22`: a report made in the evening does not bear the date of tomorrow.
 pub(crate) fn today() -> String {
-    now()[..10].to_owned()
+    let seconds = (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |it| it.as_secs());
+    let mut local = std::mem::MaybeUninit::zeroed();
+    // SAFETY: GDAL reads the number of seconds and writes the parts of the date, both of which outlive the call. All of them are
+    // whole numbers or pointers, for which zeroes are valid when it writes nothing.
+    let local = unsafe {
+        gdal_sys::VSILocalTime(&(seconds as gdal_sys::time_t), local.as_mut_ptr());
+        local.assume_init()
+    };
+    match local.tm_mday {
+        // No date has a day 0: it could not be told.
+        0 => now()[..10].to_owned(),
+        day => format!(
+            "{:04}-{:02}-{day:02}",
+            local.tm_year + 1900,
+            local.tm_mon + 1
+        ),
+    }
 }
 
 /// The date so many days after 1970-01-01, in the Gregorian calendar (Howard Hinnant's `civil_from_days`).

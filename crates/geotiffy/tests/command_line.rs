@@ -3319,6 +3319,34 @@ fn zones_and_volumes_are_printed_in_three_ways() {
 }
 
 #[test]
+fn a_report_bears_the_date_where_the_computer_is() {
+    let (folder, path) = sample("sample.tif");
+    let points = folder.path().join("points.csv");
+    fs::write(&points, "name,x,y,z\nP1,500055,4982955,10.5\n").unwrap();
+    let date_in = |zone: &str| {
+        let report = folder.path().join("report.html");
+        let output = geotiffy()
+            .env("TZ", zone)
+            .arg("sample")
+            .arg(&path)
+            .arg(&points)
+            .arg("--report")
+            .arg(&report)
+            .arg("--overwrite")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{errors}");
+        let html = fs::read_to_string(&report).unwrap();
+        let after = html.split(" on ").find(|it| it.starts_with("20")).unwrap();
+        after[..10].to_owned()
+    };
+    // 26 hours apart, so that it is never the same day in both.
+    let (east, west) = (date_in("AAA-14"), date_in("BBB12"));
+    assert!(east > west, "{east} and {west}");
+}
+
+#[test]
 fn a_volume_gives_tonnes_from_a_density_and_writes_a_report_of_the_piles() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

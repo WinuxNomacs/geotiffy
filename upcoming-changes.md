@@ -1438,7 +1438,13 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
 - *Item 1, the reports, is built and tested* on Windows: `survey_report.rs` and `change_report.rs` in the core, with `Raster::cut_and_fill_within`
   for areas; `sample --report --allowed` and `change --polygons --report` on the command line; `sample` and `cut_and_fill` in Python. Tests in
   `core/tests/surveyed.rs`, `core/tests/change.rs`, `crates/geotiffy/tests/command_line.rs` and the Python tests.
-- *Next:* the two jobs in the window (items 2 and 3), with "Save the report" in both tools and "Areas:" in "Cut and fill".
+- *Items 2 to 4, the jobs, are built and tried in the real window* on Windows: `guide/accuracy.rs`, `guide/surveys.rs` and what jobs share in `guide.rs`;
+  `summing/changes.rs` and `surveying.rs` for the tools, which save the same reports; "Areas:" in "Cut and fill". Tests in `app/tests/guide.rs`.
+- Clicks from the layers to the file, by `jobs.ps1`: "Compare two surveys" 6 (15 before) and now ends in a report; "Check accuracy" 4 and one field (5 before,
+  and a CSV); "Measure stockpiles" 4 and one field, as in part 2.
+- Found on the way and fixed: reports bore the date in UTC, tomorrow's in an American evening. They bear that of the computer now
+  (`today` in `made_by.rs`, through GDAL's `VSILocalTime`).
+- *Next:* the full suites on Windows and Linux, and the merge.
 
 ### How it is judged
 

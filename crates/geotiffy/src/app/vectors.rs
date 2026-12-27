@@ -253,7 +253,7 @@ impl App {
             table,
         }));
         let layer = self.map.add(name, data);
-        self.choose_opened(layer);
+        self.choose_opened(layer, &path);
         let shown = VectorShown {
             features: opened.features.clone(),
             placed: Err(PLACING.into()),

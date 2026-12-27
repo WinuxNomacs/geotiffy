@@ -734,8 +734,11 @@ impl App {
         if !self.panels_open[EXPORT] {
             self.exporting.making.rest();
         }
-        if !self.panels_open[ANALYSE] {
+        if !self.panels_open[ANALYSE] && !self.panels_open[JOB] {
             self.analysing.computing.making.rest();
+        }
+        if !self.panels_open[JOB] && self.analysing.computing.making.writing.is_none() {
+            self.guide.rest();
         }
         if !self.is_analysing() {
             self.analysing.rest();
@@ -844,13 +847,13 @@ impl App {
     }
 
     /// Chooses a layer that the user opened. Those of a project come one by one, and none of them is meant.
-    fn choose_opened(&mut self, layer: LayerId) {
+    fn choose_opened(&mut self, layer: LayerId, file: &Path) {
         if self.opening_layer.is_none() {
             self.chosen = Some(layer);
             let mut layers = self.map.layers().iter();
             let is_raster =
                 layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
-            self.guide.opened(layer, is_raster);
+            self.guide.opened(layer, is_raster, file);
         }
     }
 
@@ -926,11 +929,12 @@ impl App {
             JOB => {
                 let rasters = candidates(&self.map, &self.shown);
                 let polygons = polygon_layers(&self.map, &self.vectors);
+                let points = point_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
-                    points: &[],
+                    points: &points,
                     rasters: &rasters,
                 };
                 return (self.guide).show(ui, &mut self.analysing, around, actions);
@@ -1586,7 +1590,7 @@ impl App {
         let before = self.map.crs().cloned();
         let shown_before = self.shown_crs().cloned();
         let layer = self.map.add(name, data);
-        self.choose_opened(layer);
+        self.choose_opened(layer, file.path());
         let mut opened = Opened { file, ..opened };
         if let (Some(_), Some(now)) = (&before, self.map.crs().cloned())
             && before.as_ref() != Some(&now)
@@ -1945,7 +1949,7 @@ impl App {
             Action::SaveOutlines => self.ask_where_to_save_outlines(context, frame),
             Action::SaveReport(reported) => {
                 let mut dialog = rfd::FileDialog::new()
-                    .set_file_name(saving::possible_name(&reported.name))
+                    .set_file_name(saving::possible_name(reported.name()))
                     .add_filter("Web pages", &["html", "htm"]);
                 if let Some(frame) = frame {
                     dialog = dialog.set_parent(frame);
@@ -2464,10 +2468,10 @@ impl App {
         self.saving_files.push(Saving { job, is_writing });
     }
 
-    /// Writes the report of the piles. `ask` finds out where, in the thread that does the work.
+    /// Writes a report. `ask` finds out where, in the thread that does the work.
     fn write_report(
         &mut self,
-        reported: Arc<summing::Reported>,
+        reported: Arc<dyn saving::Reporting>,
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
@@ -3094,7 +3098,16 @@ impl App {
                 Maker::Export => ("Exported", "The export"),
                 Maker::Analysis => ("Wrote", "Writing the file"),
             };
-            match writing.job.result() {
+            let made = writing.job.result();
+            if maker == Maker::Analysis
+                && let Some(made) = &made
+            {
+                self.guide.made(match made {
+                    Some(Made::Done(file, _)) => Some(file.as_path()),
+                    _ => None,
+                });
+            }
+            match made {
                 None => {
                     // So that the bar moves.
                     context.request_repaint_after(Duration::from_millis(100));
@@ -3164,6 +3177,7 @@ impl App {
         }
         self.exporting.making.stop();
         self.analysing.stop();
+        self.guide.stop();
         self.editing.close();
         self.reader.stop(Duration::from_secs(3));
         for saving in self

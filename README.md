@@ -145,9 +145,15 @@ renamed and made see-through. Layers in other coordinate systems are placed wher
 A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
-"Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map. The first is
-"Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the map, each with a name), and a density where tonnes are
-wanted, which end in a report to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
+"Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map, and ends
+in a report to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
+
+- "Check accuracy": the surface, the surveyed points, and the largest RMSE that is allowed, when the job asks for one. The report then says
+  whether it is met.
+- "Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the
+  map, each with a name), and a density where tonnes are wanted.
+- "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
+  count. Areas, such as the parts of a site, get numbers of their own.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
@@ -323,7 +329,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
   that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
   survey, warns when the two look shifted, shows the change on the map in red and blue, and numbers each patch of it as an area, which
-  becomes a layer and a table that goes to each area.
+  becomes a layer and a table that goes to each area. Polygons or drawn outlines get their own cut and fill, and "Save report" writes it
+  all in one HTML file with a picture of the change.
 - "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
   says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
   higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
@@ -337,7 +344,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Check against points" reads the surface at each point of a layer, such as a survey with heights, and says how far it lies from them:
   the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
   geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
-  table of them, from the largest difference down, goes to each and saves as CSV.
+  table of them, from the largest difference down, goes to each and saves as CSV. "Save the report" writes it in one HTML file, which says whether the largest RMSE allowed is met.
 - "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
   out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
   high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a

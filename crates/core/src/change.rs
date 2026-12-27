@@ -60,6 +60,24 @@ impl CutAndFill {
 
     /// In one row.
     pub fn table(&self) -> Table {
+        Table::new(CutAndFill::titles(), vec![self.cells()])
+    }
+
+    /// The same for everything, and below it for each area with a name.
+    pub fn table_with(&self, within: &[(String, CutAndFill)]) -> Table {
+        let mut titles = CutAndFill::titles();
+        titles.insert(0, "name".to_owned());
+        let row = |name: &str, change: &CutAndFill| {
+            let mut cells = change.cells();
+            cells.insert(0, Cell::Text(name.to_owned()));
+            cells
+        };
+        let areas = within.iter().map(|(name, change)| row(name, change));
+        let rows = std::iter::once(row("Everywhere", self)).chain(areas);
+        Table::new(titles, rows.collect())
+    }
+
+    fn titles() -> Vec<String> {
         let titles = [
             "cut",
             "fill",
@@ -73,7 +91,11 @@ impl CutAndFill {
             "largest_cut",
             "largest_fill",
         ];
-        let row = vec![
+        titles.map(str::to_owned).to_vec()
+    }
+
+    fn cells(&self) -> Vec<Cell> {
+        vec![
             Cell::Number(self.cut),
             Cell::Number(self.fill),
             Cell::Number(self.net()),
@@ -85,8 +107,7 @@ impl CutAndFill {
             Cell::Number(self.area_without_data),
             self.largest_cut.into(),
             self.largest_fill.into(),
-        ];
-        Table::new(titles.map(str::to_owned).to_vec(), vec![row])
+        ]
     }
 }
 

@@ -5,8 +5,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 ## Unreleased
 
-- **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through "Measure stockpiles", from the surface and the outlines of the
-  piles to a report with cubic metres and tonnes. It measures as the tool "Volume" does. More jobs are to follow.
+- **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
+  with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
+  two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools
+  "Check against points", "Volume" and "Cut and fill" do, which save the same reports. More jobs are to follow.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under

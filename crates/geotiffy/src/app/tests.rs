@@ -134,6 +134,7 @@ fn is_quiet(app: &App) -> bool {
         && app.editing.is_idle()
         && app.exporting.making.is_idle()
         && app.analysing.is_idle()
+        && app.guide.is_idle()
         && app.table.is_idle()
         && !(app.vectors.values()).any(|shown| shown.edits.as_ref().is_some_and(|edits| edits.is_working()))
         // A question about what a file does not keep waits for an answer.
