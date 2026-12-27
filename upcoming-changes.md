@@ -24,8 +24,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
 5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; part 5, units and settings, is next and is planned first): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
-   Before the map tiles, by the user's choice (2026-12-26). **Next**, after the fix below.
-   - Fix, first: heights without a unit on a grid in feet counted as metres (found on 2026-12-26 while planning part 5; [plan](#plan-of-part-5-units-and-settings-2026-12-26)).
+   Before the map tiles, by the user's choice (2026-12-26). **Next: part 5** ([plan](#plan-of-part-5-units-and-settings-2026-12-26)), whose first step was a fix, done and merged on 2026-12-26: heights without a unit on a grid in feet counted as metres.
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
    Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
 7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
@@ -1485,7 +1484,7 @@ are drawn of the bare ground, and the page shows them.
 
 ### Plan of part 5: units and settings (2026-12-26)
 
-**First, a fix** (branch `fix-heights-in-feet`): a surface on a grid in feet that does not name the unit of its heights had them counted as metres: a pile of
+**First, a fix** (done and merged on 2026-12-26, branch `fix-heights-in-feet`; 1777 tests on Windows, 1772 on Linux before a last change to the panel "Results"): a surface on a grid in feet that does not name the unit of its heights had them counted as metres: a pile of
 113 m³ on a US state plane came out as 372 m³. By the user's decision such heights count in the unit of the grid, and every result says so.
 `BandInfo::height_unit` and `about_heights` in `raster.rs` decide it for all; a coordinate system with heights of its own goes before the grid.
 Left as it is: a file reprojected from such a grid into one in metres does not name the unit either, and its heights then count as metres, since a file does not say

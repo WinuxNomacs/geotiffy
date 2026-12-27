@@ -211,6 +211,8 @@ pub struct Surveys {
     pub ignore_below: f64,
     /// That unit.
     pub unit: Option<String>,
+    /// What the heights of either count as where its file does not say it.
+    pub heights: Vec<String>,
     /// What they are called in the results: their layers, and their bands where they have several.
     pub names: (String, String),
     /// What a formula calls their layers: their names, told apart.
@@ -236,6 +238,7 @@ impl Surveys {
             names: None,
             own: None,
             unit: self.unit.clone(),
+            heights: self.heights.clone(),
             is_drawn: false,
             polygons: None,
         }
@@ -392,6 +395,8 @@ struct About {
     /// Those that are summed up, whose style may name their values in turn.
     own: Option<(LayerId, usize)>,
     unit: Option<String>,
+    /// What the heights count as where the files do not say it.
+    heights: Vec<String>,
     /// They are about the outline that the user has drawn.
     is_drawn: bool,
     /// The layer of the map whose polygons they are about, and its name.
@@ -457,9 +462,17 @@ impl Subject<'_, '_> {
             names: None,
             own: Some((self.raster.layer(), self.band)),
             unit: self.unit().map(str::to_owned),
+            heights: match kind {
+                Kind::Volume | Kind::Water => self.about_heights().into_iter().collect(),
+                _ => Vec::new(),
+            },
             is_drawn: false,
             polygons: None,
         }
+    }
+
+    fn about_heights(&self) -> Option<String> {
+        self.raster.info.bands.get(self.band - 1)?.about_heights()
     }
 
     pub(super) fn unit(&self) -> Option<&str> {
@@ -1216,6 +1229,7 @@ impl Summing {
                 names: None,
                 own: None,
                 unit: unit(first).filter(|_| unit(first) == unit(second)),
+                heights: Vec::new(),
                 is_drawn: false,
                 polygons: None,
             };
@@ -1366,6 +1380,9 @@ impl Summing {
                 );
             }
             Found::Water(filled) => show_water(ui, filled, about.unit.as_deref()),
+        }
+        for text in &about.heights {
+            note(ui, text);
         }
         ui.horizontal_wrapped(|ui| {
             let numbers = match found {
@@ -1529,8 +1546,7 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
 
 /// Says so when the heights count in feet though the file does not say it.
 pub fn note_feet(ui: &mut Ui, subject: Subject) {
-    let band = subject.raster.info.bands.get(subject.band - 1);
-    if let Some(text) = band.and_then(|band| band.about_heights()) {
+    if let Some(text) = subject.about_heights() {
         note(ui, &text);
     }
 }
