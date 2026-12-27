@@ -1,7 +1,7 @@
 # How many clicks and fields each of a surveyor's six jobs takes, from its layers on the map to the file handed over, as the window is.
 # Run from the repository root with -Job accuracy, stockpiles, change, ground, cad or page (or drawn: stockpiles whose outlines are drawn, or corrected: ground whose marks are corrected), and -Files the folder of make_jobs.py. Each
-# job has a folder of its own as -Out, so that several can run at once. A choice from a list is two clicks. Naming the file is counted apart.
-param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Files, [Parameter(Mandatory)][string]$Job)
+# job has a folder of its own as -Out, so that several can run at once. -Units (Metric or 'United States') sets "Settings" to them first, which is not counted. A choice from a list is two clicks. Naming the file is counted apart.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Files, [Parameter(Mandatory)][string]$Job, [string]$Units)
 $project=$Job; if($Job -eq 'drawn'){ $project='stockpiles' }; if($Job -eq 'corrected'){ $project='ground' }; $File=(Resolve-Path "$Files\$project.geotiffy").Path; $Out=(Resolve-Path $Out).Path
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 $script:clicks=0; $script:fields=0; $script:named=0
@@ -22,6 +22,7 @@ function Panel($layer,$panel){ $button=New-Object Windows.Automation.PropertyCon
 function Tool($layer,$tool){ Panel $layer 'Analyse'; C 'Tool:' $tool }
 try {
   Start-Sleep -Seconds 3
+  if($Units){ P 'File'; P 'Settings'; C 'Units:' $Units; [Shot]::Save($h,"$Out\settings.png"); P 'Close'; $script:clicks=0 }
   switch($Job){
     'accuracy' { P 'Jobs'; P 'Check accuracy' 3; [Shot]::Save($h,"$Out\asked.png"); F 'Largest RMSE allowed:' '0.05'; P 'Check' 2; P 'Save the report'; Name-It 'Save report' 'result' }
     'stockpiles' { P 'Jobs'; [Shot]::Save($h,"$Out\jobs.png"); P 'Measure stockpiles' 2; [Shot]::Save($h,"$Out\asked.png"); F 'Density:' '1.6'; P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }

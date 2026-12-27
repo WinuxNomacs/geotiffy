@@ -50,15 +50,16 @@ impl App {
             ui.heading("Settings");
             ui.label("Your own, kept on this computer.");
             section(ui, "Units");
-            let mut measures = self.measures();
+            let measures = self.measures();
             choice(ui, "Units:", units_name(measures), |ui| {
                 for one in Measures::ALL {
-                    ui.selectable_value(&mut measures, one, units_name(one));
+                    let entry = ui.selectable_label(one == measures, units_name(one));
+                    // Also those of the country, which then stay when the country changes.
+                    if entry.clicked() {
+                        self.units = Some(one);
+                    }
                 }
             });
-            if measures != self.measures() {
-                self.units = Some(measures);
-            }
             about(ui, units_about(measures));
             section(ui, "Files");
             if ui

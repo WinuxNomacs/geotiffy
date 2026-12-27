@@ -291,6 +291,9 @@ fn units_follow_the_country_until_they_are_chosen_and_are_then_kept() {
     assert_eq!(app(&mut window).measures(), Measures::Metric);
     from_menu(&mut window, "File", "Settings");
     window.get_by_label_contains("cubic metres and tonnes");
+    // Those of the country can be chosen too.
+    choose(&mut window, "Units:", "Metric");
+    assert_eq!(app(&mut window).settings().units, "metric");
     choose(&mut window, "Units:", "United States");
     window.get_by_label_contains("A foot is the international one, 0.3048 m");
     let mut storage = Memory::default();
