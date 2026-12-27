@@ -60,7 +60,316 @@ sudo ln -s /Applications/Geotiffy.app/Contents/MacOS/geotiffy /usr/local/bin/geo
 gh attestation verify geotiffy-0.1.0-windows-x64.msi --repo WinuxNomacs/geotiffy
 ```
 
-## Use it
+## The jobs
+
+"Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map, and ends
+in a report or a file to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
+
+| Job | From | To hand over | The same as a command |
+|---|---|---|---|
+| Check accuracy | a surface, surveyed points | a report with the RMSE, and whether it is within what is allowed | `geotiffy sample dsm.tif survey.csv --allowed 0.05 --report check.html` |
+| Measure stockpiles | a surface, outlines | cubic metres and tonnes of each pile, in a report | `geotiffy volume dsm.tif --polygons piles.shp --base plane --density 1.6 --report piles.html` |
+| Compare two surveys | two surfaces | cut and fill, in a report | `geotiffy change may.tif june.tif --report change.html` |
+| Clean to bare ground | a surface | the ground without buildings and trees, as a GeoTIFF | `geotiffy ground dsm.tif ground.tif` |
+| Contours and sections for CAD | the ground | DXF drawings | `geotiffy contours ground.tif contours.dxf --interval 1` |
+| Make a page to print | what the map shows | a PDF | `geotiffy print survey.geotiffy page.pdf --layout Site` |
+
+- "Check accuracy": the surface, the surveyed points, and the largest RMSE that is allowed, when the job asks for one. The report then says
+  whether it is met.
+- "Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the
+  map, each with a name), and a density where tonnes are wanted.
+- "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
+  count. Areas, such as the parts of a site, get numbers of their own.
+- "Clean to bare ground": the surface without the buildings, trees and machines on it. What is found is red on the map, to correct with a
+  brush, and the ground there is filled from around or left without data.
+- "Contours and sections for CAD": contour lines every so many metres, as a DXF drawing or another file, and then, when wanted, sections
+  square to a line drawn on the map, such as the middle of a road, as a DXF drawing or a table.
+- "Make a page to print": the map as it is seen, or the whole of a layer, with a title, a line for the client and the site, a legend, a scale bar, a
+  north arrow, the scale and the coordinate system. The paper and a round scale are chosen for it and can be changed. It is saved as a PDF,
+  or opened in "Layouts" to move things or add a logo. Paper and units go by the region of the system: Letter and feet in the United States.
+
+## The window
+
+Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each becomes a layer, which can be moved, hidden,
+renamed and made see-through. Layers in other coordinate systems are placed where they belong.
+A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
+rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
+
+### Files it opens
+
+- GeoJSON, Shapefile and DXF files open as layers of points, lines and polygons, each in a colour of its own, over and under rasters
+  and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
+  system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
+  A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
+  Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
+- A GeoPackage (`.gpkg`) holds several layers and rasters. One that holds a single thing opens at once; with more, the dialog "Layers of a GeoPackage"
+  lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name, the rasters below the
+  points, lines and polygons. A raster of a GeoPackage is a layer as any raster, for every tool but "Edit": to change one, export it to a
+  GeoTIFF file first. Each keeps its own style beside the file (`site.gpkg.roads.style.json`). Only "Edit" of a vector layer, below, writes into a GeoPackage, and nothing is written beside it but
+  styles: "Contours" writes a new one. While another program has not finished writing its changes to it, it is refused: close it there first.
+  Its rasters are read by their names on the command line too (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
+  and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
+- KML, KMZ and GPX files are read as a GeoPackage is: each folder of places of a KML is a layer ("Survey - Wells"), and so are the
+  waypoints, routes, tracks and track points of a GPX. A KML's places start in the colours and widths of its own styles ("As the file
+  says" in the panel "Style"), and the pictures it lays on the ground are read-only rasters, placed and turned as it says. Nothing is
+  ever fetched: links and web addresses are counted or refused, and a picture is read only from inside the KMZ or beside the KML.
+- A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
+  from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
+  the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the
+  layers of the map. It asks what the numbers are in (the coordinate system of the map, longitudes and latitudes, or an EPSG code), and
+  says how many rows are points and whether they lie on the map before the layer is made. Rows that are no points are left out and
+  counted under the layer. A project keeps how each table was read, and opens it without asking.
+- A file of 50 million pixels or more gets smaller copies of itself (overviews) the first time it is opened, so that it
+  shows quickly at every size. They are kept beside it, as `map.tif.ovr`, where QGIS and other programs that use GDAL find them
+  too. Making them does not change the file itself. If the folder cannot be written, they last until the window closes.
+- Old coordinate systems, such as NAD27, OSGB36 or ED50, are converted with the official correction grids of the USA, Canada,
+  Britain, France, Spain, Germany, New Zealand and Australia (AGD66), which are part of the program. When a conversion is not
+  exact, "Export", `convert` and `info` say how far off places can be, and whether another grid would do better.
+
+### Look at it
+
+- Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
+- Click to see the values of every layer at that place. "Measure" on the toolbar measures a length or an area on the curved earth, not on
+  the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
+- "3D" on the toolbar shows the map in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
+  layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
+  turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
+  Home work too. The bar over the map has its settings: "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
+  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, labels included, and projects keep it;
+  `geotiffy picture --view` draws it without the window. A click on the ground
+  tells the values there, and "Measure" takes its corners from the ground, with the results of the flat map for
+  the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
+- In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them
+  on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
+  labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
+  relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
+- "Split" on the toolbar shows a second view of the map, beside or below, each in 2D or in 3D and with a map theme of its own. The views
+  can follow each other, so that a flat map beside a 3D view shows where its camera is. Projects keep them.
+- "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
+  shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
+- "Scales" in the "..." menu of a layer draws it only between a closest and a farthest scale, typed or taken from the map as it is shown;
+  projects keep them.
+- "New group" in the "..." menu of the panel "Layers" makes a group, which layers and other groups are dragged into or moved into with
+  "Move up" and "Move down". A group is shown or hidden with all that is inside it, folded, renamed, ungrouped or removed with its
+  layers. "Themes" in the same menu keeps the map as it looks under a name, a map theme: which layers and groups are shown, with their
+  opacity and style, to be brought back with a click. Projects keep both, and `geotiffy picture --theme NAME` draws a theme.
+- "Bookmarks" in the menu "View" on the toolbar keeps the place of the view in use under a name, its camera too in 3D, to go back to with a click; projects
+  keep them, and `geotiffy picture --bookmark NAME` draws one. "Whole map" in the same menu shows every layer small, with the place of each view on it,
+  and a click or a drag there moves the view in use.
+- "Background" in the menu "View" on the toolbar chooses what shows where the layers have nothing to show: the grid, a sky, deep space,
+  a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a floor under the ground, and
+  the stars lie all round. Geotiffy remembers the choice on each computer.
+- "Add a basemap" in the "..." menu of the panel "Layers" puts a map or satellite pictures under the layers ([more](#basemaps)).
+- The bar at the bottom shows where the pointer is, the scale, and the coordinate system, which can be changed there.
+- The panels can float over the map or dock at its left, right or lower side: drag them by their title, or use their "..." menu.
+
+### Give it colours and names
+
+- "Style" under a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
+  one of 15 colour ramps, or the palette of the file. The values at which the first and the last colour begin come from the
+  whole file or from what the map shows, with or without outliers, or are typed in, or dragged on the histogram of the band
+  while the map follows. Below each layer a legend shows what its colours stand for.
+- A band can also be shown in classes, of equal steps or equal numbers of pixels, or with a colour for each of its values.
+  Their limits, colours and names can be changed, and the limits dragged on a histogram. Heights can be shown as a relief, lit
+  from any side or from several at once, alone or with colours.
+- "Shade with:" in the same panel lights and darkens the colours of a layer, such as a photo, by the heights of another, as a hillshade
+  laid over them would, and "Strength:" says how much. Projects keep it.
+- "Contour lines" under a style of one band draws lines of equal value over its colours, or alone: one every so many units, typed
+  or following the zoom, with every fifth line wider and labelled with its value. Style files, projects and saved pictures keep them.
+- "Show only values between two limits" leaves the rest of a band see-through, and says how large the area that remains is and
+  what lies above and below its limits.
+- "Finishing" in the same panel changes brightness, contrast, saturation and gamma, smooths the pixels, and hides values
+  that stand for no data.
+- "Style" under a layer of points, lines and polygons chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
+  triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
+  along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
+- "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
+  and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
+  the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
+- "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
+  be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
+
+### Measure and analyse
+
+- "Analyse" under a layer shows how often its values occur (a histogram), the values along a line drawn on the
+  map, for several layers at once, or how many pixels and how much ground each value covers. Charts are in a panel below
+  the map. The numbers can be saved as CSV, for spreadsheets.
+- "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
+  whole numbers the area of each value in each zone, and its share. "Volume" measures how much lies above
+  and below a base, as for stockpiles and pits: a typed height, the ground as it is along each outline, drawn or from a layer, or another layer. With a
+  density it gives the tonnes, and "Save report" writes a report of the piles in one HTML file, every base side by side, with a picture
+  and a section of each pile.
+  "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from
+  another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
+  that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
+  survey, warns when the two look shifted, shows the change on the map in red and blue, and numbers each patch of it as an area, which
+  becomes a layer and a table that goes to each area. Polygons or drawn outlines get their own cut and fill, and "Save report" writes it
+  all in one HTML file with a picture of the change.
+- "Check against points" reads the surface at each point of a layer, such as a survey with heights, and says how far it lies from them:
+  the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
+  geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
+  table of them, from the largest difference down, goes to each and saves as CSV. "Save the report" writes it in one HTML file, which says whether the largest RMSE allowed is met.
+- "Sections across a line" takes the line of the profile and its layers: sections square to it on the ground, every so many metres and so
+  wide, drawn on the map. The chart shows one at a time, with "Previous" and "Next". With two surfaces it gives the cut and fill of each
+  section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
+  sections as a DXF drawing for CAD.
+- "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
+  says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
+  higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
+- "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
+  through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
+  over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
+  drain, as a raster or as outlines. It also asks "Where does it flow?": the way follows the pointer to where the water leaves
+  the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
+  here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
+  file" writes either as a layer.
+- "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
+  out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
+  high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
+  file" writes either as a layer. The curvature of the earth counts. The profile of a line has "Line of sight": from an eye over its first
+  corner to the top of what stands over its last, with where the ground hides it.
+- "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, how rough it is, and how it bends (profile,
+  plan and mean curvature), from the eight pixels around each or over a distance, so that small bumps count for little. "Around each
+  pixel" finds the mean, median, lowest, highest, range, spread or most common value of the pixels within a distance on the ground.
+  "What is not ground" suggests what stands on a surface, such as buildings and trees, as a mask in one colour (after Pingel's SMRF), to
+  correct with "Edit" and then to fill in the surface for the bare ground. The job "Clean to bare ground" does all of it step by step.
+  "Contours" draws lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD, can mark every fifth
+  as an index line, and can leave out the tiny rings that noise makes. "Polygons" draws a
+  polygon around each patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small
+  ones. "Colours of the style" writes a layer as it looks on the map, in full resolution.
+- The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
+  "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
+  to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
+  which leave out those without data. A formula, and the terrain and statistics below, can also be a live layer on the map instead
+  of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" under it writes it.
+  Projects keep live layers, and Python makes them too.
+  "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and
+  satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
+  answer in the style of the layer. The result gets colours that suit it.
+
+### Correct it, and make new files
+
+- "Edit" under a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
+  a brush paints, or that another layer marks, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
+  surface; "Smooth what is filled" evens out the seams in large areas), levelled to the ground around them (a plane through it, or its
+  lowest, for a building on a slope), copied from another layer (a patch from another survey, which can meet the heights at its
+  edge), rid of spikes (birds, a crane or noise, found by the median around each pixel and marked on the map first), raised or lowered,
+  multiplied, or smoothed (plainly, or keeping the edges of roofs, walls and kerbs sharp). It also corrects what the file says about itself: its coordinate system, the value for no data, the names and
+  units of its bands, and its metadata. The map and every tool show the edits at once, and the file changes only with "Save" (Ctrl+S).
+  "Undo" (Ctrl+Z) takes back any edit until the layer is closed, also after saving. "Keep the old file" leaves the old one beside the new.
+- "Export" under a layer makes a new file from it, a GeoTIFF or another kind ("Format:"): the whole, a part drawn on the map or typed in, or the
+  inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression,
+  or on the pixels of another layer ("Grid:"), so that two surveys can be compared pixel by pixel.
+  The panel shows how large the result will be before anything is written, and the new file becomes a layer.
+- The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
+  It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
+
+### Points, lines and polygons
+
+- "Table" under a vector layer opens the panel "Table" below the map, with a row for each feature. A click on the title of a
+  column sorts by it, and a second click from the end; the line below sums the column up: how many features have an entry, how many
+  different ones, the lowest, highest, mean, median and sum of numbers, the most common texts. An expression such as
+  `field = 'south' and $area > 1000` ([the language](docs/command-line.md#expressions)) selects features, or with "Filter" leaves only
+  their rows. A click on a row selects it, Ctrl+click adds it or takes it out. "Pick on the map:" selects with a click, in a rectangle or
+  in a polygon; the features picked replace the selection, are added to it or are taken out of it, and Ctrl adds and Shift takes out
+  for one pick. The selected features are drawn around in yellow, on the map and in 3D. "Zoom to them" shows them whole, "Invert" and
+  "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
+  that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
+  a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
+- "Edit" under a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
+  share one undo. In the table, a double-click on a cell changes it, "..." beside
+  the title of a column (or a right click on it) renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
+  what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
+  "Redo" (Ctrl+Z, Ctrl+Y) and "Save" (Ctrl+S) work as for rasters, and so do the questions before edits are lost. Saving writes into the
+  file itself, in its own format: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX, CSV or TXT file with all of its
+  text that the edits do not touch, and every other file of a KMZ, kept. The new version is written beside it, read back and compared, then
+  takes its place; a file that changed outside since it was read is refused. A DXF file is only read: "Save as" writes the edits to a new file.
+- The tools of the panel "Edit" for features work on the flat map and over the ground of the 3D view. "Add" draws a point with a click, or
+  a line or polygon corner by corner (a double-click or Enter ends it); "Corners" drags a corner of a selected feature, adds one with a
+  click on an edge, and Delete removes the one under the pointer; "Move" drags the selected features. "Delete" and "Merge" act on the
+  selected ones; a merged feature keeps the values of the one selected first. Corners snap to the corners and edges of the layers seen,
+  within 10 points. In a layer with heights, a corner added on an edge gets the height between its ends, and other new corners, and
+  corners moved in 3D, that of the raster of the 3D view, or of "Heights from:". Ctrl+C copies the selected features, and Ctrl+V puts them
+  into the layer being edited, this one or another, with the values of the columns of the same name. "New layer" in the "..." menu of the
+  panel "Layers" makes an empty GeoPackage, GeoJSON (in degrees) or Shapefile (which starts with the column "id") for one kind of shape or
+  any, in the coordinate system of the map, and opens it to be edited.
+- "Analyse" under a vector layer opens the shape tools ("Tool: Shape tools"). "Buffer", "Dissolve" (by the values of
+  columns, or all into one), "Hull" (convex or concave, around each feature, all, or those of the same values), "Centroids" (or a point
+  inside each shape), "Simplify" (borders that polygons share stay shared), "Densify", "Polygons to lines", "Lines to polygons", "Parts"
+  and "Fix shapes" write a new file, from all the features or only the selected ones, that becomes a layer. Distances are in metres for a
+  layer in longitudes and latitudes, otherwise in the units of its coordinate system. "Check shapes" lists the features whose shapes
+  break the rules, and a click on one selects it and shows it.
+- The shape tools for two layers take "With:" another layer, or only its selected features: "Clip", "Difference", "Intersection",
+  "Symmetrical difference", "Union", "Points where lines cross" (also of a layer's own lines), "Split with lines", "Join by location",
+  "Join by a column" (the other may be a table from a CSV or GeoPackage file: "Choose a table"), "Count points in polygons", "Lengths
+  of lines in polygons" and "Nearest". The other layer is the lowest one other than the first, until one is chosen. In the panel
+  "Table", "Those that" selects the features that intersect, touch, lie within, contain, cross, overlap, equal or lie apart from those of
+  another layer, combined with the selection as features picked on the map are.
+- "Delaunay triangles" join the corners of the features, keeping the edges of lines and polygons, with the heights of the corners, and
+  "Voronoi polygons" are the areas nearest each corner. "Interpolate" in "Tool:" makes a raster of the values between the points of a
+  layer and the corners of its lines, from their heights or a column of numbers: on the triangles, with contours and breaklines as
+  their edges, or by the inverse distance to the nearest points. The pixels are chosen as for an export, or are those of a raster layer.
+  "Heatmap" (points per km², over a radius it suggests), "Line density" (kilometres of lines per km²), "Rasterize" (the features on
+  pixels: 1, their heights or a column) and "Distance" (to the nearest feature, or to cells of a raster with given values) make rasters
+  in the same way.
+- The shape tools "Values at points", "Statistics in polygons" and "Heights from a raster" give features the values of a raster layer:
+  the value at each point, numbers about the pixels in each polygon (mean, median, most common value, the share of each class and
+  others), or the height of the ground on each corner, with corners along the edges so that a line follows it.
+
+### Pages and pictures
+
+- "Layouts" on the toolbar makes pages of paper to print, in the place of the map: maps of a view, a bookmark or an area of their own, with
+  their legends, scale bars, north arrows, texts and pictures. Each is drawn on the page as it will print. "Add:" and a drag on the page
+  puts one there; it is moved and sized with the mouse, snapping to the margins and to the others (not with Alt held), or with the arrow
+  keys, and its settings are beside the page. "Move the map" pans what a map shows by a drag in it. Ctrl+Z undoes. "Export" prints the page
+  as a PDF file, with lines and text sharp at any size and maps placed on the earth, and JPEG pictures if asked, or as a PNG file, the
+  same as `geotiffy print` gives; projects keep the layouts. "One page for each feature of:", in the settings of the page, makes it an
+  atlas of the features of a layer that "Only where:" chooses; a map that "Follows the feature" shows that of each page, "Previous" and
+  "Next" above the page turn them, and "Export" writes them all in one PDF, each in a file of its own named by its fields, or only the
+  page shown. Pages show the files as they are saved, and the layers with edits that are not saved are named.
+- "Decorations" in the menu "View" puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
+  corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
+
+### Projects
+
+"Save project" in the menu "File" (Ctrl+S, when nothing is being edited) keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
+system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
+the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
+style, and "Find the file" brings it back. The window asks before it opens files on other computers (`picture` needs
+`--other-computers`), and before changes to a project are lost. "New" empties the map.
+
+### Settings
+
+"Settings" in the menu "File" holds what each user chooses for themselves. "Units:" there chooses what Geotiffy shows sizes in and takes
+them in: metric units, or those of the United States (feet, acres, cubic yards and tons of 2000 pounds), as the region of your system has
+it at first. It is for what Geotiffy works out: lengths, areas, volumes, weights, and differences of heights such as the depth of a cut
+or an RMSE, on the map, in panels and in reports. A number already typed is converted. The heights that a file holds stay in the unit of
+the file, and CSV tables and new files keep metres. A foot is the international one, 0.3048 m. "Theme:" there is light, dark or that of the system, and "Size:" makes all text and buttons larger or smaller, from 80% to 200%
+(Ctrl and `+`, `-` or 0 do the same). "Background:" is the same as in the menu
+"View". "Record how files are made" there has every file that the
+window writes say how it was made: the tool, its settings, the date and the names of the files read, without their folders. It is off
+unless turned on, since those names go wherever the file goes. "About this file" in the "..." menu of a layer shows what the file says
+about itself, and how it was made when it says.
+
+The window remembers its size and place, where its panels are, the folder each file dialog was last in, and the 10 files and
+projects opened last ("Recent" in the menu "File", and a list on the empty map). They are kept in `%APPDATA%\geotiffy\data` on
+Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/geotiffy` on macOS; deleting that folder starts afresh. To carry them
+along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
+then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
+
+If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME` chooses another by a part of its name, such as
+`Microsoft Basic Render Driver`, which draws on the processor in Windows; `WGPU_BACKEND` chooses the graphics system (`dx12`, `vulkan`, `gl`).
+
+### The keyboard, and small screens
+
+Menus, panels, tools and jobs work without a mouse. Pointing at a place on the map, drawing there and changing a single cell of a table need one.
+Tab goes from one thing to the next, with a ring around the one that the keys go to, and Enter or the space bar presses it. A panel that is
+opened by a key gets the focus, and gives it back when it is closed; Esc closes menus and pages. The menus show their keys: Ctrl+O opens
+files, Ctrl+S saves the edits of a layer, or else the project, and Ctrl+Shift+S saves the project under another name.
+
+Where the map would get too narrow, "Layers" and "Results" fold to a strip at the left edge, and a click on it opens them again.
+
+## The command line
 
 ```
 geotiffy elevation.tif                 # shows it in a window
@@ -139,270 +448,6 @@ geotiffy print survey.geotiffy "{feature.name}.pdf" --layout Fields   # an atlas
 ```
 
 [docs/command-line.md](docs/command-line.md) describes the commands, their JSON output and the exit codes.
-
-## The map
-
-Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each becomes a layer, which can be moved, hidden,
-renamed and made see-through. Layers in other coordinate systems are placed where they belong.
-A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
-rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
-
-"Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map, and ends
-in a report or a file to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
-
-- "Check accuracy": the surface, the surveyed points, and the largest RMSE that is allowed, when the job asks for one. The report then says
-  whether it is met.
-- "Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the
-  map, each with a name), and a density where tonnes are wanted.
-- "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
-  count. Areas, such as the parts of a site, get numbers of their own.
-- "Clean to bare ground": the surface without the buildings, trees and machines on it. What is found is red on the map, to correct with a
-  brush, and the ground there is filled from around or left without data.
-- "Contours and sections for CAD": contour lines every so many metres, as a DXF drawing or another file, and then, when wanted, sections
-  square to a line drawn on the map, such as the middle of a road, as a DXF drawing or a table.
-- "Make a page to print": the map as it is seen, or the whole of a layer, with a title, a line for the client and the site, a legend, a scale bar, a
-  north arrow, the scale and the coordinate system. The paper and a round scale are chosen for it and can be changed. It is saved as a PDF,
-  or opened in "Layouts" to move things or add a logo. Paper and units go by the region of the system: Letter and feet in the United States.
-
-"Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
-system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
-the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
-style, and "Find the file" brings it back. The window asks before it opens files on other computers (`picture` needs
-`--other-computers`), and before changes to a project are lost. "New" empties the map.
-
-The window remembers its size and place, where its panels are, the folder each file dialog was last in, and the 10 files and
-projects opened last ("Recent" in the menu "File", and a list on the empty map). They are kept in `%APPDATA%\geotiffy\data` on
-Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/geotiffy` on macOS; deleting that folder starts afresh. To carry them
-along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
-then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
-
-"Settings" in the menu "File" holds what each user chooses for themselves. "Units:" there chooses what Geotiffy shows sizes in and takes
-them in: metric units, or those of the United States (feet, acres, cubic yards and tons of 2000 pounds), as the region of your system has
-it at first. It is for what Geotiffy works out: lengths, areas, volumes, weights, and differences of heights such as the depth of a cut
-or an RMSE, on the map, in panels and in reports. A number already typed is converted. The heights that a file holds stay in the unit of
-the file, and CSV tables and new files keep metres. A foot is the international one, 0.3048 m. "Background:" is the same as in the menu
-"View". "Record how files are made" there has every file that the
-window writes say how it was made: the tool, its settings, the date and the names of the files read, without their folders. It is off
-unless turned on, since those names go wherever the file goes. "About this file" in the "..." menu of a layer shows what the file says
-about itself, and how it was made when it says.
-
-If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME` chooses another by a part of its name, such as
-`Microsoft Basic Render Driver`, which draws on the processor in Windows; `WGPU_BACKEND` chooses the graphics system (`dx12`, `vulkan`, `gl`).
-
-- GeoJSON, Shapefile and DXF files open as layers of points, lines and polygons, each in a colour of its own, over and under rasters
-  and basemaps. They are placed in the coordinate system of the map, which the first raster sets. A file that names no coordinate
-  system is taken to be in that of the map. Projects and saved pictures keep them. The lines that "Contours" writes become such a layer.
-  A click on the map lists, under "Results", what each feature there holds in its columns, the top one first, and draws around them.
-  Their style is saved beside the file, where it opens with it from then on, or elsewhere, loaded, and copied to other such layers.
-- A GeoPackage (`.gpkg`) holds several layers and rasters. One that holds a single thing opens at once; with more, the dialog "Layers of a GeoPackage"
-  lists them with what they hold, all ticked, and each ticked one becomes a layer of the map under its own name, the rasters below the
-  points, lines and polygons. A raster of a GeoPackage is a layer as any raster, for every tool but "Edit": to change one, export it to a
-  GeoTIFF file first. Each keeps its own style beside the file (`site.gpkg.roads.style.json`). Only "Edit" of a vector layer, below, writes into a GeoPackage, and nothing is written beside it but
-  styles: "Contours" writes a new one. While another program has not finished writing its changes to it, it is refused: close it there first.
-  Its rasters are read by their names on the command line too (`--layer NAME` of `info`, `stats`, `convert` and `picture`)
-  and in Python (`geotiffy.rasters`, `geotiffy.open(path, layer=...)`), as sources that are never changed: `convert` makes a GeoTIFF file of one.
-- KML, KMZ and GPX files are read as a GeoPackage is: each folder of places of a KML is a layer ("Survey - Wells"), and so are the
-  waypoints, routes, tracks and track points of a GPX. A KML's places start in the colours and widths of its own styles ("As the file
-  says" in the panel "Style"), and the pictures it lays on the ground are read-only rasters, placed and turned as it says. Nothing is
-  ever fetched: links and web addresses are counted or refused, and a picture is read only from inside the KMZ or beside the KML.
-  "Label by:" in the panel "Style" writes at each feature what it holds in a column, or its height: beside a point, inside a polygon
-  and along a line, in the size and colour chosen. Labels that would lie over others are left out until the map is zoomed in, and
-  the panel says how many. The font is built in, with Latin, Greek and Cyrillic letters; any other letter is drawn as a small box.
-- A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
-  from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
-  the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the
-  layers of the map. It asks what the numbers are in (the coordinate system of the map, longitudes and latitudes, or an EPSG code), and
-  says how many rows are points and whether they lie on the map before the layer is made. Rows that are no points are left out and
-  counted under the layer. A project keeps how each table was read, and opens it without asking.
-  "Style" under such a layer chooses its colour, the width of its lines, the size and shape of its points (circles, squares,
-  triangles, diamonds or crosses) and how much its fills hide. "Colour by" colours each feature by a column or by its height: numbers
-  along a ramp between two limits or in classes, texts and whole numbers with a colour for each value. The legend is under the layer.
-- Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
-- "Background" in the menu "View" on the toolbar chooses what shows where the layers have nothing to show: the grid, a sky, deep space,
-  a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a floor under the ground, and
-  the stars lie all round. Geotiffy remembers the choice on each computer.
-- "3D" on the bar above the map shows it in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
-  layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
-  turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
-  Home work too. "× heights" raises the heights, "Light" lights the ground from the north-west as a relief, and a click on the compass at
-  the bottom right turns north up. "Save picture" writes the 3D view as the window shows it, labels included, and projects keep it;
-  `geotiffy picture --view` draws it without the window. A click on the ground
-  tells the values there, and "Measure" takes its corners from the ground, with the results of the flat map for
-  the same places. Drawing a shape for a panel, the brush and "Compare with" work on the flat map, which they return to.
-- In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them
-  on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
-  labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
-  relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
-- "Table" under a vector layer opens the panel "Table" below the map, with a row for each feature. A click on the title of a
-  column sorts by it, and a second click from the end; the line below sums the column up: how many features have an entry, how many
-  different ones, the lowest, highest, mean, median and sum of numbers, the most common texts. An expression such as
-  `field = 'south' and $area > 1000` ([the language](docs/command-line.md#expressions)) selects features, or with "Filter" leaves only
-  their rows. A click on a row selects it, Ctrl+click adds it or takes it out. "Pick on the map:" selects with a click, in a rectangle or
-  in a polygon; the features picked replace the selection, are added to it or are taken out of it, and Ctrl adds and Shift takes out
-  for one pick. The selected features are drawn around in yellow, on the map and in 3D. "Zoom to them" shows them whole, "Invert" and
-  "Clear" change them, "Only the selected" leaves only their rows, and "Save them as" writes them to a GeoPackage, GeoJSON or Shapefile
-  that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
-  a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
-- "Edit" under a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
-  share one undo. In the table, a double-click on a cell changes it, "..." beside
-  the title of a column (or a right click on it) renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
-  what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
-  "Redo" (Ctrl+Z, Ctrl+Y) and "Save" (Ctrl+S) work as for rasters, and so do the questions before edits are lost. Saving writes into the
-  file itself, in its own format: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX, CSV or TXT file with all of its
-  text that the edits do not touch, and every other file of a KMZ, kept. The new version is written beside it, read back and compared, then
-  takes its place; a file that changed outside since it was read is refused. A DXF file is only read: "Save as" writes the edits to a new file.
-- The tools of the panel "Edit" for features work on the flat map and over the ground of the 3D view. "Add" draws a point with a click, or
-  a line or polygon corner by corner (a double-click or Enter ends it); "Corners" drags a corner of a selected feature, adds one with a
-  click on an edge, and Delete removes the one under the pointer; "Move" drags the selected features. "Delete" and "Merge" act on the
-  selected ones; a merged feature keeps the values of the one selected first. Corners snap to the corners and edges of the layers seen,
-  within 10 points. In a layer with heights, a corner added on an edge gets the height between its ends, and other new corners, and
-  corners moved in 3D, that of the raster of the 3D view, or of "Heights from:". Ctrl+C copies the selected features, and Ctrl+V puts them
-  into the layer being edited, this one or another, with the values of the columns of the same name. "New layer" in the "..." menu of the
-  panel "Layers" makes an empty GeoPackage, GeoJSON (in degrees) or Shapefile (which starts with the column "id") for one kind of shape or
-  any, in the coordinate system of the map, and opens it to be edited.
-- "Analyse" under a vector layer opens the shape tools ("Tool: Shape tools"). "Buffer", "Dissolve" (by the values of
-  columns, or all into one), "Hull" (convex or concave, around each feature, all, or those of the same values), "Centroids" (or a point
-  inside each shape), "Simplify" (borders that polygons share stay shared), "Densify", "Polygons to lines", "Lines to polygons", "Parts"
-  and "Fix shapes" write a new file, from all the features or only the selected ones, that becomes a layer. Distances are in metres for a
-  layer in longitudes and latitudes, otherwise in the units of its coordinate system. "Check shapes" lists the features whose shapes
-  break the rules, and a click on one selects it and shows it.
-- The shape tools for two layers take "With:" another layer, or only its selected features: "Clip", "Difference", "Intersection",
-  "Symmetrical difference", "Union", "Points where lines cross" (also of a layer's own lines), "Split with lines", "Join by location",
-  "Join by a column" (the other may be a table from a CSV or GeoPackage file: "Choose a table"), "Count points in polygons", "Lengths
-  of lines in polygons" and "Nearest". The other layer is the lowest one other than the first, until one is chosen. In the panel
-  "Table", "Those that" selects the features that intersect, touch, lie within, contain, cross, overlap, equal or lie apart from those of
-  another layer, combined with the selection as features picked on the map are.
-- "Delaunay triangles" join the corners of the features, keeping the edges of lines and polygons, with the heights of the corners, and
-  "Voronoi polygons" are the areas nearest each corner. "Interpolate" in "Tool:" makes a raster of the values between the points of a
-  layer and the corners of its lines, from their heights or a column of numbers: on the triangles, with contours and breaklines as
-  their edges, or by the inverse distance to the nearest points. The pixels are chosen as for an export, or are those of a raster layer.
-  "Heatmap" (points per km², over a radius it suggests), "Line density" (kilometres of lines per km²), "Rasterize" (the features on
-  pixels: 1, their heights or a column) and "Distance" (to the nearest feature, or to cells of a raster with given values) make rasters
-  in the same way.
-- The shape tools "Values at points", "Statistics in polygons" and "Heights from a raster" give features the values of a raster layer:
-  the value at each point, numbers about the pixels in each polygon (mean, median, most common value, the share of each class and
-  others), or the height of the ground on each corner, with corners along the edges so that a line follows it.
-- Click to see the values of every layer at that place. "Measure" on the toolbar measures a length or an area on the curved earth, not on
-  the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
-- "Scales" in the "..." menu of a layer draws it only between a closest and a farthest scale, typed or taken from the map as it is shown;
-  projects keep them.
-- "New group" in the "..." menu of the panel "Layers" makes a group, which layers and other groups are dragged into or moved into with
-  "Move up" and "Move down". A group is shown or hidden with all that is inside it, folded, renamed, ungrouped or removed with its
-  layers. "Themes" in the same menu keeps the map as it looks under a name, a map theme: which layers and groups are shown, with their
-  opacity and style, to be brought back with a click. Projects keep both, and `geotiffy picture --theme NAME` draws a theme.
-- "Split" on the toolbar shows a second view of the map, beside or below, each in 2D or in 3D and with a map theme of its own. The views
-  can follow each other, so that a flat map beside a 3D view shows where its camera is. Projects keep them.
-- "Bookmarks" in the menu "View" on the toolbar keeps the place of the view in use under a name, its camera too in 3D, to go back to with a click; projects
-  keep them, and `geotiffy picture --bookmark NAME` draws one. "Whole map" in the same menu shows every layer small, with the place of each view on it,
-  and a click or a drag there moves the view in use.
-- "Decorations" in the menu "View" puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
-  corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
-- "Layouts" on the toolbar makes pages of paper to print, in the place of the map: maps of a view, a bookmark or an area of their own, with
-  their legends, scale bars, north arrows, texts and pictures. Each is drawn on the page as it will print. "Add:" and a drag on the page
-  puts one there; it is moved and sized with the mouse, snapping to the margins and to the others (not with Alt held), or with the arrow
-  keys, and its settings are beside the page. "Move the map" pans what a map shows by a drag in it. Ctrl+Z undoes. "Export" prints the page
-  as a PDF file, with lines and text sharp at any size and maps placed on the earth, and JPEG pictures if asked, or as a PNG file, the
-  same as `geotiffy print` gives; projects keep the layouts. "One page for each feature of:", in the settings of the page, makes it an
-  atlas of the features of a layer that "Only where:" chooses; a map that "Follows the feature" shows that of each page, "Previous" and
-  "Next" above the page turn them, and "Export" writes them all in one PDF, each in a file of its own named by its fields, or only the
-  page shown. Pages show the files as they are saved, and the layers with edits that are not saved are named.
-- "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar
-  shows one after the other, "Same colours" gives both one range of values, and a click tells their difference. "Save picture" keeps the line.
-- "Style" under a layer opens a panel to choose how it looks: three bands in colour, one band in grey or in
-  one of 15 colour ramps, or the palette of the file. The values at which the first and the last colour begin come from the
-  whole file or from what the map shows, with or without outliers, or are typed in, or dragged on the histogram of the band
-  while the map follows. Below each layer a legend shows what its colours stand for.
-- A band can also be shown in classes, of equal steps or equal numbers of pixels, or with a colour for each of its values.
-  Their limits, colours and names can be changed, and the limits dragged on a histogram. Heights can be shown as a relief, lit
-  from any side or from several at once, alone or with colours.
-- "Shade with:" in the same panel lights and darkens the colours of a layer, such as a photo, by the heights of another, as a hillshade
-  laid over them would, and "Strength:" says how much. Projects keep it.
-- "Contour lines" under a style of one band draws lines of equal value over its colours, or alone: one every so many units, typed
-  or following the zoom, with every fifth line wider and labelled with its value. Style files, projects and saved pictures keep them.
-- "Show only values between two limits" leaves the rest of a band see-through, and says how large the area that remains is and
-  what lies above and below its limits.
-- "Finishing" in the same panel changes brightness, contrast, saturation and gamma, smooths the pixels, and hides values
-  that stand for no data.
-- "Save" keeps the style beside the file, as `map.tif.style.json`, and the file opens in it from then on. A style can also
-  be saved elsewhere, loaded for another file, or copied to another layer. "First look" goes back to the start.
-- "Export" under a layer makes a new file from it, a GeoTIFF or another kind ("Format:"): the whole, a part drawn on the map or typed in, or the
-  inside of the polygons of a layer or a file, with another coordinate system, pixel size, order of bands, kind of number or compression,
-  or on the pixels of another layer ("Grid:"), so that two surveys can be compared pixel by pixel.
-  The panel shows how large the result will be before anything is written, and the new file becomes a layer.
-- The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
-  It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
-- "Analyse" under a layer shows how often its values occur (a histogram), the values along a line drawn on the
-  map, for several layers at once, or how many pixels and how much ground each value covers. Charts are in a panel below
-  the map. The numbers can be saved as CSV, for spreadsheets.
-- "Zones" sums up the values inside each polygon of a layer or a file, or for each class of another layer, and for classes and other
-  whole numbers the area of each value in each zone, and its share. "Volume" measures how much lies above
-  and below a base, as for stockpiles and pits: a typed height, the ground as it is along each outline, drawn or from a layer, or another layer. With a
-  density it gives the tonnes, and "Save report" writes a report of the piles in one HTML file, every base side by side, with a picture
-  and a section of each pile.
-  "Compare" says whether two layers hold the same, and by how much their values differ. "Line up" finds how far a survey lies from
-  another of the same ground, from the slopes both show, and writes a copy moved onto it, with its heights brought onto those of ground
-  that did not change, such as roads, when they are marked. "Cut and fill" says how much was taken away and added since an earlier
-  survey, warns when the two look shifted, shows the change on the map in red and blue, and numbers each patch of it as an area, which
-  becomes a layer and a table that goes to each area. Polygons or drawn outlines get their own cut and fill, and "Save report" writes it
-  all in one HTML file with a picture of the change.
-- "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
-  says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
-  higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
-- "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
-  through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
-  over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
-  drain, as a raster or as outlines. It also asks "Where does it flow?": the way follows the pointer to where the water leaves
-  the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
-  here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
-  file" writes either as a layer.
-- "Check against points" reads the surface at each point of a layer, such as a survey with heights, and says how far it lies from them:
-  the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
-  geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
-  table of them, from the largest difference down, goes to each and saves as CSV. "Save the report" writes it in one HTML file, which says whether the largest RMSE allowed is met.
-- "Viewshed" shows what an eye above the ground sees: it follows the pointer over the map, and a click keeps the eye there and works it
-  out at full detail. Over the map and over the ground in 3D, the ground is light where it is seen and dark where it is not, or shaded by how
-  high a thing must stand there to be seen. The eye's and the target's heights and how far it looks are set in the panel, and "Make a
-  file" writes either as a layer. The curvature of the earth counts. The profile of a line has "Line of sight": from an eye over its first
-  corner to the top of what stands over its last, with where the ground hides it.
-- "Sections across a line" takes the line of the profile and its layers: sections square to it on the ground, every so many metres and so
-  wide, drawn on the map. The chart shows one at a time, with "Previous" and "Next". With two surfaces it gives the cut and fill of each
-  section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
-  sections as a DXF drawing for CAD.
-- The same panel makes new files: "Calculate" works out a formula over any bands of any layers, such as `"surface@1" - "ground@1"`,
-  "Reclassify" gives ranges of values new ones by a table, and "Remove small patches" cleans specks out of classes. Layers do not have
-  to match: they are brought onto the same pixels first. Formulas have statistics across values, such as `mean(A, B, C)` of three surveys,
-  which leave out those without data. A formula, and the terrain and statistics below, can also be a live layer on the map instead
-  of a file: worked out while it is drawn, and again as the layers it reads are edited. "Make a file" under it writes it.
-  Projects keep live layers, and Python makes them too.
-  "Index:" in "Calculate" writes the formula of an index of plants or water: NDVI, NDRE, NDWI, SAVI and EVI for multispectral cameras and
-  satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
-  answer in the style of the layer. The result gets colours that suit it.
-- "Terrain" finds the slope of the ground, the direction in which it falls, light and shadow, how rough it is, and how it bends (profile,
-  plan and mean curvature), from the eight pixels around each or over a distance, so that small bumps count for little. "Around each
-  pixel" finds the mean, median, lowest, highest, range, spread or most common value of the pixels within a distance on the ground.
-  "What is not ground" suggests what stands on a surface, such as buildings and trees, as a mask in one colour (after Pingel's SMRF), to
-  correct with "Edit" and then to fill in the surface for the bare ground. The job "Clean to bare ground" does all of it step by step.
-  "Contours" draws lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD, can mark every fifth
-  as an index line, and can leave out the tiny rings that noise makes. "Polygons" draws a
-  polygon around each patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small
-  ones. "Colours of the style" writes a layer as it looks on the map, in full resolution.
-- "Edit" under a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what
-  a brush paints, or that another layer marks, get a new value or no data, are filled from the data around them (which removes a car or a tree drawn around from a
-  surface; "Smooth what is filled" evens out the seams in large areas), levelled to the ground around them (a plane through it, or its
-  lowest, for a building on a slope), copied from another layer (a patch from another survey, which can meet the heights at its
-  edge), rid of spikes (birds, a crane or noise, found by the median around each pixel and marked on the map first), raised or lowered,
-  multiplied, or smoothed (plainly, or keeping the edges of roofs, walls and kerbs sharp). It also corrects what the file says about itself: its coordinate system, the value for no data, the names and
-  units of its bands, and its metadata. The map and every tool show the edits at once, and the file changes only with "Save" (Ctrl+S).
-  "Undo" (Ctrl+Z) takes back any edit until the layer is closed, also after saving. "Keep the old file" leaves the old one beside the new.
-- Old coordinate systems, such as NAD27, OSGB36 or ED50, are converted with the official correction grids of the USA, Canada,
-  Britain, France, Spain, Germany, New Zealand and Australia (AGD66), which are part of the program. When a conversion is not
-  exact, "Export", `convert` and `info` say how far off places can be, and whether another grid would do better.
-- "Add a basemap" in the "..." menu of the panel "Layers" puts a map or satellite pictures under the layers ([more](#basemaps)).
-- The bar at the bottom shows where the pointer is, the scale, and the coordinate system, which can be changed there.
-- The panels can float over the map or dock at its left, right or lower side: drag them by their title, or use their "..." menu.
-- A file of 50 million pixels or more gets smaller copies of itself (overviews) the first time it is opened, so that it
-  shows quickly at every size. They are kept beside it, as `map.tif.ovr`, where QGIS and other programs that use GDAL find them
-  too. Making them does not change the file itself. If the folder cannot be written, they last until the window closes.
 
 ## Basemaps
 

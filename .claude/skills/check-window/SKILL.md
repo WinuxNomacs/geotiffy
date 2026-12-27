@@ -388,6 +388,10 @@ Expect no crash, an empty log, and pictures like those of Windows, with sharp te
 `toolbar.ps1 -Out $out -File <a raster>` opens the menus of the toolbar (`toolbar-measure.png`, `toolbar-view.png`, with the backgrounds) and the
 list "Tool:" (`tools.png`, under headings), and searches it (`tools-found.png`: what the map has no layer for is grey, last, and says what it needs once).
 
+`look.ps1 -Out $out -File <a layer of features>` sets a light theme and a size of 125% in "Settings" (`look-settings.png`), opens the picker of a colour (`look-picker.png`:
+no symbol is missing in it), goes to the map with Tab, naming each stop (`look-ring.png`: a ring around the map), makes the window narrow (`look-narrow.png`: "Layers"
+and "Results" are a strip), and starts again (`look-again.png`: still light and large).
+
 The six jobs of a surveyor: `make_jobs.py <folder>` (run with the Python of `crates/python/.venv`) writes synthetic files and a project for each,
 and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `drawn`, `change`, `ground`, `corrected`, `cad`, `page`) does one and counts
 its clicks, fields and named files. The folder is empty at first: a `result` that is there makes the dialog ask, and the script waits for ever. `accuracy`, `stockpiles` and `change` go by the panel "Job" (`jobs.png`, `asked.png`; `change` moves a shifted survey first: `shifted.png`, `lined-up.png`), and `drawn` draws two piles in it (`drawn.png`, `measured.png`) and saves them as a layer (`saved.png`, `outlines.gpkg`). `ground` finds four houses (`found.png`: red) and takes them off,
