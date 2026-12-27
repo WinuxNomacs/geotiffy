@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 clap.workspace = true
 eframe.workspace = true
+egui.workspace = true
 geotiffy-core.workspace = true
 geotiffy-scene.workspace = true
 libc.workspace = true

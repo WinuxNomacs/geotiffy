@@ -1035,10 +1035,7 @@ pub fn note(ui: &mut Ui, text: &str) {
 }
 
 pub fn warning(ui: &mut Ui, text: &str) {
-    let colour = match ui.visuals().dark_mode {
-        true => Color32::from_rgb(255, 180, 90),
-        false => Color32::from_rgb(160, 80, 0),
-    };
+    let colour = ui.visuals().warn_fg_color;
     ui.add(egui::Label::new(RichText::new(text).small().color(colour)).wrap());
 }
 
@@ -1129,7 +1126,7 @@ impl CrsChoice {
                         Some(code) => format!("{} (EPSG:{code})", crs.name),
                         None => crs.name.clone(),
                     };
-                    if ui.radio(map.crs() == Some(crs), text).clicked() {
+                    if crate::app::look::radio(ui, map.crs() == Some(crs), text).clicked() {
                         chosen = Some(crs.clone());
                     }
                 }

@@ -342,8 +342,8 @@ impl CleanGround {
                 }
                 (WRITING, Some(marks)) => {
                     note(ui, "Where something stood, the ground is:");
-                    ui.radio_value(&mut self.is_empty, false, "Filled from the ground around");
-                    ui.radio_value(&mut self.is_empty, true, "Left without data")
+                    crate::app::look::radio_value(ui, &mut self.is_empty, false, "Filled from the ground around");
+                    crate::app::look::radio_value(ui, &mut self.is_empty, true, "Left without data")
                         .on_hover_text("Nobody has seen the ground there, so nothing is said about it");
                     let under = match self.is_empty {
                         true => Under::NoData,

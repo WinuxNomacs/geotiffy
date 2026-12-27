@@ -418,13 +418,13 @@ impl TwoSurveys {
         actions: &mut Vec<Action>,
     ) {
         note(ui, "Areas with numbers of their own:");
-        if ui.radio(parts.is_none(), "None").clicked() {
+        if crate::app::look::radio(ui, parts.is_none(), "None").clicked() {
             self.parts = None;
             analysing.summing.areas.stop();
         }
         for layer in layers {
             let of_layer = Parts::Layer(layer.layer);
-            let choice = ui.radio(parts == Some(of_layer), &layer.name);
+            let choice = crate::app::look::radio(ui, parts == Some(of_layer), &layer.name);
             name(&choice, &format!("Areas {}", layer.name));
             if choice.clicked() {
                 self.parts = Some(of_layer);

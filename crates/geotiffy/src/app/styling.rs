@@ -1404,8 +1404,8 @@ fn choose_rule(ui: &mut Ui, channels: &mut [Channel], is_byte: bool) {
 fn choose_where(ui: &mut Ui, channels: &mut [Channel], look_again: impl FnOnce()) {
     let mut within = channels[0].within;
     ui.horizontal_wrapped(|ui| {
-        ui.radio_value(&mut within, Within::File, "In the whole file");
-        ui.radio_value(&mut within, Within::View, "In what the map shows");
+        crate::app::look::radio_value(ui, &mut within, Within::File, "In the whole file");
+        crate::app::look::radio_value(ui, &mut within, Within::View, "In what the map shows");
     });
     if within == Within::View && channels[0].within == within {
         let hint = "The range stays as it is while the map moves, until you ask for it again";

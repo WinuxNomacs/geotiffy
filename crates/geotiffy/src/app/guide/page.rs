@@ -176,12 +176,16 @@ impl ToPrint {
                 "The page has every layer that is visible on the map. Which part of it?",
             );
             let is_seen = !on_map.layers.iter().any(|it| Some(it.0) == self.layer);
-            if ui.radio(is_seen, "The map as it is seen now").clicked() {
+            if crate::app::look::radio(ui, is_seen, "The map as it is seen now").clicked() {
                 self.layer = None;
                 is_chosen = true;
             }
             for (layer, text, _) in &on_map.layers {
-                let choice = ui.radio(self.layer == Some(*layer), format!("All of {text}"));
+                let choice = crate::app::look::radio(
+                    ui,
+                    self.layer == Some(*layer),
+                    format!("All of {text}"),
+                );
                 if choice.clicked() {
                     self.layer = Some(*layer);
                     is_chosen = true;
@@ -205,7 +209,7 @@ impl ToPrint {
         });
         ui.horizontal(|ui| {
             for (text, landscape) in [("Across", true), ("Upright", false)] {
-                if ui.radio(made.landscape == landscape, text).clicked() {
+                if crate::app::look::radio(ui, made.landscape == landscape, text).clicked() {
                     self.landscape = Some(landscape);
                 }
             }

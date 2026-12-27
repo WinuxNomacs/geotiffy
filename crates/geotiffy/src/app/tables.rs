@@ -393,12 +393,16 @@ impl TableDialog {
         };
         let degrees = "WGS 84, as longitudes and latitudes (EPSG:4326)";
         for (system, text) in [(System::OfMap, of_map.as_str()), (System::Wgs84, degrees)] {
-            if ui.radio(self.system == system, text).clicked() {
+            if crate::app::look::radio(ui, self.system == system, text).clicked() {
                 change = Some(Change::System(system));
             }
         }
         ui.horizontal(|ui| {
-            let other = ui.radio(self.system == System::Code, "Another, with the EPSG code:");
+            let other = crate::app::look::radio(
+                ui,
+                self.system == System::Code,
+                "Another, with the EPSG code:",
+            );
             if other.clicked() {
                 change = Some(Change::Code);
             }

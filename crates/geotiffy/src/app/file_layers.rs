@@ -256,7 +256,7 @@ impl PolygonLayersDialog {
                         let name: String = (layer.name.chars())
                             .map(|c| if c.is_control() { ' ' } else { c })
                             .collect();
-                        ui.radio_value(&mut self.chosen, index, name);
+                        crate::app::look::radio_value(ui, &mut self.chosen, index, name);
                         ui.label(RichText::new(summary(layer)).weak());
                     });
                 }

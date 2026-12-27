@@ -18,6 +18,8 @@ gdal = "=0.19.0"
 gdal-src = "=0.3.100"
 gdal-sys = { version = "=0.12.0", features = ["bundled"] }
 eframe = { version = "=0.38.0", features = ["persistence"] }
+# For the styles of single kinds of widgets (`look.rs`), which only this feature opens. The version that eframe brings in.
+egui = { version = "=0.38.0", features = ["experimental"] }
 egui_kittest = { version = "=0.38.0", features = ["wgpu"] }
 # The graphics of the 3D view, also without a window. The version eframe brings in, with the same features, so that the
 # window can hand it its device.

@@ -152,7 +152,7 @@ impl Accuracy {
         let mut is_chosen = false;
         for layer in layers {
             let is_it = points.is_some_and(|it| it.layer == layer.layer);
-            let choice = ui.radio(is_it, &layer.name);
+            let choice = crate::app::look::radio(ui, is_it, &layer.name);
             name(&choice, &format!("Points {}", layer.name));
             if choice.clicked() {
                 self.points = Some(layer.layer);

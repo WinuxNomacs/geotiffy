@@ -929,8 +929,8 @@ impl App {
             if has_atlas {
                 ui.add_space(4.0);
                 ui.label("Pages of the atlas:");
-                ui.radio_value(&mut choice.pages, ExportPages::All, "All, in one PDF");
-                ui.radio_value(&mut choice.pages, ExportPages::Each, "Each in a file of its own")
+                crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::All, "All, in one PDF");
+                crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::Each, "Each in a file of its own")
                     .on_hover_text(
                         "Named by the fields in the name of the file: {page}, {pages}, {layout}, {project}, {date}, and \
                          {feature.column} for what a column of its feature holds",
@@ -947,7 +947,7 @@ impl App {
                     None => "The page shown only".to_owned(),
                 };
                 ui.add_enabled_ui(page.is_some(), |ui| {
-                    ui.radio_value(&mut choice.pages, ExportPages::This, this)
+                    crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::This, this)
                 });
             }
             ui.horizontal(|ui| {

@@ -30,6 +30,7 @@ mod labels;
 mod layers;
 mod legend;
 mod limits;
+mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 mod making;
@@ -593,6 +594,7 @@ impl App {
     fn new(context: &egui::Context) -> Self {
         // A list opens as tall as `choice` lets it, where the window has room: egui first measures it within this size.
         context.all_styles_mut(|style| style.spacing.default_area_size.y = 720.0);
+        look::set(context);
         App {
             map: Map::default(),
             chosen: None,
