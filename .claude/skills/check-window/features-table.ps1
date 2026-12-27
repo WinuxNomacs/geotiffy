@@ -10,7 +10,7 @@ function Enter-Text($field,$text){ $type=New-Object Windows.Automation.PropertyC
   $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -Milliseconds 500; "entered $text" }
 try {
   Start-Sleep -Seconds 2
-  Press 'More for fields'; Press 'Table'; Start-Sleep 1; Press 'Zoom to all'; Start-Sleep 1; [Shot]::Save($h,"$Out\table.png")
+  Press 'Layer fields'; Press 'Table of fields'; Start-Sleep 1; Press 'Zoom to all'; Start-Sleep 1; [Shot]::Save($h,"$Out\table.png")
   ClickOn (Find 'Sort by trees'); Start-Sleep 1; [Shot]::Save($h,"$Out\table-sorted.png")
   ClickOn (Find 'Feature 2'); Start-Sleep 1; [Shot]::Save($h,"$Out\table-row.png")
   Press 'Pick on the map: Rectangle'

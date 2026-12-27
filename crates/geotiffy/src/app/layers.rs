@@ -160,8 +160,13 @@ const INDENT: f32 = 14.0;
 /// The layer whose scales are being typed, and the closest and farthest as typed.
 pub type ScalesTyped = Option<(LayerId, [String; 2])>;
 
+/// The entry of a layer's menu that lists the other rasters.
+const COMPARE: &str = "Compare with";
+
 pub struct Panel<'a> {
     pub map: &'a mut Map,
+    /// The layer that is worked on, whose row has the buttons of the panels.
+    pub chosen: &'a mut Option<LayerId>,
     pub shown: &'a HashMap<LayerId, Shown>,
     pub vectors: &'a HashMap<LayerId, VectorShown>,
     pub basemaps: &'a Basemaps,
@@ -410,7 +415,7 @@ impl Panel<'_> {
                 });
                 name(&menu.response, &format!("More for {group_name}"));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    show_name(ui, row, &mut group_name, self.renaming);
+                    show_name(ui, row, &mut group_name, self.renaming, None);
                 });
             });
         });
@@ -445,10 +450,6 @@ impl Panel<'_> {
         let is_raster = matches!(layer.data, LayerData::Raster(_));
         let is_vector = matches!(layer.data, LayerData::Vector(_));
         let is_live = matches!(&layer.data, LayerData::Raster(raster) if raster.live.is_some());
-        let export = match is_live {
-            true => "Make a file",
-            false => "Export",
-        };
         ui.horizontal(|ui| {
             let handle = Id::unique(("handle", row));
             let dragged = ui.dnd_drag_source(handle, row, show_handle).response;
@@ -461,64 +462,27 @@ impl Panel<'_> {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let menu = ui.menu_button("...", |ui| {
-                    let up = up.map(|to| Action::MoveRow(row, to));
-                    let down = down.map(|to| Action::MoveRow(row, to));
-                    let file = is_raster.then_some(id);
-                    let any_file = (is_raster || is_vector).then_some(id);
-                    let has_file = is_raster || is_missing || is_vector;
-                    // What works on pixels is not offered for points, lines and polygons.
-                    let for_vectors = [
-                        "Zoom to layer",
-                        "Style",
-                        "Table",
-                        "Analyse",
-                        "Edit",
-                        "Save as",
-                        "Move up",
-                        "Move down",
-                        "Reload",
-                        "Remove from the map",
+                    let any_file = is_raster || is_vector;
+                    let has_own_file = is_raster && !is_live;
+                    let entries = [
+                        (is_missing, "Find the file", Some(Action::FindFile(id))),
+                        (any_file, "Zoom to layer", Some(Action::ZoomTo(id))),
+                        (is_raster, "Actual size", Some(Action::ActualSize(id))),
+                        (is_raster, COMPARE, None),
+                        (true, "Move up", up.map(|to| Action::MoveRow(row, to))),
+                        (true, "Move down", down.map(|to| Action::MoveRow(row, to))),
+                        (has_own_file, "About this file", Some(Action::AboutFile(id))),
+                        (is_vector, "Save as", Some(Action::SaveFeatures(id, false))),
+                        (any_file, "Reload", Some(Action::Reload(id))),
+                        (true, "Remove from the map", Some(Action::Remove(id))),
                     ];
-                    for (text, action) in [
-                        ("Find the file", is_missing.then_some(Action::FindFile(id))),
-                        ("Zoom to layer", any_file.map(Action::ZoomTo)),
-                        ("Actual size", file.map(Action::ActualSize)),
-                        ("Style", any_file.map(Action::ShowStyle)),
-                        ("Table", is_vector.then_some(Action::ShowTable(id))),
-                        ("Analyse", any_file.map(Action::ShowAnalysis)),
-                        (
-                            "Edit",
-                            match is_vector {
-                                true => Some(Action::ShowEditor(id)),
-                                false => file.map(Action::ShowEditor),
-                            },
-                        ),
-                        (export, file.map(Action::ShowExport)),
-                        ("Move up", up),
-                        ("Move down", down),
-                        // A live layer has no file of its own to tell about.
-                        (
-                            "About this file",
-                            file.filter(|_| !is_live).map(Action::AboutFile),
-                        ),
-                        (
-                            "Save as",
-                            is_vector.then_some(Action::SaveFeatures(id, false)),
-                        ),
-                        ("Reload", any_file.map(Action::Reload)),
-                        ("Remove from the map", Some(Action::Remove(id))),
-                    ] {
-                        let is_for_files =
-                            !["Move up", "Move down", "Remove from the map"].contains(&text);
-                        if is_vector && !for_vectors.contains(&text) {
+                    for (is_offered, text, action) in entries {
+                        if !is_offered {
                             continue;
                         }
-                        if (text == "Find the file" && !is_missing) || (is_for_files && !has_file) {
-                            continue;
-                        }
-                        if text == "Edit" && !is_vector {
+                        if text == COMPARE {
                             ui.add_enabled_ui(!others.is_empty(), |ui| {
-                                ui.menu_button("Compare with", |ui| {
+                                ui.menu_button(COMPARE, |ui| {
                                     for (other, name) in &others {
                                         if ui.button(name).clicked() {
                                             self.actions.push(Action::Compare(id, *other));
@@ -527,6 +491,7 @@ impl Panel<'_> {
                                     }
                                 });
                             });
+                            continue;
                         }
                         let button = egui::Button::new(text);
                         if ui.add_enabled(action.is_some(), button).clicked() {
@@ -550,10 +515,37 @@ impl Panel<'_> {
                 });
                 name(&menu.response, &format!("More for {}", layer.name));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    show_name(ui, row, &mut layer.name, self.renaming);
+                    let is_chosen = Some(*self.chosen == Some(id));
+                    if show_name(ui, row, &mut layer.name, self.renaming, is_chosen) {
+                        *self.chosen = Some(id);
+                    }
                 });
             });
         });
+        if *self.chosen == Some(id) && (is_raster || is_vector) {
+            // What works on pixels is not offered for points, lines and polygons.
+            let last = match (is_vector, is_live) {
+                (true, _) => ("Table", Action::ShowTable(id)),
+                (_, true) => ("Make a file", Action::ShowExport(id)),
+                _ => ("Export", Action::ShowExport(id)),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (text, action) in [
+                    ("Style", Action::ShowStyle(id)),
+                    ("Analyse", Action::ShowAnalysis(id)),
+                    ("Edit", Action::ShowEditor(id)),
+                    last,
+                ] {
+                    let button = ui.button(text);
+                    // The panels have the same titles.
+                    self::name(&button, &format!("{text} of {}", layer.name));
+                    if button.clicked() {
+                        self.actions.push(action);
+                    }
+                }
+            });
+        }
         if self
             .scales_typed
             .as_ref()
@@ -982,18 +974,36 @@ fn show_scales(ui: &mut Ui, scales: &mut Scales, now: Option<f64>, typed: &mut S
     }
 }
 
-/// The name of a layer or a group, or a field to change it in.
-fn show_name(ui: &mut Ui, row: Listed, layer_name: &mut String, renaming: &mut Renaming) {
+/// The name of a layer or a group, or a field to change it in. A layer can be chosen, which `is_chosen` says, and this returns
+/// whether it was clicked.
+fn show_name(
+    ui: &mut Ui,
+    row: Listed,
+    layer_name: &mut String,
+    renaming: &mut Renaming,
+    is_chosen: Option<bool>,
+) -> bool {
     let Some((_, text)) = renaming.as_mut().filter(|(renamed, _)| *renamed == row) else {
         let text = RichText::new(layer_name.as_str()).strong();
-        let label = egui::Label::new(text)
-            .truncate()
-            .sense(egui::Sense::click());
-        let label = ui.add(label).on_hover_text("Double-click to rename");
+        let label = match is_chosen {
+            Some(is_chosen) => {
+                let button = ui.add(egui::Button::selectable(is_chosen, text).truncate());
+                button.widget_info(|| {
+                    let label = format!("Layer {layer_name}");
+                    egui::WidgetInfo::selected(egui::Role::Button, true, is_chosen, label)
+                });
+                button.on_hover_text("Click to choose it, double-click to rename")
+            }
+            None => {
+                let label = egui::Label::new(text).truncate();
+                let label = ui.add(label.sense(egui::Sense::click()));
+                label.on_hover_text("Double-click to rename")
+            }
+        };
         if label.double_clicked() {
             *renaming = Some((row, layer_name.clone()));
         }
-        return;
+        return label.clicked();
     };
     let edit = ui.add(egui::TextEdit::singleline(text).id(Id::unique(("name", row))));
     if edit.lost_focus() {
@@ -1005,6 +1015,7 @@ fn show_name(ui: &mut Ui, row: Listed, layer_name: &mut String, renaming: &mut R
     } else if !edit.has_focus() {
         edit.request_focus();
     }
+    false
 }
 
 pub fn note(ui: &mut Ui, text: &str) {

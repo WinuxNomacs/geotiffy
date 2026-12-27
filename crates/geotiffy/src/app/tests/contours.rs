@@ -11,8 +11,7 @@ fn hills_in_style() -> (TempDir, Window) {
     let path = folder.path().join("hills.tif");
     test_files::write_hills(&path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
     let mut window = open(&[&path]);
-    click(&mut window, "More for hills");
-    click(&mut window, "Style");
+    open_panel(&mut window, "hills", "Style");
     // Its histograms are counted first, which moves what lies below them.
     wait(&mut window, "the panel", is_quiet);
     (folder, window)

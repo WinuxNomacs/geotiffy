@@ -5,6 +5,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 ## Unreleased
 
+- **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under
+  its name instead of entries of its "..." menu. The panel "Style" follows the chosen layer. The toolbar is shorter: "Measure" is a menu with
+  length and area, and "View" one with "Actual size", bookmarks, the small map of everything, decorations and the background. The list
+  "Tool:" has headings and a search that knows other words for the tools ("stockpile", "flood", "bare earth"), and finds the shape tools too.
 - **Geotiffy for macOS,** on Macs with Apple silicon and macOS 11 or newer: a disk image with the application, signed and notarized by Apple,
   and the package for Python. Projects open from the Finder, and so do GeoTIFFs with "Open With". Quitting (Cmd+Q, the Dock, logging out)
   asks before edits are lost, as closing the window does. The commands are inside the application.
@@ -24,7 +28,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   In Python, `geotiffy.open_vector` says what such a file holds, draws it and tells what lies at a place (`fields.at(x, y)`), and
   `geotiffy.Layer("areas.geojson")` puts it on the map of a project, with a `geotiffy.VectorStyle` for its look: colour, sizes, the shape of
   points and the rule for colours, which `VectorStyle.load` and `save` read and write as the window's style files.
-- **The table of a vector layer, and selecting features:** "Table" in the menu of a vector layer opens the panel "Table" below the map, a
+- **The table of a vector layer, and selecting features:** "Table" under a vector layer opens the panel "Table" below the map, a
   row for each feature, sorted by a click on a column and summed up below. An expression over the columns (`field = 'south' and $area >
   1000`, with `like`, `in`, `is null`, arithmetic and functions) selects features or filters the rows; a click on a row, a click on the map,
   a rectangle or a polygon selects them too, replacing, adding or taking out. The selected features are drawn around on the map and in 3D,
@@ -33,7 +37,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   true. In Python, `Vector.features()` gives the features with their shapes as GeoJSON (`__geo_interface__`, which Shapely reads),
   `Vector.select(where)` the rows for an expression, and `Vector.save("south.gpkg", where=...)` writes them, warning with `NotKept` of what
   the format loses.
-- **Editing features:** "Edit" in the menu of a vector layer changes the values and columns of its features in the panel "Table": a cell by
+- **Editing features:** "Edit" under a vector layer changes the values and columns of its features in the panel "Table": a cell by
   a double-click, a column calculated from an expression for all features or the selected ones, columns added, renamed and removed, with
   undo and redo. Saving writes into the file itself, in its own format: GeoPackage, GeoJSON and Shapefile through GDAL, and KML, KMZ, GPX,
   CSV and TXT by Geotiffy, which keeps all of the text that the edits do not touch. The new version is checked before it takes the file's
@@ -51,7 +55,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   values do. `geotiffy edit wells.shp --in-place --move 12.5,-3 --where "..."` and `--remove-where "..."` move and remove features on the
   command line, and `VectorEditing.add`, `reshape`, `move`, `remove` and `merge` do it in Python, with shapes as GeoJSON or anything with
   `__geo_interface__`.
-- **Shapes from shapes:** "Analyse" in the menu of a vector layer opens the shape tools: "Buffer" (round, square or flat ends, round,
+- **Shapes from shapes:** "Analyse" under a vector layer opens the shape tools: "Buffer" (round, square or flat ends, round,
   sharp or cut-off corners, a negative distance to shrink), "Dissolve" (by the values of columns, or all into one), "Hull" (convex or
   concave, around each feature, all, or those of the same values), "Centroids" (or a point inside each shape), "Simplify", "Densify",
   "Polygons to lines", "Lines to polygons", "Parts" and "Fix shapes" write a new file, of all the features or the selected ones, which
@@ -100,7 +104,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   gets the height of the raster under it, plus a height above it if typed, with corners a pixel apart along the edges if chosen, so that
   a line follows the ground. On the command line: `geotiffy values-at`, `stats-in` and `drape`; in Python, `Vector.values_at`,
   `stats_in` and `drape`.
-- "Measure length" also gives the bearing of the last part of the line, clockwise from true north on the ellipsoid, and the angle at
+- Measuring a length also gives the bearing of the last part of the line, clockwise from true north on the ellipsoid, and the angle at
   the corner before it, in the panel "Results", and the bearing beside the line on the map, in 2D and in 3D.
 - **Layers shown by scale:** "Scales" in the "..." menu of a layer keeps it to the scales between a closest and a farthest, typed or taken
   from the map as it is; outside them the layer is not drawn, and its row says so. The 3D view goes by the scale at the point it looks at.
@@ -118,15 +122,15 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   bar has "Theme:", which draws it as a map theme shows the map while the map itself stays as it is, "Follow the other view", which
   keeps both on the same place (a flat view beside a 3D one marks its camera), and "Close this view". The line between them is dragged
   to share the window. Projects keep both views (version 7), and Python keeps them in the projects it saves.
-- **Bookmarks:** "Bookmarks" on the toolbar opens a panel that keeps the place the view in use shows under a name, and its camera in 3D.
+- **Bookmarks:** "Bookmarks" in the menu "View" opens a panel that keeps the place the view in use shows under a name, and its camera in 3D.
   A click goes back there: a flat view shows the whole place, a 3D view takes the camera, or looks at the middle of a place kept flat
   from the same direction, and "Back" undoes it. "Update", "Rename" and "Delete" are in each bookmark's "..." menu. A map in another
   coordinate system shows the place where it lies there. Projects keep bookmarks (version 7), `geotiffy picture --bookmark NAME` draws
   the place of one, and Python has `geotiffy.Bookmark`, `project.bookmarks` and `picture(bookmark=...)`.
-- **Whole map:** "Whole map" on the toolbar opens a panel with every layer shown, small, and the place of each view on it, the view in
+- **Whole map:** "Whole map" in the menu "View" opens a panel with every layer shown, small, and the place of each view on it, the view in
   use in the colour of selection and a 3D view's camera as a dot with a line to where it looks. A click or a drag there moves the view in
   use, keeping its scale. It is drawn again when the map changes.
-- **Decorations:** "Decorations" on the toolbar opens a panel that puts a scale bar (metric, imperial or nautical), a north arrow (to true
+- **Decorations:** "Decorations" in the menu "View" opens a panel that puts a scale bar (metric, imperial or nautical), a north arrow (to true
   or grid north), a grid with its coordinates (in the map's coordinate system, in degrees, or in another by its EPSG code, as lines or
   crosses), a title and a note over each flat view, each in a corner or the middle of an edge of its choice. Saved pictures show them, and
   projects keep them (version 8). `geotiffy picture` draws those of a project, and `--scale-bar`, `--north-arrow`, `--grid`,
@@ -228,8 +232,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   `geotiffy volume --between LOW,HIGH` and `raster.between(low, high)` in Python, and `geotiffy picture --style` draws such a style.
 - **Live layers:** "Calculate" and "Terrain" in the panel "Analyse" give, with "Result: A layer on the map", a layer that is worked out while
   the map is drawn, and has no file. It follows the edits of the layers it reads as they are made, also when they are taken back, and a
-  live layer can read another one. Zoomed out, terrain is worked out on larger pixels, where slopes look gentler. "Make a file" in its "..."
-  menu writes what it shows, as "Write to a file" would. A layer whose source is removed says so and is not shown.
+  live layer can read another one. Zoomed out, terrain is worked out on larger pixels, where slopes look gentler. "Make a file"
+  under it writes what it shows, as "Write to a file" would. A layer whose source is removed says so and is not shown.
 - **Live layers in projects:** a project keeps how each live layer is worked out and from which layers, and opening it works them out
   again. While a layer that one reads is missing, the live layer keeps its place, and comes back with "Find the file". A project with
   live layers is saved as one that Geotiffy 0.1.0 says is from a later version; other projects stay as they were. `geotiffy picture`
@@ -292,8 +296,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The map in 3D:** "3D" on the bar above the map shows it over the heights of a raster or a live layer, chosen in "Heights from:", also a
   hidden one. Every layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn
   and tilt, and turn the wheel to go nearer. "× heights" raises the heights, "Light" lights the ground as a relief, and a click on the compass
-  turns north up. "Save picture" writes the 3D view as the window shows it. A click on the ground tells the values there, and "Measure
-  length" and "Measure area" measure between places clicked on it. Projects keep the 3D view, which makes such a project one that
+  turns north up. "Save picture" writes the 3D view as the window shows it. A click on the ground tells the values there, and "Measure"
+  measures between places clicked on it. Projects keep the 3D view, which makes such a project one that
   earlier versions of Geotiffy cannot open, and Python keeps it in a project that it opens and saves again.
 - **Vectors in 3D:** features with a height at every corner stand at their heights in the 3D view, and the others lie on the ground.
   "In 3D:" in the panel "Style" of a vector layer lays them all on the ground, or raises its polygons by a height or by what a column holds,
@@ -333,7 +337,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   out, the way follows the pointer, dashed where it runs through a hollow, and a click keeps it. "What drains to here?" outlines the land
   that drains to a click. Both are drawn over the map and over the ground in 3D, with their numbers in the panel, and "Make a file" writes
   either as a layer. Python has `raster.flow_field()`, with `downhill` and `drains_to`, which keeps the flow for many places.
-- **Backgrounds:** "Background:" on the bar above the map chooses what shows behind the layers where they have nothing to show: the grid,
+- **Backgrounds:** "Background" in the menu "View" chooses what shows behind the layers where they have nothing to show: the grid,
   a sky, deep space with stars, a plain colour that follows the window's light or dark mode, or a colour of one's own. In 3D the grid is a
   floor under the ground up to the horizon, below the sky, and the stars lie all round and turn with the view. Geotiffy remembers the
   choice on each computer; projects and pictures of the flat map leave it out, and pictures of the 3D view show it.

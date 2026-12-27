@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 try {
   Start-Sleep -Seconds 3
-  Press 'More for hills'; Press 'Style'
+  Press 'Layer hills'; Press 'Style of hills'
   Choose 'Show as:' 'Relief (hillshade)'; Choose 'Light:' 'From several sides'; Start-Sleep 2
   [Shot]::Save($h,"$Out\several-sides.png")
   "direction hidden: $(-not $w.FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Light from:'))))"

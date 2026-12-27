@@ -7,7 +7,7 @@ $has={ param($name) [bool]$w.FindFirst($T::Descendants,(New-Object Windows.Autom
 try {
   Start-Sleep -Seconds 3
   [Shot]::Save($h,"$Out\contours-plain.png")
-  Press 'More for hills'; Press 'Style'; Start-Sleep 2
+  Press 'Layer hills'; Press 'Style of hills'; Start-Sleep 2
   Press 'Contour lines'; Start-Sleep 4; [Shot]::Save($h,"$Out\contours-on.png")
   "every shown: $(& $has 'Every:')"
   Press 'Lines alone'; Start-Sleep 3; [Shot]::Save($h,"$Out\contours-alone.png")

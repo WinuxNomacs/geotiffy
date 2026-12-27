@@ -11,12 +11,7 @@ use crate::app::styling::band_name;
 
 /// Opens the panel to change a layer.
 pub(super) fn edit(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    // The title of the panel says the same.
-    window
-        .get_by_role_and_label(egui::Role::Button, "Edit")
-        .click();
-    window.run_steps(6);
+    open_panel(window, layer, "Edit");
     wait(window, "the file to be looked at", is_quiet);
 }
 
@@ -157,8 +152,7 @@ fn every_tool_sees_edits_that_are_not_saved() {
     assert!(csv.lines().nth(1).unwrap().starts_with("-500,"), "{csv}");
     click(&mut window, "Close the panel Chart");
 
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     wait(&mut window, "what will be made", is_quiet);
     let result = folder.path().join("result.tif");
     export(&mut window, &result);
@@ -836,8 +830,7 @@ fn overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round() {
     let mut window = window();
     app(&mut window).waiting.push_back(path.clone());
     hold_overviews(&mut window);
-    click(&mut window, "More for map");
-    click(&mut window, "Edit");
+    open_panel(&mut window, "map", "Edit");
     window.run_steps(3);
     window.get_by_label("Its overviews are being built. It can be edited after that.");
     click(&mut window, "Stop");
@@ -868,11 +861,11 @@ fn overviews_are_not_built_while_a_file_is_edited_nor_the_other_way_round() {
 fn drawing_for_an_edit_ends_other_tools_and_ends_with_the_panel() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open_to_edit(&path);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     choose(&mut window, "Change:", "A drawn rectangle");
     assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).editing.is_drawing());
-    click(&mut window, "Measure area");
+    from_menu(&mut window, "Measure on the map", "Measure area");
     assert!(!app(&mut window).editing.is_drawing());
     click(&mut window, "Draw it on the map");
     assert!(app(&mut window).editing.is_drawing() && app(&mut window).here.measuring.is_none());
@@ -1236,9 +1229,9 @@ fn a_brush_paints_each_stroke_as_one_edit_and_the_left_button_does_not_move_the_
     assert!(!is_enabled(&window, "Undo"));
 
     // Another tool puts the brush down, and so does closing the panel.
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(app(&mut window).brush().is_none());
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     choose(&mut window, "Change:", "A brush");
     assert!(app(&mut window).brush().is_some());
     click(&mut window, "Close the panel Edit");

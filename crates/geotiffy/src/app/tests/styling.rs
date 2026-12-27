@@ -23,8 +23,7 @@ fn the_panel_for_the_style_opens_from_a_layer_and_can_be_closed() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
     assert!(window.query_by_label("Layer:").is_none());
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     let label = window.get_by_role_and_label(egui::Role::Label, "Layer:");
     assert!(label.rect().left() > 600.0);
     click(&mut window, "Close the panel Style");
@@ -37,8 +36,7 @@ fn a_band_gets_the_colours_and_the_range_that_are_chosen() {
     let mut window = open(&[&path]);
     let tiles_before = app(&mut window).tiles.count();
     let files_before = app(&mut window).shown.values().next().unwrap().version.file;
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     let usual = range(&mut window, 0);
     let highest = f64::from(test_files::value(
         test_files::WIDTH - 1,
@@ -239,8 +237,7 @@ fn the_limits_of_classes_are_dragged_on_a_histogram_in_their_colours() {
 fn a_typed_range_counts_once_it_makes_sense() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     let before = range(&mut window, 0);
     type_into(&mut window, 0, "1000");
     window.get_by_label("The first value has to be the lower one.");
@@ -267,11 +264,10 @@ fn a_typed_range_counts_once_it_makes_sense() {
 fn a_range_from_the_view_stays_until_it_is_asked_for_again() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     choose(&mut window, "Range:", "Lowest to highest");
     let whole = range(&mut window, 0);
-    click(&mut window, "Actual size");
+    from_menu(&mut window, "View", "Actual size");
     app(&mut window).here.view.as_mut().unwrap().scale /= 10.0;
     click(&mut window, "In what the map shows");
     wait(&mut window, "the range", is_quiet);
@@ -297,8 +293,7 @@ fn a_satellite_image_opens_in_colour_and_can_show_other_bands() {
     let (_folder, path) = file(test_files::write_satellite);
     let mut window = open(&[&path]);
     window.get_by_label("Bands 3, 2 and 1 as red, green and blue");
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     choose(&mut window, "Red:", "4: NIR");
     window.get_by_label("Bands 4, 2 and 1 as red, green and blue");
     assert!((range(&mut window, 0).0 - 4005.98).abs() < 1e-6);
@@ -314,8 +309,7 @@ fn a_palette_is_listed_with_its_layer() {
     window.get_by_label("2 colours");
     window.get_by_label("10");
     window.get_by_label("90");
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     choose(&mut window, "Show as:", "One band");
     assert_eq!(range(&mut window, 0), (10.0, 90.0));
     assert!(window.query_by_label("2 colours").is_none());
@@ -327,8 +321,7 @@ fn a_palette_is_listed_with_its_layer() {
 fn of_complex_numbers_the_real_part_is_shown_and_that_is_said() {
     let (_folder, path) = file(test_files::write_complex);
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     choose(&mut window, "Range:", "Lowest to highest");
     assert_eq!(range(&mut window, 0), (3.0, 5.0));
     window.get_by_label("Of its complex numbers only the real part is shown.");
@@ -365,8 +358,7 @@ fn a_style_survives_the_building_of_overviews() {
 
 fn open_styled(path: &Path) -> Window {
     let mut window = open(&[path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     window
 }
 
@@ -552,8 +544,7 @@ fn a_style_that_is_saved_is_there_when_the_file_is_opened_again() {
 
     let mut window = open(&[&path]);
     assert_eq!(style(&mut window, 0), chosen);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     // The panel measures the raster first, and a click before it is quiet can miss.
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "First look");
@@ -575,8 +566,7 @@ fn a_damaged_style_file_is_named_and_the_file_opens_all_the_same() {
     window.get_by_label_contains("map.tif.style.json");
     assert_eq!(style(&mut window, 0).channels().len(), 1);
     assert!(app(&mut window).messages.is_empty());
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Save");
     wait(&mut window, "the file", is_quiet);
@@ -621,8 +611,7 @@ fn a_style_is_copied_to_a_layer_that_it_suits() {
     window.get_by_label_contains("keeps its style: the style shows band 3");
     assert_eq!(style(&mut window, 1), one_band);
 
-    click(&mut window, "More for heights");
-    click(&mut window, "Style");
+    open_panel(&mut window, "heights", "Style");
     // Its histograms are counted first, which moves what lies below them.
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Copy to");

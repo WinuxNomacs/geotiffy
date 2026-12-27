@@ -29,9 +29,7 @@ fn values_of(window: &mut Window, place: usize) -> Vec<f64> {
 
 /// Opens the panel "Analyse" for a layer, also when it is open already.
 fn look_into(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    (window.get_by_role_and_label(egui::Role::Button, "Analyse")).click();
-    window.run_steps(4);
+    open_panel(window, layer, "Analyse");
     wait(window, "the panel", is_quiet);
 }
 
@@ -83,8 +81,7 @@ fn a_formula_becomes_a_live_layer_that_its_file_agrees_with() {
     assert!(live[3].is_nan(), "where above has no data");
 
     // "Make a file" writes what the map shows, and so does "Write to a file".
-    click(&mut window, &format!("More for {formula}"));
-    click(&mut window, "Make a file");
+    open_panel(&mut window, formula, "Make a file");
     wait(&mut window, "what will be made", is_quiet);
     let made = folder.path().join("made.tif");
     export(&mut window, &made);
@@ -271,8 +268,7 @@ fn a_live_layer_has_no_file_to_edit_or_to_keep_its_style_beside() {
     assert_eq!(layers(&mut window)[0], "Hillshade of map");
     edit(&mut window, "Hillshade of map");
     window.get_by_label_contains("It is worked out from other layers and has no file of its own.");
-    click(&mut window, "More for Hillshade of map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "Hillshade of map", "Style");
     assert!(!is_enabled(&window, "Save"));
     assert!(is_enabled(&window, "Save as"));
     // Nothing is written beside the file of its source either.

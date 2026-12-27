@@ -101,16 +101,15 @@ fn a_profile_shows_the_layers_with_heights_along_a_drawn_line() {
 fn one_tool_at_a_time_takes_the_clicks_on_the_map() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     analyse(&mut window, "map");
     choose(&mut window, "Tool:", "Profile along a line");
     assert!(app(&mut window).here.measuring.is_none());
     assert!(app(&mut window).analysing.is_drawing());
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(!app(&mut window).analysing.is_drawing());
     click(&mut window, "Draw a line");
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     choose(&mut window, "Keep:", "A drawn rectangle");
     assert!(app(&mut window).exporting.making.is_drawing());
     assert!(!app(&mut window).analysing.is_drawing());
@@ -409,8 +408,7 @@ fn the_rows_of_a_file_or_of_the_classes_of_a_layer_fill_the_table() {
 
     let button = window.get_by_label("Take the classes of the layer");
     assert!(button.accesskit_node().is_disabled());
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
+    open_panel(&mut window, "map", "Style");
     choose(&mut window, "Show as:", "Classes");
     type_number(&mut window, "Classes:", "2");
     click(&mut window, "Take the classes of the layer");
@@ -466,8 +464,7 @@ fn a_drawn_area_is_kept_of_what_is_calculated() {
     // Clicks belong to one drawing at a time, and to none once another tool is chosen.
     click(&mut window, "Draw again");
     assert!(app(&mut window).analysing.computing.making.is_drawing());
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
+    open_panel(&mut window, "map", "Export");
     let is_drawing = |window: &mut Window| {
         let app = app(window);
         let makings = [&app.exporting.making, &app.analysing.computing.making];
@@ -477,13 +474,12 @@ fn a_drawn_area_is_kept_of_what_is_calculated() {
     click(&mut window, "Close the panel Analyse");
     assert_eq!(is_drawing(&mut window), [false, false]);
     choose(&mut window, "Keep:", "A drawn rectangle");
-    click(&mut window, "More for map");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "map", "Analyse");
     assert_eq!(is_drawing(&mut window), [true, false]);
     click(&mut window, "Draw again");
     assert_eq!(is_drawing(&mut window), [false, true]);
     click(&mut window, "Close the panel Export");
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert_eq!(is_drawing(&mut window), [false, false]);
     click(&mut window, "Draw again");
     choose(&mut window, "Tool:", "Histogram");
@@ -1415,7 +1411,7 @@ fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
 fn a_volume_is_measured_inside_a_drawn_outline() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     use_tool(&mut window, "map", "Volume");
     // The outline can be drawn at once.
     assert!(app(&mut window).here.measuring.is_none());

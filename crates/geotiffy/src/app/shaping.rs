@@ -19,6 +19,7 @@ use super::layers::{Action, note, warning};
 use super::making::field;
 use super::sources::{Candidate, Pick};
 use super::styling::choice;
+use super::tool_list::{Entry, ToolList};
 use super::vectors::VectorShown;
 
 /// Of the problems found, so many are listed.
@@ -37,7 +38,7 @@ pub struct FeatureLayer<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-enum Tool {
+pub enum Tool {
     #[default]
     Buffer,
     Dissolve,
@@ -67,7 +68,7 @@ enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 28] = [
+    pub const ALL: [Tool; 28] = [
         Tool::Buffer,
         Tool::Dissolve,
         Tool::Hull,
@@ -118,7 +119,7 @@ impl Tool {
         )
     }
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Tool::Buffer => "Buffer",
             Tool::Dissolve => "Dissolve",
@@ -148,6 +149,66 @@ impl Tool {
             Tool::ValuesAt => "Values at points",
             Tool::StatisticsIn => "Statistics in polygons",
             Tool::Drape => "Heights from a raster",
+        }
+    }
+
+    /// The heading it is listed under.
+    pub fn heading(self) -> &'static str {
+        match self {
+            Tool::Buffer
+            | Tool::Dissolve
+            | Tool::Hull
+            | Tool::Centroids
+            | Tool::Delaunay
+            | Tool::Voronoi
+            | Tool::Simplify
+            | Tool::Densify
+            | Tool::Outlines
+            | Tool::Polygons
+            | Tool::Parts
+            | Tool::Check
+            | Tool::Fix => "Shapes",
+            Tool::Overlay(_) | Tool::Crossings | Tool::Split => "Two layers",
+            Tool::JoinLocation
+            | Tool::JoinColumn
+            | Tool::CountIn
+            | Tool::LengthsIn
+            | Tool::Nearest => "Joins and counts",
+            Tool::ValuesAt | Tool::StatisticsIn | Tool::Drape => "Values of a raster",
+        }
+    }
+
+    /// What else people call it, or look for when it is what they need.
+    pub fn words(self) -> &'static str {
+        match self {
+            Tool::Buffer => "around distance grow shrink offset margin",
+            Tool::Dissolve => "merge unite combine",
+            Tool::Hull => "convex concave outline envelope around",
+            Tool::Centroids => "middle centre center points",
+            Tool::Delaunay => "tin mesh surface",
+            Tool::Voronoi => "thiessen nearest areas",
+            Tool::Simplify => "generalize generalise fewer corners reduce smooth",
+            Tool::Densify => "more corners vertices",
+            Tool::Outlines => "borders boundary convert",
+            Tool::Polygons => "close convert areas",
+            Tool::Parts => "multipart singlepart explode split",
+            Tool::Check => "validity valid errors geometry topology",
+            Tool::Fix => "repair mend make valid geometry",
+            Tool::Overlay(Overlay::Clip) => "cut crop inside mask",
+            Tool::Overlay(Overlay::Difference) => "erase subtract outside minus",
+            Tool::Overlay(Overlay::Intersection) => "overlap overlay both",
+            Tool::Overlay(Overlay::SymmetricalDifference) => "overlay xor either",
+            Tool::Overlay(Overlay::Union) => "overlay combine merge",
+            Tool::Crossings => "intersections nodes",
+            Tool::Split => "cut divide",
+            Tool::JoinLocation => "spatial attributes",
+            Tool::JoinColumn => "attributes table csv values key",
+            Tool::CountIn => "number how many",
+            Tool::LengthsIn => "sum total roads",
+            Tool::Nearest => "closest distance near join",
+            Tool::ValuesAt => "sample extract heights raster",
+            Tool::StatisticsIn => "zonal mean average raster",
+            Tool::Drape => "elevation z drape 3d",
         }
     }
 
@@ -595,7 +656,8 @@ struct Checking {
 
 /// The state of the shape tools in the panel "Analyse".
 pub struct Shaping {
-    tool: Tool,
+    pub tool: Tool,
+    tools: ToolList,
     pub layer: Option<LayerId>,
     only_selected: bool,
     distance: String,
@@ -653,6 +715,7 @@ impl Shaping {
     pub fn new() -> Self {
         Shaping {
             tool: Tool::default(),
+            tools: ToolList::default(),
             layer: None,
             only_selected: false,
             distance: String::new(),
@@ -785,11 +848,17 @@ impl Shaping {
                 ui.selectable_value(&mut self.layer, Some(layer.layer), &layer.name);
             }
         });
-        choice(ui, "Make:", self.tool.name(), |ui| {
-            for tool in Tool::ALL {
-                ui.selectable_value(&mut self.tool, tool, tool.name());
-            }
+        let tools = Tool::ALL.map(|tool| Entry {
+            tool,
+            name: tool.name(),
+            heading: tool.heading(),
+            words: tool.words(),
+            inside: None,
+            needs: None,
         });
+        if let Some(tool) = self.tools.show(ui, "Make:", self.tool, &tools) {
+            self.tool = tool;
+        }
         note(ui, self.tool.about());
         let selected = match chosen.selected {
             0 => "Only the selected features".to_owned(),

@@ -4,16 +4,16 @@ param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 try {
   Start-Sleep -Seconds 3
-  Press 'More for hills'; Press 'Analyse'; Choose 'Tool:' 'Zones'
+  Press 'Layer hills'; Press 'Analyse of hills'; Choose 'Tool:' 'Zones'
   Choose 'Zones:' 'The polygons of a layer'; Start-Sleep 2; [Shot]::Save($h,"$Out\zones-layer.png")
   "left out said: $([bool](Find '2 features without polygons are left out.'))"
   Choose 'Names:' 'kind'; Press 'Sum up'; Start-Sleep 3; [Shot]::Save($h,"$Out\zones-summed.png")
   Choose 'Tool:' 'Volume'; Choose 'Within:' 'The polygons of a layer'; Start-Sleep 1
   Press 'Measure'; Start-Sleep 3; [Shot]::Save($h,"$Out\volume-layer.png")
-  Press 'More for hills'; Press 'Export'; Choose 'Keep:' 'The polygons of a layer'; Start-Sleep 2
+  Press 'Layer hills'; Press 'Export of hills'; Choose 'Keep:' 'The polygons of a layer'; Start-Sleep 2
   [Shot]::Save($h,"$Out\export-layer.png")
   # Below two other panels, "Edit" has no room to show "Change:".
   Press 'Close the panel Analyse'; Press 'Close the panel Export'
-  Press 'More for hills'; Press 'Edit'; Choose 'Change:' 'The polygons of a layer'; Start-Sleep 2
+  Press 'Layer hills'; Press 'Edit of hills'; Choose 'Change:' 'The polygons of a layer'; Start-Sleep 2
   [Shot]::Save($h,"$Out\edit-layer.png")
 } catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

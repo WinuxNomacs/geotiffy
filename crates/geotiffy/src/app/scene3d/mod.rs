@@ -611,7 +611,7 @@ impl App {
     }
 
     /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
-    pub(super) fn show_3d_tools(&mut self, ui: &mut Ui) {
+    pub(in crate::app) fn show_3d_button(&mut self, ui: &mut Ui, has_map: bool) {
         let is_on = self.here.scene.is_some();
         let first = self.first_heights();
         let hint = match (self.scene_card.is_some(), first) {
@@ -622,7 +622,7 @@ impl App {
                  Keys: arrows to move, + and - to zoom, Q and E to turn, Page Up and Page Down to tilt, Home to see it all."
             }
         };
-        let is_possible = is_on || (self.scene_card.is_some() && first.is_some());
+        let is_possible = has_map && (is_on || (self.scene_card.is_some() && first.is_some()));
         let button = egui::Button::new("3D").selected(is_on);
         if ui
             .add_enabled(is_possible, button)
@@ -635,6 +635,10 @@ impl App {
                 (false, None) => {}
             }
         }
+    }
+
+    /// What the 3D view is set to, while it is on.
+    pub(in crate::app) fn show_3d_settings(&mut self, ui: &mut Ui) {
         let Some(scene) = &self.here.scene else {
             return;
         };

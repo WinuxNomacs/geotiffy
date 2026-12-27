@@ -110,9 +110,15 @@ fn closing_the_window_while_overviews_are_built_leaves_no_trace() {
     let mut window = window();
     app(&mut window).waiting.push_back(path);
     wait(&mut window, "the first overviews", |app| {
-        app.building
-            .as_ref()
-            .is_some_and(|build| build.progress.done() > 0.0)
+        let Some(build) = &app.building else {
+            return false;
+        };
+        let has_begun = build.progress.done() > 0.0;
+        if has_begun {
+            // They could be done before the window closes.
+            build.progress.hold();
+        }
+        has_begun
     });
     app(&mut window).close();
     assert_eq!(names(&folder), ["map.tif"]);
@@ -260,7 +266,7 @@ fn the_map_is_dragged_and_comes_back() {
     assert_eq!(app(&mut window).here.view, Some(before));
     click(&mut window, "Forward");
     assert_eq!(app(&mut window).here.view, Some(moved));
-    click(&mut window, "Actual size");
+    from_menu(&mut window, "View", "Actual size");
     assert_eq!(app(&mut window).here.view.unwrap().scale, 10.0);
 }
 
@@ -458,7 +464,7 @@ fn a_line_is_measured_while_it_is_drawn_and_survives_another_coordinate_system()
             .unwrap()
             .value
     };
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     let scale = app(&mut window).here.view.unwrap().scale;
     click_map(&mut window, 0.0, 0.0);
     assert_eq!(length(&mut window), 0.0);
@@ -526,7 +532,7 @@ fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_
         let measured = app(window).here.measured.as_ref().unwrap();
         (measured.bearing, measured.angle)
     };
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     click_map(&mut window, 0.0, 0.0);
     assert_eq!(measured(&mut window), (None, None));
     assert!(window.query_by_label("Bearing").is_none());
@@ -551,7 +557,7 @@ fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_
     window.get_by_label("Angle");
     window.get_by_label(&format!("{angle:.2}°"));
     // A measured area has neither.
-    click(&mut window, "Measure area");
+    from_menu(&mut window, "Measure on the map", "Measure area");
     for (x, y) in [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)] {
         click_map(&mut window, x, y);
     }
@@ -563,7 +569,7 @@ fn a_line_measured_gives_the_bearing_of_its_last_part_and_the_angle_at_its_last_
 fn an_area_is_measured_and_an_outline_that_crosses_itself_is_pointed_out() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "Measure area");
+    from_menu(&mut window, "Measure on the map", "Measure area");
     let scale = app(&mut window).here.view.unwrap().scale;
     for (x, y) in [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (0.0, 50.0)] {
         click_map(&mut window, x, y);
@@ -587,7 +593,7 @@ fn an_area_is_measured_and_an_outline_that_crosses_itself_is_pointed_out() {
         click_map(&mut window, x, y);
     }
     window.get_by_label_contains("crosses itself");
-    click(&mut window, "Measure area");
+    from_menu(&mut window, "Measure on the map", "Measure area");
     assert!(app(&mut window).here.measuring.is_none());
 }
 
@@ -714,9 +720,8 @@ fn many_messages_leave_the_map_in_sight_and_close_together() {
 fn keys_that_end_typing_do_not_end_what_is_drawn_on_the_map() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Style");
-    click(&mut window, "Measure length");
+    open_panel(&mut window, "map", "Style");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     click_map(&mut window, 0.0, 0.0);
     click_map(&mut window, 60.0, 0.0);
     let places = |window: &mut Window| {
@@ -761,9 +766,8 @@ fn a_clicked_place_is_named_in_the_new_coordinate_system() {
 fn the_window_rests_while_a_tool_waits_for_a_click() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    click(&mut window, "More for map");
-    click(&mut window, "Export");
-    click(&mut window, "Measure length");
+    open_panel(&mut window, "map", "Export");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     choose(&mut window, "Keep:", "A drawn rectangle");
     // Only one tool takes the clicks.
     assert!(app(&mut window).here.measuring.is_none());
@@ -775,15 +779,84 @@ fn the_window_rests_while_a_tool_waits_for_a_click() {
     assert!(delay > Duration::from_millis(50), "{delay:?}");
 }
 
+/// Screen readers and the keyboard press without a pointer, whose click is what closes a menu by itself.
+#[test]
+fn a_menu_of_the_toolbar_closes_when_an_entry_is_pressed_without_the_pointer() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    let entries = |window: &Window, entry: &str| {
+        let entries = window.query_all_by_role_and_label(egui::Role::Button, entry);
+        entries.count()
+    };
+    for (menu, entry, beside) in [
+        ("View", "Actual size", "Background"),
+        ("View", "Decorations", "Actual size"),
+        ("Measure on the map", "Measure area", "Measure length"),
+        ("Split", "Below", "Beside"),
+    ] {
+        click(&mut window, menu);
+        assert_eq!(entries(&window, beside), 1, "{menu} does not open");
+        let entry = window.query_all_by_role_and_label(egui::Role::Button, entry);
+        entry.last().unwrap().click_accesskit();
+        window.run_steps(4);
+        assert_eq!(entries(&window, beside), 0, "{menu} stays open");
+    }
+    let app = app(&mut window);
+    assert!(app.here.measuring.is_some() && app.second.is_some());
+}
+
+#[test]
+fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold_the_rest() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    window.set_size(vec2(800.0, 600.0));
+    window.run_steps(4);
+    let canvas = app(&mut window).here.canvas;
+    let mut last: Option<egui::Rect> = None;
+    for button in [
+        "File",
+        "Zoom to all",
+        "Back",
+        "Forward",
+        "3D",
+        "Split",
+        "Measure on the map",
+        "Layouts",
+        "View",
+    ] {
+        let place = window
+            .get_by_role_and_label(egui::Role::Button, button)
+            .rect();
+        assert!(canvas.contains_rect(place), "{button}: {place} {canvas}");
+        if let Some(last) = last {
+            let is_after = place.left() > last.right() || place.top() > last.bottom();
+            assert!(is_after, "{button}: {place} {last}");
+        }
+        last = Some(place);
+    }
+
+    // A menu shows that something in it is on.
+    let is_on = |window: &Window, button: &str| {
+        let button = window.get_by_role_and_label(egui::Role::Button, button);
+        button.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(!is_on(&window, "Measure on the map") && !is_on(&window, "View"));
+    from_menu(&mut window, "Measure on the map", "Measure area");
+    from_menu(&mut window, "View", "Whole map");
+    assert!(is_on(&window, "Measure on the map") && is_on(&window, "View"));
+    assert!(app(&mut window).here.measuring.is_some());
+    assert!(app(&mut window).panels_open[WHOLE_MAP]);
+    from_menu(&mut window, "Measure on the map", "Measure area");
+    from_menu(&mut window, "View", "Whole map");
+    assert!(!is_on(&window, "Measure on the map") && !is_on(&window, "View"));
+}
+
 #[test]
 fn every_panel_at_a_side_can_be_seen() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
     for panel in ["Style", "Export", "Analyse", "Edit"] {
-        click(&mut window, "More for map");
-        let entry = window.get_by_role_and_label(egui::Role::Button, panel);
-        entry.click();
-        window.run_steps(4);
+        open_panel(&mut window, "map", panel);
     }
     wait(&mut window, "the panels", is_quiet);
     for panel in ["Style", "Export", "Analyse", "Edit"] {

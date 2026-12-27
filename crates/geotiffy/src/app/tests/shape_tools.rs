@@ -521,18 +521,10 @@ fn the_shape_tools_are_offered_for_layers_of_features_and_only_for_them() {
     assert!(app(&mut window).panels[CHART].is_open);
     assert!(window.query_by_label("Make:").is_none());
     // The histogram of the raster closes for the features, which have no chart. The panel's title is "Analyse" too.
-    click(&mut window, "More for fields");
-    window
-        .get_by_role_and_label(egui::Role::Button, "Analyse")
-        .click();
-    window.run_steps(4);
+    open_panel(&mut window, "fields", "Analyse");
     window.get_by_role_and_label(egui::Role::ComboBox, "Make:");
     assert!(!app(&mut window).panels[CHART].is_open);
-    click(&mut window, "More for map");
-    window
-        .get_by_role_and_label(egui::Role::Button, "Analyse")
-        .click();
-    window.run_steps(4);
+    open_panel(&mut window, "map", "Analyse");
     assert!(window.query_by_label("Make:").is_none());
 
     // Without rasters, the panel opens on the shape tools, and offers no other.

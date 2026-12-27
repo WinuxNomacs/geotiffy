@@ -19,7 +19,7 @@ try {
   Click $c.X $c.Y
   # Each background, tilted until the horizon shows, then the grid again and tilted back. First, while no button holds the keys.
   Keys 0x21 6; Start-Sleep 2
-  foreach ($kind in 'Sky', 'Deep space', 'Plain', 'Colour', 'Grid') { Choose 'Background:' $kind; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-background-$kind.png") }
+  foreach ($kind in 'Sky', 'Deep space', 'Plain', 'Colour', 'Grid') { Press 'View'; Press 'Background'; Press $kind; [Shot]::Key($h, 0x1B); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-background-$kind.png") }
   Click $c.X $c.Y; Keys 0x22 6; Start-Sleep 2
   # Q turns, Page Up tilts towards the horizon, + goes nearer, and the up arrow ahead.
   Keys 0x51 2; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-turned.png")
@@ -33,12 +33,12 @@ try {
   Keys 0x24 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-home.png")
   # Below the middle, on the hills: the values there, and a line measured over them, finished with Enter.
   Click $c.X ($c.Y + 120); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-values.png")
-  Press 'Measure length'
+  Press 'Measure on the map'; Press 'Measure length'
   foreach ($by in @(-150, 0, 150)) { Click ($c.X + $by) ($c.Y + 80 + [math]::Abs($by) / 3) }
   Keys 0x0D 1; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-measured.png")
-  Press 'Measure length'
+  Press 'Measure on the map'; Press 'Measure length'
   # "Fill with water" below the middle of the map, which the panel "Chart" makes smaller, and the panels closed again.
-  Press 'More for hills'; Press 'Analyse'; Choose 'Tool:' 'Fill with water'; Start-Sleep 2
+  Press 'Layer hills'; Press 'Analyse of hills'; Choose 'Tool:' 'Fill with water'; Start-Sleep 2
   $r = (Find 'Map').Current.BoundingRectangle
   $below = [Shot]::Inside($h, [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
   Click $below.X ($below.Y + 60); Start-Sleep 4; [Shot]::Save($h, "$Out\3d-water.png")

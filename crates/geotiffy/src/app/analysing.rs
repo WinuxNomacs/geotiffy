@@ -20,11 +20,12 @@ use super::making::Around;
 use super::measuring::{Kind, Measuring, length_text};
 use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
-use super::shaping::{FeatureLayer, Shaping};
+use super::shaping::{self, FeatureLayer, Shaping};
 use super::sources::{Candidate, Pick, Source, conversion};
-use super::styling::{band_name, choice};
+use super::styling::band_name;
 use super::summing::{self, Subject, Summing};
 use super::surveying::Surveying;
+use super::tool_list::{Entry, ToolList};
 use super::viewshed::{self, Viewing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -62,29 +63,30 @@ enum Tool {
 }
 
 impl Tool {
+    /// As the list shows them.
     const ALL: [Tool; 28] = [
-        Tool::Histogram,
+        Tool::Volume,
+        Tool::CutAndFill,
+        Tool::Survey,
         Tool::Profile,
         Tool::Sections,
-        Tool::Survey,
+        Tool::Compare,
+        Tool::LineUp,
+        Tool::Contours,
+        Tool::Terrain,
+        Tool::NotGround,
+        Tool::Around,
+        Tool::Water,
+        Tool::Flow,
+        Tool::Viewshed,
+        Tool::Histogram,
         Tool::Count,
         Tool::Zones,
-        Tool::Volume,
-        Tool::Water,
-        Tool::Viewshed,
-        Tool::Flow,
-        Tool::Compare,
         Tool::Calculate,
         Tool::Reclassify,
         Tool::RemovePatches,
-        Tool::Terrain,
-        Tool::Around,
-        Tool::NotGround,
-        Tool::Colours,
-        Tool::Contours,
         Tool::Polygons,
-        Tool::LineUp,
-        Tool::CutAndFill,
+        Tool::Colours,
         Tool::Interpolate,
         Tool::Heatmap,
         Tool::LineDensity,
@@ -92,6 +94,77 @@ impl Tool {
         Tool::Distance,
         Tool::Shapes,
     ];
+
+    /// The heading it is listed under.
+    fn heading(self) -> &'static str {
+        match self {
+            Tool::Volume
+            | Tool::CutAndFill
+            | Tool::Survey
+            | Tool::Profile
+            | Tool::Sections
+            | Tool::Compare
+            | Tool::LineUp => "Measure and check",
+            Tool::Contours | Tool::Terrain | Tool::NotGround | Tool::Around => "Ground",
+            Tool::Water | Tool::Flow | Tool::Viewshed => "Water and sight",
+            Tool::Histogram
+            | Tool::Count
+            | Tool::Zones
+            | Tool::Calculate
+            | Tool::Reclassify
+            | Tool::RemovePatches
+            | Tool::Polygons
+            | Tool::Colours => "Values and classes",
+            Tool::Interpolate
+            | Tool::Heatmap
+            | Tool::LineDensity
+            | Tool::Rasterize
+            | Tool::Distance
+            | Tool::Shapes => "From points and shapes",
+        }
+    }
+
+    /// What else people call it, or look for when it is what they need.
+    fn words(self) -> &'static str {
+        match self {
+            Tool::Volume => "stockpile pile heap tonnes tons weight earthworks cubic amount",
+            Tool::CutAndFill => {
+                "change difference dod dem of earthworks excavation progress two surveys before after volume"
+            }
+            Tool::Survey => "accuracy control checkpoints gcp rmse error quality",
+            Tool::Profile => "cross section elevation heights graph line of sight",
+            Tool::Sections => "cross corridor road alignment cad dxf",
+            Tool::Compare => "same different difference changed two files",
+            Tool::LineUp => "align register coregister shift move match offset two surveys",
+            Tool::Contours => "isolines lines heights levels elevation cad dxf",
+            Tool::Terrain => {
+                "slope steep aspect hillshade shade relief roughness ruggedness curvature"
+            }
+            Tool::NotGround => {
+                "bare earth dtm dsm dem filter buildings trees vegetation remove clean smrf"
+            }
+            Tool::Around => "focal neighbours window moving filter smooth mean median",
+            Tool::Water => "flood pond lake reservoir level capacity volume",
+            Tool::Flow => "watershed catchment basin streams drainage runoff hydrology downhill",
+            Tool::Viewshed => "visibility visible see seen sight view",
+            Tool::Histogram => "distribution chart graph spread",
+            Tool::Count => "area classes pixels statistics how much",
+            Tool::Zones => "zonal statistics mean average polygons fields area",
+            Tool::Calculate => {
+                "formula calculator algebra math ndvi index vegetation bands add subtract"
+            }
+            Tool::Reclassify => "classes ranges new recode table threshold",
+            Tool::RemovePatches => "sieve speckle noise clean majority",
+            Tool::Polygons => "vectorize vectorise outlines shapes convert",
+            Tool::Colours => "rgb render image picture relief",
+            Tool::Interpolate => "grid idw tin triangles surface points heights",
+            Tool::Heatmap => "density kernel hotspots points",
+            Tool::LineDensity => "roads streams kernel",
+            Tool::Rasterize => "burn convert shapes polygons pixels",
+            Tool::Distance => "proximity near far away",
+            Tool::Shapes => "vector geometry geoprocessing features",
+        }
+    }
 
     /// Whether it is for layers of points, lines and polygons.
     fn takes_features(self) -> bool {
@@ -186,9 +259,46 @@ impl Tool {
             Tool::LineDensity => "Line density",
             Tool::Rasterize => "Rasterize",
             Tool::Distance => "Distance",
-            Tool::Shapes => "Shape tools",
+            Tool::Shapes => SHAPE_TOOLS,
         }
     }
+}
+
+const SHAPE_TOOLS: &str = "Shape tools";
+
+/// What the list "Tool:" offers: the tools of the panel, and those of "Shape tools" to a search.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Offered {
+    Tool(Tool),
+    Shape(shaping::Tool),
+}
+
+fn offered(has_rasters: bool, has_features: bool) -> Vec<Entry<Offered>> {
+    let tools = Tool::ALL.into_iter().map(|tool| {
+        let is_here =
+            (tool.takes_features() && has_features) || (tool.takes_rasters() && has_rasters);
+        let needs = match tool.takes_features() {
+            true => "Needs a layer of points, lines or polygons on the map.",
+            false => "Needs a raster on the map.",
+        };
+        Entry {
+            tool: Offered::Tool(tool),
+            name: tool.name(),
+            heading: tool.heading(),
+            words: tool.words(),
+            inside: None,
+            needs: (!is_here).then_some(needs),
+        }
+    });
+    let shapes = shaping::Tool::ALL.into_iter().map(|tool| Entry {
+        tool: Offered::Shape(tool),
+        name: tool.name(),
+        heading: tool.heading(),
+        words: tool.words(),
+        inside: Some(SHAPE_TOOLS),
+        needs: (!has_features).then_some("Needs a layer of points, lines or polygons on the map."),
+    });
+    tools.chain(shapes).collect()
 }
 
 /// What a chart is to show.
@@ -292,6 +402,7 @@ struct Sight {
 
 pub struct Analysing {
     tool: Tool,
+    tools: ToolList,
     /// For the tools that look at one layer.
     pick: Pick,
     /// Whether a layer has a place in the profile. Those that the map shows in colours for heights do until the user says
@@ -322,6 +433,7 @@ impl Analysing {
     pub fn new() -> Self {
         Analysing {
             tool: Tool::default(),
+            tools: ToolList::default(),
             pick: Pick::default(),
             wanted: HashMap::new(),
             colours: HashMap::new(),
@@ -602,15 +714,16 @@ impl Analysing {
         } else if features.is_empty() && !self.tool.takes_rasters() {
             self.tool = Tool::default();
         }
-        let is_offered = |tool: Tool| {
-            (tool.takes_features() && !features.is_empty())
-                || (tool.takes_rasters() && !rasters.is_empty())
-        };
-        choice(ui, "Tool:", self.tool.name(), |ui| {
-            for tool in Tool::ALL.into_iter().filter(|&tool| is_offered(tool)) {
-                ui.selectable_value(&mut self.tool, tool, tool.name());
+        let offered = offered(!rasters.is_empty(), !features.is_empty());
+        let chosen = Offered::Tool(self.tool);
+        match self.tools.show(ui, "Tool:", chosen, &offered) {
+            Some(Offered::Tool(tool)) => self.tool = tool,
+            Some(Offered::Shape(tool)) => {
+                self.tool = Tool::Shapes;
+                self.shaping.tool = tool;
             }
-        });
+            None => {}
+        }
         if self.tool != before {
             self.computing.making.rest();
             self.viewing.rest();
@@ -1110,5 +1223,80 @@ impl Analysing {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tool_list::find;
+
+    #[test]
+    fn each_heading_holds_its_tools_together_and_every_tool_is_listed_once() {
+        for headings in [
+            Tool::ALL.map(Tool::heading),
+            shaping::Tool::ALL.map(shaping::Tool::heading),
+        ] {
+            let mut headings = headings.to_vec();
+            headings.dedup();
+            let mut once = headings.clone();
+            once.sort_unstable();
+            once.dedup();
+            assert_eq!(once.len(), headings.len(), "{headings:?}");
+        }
+        let mut names = Tool::ALL.map(Tool::name).to_vec();
+        names.extend(shaping::Tool::ALL.map(shaping::Tool::name));
+        names.sort_unstable();
+        names.dedup();
+        // "Polygons" of rasters and "Polygons to lines" of shapes differ in their names, as all do.
+        assert_eq!(names.len(), Tool::ALL.len() + shaping::Tool::ALL.len());
+    }
+
+    #[test]
+    fn every_tool_is_the_first_that_its_own_name_finds() {
+        let offered = offered(true, true);
+        for entry in &offered {
+            let found = find(&offered, &entry.name.to_uppercase());
+            assert_eq!(found[0].name, entry.name);
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_surveyor_find_the_tool_for_the_job() {
+        let offered = offered(true, true);
+        for (text, tool) in [
+            ("stockpile", Tool::Volume),
+            ("two surveys", Tool::CutAndFill),
+            ("gcp", Tool::Survey),
+            ("accuracy", Tool::Survey),
+            ("cross sect", Tool::Sections),
+            ("slope", Tool::Terrain),
+            ("bare earth", Tool::NotGround),
+            ("dtm", Tool::NotGround),
+            ("flood", Tool::Water),
+            ("watershed", Tool::Flow),
+            ("NDVI", Tool::Calculate),
+            ("isolines", Tool::Contours),
+            ("align", Tool::LineUp),
+        ] {
+            let found = find(&offered, text);
+            let is_it = |entry: &&Entry<Offered>| entry.tool == Offered::Tool(tool);
+            assert!(found.iter().take(2).any(is_it), "{text}");
+        }
+        let found = find(&offered, "thiessen");
+        assert_eq!(found[0].tool, Offered::Shape(shaping::Tool::Voronoi));
+        assert!(find(&offered, "espresso").is_empty());
+    }
+
+    #[test]
+    fn what_needs_a_layer_that_is_not_there_is_found_last_and_says_so() {
+        let offered = offered(true, false);
+        let all = find(&offered, " ");
+        assert!(all.iter().all(|entry| entry.needs.is_none()));
+        assert_eq!(all.len(), 23);
+        let found = find(&offered, "polygons");
+        assert_eq!(found[0].tool, Offered::Tool(Tool::Polygons));
+        let needs: Vec<bool> = found.iter().map(|entry| entry.needs.is_some()).collect();
+        assert!(needs.is_sorted() && needs.ends_with(&[true]), "{needs:?}");
     }
 }

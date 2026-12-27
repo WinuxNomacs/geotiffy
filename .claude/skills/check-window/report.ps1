@@ -5,7 +5,7 @@ Remove-Item "$Out\piles.html" -ErrorAction SilentlyContinue
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 try {
   Start-Sleep -Seconds 3
-  Press 'More for site'; Press 'Analyse'; Choose 'Tool:' 'Volume'
+  Press 'Layer site'; Press 'Analyse of site'; Choose 'Tool:' 'Volume'
   Choose 'Within:' 'The polygons of a layer'; Start-Sleep 2; Choose 'Names:' 'name'
   Enter-Number 'Density:' '1.6'; [Shot]::Key($h,0x0D)
   Press 'Measure'; Start-Sleep 3; [Shot]::Save($h,"$Out\volume-tonnes.png")

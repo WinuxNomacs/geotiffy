@@ -8,7 +8,7 @@ function Tick($n){ $e=Find $n; $toggle=$e.GetCurrentPattern([Windows.Automation.
   if($toggle.Current.ToggleState -ne 'On'){ $toggle.Toggle(); Start-Sleep -Milliseconds 700 }; "ticked $n" }
 try {
   Start-Sleep -Seconds 2
-  Press 'More for new'; Press 'Analyse'; Choose 'Tool:' 'Sections across a line'
+  Press 'Layer new'; Press 'Analyse of new'; Choose 'Tool:' 'Sections across a line'
   Tick 'Sections of new'; Tick 'Sections of old'
   # The heap lies in the middle of the layers, left of the panel "Analyse".
   Click 760 430; Click 1260 430; [Shot]::Key($h,0x0D); Start-Sleep -Seconds 4; [Shot]::Save($h,"$Out\sections.png")

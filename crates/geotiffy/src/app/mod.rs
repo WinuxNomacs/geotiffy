@@ -59,6 +59,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod tiles;
+mod tool_list;
 mod vector_styling;
 mod vectors;
 mod view;
@@ -284,6 +285,8 @@ impl Default for MapView {
 
 struct App {
     map: Map,
+    /// The layer the user works on: its row in the panel "Layers" has buttons, and the panel "Style" shows it.
+    chosen: Option<LayerId>,
     /// What the window knows about each raster layer of the map.
     shown: HashMap<LayerId, Shown>,
     /// And about each layer of points, lines and polygons.
@@ -573,6 +576,7 @@ impl App {
         context.all_styles_mut(|style| style.spacing.default_area_size.y = 720.0);
         App {
             map: Map::default(),
+            chosen: None,
             shown: HashMap::new(),
             vectors: HashMap::new(),
             vector_jobs: Vec::new(),
@@ -700,6 +704,7 @@ impl App {
         self.waiting.extend(macos::files::take());
         self.follow_pixels(context.pixels_per_point());
         self.receive(&context);
+        self.settle_chosen();
         self.prepare_ruler();
 
         let bar = egui::Panel::bottom("status")
@@ -803,6 +808,23 @@ impl App {
         !self.drawing_other && !self.had_keys && context.memory(|memory| memory.focused().is_none())
     }
 
+    /// Chooses a layer that the user opened. Those of a project come one by one, and none of them is meant.
+    fn choose_opened(&mut self, layer: LayerId) {
+        if self.opening_layer.is_none() {
+            self.chosen = Some(layer);
+        }
+    }
+
+    /// Chooses the topmost layer with a style when none is, as after opening a project, so that its buttons are seen.
+    fn settle_chosen(&mut self) {
+        if self.chosen.is_none() && !self.is_opening_project() {
+            let has_style =
+                |layer: &&Layer| matches!(layer.data, LayerData::Raster(_) | LayerData::Vector(_));
+            let layer = self.map.layers().iter().find(has_style);
+            self.chosen = layer.map(|layer| layer.id());
+        }
+    }
+
     fn show_panel(&mut self, index: usize, ui: &mut Ui, actions: &mut Vec<Action>) {
         match index {
             1 => return self.show_results(ui, actions),
@@ -819,7 +841,7 @@ impl App {
                 };
                 return self.styling.show(
                     ui,
-                    &self.map,
+                    (&self.map, &mut self.chosen),
                     (&self.vectors, &self.here.labels),
                     (&finding, &file),
                     actions,
@@ -905,6 +927,7 @@ impl App {
                 .map(name)
                 .collect(),
             map: &mut self.map,
+            chosen: &mut self.chosen,
             shown: &self.shown,
             vectors: &self.vectors,
             basemaps: &self.basemaps,
@@ -1510,6 +1533,7 @@ impl App {
         let before = self.map.crs().cloned();
         let shown_before = self.shown_crs().cloned();
         let layer = self.map.add(name, data);
+        self.choose_opened(layer);
         let mut opened = Opened { file, ..opened };
         if let (Some(_), Some(now)) = (&before, self.map.crs().cloned())
             && before.as_ref() != Some(&now)
@@ -1768,7 +1792,7 @@ impl App {
             Action::ChooseCrs => self.crs_choice = Some(CrsChoice::new(&self.map)),
             Action::UseCrs(crs) => self.change_crs(crs, context),
             Action::ShowStyle(layer) => {
-                self.styling.layer = Some(layer);
+                self.chosen = Some(layer);
                 self.panels[STYLE].is_open = true;
             }
             Action::ShowTable(layer) => {
@@ -1978,7 +2002,14 @@ impl App {
     fn remove(&mut self, layer: LayerId) {
         self.editing.forget(layer);
         let old = self.shown_crs().cloned();
+        let place = (self.map.layers().iter()).position(|other| other.id() == layer);
         self.map.remove(layer);
+        if self.chosen == Some(layer) {
+            // The one that takes its place in the list, or the last one.
+            let layers = self.map.layers();
+            let next = place.and_then(|place| layers.get(place).or(layers.last()));
+            self.chosen = next.map(|layer| layer.id());
+        }
         self.basemaps.forget(layer);
         self.shown.remove(&layer);
         self.forget_vector(layer);

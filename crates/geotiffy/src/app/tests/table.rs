@@ -17,8 +17,7 @@ pub(super) fn open_fields() -> (TempDir, PathBuf, Window) {
         ],
     );
     let mut window = open(&[&path]);
-    click(&mut window, "More for fields");
-    click(&mut window, "Table");
+    open_panel(&mut window, "fields", "Table");
     wait(&mut window, "the rows", is_quiet);
     // The map has become lower.
     click(&mut window, "Zoom to all");
@@ -253,7 +252,7 @@ fn features_are_picked_on_the_map_by_a_click_a_rectangle_and_a_polygon() {
     assert_eq!(selected(&mut window), [0, 1, 2, 3]);
 
     // Measuring ends picking.
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     assert!(!app(&mut window).table.is_picking());
 }
 

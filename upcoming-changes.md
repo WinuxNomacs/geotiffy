@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is ready to build): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and part 2, the panel "Job", is next): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1263,7 +1263,7 @@ in this part.
 ## Planning: the interface, built around surveyors' jobs
 
 Drafted 2026-12-26, on branch `surveyor-plan`. It takes the place of "A review of the whole interface" (the user, 2026-12-22), and gives it an
-aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built.
+aim: a drone surveyor finishes the usual jobs without a manual. Part 1 is built.
 
 ### The six jobs
 
@@ -1337,10 +1337,36 @@ aim: a drone surveyor finishes the usual jobs without a manual. Nothing is built
 
 ### Plan of part 1: layers, toolbar and the list of tools (2026-12-26)
 
+**Done and merged on 2026-12-26** (branch `surveyor-interface-1`), all six items: `layers.rs`, `canvas.rs`, `background.rs`, `tool_list.rs` and `designer/mod.rs` in the app;
+tests in `app/tests/choosing.rs`, `tool_list.rs`, `map.rs` and `designer.rs`. What turned out otherwise than planned:
+- With no layer chosen, as after opening a project, the topmost one with a style is; when the chosen one is removed, the one in its place.
+  A basemap that is added is not chosen, since it lies below what is worked on.
+- A search also finds tools that lack their layer, grey and last, and says what they need.
+- "Back to the map" stands first in the bar of "Layouts", where it is always in sight. While "Colour" is the background, its button is on the toolbar.
+- The scripts of `check-window`, which press as a screen reader does, found that the new menus of the toolbar stayed open then: egui closes a menu
+  by itself only at a click of the pointer. Each entry now closes its menu.
+- Checked: 1727 tests on Windows; on Linux (el9) 1723 and 274 in Python, before that last fix; every job in the real window on Windows.
+- Seen, not changed: the button that copies a colour in egui's colour picker shows a symbol that the font lacks. For part 6.
+
+Next is part 2, the panel "Job" with "Measure stockpiles".
+
 The draft above was checked against the code on 2026-12-26: its counts hold (28 tools, all under a heading; 16 entries in the menu of a raster).
 No decision is open for this part.
 
 1. **Before anything changes:** the clicks and fields of the six jobs are counted in the real window, on synthetic files, and written here.
+   Done on 2026-12-26, with `make_jobs.py` and `jobs.ps1` of the skill `check-window`. From the layers on the map to the file, with every
+   setting left as it is where that works; a choice from a list is two clicks, and naming files is counted apart:
+
+   | Job | Clicks | Fields | Files named | Ends in |
+   | --- | --- | --- | --- | --- |
+   | Compare two surveys, lined up first | 16 | 0 | 2 | CSV, no report |
+   | Clean to bare ground | 13 | 0 | 2 | GeoTIFF |
+   | Contours and sections for CAD | 13 | 0 | 2 | two DXF files |
+   | A page for the client | 12 | 1 | 1 | PDF |
+   | Measure stockpiles | 10 | 1 | 1 | report |
+   | Check accuracy | 5 | 0 | 1 | CSV, no report |
+
+   After part 1: 15, 12, 12, 12, 10 and 5 clicks, since a chosen layer has its buttons in sight. The panel "Job" is what is to shorten them.
 2. **The chosen layer.** There is none today: each panel has its own. A click on the name of a row chooses it, and a layer just opened is chosen. Kept
    in the window, not in projects.
    - The panel "Style" follows the chosen layer. "Analyse", "Edit" and "Export" hold forms that may be half filled in, so they change only when

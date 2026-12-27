@@ -14,6 +14,33 @@ fn button(window: &mut Window, label: &str) {
     window.run_steps(4);
 }
 
+#[test]
+fn in_a_narrow_window_with_a_panel_on_each_side_the_bar_of_layouts_goes_on_in_another_row() {
+    let (_folder, mut window) = designing();
+    window.set_size(vec2(800.0, 700.0));
+    open_panel(&mut window, "map", "Edit");
+    wait(&mut window, "the panel", is_quiet);
+    let canvas = app(&mut window).toolbar.left() - 8.0;
+    let right = window.get_by_label("Keep the old file").rect().left();
+    let buttons = ["Back to the map", "Map", "Fit", "Export"];
+    let places = buttons.map(|button| {
+        let place = window.get_by_role_and_label(egui::Role::Button, button);
+        (button, place.rect())
+    });
+    for (button, place) in &places {
+        assert!(
+            canvas <= place.left() && place.right() <= right,
+            "{button}: {place}"
+        );
+    }
+    let tops = places.map(|(_, place)| place.top());
+    assert!(tops[3] > tops[0] + 20.0, "{tops:?}");
+    // What is below makes room for it.
+    let page = window.get_by_label("The page").rect();
+    let lowest = places.iter().map(|(_, place)| place.bottom());
+    assert!(lowest.fold(0.0, f32::max) <= page.top(), "{page}");
+}
+
 /// The hills, and the page "Layouts" with a new layout on it, its items printed.
 fn designing() -> (TempDir, Window) {
     let (folder, path) = hills();
@@ -84,7 +111,7 @@ fn the_page_layouts_takes_the_place_of_the_map_and_a_new_layout_has_a_map_of_vie
     let (_folder, mut window) = designing();
     assert!(app(&mut window).designer.is_open);
     assert!(
-        !is_enabled(&window, "Measure length"),
+        !is_enabled(&window, "Measure on the map"),
         "the map's tools wait"
     );
     let layout = layout(&mut window);
@@ -121,7 +148,7 @@ fn the_page_layouts_takes_the_place_of_the_map_and_a_new_layout_has_a_map_of_vie
     window.key_press(Key::Escape);
     window.run_steps(2);
     assert!(!app(&mut window).designer.is_open);
-    assert!(is_enabled(&window, "Measure length"));
+    assert!(is_enabled(&window, "Measure on the map"));
     button(&mut window, "Layouts");
     assert!(app(&mut window).designer.is_open);
     button(&mut window, "Back to the map");

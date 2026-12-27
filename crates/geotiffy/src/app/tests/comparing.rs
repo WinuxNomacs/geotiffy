@@ -278,8 +278,7 @@ fn the_panel_says_whether_two_layers_hold_the_same() {
         path
     });
     let mut window = open(&[&files[0], &files[1]]);
-    click(&mut window, "More for old");
-    click(&mut window, "Analyse");
+    open_panel(&mut window, "old", "Analyse");
     choose(&mut window, "Tool:", "Compare");
     click(&mut window, "Compare them");
     wait(&mut window, "the comparison", is_quiet);
@@ -336,7 +335,7 @@ fn clicks_on_the_line_reach_the_map_and_its_tools() {
     window.run_steps(2);
     assert!(app(&mut window).here.pointer.is_some());
 
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     let aside = on_line + vec2(60.0, 0.0);
     for place in [on_line, aside] {
         drag(&mut window, place, place);

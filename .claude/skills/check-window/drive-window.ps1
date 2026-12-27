@@ -12,13 +12,19 @@ public static class Shot {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint message, IntPtr w, IntPtr l);
   delegate bool P(IntPtr h, IntPtr l);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint process);
+  // The program that was started: a dialog of another one, which a script beside this one drives, has the same title.
+  public static uint Program;
+  static IntPtr Dialog(string title) { IntPtr d = IntPtr.Zero; uint of;
+    while ((d = FindWindowEx(IntPtr.Zero, d, null, title)) != IntPtr.Zero) { GetWindowThreadProcessId(d, out of); if (of == Program) return d; }
+    return d; }
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint message, IntPtr w, string text);
   // Writes the name into the one field of the dialog and presses its first button.
-  public static bool SaveAs(string title, string file) { IntPtr d = FindWindow(null, title), field = IntPtr.Zero;
+  public static bool SaveAs(string title, string file) { IntPtr d = Dialog(title), field = IntPtr.Zero;
     if (d == IntPtr.Zero) return false;
     EnumChildWindows(d, (c, l) => { var s = new System.Text.StringBuilder(50); GetClassName(c, s, 50);
       if (s.ToString() == "Edit" && IsWindowVisible(c)) { field = c; return false; } return true; }, IntPtr.Zero);
@@ -68,7 +74,7 @@ public static class Shot {
 $A=[Windows.Automation.AutomationElement]; $T=[Windows.Automation.TreeScope]
 # Settings go to $Out, never to those of the user, and start new: the steps expect the panels where they first are.
 $env:GEOTIFFY_SETTINGS=Join-Path (Resolve-Path $Out) 'settings.ron'; Remove-Item $env:GEOTIFFY_SETTINGS -ErrorAction SilentlyContinue
-$p=Start-Process (Join-Path $PWD 'target\release\geotiffy.exe') -ArgumentList "`"$File`"" -PassThru; $null=$p.Handle
+$p=Start-Process (Join-Path $PWD 'target\release\geotiffy.exe') -ArgumentList "`"$File`"" -PassThru; $null=$p.Handle; [Shot]::Program=$p.Id
 $clock=[Diagnostics.Stopwatch]::StartNew()
 while($p.MainWindowTitle -ne 'Geotiffy' -and $clock.ElapsedMilliseconds -lt 15000){Start-Sleep -Milliseconds 25;$p.Refresh()}
 "window after $($clock.ElapsedMilliseconds) ms"
@@ -80,7 +86,10 @@ function ClickOn($e){ $r=$e.Current.BoundingRectangle; $at=[Shot]::Inside($h,[in
 function Choose($list,$entry){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$list); $both=New-Object Windows.Automation.AndCondition($type,$name)
   $e=$w.FindFirst($T::Descendants,$both); if(-not $e){throw "no list: $list"}; ClickOn $e
-  [Shot]::Save($h,"$Out\list-$($entry -replace '[\\/:*?"<>|]','-').png"); ClickOn (Find $entry); "chose $entry" }
+  [Shot]::Save($h,"$Out\list-$($entry -replace '[\\/:*?"<>|]','-').png"); $e=Find $entry
+  # A long list scrolls.
+  $scroll=$null; if($e.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){ $scroll.ScrollIntoView(); Start-Sleep -Milliseconds 300 }
+  ClickOn (Find $entry); "chose $entry" }
 # Types numbers into a field, with their digits, point and minus.
 function Enter-Number($field,$text){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$field); $both=New-Object Windows.Automation.AndCondition($type,$name)

@@ -18,8 +18,7 @@ fn open_fields_to_edit() -> (TempDir, PathBuf, Window) {
         ],
     );
     let mut window = open(&[&path]);
-    click(&mut window, "More for fields");
-    click(&mut window, "Edit");
+    open_panel(&mut window, "fields", "Edit");
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Zoom to all");
     (folder, path, window)
@@ -228,8 +227,7 @@ fn the_corners_of_a_new_line_in_a_layer_with_heights_take_those_of_the_raster_un
     );
     fs::write(&path, text).unwrap();
     let mut window = open(&[&ground, &path]);
-    click(&mut window, "More for paths");
-    click(&mut window, "Edit");
+    open_panel(&mut window, "paths", "Edit");
     wait(&mut window, "the panel", is_quiet);
     click(&mut window, "Zoom to all");
     click(&mut window, "Add");

@@ -6,7 +6,7 @@ $copy=Join-Path (Resolve-Path $Out) 'edited.tif'; Copy-Item $File $copy -Force; 
 $hash={ (Get-FileHash $copy).Hash }; $before=& $hash
 try {
   Start-Sleep -Seconds 2
-  Press 'More for edited'; Press 'Edit'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit.png")
+  Press 'Layer edited'; Press 'Edit of edited'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit.png")
   Click 900 600; Enter-Number 'Value:' '400'; Press 'Change the pixels'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-pixel.png")
   Choose 'Change:' 'A drawn outline'; Click 800 450; Click 1200 450; Click 1200 750; Click 800 750; [Shot]::Key($h,0x0D); Start-Sleep 1
   Choose 'They are:' 'Set to no data'; Press 'Change the pixels'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit-outline.png")

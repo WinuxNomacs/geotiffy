@@ -106,10 +106,10 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
 fn the_background_chosen_on_the_toolbar_is_kept_between_runs() {
     let mut window = window();
     assert_eq!(app(&mut window).background, Background::default());
-    choose(&mut window, "Background:", "Deep space");
+    choose_background(&mut window, "Deep space");
     assert_eq!(app(&mut window).background.kind, background::Kind::Space);
     assert!(window.query_by_label("Colour of the background").is_none());
-    choose(&mut window, "Background:", "Colour");
+    choose_background(&mut window, "Colour");
     window.get_by_label("Colour of the background");
     app(&mut window).background.colour = egui::Color32::from_rgb(200, 30, 60);
     let mut storage = Memory::default();

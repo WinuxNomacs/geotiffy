@@ -385,6 +385,14 @@ a large file (16384 x 16384 float32, tiled, DEFLATE, overviews 2 to 64).
 
 Expect no crash, an empty log, and pictures like those of Windows, with sharp text on a Retina screen.
 
+`toolbar.ps1 -Out $out -File <a raster>` opens the menus of the toolbar (`toolbar-measure.png`, `toolbar-view.png`, with the backgrounds) and the
+list "Tool:" (`tools.png`, under headings), and searches it (`tools-found.png`: what the map has no layer for is grey, last, and says what it needs once).
+
+The six jobs of a surveyor: `make_jobs.py <folder>` (run with the Python of `crates/python/.venv`) writes synthetic files and a project for each,
+and `jobs.ps1 -Files <folder> -Out <a folder for this job> -Job accuracy` (or `stockpiles`, `change`, `ground`, `cad`, `page`) does one and counts
+its clicks, fields and named files. Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
+looked for only in the script's own program. The counts before the interface changed are in `upcoming-changes.md`.
+
 ## Linux
 
 Build in the container, copying the program out of the cache volume to `$out`:

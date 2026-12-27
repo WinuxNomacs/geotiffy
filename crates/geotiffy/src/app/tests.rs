@@ -17,6 +17,7 @@ use super::*;
 mod analysing;
 mod basemaps;
 mod bookmarks;
+mod choosing;
 mod comparing;
 mod contours;
 mod decorations;
@@ -41,6 +42,7 @@ mod styling;
 mod table;
 mod tables;
 mod themes;
+mod tool_list;
 mod vectors;
 mod views;
 mod whole_map;
@@ -225,6 +227,28 @@ fn click(window: &mut Window, label: &str) {
     window.run_steps(4);
 }
 
+/// Opens a panel for a layer by its button in the panel "Layers": "Style", "Analyse", "Edit", "Export", "Make a file" or "Table".
+fn open_panel(window: &mut Window, layer: &str, panel: &str) {
+    click(window, &format!("Layer {layer}"));
+    click(window, &format!("{panel} of {layer}"));
+}
+
+/// Presses an entry in a menu of the toolbar. The title of a panel can say the same.
+fn from_menu(window: &mut Window, menu: &str, entry: &str) {
+    click(window, menu);
+    let entries = window.query_all_by_role_and_label(egui::Role::Button, entry);
+    entries.last().unwrap().click();
+    window.run_steps(4);
+}
+
+fn choose_background(window: &mut Window, background: &str) {
+    from_menu(window, "View", "Background");
+    click(window, background);
+    // The menu stays open, to try others.
+    window.key_press(egui::Key::Escape);
+    window.run_steps(4);
+}
+
 #[derive(Debug)]
 struct Dropped(PathBuf);
 
@@ -267,6 +291,11 @@ fn range(window: &mut Window, channel: usize) -> (f64, f64) {
 fn choose(window: &mut Window, list: &str, entry: &str) {
     let list = window.get_by_role_and_label(egui::Role::ComboBox, list);
     list.click();
+    window.run_steps(4);
+    // A long list scrolls.
+    window
+        .get_by_role_and_label(egui::Role::Button, entry)
+        .scroll_to_me();
     window.run_steps(4);
     window
         .get_by_role_and_label(egui::Role::Button, entry)
@@ -372,8 +401,7 @@ fn open_two_for_export() -> (TempDir, Window) {
     });
     let mut window = open(&[&files[0], &files[1]]);
     assert_eq!(layers(&mut window), ["above", "below"]);
-    click(&mut window, "More for above");
-    click(&mut window, "Export");
+    open_panel(&mut window, "above", "Export");
     wait(&mut window, "what will be made", is_quiet);
     (folder, window)
 }
@@ -392,8 +420,7 @@ fn three_pixels(path: &Path, band: usize) -> Vec<f64> {
 
 /// Opens the panel to look into the values of a layer.
 fn analyse(window: &mut Window, layer: &str) {
-    click(window, &format!("More for {layer}"));
-    click(window, "Analyse");
+    open_panel(window, layer, "Analyse");
     wait(window, "the chart", is_quiet);
 }
 

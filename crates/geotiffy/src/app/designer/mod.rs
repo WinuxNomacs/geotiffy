@@ -329,7 +329,14 @@ impl App {
 
         let top = (self.toolbar.bottom() + 6.0).max(window.top());
         let room = Rect::from_min_max(egui::pos2(window.left(), top), window.max);
-        let bar = Rect::from_min_size(room.min, vec2(room.width(), 30.0));
+        ui.painter().rect_filled(room, 0.0, ui.visuals().panel_fill);
+        let mut bar = ui.new_child(UiBuilder::new().max_rect(room.shrink2(vec2(8.0, 2.0))));
+        self.show_designer_bar(&mut bar, frame);
+        // In a narrow window it goes on in more rows.
+        let bar = Rect::from_min_max(
+            room.min,
+            egui::pos2(room.right(), bar.min_rect().bottom() + 4.0),
+        );
         let lacking = self.lacking_edits();
         let notice = Rect::from_min_size(
             bar.left_bottom(),
@@ -347,11 +354,6 @@ impl App {
         let page_room = Rect::from_min_max(
             egui::pos2(lists.right(), below.top()),
             egui::pos2(settings.left(), below.bottom()),
-        );
-        ui.painter().rect_filled(room, 0.0, ui.visuals().panel_fill);
-        self.show_designer_bar(
-            &mut ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 2.0)))),
-            frame,
         );
         if let Some(lacking) = &lacking {
             let place = UiBuilder::new().max_rect(notice.shrink2(vec2(8.0, 2.0)));
@@ -391,7 +393,12 @@ impl App {
     }
 
     fn show_designer_bar(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let back = ui.button("Back to the map");
+            if back.on_hover_text("Show the map again (Escape)").clicked() {
+                self.designer.is_open = false;
+            }
+            ui.separator();
             let layout = self.layouts.get(self.designer.chosen);
             let has_map = layout.is_some_and(|layout| map_for(layout, None).is_some());
             let is_full = layout.is_none_or(|layout| layout.items.len() >= MOST_ITEMS);
@@ -498,15 +505,6 @@ impl App {
             {
                 self.designer.page.fit();
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("Back to the map")
-                    .on_hover_text("Show the map again (Escape)")
-                    .clicked()
-                {
-                    self.designer.is_open = false;
-                }
-            });
         });
     }
 

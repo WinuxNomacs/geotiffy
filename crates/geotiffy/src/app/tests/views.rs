@@ -231,7 +231,7 @@ fn a_measurement_goes_on_in_its_view_while_the_other_moves() {
     let (_folder, mut window) = hills();
     split(&mut window, "Beside");
     let [first, second] = places(&mut window);
-    click(&mut window, "Measure length");
+    from_menu(&mut window, "Measure on the map", "Measure length");
     click_at(&mut window, first.center());
     click_at(&mut window, first.center() + vec2(40.0, 0.0));
     let corners = |app: &App| (app.here.measuring.as_ref()).map_or(0, |it| it.places().len());

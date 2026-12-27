@@ -14,7 +14,7 @@ try {
   [Shot]::Save($h,"$Out\groups.png"); Press 'Fold Group'; Press 'Open Group'
   Press 'More for the panel Layers'; Press 'Themes'; Press 'New theme'; Start-Sleep -Milliseconds 300; [Shot]::Key($h,0x0D)
   Start-Sleep 1; [Shot]::Save($h,"$Out\themes.png"); Press 'Theme Theme 1'; Press 'Done'
-  Press 'More for hills'; Press 'Style'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
+  Press 'Layer hills'; Press 'Style of hills'; Choose 'Colours:' 'batlow'; Choose 'Range:' 'Lowest to highest'; [Shot]::Save($h,"$Out\style.png")
   Press 'Shade the relief'; [Shot]::Save($h,"$Out\shaded.png")
   foreach($kind in 'Classes','Unique values','Relief (hillshade)'){ Choose 'Show as:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\as-$kind.png") }
   ClickOn (Find 'Finishing'); Start-Sleep 1; [Shot]::Save($h,"$Out\finishing.png"); Press 'Save'; Start-Sleep 1
@@ -27,7 +27,7 @@ try {
   # Classes have a range, from which the tool for contours takes its distance.
   Choose 'Show as:' 'Classes'
   Press 'Close the panel Style'
-  Press 'More for hills'; Press 'Export'; Start-Sleep 1; [Shot]::Save($h,"$Out\export.png")
+  Press 'Layer hills'; Press 'Export of hills'; Start-Sleep 1; [Shot]::Save($h,"$Out\export.png")
   Choose 'Keep:' 'A drawn rectangle'; Click 900 500; Click 1300 800; Start-Sleep 1
   [Shot]::Save($h,"$Out\export-rectangle.png"); Remove-Item "$Out\exported.tif" -ErrorAction SilentlyContinue
   Press 'Export to a file'; Start-Sleep -Seconds 2
@@ -38,10 +38,10 @@ try {
   if(-not [Shot]::SaveAs('Export to a file', (Join-Path (Resolve-Path $Out) 'merged'))){ throw 'no dialog to merge with' }
   Start-Sleep -Seconds 2; "merged.tif exists: $(Test-Path "$Out\merged.tif")"; [Shot]::Save($h,"$Out\merged.png")
   Press 'Close the panel Export'
-  Press 'More for hills'; Press 'Analyse'; Start-Sleep 1
+  Press 'Layer hills'; Press 'Analyse of hills'; Start-Sleep 1
   $chart=(Find 'Histogram of hills').Current.BoundingRectangle; $at=[Shot]::Inside($h,[int]($chart.X+$chart.Width/3),[int]($chart.Y+$chart.Height/2))
   [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\histogram.png")
-  Choose 'Tool:' 'Profile along a line'; Click 900 300; Click 1300 450; Press 'Measure area'; Press 'Measure area'
+  Choose 'Tool:' 'Profile along a line'; Click 900 300; Click 1300 450; Press 'Measure on the map'; Press 'Measure area'; Press 'Measure on the map'; Press 'Measure area'
   # The corners lie on the map, left of the panel "Analyse".
   Press 'Draw a line'; Click 900 300; Click 1300 450; Click 1350 300; Start-Sleep 1
   [Shot]::Move($h,$at.X,$at.Y); Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\profile.png")
@@ -115,12 +115,12 @@ try {
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'streams'))){ throw 'no dialog to write the streams with' }
   Start-Sleep -Seconds 3; "streams.gpkg exists: $(Test-Path "$Out\streams.gpkg")"; [Shot]::Save($h,"$Out\streams.png")
   Press 'Close the panel Analyse'
-  Press 'Measure area'; Click 900 500; Click 1300 500; Click 1300 800; [Shot]::Move($h,900,800); Start-Sleep -Milliseconds 400
-  [Shot]::Save($h,"$Out\area.png"); Press 'Measure area'
-  Press 'Measure length'; Click 900 500; Click 1300 500; Click 1300 800; Start-Sleep -Milliseconds 400
-  [Shot]::Save($h,"$Out\length.png"); Press 'Measure length'
+  Press 'Measure on the map'; Press 'Measure area'; Click 900 500; Click 1300 500; Click 1300 800; [Shot]::Move($h,900,800); Start-Sleep -Milliseconds 400
+  [Shot]::Save($h,"$Out\area.png"); Press 'Measure on the map'; Press 'Measure area'
+  Press 'Measure on the map'; Press 'Measure length'; Click 900 500; Click 1300 500; Click 1300 800; Start-Sleep -Milliseconds 400
+  [Shot]::Save($h,"$Out\length.png"); Press 'Measure on the map'; Press 'Measure length'
   # Each background behind the hills, then the grid again.
-  foreach($kind in 'Sky','Deep space','Plain','Colour','Grid'){ Choose 'Background:' $kind; Start-Sleep 1; [Shot]::Save($h,"$Out\background-$kind.png") }
+  foreach($kind in 'Sky','Deep space','Plain','Colour','Grid'){ Press 'View'; Press 'Background'; Press $kind; [Shot]::Key($h, 0x1B); Start-Sleep 1; [Shot]::Save($h,"$Out\background-$kind.png") }
   Remove-Item "$Out\saved.png" -ErrorAction SilentlyContinue
   Press 'File'; [Shot]::Save($h,"$Out\file-menu.png"); Press 'Save picture'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save the map as a picture', (Join-Path (Resolve-Path $Out) 'saved'))){ throw 'no dialog to save with' }
@@ -135,7 +135,7 @@ try {
   Press 'File'; Press 'Open'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Open files', (Join-Path (Resolve-Path $Out) 'hills.geotiffy'))){ throw 'no dialog to open a project with' }
   Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\project.png")
-  Press 'Actual size'; [Shot]::Save($h,"$Out\actual.png")
+  Press 'View'; Press 'Actual size'; [Shot]::Save($h,"$Out\actual.png")
   # The messages of the steps before have buttons "Close" too, which would be pressed in place of that of the dialog.
   $close=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Close')
   for($i=0;$i -lt 20;$i++){ $e=$w.FindFirst($T::Descendants,$close); if(-not $e){break}; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 300 }

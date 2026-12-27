@@ -24,7 +24,7 @@ Push-Location $place
 try {
   . $drive
   Start-Sleep -Seconds 2
-  Press 'More for edited'; Press 'Edit'; Start-Sleep 1; Click 900 600; Enter-Number 'Value:' '400'; Press 'Change the pixels'; Start-Sleep 1
+  Press 'Layer edited'; Press 'Edit of edited'; Start-Sleep 1; Click 900 600; Enter-Number 'Value:' '400'; Press 'Change the pixels'; Start-Sleep 1
   "answer to the installer: $([Installer]::AskToClose($program))"
   "window stays open: $(-not $p.HasExited)"; Start-Sleep 1; [Shot]::Save($h,"$Out\asked.png")
   # It no longer drew anything when winit's invisible window was gone.
