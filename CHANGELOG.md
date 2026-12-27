@@ -5,6 +5,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 ## Unreleased
 
+- **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid
+  of a US state plane came out 3.28 times too large. They count in feet now, the unit of the coordinate system, and the window, reports and
+  commands say so. If the heights are in metres after all, name it: "Unit:" in the panel "Edit", or `geotiffy edit --unit m`.
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
   with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
   two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools

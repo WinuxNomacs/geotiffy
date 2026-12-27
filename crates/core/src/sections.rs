@@ -241,7 +241,7 @@ impl Sections {
                 return Err(Error::new("there is no such surface"));
             };
             let [before_unit, after_unit] = match self.in_metres {
-                true => [before, after].map(|it| metres_of(it.unit.as_deref())),
+                true => [before, after].map(|it| metres_of(it.height_unit.as_deref())),
                 false => [Ok(1.0), Ok(1.0)],
             };
             let (before_unit, after_unit) = (before_unit?, after_unit?);
@@ -375,7 +375,7 @@ impl Sections {
             for (number, (section, found)) in self.list.iter().zip(values).enumerate() {
                 let units: Vec<f64> = match self.in_metres {
                     true => (found.iter())
-                        .map(|it| metres_of(it.unit.as_deref()))
+                        .map(|it| metres_of(it.height_unit.as_deref()))
                         .collect::<Result<_>>()?,
                     false => vec![1.0; found.len()],
                 };

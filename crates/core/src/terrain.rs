@@ -88,7 +88,7 @@ impl Terrain {
     }
 
     /// Whether the heights have to be in metres for it, as distances on the ground are.
-    pub(crate) fn needs_metres(self) -> bool {
+    pub fn needs_metres(self) -> bool {
         !matches!(
             self,
             Terrain::Aspect | Terrain::Ruggedness | Terrain::Roughness | Terrain::Position

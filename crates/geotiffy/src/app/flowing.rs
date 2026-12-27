@@ -19,7 +19,7 @@ use super::measuring::{area_text, length_text};
 use super::overlay::{Grid, Overlay};
 use super::sources::Source;
 use super::styling::choice;
-use super::summing::Subject;
+use super::summing::{Subject, note_feet};
 use super::view::Placing;
 
 /// How far a place is moved onto a stream, in points of the window.
@@ -533,6 +533,7 @@ impl Flowing {
         actions: &mut Vec<Action>,
     ) {
         self.receive();
+        note_feet(ui, subject);
         let unit = subject.unit().map(str::to_owned);
         let source = subject.raster.source.clone();
         let is_known = (self.field.as_ref())

@@ -10,7 +10,7 @@ use geotiffy_core::{
 };
 
 use crate::convert::{Changes, Place, refuse_features_options, warn_about};
-use crate::output::note;
+use crate::output::{note, note_heights};
 use crate::progress::Progress;
 use crate::shapes::{self, ForFeatures};
 
@@ -281,6 +281,13 @@ fn run_on(
     doing: &'static str,
 ) -> Result<(), Box<dyn Error>> {
     let options = changes.options(result)?;
+    match *task {
+        Task::Terrain { band, terrain, .. } if terrain.needs_metres() => {
+            note_heights(named[0].raster, band);
+        }
+        Task::NotGround { band, .. } => note_heights(named[0].raster, band),
+        _ => {}
+    }
     let mut progress = Progress::new(doing);
     compute(task, named, result, &options, &mut |done| {
         progress.update(done)

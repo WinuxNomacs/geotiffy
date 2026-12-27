@@ -19,7 +19,7 @@ use super::saving::Reporting;
 use super::sources::Source;
 use super::status::number_text;
 use super::styling::choice;
-use super::summing::Subject;
+use super::summing::{Subject, note_feet};
 use super::view::Placing;
 
 /// The most points drawn on the map: the others are left out, evenly.
@@ -283,6 +283,7 @@ impl Surveying {
             return;
         };
         self.show_allowed(ui, subject.unit());
+        note_feet(ui, subject);
         let asked = self.check(ui.ctx(), subject, layer, map);
         self.show_outcome(ui, &asked, actions);
     }

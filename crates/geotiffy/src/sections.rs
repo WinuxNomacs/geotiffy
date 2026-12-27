@@ -92,6 +92,8 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         true => {
             let compared = sections.compare(&values, 0, 1)?;
             let (before, after) = (placed[0].raster(), placed[1].raster());
+            output::note_heights(before, arguments.band);
+            output::note_heights(after, arguments.band);
             let grid = sections.volumes_in_strip(
                 (before, arguments.band),
                 (after, arguments.band),

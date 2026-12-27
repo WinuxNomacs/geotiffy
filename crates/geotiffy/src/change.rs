@@ -111,6 +111,8 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
         }
     };
     drop(progress);
+    output::note_heights(&before, before_band);
+    output::note_heights(&after, band);
     let within = match &outlines {
         Some(outlines) => {
             let mut progress = Progress::new("Reading");
@@ -153,7 +155,7 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
             describe(shift, false)
         ));
     }
-    let unit = after.info().bands[band - 1].unit.as_deref();
+    let unit = after.info().bands[band - 1].height_unit();
     if arguments.json {
         let mut found = totals_json(&totals);
         let about = json!({

@@ -814,8 +814,11 @@ impl Editing {
         }
         if let How::KeepEdges { metres, .. } = &mut how {
             for &band in bands {
-                let unit = &description.bands[band - 1].unit;
-                let length = crate::relief::metres_of(Some(unit))
+                let unit = match description.bands[band - 1].unit.as_str() {
+                    "" => file.info().bands[band - 1].unit_of_crs,
+                    said => Some(said),
+                };
+                let length = crate::relief::metres_of(unit)
                     .map_err(|error| Error::new(format!("band {band}: {error}")))?;
                 metres.push(length);
             }

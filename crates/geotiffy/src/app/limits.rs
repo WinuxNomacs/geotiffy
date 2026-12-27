@@ -6,7 +6,7 @@ use geotiffy_core::{Between, LayerId, Measure, Range, RasterInfo};
 
 use super::files::LayerFile;
 use super::jobs::{Job, Progress};
-use super::layers::warning;
+use super::layers::{note, warning};
 use super::measuring::area_text;
 use super::sources::conversion;
 use super::status::number_text;
@@ -144,6 +144,9 @@ impl Limits {
                     ui.end_row();
                 }
             });
+        if let Some(text) = about.about_heights().filter(|_| is_heights) {
+            note(ui, &text);
+        }
         if is_old {
             ui.horizontal(|ui| {
                 ui.spinner();

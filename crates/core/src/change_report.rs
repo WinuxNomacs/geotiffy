@@ -37,7 +37,7 @@ impl Raster {
     /// The report of how this surface, a later survey, differs from an earlier one of the same ground.
     pub fn change_report(&self, asked: &ChangeReport, on_progress: OnProgress) -> Result<Report> {
         let (band, before, before_band) = (asked.band, asked.before, asked.before_band);
-        let unit = self.number_band(band)?.unit.clone();
+        let unit = self.number_band(band)?.height_unit().map(str::to_owned);
         let unit = unit.as_deref().filter(|unit| !unit.is_empty());
         let ratio = height_ratio(self, band, before, before_band)?;
         // Surveys that do not line up cannot say how they are shifted.
@@ -89,6 +89,14 @@ impl Raster {
         blocks.push(Block::Text(
             "What was lowered is cut, and what was raised is fill. Net is fill less cut.".into(),
         ));
+        for (raster, band, name) in [
+            (before, before_band, &before_name),
+            (self, band, &after_name),
+        ] {
+            if let Some(about) = raster.number_band(band)?.about_heights() {
+                blocks.push(Block::Text(format!("{name}: {about}")));
+            }
+        }
         if let Some(shift) = &shift {
             let (east, north) = shift.distance;
             let pixels = format!("{:.1} pixels", shift.pixels.0.hypot(shift.pixels.1));
@@ -220,7 +228,7 @@ impl Raster {
         blocks.push(Block::Heading("What was compared".into()));
         let crs = [before.info().crs.as_ref(), self.info().crs.as_ref()];
         let bands = [
-            before.number_band(before_band)?.unit.clone(),
+            (before.number_band(before_band)?.height_unit()).map(str::to_owned),
             unit.map(str::to_owned),
         ];
         let rows = [

@@ -78,6 +78,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         return Err("--seen and --heights-needed name the same file".into());
     }
     let path = raster.info().path.clone();
+    output::note_heights(&raster, arguments.band);
     let placed = PlacedRaster::new(raster, map.as_ref())?;
     let seeing = Seeing {
         eye_height: arguments.eye_height,

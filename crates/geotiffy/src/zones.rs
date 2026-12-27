@@ -363,6 +363,10 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
             progress.update(done)
         })?
     };
+    output::note_heights(&raster, arguments.band);
+    if let Some(raster) = &other {
+        output::note_heights(raster, arguments.against_band);
+    }
     if arguments.density.is_some() && !found.in_metres {
         return Err("--density needs a surface in metres, since the density is in tonnes for each cubic metre".into());
     }
@@ -384,7 +388,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     if arguments.form.csv {
         return output::print(&found.table().csv());
     }
-    let unit = raster.info().bands[arguments.band - 1].unit.as_deref();
+    let unit = raster.info().bands[arguments.band - 1].height_unit();
     if arguments.form.json {
         return output::print_json(&json!({
             "file": raster.info().path.display().to_string(),
@@ -405,6 +409,7 @@ fn between(arguments: &Measuring, limits: Range) -> Result<(), Box<dyn Error>> {
         let mut progress = Progress::new("Reading");
         raster.between(arguments.band, limits, &mut |done| progress.update(done))?
     };
+    output::note_heights(&raster, arguments.band);
     if arguments.form.csv {
         return output::print(&found.table().csv());
     }

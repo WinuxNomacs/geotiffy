@@ -154,14 +154,13 @@ pub fn height_ratio(
     before: &Raster,
     before_band: usize,
 ) -> Result<f64> {
-    let own = &after.number_band(band)?.unit;
-    let others = &before.number_band(before_band)?.unit;
+    let own = after.number_band(band)?.height_unit();
+    let others = before.number_band(before_band)?.height_unit();
     if others == own {
         return Ok(1.0);
     }
-    let length = metres_of(others.as_deref())
-        .map_err(|error| error.context(before.info().path.display()))?;
-    Ok(length / metres_of(own.as_deref())?)
+    let length = metres_of(others).map_err(|error| error.context(before.info().path.display()))?;
+    Ok(length / metres_of(own)?)
 }
 
 /// How the areas of cut and fill are found.
@@ -477,7 +476,7 @@ impl<'a> Summing<'a> {
         let ratio = height_ratio(after, band, before, before_band)?;
         let within = Within::new(&[(after, band), (before, before_band)], false, outlines)?;
         let own = match within.in_metres() {
-            true => metres_of(about.unit.as_deref())?,
+            true => metres_of(about.height_unit())?,
             false => 1.0,
         };
         let change = CutAndFill {

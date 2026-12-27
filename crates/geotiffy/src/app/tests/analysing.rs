@@ -2587,3 +2587,64 @@ fn sections_across_a_drawn_line_give_the_cut_and_fill_between_two_layers_and_are
     wait(&mut window, "the profile", is_quiet);
     assert_eq!(window.query_all_by_label("Profile of after").count(), 2);
 }
+
+#[test]
+fn a_tool_says_that_heights_without_a_unit_count_in_feet() {
+    let (_folder, path) = file(|path| {
+        test_files::write_hills(path, 2229, (6_500_000.0, 2_000_000.0), (10.0, -10.0));
+    });
+    let mut window = open(&[&path]);
+    let said = "They count as US survey feet, the unit of its coordinate system.";
+    for tool in [
+        "Volume",
+        "Fill with water",
+        "Viewshed",
+        "Water flow",
+        "What is not ground",
+        "Terrain",
+    ] {
+        use_tool(&mut window, "map", tool);
+        window.get_by_label_contains(said);
+        assert!(
+            window
+                .query_by_label_contains("They count as metres")
+                .is_none(),
+            "{tool}"
+        );
+    }
+    choose(&mut window, "Find:", "Aspect");
+    assert!(window.query_by_label_contains(said).is_none());
+
+    use_tool(&mut window, "map", "Volume");
+    choose(&mut window, "Base:", "Typed height");
+    choose(&mut window, "Within:", "Everything");
+    write_in(&mut window, "Height:", "100");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volume", is_quiet);
+    window.get_by_label("100.00 US survey foot");
+    // In the tool and with the result.
+    assert_eq!(window.get_all_by_label_contains(said).count(), 2);
+}
+
+#[test]
+fn cut_and_fill_names_each_survey_whose_heights_count_in_feet() {
+    let folder = tempfile::tempdir().unwrap();
+    let (before, after) = (
+        folder.path().join("may.tif"),
+        folder.path().join("june.tif"),
+    );
+    for path in [&before, &after] {
+        test_files::write_hills(path, 2229, (6_500_000.0, 2_000_000.0), (10.0, -10.0));
+    }
+    test_files::measure_in(&after, "ft");
+    let mut window = open(&[&before, &after]);
+    use_tool(&mut window, "june", "Cut and fill");
+    click(&mut window, "Measure");
+    wait(&mut window, "cut and fill", is_quiet);
+    window.get_by_label("may: The file does not say what its heights are measured in. They count as US survey feet, the unit of its coordinate system.");
+    assert!(
+        window
+            .query_by_label_contains("june: The file does not say")
+            .is_none()
+    );
+}

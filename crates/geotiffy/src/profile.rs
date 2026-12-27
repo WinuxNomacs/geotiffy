@@ -88,6 +88,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let found = placed.values_along(&profile, arguments.band)?;
     let sight = match arguments.line_of_sight {
         true => {
+            output::note_heights(placed.raster(), arguments.band);
             Some(profile.line_of_sight(&found, arguments.eye_height, arguments.target_height)?)
         }
         false => None,
@@ -151,7 +152,13 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         writeln!(text, "{:<16.3}{value}", point.distance).expect("a String takes any text");
     }
     if let Some(sight) = &sight {
-        let rounded = |value: f64| height((value * 1000.0).round() / 1000.0);
+        let rounded = |value: f64| {
+            let value = (value * 1000.0).round() / 1000.0;
+            match &found.height_unit {
+                None => value.to_string(),
+                Some(unit) => format!("{value} {unit}"),
+            }
+        };
         let (eye, target) = (rounded(sight.eye), rounded(sight.target));
         match sight.is_seen() {
             true => writeln!(text, "\nThe eye at {eye} sees the top of what stands at the end, at {target}."),

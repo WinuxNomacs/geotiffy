@@ -430,12 +430,13 @@ impl Ellipsoid {
     }
 }
 
-/// Metres for each step in the values of a band, to show it. One that does not name its unit holds metres, and so does one whose
-/// unit is not known.
+/// Metres for each step in the values of a band, to show it: see [`BandInfo::height_unit`]. A unit that is not known counts as
+/// metres.
 pub(crate) fn height_unit(raster: &Raster, band: usize) -> f64 {
+    let unit = (raster.info().bands.get(band - 1)).and_then(|band| band.height_unit());
     raster.band(band).map_or(1.0, |band| {
         let scale = band.scale().filter(|it| it.is_finite() && *it != 0.0);
-        metres(&band.unit()).unwrap_or(1.0) * scale.unwrap_or(1.0)
+        metres(unit.unwrap_or_default()).unwrap_or(1.0) * scale.unwrap_or(1.0)
     })
 }
 

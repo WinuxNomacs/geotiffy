@@ -583,6 +583,7 @@ mod tests {
             block_size: (256, 256),
             overviews: 0,
             unit: None,
+            unit_of_crs: None,
             conversion: (1.0, 0.0),
         }
     }

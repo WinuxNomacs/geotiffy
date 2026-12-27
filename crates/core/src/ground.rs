@@ -149,7 +149,7 @@ impl Provisional {
     ) -> Result<Provisional> {
         filter.check()?;
         let about = source.number_band(band)?;
-        let unit = metres_of(about.unit.as_deref())?;
+        let unit = metres_of(about.height_unit())?;
         let Some(transform) = source.transform() else {
             return Err(Error::new(
                 "the file does not say where it lies, so nothing in it is a length on the ground",

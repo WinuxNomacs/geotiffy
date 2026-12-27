@@ -98,6 +98,9 @@ impl Summing {
             before_band: before.band,
             ignore_below,
             unit: after.unit().map(str::to_owned),
+            heights: ([after, before].iter())
+                .filter_map(|it| Some(format!("{}: {}", it.raster.name, it.about_heights()?)))
+                .collect(),
             names: (
                 after.about(Kind::CutAndFill).name,
                 before.about(Kind::CutAndFill).name,

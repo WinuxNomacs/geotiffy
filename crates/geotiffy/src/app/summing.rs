@@ -211,6 +211,8 @@ pub struct Surveys {
     pub ignore_below: f64,
     /// That unit.
     pub unit: Option<String>,
+    /// What the heights of either count as where its file does not say it.
+    pub heights: Vec<String>,
     /// What they are called in the results: their layers, and their bands where they have several.
     pub names: (String, String),
     /// What a formula calls their layers: their names, told apart.
@@ -236,6 +238,7 @@ impl Surveys {
             names: None,
             own: None,
             unit: self.unit.clone(),
+            heights: self.heights.clone(),
             is_drawn: false,
             polygons: None,
         }
@@ -392,6 +395,8 @@ struct About {
     /// Those that are summed up, whose style may name their values in turn.
     own: Option<(LayerId, usize)>,
     unit: Option<String>,
+    /// What the heights count as where the files do not say it.
+    heights: Vec<String>,
     /// They are about the outline that the user has drawn.
     is_drawn: bool,
     /// The layer of the map whose polygons they are about, and its name.
@@ -457,14 +462,22 @@ impl Subject<'_, '_> {
             names: None,
             own: Some((self.raster.layer(), self.band)),
             unit: self.unit().map(str::to_owned),
+            heights: match kind {
+                Kind::Volume | Kind::Water => self.about_heights().into_iter().collect(),
+                _ => Vec::new(),
+            },
             is_drawn: false,
             polygons: None,
         }
     }
 
+    fn about_heights(&self) -> Option<String> {
+        self.raster.info.bands.get(self.band - 1)?.about_heights()
+    }
+
     pub(super) fn unit(&self) -> Option<&str> {
         let band = self.raster.info.bands.get(self.band - 1);
-        band.and_then(|band| band.unit.as_deref())
+        band.and_then(|band| band.height_unit())
     }
 
     pub(super) fn opener(&self) -> impl FnOnce() -> Result<(InUse, Raster), String> + Send + use<> {
@@ -1084,6 +1097,7 @@ impl Summing {
             ui,
             "Click a hollow on the map. Water from there runs down to its bottom, and fills it until it would run out. It is the water the hollow holds, not a flood: no rain, no flow and no time.",
         );
+        note_feet(ui, subject);
         let unit = subject.unit().map(str::to_owned);
         let in_unit = unit.as_ref().map(|unit| format!(", in {unit}"));
         let hint = format!(
@@ -1215,6 +1229,7 @@ impl Summing {
                 names: None,
                 own: None,
                 unit: unit(first).filter(|_| unit(first) == unit(second)),
+                heights: Vec::new(),
                 is_drawn: false,
                 polygons: None,
             };
@@ -1365,6 +1380,9 @@ impl Summing {
                 );
             }
             Found::Water(filled) => show_water(ui, filled, about.unit.as_deref()),
+        }
+        for text in &about.heights {
+            note(ui, text);
         }
         ui.horizontal_wrapped(|ui| {
             let numbers = match found {
@@ -1526,8 +1544,16 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
     });
 }
 
-/// Says so when the heights count as metres though the file does not say it.
+/// Says so when the heights count in feet though the file does not say it.
+pub fn note_feet(ui: &mut Ui, subject: Subject) {
+    if let Some(text) = subject.about_heights() {
+        note(ui, &text);
+    }
+}
+
+/// The same, and when they count as metres.
 fn note_unit(ui: &mut Ui, subject: Subject) {
+    note_feet(ui, subject);
     if subject.unit().is_none() && subject.raster.info.crs.is_some() {
         note(
             ui,
