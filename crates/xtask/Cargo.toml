@@ -12,6 +12,9 @@ publish.workspace = true
 object = { version = "=0.41.1", default-features = false, features = ["read", "std"] }
 serde_json.workspace = true
 sha2 = "=0.11.3"
+flate2.workspace = true
+# Reads the published geoid models. The version that eframe brings in.
+tiff = { version = "=0.11.3", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -97,12 +97,38 @@ const GRIDS: &[(&str, &str)] = &[
         "us_noaa_stpaul.tif",
         "c293a6c1ac33d3cfe41dd911c1c0ea813c429c29e0d56574048318c5392b58df",
     ),
-    // The world's geoid, EGM96 at 15 minutes: how far heights above sea level lie from those above the ellipsoid.
-    (
-        "us_nga_egm96_15.tif",
-        "db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d",
-    ),
 ];
+
+/// A model of the height of the sea all over the world, which the program carries packed (`heights/packed.rs` in the core).
+pub struct WorldModel {
+    pub published: Download,
+    /// Where the packed file is kept, relative to the workspace root.
+    pub packed: &'static str,
+}
+
+/// How far the sea lies above the ellipsoid of WGS 84: EGM96 at 15 minutes and EGM2008 at 2.5, in the public domain.
+pub fn world_models() -> [WorldModel; 2] {
+    let of = |name: &str, sha256, packed| WorldModel {
+        published: Download {
+            path: format!("third_party/heights/{name}"),
+            url: format!("https://cdn.proj.org/{name}"),
+            sha256,
+        },
+        packed,
+    };
+    [
+        of(
+            "us_nga_egm96_15.tif",
+            "db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d",
+            "third_party/heights/egm96.heights",
+        ),
+        of(
+            "us_nga_egm08_25.tif",
+            "4191d471eefebf24091b56dbc604353cb3b8cf8cc70e448bb9ae56a272bef17a",
+            "third_party/heights/egm2008.heights",
+        ),
+    ]
+}
 
 pub fn gdal() -> Download {
     Download {

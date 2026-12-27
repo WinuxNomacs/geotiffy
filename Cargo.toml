@@ -82,6 +82,13 @@ rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_r
 [patch.crates-io]
 gdal-src = { path = "crates/gdal-src" }
 
+# So that `cargo xtask fetch` packs the geoid models in seconds.
+[profile.dev.package]
+flate2.opt-level = 3
+miniz_oxide.opt-level = 3
+tiff.opt-level = 3
+xtask.opt-level = 3
+
 [profile.release]
 # On Linux: 53 MB instead of 64 MB.
 strip = "symbols"
