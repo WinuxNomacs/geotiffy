@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; next is [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26)): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; next is part 4: bare ground, CAD and the page for the client): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1409,7 +1409,7 @@ is built, the report says which systems the two files name, or that they name no
 **The user's answers after the trial (2026-12-26):** the steps read well; "Results" beside the total stays as it is; and "a job should allow you to
 draw several different areas/piles that are related to the job, as one job may have 12 piles of material".
 
-**Several piles drawn** (branch `stockpiles-several-piles`, 2026-12-26): `app/areas.rs`, `Outlines::save` in the core; tests in `app/tests/guide.rs`,
+**Several piles drawn: done and merged on 2026-12-26** (branch `stockpiles-several-piles`; 1734 tests on Windows, 1731 on Linux): `app/areas.rs`, `Outlines::save` in the core; tests in `app/tests/guide.rs`,
 `analysing.rs` and `core/tests/zones.rs`.
 - "Draw on the map" goes on with the next outline after each, until "Done", Escape or another step. Each has a name that can be changed ("Pile 1"),
   shown on the map, and "Remove". One that crosses itself is not kept, and the others stay.
@@ -1433,6 +1433,18 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
    moved copy, used from there on, or "Leave them as they are"), 4 "What to ignore" (changes smaller than so much; areas, drawn or of a layer, or
    everything), 5 "The report".
 4. As before, a job fills in the fields of its tool ("Check against points", "Cut and fill"), so both give the same numbers.
+
+**What was built** (branch `surveyor-interface-3`):
+- *Item 1, the reports, is built and tested* on Windows: `survey_report.rs` and `change_report.rs` in the core, with `Raster::cut_and_fill_within`
+  for areas; `sample --report --allowed` and `change --polygons --report` on the command line; `sample` and `cut_and_fill` in Python. Tests in
+  `core/tests/surveyed.rs`, `core/tests/change.rs`, `crates/geotiffy/tests/command_line.rs` and the Python tests.
+- *Items 2 to 4, the jobs, are built and tried in the real window* on Windows: `guide/accuracy.rs`, `guide/surveys.rs` and what jobs share in `guide.rs`;
+  `summing/changes.rs` and `surveying.rs` for the tools, which save the same reports; "Areas:" in "Cut and fill". Tests in `app/tests/guide.rs`.
+- Clicks from the layers to the file, by `jobs.ps1`: "Compare two surveys" 6 (15 before) and now ends in a report; "Check accuracy" 4 and one field (5 before,
+  and a CSV); "Measure stockpiles" 4 and one field, as in part 2.
+- Found on the way and fixed: reports bore the date in UTC, tomorrow's in an American evening. They bear that of the computer now
+  (`today` in `made_by.rs`, through GDAL's `VSILocalTime`).
+- **Done and merged on 2026-12-26:** 1747 tests on Windows and 1744 on Linux, and 262 and 274 in Python. Not tried on macOS.
 
 ### How it is judged
 

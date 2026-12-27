@@ -146,6 +146,19 @@ def test_a_surface_is_sampled_and_checked_at_points(hills, tmp_path):
         assert (hint.kind, hint.numbers) == ("shift", {"offset": pytest.approx(2.0)})
         assert hint.text.startswith("The surface lies 2 above the points"), hint.text
 
+    report = tmp_path / "check.html"
+    raster.sample(table, report=report, allowed=1.5)
+    html = report.read_text(encoding="utf-8")
+    assert "The RMSE is 2, more than the 1.5 allowed." in html and "survey.csv" in html
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.sample(table, report=report)
+    raster.sample([(500055, 4982977.5, 10.0)], report=report, overwrite=True)
+    assert "points given by a script" in report.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="allowed is for the report"):
+        raster.sample(table, allowed=1.5)
+    with pytest.raises(geotiffy.Error, match="no point could be compared"):
+        raster.sample([(500055, 4982977.5)], report=tmp_path / "none.html")
+
     # In degrees, inside the raster only when they are said to be.
     assert raster.sample([(3.01, 44.995)]).outside == 1
     found = raster.sample([(3.01, 44.995)], crs=4326)

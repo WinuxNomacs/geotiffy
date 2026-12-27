@@ -1267,6 +1267,20 @@ impl Computing {
         (self.making).show_end(ui, "Write to a file", hint, actions);
     }
 
+    /// Describes a copy of a layer moved onto another one, with its heights as they are, for a job.
+    pub fn ask_to_line_up(&mut self, chosen: Chosen, other: Chosen, around: Around) {
+        let layer = chosen.raster.layer();
+        self.making.begin(("lineup", Some(layer)), 0);
+        let recipe = Recipe::LineUp {
+            band: chosen.band,
+            other_band: other.band,
+            farthest: None,
+            unchanged: None,
+        };
+        let sources = vec![chosen.raster.source.clone(), other.raster.source.clone()];
+        self.making.ask(recipe, sources, around);
+    }
+
     /// "Water flow": where water runs over the whole layer, one of its files at a time.
     pub fn show_flow(
         &mut self,

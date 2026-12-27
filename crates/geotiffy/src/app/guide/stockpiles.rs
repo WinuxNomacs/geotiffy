@@ -5,14 +5,16 @@ use geotiffy_core::LayerId;
 
 use super::super::analysing::Analysing;
 use super::super::areas::{Areas, save_button};
-use super::super::layers::{Action, PolygonsFor, note, warning};
+use super::super::layers::{Action, note};
 use super::super::making::Around;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
 use super::super::sources::Candidate;
 use super::super::summing::Subject;
 use super::super::summing::piles::{Within, show_piles};
-use super::Steps;
+use super::{
+    POLYGONS_HINT, RASTER_HINT, Steps, choose_raster, chosen_or_only, open_button, read_polygons,
+};
 
 const TITLES: [&str; 4] = [
     "The surface",
@@ -64,14 +66,6 @@ impl Stockpiles {
         }
     }
 
-    /// The surface: the chosen one, or else the only layer that shows heights.
-    fn surface<'a, 'b>(&self, rasters: &'a [Candidate<'b>]) -> Option<&'a Candidate<'b>> {
-        let chosen = (rasters.iter()).find(|it| Some(it.layer()) == self.surface);
-        let mut heights = rasters.iter().filter(|it| it.shows_heights());
-        let only = heights.next().filter(|_| heights.next().is_none());
-        chosen.or(only)
-    }
-
     /// The piles: those chosen, or else the only layer with polygons, or else those that the tool "Volume" drew.
     fn piles(&self, layers: &[PolygonLayer], areas: &Areas) -> Option<Piles> {
         match self.piles {
@@ -100,7 +94,7 @@ impl Stockpiles {
     ) {
         analysing.measure_volumes();
         let rasters = around.rasters;
-        let surface = self.surface(rasters);
+        let surface = chosen_or_only(self.surface, rasters, None);
         let mut answers = vec![surface.map(|it| it.name.to_owned())];
         let piles = self.piles(around.polygons, &analysing.summing.areas);
         // What is the matter with them, when something is.
@@ -111,16 +105,8 @@ impl Stockpiles {
                 layer.and_then(|layer| {
                     let summing = &mut analysing.summing;
                     summing.measure_within(Within::Layer);
-                    let read =
-                        (summing.polygons()).read_layer(PolygonsFor::Summing, layer, actions);
-                    match read.map(|polygons| polygons.left_out) {
-                        Ok(left_out) => {
-                            if self.named != Some(layer.layer) {
-                                self.named = Some(layer.layer);
-                                summing.find_names();
-                            }
-                            Some(polygons_text(layer, left_out))
-                        }
+                    match read_polygons(summing, layer, &mut self.named, actions) {
+                        Ok(text) => Some(text),
                         Err(problem) => {
                             unread = Some(problem);
                             None
@@ -198,13 +184,6 @@ impl Stockpiles {
         }
     }
 
-    fn open_button(&mut self, ui: &mut Ui, hint: &str, actions: &mut Vec<Action>) {
-        if ui.button("Open a file").on_hover_text(hint).clicked() {
-            self.asks_for_file = true;
-            actions.push(Action::OpenFiles);
-        }
-    }
-
     /// Returns whether one was chosen.
     fn show_surface(
         &mut self,
@@ -217,22 +196,11 @@ impl Stockpiles {
             ui,
             "The heights of the site with its piles, such as the surface model (DSM) of a drone survey.",
         );
-        let has_heights = rasters.iter().any(Candidate::shows_heights);
-        if !has_heights && !rasters.is_empty() {
-            warning(ui, "No layer on the map looks like heights.");
-        }
-        let mut is_chosen = false;
-        for raster in (rasters.iter()).filter(|it| !has_heights || it.shows_heights()) {
-            let is_it = surface.is_some_and(|it| it.layer() == raster.layer());
-            let choice = ui.radio(is_it, raster.name);
-            name(&choice, &format!("Surface {}", raster.name));
-            if choice.clicked() {
-                self.surface = Some(raster.layer());
-                is_chosen = true;
-            }
-        }
-        self.open_button(ui, "A raster with heights, such as a GeoTIFF", actions);
-        is_chosen
+        let chosen = surface.map(Candidate::layer);
+        let clicked = choose_raster(ui, "Surface", chosen, rasters, None);
+        self.surface = clicked.or(self.surface);
+        self.asks_for_file |= open_button(ui, RASTER_HINT, actions);
+        clicked.is_some()
     }
 
     /// Returns whether they were chosen, or are to be drawn now.
@@ -265,8 +233,7 @@ impl Stockpiles {
                 self.piles = Some(Piles::Drawn);
                 actions.push(Action::Draw);
             }
-            let hint = "Polygons, as GeoJSON, a Shapefile, a GeoPackage, KML or KMZ";
-            self.open_button(ui, hint, actions);
+            self.asks_for_file |= open_button(ui, POLYGONS_HINT, actions);
         });
         if has_drawn {
             ui.separator();
@@ -274,17 +241,4 @@ impl Stockpiles {
         }
         is_chosen
     }
-}
-
-fn polygons_text(layer: &PolygonLayer, left_out: usize) -> String {
-    let mut text = match layer.features.info().polygons {
-        1 => format!("{}, 1 polygon", layer.name),
-        count => format!("{}, {count} polygons", layer.name),
-    };
-    match left_out {
-        0 => {}
-        1 => text += ". 1 feature without polygons is left out",
-        count => text += &format!(". {count} features without polygons are left out"),
-    }
-    text
 }

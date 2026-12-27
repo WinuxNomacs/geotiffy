@@ -310,7 +310,7 @@ impl App {
         if let Some((_, outlines)) = self.outlines_saved.take_if(is_it)
             && self.analysing.summing.take_saved(layer, &outlines)
         {
-            self.guide.piles_saved(layer);
+            self.guide.outlines_saved(layer);
         }
     }
 }

@@ -118,6 +118,15 @@ pub fn dxf_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["dxf"], ".dxf")
 }
 
+/// A report that is made when it is saved, since it reads the files again.
+pub trait Reporting: Send + Sync {
+    /// What its file is called at first.
+    fn name(&self) -> &str;
+
+    /// Writes it into `file`, which is replaced if `overwrite` says so.
+    fn write(&self, file: &Path, overwrite: bool) -> Result<(), String>;
+}
+
 /// The same for a report.
 pub fn html_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["html", "htm"], ".html")

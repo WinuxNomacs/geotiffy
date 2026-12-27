@@ -5,8 +5,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 ## Unreleased
 
-- **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through "Measure stockpiles", from the surface and the outlines of the
-  piles to a report with cubic metres and tonnes. It measures as the tool "Volume" does. More jobs are to follow.
+- **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
+  with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
+  two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools
+  "Check against points", "Volume" and "Cut and fill" do, which save the same reports. More jobs are to follow.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under
@@ -366,6 +368,14 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   with its outline and a section along its longest axis. The JSON of `volume` has `density`, and `above_tonnes`, `below_tonnes` and
   `net_tonnes` for each outline. In Python, `volume` and `volumes` take `density=` and `report=`; in the window, "Volume" has "Density:"
   and the panel "Results" "Save report".
+- **Accuracy report:** `geotiffy sample surface.tif points.csv --report check.html` writes the check of a surface against surveyed points
+  into one HTML file: the mean, standard deviation, RMSE and largest difference, what may explain them, a picture with the points in the
+  colours of their differences, and the points, the furthest first. `--allowed 0.05` says whether the RMSE is within that. In Python,
+  `raster.sample` takes `report=` and `allowed=`.
+- **Change report, and cut and fill in areas:** `geotiffy change may.tif june.tif --report change.html` writes cut, fill and net, whether the
+  surveys look shifted, and a picture of the change into one HTML file. `--polygons parts.geojson` also gives the change inside each polygon,
+  in the report, the text and the JSON (`within`). In Python, `raster.cut_and_fill` takes `polygons=`, `name=` and `report=`. Both reports say
+  which coordinate and height systems the files name.
 - **How a file was made:** with `--record`, every command that writes a GeoTIFF writes into it the tool, its settings in words, the date
   and the names of the files read, without their folders, each with its own record, up to 20 steps back. `geotiffy info` shows it under
   "Made by", and its JSON has `made_by`. It is off unless asked. In Python it is `record=True` and `raster.made_by`; in the window,

@@ -1,33 +1,56 @@
 //! The panel "Job": what a surveyor wants done, as steps from top to bottom. The step at hand is open, and those that are done are
 //! folded with their answers. A job is made of the tools of the panel "Analyse", and holds no raster logic.
 
+mod accuracy;
 mod stockpiles;
+mod surveys;
+
+use std::path::Path;
 
 use eframe::egui::{self, RichText, Ui};
 use geotiffy_core::LayerId;
 
 use super::analysing::Analysing;
-use super::layers::Action;
+use super::layers::{Action, PolygonsFor, warning};
 use super::making::Around;
 use super::panels::name;
+use super::polygon_choice::{PolygonLayer, Unread};
+use super::sources::Candidate;
+use super::summing::Summing;
+use accuracy::Accuracy;
 use stockpiles::Stockpiles;
+use surveys::TwoSurveys;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SurveyJob {
+    Accuracy,
     Stockpiles,
+    Surveys,
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 1] = [SurveyJob::Stockpiles];
+    pub const ALL: [SurveyJob; 3] = [
+        SurveyJob::Accuracy,
+        SurveyJob::Stockpiles,
+        SurveyJob::Surveys,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
+            SurveyJob::Accuracy => "Check accuracy",
             SurveyJob::Stockpiles => "Measure stockpiles",
+            SurveyJob::Surveys => "Compare two surveys",
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
+            SurveyJob::Accuracy => {
+                "How far a surface lies from surveyed points, and whether that is allowed, with a report to hand over"
+            }
+            SurveyJob::Surveys => {
+                "What was taken away and what was added between two surveys of a site, with a report to hand over"
+            }
             SurveyJob::Stockpiles => {
                 "How much is in each pile, in cubic metres and tonnes, with a report to hand over"
             }
@@ -50,7 +73,9 @@ pub fn choose(ui: &mut Ui) -> Option<SurveyJob> {
 pub struct Guide {
     job: Option<SurveyJob>,
     steps: Steps,
+    accuracy: Accuracy,
     stockpiles: Stockpiles,
+    surveys: TwoSurveys,
 }
 
 impl Guide {
@@ -58,7 +83,9 @@ impl Guide {
         Guide {
             job: None,
             steps: Steps::default(),
+            accuracy: Accuracy::default(),
             stockpiles: Stockpiles::default(),
+            surveys: TwoSurveys::default(),
         }
     }
 
@@ -69,21 +96,53 @@ impl Guide {
     }
 
     /// The user opened a file, perhaps since a step asked for one.
-    pub fn opened(&mut self, layer: LayerId, is_raster: bool) {
-        if self.stockpiles.opened(layer, is_raster) {
+    pub fn opened(&mut self, layer: LayerId, is_raster: bool, file: &Path) {
+        let is_answer = match self.job {
+            Some(SurveyJob::Accuracy) => self.accuracy.opened(layer, is_raster),
+            Some(SurveyJob::Stockpiles) => self.stockpiles.opened(layer, is_raster),
+            Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
+            None => false,
+        };
+        if is_answer {
             self.steps.go_on();
         }
     }
 
-    /// The piles that were drawn are a layer now.
-    pub fn piles_saved(&mut self, layer: LayerId) {
+    /// The outlines that were drawn are a layer now.
+    pub fn outlines_saved(&mut self, layer: LayerId) {
         self.stockpiles.saved(layer);
+        self.surveys.saved(layer);
+    }
+
+    /// A tool has written a file, or could not. A step may have asked for it.
+    pub fn made(&mut self, file: Option<&Path>) {
+        self.surveys.made(file);
+    }
+
+    /// The panel is closed and nothing is being written, so no file is expected any more.
+    pub fn rest(&mut self) {
+        self.surveys.rest();
+    }
+
+    /// Geotiffy closes, or a project is opened.
+    pub fn stop(&self) {
+        self.surveys.stop();
+    }
+
+    #[cfg(test)]
+    pub fn is_idle(&self) -> bool {
+        self.surveys.is_idle()
     }
 
     /// A step asks for a file, as with its button "Open a file", whose dialog no test can answer.
     #[cfg(test)]
     pub fn ask_for_file(&mut self) {
-        self.stockpiles.asks_for_file = true;
+        match self.job {
+            Some(SurveyJob::Accuracy) => self.accuracy.asks_for_file = true,
+            Some(SurveyJob::Stockpiles) => self.stockpiles.asks_for_file = true,
+            Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
+            None => {}
+        }
     }
 
     pub fn show(
@@ -93,11 +152,16 @@ impl Guide {
         around: Around,
         actions: &mut Vec<Action>,
     ) {
+        if let Some(job) = self.job {
+            ui.strong(job.name());
+        }
+        let steps = &mut self.steps;
         match self.job {
+            Some(SurveyJob::Accuracy) => self.accuracy.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Stockpiles) => {
-                ui.strong(SurveyJob::Stockpiles.name());
-                (self.stockpiles).show(ui, &mut self.steps, analysing, around, actions);
+                (self.stockpiles).show(ui, steps, analysing, around, actions);
             }
+            Some(SurveyJob::Surveys) => self.surveys.show(ui, steps, analysing, around, actions),
             None => {
                 ui.weak("Choose a job:");
                 if let Some(job) = choose(ui) {
@@ -106,6 +170,81 @@ impl Guide {
             }
         }
     }
+}
+
+/// The raster that was chosen for a step, or else the only one that shows heights. Never the one to leave out.
+fn chosen_or_only<'a, 'b>(
+    chosen: Option<LayerId>,
+    rasters: &'a [Candidate<'b>],
+    without: Option<LayerId>,
+) -> Option<&'a Candidate<'b>> {
+    let all = || rasters.iter().filter(|it| Some(it.layer()) != without);
+    let mut heights = all().filter(|it| it.shows_heights());
+    let only = heights.next().filter(|_| heights.next().is_none());
+    all().find(|it| Some(it.layer()) == chosen).or(only)
+}
+
+/// Offers the rasters with heights, or all when none looks like heights. `what` one of them is comes before its name for those
+/// who hear the window. Returns the one that is clicked.
+fn choose_raster(
+    ui: &mut Ui,
+    what: &str,
+    chosen: Option<LayerId>,
+    rasters: &[Candidate],
+    without: Option<LayerId>,
+) -> Option<LayerId> {
+    let all = || rasters.iter().filter(|it| Some(it.layer()) != without);
+    let has_heights = all().any(Candidate::shows_heights);
+    if !has_heights && all().next().is_some() {
+        warning(ui, "No layer on the map looks like heights.");
+    }
+    let mut clicked = None;
+    for raster in all().filter(|it| !has_heights || it.shows_heights()) {
+        let choice = ui.radio(chosen == Some(raster.layer()), raster.name);
+        name(&choice, &format!("{what} {}", raster.name));
+        if choice.clicked() {
+            clicked = Some(raster.layer());
+        }
+    }
+    clicked
+}
+
+/// "Open a file". Returns whether it was pressed.
+fn open_button(ui: &mut Ui, hint: &str, actions: &mut Vec<Action>) -> bool {
+    let is_clicked = ui.button("Open a file").on_hover_text(hint).clicked();
+    if is_clicked {
+        actions.push(Action::OpenFiles);
+    }
+    is_clicked
+}
+
+const RASTER_HINT: &str = "A raster with heights, such as a GeoTIFF";
+const POLYGONS_HINT: &str = "Polygons, as GeoJSON, a Shapefile, a GeoPackage, KML or KMZ";
+
+/// Has the polygons of a layer read, for the outlines of a job, and looks for the column with their names once: `named` is the
+/// layer that this was done for. Returns what to call them.
+fn read_polygons(
+    summing: &mut Summing,
+    layer: &PolygonLayer,
+    named: &mut Option<LayerId>,
+    actions: &mut Vec<Action>,
+) -> Result<String, Unread> {
+    let read = (summing.polygons()).read_layer(PolygonsFor::Summing, layer, actions);
+    let left_out = read?.left_out;
+    if *named != Some(layer.layer) {
+        *named = Some(layer.layer);
+        summing.find_names();
+    }
+    let mut text = match layer.features.info().polygons {
+        1 => format!("{}, 1 polygon", layer.name),
+        count => format!("{}, {count} polygons", layer.name),
+    };
+    match left_out {
+        0 => {}
+        1 => text += ". 1 feature without polygons is left out",
+        count => text += &format!(". {count} features without polygons are left out"),
+    }
+    Ok(text)
 }
 
 /// Which step is open: the first without an answer, unless the user has gone back to one before it.

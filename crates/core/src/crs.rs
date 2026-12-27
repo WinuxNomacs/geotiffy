@@ -64,6 +64,41 @@ impl Crs {
         }
     }
 
+    /// What its heights are counted from, when it says so: the name of its vertical part, or the ellipsoid of a system of three
+    /// dimensions.
+    pub fn heights(&self) -> Option<String> {
+        #[derive(Deserialize)]
+        struct System {
+            #[serde(rename = "type", default)]
+            kind: String,
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            components: Vec<System>,
+            coordinate_system: Option<Axes>,
+            /// Of one with a change to another system.
+            source_crs: Option<Box<System>>,
+        }
+        #[derive(Deserialize)]
+        struct Axes {
+            axis: Vec<serde::de::IgnoredAny>,
+        }
+        fn of(system: &System) -> Option<String> {
+            if let Some(source) = &system.source_crs {
+                return of(source);
+            }
+            if system.kind == "VerticalCRS" {
+                return Some(printable(&system.name));
+            }
+            let axes = system.coordinate_system.as_ref().map(|it| it.axis.len());
+            if axes == Some(3) {
+                return Some("above the ellipsoid".to_owned());
+            }
+            system.components.iter().find_map(of)
+        }
+        of(&serde_json::from_str(self.definition.as_deref()?).ok()?)
+    }
+
     pub(crate) fn of(srs: &SpatialRef) -> Self {
         let is_epsg = srs.auth_name().is_some_and(|name| name == "EPSG");
         Crs {

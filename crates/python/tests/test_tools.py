@@ -198,6 +198,29 @@ def test_cut_and_fill_between_two_surveys_is_summed_and_each_patch_numbered(surv
     assert found.net == pytest.approx(found.fill - found.cut)
     assert found.largest_cut == pytest.approx(1.0, abs=1e-3) and found.largest_fill == pytest.approx(2.0, abs=1e-3)
     assert found.ignored_cut == 0 and found.ignored_fill == 0
+    assert found.within == ()
+
+    def part(name, column, row, columns, rows):
+        x, y = dsm.geotransform[0] + column * across, dsm.geotransform[3] + row * down
+        right, bottom = x + columns * across, y + rows * down
+        ring = [[x, y], [right, y], [right, bottom], [x, bottom], [x, y]]
+        geometry = {"type": "Polygon", "coordinates": [ring]}
+        return {"type": "Feature", "properties": {"part": name}, "geometry": geometry}
+
+    parts = tmp_path / "parts.geojson"
+    named = {"type": "name", "properties": {"name": f"urn:ogc:def:crs:EPSG::{dsm.crs.epsg}"}}
+    features = [part("heap", 90, 90, 60, 60), part("pit", 190, 290, 30, 40)]
+    parts.write_text(json.dumps({"type": "FeatureCollection", "crs": named, "features": features}))
+    report = tmp_path / "change.html"
+    inside = surface.cut_and_fill(dsm, ignore_below=0.01, polygons=parts, name="part", report=report)
+    assert inside.cut == found.cut and [change.name for change in inside.within] == ["heap", "pit"]
+    assert inside.within[0].fill == pytest.approx(found.fill, rel=1e-6) and inside.within[0].cut == 0
+    assert inside.within[1].cut == pytest.approx(found.cut, rel=1e-6)
+    assert "In each area" in report.read_text(encoding="utf-8")
+    with pytest.raises(geotiffy.Error, match="exists"):
+        surface.cut_and_fill(dsm, report=report)
+    with pytest.raises(ValueError, match="there are none"):
+        surface.cut_and_fill(dsm, name="part")
 
     made = surface.change_areas(survey / "dsm.tif", tmp_path / "changes.gpkg", ignore_below=0.01, smallest=10)
     assert made.totals == found

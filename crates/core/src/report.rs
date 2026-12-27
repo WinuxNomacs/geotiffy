@@ -39,7 +39,18 @@ pub struct Figure {
     pub picture: Picture,
     /// Closed rings.
     pub outlines: Vec<Vec<(f64, f64)>>,
+    /// Points, drawn over the rings, the first one at the bottom.
+    pub dots: Vec<Dot>,
+    /// Texts, each beginning a little right of its place.
+    pub labels: Vec<(String, (f64, f64))>,
     pub caption: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dot {
+    pub place: (f64, f64),
+    /// Red, green and blue.
+    pub colour: [u8; 3],
 }
 
 /// Lines of values along a distance, such as a section.
@@ -180,6 +191,27 @@ fn figure_html(html: &mut String, figure: &Figure) -> Result<()> {
         let _ = writeln!(
             html,
             "<polygon points=\"{points}\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\"/>\n<polygon points=\"{points}\" fill=\"none\" stroke=\"#111\" stroke-width=\"1.6\"/>"
+        );
+    }
+    for Dot { place, colour } in &figure.dots {
+        let [red, green, blue] = colour;
+        let _ = writeln!(
+            html,
+            "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"4\" fill=\"#{red:02x}{green:02x}{blue:02x}\" stroke=\"#111\"/>",
+            place.0, place.1
+        );
+    }
+    for (text, (x, y)) in &figure.labels {
+        // Begins at the other side where it would leave the picture.
+        let (at, anchor) = match *x > width as f64 * 0.8 {
+            true => (x - 7.0, "end"),
+            false => (x + 7.0, "start"),
+        };
+        let _ = writeln!(
+            html,
+            "<text x=\"{at:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" style=\"fill:#111;stroke:#fff;stroke-width:3px;paint-order:stroke\">{}</text>",
+            y + 4.0,
+            escaped(text)
         );
     }
     let _ = writeln!(

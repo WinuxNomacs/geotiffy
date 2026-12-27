@@ -469,15 +469,27 @@ impl Analysing {
         }
     }
 
-    /// Takes the tool "Volume", for the job that is made of it.
-    pub fn measure_volumes(&mut self) {
-        if self.tool != Tool::Volume {
+    /// Takes the tool that a job is made of.
+    fn take(&mut self, tool: Tool) {
+        if self.tool != tool {
             self.stop_drawing();
             self.computing.making.rest();
             self.viewing.rest();
             self.flowing.rest();
-            self.tool = Tool::Volume;
+            self.tool = tool;
         }
+    }
+
+    pub fn measure_volumes(&mut self) {
+        self.take(Tool::Volume);
+    }
+
+    pub fn check_against_points(&mut self) {
+        self.take(Tool::Survey);
+    }
+
+    pub fn measure_change(&mut self) {
+        self.take(Tool::CutAndFill);
     }
 
     /// Opens the shape tools on a layer of points, lines or polygons.
@@ -899,7 +911,7 @@ impl Analysing {
                     raster,
                     band: self.pick.band(raster),
                 };
-                match self.summing.show_cut_and_fill(ui, after, rasters) {
+                match (self.summing).show_cut_and_fill(ui, after, rasters, around, actions) {
                     Some((surveys, before)) => {
                         let (after, before) = (after.raster, before.raster);
                         (self.computing)

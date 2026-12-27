@@ -10,6 +10,7 @@ mod basemap;
 mod bookmark;
 mod canvas;
 mod change;
+mod change_report;
 mod classes;
 mod colouring;
 mod comparing;
@@ -97,6 +98,7 @@ mod statistics;
 mod stockpiles;
 mod style;
 mod style_file;
+mod survey_report;
 mod surveyed;
 mod table;
 mod task;
@@ -122,6 +124,7 @@ pub use bookmark::Bookmark;
 pub use change::{
     ChangedArea, ChangedAreas, Changing, CutAndFill, height_ratio, write_change_areas,
 };
+pub use change_report::ChangeReport;
 pub use classes::{Class, Classes, MOST_CLASSES, MOST_VALUES, Split, UniqueValue, UniqueValues};
 pub use comparing::{BandComparison, Comparison, Differences, LargestDifference};
 pub use contours::{
@@ -219,7 +222,7 @@ pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
-pub use report::{Block, Chart, ChartLine, Figure, Report, ReportTable};
+pub use report::{Block, Chart, ChartLine, Dot, Figure, Report, ReportTable};
 pub use ruler::{Bearing, Measure, POINTS_PER_METRE, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{
@@ -242,7 +245,10 @@ pub use statistics::{Statistics, Values};
 pub use stockpiles::{MOST_PICTURED, StockpileReport};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};
 pub use style_file::STYLE_SUFFIX;
-pub use surveyed::{Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, SurveyedPoints};
+pub use survey_report::{AccuracyReport, MOST_POINTS_LISTED};
+pub use surveyed::{
+    Hint, MOST_SURVEYED, Summary, SurveyCheck, SurveyedPoint, SurveyedPoints, difference_colour,
+};
 pub use table::Table;
 pub use task::{Task, compute, preview_computed};
 pub use terrain::Terrain;

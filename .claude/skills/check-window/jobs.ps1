@@ -23,7 +23,7 @@ function Tool($layer,$tool){ Panel $layer 'Analyse'; C 'Tool:' $tool }
 try {
   Start-Sleep -Seconds 3
   switch($Job){
-    'accuracy' { Tool 'may' 'Check against points'; P 'Save as CSV'; Name-It 'Save as CSV' 'result' }
+    'accuracy' { P 'Jobs'; P 'Check accuracy' 3; [Shot]::Save($h,"$Out\asked.png"); F 'Largest RMSE allowed:' '0.05'; P 'Check' 2; P 'Save the report'; Name-It 'Save report' 'result' }
     'stockpiles' { P 'Jobs'; [Shot]::Save($h,"$Out\jobs.png"); P 'Measure stockpiles' 2; [Shot]::Save($h,"$Out\asked.png"); F 'Density:' '1.6'; P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }
     # Two piles, one after the other, then "Done".
     'drawn' { P 'Jobs'; P 'Measure stockpiles' 2; P 'Step 2: The piles'; P 'Draw on the map'
@@ -31,10 +31,9 @@ try {
       [Shot]::Save($h,"$Out\drawn.png"); P 'Done'; F 'Density:' '1.6'; P 'Measure' 3; [Shot]::Save($h,"$Out\measured.png")
       P 'Save the outlines as a layer'; Name-It 'Save the outlines' 'outlines'; [Shot]::Save($h,"$Out\saved.png"); P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }
     'change' {
-      Tool 'june' 'Cut and fill'; P 'Measure' 3; [Shot]::Save($h,"$Out\shifted.png")
-      C 'Tool:' 'Line up'; Start-Sleep 3; P 'Write to a file'; Name-It 'Write to a file' 'lined-up' 5
-      C 'Tool:' 'Cut and fill'; L 'After:' 'lined-up'; L 'Before:' 'may'; P 'Measure' 3; [Shot]::Save($h,"$Out\lined-up.png")
-      P 'Save the cut-and-fill as CSV'; Name-It 'Save as CSV' 'result' }
+      P 'Jobs'; P 'Compare two surveys' 2; P 'Later june' 5; [Shot]::Save($h,"$Out\shifted.png")
+      P 'Line them up'; Name-It 'Write to a file' 'lined-up' 8; [Shot]::Save($h,"$Out\lined-up.png")
+      P 'Measure' 4; P 'Save the report'; Name-It 'Save report' 'result' }
     'ground' {
       Tool 'surface' 'What is not ground'; Start-Sleep 2; P 'Write to a file'; Name-It 'Write to a file' 'mask' 5
       Panel 'surface' 'Edit'; C 'Change:' 'The pixels another layer marks'; C 'They are:' 'Filled from around them'

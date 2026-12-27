@@ -532,6 +532,11 @@ class CutAndFill:
         """What was added less what was taken away."""
         return self.fill - self.cut
 
+    name: str | None = None
+    """Of the polygon that it is the change inside of."""
+    within: tuple[CutAndFill, ...] = ()
+    """The change inside each polygon, when `cut_and_fill` was given some."""
+
 
 @dataclass(frozen=True)
 class ChangedArea:

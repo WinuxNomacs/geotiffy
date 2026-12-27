@@ -749,6 +749,10 @@ class Raster:
         ignore_below: float = 0.0,
         band: int = 1,
         before_band: int = 1,
+        polygons: Polygons | None = None,
+        name: str | None = None,
+        report: Path | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> CutAndFill:
         """How much this surface, a later survey, lost and gained against an earlier one of the same ground, which is brought
@@ -759,11 +763,28 @@ class Raster:
             print(found.cut, found.fill, found.net)
 
         ignore_below: changes of the height by less than this are left out, in the unit of the heights of this surface.
+        polygons: a file of them, such as the parts of a site: `within` then holds the change inside each. `name` is the
+            column that names them. Without it they are called by the number of their feature.
+        report: an HTML file to write a report into, one file that loads nothing from elsewhere: cut, fill and net, also
+            inside each polygon, whether the surveys look shifted, and a picture of the change. `overwrite` replaces it if
+            it exists.
+
         Surveys that are shifted show slopes as cut and fill that is not there: `find_shift` says whether they are.
         """
-        number, its_band = self._one(band), to_count(before_band)
-        found = _engine.cut_and_fill(self._engine, to_source(before), number, its_band, float(ignore_below), progress)
-        return CutAndFill(**found)
+        if name is not None and polygons is None:
+            raise ValueError("name is for a column of the polygons, and there are none")
+        place = None if polygons is None else (*to_polygons(polygons), name)
+        found, within = _engine.cut_and_fill(
+            self._engine,
+            to_source(before),
+            self._one(band),
+            to_count(before_band),
+            float(ignore_below),
+            place,
+            _report(report, overwrite),
+            progress,
+        )
+        return CutAndFill(**found, within=tuple(CutAndFill(**change, name=its) for its, change in within))
 
     def change_areas(
         self,
@@ -883,6 +904,9 @@ class Raster:
         crs: AnyCrs | None = None,
         *,
         band: int = 1,
+        report: Path | None = None,
+        allowed: float | None = None,
+        overwrite: bool = False,
         progress: Progress | None = None,
     ) -> Sample:
         """The values at points, and with heights in the points, how far the surface lies from them: to check a surface
@@ -896,6 +920,10 @@ class Raster:
             as (x, y) or (x, y, height).
         crs: that of the points, when their file names none, or of the places. Without it they are taken to be in that of
             the raster.
+        report: an HTML file to write a report of the check into, one file that loads nothing from elsewhere: the numbers,
+            the hints, a picture of the surface with the points in the colours of their differences, and a table of the
+            points, the furthest first. `overwrite` replaces it if it exists.
+        allowed: the largest RMSE allowed, in the unit of the raster. The report says whether it is met.
 
         Hints say what may explain the differences: a shift, a shift by the height of the geoid, feet against metres,
         points that mostly lie beside the raster, or a tilt."""
@@ -903,6 +931,10 @@ class Raster:
 
         found: dict[str, Any]
         one = self._one(band)
+        asked = _report(report, overwrite)
+        if allowed is not None and asked is None:
+            raise ValueError("allowed is for the report, and there is none")
+        written = None if asked is None else (*asked, None if allowed is None else float(allowed))
         if isinstance(points, Vector):
             assumed = crs if crs is not None else points._assumed
             found = _engine.sample(
@@ -912,13 +944,18 @@ class Raster:
                 table=points._table(),
                 layer=points.layer,
                 crs=definition(assumed),
+                report=written,
                 progress=progress,
             )
         elif isinstance(points, (str, os.PathLike)):
-            found = _engine.sample(self._engine, one, file=to_path(points), crs=definition(crs), progress=progress)
+            found = _engine.sample(
+                self._engine, one, file=to_path(points), crs=definition(crs), report=written, progress=progress
+            )
         else:
             places = [to_point(point) for point in points]
-            found = _engine.sample(self._engine, one, places=places, crs=definition(crs), progress=progress)
+            found = _engine.sample(
+                self._engine, one, places=places, crs=definition(crs), report=written, progress=progress
+            )
         names = found.pop("names")
         summary = found.pop("summary")
         hints = [Hint(**hint) for hint in found.pop("hints")]

@@ -541,6 +541,7 @@ def sample(
     layer: str | None = None,
     places: list[tuple[float, float, float | None]] | None = None,
     crs: str | None = None,
+    report: tuple[str, bool, float | None] | None = None,
     progress: _Progress | None = None,
 ) -> dict[str, Any]: ...
 def line_of_sight(
@@ -631,6 +632,13 @@ def find_shift(
     raster: Raster, other: _Source, band: int, other_band: int, farthest: float | None, progress: _Progress | None
 ) -> dict[str, Any]: ...
 def cut_and_fill(
-    raster: Raster, before: _Source, band: int, before_band: int, ignore_below: float, progress: _Progress | None
-) -> dict[str, Any]: ...
+    raster: Raster,
+    before: _Source,
+    band: int,
+    before_band: int,
+    ignore_below: float,
+    polygons: tuple[str, str | None, str | None] | None,
+    report: tuple[str, bool] | None,
+    progress: _Progress | None,
+) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]: ...
 def validate(raster: Raster, progress: _Progress | None) -> tuple[int, int, list[dict[str, Any]]]: ...

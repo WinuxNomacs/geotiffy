@@ -6,12 +6,16 @@
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Stroke, Ui};
-use geotiffy_core::{Area, Crs, PlacedRaster, Ramp, Raster, SurveyCheck, SurveyedPoints};
+use geotiffy_core::{
+    AccuracyReport, Area, Crs, PlacedRaster, Raster, SurveyCheck, SurveyedPoints, difference_colour,
+};
 
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
+use super::making::field;
 use super::polygon_choice::{LayerKey, PolygonLayer};
+use super::saving::Reporting;
 use super::sources::Source;
 use super::status::number_text;
 use super::styling::choice;
@@ -22,8 +26,6 @@ use super::view::Placing;
 const MOST_DRAWN: usize = 20_000;
 /// How many pixels of the surface the map shows around a point that the table goes to.
 const AROUND: f64 = 40.0;
-/// How far from the middle of Vik the colours go, of 127.5: its ends are too dark to see on the map.
-const SPAN: f64 = 100.0;
 
 /// What is checked against what.
 #[derive(Clone, PartialEq)]
@@ -41,11 +43,11 @@ pub struct Checked {
     /// The name of the layer of points, and its file.
     points: String,
     points_file: std::path::PathBuf,
+    /// The coordinate system that their file names, or that was assumed for it.
+    points_crs: Option<Crs>,
     /// The points from the largest difference down, those without one last, by their place in `check.points`.
     order: Vec<usize>,
-    /// The difference that the strongest colours stand for: three times one that two in three are within, which is about three
-    /// standard deviations for errors that are spread normally, so that a few far off stand out and do not make all others
-    /// look alike.
+    /// The difference that the strongest colours stand for.
     strongest: f64,
     /// The length of a side of a pixel of the surface, on the map.
     pixel: f64,
@@ -61,7 +63,6 @@ impl Checked {
         placing: &Placing,
         chosen: Option<usize>,
     ) {
-        let colours = Ramp::Vik.colours();
         let points = &self.check.points;
         let step = points.len().div_ceil(MOST_DRAWN).max(1);
         let edge = Stroke::new(1.0, Color32::from_gray(30));
@@ -71,8 +72,7 @@ impl Checked {
             };
             match point.difference() {
                 Some(difference) => {
-                    let share = (difference / self.strongest).clamp(-1.0, 1.0);
-                    let [red, green, blue] = colours[(127.5 + share * SPAN).round() as usize];
+                    let [red, green, blue] = difference_colour(difference, self.strongest);
                     painter.circle(at, 4.5, Color32::from_rgb(red, green, blue), edge);
                 }
                 None => {
@@ -119,26 +119,53 @@ fn check(
         Err(error) if error.is_cancelled() => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    let size = |index: usize| check.points[index].difference().map(f64::abs);
-    let mut order: Vec<usize> = (0..check.points.len()).collect();
-    order.sort_by(|&one, &other| match (size(one), size(other)) {
-        (Some(one), Some(other)) => other.total_cmp(&one),
-        (one, other) => other.is_some().cmp(&one.is_some()),
-    });
-    let sizes: Vec<f64> = order.iter().map_while(|&index| size(index)).collect();
-    let strongest = match sizes.len() {
-        0 => 1.0,
-        count => 3.0 * sizes[count - 1 - (count - 1) * 68 / 100],
-    };
+    // One that is only the map's was not said by anyone.
+    let assumed = layer.crs.filter(|crs| Some(crs) != map);
+    let info = layer.features.info();
     Ok(Some(Checked {
-        asked,
+        order: check.furthest_first(),
+        strongest: check.strongest(),
         check,
+        points_crs: info.crs.clone().or(assumed),
         points_file: layer.features.info().path.clone(),
         points: layer.name,
-        order,
-        strongest: strongest.max(f64::EPSILON),
         pixel: placed.shorter_side(),
+        asked,
     }))
+}
+
+/// The report of a check, and the largest RMSE that is allowed.
+pub struct Reported {
+    checked: Arc<Checked>,
+    allowed: Option<f64>,
+    name: String,
+}
+
+impl Reporting for Reported {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn write(&self, file: &std::path::Path, overwrite: bool) -> Result<(), String> {
+        let checked = &self.checked;
+        let source = &checked.asked.source.file;
+        let (_in_use, raster) = source.open()?;
+        let placed = PlacedRaster::new(raster, checked.asked.map.as_ref());
+        let placed = placed.map_err(|error| error.to_string())?;
+        let points_name = checked.points_file.file_name();
+        let points_name = points_name.map(|name| name.to_string_lossy());
+        let report = placed.accuracy_report(&AccuracyReport {
+            check: &checked.check,
+            band: checked.asked.band,
+            points: points_name.as_deref().unwrap_or(&checked.points),
+            points_crs: checked.points_crs.as_ref(),
+            allowed: self.allowed,
+        });
+        let report = report.map_err(|error| error.to_string())?;
+        let mut sources = vec![source.path()];
+        sources.extend(Some(&*checked.points_file).filter(|file| !file.as_os_str().is_empty()));
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
 }
 
 struct Running {
@@ -158,6 +185,8 @@ pub struct Surveying {
     failed: Option<Asked>,
     /// The point that the table went to last, by its place in the points checked.
     pub chosen: Option<usize>,
+    /// The largest RMSE that is allowed, as typed.
+    allowed: String,
 }
 
 impl Surveying {
@@ -169,6 +198,7 @@ impl Surveying {
             problem: None,
             failed: None,
             chosen: None,
+            allowed: String::new(),
         }
     }
 
@@ -252,13 +282,84 @@ impl Surveying {
         let Some(layer) = chosen(self.layer) else {
             return;
         };
+        self.show_allowed(ui, subject.unit());
+        let asked = self.check(ui.ctx(), subject, layer, map);
+        self.show_outcome(ui, &asked, actions);
+    }
+
+    /// Checks a surface against the points of a layer, unless that is done or running. Returns what is asked.
+    pub fn check(
+        &mut self,
+        context: &egui::Context,
+        subject: Subject,
+        layer: &PolygonLayer,
+        map: Option<&Crs>,
+    ) -> Asked {
+        self.receive();
+        self.layer = Some(layer.layer);
         let asked = Asked {
             source: subject.raster.source.clone(),
             band: subject.band,
             points: layer.key(),
             map: map.cloned(),
         };
-        self.want(ui.ctx(), asked.clone(), layer, &subject);
+        self.want(context, asked.clone(), layer, &subject);
+        asked
+    }
+
+    /// What was found of what is asked.
+    pub fn found(&self, asked: &Asked) -> Option<&Arc<Checked>> {
+        self.checked.as_ref().filter(|it| it.asked == *asked)
+    }
+
+    /// Why what is asked could not be checked.
+    pub fn problem_with(&self, asked: &Asked) -> Option<&str> {
+        let is_it = self.failed.as_ref() == Some(asked);
+        self.problem.as_deref().filter(|_| is_it)
+    }
+
+    /// "Largest RMSE allowed:"
+    pub fn show_allowed(&mut self, ui: &mut Ui, unit: Option<&str>) {
+        let unit = unit.filter(|unit| !unit.is_empty());
+        let hint = format!(
+            "What the job asks for{}. The numbers and the report then say whether it is met. Empty asks for nothing",
+            unit.map_or(String::new(), |unit| format!(", in {unit}"))
+        );
+        field(
+            ui,
+            "Largest RMSE allowed:",
+            &mut self.allowed,
+            "not asked for",
+            &hint,
+        );
+    }
+
+    /// The largest RMSE that is allowed, when one is, or what is wrong with it.
+    pub fn allowed(&self) -> Result<Option<f64>, &'static str> {
+        match self.allowed.trim() {
+            "" => Ok(None),
+            text => (text.parse().ok())
+                .filter(|it: &f64| it.is_finite() && *it > 0.0)
+                .map(Some)
+                .ok_or("The largest RMSE allowed has to be a number more than 0, or empty."),
+        }
+    }
+
+    /// The report of what is shown, when there is anything to report.
+    pub fn report(&self) -> Option<Arc<Reported>> {
+        let checked = self.checked.clone()?;
+        checked.check.summary?;
+        let info = checked.asked.source.file.path().file_stem();
+        let name = info.unwrap_or_default().to_string_lossy();
+        Some(Arc::new(Reported {
+            allowed: self.allowed().ok()?,
+            name: format!("{name}-accuracy.html"),
+            checked,
+        }))
+    }
+
+    /// How far the check is, or what it found, with the files to save.
+    pub fn show_outcome(&mut self, ui: &mut Ui, asked: &Asked, actions: &mut Vec<Action>) {
         if let Some(running) = &self.running {
             ui.horizontal(|ui| {
                 ui.add(egui::ProgressBar::new(running.progress.done()).desired_width(160.0));
@@ -267,7 +368,7 @@ impl Surveying {
                 }
             });
         }
-        if self.failed.as_ref() == Some(&asked) && self.problem.is_none() {
+        if self.failed.as_ref() == Some(asked) && self.problem.is_none() {
             ui.horizontal(|ui| {
                 ui.weak("Stopped.");
                 if ui.button("Check again").clicked() {
@@ -281,14 +382,43 @@ impl Surveying {
         let Some(checked) = self.checked.clone() else {
             return;
         };
-        show_numbers(ui, &checked, subject.unit());
-        if ui
-            .button("Save as CSV")
-            .on_hover_text("The points, with the heights of the surface there and the differences")
-            .clicked()
-        {
-            actions.push(checked.table());
+        let unit = checked.check.unit.as_deref();
+        show_numbers(ui, &checked, unit);
+        match (self.allowed(), &checked.check.summary) {
+            (Err(problem), _) => warning(ui, problem),
+            (Ok(Some(allowed)), Some(summary)) => {
+                let allowed_text = with_unit(allowed, unit);
+                match summary.rmse <= allowed {
+                    true => note(
+                        ui,
+                        &format!("The RMSE is within the {allowed_text} allowed."),
+                    ),
+                    false => warning(
+                        ui,
+                        &format!("The RMSE is more than the {allowed_text} allowed."),
+                    ),
+                }
+            }
+            _ => {}
         }
+        ui.horizontal_wrapped(|ui| {
+            let report = self.report();
+            let button = egui::Button::new("Save the report");
+            let hint = "A page to print or send: the numbers, a picture with the points, and a table of them";
+            let button = ui.add_enabled(report.is_some(), button).on_hover_text(hint);
+            if let Some(report) = report.filter(|_| button.clicked()) {
+                actions.push(Action::SaveReport(report));
+            }
+            if ui
+                .button("Save as CSV")
+                .on_hover_text(
+                    "The points, with the heights of the surface there and the differences",
+                )
+                .clicked()
+            {
+                actions.push(checked.table());
+            }
+        });
         self.show_points(ui, &checked, actions);
     }
 
@@ -411,6 +541,13 @@ fn rounded(value: f64) -> String {
     number_text(if rounded == 0.0 { 0.0 } else { rounded })
 }
 
+fn with_unit(value: f64, unit: Option<&str>) -> String {
+    match unit.filter(|unit| !unit.is_empty()) {
+        Some(unit) => format!("{} {unit}", rounded(value)),
+        None => rounded(value),
+    }
+}
+
 fn show_numbers(ui: &mut Ui, checked: &Checked, unit: Option<&str>) {
     let check = &checked.check;
     let count = check.points.len();
@@ -437,10 +574,7 @@ fn show_numbers(ui: &mut Ui, checked: &Checked, unit: Option<&str>) {
         ),
     };
     note(ui, &text);
-    let length = |value: f64| match unit.filter(|unit| !unit.is_empty()) {
-        Some(unit) => format!("{} {unit}", rounded(value)),
-        None => rounded(value),
-    };
+    let length = |value: f64| with_unit(value, unit);
     if let Some(summary) = &check.summary {
         note(
             ui,

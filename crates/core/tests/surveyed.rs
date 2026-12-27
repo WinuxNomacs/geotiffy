@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use gdal::Dataset;
 use geotiffy_core::{
-    Crs, Features, Hint, PlacedRaster, Raster, SurveyCheck, SurveyedPoints, geoid_height,
+    AccuracyReport, Block, Crs, Features, Hint, MOST_POINTS_LISTED, PlacedRaster, Raster, Report,
+    ReportTable, SurveyCheck, SurveyedPoints, geoid_height,
 };
 use tempfile::TempDir;
 use test_files::GROUND_CORNER;
@@ -386,4 +387,152 @@ fn checking_many_points_can_be_stopped() {
         .sample(&places, 1, &mut |_| ControlFlow::Break(()))
         .unwrap_err();
     assert!(error.is_cancelled());
+}
+
+fn tables(report: &Report) -> Vec<&ReportTable> {
+    let tables = report.blocks.iter().filter_map(|block| match block {
+        Block::Table(table) => Some(table),
+        _ => None,
+    });
+    tables.collect()
+}
+
+fn says(report: &Report, text: &str) -> bool {
+    let mut blocks = report.blocks.iter();
+    blocks.any(|block| matches!(block, Block::Text(said) if said.contains(text)))
+}
+
+/// A surface with points that lie on it but for these differences, the last of them beside it.
+fn surveyed(folder: &TempDir, differences: &[f64]) -> (PlacedRaster, SurveyCheck) {
+    let surface = placed(&ground(folder));
+    let mut places = scattered(differences.len(), 20.0, 280.0);
+    let heights = surface.sample(&places, 1, &mut go_on).unwrap().values;
+    places.push((GROUND_CORNER.0 - 50.0, GROUND_CORNER.1));
+    let features = table(folder, &places, |index| match heights.get(index) {
+        Some(height) => height.unwrap() - differences[index],
+        None => 0.0,
+    });
+    let points = SurveyedPoints::of(&features, Some(&utm()), Some(&utm())).unwrap();
+    let check = surface.check(1, &points, &mut go_on).unwrap();
+    (surface, check)
+}
+
+#[test]
+fn an_accuracy_report_gives_the_numbers_the_points_from_the_worst_and_a_picture_of_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let (surface, check) = surveyed(&folder, &[0.1, -0.1, 0.2, -0.3, 0.0]);
+    let asked = AccuracyReport {
+        check: &check,
+        band: 1,
+        points: "<b>checkpoints</b>.csv",
+        points_crs: None,
+        allowed: Some(0.2),
+    };
+    let report = surface.accuracy_report(&asked).unwrap();
+    assert_eq!(report.title, "Accuracy of ground.tif");
+    let [numbers, compared, points] = tables(&report)[..] else {
+        panic!("{:?}", tables(&report));
+    };
+    let values: Vec<&str> = numbers.rows.iter().map(|row| &*row[1]).collect();
+    // The spread is the root of 0.148 / 4, and the RMSE that of 0.15 / 5.
+    assert_eq!(values, ["-0.020", "0.192", "0.173", "0.140", "-0.300"]);
+    assert_eq!(numbers.rows[4][0], "Largest, at P3");
+    assert!(says(&report, "within the 0.2"));
+    assert!(says(
+        &report,
+        "Of 6 points in all, these were not compared: 1 beside the surface."
+    ));
+
+    // What the files name, and what they don't.
+    assert_eq!(
+        compared.rows[0][2],
+        surface.raster().info().crs.as_ref().unwrap().name
+    );
+    assert_eq!(compared.rows[1][2..], ["not named in the file"; 2]);
+    assert!(says(&report, "only if it is the same for all of them"));
+
+    let names: Vec<&str> = points.rows.iter().map(|row| &*row[0]).collect();
+    assert_eq!((names[0], names[1], names[5]), ("P3", "P2", "P5"));
+    assert_eq!((&*points.rows[0][5], &*points.rows[5][5]), ("-0.300", "-"));
+
+    let figure = report.blocks.iter().find_map(|block| match block {
+        Block::Figure(figure) => Some(figure),
+        _ => None,
+    });
+    let figure = figure.unwrap();
+    // The one beside the surface is not drawn, and the worst lies on top.
+    assert_eq!((figure.dots.len(), figure.labels.len()), (5, 5));
+    let (worst, second) = (figure.dots[4], figure.dots[3]);
+    let [red, _, blue] = worst.colour;
+    assert!(blue > red, "the surface lies below P3: {worst:?}");
+    let [red, _, blue] = second.colour;
+    assert!(red > blue, "the surface lies above P2: {second:?}");
+    // North is up and east is right in the picture as on the map.
+    let (one, other) = (check.points[3].place, check.points[2].place);
+    let scale = (worst.place.0 - second.place.0) / (one.0 - other.0);
+    assert!(scale > 0.0);
+    let down = (worst.place.1 - second.place.1) / (other.1 - one.1);
+    assert!((down / scale - 1.0).abs() < 0.02, "{down} {scale}");
+    // The ground shows under them, in greys.
+    let pixels = figure.picture.rgba.chunks(4);
+    assert!(pixels.clone().all(|it| it[0] == it[1] && it[1] == it[2]));
+    assert!(pixels.collect::<std::collections::HashSet<_>>().len() > 20);
+
+    let html = report.html().unwrap();
+    assert_eq!(html.matches("<circle").count(), 5);
+    assert!(html.contains("&lt;b&gt;checkpoints") && !html.contains("<b>checkpoints"));
+}
+
+#[test]
+fn an_accuracy_report_says_when_the_rmse_is_more_than_allowed_and_gives_no_verdict_unasked() {
+    let folder = tempfile::tempdir().unwrap();
+    let (surface, check) = surveyed(&folder, &[0.1, -0.1, 0.2, -0.3, 0.0]);
+    let report = |allowed| {
+        surface.accuracy_report(&AccuracyReport {
+            check: &check,
+            band: 1,
+            points: "points.csv",
+            points_crs: Some(&utm()),
+            allowed,
+        })
+    };
+    assert!(says(&report(Some(0.17)).unwrap(), "more than the 0.17"));
+    assert!(!says(&report(None).unwrap(), "allowed"));
+    for wrong in [0.0, -1.0, f64::NAN] {
+        let error = report(Some(wrong)).unwrap_err().to_string();
+        assert!(error.contains("more than 0"), "{error}");
+    }
+}
+
+#[test]
+fn a_report_of_no_comparison_is_refused_and_one_of_many_points_lists_the_worst() {
+    let folder = tempfile::tempdir().unwrap();
+    let report = |surface: &PlacedRaster, check: &SurveyCheck| {
+        surface.accuracy_report(&AccuracyReport {
+            check,
+            band: 1,
+            points: "points.csv",
+            points_crs: None,
+            allowed: None,
+        })
+    };
+    let (surface, check) = surveyed(&folder, &[]);
+    let error = report(&surface, &check).unwrap_err().to_string();
+    assert!(error.contains("no point could be compared"), "{error}");
+
+    let many: Vec<f64> = (0..MOST_POINTS_LISTED + 200).map(noise).collect();
+    let (surface, check) = surveyed(&folder, &many);
+    let report = report(&surface, &check).unwrap();
+    assert_eq!(tables(&report)[2].rows.len(), MOST_POINTS_LISTED);
+    assert!(says(&report, "The first 1000 points of 1201 are listed."));
+}
+
+#[test]
+fn a_coordinate_system_says_what_its_heights_are_counted_from() {
+    let heights = |code| Crs::from_epsg(code).unwrap().heights();
+    // Amersfoort / RD New with NAP heights.
+    assert_eq!(heights(7415).as_deref(), Some("NAP height"));
+    assert_eq!(heights(4979).as_deref(), Some("above the ellipsoid"));
+    assert_eq!(heights(UTM_31), None);
+    assert_eq!(heights(4326), None);
 }

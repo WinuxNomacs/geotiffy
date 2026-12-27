@@ -59,6 +59,13 @@ pub struct Shift {
     pub spread: f64,
 }
 
+impl Shift {
+    /// Whether it is so far that slopes show as cut and fill that is not there: by more than a fifth of a pixel.
+    pub fn matters(&self) -> bool {
+        self.pixels.0.hypot(self.pixels.1) > 0.2
+    }
+}
+
 /// How to line up a surface.
 #[derive(Debug, Clone, Default)]
 pub struct LineUp {

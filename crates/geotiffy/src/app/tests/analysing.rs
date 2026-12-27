@@ -1,5 +1,6 @@
 //! The panel "Analyse": charts, counts, formulas, tables of new values, terrain, contours, zones and volumes.
 
+use super::saving::Reporting;
 use super::*;
 
 #[test]
@@ -1354,7 +1355,7 @@ fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
 
     window.get_by_label("Save report");
     let report = app(&mut window).analysing.summing.report().unwrap();
-    assert_eq!(report.name, "map-report.html");
+    assert_eq!(Reporting::name(&*report), "map-report.html");
     let context = window.ctx.clone();
     let chosen = folder.path().join("piles");
     app(&mut window).write_report(report.clone(), &context, move || Ok(Some(chosen)));
@@ -2303,7 +2304,7 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
 }
 
 /// Points with names and heights, in UTM zone 31 north.
-fn write_surveyed(path: &Path, points: &[(&str, f64, f64, f64)]) {
+pub(super) fn write_surveyed(path: &Path, points: &[(&str, f64, f64, f64)]) {
     let crs = r#""crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}}"#;
     let features: Vec<String> = (points.iter())
         .map(|(name, x, y, z)| {

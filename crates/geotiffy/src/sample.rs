@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    Crs, Features, Hint, PlacedRaster, PointTable, Raster, SurveyCheck, SurveyedPoints,
+    AccuracyReport, Crs, Features, Hint, PlacedRaster, PointTable, Raster, SurveyCheck,
+    SurveyedPoints,
 };
 use serde_json::{Value, json};
 
@@ -40,6 +41,16 @@ pub struct Arguments {
     /// Print a table with commas, for spreadsheets
     #[arg(long, conflicts_with = "json")]
     csv: bool,
+    /// Write a report of the check into an HTML file: the numbers, a picture of the surface with the points, and a table of
+    /// them, the furthest first. The points need heights
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
+    /// The largest RMSE that is allowed, in the unit of the surface: the report says whether it is met
+    #[arg(long, value_name = "RMSE", requires = "report")]
+    allowed: Option<f64>,
+    /// Replace the report if it exists
+    #[arg(long, requires = "report")]
+    overwrite: bool,
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
@@ -74,6 +85,18 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let mut progress = Progress::new("Reading");
         placed.check(arguments.band, &points, &mut |done| progress.update(done))?
     };
+    if let Some(file) = &arguments.report {
+        let name = arguments.points.file_name().unwrap_or_default();
+        let report = placed.accuracy_report(&AccuracyReport {
+            check: &check,
+            band: arguments.band,
+            points: &name.to_string_lossy(),
+            points_crs: features.info().crs.as_ref().or(given.as_ref()),
+            allowed: arguments.allowed,
+        })?;
+        let sources = [arguments.file.as_path(), arguments.points.as_path()];
+        report.save(file, &sources, arguments.overwrite)?;
+    }
     if arguments.csv {
         return output::print(&check.table().csv());
     }

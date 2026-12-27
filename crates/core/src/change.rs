@@ -11,6 +11,7 @@ use gdal::vector::{Geometry, OGRFieldType};
 
 use crate::convert::about_making;
 use crate::crs::Crs;
+use crate::cut::Outlines;
 use crate::engine;
 use crate::error::{Error, Result};
 use crate::features::refuse_unwritten_changes;
@@ -59,6 +60,24 @@ impl CutAndFill {
 
     /// In one row.
     pub fn table(&self) -> Table {
+        Table::new(CutAndFill::titles(), vec![self.cells()])
+    }
+
+    /// The same for everything, and below it for each area with a name.
+    pub fn table_with(&self, within: &[(String, CutAndFill)]) -> Table {
+        let mut titles = CutAndFill::titles();
+        titles.insert(0, "name".to_owned());
+        let row = |name: &str, change: &CutAndFill| {
+            let mut cells = change.cells();
+            cells.insert(0, Cell::Text(name.to_owned()));
+            cells
+        };
+        let areas = within.iter().map(|(name, change)| row(name, change));
+        let rows = std::iter::once(row("Everywhere", self)).chain(areas);
+        Table::new(titles, rows.collect())
+    }
+
+    fn titles() -> Vec<String> {
         let titles = [
             "cut",
             "fill",
@@ -72,7 +91,11 @@ impl CutAndFill {
             "largest_cut",
             "largest_fill",
         ];
-        let row = vec![
+        titles.map(str::to_owned).to_vec()
+    }
+
+    fn cells(&self) -> Vec<Cell> {
+        vec![
             Cell::Number(self.cut),
             Cell::Number(self.fill),
             Cell::Number(self.net()),
@@ -84,8 +107,7 @@ impl CutAndFill {
             Cell::Number(self.area_without_data),
             self.largest_cut.into(),
             self.largest_fill.into(),
-        ];
-        Table::new(titles.map(str::to_owned).to_vec(), vec![row])
+        ]
     }
 }
 
@@ -203,9 +225,25 @@ impl Raster {
         ignore_below: f64,
         on_progress: OnProgress,
     ) -> Result<CutAndFill> {
-        let summing = Summing::new(self, band, before, before_band, ignore_below)?;
+        let summing = Summing::new(self, band, before, before_band, ignore_below, None)?;
         let summing = summing.go(on_progress, &mut |_, _| Ok(()))?;
         Ok(summing.change())
+    }
+
+    /// The same inside each of the outlines, in their order. A pixel in several of them counts in each.
+    pub fn cut_and_fill_within(
+        &self,
+        band: usize,
+        before: &Raster,
+        before_band: usize,
+        ignore_below: f64,
+        outlines: &Outlines,
+        on_progress: OnProgress,
+    ) -> Result<Vec<CutAndFill>> {
+        let outlines = Some(outlines);
+        let summing = Summing::new(self, band, before, before_band, ignore_below, outlines)?;
+        let summing = summing.go(on_progress, &mut |_, _| Ok(()))?;
+        Ok(summing.changes().collect())
     }
 }
 
@@ -238,7 +276,7 @@ pub fn write_change_areas(
                 "the smallest area to number has 1 pixel or more",
             ));
         }
-        let summing = Summing::new(after, band, before, before_band, how.ignore_below)?;
+        let summing = Summing::new(after, band, before, before_band, how.ignore_below, None)?;
         let sources = [after.info().path.as_path(), before.info().path.as_path()];
         let new = NewFile::create_with(result, file.others(), &sources, overwrite)?;
         if file == LineFile::GeoPackage {
@@ -401,32 +439,34 @@ fn first_pixel(polygon: &Geometry, to_pixels: Affine) -> Option<(u32, u32)> {
 
 /// What one pixel has become.
 #[derive(Clone, Copy)]
-struct Pixel {
+pub(crate) struct Pixel {
     /// -1 for cut, 1 for fill, 0 for neither.
-    class: i8,
-    /// By how much its height changed, and the ground it covers.
-    change: f64,
+    pub(crate) class: i8,
+    /// By how much its height changed, not a number without data, and the ground it covers.
+    pub(crate) change: f64,
     area: f64,
 }
 
 /// Sums up the change, pixel by pixel.
-struct Summing<'a> {
+pub(crate) struct Summing<'a> {
     within: Within<'a>,
     /// What the heights of the earlier survey are multiplied by to be in the unit of the later one.
     ratio: f64,
     /// What heights times areas are multiplied by to be volumes.
     own: f64,
     ignore_below: f64,
-    change: CutAndFill,
+    /// One for each outline, or one for everything.
+    changes: Vec<CutAndFill>,
 }
 
 impl<'a> Summing<'a> {
-    fn new(
+    pub(crate) fn new(
         after: &'a Raster,
         band: usize,
         before: &'a Raster,
         before_band: usize,
         ignore_below: f64,
+        outlines: Option<&Outlines>,
     ) -> Result<Self> {
         if !(ignore_below.is_finite() && ignore_below >= 0.0) {
             return Err(Error::new(
@@ -435,7 +475,7 @@ impl<'a> Summing<'a> {
         }
         let about = after.number_band(band)?;
         let ratio = height_ratio(after, band, before, before_band)?;
-        let within = Within::new(&[(after, band), (before, before_band)], false, None)?;
+        let within = Within::new(&[(after, band), (before, before_band)], false, outlines)?;
         let own = match within.in_metres() {
             true => metres_of(about.unit.as_deref())?,
             false => 1.0,
@@ -444,28 +484,33 @@ impl<'a> Summing<'a> {
             in_metres: within.in_metres(),
             ..CutAndFill::default()
         };
+        let changes = vec![change; within.count()];
         Ok(Summing {
             within,
             ratio,
             own,
             ignore_below,
-            change,
+            changes,
         })
     }
 
-    /// Reads them all, and hands over each row of pixels with its number.
-    fn go(
+    /// Reads them all, and hands over each row of pixels with its number. With outlines, only the pixels inside them.
+    pub(crate) fn go(
         mut self,
         on_progress: OnProgress,
         take: &mut dyn FnMut(usize, &[Pixel]) -> Result<()>,
     ) -> Result<Self> {
         let mut pixels = Vec::new();
         let within = &self.within;
-        let (change, ratio, ignore_below) = (&mut self.change, self.ratio, self.ignore_below);
+        let (changes, ratio, ignore_below) = (&mut self.changes, self.ratio, self.ignore_below);
         within.each_row(on_progress, &mut |row| {
             pixels.clear();
+            let change = &mut changes[row.zone];
             let pairs = row.bands[0].iter().zip(row.bands[1]);
-            for ((&after, &before), &area) in pairs.zip(row.areas) {
+            for (((&after, &before), &area), &is_inside) in pairs.zip(row.areas).zip(row.inside) {
+                if !is_inside {
+                    continue;
+                }
                 let height = after - before * ratio;
                 let class = match height {
                     _ if height.is_nan() => {
@@ -501,18 +546,26 @@ impl<'a> Summing<'a> {
             }
             take(row.row, &pixels)
         })?;
+        for (index, change) in self.changes.iter_mut().enumerate() {
+            change.area_without_data += self.within.beside(index);
+        }
         Ok(self)
     }
 
-    fn change(&self) -> CutAndFill {
+    /// That of everything, or of the first outline.
+    pub(crate) fn change(&self) -> CutAndFill {
+        self.changes().next().expect("one at least")
+    }
+
+    fn changes(&self) -> impl Iterator<Item = CutAndFill> {
         let own = self.own;
-        CutAndFill {
-            cut: self.change.cut * own,
-            fill: self.change.fill * own,
-            ignored_cut: self.change.ignored_cut * own,
-            ignored_fill: self.change.ignored_fill * own,
-            ..self.change
-        }
+        self.changes.iter().map(move |change| CutAndFill {
+            cut: change.cut * own,
+            fill: change.fill * own,
+            ignored_cut: change.ignored_cut * own,
+            ignored_fill: change.ignored_fill * own,
+            ..*change
+        })
     }
 }
 
