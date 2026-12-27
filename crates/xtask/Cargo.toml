@@ -11,7 +11,7 @@ publish.workspace = true
 # Reads what the built program needs. Nothing of it gets into the program.
 object = { version = "=0.41.1", default-features = false, features = ["read", "std"] }
 serde_json.workspace = true
-sha2 = "=0.11.3"
+sha2.workspace = true
 flate2.workspace = true
 # Reads the published geoid models. The version that eframe brings in.
 tiff = { version = "=0.11.3", default-features = false, features = ["deflate"] }

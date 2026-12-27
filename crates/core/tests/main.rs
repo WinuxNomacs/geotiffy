@@ -28,6 +28,7 @@ mod flow;
 mod formats;
 mod geopackages;
 mod ground;
+mod heights;
 mod indices;
 mod joining;
 mod kml_and_gpx;

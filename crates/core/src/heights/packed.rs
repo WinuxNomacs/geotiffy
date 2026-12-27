@@ -40,7 +40,7 @@ pub fn pack(
                 for &value in &values[y * columns + left..][..width] {
                     let number = (f64::from(value) / step).round();
                     // No geoid is farther from its ellipsoid than about 110 m.
-                    if !(number.abs() <= f64::from(i16::MAX)) {
+                    if number.is_nan() || number.abs() > f64::from(i16::MAX) {
                         return Err(format!("the grid holds {value}, which is no height"));
                     }
                     steps.push(number as i32);
@@ -78,11 +78,11 @@ pub fn pack(
 
 /// What the number at `index` is likely to be, from those before it in its piece.
 fn likely(steps: &[i32], width: usize, index: usize) -> i32 {
-    match (index % width > 0, index >= width) {
-        (true, true) => steps[index - 1] + steps[index - width] - steps[index - width - 1],
-        (true, false) => steps[index - 1],
-        (false, true) => steps[index - width],
-        (false, false) => 0,
+    match (index.is_multiple_of(width), index >= width) {
+        (false, true) => steps[index - 1] + steps[index - width] - steps[index - width - 1],
+        (false, false) => steps[index - 1],
+        (true, true) => steps[index - width],
+        (true, false) => 0,
     }
 }
 

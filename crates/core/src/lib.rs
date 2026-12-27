@@ -43,6 +43,7 @@ mod formula;
 mod gaps;
 mod ground;
 mod ground_pictures;
+mod heights;
 mod identify;
 mod indices;
 mod ink;
@@ -179,6 +180,7 @@ pub use formats::{RasterFormat, XyzText};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};
+pub use heights::{ConvertHeights, ConvertedHeights, HeightModel, HeightsFrom, ModelFolder};
 pub use identify::{BandValue, Number, Pixel, number_text};
 pub use indices::{
     Candidate, Choice, Index, Made, Part, Read, Sign, check_reflectance, choose, index_formula,

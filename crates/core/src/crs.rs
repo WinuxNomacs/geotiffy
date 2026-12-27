@@ -8,6 +8,10 @@ use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::placed::Area;
 
+mod vertical;
+
+pub(crate) use vertical::ToEllipsoid;
+
 /// A coordinate system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crs {
