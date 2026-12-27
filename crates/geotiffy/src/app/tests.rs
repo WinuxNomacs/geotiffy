@@ -24,6 +24,7 @@ mod decorations;
 mod densities;
 mod designer;
 mod editing;
+mod every_stop;
 mod exporting;
 mod file_layers;
 mod groups;

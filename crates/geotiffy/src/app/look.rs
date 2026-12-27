@@ -149,6 +149,8 @@ mod tests {
                     );
                 }
             }
+            let ring = contrast(look.selection.stroke.color, look.panel_fill);
+            assert!(ring >= 3.0, "{theme:?}: what has the focus has {ring:.1}");
             // What is faint is still told apart.
             let apart = contrast(look.text_color(), look.weak_text_color());
             assert!(apart > 1.5, "{theme:?}: {apart:.1}");

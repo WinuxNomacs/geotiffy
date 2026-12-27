@@ -1569,8 +1569,10 @@ All else is in reach by Tab, and Esc closes menus and "Settings".
    - The bar below a narrow map drew its texts over each other: what has no room is left out, and the coordinate system takes at most half.
    - Renaming and removing a column of "Table" needed a right click: "..." beside the title has the same menu. Changing one cell still takes a double-click; "Calculate" for
      the selected features does it by keyboard.
-6. (next) Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
-7. The README by job. The real window on Windows and Linux, then merge.
+6. (built, 2026-12-27) Tests that stay (`app/tests/every_stop.rs`): in 16 places at 200%, Tab comes around, every stop has a name and is in sight, and it looks different while it has
+   the focus. The last found what the looks had missed: the map, the edges that resize panels, the line between two maps and the rows of "Table" did not show it. A ring is now
+   drawn around whatever a key gives the focus, in one place (`keyboard::ring`), and a click takes it away. Contrasts in both themes are tested in `look.rs`.
+7. (next) The README by job. The real window on Windows and Linux, then merge.
 
 ### How it is judged
 

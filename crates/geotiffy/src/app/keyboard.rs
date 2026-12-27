@@ -5,12 +5,18 @@ use std::ops::Range;
 
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Context, Event, FocusDirection, Id, Key, Popup, ScrollArea, Ui, UiBuilder, accesskit,
-    scroll_area,
+    Context, Event, FocusDirection, Id, Key, Popup, ScrollArea, Stroke, StrokeKind, Ui, UiBuilder,
+    accesskit, scroll_area,
 };
 
 /// Frames until an area in another that both had to move has settled.
 const FOLLOWED_FOR: u8 = 3;
+
+/// The width of the line around what has the focus.
+const RING: f32 = 2.0;
+
+/// Higher than every button and field.
+const HIGH: f32 = 60.0;
 
 /// What the areas around it scroll to.
 #[derive(Clone, Copy)]
@@ -61,6 +67,8 @@ pub struct Focus {
     before: Option<Id>,
     menu: Over,
     page: Over,
+    /// It came there by a key, and no click followed.
+    is_ringed: bool,
     /// A button may have been pressed by a key, or by a screen reader, in the last frame.
     is_by_key: bool,
 }
@@ -113,7 +121,17 @@ impl Focus {
             }
             over.is_open = is_open;
         }
-        self.before = context.memory(|memory| memory.focused());
+        let (focused, via) = context.memory(|memory| (memory.focused(), memory.focused_via()));
+        if focused != self.before {
+            let is_given = context.data(|data| data.get_temp::<Followed>(followed()).is_some());
+            self.is_ringed = is_given || via.is_some_and(|via| via != FocusDirection::None);
+        } else if context.input(|input| input.pointer.any_pressed()) {
+            self.is_ringed = false;
+        }
+        if let Some(id) = focused.filter(|_| self.is_ringed) {
+            ring(context, id);
+        }
+        self.before = focused;
         self.is_by_key = context.input(|input| {
             let is_click = |event: &Event| {
                 matches!(event, Event::AccessKitActionRequest(asked)
@@ -123,6 +141,23 @@ impl Focus {
                 || input.key_pressed(Key::Space)
                 || input.events.iter().any(is_click)
         });
+    }
+}
+
+/// Shows what the keys go to: the map, the edges of panels and rows of tables look the same with and without the focus otherwise.
+fn ring(context: &Context, id: Id) {
+    let Some(response) = context.read_response(id) else {
+        return;
+    };
+    let visuals = context.global_style().visuals.clone();
+    let place = response.interact_rect;
+    let painter = context.layer_painter(response.layer_id);
+    let line = Stroke::new(RING, visuals.selection.stroke.color);
+    painter.rect_stroke(place, 2.0, line, StrokeKind::Inside);
+    if place.height() > HIGH {
+        // What is on the map may have the colour of the ring.
+        let within = Stroke::new(1.0, visuals.panel_fill);
+        painter.rect_stroke(place.shrink(RING), 2.0, within, StrokeKind::Inside);
     }
 }
 
