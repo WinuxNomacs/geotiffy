@@ -314,7 +314,8 @@ of the nearest pixel instead. A point on a pixel without data has none; a pixel 
 count. `x` and `y` are in the coordinate system of the raster.
 
 The difference is the height of the surface less that of the point: above 0 where the surface lies higher. The heights of the points
-are taken to be in the [unit](#units) of the surface.
+are taken to be in the [unit](#units) of the surface. When the files name different systems for their heights, such as one above the
+ellipsoid and one above the sea, a note on stderr says so: [heights](#heights) converts them. The report says it too.
 
 In JSON, `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
 `on_no_data` and `without_height` count the points beside the raster, on pixels without data and without a height. `summary`, `null`
@@ -327,7 +328,7 @@ first of several as far.
 | `kind` | When | Numbers |
 |---|---|---|
 | `shift` | The surface lies above or below the points by nearly the same everywhere: the mean is more than three times the standard deviation, over 3 points or more | `offset`, the mean |
-| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM96, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
+| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM2008, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
 | `feet` | The heights of the surface are about 0.3048 times those of the points, or the other way round (within 2%, as a median over 3 points or more whose heights are 1 or more from 0). It takes the place of the others but `outside` | `surface_in_feet`, `ratio` |
 | `outside` | More than half of the points lie beside the raster: they may be in another coordinate system | `outside`, `of` |
 | `tilt` | The differences grow from one side of 6 points or more to the other, by more than three times what is left after a plane is fitted to them, which is less than half the standard deviation | `change` across the points, and `bearing` in degrees from north, clockwise, towards where they grow |
@@ -854,6 +855,45 @@ filled pixel gets the mean of those at most that many pixels away, the nearer co
 that). Pixels that had data count, but stay exactly as they were. 10 is a good start. Classes and palettes cannot be smoothed.
 
 All options of `convert` work here too. The gaps are filled last, in the pixels of the result.
+
+## heights
+
+Counts heights from something else, in a new file: from the sea rather than from the ellipsoid of GPS receivers, or from another country's
+zero. Without a file to write, it shows what the heights count from and which models there are for their place.
+
+```
+geotiffy heights dsm.tif                                                   # what they count from, and the models
+geotiffy heights dsm.tif above-sea.tif --from ellipsoid --to EGM2008
+geotiffy heights dsm.tif navd88.tif --from ellipsoid --to GEOID18 --download
+geotiffy heights points.csv points.gpkg --crs 25832 --from ellipsoid --to EGM2008 --column height
+```
+
+| Option | Meaning |
+|---|---|
+| `--to HEIGHTS` | `ellipsoid`; a model of the sea, such as `EGM2008`; or the EPSG code of a height system, such as 5703 for NAVD88, for the best model that leads to it there |
+| `--from HEIGHTS` | What they count from now, named the same way. Without it, what the file says, and an error when it says nothing |
+| `--download` | Gets a model that is not on this computer yet, and keeps it. Without it, the command only says how large it is |
+| `--band N` | The band with the heights, counted from 1, which is the default |
+| `--column NAME` | For points: the column with the heights, when they are not in the points themselves |
+| `--unit UNIT` | For points, lines and polygons: what the heights are in, such as `m`, `ft` or `"US survey foot"`. Without it, feet where the coordinate system is in feet, or else metres |
+| `--crs EPSG` | The coordinate system of points whose file names none, such as a table |
+| `--where`, `--as-layer`, `--columns`, `--separator`, `--decimal` | As for the [shape tools](#shape-tools) |
+| `--json` | Prints JSON |
+
+- **Models:** EGM2008 and EGM96, for the whole world, are in the program. That of a country, which its surveyors use, is downloaded once from
+  the server of the PROJ project, `cdn.proj.org`, which then knows which one was asked for. Only the file that was published is accepted. The
+  models are kept in the folder `height-models` beside the settings, or in the system's folder for the data of programs.
+- The pixels and points stay where they are, and the heights in their unit. A raster gets one band, and says what its heights count from. A
+  GeoPackage says it too; GeoJSON and Shapefiles have no place for it, nor has a column of any file, and the command says so.
+- What lies outside the model has no height in the result, and the command says how much that is.
+- A model counts from the ellipsoid of its own system. The command says so when the file is in another one, since heights above the
+  ellipsoid of two systems can lie more than a metre apart. For a system from before satellites, such as OSGB36, `ellipsoid` is that of the model.
+- The options of [`convert`](#convert) for storing a file, such as `--compression`, `--overwrite` and `--record`, are taken too.
+
+The JSON of a conversion has `file`, `from`, `to`, `added` (`least`, `mean` and `most`), `unit`, `outside` (how many pixels, corners or
+features have no height now), `notes` and `result`, and for features `not_kept`. Without a file to write it has `file`, `heights` (what the file
+names), `from` (the same as `--from` takes it) and `models`, each with `name`, `heights`, `epsg`, `area`, `accuracy` in metres, `here` (whether it
+is on this computer), `bytes`, `owner` and `licence`.
 
 ## calculate
 
@@ -1736,6 +1776,9 @@ data count for neither.
 Before it sums, it looks for a shift between the surveys, as [lineup](#lineup) does. When they look shifted by more than a fifth of a
 pixel, a note on stderr says by how much: every slope would then show as cut on one side and fill on the other, which is not there.
 Line them up first.
+
+When the surveys name different systems for their heights, a note says that too: [heights](#heights) converts one of them. The report
+says it, and which one was converted when the file says how it was made (`--record`).
 
 - `--ignore-below HEIGHT`: in the unit of the heights of the later survey, 0 or more. By default 0, which ignores nothing.
 - `--areas FILE`: each patch of cut and each patch of fill whose pixels touch at a side becomes a polygon, numbered by its volume,

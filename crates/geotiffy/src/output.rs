@@ -5,7 +5,7 @@ use std::fmt::Display;
 use std::io::{self, ErrorKind, Write as _};
 
 use clap::ValueEnum;
-use geotiffy_core::Measures;
+use geotiffy_core::{Crs, HeightMismatch, Measures};
 use serde_json::Value;
 
 /// What a report shows sizes in.
@@ -41,6 +41,23 @@ pub fn note_heights(raster: &geotiffy_core::Raster, band: usize) {
         .and_then(|index| raster.info().bands.get(index));
     if let Some(text) = about.and_then(geotiffy_core::BandInfo::about_heights) {
         note(format_args!("{}: {text}", raster.info().path.display()));
+    }
+}
+
+/// Says so when the heights of two files count from different things, which `one` and `other` are called.
+pub fn note_height_systems(
+    (one, one_crs): (&str, Option<&Crs>),
+    (other, other_crs): (&str, Option<&Crs>),
+    place: Option<(f64, f64)>,
+) {
+    let mismatch = one_crs.zip(other_crs);
+    if let Some(mismatch) =
+        mismatch.and_then(|(one, other)| HeightMismatch::between(one, other, place))
+    {
+        note(format_args!(
+            "{} Convert one of them first, with geotiffy heights",
+            mismatch.text(one, other)
+        ));
     }
 }
 

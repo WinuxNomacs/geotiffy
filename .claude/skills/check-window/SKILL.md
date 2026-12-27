@@ -408,6 +408,11 @@ its clicks, fields and named files. The folder is empty at first: a `result` tha
 and `corrected` keeps the second one, unmarked with the brush (`painted.png`). `cad` writes contours (`contours.dxf`, a layer in `written.png`) and draws a line across for sections, with their chart. `page` saves the map as a PDF (`page.png`, `result.pdf`), shows the choice of paper (`paper.png`) and opens the page in "Layouts" (`end.png`); its paper and units are those of the computer's region. A drag is lost while the real mouse is outside the window, so strokes are clicks. Expect the job's `result` file, `end.png` and `exit code 0x0`. Several can run at once: a dialog is
 looked for only in the script's own program. The counts before the interface changed are in `upcoming-changes.md`.
 
+After a change to what heights count from, `heights.ps1 -File <folder>/may.tif`, with the same samples, converts a surface to heights above the sea and back
+(`sea.png`: the message says by how much), shows the models for France (`models.png`) and what is said before one is downloaded (`download.png`; nothing is),
+and the warning of "Cut and fill" for the two files (`mismatch.png`), which "Leave them as they are" takes away (`left.png`). Expect "exists: True" twice,
+"asks before a download: True", "offers to convert: True" and `exit code 0x0`.
+
 ## Linux
 
 Build in the container, copying the program out of the cache volume to `$out`:

@@ -150,6 +150,11 @@ impl BandInfo {
 }
 
 impl RasterInfo {
+    /// Longitude and latitude of its centre, in degrees. `None` when the file does not say where it lies.
+    pub fn middle(&self) -> Option<(f64, f64)> {
+        self.placement?.centre
+    }
+
     /// How accurate the longitude and latitude of its centre are. `None` when it has none.
     pub fn accuracy_of_centre(&self) -> Option<Accuracy> {
         let place = self.placement?;
@@ -659,7 +664,7 @@ fn open_tied(path: &Path, tie: &Path) -> Result<Raster> {
 const US_FOOT: &str = "US survey foot";
 
 /// The foot that a coordinate system is in, if it is in one: that of its heights where it has them, or else that of its grid.
-fn foot_of(crs: &gdal::spatial_ref::SpatialRef) -> Option<&'static str> {
+pub(crate) fn foot_of(crs: &gdal::spatial_ref::SpatialRef) -> Option<&'static str> {
     if crs.is_geographic() && !crs.is_compound() {
         return None;
     }

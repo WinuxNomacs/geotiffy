@@ -135,12 +135,7 @@ fn crs_as_json(crs: Option<&Crs>) -> Value {
 
 fn crs_text(crs: Option<&Crs>) -> String {
     match crs {
-        Some(Crs {
-            name,
-            epsg: Some(code),
-            ..
-        }) => format!("{name} (EPSG:{code})"),
-        Some(crs) => crs.name.clone(),
+        Some(crs) => crs.text(true),
         None => "none".into(),
     }
 }

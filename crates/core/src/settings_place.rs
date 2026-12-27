@@ -18,6 +18,26 @@ pub fn settings_file() -> Option<PathBuf> {
     )
 }
 
+/// The folder for what the program keeps besides its settings and can be asked for again only with a connection: beside the
+/// settings when the user chose a place for those, or else the system's own place for a program's data.
+pub(crate) fn data_folder() -> Option<PathBuf> {
+    if let Some(settings) = settings_file() {
+        return settings.parent().map(Path::to_owned);
+    }
+    let absolute = |name: &str| {
+        let path = PathBuf::from(std::env::var_os(name)?);
+        path.is_absolute().then_some(path)
+    };
+    let folder = if cfg!(windows) {
+        absolute("LOCALAPPDATA")?
+    } else if cfg!(target_os = "macos") {
+        absolute("HOME")?.join("Library/Application Support")
+    } else {
+        absolute("XDG_DATA_HOME").or_else(|| Some(absolute("HOME")?.join(".local/share")))?
+    };
+    Some(folder.join("geotiffy"))
+}
+
 fn chosen(variable: Option<OsString>, program: Option<&Path>) -> Option<PathBuf> {
     // An empty name cannot be made absolute, so it names none.
     let named = variable.and_then(|file| std::path::absolute(file).ok());

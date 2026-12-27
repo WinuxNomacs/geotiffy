@@ -250,7 +250,7 @@ impl Description {
         if !same_crs(self.crs.as_ref(), now.crs.as_ref())
             && let Some(crs) = &self.crs
         {
-            dataset.set_spatial_ref(&crs.reference()?)?;
+            dataset.set_spatial_ref(&crs.to_write()?)?;
         }
         for (index, band) in self.bands.iter().enumerate() {
             let target = dataset.rasterband(index + 1)?;

@@ -43,6 +43,7 @@ mod formula;
 mod gaps;
 mod ground;
 mod ground_pictures;
+mod heights;
 mod identify;
 mod indices;
 mod ink;
@@ -142,7 +143,7 @@ pub use convert::{
     preview_joined,
 };
 pub use counting::{Counted, Histogram, MOST_COUNTED, MOST_STEPS, ValueCount};
-pub use crs::{Crs, convert_points, geoid_height, transform_point};
+pub use crs::{Crs, convert_points, transform_point};
 pub use cut::{Cut, Outline, Outlines, Polygon, Shape};
 pub use damage::{Check, Damage};
 pub use decorations::{
@@ -161,9 +162,9 @@ pub use feature_colours::{
 };
 pub use features::{
     Column, ColumnSummary, DecimalMark, Entry, FeatureCorner, FeatureShape, Features, FileLayer,
-    FileLook, GeometryKind, Holds, MOST_COMMON, NewFeature, NumberSummary, PointTable, Separator,
-    ShapeCorners, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading, TableSample,
-    VectorEdit, VectorEdited, VectorEditing, VectorInfo,
+    FileLook, GeometryKind, HeightsIn, Holds, MOST_COMMON, NewFeature, NumberSummary, PointTable,
+    Separator, ShapeCorners, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading,
+    TableSample, VectorEdit, VectorEdited, VectorEditing, VectorInfo,
 };
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,
@@ -179,6 +180,10 @@ pub use formats::{RasterFormat, XyzText};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};
+pub use heights::{
+    ConvertHeights, ConvertedHeights, HeightMismatch, HeightModel, HeightsFrom, ModelFolder,
+    geoid_height,
+};
 pub use identify::{BandValue, Number, Pixel, number_text};
 pub use indices::{
     Candidate, Choice, Index, Made, Part, Read, Sign, check_reflectance, choose, index_formula,

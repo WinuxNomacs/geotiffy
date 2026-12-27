@@ -27,8 +27,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. [Part 6](#plan-of-part-6-the-review-of-the-whole-drafted-2026-12-27), the review of the whole interface, is done and merged the same day, which ends this phase. Code: `app/look.rs`, `app/keyboard.rs`, `app/settings_page.rs`; tests: `app/tests/every_stop.rs`, `keyboard.rs`, `settings.rs`.
 6. ~~More formats~~ ([plan](#planning-more-formats), agreed on 2026-12-26): done on 2026-12-27. Parts 1 to 3 are WebP, JPEG 2000 and JPEG XL, saving as other formats and XYZ
    text; part 4 is map tiles and opening MBTiles ([results](#results-of-part-4-map-tiles-and-mbtiles)). Part 5, the conversions, is moved to after the release.
-7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
-   only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
+7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
+   sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
+   and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
 8. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
 9. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
 10. The review before the release, and 0.2.0.
@@ -428,6 +429,79 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
   surface" for the change map, and the depth of water, are such layers.
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
+
+## Planning: height systems
+
+**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. All three parts are done and merged.
+
+**What was found (2026-12-27)**
+
+- **Published models:** PROJ's server (`cdn.proj.org`, its list `files.geojson`) has 191 height grids, 597 MB together. The newest of each country with one
+  come to about 94 MB, of which the United States 29, Australia 19, Canada 14; most countries of Europe are under 1 MB each. The list gives a SHA-256 of
+  each. Licences read: public domain (NGA, NOAA), CC BY 4.0 (Australia, Germany, Japan, Argentina, New Zealand), the open licences of Canada and
+  France, BSD (Great Britain). The others are to be read when the list is made.
+- **PROJ's server** is run for PROJ and hosted by the public dataset programme of AWS; its page invites other software to use it.
+- **The world's EGM2008** (2.5', public domain) is 80.6 MB because it is stored as 32-bit numbers. Measured, rounded to steps of 5 mm (at most
+  2.5 mm off) it is **19.2 MB** as a TIFF of 16-bit numbers, and 8.6 MB with a prediction and LZMA, which we would have to unpack ourselves. At 1 cm:
+  14.9 and 7.1 MB. Thinned to 5' it would be off by up to 31 cm, so it is not thinned.
+- **EGM96, which is inside today,** differs from EGM2008 by 0.54 m (root mean square, by area) and by up to 12 m; 29% of the world is within 0.1 m. It is good enough for
+  a hint, not for converting a survey.
+- **In the program:** `Crs::heights` names the height system of a file, and `geoid_height` reads EGM96. A file can be given another system only by one EPSG
+  code, so not by one for the map and one for the heights. `web.rs` downloads tiles only, of at most 2 MB.
+
+**Draft of the design**
+
+- Pixels stay where they are: only heights change, by the model's height at each pixel, block by block, into a new file that names its height system.
+- "From" is what the file names, and is asked for when it names none; "to" lists the systems that cover the area, the country's first.
+- A model is never left out in silence, as PROJ does by itself: without it there is an error that names it.
+- A national model is counted from its own datum (NAD83(2011) in the United States, over a metre from WGS 84 in places): the tool says so when the file's
+  system is another one.
+- A list built into the program holds each model's address, size, SHA-256 and credit. A download that does not match is refused.
+- To check in part 1: that PROJ reads the 16-bit file with its scale, and a downloaded model from the program's own folder, on all systems.
+
+**Parts:** 1. the engine: models, height systems, converting a surface; tests against PROJ. 2. `geotiffy` and Python. 3. The window, and the jobs that
+compare heights.
+
+**Decided by the user (2026-12-27)**
+
+- **Models:** the world's EGM2008 is inside, packed. A country's model is downloaded once from PROJ's server when the user agrees to it, checked, and kept.
+- **Two files that name different height systems:** "Check accuracy", "Compare two surveys" and "Check against points" warn, name both systems, and offer
+  "Convert the heights". Nothing is converted before that is pressed, and the report says what was.
+- **"Convert heights"** works on surfaces, and on layers of points with their height in the shape or in a column.
+
+**Progress of part 1, the engine** (branch `height-systems`)
+
+- **Built:** `heights.rs` in the core: `HeightModel` (the list), `ModelFolder` (downloads, kept only when they are the published file), `HeightsFrom`,
+  `Raster::convert_heights`, `Features::convert_heights` (`features/recounting.rs`) and `SurveyedPoints::recounted`, which a check can use without
+  writing a file. `geoid_height`, behind the hint of "Check against points", now goes by EGM2008.
+- **The models are read by the engine, not by PROJ,** which is built so that no file can name a grid on disk. `cargo xtask fetch` packs the two of the
+  world to 12.3 MB (EGM2008) and 0.7 MB (EGM96, 2.7 before), at most 2.5 mm off, and compares every number with the published file.
+- **The list** (`heights/models.txt`, written by `heights/list_models.py`) has 54 national files, 124 MB in all. Left out: Cyprus, whose file names
+  Latvian heights on the server, and Hawaii, which has no height system in PROJ's database.
+- **Checked once** with all 54 files: 2,733 heights at 40 places each are within 1 mm of PROJ's. At 7 places on the edge of a model only PROJ gives a value.
+- **To mind for part 3:** the boxes of countries overlap (Canada's reaches down to 38 degrees north), so the window must not guess the country there: it
+  prefers the model whose system is the file's, and otherwise shows the list with its areas. And before a download it says that PROJ's server learns
+  which model was asked for.
+- **Tests:** `heights/tests.rs` and `core/tests/heights.rs`, each seen failing on a deliberate break. The full suite passes on Windows (1868).
+
+**Progress of part 2, the command line and Python** (same branch): `geotiffy heights` (`crates/geotiffy/src/heights.rs`) and `convert_heights` of rasters
+and layers with `height_models` (`crates/python/src/heights.rs`, `_heights.py`). `HeightsFrom::asked` and `way` in the engine take the names for both:
+`ellipsoid`, a model, or an EPSG code. A download needs `--download` or `download=True`. Found on the way: a Shapefile and GeoJSON lose what heights
+count from, which saving now says. All tests pass on Linux too (1870, and 280 of Python).
+
+**Progress of part 3, the window and the jobs** (same branch), built:
+
+- **The tool "Convert heights"** of the panel "Analyse" (`app/heights.rs`), for rasters and for layers of points, lines and polygons. "Convert to:" starts empty,
+  and each model in the lists has its area, so no country is guessed. A model to download is named with its size and server first, and the button then
+  says so. "They count from:" follows the file, but for a column, of which nothing says it.
+- **`HeightMismatch`** in the engine compares two files, only when both name their heights. "Check accuracy" and "Compare two surveys" do not go past
+  it until the user presses "Convert the heights" or "Leave them as they are"; "Check against points" and "Cut and fill" warn and offer the same.
+- A check converts the points in memory. For two surveys a copy of the later one is written, as "Line them up" does, and becomes the later one.
+- **Reports** say what was converted, or that the two do not match. That of a change reads it from the record of how the file was made. `sample` and
+  `change` give a note. The hint of a shift by the height of the sea leads to the tool.
+- **Tests:** `app/tests/heights.rs`, three more in `core/tests/heights.rs`, and one place in `every_stop.rs`, each seen failing on a deliberate break.
+- **Found in the real window:** a file with heights above the ellipsoid looked like one that says nothing of its heights, in the list of layers, "About this
+  file", `info` and `compare`. `Crs::text` in the engine now names them, for all of these.
 
 ## Planning: more formats
 

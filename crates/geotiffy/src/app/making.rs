@@ -10,15 +10,17 @@ use crate::not_ground::taken_off_text;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Area, BareGround, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions,
-    Crs, DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp,
-    LinedUp, Measures, Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster,
-    RasterInfo, Shape, Shift, Standing, Style, Task, Terrain, Under, VectorStyle, compute, convert,
-    height_ratio, join, line_up, preview, preview_computed, preview_contours, preview_joined,
-    preview_polygons, write_bare_ground, write_change_areas, write_contours, write_polygons,
+    Area, BareGround, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertHeights,
+    ConvertOptions, Crs, DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like,
+    LineFile, LineUp, LinedUp, Measures, Named, Numbers, Outlook, Polygonize, Polygonized,
+    Quantity, Ramp, Raster, RasterInfo, Shape, Shift, Standing, Style, Task, Terrain, Under,
+    VectorStyle, compute, convert, height_ratio, join, line_up, preview, preview_computed,
+    preview_contours, preview_joined, preview_polygons, write_bare_ground, write_change_areas,
+    write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
+use super::heights;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::measuring::Measuring;
@@ -104,6 +106,13 @@ pub enum Recipe {
         band: usize,
         under: Under,
     },
+    /// The heights of a band counted from something else, at the pixels of the layer.
+    Heights {
+        band: usize,
+        way: heights::Way,
+        /// The user was told that models are downloaded for it.
+        downloads: bool,
+    },
 }
 
 /// The file of "Water flow".
@@ -177,7 +186,7 @@ impl Recipe {
                 };
                 preview(&sources[0], &one)
             }
-            Recipe::Distance { band, .. } => {
+            Recipe::Distance { band, .. } | Recipe::Heights { band, .. } => {
                 let one = ConvertOptions {
                     bands: vec![*band],
                     numbers: Some(Numbers::Float32),
@@ -239,6 +248,8 @@ pub struct Writing {
     doing: String,
     /// Whether it shows what several layers show already.
     pub is_joined: bool,
+    /// Whether it has the heights of a layer, counted from something else.
+    pub is_conversion: bool,
     pub progress: Progress,
     pub job: Job<Made>,
     /// The style that the new layer is drawn in, if not its first one.
@@ -311,6 +322,7 @@ impl Order {
             ),
             Recipe::FromFeatures(from) => from.doing(),
             Recipe::Distance { .. } => format!("Measuring the distance to the cells of {from}"),
+            Recipe::Heights { .. } => format!("Converting the heights of {from}"),
         }
     }
 
@@ -364,6 +376,7 @@ impl Order {
             }
             Recipe::FromFeatures(from) => after(from.ending()),
             Recipe::Distance { .. } => after("distance"),
+            Recipe::Heights { .. } => after("heights"),
             Recipe::BareGround { .. } => after("ground"),
             Recipe::Flow { made, .. } => match made {
                 FlowMade::Drained => after("drained"),
@@ -586,6 +599,32 @@ impl Order {
                         let look = look_of_drawn_flow(*made, &flow);
                         return Ok(Made::Drawn(result.to_owned(), told, crs, Some(look)));
                     }
+                    return Ok(Made::Done(result.to_owned(), Some(told)));
+                }
+                Recipe::Heights {
+                    band,
+                    way,
+                    downloads,
+                } => {
+                    let models = heights::models();
+                    models.complete(
+                        *way,
+                        *downloads,
+                        "The tool \"Convert heights\"",
+                        on_progress,
+                    )?;
+                    let how = ConvertHeights {
+                        band: *band,
+                        from: way.0,
+                        to: way.1,
+                        options: options.clone(),
+                    };
+                    let made = sources[0].convert_heights(&how, &models, result, on_progress)?;
+                    let told = format!(
+                        "Wrote {}. {}",
+                        result.display(),
+                        heights::converted_text(*way, &made, "pixel")
+                    );
                     return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
                 Recipe::BareGround { band, under } => {
@@ -828,12 +867,14 @@ impl Making {
         work: impl FnOnce(Order, &Progress) -> Made + Send + 'static,
     ) {
         let (doing, is_joined, look) = (order.doing(), order.is_joined(), self.look.clone());
+        let is_conversion = matches!(order.recipe, Recipe::Heights { .. });
         let progress = Progress::default();
         let reported = progress.clone();
         let job = Job::start(context, move || work(order, &reported));
         self.writing = Some(Writing {
             doing,
             is_joined,
+            is_conversion,
             progress,
             job,
             look,

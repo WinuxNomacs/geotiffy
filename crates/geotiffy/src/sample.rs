@@ -84,6 +84,14 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     }
     let points = SurveyedPoints::of(&features, given.as_ref(), map.as_ref())?;
     output::note_heights(&raster, arguments.band);
+    output::note_height_systems(
+        (&path, map.as_ref()),
+        (
+            &arguments.points.display().to_string(),
+            features.info().crs.as_ref().or(given.as_ref()),
+        ),
+        raster.info().middle(),
+    );
     let placed = PlacedRaster::new(raster, map.as_ref())?;
     let check = {
         let mut progress = Progress::new("Reading");

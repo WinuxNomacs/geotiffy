@@ -11,6 +11,7 @@ use geotiffy_core::{
     Reclassification, Row, Rule, Statistic, Style, Task, Terrain, Under, UniqueValues, choose,
 };
 
+use super::heights::{CONVERT, Mismatched};
 use super::layers::{Action, note, warning};
 use super::making::{
     Around, FlowMade, Maker, Making, Model, Recipe, field, lines_text, numbers_of, sized_field,
@@ -1465,6 +1466,28 @@ impl Computing {
         };
         let sources = vec![chosen.raster.source.clone(), other.raster.source.clone()];
         self.making.ask(recipe, sources, around);
+    }
+
+    /// Describes a copy of a survey whose heights count from what those of the other one do, with the button that writes it.
+    /// Returns whether there can be one.
+    pub fn show_conversion(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        mismatched: &Mismatched,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) -> bool {
+        let Some(recipe) = mismatched.recipe(chosen.band) else {
+            self.making.rest();
+            return false;
+        };
+        let raster = chosen.raster;
+        self.making.begin(("heights", Some(raster.layer())), 0);
+        (self.making).ask(recipe, vec![raster.source.clone()], around);
+        let hint = "Writes a copy of the later survey whose heights count from what those of the earlier one do. The copy is then compared";
+        self.making.show_end(ui, CONVERT, hint, actions);
+        true
     }
 
     /// "Water flow": where water runs over the whole layer, one of its files at a time.

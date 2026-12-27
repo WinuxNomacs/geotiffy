@@ -8130,3 +8130,164 @@ fn a_note_says_that_heights_without_a_unit_count_in_feet() {
     let volume = run_json(&["volume", &silent, "--level", "100", "--json"]);
     assert_eq!(volume["unit"], "US survey foot");
 }
+
+/// `geotiffy heights`, with a folder of its own for the models that are downloaded.
+fn heights(folder: &Path, arguments: &[&str]) -> Output {
+    geotiffy()
+        .current_dir(folder)
+        .env("GEOTIFFY_SETTINGS", folder.join("settings.ron"))
+        .arg("heights")
+        .args(arguments)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn heights_shows_what_a_surface_counts_from_and_counts_it_from_the_sea() {
+    let folder = tempfile::tempdir().unwrap();
+    let here = folder.path();
+    test_files::write_surface(&here.join("dsm.tif"), (20, 20), 100.0, |_, _| 100.0);
+    let shown = heights(here, &["dsm.tif", "--json"]);
+    let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(
+        (&shown["heights"], &shown["from"]),
+        (&Value::Null, &Value::Null)
+    );
+    let models: Vec<&str> = (shown["models"].as_array().unwrap().iter())
+        .map(|it| it["name"].as_str().unwrap())
+        .collect();
+    assert!(models.ends_with(&["EGM2008", "EGM96"]), "{models:?}");
+    assert_eq!(shown["models"][models.len() - 1]["here"], true);
+
+    let refused = heights(here, &["dsm.tif", "sea.tif", "--to", "EGM2008"]);
+    let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        error.contains("does not say what its heights count from"),
+        "{error}"
+    );
+    let done = heights(
+        here,
+        &[
+            "dsm.tif",
+            "sea.tif",
+            "--from",
+            "ellipsoid",
+            "--to",
+            "EGM2008",
+            "--json",
+        ],
+    );
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let done: Value = serde_json::from_slice(&done.stdout).unwrap();
+    // As in the tests of the engine, by PROJ.
+    let mean = done["added"]["mean"].as_f64().unwrap();
+    assert!((mean + 47.11).abs() < 0.05, "{mean}");
+    assert_eq!(done["to"], "EGM2008 height (EGM2008)");
+
+    // Now the file says it, and needs no --from.
+    let shown = stdout(&heights(here, &["sea.tif"]));
+    assert!(shown.contains("EGM2008 height (by EGM2008)"), "{shown}");
+    let back = heights(here, &["sea.tif", "back.tif", "--to", "ellipsoid"]);
+    // Two that do not match are told apart by what compares them.
+    std::fs::write(here.join("points.csv"), "name,x,y,h\na,500050,3999950,1\n").unwrap();
+    for (arguments, is_told) in [
+        (&["change", "sea.tif", "back.tif"][..], true),
+        (&["change", "sea.tif", "sea.tif"], false),
+        (&["change", "sea.tif", "dsm.tif"], false),
+        (&["sample", "sea.tif", "points.csv", "--crs", "4979"], true),
+        (&["sample", "sea.tif", "points.csv"], false),
+    ] {
+        let output = geotiffy()
+            .current_dir(here)
+            .args(arguments)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+        assert_eq!(
+            errors.contains("with geotiffy heights"),
+            is_told,
+            "{errors}"
+        );
+    }
+    for arguments in [
+        &["info", "back.tif"][..],
+        &["compare", "dsm.tif", "back.tif"],
+    ] {
+        let output = geotiffy()
+            .current_dir(here)
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = stdout(&output);
+        assert!(text.contains(", heights above the ellipsoid"), "{text}");
+    }
+    let text = stdout(&back);
+    assert!(
+        text.starts_with("From EGM2008 height (EGM2008) to above the ellipsoid: +47."),
+        "{text}"
+    );
+}
+
+#[test]
+fn heights_asks_before_it_downloads_a_model() {
+    let folder = tempfile::tempdir().unwrap();
+    let here = folder.path();
+    fs::write(here.join("points.csv"), "x,y,z\n2.3,48.8,120.5\n").unwrap();
+    let arguments = [
+        "points.csv",
+        "sea.gpkg",
+        "--crs",
+        "4326",
+        "--from",
+        "ellipsoid",
+        "--to",
+        "RAF20",
+    ];
+    let output = heights(here, &arguments);
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{error}");
+    assert!(
+        error.contains("RAF20 is not on this computer yet")
+            && error.contains("--download gets it from cdn.proj.org"),
+        "{error}"
+    );
+    let files = fs::read_dir(here).unwrap().count();
+    assert_eq!(files, 1);
+}
+
+#[test]
+fn heights_counts_those_of_points_from_the_sea_in_a_column_or_in_the_points() {
+    let folder = tempfile::tempdir().unwrap();
+    let here = folder.path();
+    fs::write(here.join("points.csv"), "x,y,z,top\n3.0,48.0,150,200\n").unwrap();
+    let to = ["--crs", "4326", "--from", "ellipsoid", "--to", "EGM2008"];
+    let run = |result: &str, more: &[&str]| {
+        let output = heights(here, &[&["points.csv", result], &to[..], more].concat());
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        geotiffy_core::Features::open(here.join(result), &mut |_| {
+            std::ops::ControlFlow::Continue(())
+        })
+        .unwrap()
+    };
+    // 45.9428 m by PROJ, as in the tests of the engine.
+    let made = run("in points.gpkg", &[]);
+    let height = made.heights(0).unwrap().0;
+    assert!((height - 104.0572).abs() < 0.003, "{height}");
+    let made = run("in column.gpkg", &["--column", "top", "--unit", "ft"]);
+    assert_eq!(made.heights(0).unwrap().0, 150.0);
+    let column = made.column_named("top").unwrap();
+    let Some(geotiffy_core::Entry::Number(top)) = made.entry(0, column) else {
+        panic!("no number");
+    };
+    assert!((top - (200.0 - 45.9428 / 0.3048)).abs() < 0.01, "{top}");
+}

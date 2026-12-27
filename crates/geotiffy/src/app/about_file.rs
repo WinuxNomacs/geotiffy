@@ -49,10 +49,7 @@ fn lines_of(info: &RasterInfo) -> Vec<(String, String)> {
         (
             "CRS".to_owned(),
             match &info.crs {
-                Some(crs) => match crs.epsg {
-                    Some(code) => format!("{} (EPSG:{code})", crs.name),
-                    None => crs.name.clone(),
-                },
+                Some(crs) => crs.text(true),
                 None => "none".to_owned(),
             },
         ),

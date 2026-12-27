@@ -24,6 +24,7 @@ mod columns;
 mod editing;
 mod markup;
 mod points;
+mod recounting;
 mod table_writing;
 mod updating;
 mod writing;
@@ -32,6 +33,7 @@ pub use columns::{ColumnSummary, MOST_COMMON, NumberSummary};
 pub use editing::{
     FeatureCorner, NewFeature, ShapeCorners, VectorEdit, VectorEdited, VectorEditing,
 };
+pub use recounting::HeightsIn;
 pub use writing::GeometryKind;
 
 pub(crate) use editing::{Added, MadeFeature, PairedFeature};

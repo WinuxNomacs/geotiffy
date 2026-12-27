@@ -136,6 +136,10 @@ places! {
     tab_goes_around_the_style_of_a_raster: "Close the panel Style", |window| open_panel(window, "map", "Style");
     tab_goes_around_the_style_of_outlines: "Close the panel Style", |window| open_panel(window, "areas", "Style");
     tab_goes_around_the_tools: "Tool:", |window| open_panel(window, "map", "Analyse");
+    tab_goes_around_the_conversion_of_heights: "Convert to:", |window| {
+        open_panel(window, "map", "Analyse");
+        choose(window, "Tool:", "Convert heights");
+    };
     tab_goes_around_the_export: "Close the panel Export", |window| open_panel(window, "map", "Export");
     tab_goes_around_the_edits_of_a_raster: "Close the panel Edit", |window| open_panel(window, "map", "Edit");
     tab_goes_around_the_edits_of_outlines: "Close the panel Edit", |window| open_panel(window, "areas", "Edit");

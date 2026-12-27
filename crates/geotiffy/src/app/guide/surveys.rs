@@ -10,6 +10,7 @@ use crate::lineup::describe;
 use super::super::analysing::Analysing;
 use super::super::areas::{Areas, save_button};
 use super::super::computing::Chosen;
+use super::super::heights::{LEAVE, Matching};
 use super::super::jobs::{Job, Progress};
 use super::super::layers::{Action, note, warning};
 use super::super::making::Around;
@@ -77,7 +78,11 @@ pub struct TwoSurveys {
     found: Option<(Pair, Found)>,
     /// They do not line up, and the user goes on with them as they are.
     left_as_they_are: Option<Pair>,
-    /// The earlier survey that the file which is written now, or can be, is lined up with.
+    /// Whether the two count heights from the same.
+    matching: Matching,
+    /// They do not, and the user goes on with them as they are.
+    left_with_heights: Option<Pair>,
+    /// The earlier survey that the file which is written now, or can be, is lined up with, or converted to the heights of.
     lining_up: Option<LayerId>,
     /// That file, once it is written, until it is a layer.
     lined_up: Option<(PathBuf, LayerId)>,
@@ -248,9 +253,18 @@ impl TwoSurveys {
         let is_measured = (wanted.as_ref())
             .and_then(|wanted| summing.change_measured(wanted.as_ref().ok()?))
             .is_some();
+        let is_left = pair.is_some() && self.left_with_heights == pair;
+        let mismatched = both
+            .and_then(|(later, earlier)| self.matching.of(later.raster, earlier.raster).cloned());
+        let is_unsettled = mismatched.is_some() && !is_left;
         let answers = [
             later.map(|it| it.raster.name.to_owned()),
-            earlier.map(|it| it.raster.name.to_owned()),
+            earlier
+                .filter(|_| !is_unsettled)
+                .map(|it| match mismatched {
+                    Some(_) => format!("{}, with other heights than the later one", it.raster.name),
+                    None => it.raster.name.to_owned(),
+                }),
             pair.as_ref().and_then(|pair| self.alignment(pair)),
             later
                 .filter(|_| is_measured)
@@ -287,10 +301,23 @@ impl TwoSurveys {
                 if open_button(ui, RASTER_HINT, actions) {
                     self.wanted = Some(Wanted::Earlier);
                 }
+                if let (Some(mismatched), Some((later, earlier))) = (&mismatched, both) {
+                    mismatched.show(ui, later.raster.name, earlier.raster.name);
+                    let later = Chosen {
+                        raster: later.raster,
+                        band: later.band,
+                    };
+                    let computing = &mut analysing.computing;
+                    lines_up = computing.show_conversion(ui, later, mismatched, around, actions);
+                    if ui.button(LEAVE).clicked() {
+                        self.left_with_heights = pair.clone();
+                        goes_on = true;
+                    }
+                }
             }
             (2, Some((later, earlier))) => {
                 lines_up = self.show_alignment(ui, analysing, (later, earlier), around, actions);
-                if lines_up && ui.button("Leave them as they are").clicked() {
+                if lines_up && ui.button(LEAVE).clicked() {
                     self.left_as_they_are = pair.clone();
                     goes_on = true;
                 }

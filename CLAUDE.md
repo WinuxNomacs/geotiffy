@@ -21,7 +21,7 @@ Building GDAL and PROJ from source needs more than Rust: a C++ compiler, CMake 3
 command on `PATH`. On Windows, use the MSVC Rust toolchain with the Visual Studio Build Tools (C++ workload).
 
 ```
-cargo xtask fetch                            # once, and when downloads.rs changes: GDAL, PROJ and the datum grids
+cargo xtask fetch                            # once, and when downloads.rs changes: GDAL, PROJ, the datum grids and the geoid models
 cargo build --release
 cargo nextest run
 cargo clippy --all-targets -- -D warnings
@@ -63,12 +63,15 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 
 - `crates/core`: the engine. No GDAL types in its public API. Long work reports through `job.rs`, every file is
   written through `new_file.rs`, `web.rs` is the only place that uses the network, and `database.rs` the only one that calls SQLite.
+  `heights/` reads geoid models itself, since PROJ is built to open no grid on disk; its list `models.txt` is written by `list_models.py`.
 - `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`). Its window tests (`app/tests/`) click
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.
   A panic "No glyph for" U+1F525 in one is egui's warning that two widgets share an ID, and so their state: give one of them a scope with `ui.push_id`.
 - `crates/geotiffy/src/app/sizes.rs`: what the window shows and takes sizes in, metric or US. Every size worked out by a tool goes through it, and a
   field for a size is a `Typed`. The engine's `measures.rs` has the units, and reports take one of its `Measures`.
+- `crates/geotiffy/src/app/heights.rs`: what heights count from, in the window. In its tests no model is ever downloaded or found on the computer:
+  use those inside the program, EGM2008 and EGM96.
 - `crates/geotiffy/src/app/look.rs` has the colours, and `keyboard.rs` what the keys go to. A list that scrolls uses `show_following`, and its rows `in_row`.
   Every widget needs a name: `app/tests/every_stop.rs` goes around with Tab, so give a new panel or job a place in it.
 - `crates/geotiffy/src/region.rs`: the country of the system, for the usual paper and units. Its part for macOS is only tried on a Mac.

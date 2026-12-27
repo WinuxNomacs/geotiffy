@@ -151,12 +151,7 @@ impl About {
     fn show_crs(&mut self, ui: &mut Ui) {
         let text = match &self.typed.crs {
             None => "none".into(),
-            Some(Crs {
-                name,
-                epsg: Some(code),
-                ..
-            }) => format!("{name} (EPSG:{code})"),
-            Some(crs) => crs.name.clone(),
+            Some(crs) => crs.text(true),
         };
         labelled(ui, "System:", |ui, _| {
             ui.add(egui::Label::new(text).wrap());

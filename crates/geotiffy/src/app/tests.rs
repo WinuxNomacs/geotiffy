@@ -29,6 +29,7 @@ mod exporting;
 mod file_layers;
 mod groups;
 mod guide;
+mod heights;
 mod indices;
 mod interpolating;
 mod keyboard;

@@ -312,7 +312,7 @@ fn piles_drawn_in_a_job_are_saved_as_a_layer_that_takes_their_place() {
 }
 
 /// Saves the report that `reported` makes, and returns its text.
-fn save_report(
+pub(super) fn save_report(
     window: &mut Window,
     reported: std::sync::Arc<dyn saving::Reporting>,
     file: &Path,
@@ -325,7 +325,7 @@ fn save_report(
 }
 
 /// Points on the hills, each lower than the surface by its number.
-fn write_checkpoints(path: &Path, points: &[(&str, usize, usize, f64)]) {
+pub(super) fn write_checkpoints(path: &Path, points: &[(&str, usize, usize, f64)]) {
     let survey: Vec<(&str, f64, f64, f64)> = (points.iter())
         .map(|&(name, column, row, lower)| {
             let (x, y) = (
@@ -418,7 +418,7 @@ fn a_check_asks_which_points_and_does_not_go_on_with_points_that_say_nothing() {
 
 /// Two surveys of the same ground, "may" and "june". The later one has a heap of 2 metres in the north and a pit of 1 metre in
 /// the south, and says that it lies `wrong` from where its pixels were taken.
-fn write_surveys(folder: &Path, wrong: (f64, f64)) -> (PathBuf, PathBuf) {
+pub(super) fn write_surveys(folder: &Path, wrong: (f64, f64)) -> (PathBuf, PathBuf) {
     let (east, north) = test_files::GROUND_CORNER;
     let corner = (east + 30.0, north + 270.0);
     let (may, june) = (folder.join("may.tif"), folder.join("june.tif"));

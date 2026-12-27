@@ -15,6 +15,7 @@ from . import _engine
 from ._basics import Bounds, Path, Progress, to_path
 from ._crs import AnyCrs, Crs, to_crs
 from ._crs import definition as _definition
+from ._heights import HeightModel, to_heights
 from ._looks import Basemap, VectorStyle
 from ._options import Grid, wanted
 from ._projects import Layer, Project, to_table
@@ -157,6 +158,26 @@ class Draped:
     between: int
     """How many corners where the raster has no value took their height from the nearest corners of their line or ring
     that have one."""
+
+
+@dataclass(frozen=True)
+class VectorHeights:
+    """What `Vector.convert_heights` made."""
+
+    vector: Vector
+    """The new file, opened."""
+    counted_from: str
+    """What the heights counted from."""
+    count_from: str
+    """What they count from now."""
+    added: tuple[float, float, float]
+    """The least, the mean and the most that was added to a height."""
+    unit: str | None
+    """What the heights are in, or `None` when the file does not say it, which counts as metres."""
+    outside: int
+    """How many corners, or features with a height have none now, since they lie outside the model."""
+    notes: list[str]
+    """What to know about the result, such as that the model counts from another system's ellipsoid."""
 
 
 @dataclass(frozen=True)
@@ -858,6 +879,58 @@ class Vector:
         opened = _a_raster(raster)
         how: FromRaster = ([opened._one(band)], bool(nearest), float(above), [], None, bool(along_edges))
         return Draped(*self._from_raster("drape", opened, how, path, where, rows, layer, overwrite, progress))
+
+    def convert_heights(
+        self,
+        path: Path,
+        to: str | int | HeightModel,
+        *,
+        from_: str | int | HeightModel | None = None,
+        column: str | None = None,
+        unit: str | None = None,
+        download: bool = False,
+        where: str | None = None,
+        rows: Sequence[int] | None = None,
+        layer: str | None = None,
+        overwrite: bool = False,
+        progress: Callable[[float], None] | None = None,
+    ) -> VectorHeights:
+        """Counts the heights of the corners from something else, such as from the sea rather than from the ellipsoid, into a
+        new file as `buffer` writes one. The places stay as they are.
+
+            points = geotiffy.open_points("points.csv", crs=25832)
+            made = points.convert_heights("above-the-sea.gpkg", "EGM2008", from_="ellipsoid", column="height")
+
+        to, from_: "ellipsoid", a model such as "EGM2008" or "GEOID18", or the EPSG code of heights such as 5703. Without
+            `from_`, what the file says that its heights count from. `geotiffy.height_models` lists the models for a place.
+        download: get a model that is not on this computer yet from the server of the PROJ project, and keep it. EGM2008 and
+            EGM96 are in the package.
+        column: the column with the heights, for points that do not have them themselves.
+        unit: what the heights are in, such as "m", "ft" or "US survey foot". Without it, feet where the coordinate system is
+            in feet, or else metres.
+        where, rows, layer, overwrite: as for `buffer`."""
+        for given, what in ((column, "a column"), (layer, "a layer"), (unit, "a unit")):
+            if given is not None and not isinstance(given, str):
+                raise TypeError(f"{what} is named by a text, and not by {given!r}")
+        chosen = self._chosen(where, rows)
+        file = to_path(path)
+        made, not_kept = _engine.convert_vector_heights(
+            self._read(),
+            file,
+            to_heights(to),
+            None if from_ is None else to_heights(from_),
+            column,
+            unit,
+            bool(download),
+            chosen,
+            layer,
+            overwrite,
+            progress,
+            _definition(self._assumed),
+        )
+        for note in not_kept:
+            warnings.warn(f"{file}: {note}", NotKept, stacklevel=2)
+        return VectorHeights(self._opened(file, layer), *made)
 
     def _from_raster(
         self,

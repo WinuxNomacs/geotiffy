@@ -5,6 +5,7 @@ use std::{env, fs};
 #[path = "../../gdal-src/downloads.rs"]
 mod downloads;
 
+mod models;
 mod notices;
 mod package;
 
@@ -91,7 +92,7 @@ fn fetch_all() -> Result<(), String> {
     for download in archives.into_iter().chain(downloads::grids()) {
         println!("{}", fetch(&download)?);
     }
-    Ok(())
+    models::pack_all()
 }
 
 /// Downloads a file unless a good copy is already there. A failed or wrong download leaves nothing behind.

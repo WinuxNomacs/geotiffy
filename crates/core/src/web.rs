@@ -1,11 +1,11 @@
-//! Downloads of map tiles, kept on disk for as long as each service allows.
+//! Downloads: of map tiles, kept on disk for as long as each service allows, and of single files.
 //!
 //! The program says who it is in every request, asks each computer for at most two tiles at once, and leaves alone a
 //! computer that asks to wait, as the tile policy of OpenStreetMap requires. Tiles are untrusted: a tile is at most
 //! 2 MB and 512 pixels across, PNG or JPEG, and anything else is an error for that tile.
 
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -53,6 +53,8 @@ struct Shared {
     cache: Option<TileCache>,
     computers: Mutex<HashMap<String, Computer>>,
     freed: Condvar,
+    /// How long a file being downloaded may stand still.
+    silence: Duration,
 }
 
 #[derive(Default)]
@@ -128,6 +130,7 @@ impl Web {
             cache,
             computers: Mutex::default(),
             freed: Condvar::new(),
+            silence: timeout.min(LONGEST_SILENCE),
         }))
     }
 
@@ -232,6 +235,110 @@ impl Web {
                 match got {
                     Ok(picture) => tiles.insert(tile, picture),
                     Err(error) => errors.push(error),
+                }
+            }
+        }
+    }
+}
+
+/// How long a file being downloaded may stand still.
+const LONGEST_SILENCE: Duration = Duration::from_secs(30);
+
+/// How long the download of a file may take in all.
+const LONGEST_DOWNLOAD: Duration = Duration::from_secs(1800);
+
+/// A file on its way, filled by a thread. The one that waits for it can stop at any time, while the thread may hang on a
+/// connection that says nothing.
+#[derive(Default)]
+struct Incoming {
+    state: Mutex<Received>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Received {
+    bytes: Vec<u8>,
+    end: Option<Result<()>>,
+    is_abandoned: bool,
+}
+
+impl Incoming {
+    fn lock(&self) -> MutexGuard<'_, Received> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `false` once nobody waits any more.
+    fn take(&self, part: &[u8]) -> bool {
+        let mut state = self.lock();
+        state.bytes.extend_from_slice(part);
+        self.changed.notify_one();
+        !state.is_abandoned
+    }
+}
+
+impl Web {
+    /// A file that is known to have this many bytes. The answer has no more than that, and may have fewer.
+    pub(crate) fn file(&self, url: &str, size: u64, on_progress: OnProgress) -> Result<Vec<u8>> {
+        let incoming = Arc::new(Incoming::default());
+        let (thread, web, address) = (Arc::clone(&incoming), Arc::clone(&self.0), url.to_owned());
+        thread::spawn(move || {
+            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                web.receive(&address, size, &thread)
+            }))
+            .unwrap_or_else(|_| Err(Error::new("the download stopped unexpectedly")));
+            thread.lock().end = Some(end);
+            thread.changed.notify_one();
+        });
+        let silence = self.0.silence;
+        let (mut seen, mut since) = (0, Instant::now());
+        let mut state = incoming.lock();
+        loop {
+            if let Some(end) = state.end.take() {
+                return end.map(|()| std::mem::take(&mut state.bytes));
+            }
+            state = (incoming.changed)
+                .wait_timeout(state, ASKED_EVERY)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            let received = state.bytes.len();
+            if received > seen {
+                (seen, since) = (received, Instant::now());
+            }
+            drop(state);
+            let asked = report(on_progress, received, size as usize);
+            state = incoming.lock();
+            let given_up = match since.elapsed() > silence && state.end.is_none() {
+                true => Err(Error::new("the server stopped answering")),
+                false => Ok(()),
+            };
+            if let Err(error) = asked.and(given_up) {
+                state.is_abandoned = true;
+                return Err(error);
+            }
+        }
+    }
+}
+
+impl Shared {
+    fn receive(&self, url: &str, size: u64, incoming: &Incoming) -> Result<()> {
+        let request = (self.agent.get(url).config())
+            .timeout_global(Some(LONGEST_DOWNLOAD))
+            .build();
+        let mut response = (request.call()).map_err(|error| Error::new(reason(&error)))?;
+        let status = response.status().as_u16();
+        if status != 200 {
+            return Err(Error::new(format!("the server answered with {status}")));
+        }
+        let mut body = response.body_mut().as_reader().take(size);
+        let mut part = vec![0; 1 << 16];
+        loop {
+            match body.read(&mut part) {
+                Ok(0) => return Ok(()),
+                Ok(read) if incoming.take(&part[..read]) => {}
+                Ok(_) => return Err(Error::cancelled()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => {
+                    return Err(Error::new(format!("the connection broke: {error}")));
                 }
             }
         }

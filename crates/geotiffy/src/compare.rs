@@ -132,12 +132,7 @@ fn place(info: &RasterInfo) -> String {
 
 fn crs(crs: Option<&Crs>) -> String {
     match crs {
-        Some(Crs {
-            name,
-            epsg: Some(code),
-            ..
-        }) => format!("{name} (EPSG:{code})"),
-        Some(crs) => crs.name.clone(),
+        Some(crs) => crs.text(true),
         None => "none".into(),
     }
 }

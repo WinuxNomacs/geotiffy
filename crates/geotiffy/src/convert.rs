@@ -313,6 +313,10 @@ impl Storing {
         }
     }
 
+    pub fn overwrite(&self) -> bool {
+        self.overwrite
+    }
+
     pub fn options(&self, result: &Path) -> ConvertOptions {
         ConvertOptions {
             compression: self.compression(result),

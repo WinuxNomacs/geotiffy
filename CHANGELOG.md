@@ -20,6 +20,13 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   such as the depth of a cut and an RMSE too, takes distances and densities in them, and writes its reports in them. The heights that a
   file holds stay in the unit of the file, and files, tables and JSON keep metres. `--units us` does the same for the reports of `sample`,
   `volume` and `change`, and `units="us"` in Python.
+- **Heights above the ellipsoid become heights above the sea,** and back, or go from one country's zero to another's. `geotiffy heights` and
+  `convert_heights` in Python write a surface, or points with their heights in the points or in a column, counted from something else,
+  and name it in the file. EGM2008 and EGM96 are in the program; those of national survey agencies, such as GEOID18, are
+  downloaded once from the server of the PROJ project, only when you say so. In the window it is the tool "Convert heights" of the panel
+  "Analyse". "Check accuracy", "Compare two surveys", "Check against points" and "Cut and fill" warn when two files name different heights,
+  and convert one side when you press "Convert the heights"; the reports say so. `geotiffy info` and the list of layers name heights above
+  the ellipsoid.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under

@@ -1043,8 +1043,8 @@ pub fn warning(ui: &mut Ui, text: &str) {
 /// The kind of file, how many features of which kinds, and the coordinate system.
 fn vector_summary(info: &VectorInfo) -> String {
     let crs = match &info.crs {
-        Some(crs) => crs.name.as_str(),
-        None => "no coordinate system",
+        Some(crs) => crs.text(false),
+        None => "no coordinate system".to_owned(),
     };
     let features = match info.features {
         1 => "1 feature".to_owned(),
@@ -1065,14 +1065,14 @@ fn vector_summary(info: &VectorInfo) -> String {
     .collect();
     let mut parts = vec![info.format.to_owned(), features];
     parts.extend(kinds);
-    parts.push(crs.to_owned());
+    parts.push(crs);
     parts.join(", ")
 }
 
 fn summary(info: &RasterInfo) -> String {
     let crs = match &info.crs {
-        Some(crs) => crs.name.as_str(),
-        None => "no coordinate system",
+        Some(crs) => crs.text(false),
+        None => "no coordinate system".to_owned(),
     };
     let bands = match info.bands.len() {
         1 => "1 band".into(),

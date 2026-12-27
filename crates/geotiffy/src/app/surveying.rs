@@ -8,17 +8,18 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Stroke, Ui};
 use geotiffy_core::{
-    AccuracyReport, Area, Crs, Measures, PlacedRaster, Raster, SurveyCheck, SurveyedPoints,
-    difference_colour,
+    AccuracyReport, Area, BandInfo, Crs, Hint, LayerId, Measures, PlacedRaster, Raster,
+    SurveyCheck, SurveyedPoints, difference_colour,
 };
 
 use super::files::InUse;
+use super::heights::{self, Mismatched};
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::sized_field;
 use super::polygon_choice::{LayerKey, PolygonLayer};
 use super::saving::Reporting;
-use super::sizes::{self, Differences, Typed, rounded};
+use super::sizes::{self, Differences, Typed, metres_of, rounded};
 use super::sources::Source;
 use super::styling::choice;
 use super::summing::{Subject, note_feet};
@@ -36,6 +37,14 @@ pub struct Asked {
     band: usize,
     points: LayerKey,
     map: Option<Crs>,
+    /// Whether the heights of the points are converted first, where they count from something else than those of the surface.
+    converts: bool,
+}
+
+impl Asked {
+    fn pair(&self) -> (LayerId, LayerId) {
+        (self.source.layer, self.points.0)
+    }
 }
 
 /// A surface checked against points, and what is drawn of it.
@@ -49,6 +58,8 @@ pub struct Checked {
     points_file: std::path::PathBuf,
     /// The coordinate system that their file names, or that was assumed for it.
     points_crs: Option<Crs>,
+    /// What is the matter when their heights count from something else than those of the surface.
+    mismatched: Option<Mismatched>,
     /// The points from the largest difference down, those without one last, by their place in `check.points`.
     order: Vec<usize>,
     /// The difference that the strongest colours stand for.
@@ -121,23 +132,49 @@ fn check(
     let map = asked.map.as_ref();
     let is_placed = raster.info().crs.is_some();
     let placed = PlacedRaster::new(raster, map).map_err(|error| error.to_string())?;
-    let points = SurveyedPoints::of(&layer.features, layer.crs.as_ref(), map)
+    let mut points = SurveyedPoints::of(&layer.features, layer.crs.as_ref(), map)
         .map_err(|error| format!("The points of {} cannot be used: {error}", layer.name))?;
+    let info = layer.features.info();
+    // One that is only the map's was not said by anyone.
+    let assumed = layer.crs.filter(|crs| Some(crs) != map);
+    let points_crs = info.crs.clone().or(assumed);
+    let surface = placed.raster().info();
+    let mismatched = (points_crs.as_ref().zip(surface.crs.as_ref()))
+        .filter(|_| points.points.iter().any(|it| it.height.is_some()))
+        .and_then(|(own, others)| Mismatched::between(own, others, surface.middle()));
+    let way = mismatched.as_ref().filter(|_| asked.converts);
+    if let Some(way) = way.and_then(Mismatched::way) {
+        let models = heights::models();
+        let band = surface.bands.get(asked.band - 1);
+        let metres = metres_of(band.and_then(BandInfo::height_unit));
+        let converted = models
+            .complete(way, true, heights::CONVERT, &mut |done| {
+                progress.report(done)
+            })
+            .and_then(|()| points.recounted(way, metres, &models));
+        points = match converted {
+            Ok(points) => points,
+            Err(error) if error.is_cancelled() => return Ok(None),
+            Err(error) => {
+                return Err(format!(
+                    "The heights of the points cannot be converted: {error}"
+                ));
+            }
+        };
+    }
     let check = match placed.check(asked.band, &points, &mut |done| progress.report(done)) {
         Ok(check) => check,
         Err(error) if error.is_cancelled() => return Ok(None),
         Err(error) => return Err(error.to_string()),
     };
-    // One that is only the map's was not said by anyone.
-    let assumed = layer.crs.filter(|crs| Some(crs) != map);
-    let info = layer.features.info();
     Ok(Some(Checked {
         is_placed,
         order: check.furthest_first(),
         strongest: check.strongest(),
         check,
-        points_crs: info.crs.clone().or(assumed),
-        points_file: layer.features.info().path.clone(),
+        points_crs,
+        mismatched,
+        points_file: info.path.clone(),
         points: layer.name,
         pixel: placed.shorter_side(),
         asked,
@@ -193,7 +230,7 @@ struct Running {
 /// The tool, and what it has found.
 pub struct Surveying {
     /// The layer of points that is chosen. Until one is, the first one.
-    layer: Option<geotiffy_core::LayerId>,
+    layer: Option<LayerId>,
     running: Option<Running>,
     checked: Option<Arc<Checked>>,
     problem: Option<String>,
@@ -203,6 +240,9 @@ pub struct Surveying {
     pub chosen: Option<usize>,
     /// The largest RMSE that is allowed.
     allowed: Typed,
+    /// A surface and its points whose heights count from different things, and whether those of the points are converted or
+    /// left as they are, once the user has said it.
+    settled: Option<((LayerId, LayerId), bool)>,
 }
 
 impl Surveying {
@@ -215,6 +255,7 @@ impl Surveying {
             failed: None,
             chosen: None,
             allowed: Typed::default(),
+            settled: None,
         }
     }
 
@@ -235,7 +276,7 @@ impl Surveying {
     }
 
     /// The file of a layer has changed, or the layer is gone.
-    pub fn forget(&mut self, layer: geotiffy_core::LayerId) {
+    pub fn forget(&mut self, layer: LayerId) {
         let is_about = |asked: &Asked| asked.source.layer == layer || asked.points.0 == layer;
         if let Some(running) = self.running.as_ref().filter(|it| is_about(&it.asked)) {
             running.progress.stop();
@@ -277,7 +318,7 @@ impl Surveying {
         actions: &mut Vec<Action>,
     ) {
         self.receive();
-        let chosen = |chosen: Option<geotiffy_core::LayerId>| {
+        let chosen = |chosen: Option<LayerId>| {
             let layer = layers.iter().find(|layer| Some(layer.layer) == chosen);
             layer.or(layers.first())
         };
@@ -319,6 +360,7 @@ impl Surveying {
             band: subject.band,
             points: layer.key(),
             map: map.cloned(),
+            converts: self.settled == Some(((subject.raster.layer(), layer.layer), true)),
         };
         self.want(context, asked.clone(), layer, &subject);
         asked
@@ -327,6 +369,51 @@ impl Surveying {
     /// What was found of what is asked.
     pub fn found(&self, asked: &Asked) -> Option<&Arc<Checked>> {
         self.checked.as_ref().filter(|it| it.asked == *asked)
+    }
+
+    /// Whether the heights count from different things and the user has yet to say what to do about it.
+    pub fn is_unsettled(&self, asked: &Asked) -> bool {
+        let is_mismatched = (self.found(asked)).is_some_and(|it| it.mismatched.is_some());
+        is_mismatched && self.settled.is_none_or(|(pair, _)| pair != asked.pair())
+    }
+
+    /// Whether the user goes on with heights that count from different things.
+    pub fn is_left_as_is(&self, asked: &Asked) -> bool {
+        self.settled == Some((asked.pair(), false))
+    }
+
+    /// Says so when the heights of the points count from something else than those of the surface, or were converted, with what
+    /// can be done about it. Returns whether the user settled it.
+    pub fn show_heights(&mut self, ui: &mut Ui, asked: &Asked, asks: bool) -> bool {
+        let failed = asked.converts && self.failed.as_ref() == Some(asked);
+        let found = self.found(asked).cloned();
+        let mismatched = found.as_ref().and_then(|it| it.mismatched.as_ref());
+        let mut settled = None;
+        if let Some((from, to)) = found.as_ref().and_then(|it| it.check.converted) {
+            note(
+                ui,
+                &format!("The heights of the points were converted from {from} to {to}."),
+            );
+        } else if let Some(mismatched) = mismatched {
+            mismatched.show(ui, "the points", "the surface");
+            if mismatched.way().is_some() {
+                let hint = "Only for the check: the file of the points stays as it is";
+                if ui.button(heights::CONVERT).on_hover_text(hint).clicked() {
+                    settled = Some(true);
+                }
+            }
+            if asks && ui.button(heights::LEAVE).clicked() {
+                settled = Some(false);
+            }
+        }
+        let is_converted = failed || found.is_some_and(|it| it.check.converted.is_some());
+        if is_converted && ui.button("Use them as they were").clicked() {
+            settled = Some(false);
+        }
+        if let Some(converts) = settled {
+            self.settled = Some((asked.pair(), converts));
+        }
+        settled.is_some()
     }
 
     /// Why what is asked could not be checked.
@@ -401,6 +488,7 @@ impl Surveying {
         if let Some(problem) = &self.problem {
             warning(ui, problem);
         }
+        self.show_heights(ui, asked, false);
         let Some(checked) = self.checked.clone() else {
             return;
         };
@@ -627,5 +715,11 @@ fn show_numbers(ui: &mut Ui, checked: &Checked, differences: &Differences) {
     for hint in &check.hints {
         let hint = hint.times(differences.of(1.0));
         warning(ui, &hint.text(Some(&differences.shown.name)));
+        if matches!(hint, Hint::Geoid { .. }) && checked.mismatched.is_none() {
+            note(
+                ui,
+                "The tool \"Convert heights\" of the panel \"Analyse\" counts either from what the other does.",
+            );
+        }
     }
 }

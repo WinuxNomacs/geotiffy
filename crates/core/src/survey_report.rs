@@ -3,6 +3,7 @@
 
 use crate::crs::Crs;
 use crate::error::{Error, Result};
+use crate::heights::HeightMismatch;
 use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
 use crate::measures::Measures;
@@ -45,7 +46,7 @@ pub struct AccuracyReport<'a> {
 pub(crate) fn systems(crs: Option<&Crs>) -> [String; 2] {
     let none = || "not named in the file".to_owned();
     [
-        crs.map_or_else(none, |crs| crs.name.clone()),
+        crs.map_or_else(none, |crs| crs.text(false)),
         crs.and_then(Crs::heights).unwrap_or_else(none),
     ]
 }
@@ -165,6 +166,15 @@ impl PlacedRaster {
                 row("Points", asked.points, &of_points),
             ],
         }));
+        if let Some((from, to)) = check.converted {
+            blocks.push(Block::Text(format!(
+                "The heights of the points were converted before the check: from {from} to {to}."
+            )));
+        } else if let Some((own, other)) = info.crs.as_ref().zip(asked.points_crs)
+            && let Some(mismatch) = HeightMismatch::between(own, other, info.middle())
+        {
+            blocks.push(Block::Text(mismatch.text("the surface", "the points")));
+        }
         let has_heights = |crs: Option<&Crs>| crs.and_then(Crs::heights).is_some();
         if !(has_heights(info.crs.as_ref()) && has_heights(asked.points_crs)) {
             blocks.push(Block::Text(UNNAMED_HEIGHTS.into()));
