@@ -7,7 +7,8 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use geotiffy_core::{
     ConvertHeights, ConvertOptions, ConvertedHeights, Crs, Entry, Features, HeightModel,
-    HeightsFrom, HeightsIn, ModelFolder, PlacedRaster, Raster, Result, SurveyedPoints, Window,
+    HeightsFrom, HeightsIn, LineFile, ModelFolder, PlacedRaster, Raster, Result, SurveyedPoints,
+    Window,
 };
 use tempfile::TempDir;
 use test_files::NODATA;
@@ -253,7 +254,7 @@ fn points_have_their_heights_counted_from_the_sea_in_their_corners() {
     let before = read(&points(&folder));
     let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
     let models = ModelFolder::default();
-    let (after, made) = (before.convert_heights(HeightsIn::Shapes, way, 1.0, &models)).unwrap();
+    let (after, made) = (before.convert_heights(HeightsIn::Shapes, way, None, &models)).unwrap();
     let low = after.heights(0).unwrap().0;
     assert!((low - (150.0 - SEA)).abs() < 0.003, "{low}");
     assert!((after.heights(1).unwrap().0 - (90.5 - SEA)).abs() < 0.003);
@@ -292,7 +293,7 @@ fn points_have_their_heights_counted_from_the_sea_in_a_column() {
     // In feet.
     let column = HeightsIn::Column(1);
     let (after, _) = before
-        .convert_heights(column, way, 0.3048, &models)
+        .convert_heights(column, way, Some("ft"), &models)
         .unwrap();
     let Some(Entry::Number(height)) = after.entry(1, 1) else {
         panic!("{:?}", after.entry(1, 1));
@@ -305,7 +306,7 @@ fn points_have_their_heights_counted_from_the_sea_in_a_column() {
 
     let fails = |held, expected: &str| {
         let error = before
-            .convert_heights(held, way, 1.0, &models)
+            .convert_heights(held, way, None, &models)
             .unwrap_err()
             .to_string();
         assert!(error.contains(expected), "{error}");
@@ -334,4 +335,103 @@ fn surveyed_points_above_the_sea_check_a_surface_above_the_ellipsoid_once_recoun
     let way = (model("EGM2008"), HeightsFrom::Ellipsoid);
     let recounted = points.recounted(way, 1.0, &ModelFolder::default()).unwrap();
     assert!(mean(&recounted).abs() < 0.003, "{}", mean(&recounted));
+}
+
+#[test]
+fn heights_are_named_by_a_model_by_a_code_or_as_the_ellipsoid_for_their_place() {
+    let oklahoma = (-98.0, 35.0);
+    let asked = |name: &str, place| HeightsFrom::asked(name, place).map(|it| it.to_string());
+    for (name, expected) in [
+        ("Ellipsoid", "above the ellipsoid"),
+        (" egm2008 ", "EGM2008 height (EGM2008)"),
+        ("GEOID12B", "NAVD88 height (GEOID12B)"),
+        ("5703", "NAVD88 height (GEOID18)"),
+        // In US survey feet: the unit is that of the file, and what they count from is the same.
+        ("epsg:6360", "NAVD88 height (GEOID18)"),
+    ] {
+        assert_eq!(asked(name, oklahoma).unwrap(), expected);
+    }
+    for (name, expected) in [
+        (
+            "sea",
+            "\"sea\" is no model of heights: for this place there are GEOID18, GEOID12B, EGM2008, EGM96 and ellipsoid",
+        ),
+        (
+            "RAF20",
+            "RAF20 is for France - mainland onshore, and these heights lie elsewhere",
+        ),
+        (
+            "5720",
+            "no model is known that leads to NGF-IGN69 height here",
+        ),
+        ("32631", "WGS 84 / UTM zone 31N, is no system of heights"),
+    ] {
+        let error = asked(name, oklahoma).unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    // From what the file names, unless someone says otherwise.
+    let flat = Crs::from_epsg(4326).unwrap();
+    let named = Crs::from_epsg(9518).unwrap();
+    let way = |crs, from| HeightsFrom::way(Some(crs), Some(oklahoma), from, "GEOID18");
+    assert_eq!(way(&named, None).unwrap().0, model("EGM2008"));
+    let said = way(&named, Some("ellipsoid")).unwrap().0;
+    assert_eq!(said, HeightsFrom::Ellipsoid);
+    let error = way(&flat, None).unwrap_err().to_string();
+    assert!(
+        error.contains("does not say what its heights count from"),
+        "{error}"
+    );
+}
+
+#[test]
+fn heights_taken_for_others_than_the_file_names_come_with_a_note() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = read(&points(&folder));
+    let models = ModelFolder::default();
+    let sea = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    let (above_sea, made) =
+        (before.convert_heights(HeightsIn::Shapes, sea, None, &models)).unwrap();
+    assert_eq!((made.unit.as_deref(), made.notes.len()), (Some("m"), 0));
+    let wrong = (HeightsFrom::Ellipsoid, model("EGM96"));
+    let (_, made) = (above_sea.convert_heights(HeightsIn::Shapes, wrong, None, &models)).unwrap();
+    assert_eq!(
+        made.notes,
+        [
+            "the file says that its heights are EGM2008 height, and they were taken for above the ellipsoid"
+        ]
+    );
+}
+
+#[test]
+fn files_of_points_keep_what_their_heights_count_from_or_say_that_they_cannot() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = read(&points(&folder));
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    let models = ModelFolder::default();
+    let (after, _) = (before.convert_heights(HeightsIn::Shapes, way, None, &models)).unwrap();
+    for name in ["points.gpkg", "points.shp", "after.geojson"] {
+        let file = folder.path().join(name);
+        let not_kept = after
+            .not_kept(LineFile::named(&file).unwrap(), None)
+            .unwrap();
+        after
+            .save(&file, None, None, false, &mut |_| ControlFlow::Continue(()))
+            .unwrap();
+        let again = read(&file);
+        let height = again.heights(0).unwrap().0;
+        assert!(
+            (height - after.heights(0).unwrap().0).abs() < 1e-6,
+            "{name}: {height}"
+        );
+        let heights = again.info().crs.as_ref().and_then(Crs::heights);
+        let said = not_kept
+            .iter()
+            .any(|it| it.contains("what heights count from"));
+        assert_eq!(
+            heights.as_deref() == Some("EGM2008 height"),
+            !said,
+            "{name}: {heights:?}, {not_kept:?}"
+        );
+    }
 }

@@ -659,7 +659,7 @@ fn open_tied(path: &Path, tie: &Path) -> Result<Raster> {
 const US_FOOT: &str = "US survey foot";
 
 /// The foot that a coordinate system is in, if it is in one: that of its heights where it has them, or else that of its grid.
-fn foot_of(crs: &gdal::spatial_ref::SpatialRef) -> Option<&'static str> {
+pub(crate) fn foot_of(crs: &gdal::spatial_ref::SpatialRef) -> Option<&'static str> {
     if crs.is_geographic() && !crs.is_compound() {
         return None;
     }

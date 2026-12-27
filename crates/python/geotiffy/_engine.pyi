@@ -26,6 +26,8 @@ __all__ = [
     "compare",
     "contours",
     "convert",
+    "convert_raster_heights",
+    "convert_vector_heights",
     "count_values",
     "crs_from_epsg",
     "crs_from_json",
@@ -42,6 +44,7 @@ __all__ = [
     "flow",
     "flow_field",
     "from_raster",
+    "height_models",
     "histogram",
     "index_formula",
     "interpolate",
@@ -89,6 +92,7 @@ _Area = tuple[float, float, float, float]
 _Position = tuple[float, float, float, float, float, float]
 _Size = int | tuple[int, int]
 _Progress = Callable[[float], object]
+_Converted: TypeAlias = tuple[str, str, tuple[float, float, float], str | None, int, list[str]]
 _Options = dict[str, Any]
 _Place = dict[str, Any]
 # A view of edits as it is, and every other raster by its path.
@@ -329,6 +333,33 @@ def distance_to_cells(
     stored: _Options,
     progress: _Progress | None,
 ) -> int: ...
+def height_models(
+    longitude: float, latitude: float
+) -> list[tuple[str, str, int, str, float | None, bool, int, str, str]]: ...
+def convert_raster_heights(
+    raster: Raster,
+    result: str,
+    to: str,
+    before: str | None,
+    band: int,
+    download: bool,
+    stored: _Options,
+    progress: _Progress | None,
+) -> _Converted: ...
+def convert_vector_heights(
+    placed: Placed,
+    file: str,
+    to: str,
+    before: str | None,
+    column: str | None,
+    unit: str | None,
+    download: bool,
+    rows: list[int] | None,
+    layer: str | None,
+    overwrite: bool,
+    progress: _Progress | None,
+    assumed: str | None,
+) -> tuple[_Converted, list[str]]: ...
 def check_shapes(placed: Placed, rows: list[int] | None = None) -> list[tuple[int, str]]: ...
 def pair_shapes(
     placed: Placed,

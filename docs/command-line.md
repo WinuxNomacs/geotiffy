@@ -855,6 +855,45 @@ that). Pixels that had data count, but stay exactly as they were. 10 is a good s
 
 All options of `convert` work here too. The gaps are filled last, in the pixels of the result.
 
+## heights
+
+Counts heights from something else, in a new file: from the sea rather than from the ellipsoid of GPS receivers, or from another country's
+zero. Without a file to write, it shows what the heights count from and which models there are for their place.
+
+```
+geotiffy heights dsm.tif                                                   # what they count from, and the models
+geotiffy heights dsm.tif above-sea.tif --from ellipsoid --to EGM2008
+geotiffy heights dsm.tif navd88.tif --from ellipsoid --to GEOID18 --download
+geotiffy heights points.csv points.gpkg --crs 25832 --from ellipsoid --to EGM2008 --column height
+```
+
+| Option | Meaning |
+|---|---|
+| `--to HEIGHTS` | `ellipsoid`; a model of the sea, such as `EGM2008`; or the EPSG code of a height system, such as 5703 for NAVD88, for the best model that leads to it there |
+| `--from HEIGHTS` | What they count from now, named the same way. Without it, what the file says, and an error when it says nothing |
+| `--download` | Gets a model that is not on this computer yet, and keeps it. Without it, the command only says how large it is |
+| `--band N` | The band with the heights, counted from 1, which is the default |
+| `--column NAME` | For points: the column with the heights, when they are not in the points themselves |
+| `--unit UNIT` | For points, lines and polygons: what the heights are in, such as `m`, `ft` or `"US survey foot"`. Without it, feet where the coordinate system is in feet, or else metres |
+| `--crs EPSG` | The coordinate system of points whose file names none, such as a table |
+| `--where`, `--as-layer`, `--columns`, `--separator`, `--decimal` | As for the [shape tools](#shape-tools) |
+| `--json` | Prints JSON |
+
+- **Models:** EGM2008 and EGM96, for the whole world, are in the program. That of a country, which its surveyors use, is downloaded once from
+  the server of the PROJ project, `cdn.proj.org`, which then knows which one was asked for. Only the file that was published is accepted. The
+  models are kept in the folder `height-models` beside the settings, or in the system's folder for the data of programs.
+- The pixels and points stay where they are, and the heights in their unit. A raster gets one band, and says what its heights count from. A
+  GeoPackage says it too; GeoJSON and Shapefiles have no place for it, nor has a column of any file, and the command says so.
+- What lies outside the model has no height in the result, and the command says how much that is.
+- A model counts from the ellipsoid of its own system. The command says so when the file is in another one, since heights above the
+  ellipsoid of two systems can lie more than a metre apart. For a system from before satellites, such as OSGB36, `ellipsoid` is that of the model.
+- The options of [`convert`](#convert) for storing a file, such as `--compression`, `--overwrite` and `--record`, are taken too.
+
+The JSON of a conversion has `file`, `from`, `to`, `added` (`least`, `mean` and `most`), `unit`, `outside` (how many pixels, corners or
+features have no height now), `notes` and `result`, and for features `not_kept`. Without a file to write it has `file`, `heights` (what the file
+names), `from` (the same as `--from` takes it) and `models`, each with `name`, `heights`, `epsg`, `area`, `accuracy` in metres, `here` (whether it
+is on this computer), `bytes`, `owner` and `licence`.
+
 ## calculate
 
 Works out a formula for every pixel and writes the results to a new file with one band. The formula comes first, in quotes, then

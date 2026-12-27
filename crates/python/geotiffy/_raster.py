@@ -39,6 +39,7 @@ from ._basics import (
 from ._crs import AnyCrs, Crs, definition
 from ._editing import Editing, to_amount
 from ._flow import FlowField
+from ._heights import HeightModel, to_heights
 from ._looks import Basemap, Style, to_look, to_service, warn_of
 from ._options import Changes, Compression, Layout, Place, XyzText, storing, wanted
 
@@ -110,6 +111,26 @@ class Distances:
     """The new file, opened."""
     measured: int
     """How many cells, or features, were measured to."""
+
+
+@dataclass(frozen=True)
+class RasterHeights:
+    """What `Raster.convert_heights` made."""
+
+    raster: Raster
+    """The new file, opened."""
+    counted_from: str
+    """What the heights counted from."""
+    count_from: str
+    """What they count from now."""
+    added: tuple[float, float, float]
+    """The least, the mean and the most that was added to a height."""
+    unit: str | None
+    """What the heights are in, or `None` when the file does not say it, which counts as metres."""
+    outside: int
+    """How many pixels with a height have none now, since they lie outside the model."""
+    notes: list[str]
+    """What to know about the result, such as that the model counts from another system's ellipsoid."""
 
 
 @dataclass(frozen=True)
@@ -516,6 +537,42 @@ class Raster:
         file = to_path(path)
         measured = _engine.distance_to_cells(self._engine, file, self._one(band), values, reach, stored, progress)
         return Distances(open(file), measured)
+
+    def convert_heights(
+        self,
+        path: Path,
+        to: str | int | HeightModel,
+        *,
+        from_: str | int | HeightModel | None = None,
+        band: int = 1,
+        download: bool = False,
+        compression: Compression = "deflate",
+        quality: int | None = None,
+        tolerance: float | None = None,
+        layout: Layout = "tiles",
+        xyz: XyzText | None = None,
+        overwrite: bool = False,
+        record: bool = False,
+        progress: Progress | None = None,
+    ) -> RasterHeights:
+        """Makes a file of one band whose heights count from something else, such as from the sea rather than from the
+        ellipsoid. The pixels stay where they are, and the heights in their unit. The file says what its heights count from.
+
+            made = surface.convert_heights("above-the-sea.tif", "EGM2008", from_="ellipsoid")
+
+        to, from_: "ellipsoid", a model such as "EGM2008" or "GEOID18", or the EPSG code of heights such as 5703. Without
+            `from_`, what the file says that its heights count from. `geotiffy.height_models` lists the models for a place.
+        download: get a model that is not on this computer yet from the server of the PROJ project, and keep it. EGM2008 and
+            EGM96 are in the package.
+        compression, quality, tolerance, layout, xyz, overwrite, record: see `Changes`.
+        """
+        stored = storing(compression, quality, tolerance, layout, overwrite, record, xyz)
+        file = to_path(path)
+        before = None if from_ is None else to_heights(from_)
+        made = _engine.convert_raster_heights(
+            self._engine, file, to_heights(to), before, self._one(band), bool(download), stored, progress
+        )
+        return RasterHeights(open(file), *made)
 
     def sieve(
         self, path: Path, smallest: int, *, corners: bool = False, band: int = 1, **options: Unpack[Changes]

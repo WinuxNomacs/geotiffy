@@ -481,7 +481,12 @@ compare heights.
 - **To mind for part 3:** the boxes of countries overlap (Canada's reaches down to 38 degrees north), so the window must not guess the country there: it
   prefers the model whose system is the file's, and otherwise shows the list with its areas. And before a download it says that PROJ's server learns
   which model was asked for.
-- **Tests:** `heights/tests.rs` and `core/tests/heights.rs`, each seen failing on a deliberate break.
+- **Tests:** `heights/tests.rs` and `core/tests/heights.rs`, each seen failing on a deliberate break. The full suite passes on Windows (1868).
+
+**Progress of part 2, the command line and Python** (same branch): `geotiffy heights` (`crates/geotiffy/src/heights.rs`) and `convert_heights` of rasters
+and layers with `height_models` (`crates/python/src/heights.rs`, `_heights.py`). `HeightsFrom::asked` and `way` in the engine take the names for both:
+`ellipsoid`, a model, or an EPSG code. A download needs `--download` or `download=True`. Found on the way: a Shapefile and GeoJSON lose what heights
+count from, which saving now says.
 
 ## Planning: more formats
 

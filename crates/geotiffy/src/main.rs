@@ -10,6 +10,7 @@ mod edit;
 mod edit_features;
 mod flow;
 mod from_raster;
+mod heights;
 mod info;
 mod interpolate;
 mod interrupt;
@@ -114,6 +115,9 @@ enum Command {
     Stack(convert::Joined),
     /// Make a new GeoTIFF file in which pixels without data get a value from those around them
     Fill(convert::Filled),
+    /// Count heights from something else, such as from the sea rather than the ellipsoid, in a surface or in points; or show what
+    /// they count from, and which models there are for their place
+    Heights(Box<heights::Arguments>),
     /// Work out a new GeoTIFF file from the values of others, with a formula such as "A - B"
     Calculate(compute::Calculation),
     /// Work out an index of plants or water, such as NDVI, into a new GeoTIFF file, from the bands that play its parts
@@ -253,6 +257,7 @@ fn main() -> ExitCode {
         Some(Command::Merge(arguments)) => convert::merge(&arguments),
         Some(Command::Stack(arguments)) => convert::join_files(&arguments, Joining::AsBands),
         Some(Command::Fill(arguments)) => convert::fill(&arguments),
+        Some(Command::Heights(arguments)) => heights::run(&arguments),
         Some(Command::Calculate(arguments)) => compute::calculate(&arguments),
         Some(Command::Index(arguments)) => compute::index(&arguments),
         Some(Command::Reclassify(arguments)) => compute::reclassify(&arguments),

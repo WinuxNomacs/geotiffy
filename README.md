@@ -391,6 +391,7 @@ geotiffy stats elevation.tif           # lowest, highest and mean value of each 
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
 geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how far it lies from them, and what may be wrong
+geotiffy heights surface.tif above-sea.tif --from ellipsoid --to EGM2008   # heights above the sea, or by the model of a country
 geotiffy sample surface.tif survey.csv --allowed 0.05 --report check.html   # and a report to send, which says whether the RMSE is within that
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
@@ -465,7 +466,8 @@ address. Added services are kept in the settings, with the credit and the finest
 basemap shows the world. On the command line, `picture --basemap` takes the word of a listed service or an address; it does not
 read the services added in the window.
 
-- A service sees which area is looked at. Nothing is downloaded unless a basemap is asked for. A project with a basemap connects to
+- A service sees which area is looked at. Nothing is downloaded unless a basemap is asked for, or a country's model for heights: the server of
+  the PROJ project then learns which model. A project with a basemap connects to
   a listed service only after a yes, asked once on each computer, and to any other only after "Add this service".
 - Each service asks for its credit (for OpenStreetMap, "© OpenStreetMap contributors") to be shown with its tiles. A picture carries
   it in its `Copyright` text, and `picture` and "Save picture" remind of it. The window shows it at the bottom right of the map.

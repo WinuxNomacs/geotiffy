@@ -41,7 +41,7 @@ fn wrong(text: String) -> PyErr {
 }
 
 /// The features of a layer, said to be in `assumed` when they say no coordinate system, as for a table of points.
-fn features_of(placed: &Placed, assumed: Option<String>) -> PyResult<Arc<Features>> {
+pub fn features_of(placed: &Placed, assumed: Option<String>) -> PyResult<Arc<Features>> {
     let features = placed.0.features();
     match crs::read(assumed)? {
         Some(crs) if features.info().crs.is_none() => {

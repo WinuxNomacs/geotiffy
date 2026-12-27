@@ -23,6 +23,7 @@ from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthA
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
 from ._flow import FlowField
+from ._heights import HeightModel, height_models
 from ._layouts import (
     Atlas,
     Frame,
@@ -39,7 +40,7 @@ from ._layouts import (
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place, XyzText
 from ._projects import Bookmark, Group, Layer, Project, Theme, ThemeLayer, open_project
-from ._raster import Band, Distances, FileRaster, Pixel, Raster, open, rasters
+from ._raster import Band, Distances, FileRaster, Pixel, Raster, RasterHeights, open, rasters
 from ._results import (
     BandComparison,
     Between,
@@ -105,6 +106,7 @@ from ._vector import (
     Rasterized,
     ShapeProblem,
     Vector,
+    VectorHeights,
     layers,
     open_points,
     open_vector,
@@ -149,6 +151,7 @@ __all__ = [
     "Frame",
     "Grid",
     "Group",
+    "HeightModel",
     "Hint",
     "Histogram",
     "HollowOnTheWay",
@@ -183,6 +186,7 @@ __all__ = [
     "Profile",
     "Project",
     "Raster",
+    "RasterHeights",
     "Rasterized",
     "RoughPicture",
     "Sample",
@@ -204,6 +208,7 @@ __all__ = [
     "Vector",
     "VectorEdited",
     "VectorEditing",
+    "VectorHeights",
     "VectorStyle",
     "Viewshed",
     "Volume",
@@ -219,6 +224,7 @@ __all__ = [
     "calculate",
     "create",
     "engine_version",
+    "height_models",
     "index",
     "index_formula",
     "layers",

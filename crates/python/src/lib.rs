@@ -3,6 +3,7 @@
 
 mod crs;
 mod editing;
+mod heights;
 mod job;
 mod looks;
 mod making;
@@ -153,6 +154,8 @@ mod _engine {
     use super::crs::{crs_from_epsg, crs_from_json};
     #[pymodule_export]
     use super::editing::{Editing, SavedCopy};
+    #[pymodule_export]
+    use super::heights::{convert_raster_heights, convert_vector_heights, height_models};
     #[pymodule_export]
     use super::making::{
         around, bare_ground, build_overviews, calculate, change_areas, colours, contours, convert,

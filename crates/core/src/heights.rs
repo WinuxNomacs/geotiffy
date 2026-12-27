@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::convert::ConvertOptions;
 use crate::crs::{Crs, ToEllipsoid};
 use crate::description::{BandDescription, Description};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, printable};
 use crate::job::OnProgress;
 use crate::made_by::Recording;
 use crate::numbers::Numbers;
@@ -152,6 +152,11 @@ impl HeightModel {
         Crs::from_epsg(self.to).map_or_else(|_| format!("EPSG:{}", self.to), |crs| crs.name)
     }
 
+    /// What the heights that it leads to are counted from.
+    fn datum(&self) -> Option<String> {
+        Crs::from_epsg(self.to).ok()?.vertical_datum()
+    }
+
     fn grid(&self, models: &ModelFolder) -> Result<Grid> {
         let grid = match self.to {
             _ if !self.is_inside() => Grid::file(&models.whole(self)?),
@@ -252,6 +257,29 @@ impl ModelFolder {
         Ok(())
     }
 
+    /// Downloads what is missing of the models that a conversion needs when the user agreed to it. Otherwise it is an error that
+    /// says what `agreeing`, such as an option of a command, would do.
+    pub fn complete(
+        &self,
+        (from, to): (HeightsFrom, HeightsFrom),
+        agreed: bool,
+        agreeing: &str,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        for model in [from, to].iter().filter_map(|it| it.missing(self)) {
+            if !agreed {
+                return Err(Error::new(format!(
+                    "the model {} is not on this computer yet. {agreeing} gets it from {} ({:.1} MB) and keeps it",
+                    model.name,
+                    self.server(),
+                    model.bytes() as f64 / 1e6
+                )));
+            }
+            self.download(model, &Web::new(None), on_progress)?;
+        }
+        Ok(())
+    }
+
     fn path(&self, model: &HeightModel) -> Option<PathBuf> {
         Some(self.folder.as_ref()?.join(&model.file))
     }
@@ -309,15 +337,101 @@ impl HeightsFrom {
         let Some(datum) = crs.vertical_datum() else {
             return Some(Ok(HeightsFrom::Ellipsoid));
         };
-        let found = HeightModel::at(longitude, latitude).find(|model| {
-            let heights = Crs::from_epsg(model.to).ok();
-            heights.and_then(|it| it.vertical_datum()).as_ref() == Some(&datum)
-        });
+        let found =
+            HeightModel::at(longitude, latitude).find(|it| it.datum().as_ref() == Some(&datum));
         Some(found.map(HeightsFrom::Model).ok_or_else(|| {
             Error::new(format!(
                 "no model is known that leads to its heights, {name}, at this place"
             ))
         }))
+    }
+
+    /// What someone names for heights at a place given in degrees: `ellipsoid`, a model such as `EGM2008`, or the EPSG code of
+    /// heights such as `5703`, for the best model that leads to them there.
+    pub fn asked(name: &str, (longitude, latitude): (f64, f64)) -> Result<HeightsFrom> {
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("ellipsoid") {
+            return Ok(HeightsFrom::Ellipsoid);
+        }
+        let there = || HeightModel::at(longitude, latitude);
+        if let Some(model) = there().find(|it| it.name.eq_ignore_ascii_case(name)) {
+            return Ok(HeightsFrom::Model(model));
+        }
+        let choices = || {
+            let names: Vec<&str> = there().map(|it| it.name.as_str()).collect();
+            format!(
+                "for this place there are {} and ellipsoid",
+                names.join(", ")
+            )
+        };
+        let code = match name.split_once(':') {
+            Some((register, code)) if register.eq_ignore_ascii_case("EPSG") => code,
+            _ => name,
+        };
+        if let Ok(code) = code.parse() {
+            let heights = Crs::from_epsg(code)?;
+            let datum = heights.vertical_datum().ok_or_else(|| {
+                Error::new(format!(
+                    "EPSG:{code}, {}, is no system of heights",
+                    heights.name
+                ))
+            })?;
+            return there()
+                .find(|it| it.datum().as_ref() == Some(&datum))
+                .map(HeightsFrom::Model)
+                .ok_or_else(|| {
+                    Error::new(format!(
+                        "no model is known that leads to {} here: {}",
+                        heights.name,
+                        choices()
+                    ))
+                });
+        }
+        let elsewhere = MODELS
+            .iter()
+            .filter(|it| it.name.eq_ignore_ascii_case(name));
+        let areas: Vec<&str> = elsewhere.map(|it| it.area.as_str()).collect();
+        Err(Error::new(match areas.is_empty() {
+            true => format!(
+                "\"{}\" is no model of heights: {}",
+                printable(name),
+                choices()
+            ),
+            false => format!(
+                "the model {name} is for {}, and these heights lie elsewhere: {}",
+                areas.join(" and "),
+                choices()
+            ),
+        }))
+    }
+
+    /// What the heights of a file count from, and what they are to count from, as [`HeightsFrom::asked`] takes them. Without
+    /// `from`, what the file names.
+    pub fn way(
+        crs: Option<&Crs>,
+        place: Option<(f64, f64)>,
+        from: Option<&str>,
+        to: &str,
+    ) -> Result<(HeightsFrom, HeightsFrom)> {
+        let crs = crs.ok_or_else(no_crs)?;
+        let place = place.ok_or_else(|| Error::new("it does not say where it lies"))?;
+        let from = match from {
+            Some(from) => HeightsFrom::asked(from, place)?,
+            None => HeightsFrom::named(crs, place).ok_or_else(|| {
+                Error::new(
+                    "it does not say what its heights count from: say so, such as ellipsoid for heights straight from a receiver",
+                )
+            })??,
+        };
+        Ok((from, HeightsFrom::asked(to, place)?))
+    }
+
+    /// The model it needs that is not on this computer yet.
+    pub fn missing(self, models: &ModelFolder) -> Option<&'static HeightModel> {
+        match self {
+            HeightsFrom::Model(model) if !models.has(model) => Some(model),
+            _ => None,
+        }
     }
 }
 
@@ -328,6 +442,11 @@ impl fmt::Display for HeightsFrom {
             HeightsFrom::Model(model) => write!(f, "{} ({})", model.heights(), model.name),
         }
     }
+}
+
+/// What is said of a file or layer that names no coordinate system.
+pub(crate) fn no_crs() -> Error {
+    Error::new("it names no coordinate system, so nobody can tell where it is: give it one first")
 }
 
 /// How far the sea lies above the ellipsoid of WGS 84 by the world's model EGM2008, at a longitude and latitude, in metres: what
@@ -549,21 +668,34 @@ impl AddedHeights {
 
 /// What to know about heights that were taken from one zero to another in this system.
 pub(crate) fn notes(crs: &Crs, from: HeightsFrom, to: HeightsFrom) -> Vec<String> {
+    let mut notes = Vec::new();
+    let counted = match from {
+        HeightsFrom::Ellipsoid => None,
+        HeightsFrom::Model(model) => model.datum(),
+    };
+    if let Some(named) = crs.heights().filter(|_| crs.vertical_datum() != counted) {
+        notes.push(format!(
+            "the file says that its heights are {named}, and they were taken for {from}"
+        ));
+    }
+    notes.extend(note_on_systems(crs, from, to));
+    notes
+}
+
+fn note_on_systems(crs: &Crs, from: HeightsFrom, to: HeightsFrom) -> Option<String> {
     let model = match (from, to) {
         (HeightsFrom::Ellipsoid, HeightsFrom::Model(model))
         | (HeightsFrom::Model(model), HeightsFrom::Ellipsoid) => model,
-        _ => return Vec::new(),
+        _ => return None,
     };
-    let Ok(of_model) = Crs::from_epsg(model.from) else {
-        return Vec::new();
-    };
+    let of_model = Crs::from_epsg(model.from).ok()?;
     match (crs.datum(), of_model.datum()) {
-        (Some(own), Some(other)) if own != other => vec![format!(
+        (Some(own), Some(other)) if own != other => Some(format!(
             "{} counts from the ellipsoid of {}, and the file is in {}. Heights above the ellipsoid are right only if the survey \
              was tied to {0}'s system or one close to it: some lie more than a metre apart",
             model.name, of_model.name, crs.name
-        )],
-        _ => Vec::new(),
+        )),
+        _ => None,
     }
 }
 
@@ -593,11 +725,7 @@ impl Raster {
         let info = self.info();
         let about = self.number_band(how.band)?;
         let metres = metres_of(about.height_unit())?;
-        let crs = (info.crs.as_ref()).ok_or_else(|| {
-            Error::new(
-                "it names no coordinate system, so nobody can tell where it is: give it one first",
-            )
-        })?;
+        let crs = info.crs.as_ref().ok_or_else(no_crs)?;
         let transform =
             (self.transform()).ok_or_else(|| Error::new("it does not say where its pixels lie"))?;
         let mut change = HeightChange::new(crs, how.from, how.to, models)?;

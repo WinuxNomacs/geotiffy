@@ -8,6 +8,7 @@ use gdal::vector::{
 };
 
 use super::{Entries, Features, Holds, ShapeKind, between, refuse_unwritten_changes};
+use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result, printable};
 use crate::job::{OnProgress, report};
@@ -43,6 +44,20 @@ impl Features {
     pub fn not_kept(&self, file: LineFile, among: Option<&[usize]>) -> Result<Vec<String>> {
         let rows = || rows(self, among);
         let mut lost = Vec::new();
+        let format = match file {
+            // Its heights count from the ellipsoid by its own rules.
+            LineFile::GeoJson => (self.info.crs.as_ref())
+                .and_then(Crs::vertical_datum)
+                .map(|_| "GeoJSON"),
+            LineFile::Shapefile => Some("a Shapefile"),
+            LineFile::GeoPackage | LineFile::Dxf => None,
+        };
+        let heights = self.info.crs.as_ref().and_then(Crs::heights);
+        if let (true, Some(format), Some(heights)) = (self.has_heights().0, format, heights) {
+            lost.push(format!(
+                "{format} has no place for what heights count from: they stay {heights}, and the file does not say so"
+            ));
+        }
         match file {
             LineFile::Dxf => {
                 return Err(Error::new(
@@ -55,11 +70,15 @@ impl Features {
                         "GeoJSON holds longitudes and latitudes, and the features do not say which coordinate system they have: choose a GeoPackage or a Shapefile",
                     ));
                 }
-                Some(crs) if crs.epsg != Some(4326) => lost.push(format!(
-                    "GeoJSON holds longitudes and latitudes of WGS 84: the corners are turned into them from {}",
-                    crs.name
-                )),
-                Some(_) => {}
+                Some(crs) => {
+                    let places = crs.without_heights().unwrap_or_else(|_| crs.clone());
+                    if places.epsg != Some(4326) {
+                        lost.push(format!(
+                            "GeoJSON holds longitudes and latitudes of WGS 84: the corners are turned into them from {}",
+                            places.name
+                        ));
+                    }
+                }
             },
             LineFile::Shapefile => {
                 let kinds = (rows().map(|feature| self.geometry_kind(feature)))
@@ -91,7 +110,9 @@ impl Features {
                     if let Entries::Text(all) = &**entries {
                         cut += rows()
                             .filter(|&feature| {
-                                all[feature].as_ref().is_some_and(|text| text.len() > SHAPEFILE_TEXT)
+                                all[feature]
+                                    .as_ref()
+                                    .is_some_and(|text| text.len() > SHAPEFILE_TEXT)
                             })
                             .count();
                     }

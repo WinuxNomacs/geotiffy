@@ -3,10 +3,13 @@
 use std::sync::OnceLock;
 
 use super::{Entries, Features, Holds};
-use crate::error::{Error, Result};
+use crate::crs::Crs;
+use crate::error::{Error, Result, printable};
 use crate::heights::{
-    AddedHeights, ConvertedHeights, HeightChange, HeightsFrom, ModelFolder, notes,
+    AddedHeights, ConvertedHeights, HeightChange, HeightsFrom, ModelFolder, no_crs, notes,
 };
+use crate::raster::foot_of;
+use crate::relief::metres;
 
 /// Where the features of a layer have their heights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,24 +21,45 @@ pub enum HeightsIn {
 }
 
 impl Features {
-    /// The same features with their heights counted from something else. Heights are in units of `metres` metres. The places
+    /// The place in the middle, as longitude and latitude in degrees, to look for models with. `None` when the layer is empty or
+    /// does not say where it is.
+    pub fn middle_in_degrees(&self) -> Option<(f64, f64)> {
+        let area = self.info.extent?;
+        let middle = (
+            (area.west + area.east) / 2.0,
+            (area.south + area.north) / 2.0,
+        );
+        let degrees = Crs::from_epsg(4326).ok()?;
+        crate::convert_points(self.info.crs.as_ref()?, &degrees, &[middle])
+            .ok()?
+            .pop()?
+    }
+
+    /// What its heights are in when nobody says otherwise: feet where its coordinate system is in feet, or else metres.
+    pub fn height_unit(&self) -> &'static str {
+        let reference = self.info.crs.as_ref().and_then(|crs| crs.reference().ok());
+        reference.as_ref().and_then(foot_of).unwrap_or("m")
+    }
+
+    /// The same features with their heights counted from something else. The heights are in `unit`, or without it in
+    /// [`Features::height_unit`]. The places
     /// stay, and so do heights above the ground. The system of the result names what heights in corners count from, where it
     /// can.
     pub fn convert_heights(
         &self,
         held: HeightsIn,
         (from, to): (HeightsFrom, HeightsFrom),
-        metres: f64,
+        unit: Option<&str>,
         models: &ModelFolder,
     ) -> Result<(Features, ConvertedHeights)> {
-        if !(metres.is_finite() && metres > 0.0) {
-            return Err(Error::new("the unit of the heights must be a length"));
-        }
-        let crs = (self.info.crs.as_ref()).ok_or_else(|| {
-            Error::new(
-                "it names no coordinate system, so nobody can tell where it is: give it one first",
-            )
+        let unit = unit.unwrap_or_else(|| self.height_unit());
+        let metres = metres(unit).ok_or_else(|| {
+            Error::new(format!(
+                "\"{}\" is not known as a unit of length, such as m or ft",
+                printable(unit)
+            ))
         })?;
+        let crs = self.info.crs.as_ref().ok_or_else(no_crs)?;
         let mut change = HeightChange::new(crs, from, to, models)?;
         let mut notes = notes(crs, from, to);
         let mut new = self.clone();
@@ -96,6 +120,10 @@ impl Features {
                         .map(|height| added.to(height, change / metres))
                         .filter(|it| it.is_finite());
                 }
+                notes.push(format!(
+                    "no file says what the heights in a column count from: name it in the name of the column, {}, or beside the file",
+                    about.name
+                ));
                 new.entries[column] = Entries::Number(heights).into();
                 new.info.columns[column].holds = Holds::Number;
             }
@@ -104,6 +132,10 @@ impl Features {
         new.info.declared = None;
         new.info.table = None;
         new.fids = Vec::new().into();
-        Ok((new, added.finish(notes)?))
+        let made = ConvertedHeights {
+            unit: Some(unit.to_owned()),
+            ..added.finish(notes)?
+        };
+        Ok((new, made))
     }
 }
