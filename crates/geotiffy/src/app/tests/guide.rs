@@ -1,6 +1,6 @@
 //! The panel "Job": the steps of each job, and that they give what the tools give that they are made of.
 
-use super::analysing::{hills, save_sums, use_tool, write_surveyed};
+use super::analysing::{click_place, hills, save_sums, use_tool, write_surveyed};
 use super::*;
 
 /// GeoJSON of two piles on the hills, with their names in the column "Name".
@@ -848,4 +848,161 @@ fn the_marks_of_a_job_belong_to_no_project_and_their_brush_to_no_other_tool() {
     window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     wait(&mut window, "nothing", is_quiet);
     assert!(app(&mut window).editing.can_undo(marks));
+}
+
+const FOR_CAD: &str = "Contours and sections for CAD";
+
+/// Opens files, and starts the job that draws contours and sections.
+fn draw_for_cad(files: &[&Path]) -> Window {
+    let mut window = open(files);
+    from_menu(&mut window, "Jobs", FOR_CAD);
+    wait(&mut window, "what will be made", is_quiet);
+    window
+}
+
+/// Presses "Write the contours", with the file that the user would choose in the dialog.
+fn write_the_contours(window: &mut Window, result: &Path) {
+    wait(window, "what the contours will be like", is_quiet);
+    assert!(is_enabled(window, "Write the contours"));
+    let context = window.ctx.clone();
+    let order = app(window).order_for(Maker::Analysis).unwrap();
+    let chosen = result.to_owned();
+    app(window).write(Maker::Analysis, order, &context, move || Ok(Some(chosen)));
+    wait(window, "the contours", is_quiet);
+}
+
+/// Draws a line across the middle of the hills, and waits for the sections across it.
+fn draw_across(window: &mut Window) {
+    for x in [501_200.0, 501_800.0] {
+        click_place(window, (x, 4_982_000.0));
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(window, "the sections", is_quiet);
+}
+
+fn found_sections(window: &mut Window) -> std::sync::Arc<super::super::sectioning::Found> {
+    let found = app(window).analysing.sectioning.found();
+    found.unwrap().clone()
+}
+
+/// The drawing of the sections that are on the map now.
+fn drawing_of_sections(window: &mut Window, result: &Path) -> String {
+    let found = found_sections(window);
+    let context = window.ctx.clone();
+    let chosen = result.to_owned();
+    app(window).write_sections(found, &context, move || Ok(Some(chosen)));
+    wait(window, "the drawing", is_quiet);
+    fs::read_to_string(result).unwrap()
+}
+
+#[test]
+fn contours_and_sections_for_cad_are_those_of_the_tools() {
+    let (folder, path) = hills();
+    let at = |name: &str| folder.path().join(name);
+    let mut window = open(&[&path]);
+    // What is chosen for the tool does not go for the job.
+    use_tool(&mut window, "map", "Contours");
+    choose(&mut window, "Lines:", "At typed heights");
+    write_in(&mut window, "Heights:", "33");
+    from_menu(&mut window, "Jobs", FOR_CAD);
+    wait(&mut window, "what will be made", is_quiet);
+    // There is one raster, so nothing is asked about it.
+    assert_eq!(open_step(&window), 2);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "map-contours.dxf");
+    write_in(&mut window, "Every:", "0");
+    window.get_by_label("The height from one line to the next has to be more than 0.");
+    assert!(!is_enabled(&window, "Write the contours"));
+    write_in(&mut window, "Every:", "50");
+    write_the_contours(&mut window, &at("job.dxf"));
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("job.dxf");
+    assert_eq!(layers(&mut window), ["job", "map"]);
+    let drawn = |name: &str| fs::read_to_string(at(name)).unwrap();
+
+    assert!(!app(&mut window).panels[CHART].is_open);
+    click(&mut window, "Draw a line");
+    window.get_by_label_contains("Click along a line on the map");
+    draw_across(&mut window);
+    assert!(app(&mut window).panels[CHART].is_open);
+    assert!(app(&mut window).sections_shown().is_some());
+    type_number(&mut window, "Every:", "100");
+    type_number(&mut window, "Width:", "300");
+    wait(&mut window, "the sections", is_quiet);
+    assert!(is_enabled(&window, "Save as DXF"));
+    let sections = drawing_of_sections(&mut window, &at("job-sections.dxf"));
+    assert!(sections.contains("Section 2 at 100"));
+
+    // The same by hand.
+    use_tool(&mut window, "map", "Contours");
+    choose(&mut window, "Lines:", "At equal distances");
+    write_in(&mut window, "Every:", "50");
+    choose(&mut window, "File:", "DXF, for CAD");
+    make(&mut window, Maker::Analysis, &at("tool.dxf"));
+    assert!(drawn("job.dxf") == drawn("tool.dxf"));
+    let of_job = found_sections(&mut window);
+    use_tool(&mut window, "map", "Sections across a line");
+    wait(&mut window, "the sections", is_quiet);
+    let by_hand = found_sections(&mut window);
+    assert!(by_hand.asked == of_job.asked);
+    let by_hand = drawing_of_sections(&mut window, &at("tool-sections.dxf"));
+    assert!(by_hand == sections);
+}
+
+#[test]
+fn sections_for_cad_are_drawn_without_contours_and_the_chart_goes_with_them() {
+    let (folder, path) = hills();
+    let mut window = draw_for_cad(&[&path]);
+    click(&mut window, "Go on without contours");
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("Left out");
+    click(&mut window, "Draw a line");
+    draw_across(&mut window);
+    assert!(app(&mut window).panels[CHART].is_open);
+    // The line is there again after another step, with its chart.
+    click(&mut window, "Step 2: The contours");
+    window.run_steps(2);
+    assert!(!app(&mut window).panels[CHART].is_open);
+    assert!(app(&mut window).sections_shown().is_none());
+    click(&mut window, "Go on");
+    window.run_steps(2);
+    assert!(app(&mut window).panels[CHART].is_open);
+    from_menu(&mut window, "Jobs", FOR_CAD);
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 3);
+    assert!(app(&mut window).panels[CHART].is_open);
+
+    // They can still be written.
+    click(&mut window, "Step 2: The contours");
+    write_the_contours(&mut window, &folder.path().join("late.dxf"));
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("late.dxf");
+}
+
+#[test]
+fn the_job_for_cad_keeps_its_ground_when_a_layer_is_added_and_asks_again_for_another() {
+    let (folder, path) = hills();
+    let site = folder.path().join("site.tif");
+    write_site(&site);
+    let mut window = draw_for_cad(&[&path]);
+    write_the_contours(&mut window, &folder.path().join("lines.dxf"));
+    app(&mut window).waiting.push_back(site);
+    wait(&mut window, "the site", is_quiet);
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("lines.dxf");
+    click(&mut window, "Step 1: The ground");
+    click(&mut window, "Ground site");
+    // The contours are not of this one.
+    assert_eq!(open_step(&window), 2);
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "site-contours.dxf");
+    // Those that another job has written are not its answer.
+    from_menu(&mut window, "Jobs", "Clean to bare ground");
+    window.run_steps(2);
+    app(&mut window).guide.made(Some(Path::new("other.tif")));
+    from_menu(&mut window, "Jobs", FOR_CAD);
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 2);
 }

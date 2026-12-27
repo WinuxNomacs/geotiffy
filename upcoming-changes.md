@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; of [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground" is built, and CAD and the page for the client are next): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; of [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground" and "Contours and sections for CAD" are built, and the page for the client is next): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1471,7 +1471,10 @@ are drawn of the bare ground, and the page shows them.
   `command_line.rs` and `test_tools.py`; the job in `app/guide/ground.rs`, with tests in `app/tests/guide.rs`. 5 clicks and one file to name instead of
   12 clicks and two (`jobs.ps1 -Job ground`), and 100 million pixels are written in 13 seconds. What is filled is not smoothed unless asked:
   its seams hardly show. A surface that is live, has edits that are not saved or is one of several in its file is refused, with what to do.
-- Next: item 2, contours and sections for CAD.
+- *Item 2, "Contours and sections for CAD":* built, in `app/guide/cad.rs`, with tests in `app/tests/guide.rs`. 8 clicks instead of 12 (`jobs.ps1 -Job cad`), and no
+  field. The settings of contours are a form of their own (`ContourForm` in `computing.rs`), so that what is typed in the tool does not reach the job.
+  Contours can be left out, and the size of the pixels, for smoother lines, is under "More". The chart of the sections opens and goes with its step.
+- Next: item 3, a page to print.
 
 ### How it is judged
 

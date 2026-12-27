@@ -157,6 +157,8 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
   count. Areas, such as the parts of a site, get numbers of their own.
 - "Clean to bare ground": the surface without the buildings, trees and machines on it. What is found is red on the map, to correct with a
   brush, and the ground there is filled from around or left without data.
+- "Contours and sections for CAD": contour lines every so many metres, as a DXF drawing or another file, and then, when wanted, sections
+  square to a line drawn on the map, such as the middle of a road, as a DXF drawing or a table.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in

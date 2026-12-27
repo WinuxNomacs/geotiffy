@@ -44,8 +44,8 @@ try {
       foreach($at in @(@(0.47,0.385),@(0.53,0.385),@(0.47,0.425),@(0.53,0.425))){ $to=At $at[0] $at[1]; M $to.X $to.Y; Start-Sleep 1 }
       [Shot]::Save($h,"$Out\painted.png"); P 'Go on'; P 'Write the ground'; Name-It 'Write to a file' 'result' 5 }
     'cad' {
-      Tool 'june' 'Contours'; C 'File:' 'DXF, for CAD'; P 'Write to a file'; Name-It 'Write to a file' 'contours' 5
-      C 'Tool:' 'Sections across a line'; $from=At 0.3 0.5; M $from.X $from.Y; $to=At 0.7 0.5; M $to.X $to.Y; [Shot]::Key($h,0x0D); $script:clicks++; Start-Sleep 4
+      P 'Jobs'; P 'Contours and sections for CAD' 3; [Shot]::Save($h,"$Out\asked.png"); P 'Write the contours'; Name-It 'Write to a file' 'contours' 5
+      P 'Draw a line'; [Shot]::Save($h,"$Out\written.png"); $from=At 0.3 0.5; M $from.X $from.Y; $to=At 0.7 0.5; M $to.X $to.Y; [Shot]::Key($h,0x0D); $script:clicks++; Start-Sleep 4
       P 'Save as DXF'; Name-It 'Save as DXF' 'result' }
     'page' {
       P 'Layouts'; P 'Add' 3

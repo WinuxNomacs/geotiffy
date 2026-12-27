@@ -2,6 +2,7 @@
 //! folded with their answers. A job is made of the tools of the panel "Analyse", and holds no raster logic.
 
 mod accuracy;
+mod cad;
 mod ground;
 mod stockpiles;
 mod surveys;
@@ -20,6 +21,7 @@ use super::polygon_choice::{PolygonLayer, Unread};
 use super::sources::Candidate;
 use super::summing::Summing;
 use accuracy::Accuracy;
+use cad::ForCad;
 use ground::CleanGround;
 use stockpiles::Stockpiles;
 use surveys::TwoSurveys;
@@ -30,14 +32,16 @@ pub enum SurveyJob {
     Stockpiles,
     Surveys,
     Ground,
+    Cad,
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 4] = [
+    pub const ALL: [SurveyJob; 5] = [
         SurveyJob::Accuracy,
         SurveyJob::Stockpiles,
         SurveyJob::Surveys,
         SurveyJob::Ground,
+        SurveyJob::Cad,
     ];
 
     pub fn name(self) -> &'static str {
@@ -46,6 +50,7 @@ impl SurveyJob {
             SurveyJob::Stockpiles => "Measure stockpiles",
             SurveyJob::Surveys => "Compare two surveys",
             SurveyJob::Ground => "Clean to bare ground",
+            SurveyJob::Cad => "Contours and sections for CAD",
         }
     }
 
@@ -62,6 +67,9 @@ impl SurveyJob {
             }
             SurveyJob::Ground => {
                 "The ground without the buildings, trees and machines on it, from the surface of a flight"
+            }
+            SurveyJob::Cad => {
+                "Contour lines of the ground, and sections across a line, as DXF drawings or other files"
             }
         }
     }
@@ -86,6 +94,7 @@ pub struct Guide {
     stockpiles: Stockpiles,
     surveys: TwoSurveys,
     ground: CleanGround,
+    cad: ForCad,
 }
 
 impl Guide {
@@ -97,6 +106,7 @@ impl Guide {
             stockpiles: Stockpiles::default(),
             surveys: TwoSurveys::default(),
             ground: CleanGround::default(),
+            cad: ForCad::default(),
         }
     }
 
@@ -104,6 +114,8 @@ impl Guide {
     pub fn start(&mut self, job: SurveyJob) {
         self.job = Some(job);
         self.steps = Steps::default();
+        // The chart is closed then.
+        self.cad.has_chart = false;
     }
 
     /// The user opened a file, perhaps since a step asked for one.
@@ -120,6 +132,7 @@ impl Guide {
             Some(SurveyJob::Stockpiles) => self.stockpiles.opened(layer, is_raster),
             Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
             Some(SurveyJob::Ground) => self.ground.opened(layer, is_raster),
+            Some(SurveyJob::Cad) => self.cad.opened(layer, is_raster),
             None => false,
         };
         if is_answer {
@@ -137,6 +150,9 @@ impl Guide {
     /// that the user is not told where it is.
     pub fn made(&mut self, file: Option<&Path>) -> bool {
         self.surveys.made(file);
+        if self.cad.made(file) && self.job == Some(SurveyJob::Cad) {
+            self.steps.go_on();
+        }
         self.ground.made(file)
     }
 
@@ -184,6 +200,7 @@ impl Guide {
     pub fn rest(&mut self) {
         self.surveys.rest();
         self.ground.rest();
+        self.cad.rest();
     }
 
     /// Geotiffy closes, or a project is opened.
@@ -204,6 +221,7 @@ impl Guide {
             Some(SurveyJob::Stockpiles) => self.stockpiles.asks_for_file = true,
             Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
             Some(SurveyJob::Ground) => self.ground.asks_for_file = true,
+            Some(SurveyJob::Cad) => self.cad.asks_for_file = true,
             None => {}
         }
     }
@@ -220,11 +238,15 @@ impl Guide {
         if let Some(job) = self.job {
             ui.strong(job.name());
         }
+        let is_writing = analysing.computing.making.writing.is_some();
         if self.job != Some(SurveyJob::Ground) {
             self.ground.stop_correcting();
-            if analysing.computing.making.writing.is_none() {
+            if !is_writing {
                 self.ground.rest();
             }
+        }
+        if self.job != Some(SurveyJob::Cad) && !is_writing {
+            self.cad.rest();
         }
         let steps = &mut self.steps;
         let mut brush = None;
@@ -238,6 +260,7 @@ impl Guide {
                 let tools = (analysing, &*editing);
                 brush = (self.ground).show(ui, steps, tools, blocked, around, actions);
             }
+            Some(SurveyJob::Cad) => self.cad.show(ui, steps, analysing, around, actions),
             None => {
                 ui.weak("Choose a job:");
                 if let Some(job) = choose(ui) {
