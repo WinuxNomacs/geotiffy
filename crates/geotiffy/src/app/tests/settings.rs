@@ -328,6 +328,10 @@ fn the_look_is_chosen_in_settings_and_the_page_fits_a_small_window_at_any_size()
         assert!(page.contains_rect(place), "{text}: {place:?} in {page:?}");
     }
     // It scrolls to what is further down.
+    window.get_by_label("Close").scroll_to_me();
+    window.run_steps(20);
+    let place = window.get_by_label("Close").rect();
+    assert!(page.contains_rect(place), "{place:?} in {page:?}");
     click(&mut window, "Close");
     assert!(!app(&mut window).settings_page);
 }

@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(length_in_both(5.0, f64::ceil), "5 m (16.41 ft)");
         assert_eq!(length_in_both(5.0, f64::floor), "5 m (16.4 ft)");
         assert_eq!(length_in_both(0.3048, f64::ceil), "0.3048 m (1 ft)");
-        assert_eq!(length_in_both(3.048, f64::floor), "3.048 m (10 ft)");
+        assert_eq!(length_in_both(2.1336, f64::floor), "2.1336 m (7 ft)");
     }
 
     #[test]
