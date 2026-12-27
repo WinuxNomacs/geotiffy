@@ -159,6 +159,9 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
   brush, and the ground there is filled from around or left without data.
 - "Contours and sections for CAD": contour lines every so many metres, as a DXF drawing or another file, and then, when wanted, sections
   square to a line drawn on the map, such as the middle of a road, as a DXF drawing or a table.
+- "Make a page to print": the map as it is seen, or the whole of a layer, with a title, a line for the client and the site, a legend, a scale bar, a
+  north arrow, the scale and the coordinate system. The paper and a round scale are chosen for it and can be changed. It is saved as a PDF,
+  or opened in "Layouts" to move things or add a logo. Paper and units go by the region of the system: Letter and feet in the United States.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in

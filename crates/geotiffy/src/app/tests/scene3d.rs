@@ -3,7 +3,9 @@ use egui_kittest::wgpu::WgpuTestRenderer;
 
 use test_files::tile_server::TileServer;
 
+use super::guide::{TO_PRINT, back_to_the_job, is_all_of_the_hills, map_of, page_in_layouts};
 use super::*;
+use geotiffy_core::MapPlace;
 
 fn hills() -> (TempDir, PathBuf) {
     file(|path| test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0)))
@@ -1539,4 +1541,28 @@ fn drag_at(window: &mut Window, from: egui::Pos2, button: PointerButton, by: egu
     }
     window.event(press(from + by, false));
     window.run_steps(2);
+}
+
+#[test]
+fn a_page_to_print_of_a_map_in_3d_has_no_scale_and_one_of_a_layer_has() {
+    let (_folder, mut window) = hills_in_3d();
+    from_menu(&mut window, "Jobs", TO_PRINT);
+    click(&mut window, "Go on");
+    click(&mut window, "Step 3: The paper");
+    window.get_by_label("The map is seen in 3D, which has no scale.");
+    click(&mut window, "Go on");
+    let layout = page_in_layouts(&mut window);
+    assert_eq!(map_of(&layout).place, MapPlace::View(1));
+    assert!(
+        !layout
+            .items
+            .iter()
+            .any(|it| it.content.kind() == "scale bar")
+    );
+    back_to_the_job(&mut window);
+    click(&mut window, "Step 1: What it shows");
+    click(&mut window, "All of map");
+    let layout = page_in_layouts(&mut window);
+    assert!(is_all_of_the_hills(&map_of(&layout)));
+    assert!(map_of(&layout).scale.is_some());
 }

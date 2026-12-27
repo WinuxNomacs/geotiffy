@@ -1008,6 +1008,53 @@ impl App {
             return;
         }
         let layout = project.arranged.layouts.swap_remove(place);
+        self.print_to_file(
+            context,
+            (project, layout),
+            (dots, jpeg),
+            (page, replace),
+            ask,
+        );
+    }
+
+    /// Prints a page that is no layout of the map into a PDF file, as good as it gets.
+    pub(super) fn export_page(
+        &mut self,
+        layout: PrintLayout,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let project = self.current_project();
+        // A page that was just made leaves out no layer, so it names none.
+        let layout = layout.with_layers(|_| None);
+        let how = (geotiffy_core::USUAL_DOTS_PER_INCH, None);
+        self.print_to_file(context, (project, layout), how, (None, false), ask);
+    }
+
+    /// Adds a page to the layouts, and shows it.
+    pub(super) fn open_page(&mut self, mut layout: PrintLayout) {
+        if self.layouts.len() >= geotiffy_core::MOST_LAYOUTS {
+            return (self.messages).push("The map has as many layouts as it can hold.".into());
+        }
+        let base = super::guide::file_name(&layout).to_owned();
+        layout.name = free_name(&self.layouts, &base);
+        self.designer.chosen = self.layouts.len();
+        self.designer.item = None;
+        self.designer.is_open = true;
+        self.designer.page.fit();
+        // The page needs the room.
+        self.panels[super::JOB].is_open = false;
+        self.layouts.push(layout);
+    }
+
+    fn print_to_file(
+        &mut self,
+        context: &egui::Context,
+        (project, layout): (geotiffy_core::Project, geotiffy_core::ProjectLayout),
+        (dots, jpeg): (u32, Option<u8>),
+        (page, replace): (previews::OnPage, bool),
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
         let printer = self.printer();
         let project_file = self.project.as_ref().map(|current| current.file.clone());
         let project = Arc::new(project);

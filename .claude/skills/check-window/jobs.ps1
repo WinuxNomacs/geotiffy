@@ -48,12 +48,8 @@ try {
       P 'Draw a line'; [Shot]::Save($h,"$Out\written.png"); $from=At 0.3 0.5; M $from.X $from.Y; $to=At 0.7 0.5; M $to.X $to.Y; [Shot]::Key($h,0x0D); $script:clicks++; Start-Sleep 4
       P 'Save as DXF'; Name-It 'Save as DXF' 'result' }
     'page' {
-      P 'Layouts'; P 'Add' 3
-      foreach($i in @(@('Legend',0.8,0.6),@('Scale bar',0.2,0.9),@('North arrow',0.9,0.15),@('Text',0.4,0.1))){
-        P $i[0]; $r=(Find 'The page').Current.BoundingRectangle; $width=[Math]::Min($r.Width-72,($r.Height-72)*297/210); $height=$width*210/297
-        $at=[Shot]::Inside($h,[int]($r.X+($r.Width-$width)/2+$width*$i[1]),[int]($r.Y+($r.Height-$height)/2+$height*$i[2])); M $at.X $at.Y; Start-Sleep 1 }
-      $script:fields++ # The words of the title, which the script does not type.
-      P 'Export'; P "Export$([char]0x2026)"; Name-It 'Export the layout' 'result' 5 }
+      P 'Jobs'; P 'Make a page to print' 2; [Shot]::Save($h,"$Out\asked.png"); P 'Go on'; [Shot]::Save($h,"$Out\page.png")
+      P 'Save as PDF'; Name-It 'Save as PDF' 'result' 5; P 'Step 3: The paper'; [Shot]::Save($h,"$Out\paper.png"); P 'Go on'; P 'Open in Layouts' 4; $script:clicks-=3 }
     default { throw "no job $Job" } }
   [Shot]::Save($h,"$Out\end.png")
   "$Job`: $clicks clicks, $fields fields, $named files named; result: $((Get-ChildItem $Out -Filter 'result*').Name -join ', ')"

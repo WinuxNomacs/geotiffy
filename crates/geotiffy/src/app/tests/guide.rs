@@ -2,6 +2,7 @@
 
 use super::analysing::{click_place, hills, save_sums, use_tool, write_surveyed};
 use super::*;
+use geotiffy_core::{ItemContent, MapPlace, Paper, PrintLayout};
 
 /// GeoJSON of two piles on the hills, with their names in the column "Name".
 fn write_piles(path: &Path) {
@@ -26,7 +27,7 @@ fn step(number: usize) -> String {
 }
 
 /// The step that is open.
-fn open_step(window: &Window) -> usize {
+pub(super) fn open_step(window: &Window) -> usize {
     let steps = window.query_all_by_role(egui::Role::Button);
     let steps =
         steps.filter(|it| it.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True));
@@ -1005,4 +1006,205 @@ fn the_job_for_cad_keeps_its_ground_when_a_layer_is_added_and_asks_again_for_ano
     from_menu(&mut window, "Jobs", FOR_CAD);
     window.run_steps(2);
     assert_eq!(open_step(&window), 2);
+}
+
+pub(super) const TO_PRINT: &str = "Make a page to print";
+
+/// Opens the page of the job in "Layouts", and returns it.
+pub(super) fn page_in_layouts(window: &mut Window) -> PrintLayout {
+    click(window, "Open in Layouts");
+    window.run_steps(2);
+    assert!(app(window).designer.is_open);
+    wait(window, "the previews", is_quiet);
+    app(window).layouts.last().unwrap().clone()
+}
+
+/// Leaves "Layouts", and goes on with the job.
+pub(super) fn back_to_the_job(window: &mut Window) {
+    assert!(!app(window).panels[JOB].is_open);
+    app(window).designer.is_open = false;
+    window.run_steps(2);
+    from_menu(window, "Jobs", TO_PRINT);
+    // What was done of it is still done.
+    assert_eq!(open_step(window), 4);
+}
+
+pub(super) fn map_of(layout: &PrintLayout) -> geotiffy_core::MapItem {
+    let map = (layout.items.iter()).find_map(|item| match &item.content {
+        ItemContent::Map(map) => Some(map.clone()),
+        _ => None,
+    });
+    map.unwrap()
+}
+
+fn texts(layout: &PrintLayout) -> Vec<&str> {
+    let texts = layout.items.iter().filter_map(|item| match &item.content {
+        ItemContent::Text(text) => Some(text.text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+/// Whether what a map item shows is the area of the hills.
+pub(super) fn is_all_of_the_hills(map: &geotiffy_core::MapItem) -> bool {
+    let MapPlace::Area {
+        west,
+        south,
+        east,
+        north,
+    } = map.place
+    else {
+        return false;
+    };
+    let hills = [500_000.0, 4_981_000.0, 503_000.0, 4_983_000.0];
+    let found = [west, south, east, north];
+    found
+        .iter()
+        .zip(hills)
+        .all(|(one, other)| (one - other).abs() < 0.01)
+}
+
+#[test]
+fn a_page_to_print_shows_what_is_seen_at_a_round_scale_and_is_saved_as_its_layout_prints() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    from_menu(&mut window, "Jobs", TO_PRINT);
+    // What it shows needs no answer, and what it says has one to begin with.
+    assert_eq!(open_step(&window), 2);
+    window.get_by_label("The map as it is seen now");
+    write_in(&mut window, "Below it:", "For the client");
+    click(&mut window, "Go on");
+    assert_eq!(open_step(&window), 4);
+    window.get_by_label("map, For the client");
+    let context = window.ctx.clone();
+    let view = &app(&mut window).here;
+    let seen = view.view.unwrap().area(view.canvas);
+    let layout = page_in_layouts(&mut window);
+    assert_eq!(layout.name, "map");
+    assert_eq!(layout.page.paper, Paper::A4);
+    let map = map_of(&layout);
+    let MapPlace::Area { west, east, .. } = map.place else {
+        panic!("{:?}", map.place);
+    };
+    assert_eq!((west, east), (seen.west, seen.east));
+    // All that is seen fits, at the next scale that people use.
+    let scale = map.scale.unwrap();
+    assert!(
+        [10_000.0, 20_000.0, 25_000.0, 50_000.0].contains(&scale),
+        "{scale}"
+    );
+    let item = &layout.items[0];
+    assert!(seen.width() <= item.width / 1000.0 * scale * 1.001);
+    let texts = texts(&layout);
+    assert_eq!(
+        texts,
+        ["map", "For the client", "Scale {scale}\n{crs}\n{date}"]
+    );
+    wait(&mut window, "the previews", is_quiet);
+    assert!(app(&mut window).messages.is_empty());
+
+    // The page is saved without being a layout of the map, and is the one that "Layouts" exports.
+    let export = |window: &mut Window, is_page: bool| {
+        let file = folder.path().join(format!("{is_page}.pdf"));
+        let chosen = file.clone();
+        let ask = move || Ok(Some(chosen));
+        match is_page {
+            true => app(window).export_page(layout.clone(), &context, ask),
+            false => app(window).export_layout_as(&context, (300, None), (None, false), ask),
+        }
+        wait(window, "the page", is_quiet);
+        let told = app(window).messages.pop().unwrap();
+        assert!(
+            told.starts_with("Saved ") && !told.contains("Left out"),
+            "{told}"
+        );
+        fs::read(file).unwrap()
+    };
+    let by_layouts = export(&mut window, false);
+    app(&mut window).layouts.clear();
+    let by_job = export(&mut window, true);
+    assert!(by_job == by_layouts);
+    assert!(app(&mut window).layouts.is_empty());
+}
+
+#[test]
+fn a_page_to_print_shows_a_whole_layer_on_the_paper_and_at_the_scale_that_are_chosen() {
+    let (folder, path) = hills();
+    let site = folder.path().join("site.tif");
+    write_site(&site);
+    let mut window = open(&[&path, &site]);
+    from_menu(&mut window, "Jobs", TO_PRINT);
+    click(&mut window, "Step 1: What it shows");
+    click(&mut window, "All of map");
+    assert_eq!(open_step(&window), 2);
+    write_in(&mut window, "Title:", "The hills");
+    click(&mut window, "Go on");
+    // The way round that they fill better.
+    window.get_by_label("A4 across, 1:20000");
+    click(&mut window, "Step 3: The paper");
+    // 3 km by 2 km: across they are 1:15000 on 200 mm.
+    window.get_by_value("Round, 1:20000");
+    choose(&mut window, "Paper:", "A3");
+    click(&mut window, "Upright");
+    choose(&mut window, "Scale:", "Of my own");
+    type_number(&mut window, "Scale 1:", "5000");
+    window.get_by_label_contains("Not all of it fits at this scale");
+    type_number(&mut window, "Scale 1:", "30000");
+    assert!(
+        window
+            .query_by_label_contains("Not all of it fits")
+            .is_none()
+    );
+    click(&mut window, "Go on");
+    window.get_by_label("A3 upright, 1:30000");
+    let layout = page_in_layouts(&mut window);
+    assert_eq!(
+        (layout.page.paper, layout.page.landscape),
+        (Paper::A3, false)
+    );
+    assert_eq!(layout.name, "The hills");
+    let map = map_of(&layout);
+    assert!(is_all_of_the_hills(&map), "{map:?}");
+    assert_eq!(map.scale, Some(30_000.0));
+
+    // As large as it fits needs no number. A second page of the same name gets one of its own.
+    back_to_the_job(&mut window);
+    click(&mut window, "Step 3: The paper");
+    choose(&mut window, "Scale:", "As large as it fits");
+    click(&mut window, "Go on");
+    let layout = page_in_layouts(&mut window);
+    assert_eq!(
+        (map_of(&layout).scale, layout.name.as_str()),
+        (None, "The hills 2")
+    );
+
+    // Without the layer, it is what is seen again.
+    back_to_the_job(&mut window);
+    let layer = (app(&mut window).map.layers().iter())
+        .find(|it| it.name == "map")
+        .unwrap()
+        .id();
+    app(&mut window).remove(layer);
+    window.run_steps(2);
+    window.get_by_label("The map as it is seen now");
+}
+
+#[test]
+fn a_page_to_print_starts_on_an_empty_map_and_shows_the_file_that_is_opened_for_it() {
+    let (folder, path) = hills();
+    let piles = folder.path().join("piles.geojson");
+    write_piles(&piles);
+    let mut window = window();
+    click(&mut window, TO_PRINT);
+    assert_eq!(open_step(&window), 1);
+    window.get_by_label("The map is empty.");
+    app(&mut window).guide.ask_for_file();
+    app(&mut window).waiting.push_back(piles);
+    wait(&mut window, "the piles", is_quiet);
+    assert_eq!(open_step(&window), 2);
+    window.get_by_label("All of piles");
+    // What is opened later is not asked for.
+    app(&mut window).waiting.push_back(path);
+    wait(&mut window, "the hills", is_quiet);
+    window.get_by_label("All of piles");
 }

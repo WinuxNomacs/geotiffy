@@ -10,7 +10,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools
   "Check against points", "Volume" and "Cut and fill" do, which save the same reports. "Clean to bare ground" finds what stands on a surface,
   shows it in red to correct with a brush, and writes the ground without it. "Contours and sections for CAD" writes contour lines and then
-  sections across a drawn line, as DXF drawings. More jobs are to follow.
+  sections across a drawn line, as DXF drawings. "Make a page to print" puts the map on a page with its title, legend, scale bar and
+  north arrow, at a round scale, and saves it as a PDF or opens it in "Layouts".
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under
