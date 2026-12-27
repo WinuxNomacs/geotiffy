@@ -152,6 +152,12 @@ def test_a_surface_is_sampled_and_checked_at_points(hills, tmp_path):
     assert "The RMSE is 2, more than the 1.5 allowed." in html and "survey.csv" in html
     with pytest.raises(geotiffy.Error, match="exists"):
         raster.sample(table, report=report)
+    raster.sample(table, report=report, allowed=1.5, units="us", overwrite=True)
+    assert "The RMSE is 6.562 ft, more than the 4.921 ft allowed." in report.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="units are those of the report"):
+        raster.sample(table, units="us")
+    with pytest.raises(ValueError, match="metric or us"):
+        raster.sample(table, report=report, units="feet", overwrite=True)
     raster.sample([(500055, 4982977.5, 10.0)], report=report, overwrite=True)
     assert "points given by a script" in report.read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="allowed is for the report"):
@@ -368,6 +374,11 @@ def test_volumes_give_tonnes_from_a_density_and_write_a_report_of_the_piles(tmp_
         raster.volumes(tmp_path / "places.geojson", base="plane", report=report)
     raster.volumes(tmp_path / "places.geojson", base="plane", report=report, overwrite=True)
     assert "Level 50" not in report.read_text(encoding="utf-8")
+    piles = tmp_path / "places.geojson"
+    again = raster.volumes(piles, 50, name="name", density=1.6, report=report, units="us", overwrite=True)
+    assert again == [heap, pit]
+    html = report.read_text(encoding="utf-8")
+    assert "yd³" in html and "Tons at 1.348" in html and "m³" not in html
     one = tmp_path / "one.htm"
     raster.volume(base="mean", outline=outline, report=one)
     assert one.read_text(encoding="utf-8").count("data:image/png;base64,") == 1

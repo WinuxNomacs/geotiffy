@@ -141,8 +141,6 @@ fn sections_and_streams_take_and_tell_units_of_the_united_states() {
     let mut window = open_in_feet(&[&path]);
     analyse(&mut window, "map");
     choose(&mut window, "Tool:", "Sections across a line");
-    type_number(&mut window, "Every:", "100");
-    type_number(&mut window, "Width:", "200");
     let centre = app(&mut window).here.view.unwrap().centre;
     for east in [-300.0, 300.0] {
         click_place(&mut window, (centre.0 + east, centre.1));
@@ -150,7 +148,12 @@ fn sections_and_streams_take_and_tell_units_of_the_united_states() {
     window.key_press(Key::Enter);
     window.run_steps(2);
     wait(&mut window, "the sections", is_quiet);
+    // A tenth of the line, rounded down in feet.
     window.get_by_label_contains("sections 100 ft apart and 200 ft wide, along a line 19");
+    type_number(&mut window, "Every:", "150");
+    type_number(&mut window, "Width:", "80");
+    wait(&mut window, "the sections", is_quiet);
+    window.get_by_label_contains("sections 150 ft apart and 80 ft wide, along a line 19");
     let found = app(&mut window)
         .analysing
         .sectioning
@@ -158,7 +161,7 @@ fn sections_and_streams_take_and_tell_units_of_the_united_states() {
         .unwrap()
         .clone();
     let along: Vec<f64> = found.sections.list.iter().map(|it| it.along).collect();
-    assert!((along[2] - along[1] - 30.48).abs() < 1e-6, "{along:?}");
+    assert!((along[2] - along[1] - 45.72).abs() < 1e-6, "{along:?}");
 }
 
 #[test]

@@ -12,7 +12,7 @@ use geotiffy_core::{
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
-use crate::output::{self, number};
+use crate::output::{self, Units, number};
 use crate::progress::Progress;
 use crate::table::HowToRead;
 
@@ -48,6 +48,9 @@ pub struct Arguments {
     /// The largest RMSE that is allowed, in the unit of the surface: the report says whether it is met
     #[arg(long, value_name = "RMSE", requires = "report")]
     allowed: Option<f64>,
+    /// What the report shows sizes in. Without it, metric, with heights in the unit of the file
+    #[arg(long, value_enum, value_name = "UNITS", requires = "report")]
+    units: Option<Units>,
     /// Replace the report if it exists
     #[arg(long, requires = "report")]
     overwrite: bool,
@@ -89,7 +92,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if let Some(file) = &arguments.report {
         let name = arguments.points.file_name().unwrap_or_default();
         let report = placed.accuracy_report(&AccuracyReport {
-            units: None,
+            units: arguments.units.map(Into::into),
             check: &check,
             band: arguments.band,
             points: &name.to_string_lossy(),

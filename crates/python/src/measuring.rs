@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 
 use geotiffy_core::{
-    AccuracyReport, Base, ChangeReport, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet,
-    Outlines, PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift,
-    Sighting, StockpileReport, SurveyedPoints, Values, ZoneName, Zones,
+    AccuracyReport, Base, ChangeReport, CutAndFill, Features, Filling, FlowFiles, Hint, Measures,
+    Outlet, Outlines, PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing,
+    Shift, Sighting, StockpileReport, SurveyedPoints, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -19,6 +19,18 @@ use crate::raster::{Named, Opened, Raster, Source};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
+
+/// The file of a report, whether it may replace one, and the name of what it shows sizes in.
+type ReportAsked = (PathBuf, bool, Option<String>);
+
+fn asked_report(
+    (file, overwrite, units): ReportAsked,
+) -> PyResult<(PathBuf, bool, Option<Measures>)> {
+    let units = (units.as_deref())
+        .map(|name| Measures::of_name(name).ok_or_else(|| unknown("units", name, "metric or us")))
+        .transpose()?;
+    Ok((file, overwrite, units))
+}
 
 /// What a surface is moved by to lie on another.
 #[derive(IntoPyObject)]
@@ -112,9 +124,10 @@ pub fn cut_and_fill(
     before_band: usize,
     ignore_below: f64,
     polygons: Option<(PathBuf, Option<String>, Option<String>)>,
-    report: Option<(PathBuf, bool)>,
+    report: Option<ReportAsked>,
     progress: Progress,
 ) -> PyResult<(CutAndFilled, Vec<(String, CutAndFilled)>)> {
+    let report = report.map(asked_report).transpose()?;
     let before = before.source(py)?;
     let polygon_file = polygons.as_ref().map(|(file, ..)| file.clone());
     raster.open.with(py, |open| {
@@ -141,9 +154,9 @@ pub fn cut_and_fill(
                 )?,
                 None => Vec::new(),
             };
-            if let Some((file, overwrite)) = &report {
+            if let Some((file, overwrite, units)) = &report {
                 let asked = ChangeReport {
-                    units: None,
+                    units: *units,
                     band,
                     before: &before,
                     before_band,
@@ -382,7 +395,7 @@ pub struct SampledHint {
 
 /// Points from a file, with how a table is read and the layer of a file that holds several, or else given by their places.
 #[pyfunction]
-#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, report=None, progress=None))]
+#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, report=None, allowed=None, progress=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn sample(
     py: Python,
@@ -393,9 +406,11 @@ pub fn sample(
     layer: Option<String>,
     places: Option<Vec<(f64, f64, Option<f64>)>>,
     crs: Option<String>,
-    report: Option<(PathBuf, bool, Option<f64>)>,
+    report: Option<ReportAsked>,
+    allowed: Option<f64>,
     progress: Progress,
 ) -> PyResult<Sampled> {
+    let report = report.map(asked_report).transpose()?;
     let crs = read(crs)?;
     let features = match &file {
         None => None,
@@ -417,17 +432,17 @@ pub fn sample(
         let placed = open.on_map(None).map_err(failed)?;
         job::run(progress, |on_progress| {
             let check = placed.check(band, &points, on_progress)?;
-            if let Some((written, overwrite, allowed)) = &report {
+            if let Some((written, overwrite, units)) = &report {
                 let name = file.as_ref().and_then(|file| file.file_name());
                 let name = name.map(|name| name.to_string_lossy().into_owned());
                 let own = features.as_ref().and_then(|it| it.info().crs.as_ref());
                 let report = placed.accuracy_report(&AccuracyReport {
-                    units: None,
+                    units: *units,
                     check: &check,
                     band,
                     points: name.as_deref().unwrap_or("points given by a script"),
                     points_crs: own.or(crs.as_ref()),
-                    allowed: *allowed,
+                    allowed,
                 })?;
                 let mut sources = vec![placed.raster().info().path.as_path()];
                 sources.extend(file.as_deref());
@@ -680,7 +695,7 @@ pub fn volumes(
     polygons: Option<(PathBuf, Option<String>, Option<String>)>,
     outline: Option<(Corners, Option<String>)>,
     density: Option<f64>,
-    report: Option<(PathBuf, bool)>,
+    report: Option<ReportAsked>,
     progress: Progress,
 ) -> PyResult<Vec<Volume>> {
     if let Some(density) = density
@@ -695,6 +710,7 @@ pub fn volumes(
             "a report is of the piles inside an outline or polygons, and there are none",
         ));
     }
+    let report = report.map(asked_report).transpose()?;
     let polygon_file = polygons.as_ref().map(|(file, ..)| file.clone());
     let (other, rim) = match &against {
         Against::Raster(other, band) => (Some((other.source(py)?, *band)), None),
@@ -728,10 +744,11 @@ pub fn volumes(
                 on_progress(done * share)
             })?;
             let weighable = density.is_none() || found.in_metres;
-            if let (Some((file, overwrite)), Some(outlines), true) = (&report, &outlines, weighable)
+            if let (Some((file, overwrite, units)), Some(outlines), true) =
+                (&report, &outlines, weighable)
             {
                 let asked = StockpileReport {
-                    units: None,
+                    units: *units,
                     band,
                     chosen: Some(&base),
                     density,

@@ -28,6 +28,8 @@ pub struct Asked {
     /// On the ground. `None` while the user has not chosen it: then it comes from the length of the line.
     pub every: Option<f64>,
     pub width: Option<f64>,
+    /// How many metres one of the unit is in which a distance that is not chosen is a round number. 1 when it is chosen.
+    pub round_in: f64,
     /// The earlier surface and the later, by their place in `sources`, when two are compared.
     pub compare: Option<(usize, usize)>,
 }
@@ -139,8 +141,13 @@ pub fn work(
     // As in the window, a map with an incomplete system is flat.
     let ruler = (Ruler::new(asked.map.as_ref()).or_else(|_| Ruler::new(None)))
         .map_err(|error| error.to_string())?;
-    let length = ruler.length(&asked.line).map_or(0.0, |it| it.value);
-    let every = asked.every.unwrap_or_else(|| round_below(length / 10.0));
+    let (length, unit) = match ruler.length(&asked.line) {
+        Some(length) if length.in_metres => (length.value, asked.round_in),
+        Some(length) => (length.value, 1.0),
+        None => (0.0, 1.0),
+    };
+    let usual = || round_below(length / 10.0 / unit) * unit;
+    let every = asked.every.unwrap_or_else(usual);
     let width = asked.width.unwrap_or(every * 2.0);
     let failed = |error: geotiffy_core::Error| match error.is_cancelled() {
         true => None,
@@ -350,6 +357,10 @@ impl Sectioning {
                 .collect(),
             every: self.every,
             width: self.width,
+            round_in: match self.every {
+                Some(_) => 1.0,
+                None => sizes::measures(ui.ctx()).length().size,
+            },
             compare,
         });
         self.want(ui.ctx(), wanted, names(surfaces));

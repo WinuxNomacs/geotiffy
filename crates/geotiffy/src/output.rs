@@ -4,7 +4,27 @@ use std::error::Error;
 use std::fmt::Display;
 use std::io::{self, ErrorKind, Write as _};
 
+use clap::ValueEnum;
+use geotiffy_core::Measures;
 use serde_json::Value;
+
+/// What a report shows sizes in.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Units {
+    /// Metres, hectares, cubic metres and tonnes
+    Metric,
+    /// Feet, acres, cubic yards and tons of 2000 pounds
+    Us,
+}
+
+impl From<Units> for Measures {
+    fn from(units: Units) -> Self {
+        match units {
+            Units::Metric => Measures::Metric,
+            Units::Us => Measures::Us,
+        }
+    }
+}
 
 pub fn print(text: &str) -> Result<(), Box<dyn Error>> {
     match io::stdout().lock().write_all(text.as_bytes()) {

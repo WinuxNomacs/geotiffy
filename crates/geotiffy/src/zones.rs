@@ -12,7 +12,7 @@ use geotiffy_core::{
 use serde_json::{Value, json};
 
 use crate::convert::{epsg, polygons, wrong};
-use crate::output::{self, number};
+use crate::output::{self, Units, number};
 use crate::profile::Corners;
 use crate::progress::Progress;
 
@@ -137,6 +137,9 @@ pub struct Measuring {
     /// Write a report of the piles into an HTML file: every base side by side, and a picture and a section of each pile
     #[arg(long, value_name = "FILE", conflicts_with = "between")]
     report: Option<PathBuf>,
+    /// What the report shows sizes in. Without it, metric, with heights in the unit of the file
+    #[arg(long, value_enum, value_name = "UNITS", requires = "report")]
+    units: Option<Units>,
     /// Replace the report if it exists
     #[arg(long, requires = "report")]
     overwrite: bool,
@@ -372,7 +375,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     }
     if let (Some(file), Some(outlines)) = (&arguments.report, &outlines) {
         let asked = StockpileReport {
-            units: None,
+            units: arguments.units.map(Into::into),
             band: arguments.band,
             chosen: Some(&base),
             density: arguments.density,

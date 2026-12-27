@@ -94,6 +94,7 @@ geotiffy zones harvest.tif --polygons fields.geojson --name field   # mean, sum 
 geotiffy zones landcover.tif --polygons parcels.gpkg --values       # the area of each class in each parcel
 geotiffy volume surface.tif --polygons piles.shp --base plane       # cubic metres above the ground around each pile
 geotiffy volume surface.tif --polygons piles.shp --base plane --density 1.6 --report piles.html   # and tonnes, and a report to send
+geotiffy volume surface.tif --polygons piles.shp --base plane --report piles.html --units us   # the report in cubic yards and feet
 geotiffy water ground.tif --at 500200,4980300   # how high water in a hollow rises before it spills over, its area and volume
 geotiffy viewshed ground.tif --at 500200,4980300 --seen seen.tif   # what an eye 1.6 m above the ground there sees
 geotiffy flow ground.tif --drained drained.tif --directions directions.tif   # where water runs, and how much ground drains through each pixel
@@ -175,7 +176,12 @@ Windows, `~/.local/share/geotiffy` on Linux and `~/Library/Application Support/g
 along with the program, for example on a USB stick, make a folder `geotiffy-settings` beside it: everything that Geotiffy keeps
 then goes there. The variable `GEOTIFFY_SETTINGS` can name any other file for them.
 
-"Settings" in the menu "File" holds what each user chooses for themselves. "Record how files are made" there has every file that the
+"Settings" in the menu "File" holds what each user chooses for themselves. "Units:" there chooses what Geotiffy shows sizes in and takes
+them in: metric units, or those of the United States (feet, acres, cubic yards and tons of 2000 pounds), as the region of your system has
+it at first. It is for what Geotiffy works out: lengths, areas, volumes, weights, and differences of heights such as the depth of a cut
+or an RMSE, on the map, in panels and in reports. A number already typed is converted. The heights that a file holds stay in the unit of
+the file, and CSV tables and new files keep metres. A foot is the international one, 0.3048 m. "Background:" is the same as in the menu
+"View". "Record how files are made" there has every file that the
 window writes say how it was made: the tool, its settings, the date and the names of the files read, without their folders. It is off
 unless turned on, since those names go wherever the file goes. "About this file" in the "..." menu of a layer shows what the file says
 about itself, and how it was made when it says.

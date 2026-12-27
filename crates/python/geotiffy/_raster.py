@@ -78,6 +78,7 @@ from ._results import (
     arrays,
 )
 
+ReportUnits: TypeAlias = Literal["metric", "us"]
 Terrain: TypeAlias = Literal[
     "slope",
     "aspect",
@@ -804,6 +805,7 @@ class Raster:
         polygons: Polygons | None = None,
         name: str | None = None,
         report: Path | None = None,
+        units: ReportUnits | None = None,
         overwrite: bool = False,
         progress: Progress | None = None,
     ) -> CutAndFill:
@@ -820,6 +822,8 @@ class Raster:
         report: an HTML file to write a report into, one file that loads nothing from elsewhere: cut, fill and net, also
             inside each polygon, whether the surveys look shifted, and a picture of the change. `overwrite` replaces it if
             it exists.
+        units: what the report shows sizes in: "metric", or "us" for feet, acres, cubic yards and tons of 2000 pounds. Without it,
+            metric, with heights in the unit of the file. What is returned stays the same.
 
         Surveys that are shifted show slopes as cut and fill that is not there: `find_shift` says whether they are.
         """
@@ -833,7 +837,7 @@ class Raster:
             to_count(before_band),
             float(ignore_below),
             place,
-            _report(report, overwrite),
+            _report(report, overwrite, units),
             progress,
         )
         return CutAndFill(**found, within=tuple(CutAndFill(**change, name=its) for its, change in within))
@@ -957,6 +961,7 @@ class Raster:
         *,
         band: int = 1,
         report: Path | None = None,
+        units: ReportUnits | None = None,
         allowed: float | None = None,
         overwrite: bool = False,
         progress: Progress | None = None,
@@ -975,6 +980,8 @@ class Raster:
         report: an HTML file to write a report of the check into, one file that loads nothing from elsewhere: the numbers,
             the hints, a picture of the surface with the points in the colours of their differences, and a table of the
             points, the furthest first. `overwrite` replaces it if it exists.
+        units: what the report shows sizes in: "metric", or "us" for feet, acres, cubic yards and tons of 2000 pounds. Without it,
+            metric, with heights in the unit of the file. What is returned stays the same.
         allowed: the largest RMSE allowed, in the unit of the raster. The report says whether it is met.
 
         Hints say what may explain the differences: a shift, a shift by the height of the geoid, feet against metres,
@@ -983,10 +990,10 @@ class Raster:
 
         found: dict[str, Any]
         one = self._one(band)
-        asked = _report(report, overwrite)
-        if allowed is not None and asked is None:
+        written = _report(report, overwrite, units)
+        if allowed is not None and written is None:
             raise ValueError("allowed is for the report, and there is none")
-        written = None if asked is None else (*asked, None if allowed is None else float(allowed))
+        most = None if allowed is None else float(allowed)
         if isinstance(points, Vector):
             assumed = crs if crs is not None else points._assumed
             found = _engine.sample(
@@ -997,16 +1004,29 @@ class Raster:
                 layer=points.layer,
                 crs=definition(assumed),
                 report=written,
+                allowed=most,
                 progress=progress,
             )
         elif isinstance(points, (str, os.PathLike)):
             found = _engine.sample(
-                self._engine, one, file=to_path(points), crs=definition(crs), report=written, progress=progress
+                self._engine,
+                one,
+                file=to_path(points),
+                crs=definition(crs),
+                report=written,
+                allowed=most,
+                progress=progress,
             )
         else:
             places = [to_point(point) for point in points]
             found = _engine.sample(
-                self._engine, one, places=places, crs=definition(crs), report=written, progress=progress
+                self._engine,
+                one,
+                places=places,
+                crs=definition(crs),
+                report=written,
+                allowed=most,
+                progress=progress,
             )
         names = found.pop("names")
         summary = found.pop("summary")
@@ -1094,6 +1114,7 @@ class Raster:
         band: int = 1,
         density: float | None = None,
         report: Path | None = None,
+        units: ReportUnits | None = None,
         overwrite: bool = False,
         progress: Progress | None = None,
     ) -> Volume:
@@ -1108,6 +1129,8 @@ class Raster:
             `outline_crs`. Without it, everything.
         density: in tonnes for each cubic metre, to give the tonnes too. The surface must be in metres.
         report: an HTML file to write a report of the pile into, as `volumes` does. `overwrite` replaces it if it exists.
+        units: what the report shows sizes in: "metric", or "us" for feet, acres, cubic yards and tons of 2000 pounds. Without it,
+            metric, with heights in the unit of the file. What is returned stays the same.
         """
         if outline is None and base is not None:
             raise ValueError("this base follows from the heights along an outline, and there is none")
@@ -1115,7 +1138,7 @@ class Raster:
             raise ValueError("outline_crs is the coordinate system of an outline, and there is none")
         place = None if outline is None else (to_corners(outline, 3), definition(outline_crs))
         compared = to_base(level, base, against, against_band)
-        written = _report(report, overwrite)
+        written = _report(report, overwrite, units)
         [found] = _engine.volumes(
             self._engine, self._one(band), compared, None, place, _density(density), written, progress
         )
@@ -1315,6 +1338,7 @@ class Raster:
         band: int = 1,
         density: float | None = None,
         report: Path | None = None,
+        units: ReportUnits | None = None,
         overwrite: bool = False,
         progress: Progress | None = None,
     ) -> list[Volume]:
@@ -1330,10 +1354,12 @@ class Raster:
             each pile above every base side by side (the plane, lowest and mean of its rim, and the base asked for), the tonnes
             with a density, and for each of the first 50 piles a picture and a section along its longest axis. `overwrite`
             replaces it if it exists.
+        units: what the report shows sizes in: "metric", or "us" for feet, acres, cubic yards and tons of 2000 pounds. Without it,
+            metric, with heights in the unit of the file. What is returned stays the same.
         """
         compared = to_base(level, base, against, against_band)
         place = (*to_polygons(polygons), name)
-        written = _report(report, overwrite)
+        written = _report(report, overwrite, units)
         found = _engine.volumes(
             self._engine, self._one(band), compared, place, None, _density(density), written, progress
         )
@@ -1559,10 +1585,12 @@ def to_base(
     return float(level) if level is not None else str(base)
 
 
-def _report(report: Path | None, overwrite: bool) -> tuple[str, bool] | None:
+def _report(report: Path | None, overwrite: bool, units: ReportUnits | None) -> tuple[str, bool, str | None] | None:
     if report is None and overwrite:
         raise ValueError("overwrite is for the file of the report, and there is none")
-    return None if report is None else (to_path(report), bool(overwrite))
+    if report is None and units is not None:
+        raise ValueError("units are those of the report, and there is none")
+    return None if report is None else (to_path(report), bool(overwrite), units)
 
 
 def _density(density: float | None) -> float | None:

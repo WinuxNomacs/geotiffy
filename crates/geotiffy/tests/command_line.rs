@@ -800,6 +800,20 @@ fn sample_checks_a_surface_against_surveyed_points() {
     assert!(errors.contains("exists"), "{errors}");
     assert_eq!(reported(&["--report", file, "--overwrite"]).0, Some(0));
     assert!(!fs::read_to_string(&report).unwrap().contains("allowed"));
+    let us = ["--report", file, "--overwrite", "--units", "us"];
+    assert_eq!(
+        reported(&[&us[..], &["--allowed", "0.21"]].concat()).0,
+        Some(0)
+    );
+    let html = fs::read_to_string(&report).unwrap();
+    // 0.204 and 0.21 metres.
+    assert!(
+        html.contains("The RMSE is 0.67 ft, within the 0.689 ft allowed."),
+        "{html}"
+    );
+    let (code, errors) = reported(&["--units", "us"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--report"), "{errors}");
     let (code, errors) = reported(&["--allowed", "0.21"]);
     assert_eq!(code, Some(2));
     assert!(errors.contains("--report"), "{errors}");
@@ -2879,6 +2893,17 @@ fn change_sums_cut_and_fill_numbers_its_areas_and_warns_when_the_surveys_are_shi
     let output = geotiffy().args(with_parts).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("exists"));
+    assert!(html.contains("m³") && !html.contains("yd³"));
+    let output = geotiffy()
+        .args(with_parts)
+        .args(["--overwrite", "--units", "us"])
+        .output()
+        .unwrap();
+    // The report is in other units, and what is printed is not.
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(printed, found);
+    let html = fs::read_to_string(&report).unwrap();
+    assert!(html.contains("yd³") && !html.contains("m³"), "{html}");
     let output = geotiffy()
         .args(&with_parts[..with_parts.len() - 1])
         .arg("--overwrite")
@@ -3429,6 +3454,14 @@ fn a_volume_gives_tonnes_from_a_density_and_writes_a_report_of_the_piles() {
     let (code, _, errors) = run(&with_report);
     assert_eq!(code, Some(1));
     assert!(errors.contains("exists"), "{errors}");
+    let in_yards = [&with_report[..], &["--overwrite", "--units", "us"]].concat();
+    assert_eq!(run(&in_yards).0, Some(0));
+    let html = std::fs::read_to_string(&report).unwrap();
+    // 1.6 tonnes in a cubic metre.
+    assert!(
+        html.contains("Tons at 1.348") && !html.contains("m³"),
+        "{html}"
+    );
     let level = at("level.html");
     let by_level = [
         "volume",

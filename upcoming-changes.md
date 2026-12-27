@@ -1514,7 +1514,7 @@ whether its values are heights. The window's note says what they count as.
    with results came along: the RMSE allowed, the changes ignored and the density. A field keeps the number it was converted from, so that a change of units measures nothing again.
 3. (built, 2026-12-27) The fields: their units and the conversion of what is typed. Each holds its size in metres, and the engine is asked in the unit of the
    grid or the heights. An eye over a surface in feet was 1.6 ft high before, and is 1.6 m now. Tests: `app/tests/units.rs`.
-4. "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers); command line, Python, documents.
+4. (built, 2026-12-27) "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers, which stays in the menu "View" too); `--units`, `units=`, documents.
 5. The real window in both systems, then merge.
 
 ### How it is judged

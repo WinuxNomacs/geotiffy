@@ -121,6 +121,10 @@ fn the_background_chosen_on_the_toolbar_is_kept_between_runs() {
     let kept = app(&mut window).background;
     assert_eq!(kept.kind, background::Kind::Colour);
     assert_eq!(kept.colour, egui::Color32::from_rgb(200, 30, 60));
+    // "Settings" has the same choice.
+    from_menu(&mut window, "File", "Settings");
+    choose(&mut window, "Background:", "Sky");
+    assert_eq!(app(&mut window).background.kind, background::Kind::Sky);
     // The settings of a version before backgrounds.
     eframe::Storage::set_string(&mut storage, KEY, "(recent: [])".into());
     let mut window = restart(&storage);
