@@ -910,7 +910,11 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
             geotiffy.Error,
             "what the slope of the ground adds",
         ),
-        (lambda: raster.not_ground(tmp_path / "no.tif", cell=0), geotiffy.Error, "cells have to be"),
+        (
+            lambda: raster.not_ground(tmp_path / "no.tif", cell=0),
+            geotiffy.Error,
+            "the size of the cells has to be a number above 0",
+        ),
         (lambda: raster.not_ground(tmp_path / "no.tif", window=True), TypeError, "window is a number"),
         (lambda: raster.not_ground(tmp_path / "no.tif", band=2), ValueError, "no band 2"),
         (lambda: raster.not_ground(tmp_path / "no.tif", crs=4326), geotiffy.Error, "on the pixels of the file"),

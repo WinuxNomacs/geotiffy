@@ -35,6 +35,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
+- `cargo deny check` fails since 2026-12-27 on RUSTSEC-2026-0724 in `zbus` 5.19.0, on `main` too: on Linux, a message from another program of the same user can cut the
+  window off from D-Bus, and so from screen readers. Corrected only in zbus 6.0, while `accesskit_unix` 0.24.2 (through eframe 0.38) requires 5. To do: update when
+  AccessKit and eframe allow it. The check is not told to ignore it: that is the user's to decide.
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
   not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
@@ -1572,7 +1575,9 @@ All else is in reach by Tab, and Esc closes menus and "Settings".
 6. (built, 2026-12-27) Tests that stay (`app/tests/every_stop.rs`): in 16 places at 200%, Tab comes around, every stop has a name and is in sight, and it looks different while it has
    the focus. The last found what the looks had missed: the map, the edges that resize panels, the line between two maps and the rows of "Table" did not show it. A ring is now
    drawn around whatever a key gives the focus, in one place (`keyboard::ring`), and a click takes it away. Contrasts in both themes are tested in `look.rs`.
-7. (next) The README by job. The real window on Windows and Linux, then merge.
+7. (in progress) The README by job (built: the six jobs with their commands first, then the window by purpose, then the command line). The real window on Windows passed, 2026-12-27:
+   the eight runs of `jobs.ps1`, `toolbar.ps1`, and a new `look.ps1` (theme and size kept after a restart, each stop of Tab named for Windows, the symbol of the colour picker there).
+   All 1831 tests pass on Windows. Left: Linux, then merge.
 
 ### How it is judged
 
