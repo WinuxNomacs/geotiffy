@@ -24,7 +24,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
 5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; part 5, units and settings, is next and is planned first): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
-   Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. **Next: part 6**, the review of the whole interface, not planned in detail yet.
+   Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. **Next: part 6**, the review of the whole interface ([drafted](#plan-of-part-6-the-review-of-the-whole-drafted-2026-12-27)), on branch `surveyor-interface-6`.
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
    Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
 7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
@@ -1523,6 +1523,39 @@ whether its values are heights. The window's note says what they count as.
 
 **For part 6:** with a job open, the toolbar takes two rows in a window of the usual size, since "View" has no room. Messages and results that name metres in the engine's own
 errors stay metric whatever "Units:" says.
+
+### Plan of part 6: the review of the whole (drafted 2026-12-27)
+
+On branch `surveyor-interface-6`. Looked at first: 26 places of the window (the map, menus, jobs, panels, "Layouts", "Settings"), each at 1200 x 800 in
+dark and light, at 800 x 600, and at 200% on a screen of 1366 x 768, drawn by a test without a real window, and walked through with Tab. Three of them also at the
+smallest size, 480 x 320. Tools other than "Histogram", the steps of jobs after the one they open at, and 3D were not looked at yet.
+
+**Found:**
+
+| What | Where it is seen |
+|---|---|
+| With a panel open on the right, the toolbar wraps and covers the map: two rows at the usual size, five at 800 x 600, and at 200% a column over nearly all that is left of the map | Every panel and job |
+| At 200% two panels leave the map 108 points of 683 | Every panel and job |
+| "No layouts yet" is written one letter below the other, and the page has no room; in "Table" the features are out of sight, below the fields | "Layouts" at 800 x 600 and 200%, "Table" at 200% |
+| The text of the empty map lies over the panel "Layers" at 200%, and is cut at 480 x 320 | Empty map |
+| Ctrl and Plus makes the text larger and also zooms the map in to twice its scale. Nothing says that the keys are there | Map |
+| Faint text has a contrast of 2.7 (dark) and 2.9 (light), warnings and links 2.8 in light; 4.5 is the least for text (WCAG 2.2, 1.4.3) | Hints, notes, answers of steps, units |
+| In light, an empty checkbox (1.2) and a field (1.1) hardly differ from what is behind them; 3 is the least (WCAG 2.2, 1.4.11) | All panels |
+| A panel opened by keyboard is 16 stops of Tab away from its button. After Esc in a menu, the focus is lost | All panels, menus |
+| What has the focus can be out of sight, since nothing scrolls to it | "Style" at 200%, lists of tools, several panels at once |
+| The title of a panel is a stop of Tab without a name, and does nothing by keyboard | All panels |
+
+All else is in reach by Tab, and Esc closes menus and "Settings".
+
+**Steps:**
+1. The toolbar and narrow windows, as decided below; the empty map stays beside the panels; "Layouts" and "Table" give their room to the page and the features.
+2. Contrast: faint text, warnings, links, and an edge around checkboxes and fields, in both themes, in one place (`app/look.rs`).
+3. Keyboard: the focus goes to a panel that is opened and back to its button when it is closed, and back to the button of a menu after Esc; what gets the focus is scrolled to;
+   titles of panels are no stop; Ctrl and Plus no longer moves the map; Ctrl+S saves the project when nothing is being edited; menus show their keys.
+4. "Settings", as decided below. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
+5. The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
+6. Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
+7. The README by job. The real window on Windows and Linux, then merge.
 
 ### How it is judged
 
