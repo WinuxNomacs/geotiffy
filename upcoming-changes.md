@@ -1501,12 +1501,17 @@ whether its values are heights. The window's note says what they count as.
 - The foot is the international one (0.3048 m), which replaced the US survey foot in 2023 (NIST, <https://www.nist.gov/pml/us-surveyfoot>, read 2026-12-26). "Settings"
   and reports say so. The two are 2 parts in a million apart, less than any number shown; coordinates are never converted.
 - A US ton is 2000 pounds, 907.18474 kg.
+- "Units:" converts differences, depths and heights above the ground. Elevations stay in the file's unit, to match the value under the pointer: the level of water, a typed base,
+  the height at which water spills, the ground at the eye. The table of points in a report and in the window is converted whole, so that its columns can be subtracted.
+- "Metric" shows results in metres too for a file in feet, and "m" where heights count as metres without saying so.
+- The difference between two layers under the pointer, and what a file of results holds, stay in the file's unit.
 - Files, JSON, CSV and Python keep metres. Reports follow "Units:" in the window; `--report` on the command line and in Python stays metric unless asked (`--units us`, `units="us"`).
 - A new scale bar, and the page of the job, follow "Units:". Those in projects stay as they are.
 
 **Steps:**
-1. The engine: a type for the two systems, with the texts of lengths, areas, volumes, weights and heights in one place, and the three reports in either.
-2. "Units:" in "Settings" (kept, at first by the region), and every number in the window through that place.
+1. (built, 2026-12-26) The engine: a type for the two systems, with the texts of lengths, areas, volumes, weights and heights in one place, and the three reports in either. `Measures` in `measures.rs`.
+2. (built, 2026-12-27) "Units:" in "Settings" (kept, at first by the region), and every number in the window through that place: `app/sizes.rs`. The fields that are compared
+   with results came along: the RMSE allowed, the changes ignored and the density. A field keeps the number it was converted from, so that a change of units measures nothing again.
 3. The fields: their units and the conversion of what is typed.
 4. "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers); command line, Python, documents.
 5. The real window in both systems, then merge.

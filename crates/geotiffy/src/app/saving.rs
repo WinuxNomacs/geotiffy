@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Area, Basemap, Crs, Decorations, Drawn, LineFile, PROJECT_ENDING, Picture, PlacedFeatures,
-    PlacedRaster, RasterFormat, STYLE_SUFFIX, Service, Shade, Style, Tiles, VectorStyle, draw_map,
+    Area, Basemap, Crs, Decorations, Drawn, LineFile, Measures, PROJECT_ENDING, Picture,
+    PlacedFeatures, PlacedRaster, RasterFormat, STYLE_SUFFIX, Service, Shade, Style, Tiles,
+    VectorStyle, draw_map,
 };
 
 use super::downloads::SharedWeb;
@@ -124,7 +125,7 @@ pub trait Reporting: Send + Sync {
     fn name(&self) -> &str;
 
     /// Writes it into `file`, which is replaced if `overwrite` says so.
-    fn write(&self, file: &Path, overwrite: bool) -> Result<(), String>;
+    fn write(&self, file: &Path, measures: Measures, overwrite: bool) -> Result<(), String>;
 }
 
 /// The same for a report.

@@ -47,6 +47,11 @@ impl Unit {
     }
 }
 
+/// How many metres one of a unit is that a file names, such as `ft` or `US survey foot`. `None` for what is no unit of length.
+pub fn metres_in(unit: &str) -> Option<f64> {
+    metres(unit).filter(|_| !unit.trim().is_empty())
+}
+
 const fn unit(name: &'static str, size: f64) -> Unit {
     Unit { name, size }
 }
@@ -168,8 +173,8 @@ impl Measures {
             return (1.0, None);
         }
         match metres(unit.unwrap_or_default()) {
-            // As metres in a file that says so, and as the file has them in one that does not.
-            Some(1.0) if self == Measures::Metric => (1.0, unit.map(str::to_owned)),
+            // As the file calls them.
+            Some(1.0) if self == Measures::Metric => (1.0, Some(unit.unwrap_or("m").to_owned())),
             Some(size) => (size / self.length().size, Some(self.length().name.into())),
             None => (1.0, unit.map(str::to_owned)),
         }

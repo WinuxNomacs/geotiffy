@@ -1350,7 +1350,10 @@ fn a_volume_gives_tonnes_from_a_density_and_saves_a_report_of_the_piles() {
     assert_eq!(found.volumes.len(), 2);
     for volume in &found.volumes {
         assert!(volume.above > 0.0);
-        window.get_by_label(&summing::tonnes_text(volume.above * 1.6));
+        window.get_by_label(&crate::app::sizes::weight_text(
+            Measures::Metric,
+            volume.above * 1.6,
+        ));
     }
 
     window.get_by_label("Save report");
@@ -2204,7 +2207,7 @@ fn water_flow_follows_the_way_of_water_from_the_pointer_and_finds_what_drains_to
     assert_eq!((way.hollows.len(), way.hollows[0].depth), (1, 3.0));
     assert!(app(&mut window).flow_shown().is_some());
     window.get_by_label("First gathers");
-    window.get_by_label("3.00 deep");
+    window.get_by_label("3.00 m deep");
 
     // Below the pool, the pointer leads it straight off the edge. Above it, the toolbar covers the map.
     let beside = in_pool(&mut window, (22.0, 36.0));
@@ -2361,10 +2364,10 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
     let summary = checked.summary.unwrap();
     assert_eq!(summary.count, 4);
     assert!((summary.mean - 2.125).abs() < 1e-9, "{summary:?}");
-    window.get_by_label("2.5 at P2");
-    window.get_by_label_contains("The surface lies 2.125 above the points nearly everywhere");
+    window.get_by_label("2.5 m at P2");
+    window.get_by_label_contains("The surface lies 2.125 m above the points nearly everywhere");
     // Two in three lie within 2 of the surface: the colours are strongest from three times that.
-    window.get_by_label_contains("red where it lies above, the strongest from 6 on");
+    window.get_by_label_contains("red where it lies above, the strongest from 6 m on");
 
     // The table goes to each point, the largest difference first.
     let names: Vec<String> = (window.query_all_by_role(egui::Role::Button))

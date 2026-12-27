@@ -10,6 +10,7 @@ use super::{Around, Making, Model, Recipe, Request};
 use crate::app::layers::{Action, PolygonsFor, note, warning};
 use crate::app::measuring::{Kind, Measuring};
 use crate::app::polygon_choice::PolygonChoice;
+use crate::app::sizes::Typed;
 use crate::app::sources::{Candidate, Source};
 use crate::app::styling::{choice, labelled, steady};
 use crate::app::tables::separator_name;
@@ -729,6 +730,25 @@ pub fn field(ui: &mut Ui, label: &str, text: &mut String, empty: &str, hint: &st
             .hint_text(empty)
             .desired_width(ui.available_width());
         ui.add(field).labelled_by(label).on_hover_text(hint);
+    });
+}
+
+/// The same for a size, with its unit behind the field.
+pub fn sized_field(ui: &mut Ui, label: &str, typed: &mut Typed, empty: &str, hint: &str) {
+    labelled(ui, label, |ui, label| {
+        let unit = egui::WidgetText::from(typed.unit());
+        let unit = unit.into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body);
+        let room = match unit.is_empty() {
+            true => 0.0,
+            false => unit.size().x + ui.spacing().item_spacing.x,
+        };
+        let field = egui::TextEdit::singleline(&mut typed.text)
+            .hint_text(empty)
+            .desired_width((ui.available_width() - room).max(20.0));
+        ui.add(field).labelled_by(label).on_hover_text(hint);
+        if room > 0.0 {
+            ui.label(unit);
+        }
     });
 }
 

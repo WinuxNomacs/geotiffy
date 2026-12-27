@@ -8,8 +8,9 @@ use std::sync::Arc;
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
-    LEAST_DEPTH, LayerId, LiveOf, Measure, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shift,
-    StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones,
+    LEAST_DEPTH, LayerId, LiveOf, Measure, Measures, Outlet, Outlines, Ramp, Range, Raster, Rim,
+    Rule, Shift, StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned,
+    Zones,
 };
 
 pub mod changes;
@@ -21,10 +22,10 @@ use super::areas::Areas;
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
-use super::making::{Around, field};
-use super::measuring::area_text;
+use super::making::{Around, field, shift_in, sized_field};
 use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::saving::Reporting;
+use super::sizes::{self, Differences, Typed, area_text, volume_text, weight_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::status::number_text;
 use super::styling::{band_name, choice, labelled};
@@ -326,7 +327,7 @@ impl Reporting for Reported {
         &self.name
     }
 
-    fn write(&self, file: &Path, overwrite: bool) -> Result<(), String> {
+    fn write(&self, file: &Path, measures: Measures, overwrite: bool) -> Result<(), String> {
         let outlines = self.shapes.clone().outlines()?;
         let (_in_use, raster) = self.source.file.open()?;
         let other = match &self.other {
@@ -336,7 +337,7 @@ impl Reporting for Reported {
         let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
         let base = base_of(self.against, self.level, other_raster);
         let asked = StockpileReport {
-            units: None,
+            units: Some(measures),
             band: self.band,
             chosen: Some(&base),
             density: self.density,
@@ -421,7 +422,7 @@ pub struct Summing {
     /// How far values may lie apart and still be the same.
     tolerance: String,
     /// The changes of height that are ignored.
-    ignore_below: String,
+    ignore_below: Typed,
     /// The layer with the zones, or the one to compare with.
     other: Pick,
     polygons: PolygonChoice,
@@ -430,7 +431,7 @@ pub struct Summing {
     /// The outlines drawn on the map.
     pub areas: Areas,
     /// In tonnes for each cubic metre, as typed.
-    density: String,
+    density: Typed,
     running: Option<Running>,
     found: Option<(About, Found)>,
     problem: Option<(Kind, String)>,
@@ -481,6 +482,11 @@ impl Subject<'_, '_> {
         band.and_then(|band| band.height_unit())
     }
 
+    /// How differences of its heights are shown.
+    pub(super) fn differences(&self, measures: Measures) -> Differences {
+        Differences::new(measures, self.unit(), self.raster.info.crs.is_some())
+    }
+
     pub(super) fn opener(&self) -> impl FnOnce() -> Result<(InUse, Raster), String> + Send + use<> {
         let source = self.raster.source.clone();
         move || source.file.open()
@@ -506,12 +512,12 @@ impl Summing {
             against: Against::Rim(Rim::Plane),
             level: String::new(),
             tolerance: String::new(),
-            ignore_below: String::new(),
+            ignore_below: Typed::default(),
             other: Pick::default(),
             polygons: PolygonChoice::default(),
             names: None,
             areas: Areas::default(),
-            density: String::new(),
+            density: Typed::default(),
             running: None,
             found: None,
             problem: None,
@@ -961,18 +967,24 @@ impl Summing {
     }
 
     pub fn choose_density(&mut self, ui: &mut Ui) {
-        let hint = "Tonnes for each cubic metre, to give the tonnes too. Empty for none";
-        field(ui, "Density:", &mut self.density, "t/m³", hint);
+        let measures = sizes::measures(ui.ctx());
+        self.density.show_in(measures.density());
+        let hint = match measures {
+            Measures::Metric => {
+                "Tonnes for each cubic metre, to give the tonnes too. Empty for none"
+            }
+            Measures::Us => "Tons for each cubic yard, to give the tons too. Empty for none",
+        };
+        sized_field(ui, "Density:", &mut self.density, "none", hint);
     }
 
-    /// As typed, or what is wrong with it.
+    /// In tonnes for each cubic metre, or what is wrong with what is typed.
     fn density(&self) -> Result<Option<f64>, &'static str> {
-        let typed = self.density.trim();
-        if typed.is_empty() {
+        if self.density.is_empty() {
             return Ok(None);
         }
-        let density = (typed.parse().ok()).filter(|it: &f64| it.is_finite() && *it > 0.0);
-        let wrong = "Type the density as a number more than 0, in tonnes for each cubic metre, or leave it empty";
+        let density = self.density.metric().filter(|density| *density > 0.0);
+        let wrong = "Type the density as a number more than 0, or leave it empty";
         density.map(Some).ok_or(wrong)
     }
 
@@ -1363,7 +1375,7 @@ impl Summing {
                 if let Some(shift) = shift {
                     let text = format!(
                         "The surveys look shifted. {} Slopes then show as cut and fill that is not there: line them up first, with the tool Line up.",
-                        describe(shift, false)
+                        describe(&shift_in(sizes::measures(ui.ctx()), shift), false)
                     );
                     warning(ui, &text);
                 }
@@ -1591,11 +1603,12 @@ fn with_name(value: f64, names: &HashMap<u64, &str>) -> String {
     }
 }
 
-fn area(value: f64, in_metres: bool) -> String {
-    area_text(Some(Measure { value, in_metres }))
+fn area(measures: Measures, value: f64, in_metres: bool) -> String {
+    area_text(measures, Some(Measure { value, in_metres }))
 }
 
 fn show_counted(ui: &mut Ui, counted: &Counted, names: &HashMap<u64, &str>) {
+    let measures = sizes::measures(ui.ctx());
     let all: u64 = counted.values.iter().map(|value| value.pixels).sum();
     let titles = ["Value", "Pixels", "Share", "Area"];
     show_table(ui, &titles, counted.values.len(), |row| {
@@ -1604,19 +1617,20 @@ fn show_counted(ui: &mut Ui, counted: &Counted, names: &HashMap<u64, &str>) {
             with_name(value.value, names),
             value.pixels.to_string(),
             format!("{:.2} %", value.pixels as f64 / all as f64 * 100.0),
-            area(value.area, counted.in_metres),
+            area(measures, value.area, counted.in_metres),
         ]
     });
 }
 
 fn show_zoned(ui: &mut Ui, zoned: &Zoned, names: &HashMap<u64, &str>) {
+    let measures = sizes::measures(ui.ctx());
     if let [zone] = &zoned.zones[..] {
         let mut rows = vec![
             ("Pixels", zone.pixels.to_string()),
-            ("Area", area(zone.area, zoned.in_metres)),
+            ("Area", area(measures, zone.area, zoned.in_metres)),
         ];
         if zone.area_without_data > 0.0 {
-            let without = area(zone.area_without_data, zoned.in_metres);
+            let without = area(measures, zone.area_without_data, zoned.in_metres);
             rows.push(("Without data", without));
         }
         if let Some(values) = &zone.values {
@@ -1646,7 +1660,7 @@ fn show_zoned(ui: &mut Ui, zoned: &Zoned, names: &HashMap<u64, &str>) {
                 ZoneName::Value(value) => with_name(*value, names),
             },
             zone.pixels.to_string(),
-            area(zone.area, zoned.in_metres),
+            area(measures, zone.area, zoned.in_metres),
             value(|values| values.mean, mean_text),
             value(|values| values.lowest, number_text),
             value(|values| values.highest, number_text),
@@ -1667,6 +1681,7 @@ fn show_value_areas(
     if rows.is_empty() {
         return;
     }
+    let measures = sizes::measures(ui.ctx());
     ui.add_space(4.0);
     ui.strong("Area of each value");
     let titles = ["Zone", "Value", "Area", "Share"];
@@ -1679,7 +1694,7 @@ fn show_value_areas(
                 ZoneName::Value(value) => with_name(*value, zone_names),
             },
             with_name(found.value, names),
-            area(found.area, zoned.in_metres),
+            area(measures, found.area, zoned.in_metres),
             format!("{share:.2} %"),
         ]
     });
@@ -1708,7 +1723,10 @@ fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
             "Compared where both lie, on the finer pixels of the two.",
         );
     }
-    let mean = |value: Option<f64>| value.map_or_else(|| "no data".into(), mean_text);
+    let differ = Differences::new(sizes::measures(ui.ctx()), unit, false);
+    let mean = |value: Option<f64>| {
+        value.map_or_else(|| "no data".into(), |value| mean_text(differ.of(value)))
+    };
     match &found.bands[..] {
         [] => {}
         [band] => {
@@ -1722,8 +1740,7 @@ fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
             let differences = band.differences.as_ref();
             if let Some((differences, largest)) = differences.and_then(|it| Some((it, it.largest?)))
             {
-                let unit = unit.map(|unit| format!(" {unit}")).unwrap_or_default();
-                let with_unit = |value: f64| format!("{}{unit}", mean_text(value));
+                let with_unit = |value: f64| differ.shown.after(&mean_text(differ.of(value)));
                 rows.extend([
                     ("Mean difference", with_unit(differences.mean)),
                     ("Root mean square", with_unit(differences.root_mean_square)),
@@ -1767,6 +1784,10 @@ fn show_comparison(ui: &mut Ui, found: &Comparison, unit: Option<&str>) {
 
 fn show_water(ui: &mut Ui, filled: &Filled, unit: Option<&str>) {
     let water = &filled.water;
+    let measures = sizes::measures(ui.ctx());
+    let differences = Differences::new(measures, unit, water.in_metres);
+    let depth = |value: f64| (differences.shown).after(&format!("{:.2}", differences.of(value)));
+    // Heights are those of the file.
     let unit = unit.map(|unit| format!(" {unit}")).unwrap_or_default();
     let height = |value: f64| format!("{value:.2}{unit}");
     let way = match water.spill.outlet {
@@ -1780,12 +1801,15 @@ fn show_water(ui: &mut Ui, filled: &Filled, unit: Option<&str>) {
             "Spills over at",
             format!("{}, {way}", height(water.spill.height)),
         ),
-        ("Area", area(water.area, water.in_metres)),
-        ("Volume", volume_text(water.volume, water.in_metres)),
-        ("Deepest", height(water.deepest)),
+        ("Area", area(measures, water.area, water.in_metres)),
+        (
+            "Volume",
+            volume_text(measures, water.volume, water.in_metres),
+        ),
+        ("Deepest", depth(water.deepest)),
     ];
     if let Some(mean) = water.mean_depth() {
-        rows.push(("Mean depth", height(mean)));
+        rows.push(("Mean depth", depth(mean)));
     }
     rows.push(("Bottom", height(water.bottom_height)));
     rows.push(("Ground at the place", height(water.clicked)));
@@ -1817,45 +1841,34 @@ fn show_water(ui: &mut Ui, filled: &Filled, unit: Option<&str>) {
     );
 }
 
-/// In cubic metres, or in cubic units of a file that does not say enough for that.
-pub fn volume_text(volume: f64, in_metres: bool) -> String {
-    // Nobody knows a large one to the litre.
-    let decimals = if volume.abs() < 1e5 { 2 } else { 0 };
-    match in_metres {
-        true => format!("{volume:.decimals$} m³"),
-        false => format!("{volume:.decimals$} cubic units"),
-    }
-}
-
-/// In tonnes, to the kilogram while that means something.
-pub fn tonnes_text(tonnes: f64) -> String {
-    let decimals = if tonnes.abs() < 1e5 { 2 } else { 0 };
-    format!("{tonnes:.decimals$} t")
-}
-
 fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>, typed: Option<f64>) {
-    let cubic = |volume: f64| volume_text(volume, found.in_metres);
+    let measures = sizes::measures(ui.ctx());
+    let cubic = |volume: f64| volume_text(measures, volume, found.in_metres);
     let density = typed.filter(|_| found.in_metres);
-    let tonnes = |volume: f64| density.map(|density| tonnes_text(volume * density));
+    let tonnes = |volume: f64| density.map(|density| weight_text(measures, volume * density));
     if let [volume] = &found.volumes[..] {
         let mut rows = vec![
             ("Above the base", cubic(volume.above)),
             ("Below the base", cubic(volume.below)),
             ("Net", cubic(volume.net())),
         ];
+        let in_weight = match measures {
+            Measures::Metric => ["Above, in tonnes", "Below, in tonnes", "Net, in tonnes"],
+            Measures::Us => ["Above, in tons", "Below, in tons", "Net, in tons"],
+        };
         let weighed = [
-            ("Above, in tonnes", tonnes(volume.above)),
-            ("Below, in tonnes", tonnes(volume.below)),
-            ("Net, in tonnes", tonnes(volume.net())),
+            (in_weight[0], tonnes(volume.above)),
+            (in_weight[1], tonnes(volume.below)),
+            (in_weight[2], tonnes(volume.net())),
         ];
         rows.extend(
             weighed
                 .into_iter()
                 .filter_map(|(label, it)| Some((label, it?))),
         );
-        rows.push(("Area", area(volume.area, found.in_metres)));
+        rows.push(("Area", area(measures, volume.area, found.in_metres)));
         if volume.area_without_data > 0.0 {
-            let without = area(volume.area_without_data, found.in_metres);
+            let without = area(measures, volume.area_without_data, found.in_metres);
             rows.push(("Without data", without));
         }
         if let Some((low, high)) = volume.base {
@@ -1868,9 +1881,10 @@ fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>, typed: Option<
         }
         show_list(ui, &rows);
     } else {
+        let weight = format!("Above, {}", measures.weight().name);
         let mut titles = vec!["Outline", "Above", "Below", "Net"];
         if density.is_some() {
-            titles.push("Above, t");
+            titles.push(&weight);
         }
         titles.push("Area");
         show_table(ui, &titles, found.volumes.len(), |row| {
@@ -1882,14 +1896,14 @@ fn show_volumes(ui: &mut Ui, found: &Volumes, unit: Option<&str>, typed: Option<
                 cubic(volume.net()),
             ];
             cells.extend(tonnes(volume.above));
-            cells.push(area(volume.area, found.in_metres));
+            cells.push(area(measures, volume.area, found.in_metres));
             cells
         });
     }
     if typed.is_some() && !found.in_metres {
         warning(
             ui,
-            "The layer does not say that it is in metres, so there are no tonnes.",
+            "The layer does not say how large it is on the ground, so there are no weights.",
         );
     }
     warn_of_gaps(ui, found);
@@ -1920,22 +1934,22 @@ fn warn_of_gaps(ui: &mut Ui, found: &Volumes) {
 
 /// The totals of a change.
 fn show_cut_and_fill(ui: &mut Ui, found: &CutAndFill, surveys: &Surveys) {
-    let cubic = |volume: f64| volume_text(volume, found.in_metres);
-    let unit = (surveys.unit.as_ref())
-        .map(|unit| format!(" {unit}"))
-        .unwrap_or_default();
-    let height = |value: f64| {
-        format!(
-            "{}{unit}",
-            number_text(format!("{value:.3}").parse().unwrap_or(value))
-        )
-    };
+    let measures = sizes::measures(ui.ctx());
+    let cubic = |volume: f64| volume_text(measures, volume, found.in_metres);
+    let differences = Differences::new(measures, surveys.unit.as_deref(), found.in_metres);
+    let height = |value: f64| differences.text(value, 3);
     let mut rows = vec![
         ("Cut", cubic(found.cut)),
         ("Fill", cubic(found.fill)),
         ("Net", cubic(found.net())),
-        ("Area of cut", area(found.cut_area, found.in_metres)),
-        ("Area of fill", area(found.fill_area, found.in_metres)),
+        (
+            "Area of cut",
+            area(measures, found.cut_area, found.in_metres),
+        ),
+        (
+            "Area of fill",
+            area(measures, found.fill_area, found.in_metres),
+        ),
     ];
     if let Some(largest) = found.largest_cut {
         rows.push(("Deepest cut", height(largest)));
@@ -1943,7 +1957,7 @@ fn show_cut_and_fill(ui: &mut Ui, found: &CutAndFill, surveys: &Surveys) {
     if let Some(largest) = found.largest_fill {
         rows.push(("Highest fill", height(largest)));
     }
-    let ignored = area(found.ignored_area, found.in_metres);
+    let ignored = area(measures, found.ignored_area, found.in_metres);
     let smaller = format!("Smaller than {}", height(surveys.ignore_below));
     match surveys.ignore_below > 0.0 {
         true => {
@@ -1959,7 +1973,7 @@ fn show_cut_and_fill(ui: &mut Ui, found: &CutAndFill, surveys: &Surveys) {
     if found.area_without_data > 0.0 {
         rows.push((
             "Without data",
-            area(found.area_without_data, found.in_metres),
+            area(measures, found.area_without_data, found.in_metres),
         ));
     }
     show_list(ui, &rows);
@@ -1973,10 +1987,11 @@ fn show_change_within(ui: &mut Ui, within: &[(String, CutAndFill)]) {
     if within.is_empty() {
         return;
     }
+    let measures = sizes::measures(ui.ctx());
     show_table(ui, &["Area", "Cut", "Fill", "Net"], within.len(), |row| {
         let (name, change) = &within[row];
         let volumes = [change.cut, change.fill, change.net()];
-        let volumes = volumes.map(|it| volume_text(it, change.in_metres));
+        let volumes = volumes.map(|it| volume_text(measures, it, change.in_metres));
         std::iter::once(name.clone()).chain(volumes).collect()
     });
 }
@@ -2015,6 +2030,9 @@ fn show_change_button(
 fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
     let found = &written.areas;
     let in_metres = found.totals.in_metres;
+    let measures = sizes::measures(ui.ctx());
+    let unit = written.surveys.unit.as_deref();
+    let differences = Differences::new(measures, unit, in_metres);
     let count = match found.areas.len() {
         1 => "1 area".to_owned(),
         count => format!("{count} areas"),
@@ -2030,8 +2048,8 @@ fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
         let text = format!(
             "{} smaller ones are not numbered: {} of cut and {} of fill.",
             found.left_out,
-            volume_text(found.left_out_cut, in_metres),
-            volume_text(found.left_out_fill, in_metres)
+            volume_text(measures, found.left_out_cut, in_metres),
+            volume_text(measures, found.left_out_fill, in_metres)
         );
         note(ui, &text);
     }
@@ -2061,13 +2079,9 @@ fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
                             actions.push(Action::ShowPlace(changed.bounds, written.crs.clone()));
                         }
                         ui.label(if changed.is_cut { "cut" } else { "fill" });
-                        ui.label(area(changed.area, in_metres));
-                        ui.label(volume_text(changed.volume, in_metres));
-                        ui.label(number_text(
-                            format!("{:.3}", changed.largest)
-                                .parse()
-                                .unwrap_or(changed.largest),
-                        ));
+                        ui.label(area(measures, changed.area, in_metres));
+                        ui.label(volume_text(measures, changed.volume, in_metres));
+                        ui.label(differences.text(changed.largest, 3));
                         ui.end_row();
                     }
                 });

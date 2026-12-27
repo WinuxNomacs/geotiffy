@@ -12,6 +12,7 @@ use geotiffy_core::{Area, ItemContent, MapPlace, PageItem};
 use super::previews::{self, Preview};
 use super::snapping::{self, Edges, Guides, Rectangle};
 use super::{App, map_for, new_item};
+use crate::app::sizes::units_of_bars;
 
 /// How near a guide an edge snaps, and how near a handle the pointer takes it, in points of the window.
 const SNAP_REACH: f32 = 6.0;
@@ -469,6 +470,7 @@ impl App {
 
     /// Adds the item being added: in `rectangle`, or of its own size from `at`.
     pub(super) fn add_item_at(&mut self, at: (f64, f64), rectangle: Option<Rectangle>) {
+        let units = units_of_bars(self.measures());
         let designer = &mut self.designer;
         let (Some(adding), Some(layout)) = (
             designer.adding.clone(),
@@ -491,7 +493,7 @@ impl App {
             ..rectangle
         };
         let map = map_for(layout, designer.item);
-        if let Some(item) = new_item(&adding, rectangle, layout, map.as_deref()) {
+        if let Some(item) = new_item(&adding, rectangle, layout, map.as_deref(), units) {
             layout.items.push(item);
             designer.item = Some(layout.items.len() - 1);
         }

@@ -15,8 +15,8 @@ use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::field;
-use super::measuring::{area_text, length_text};
 use super::overlay::{Grid, Overlay};
+use super::sizes::{self, Differences, area_text, length_text};
 use super::sources::Source;
 use super::styling::choice;
 use super::summing::{Subject, note_feet};
@@ -738,13 +738,14 @@ impl Flowing {
 }
 
 fn show_numbers(ui: &mut Ui, found: &Found) {
-    let length = |value: f64, in_metres: bool| length_text(Some(Measure { value, in_metres }));
-    let height = |value: f64| match &found.unit {
-        Some(unit) => format!("{value:.2} {unit}"),
-        None => format!("{value:.2}"),
-    };
+    let measures = sizes::measures(ui.ctx());
+    let length =
+        |value: f64, in_metres: bool| length_text(measures, Some(Measure { value, in_metres }));
     let rows: Vec<(&str, String)> = match &found.answer {
         Answer::Downhill(way) => {
+            let differences = Differences::new(measures, found.unit.as_deref(), way.in_metres);
+            let height =
+                |value: f64| (differences.shown).after(&format!("{:.2}", differences.of(value)));
             let end = match way.end {
                 Outlet::NoData => "into ground without heights",
                 _ => "off the edge of the layer",
@@ -772,10 +773,13 @@ fn show_numbers(ui: &mut Ui, found: &Found) {
             rows
         }
         Answer::DrainsTo { watershed, .. } => {
-            let area = area_text(Some(Measure {
-                value: watershed.area,
-                in_metres: watershed.in_metres,
-            }));
+            let area = area_text(
+                measures,
+                Some(Measure {
+                    value: watershed.area,
+                    in_metres: watershed.in_metres,
+                }),
+            );
             let mut rows = vec![
                 ("Drains here", area),
                 ("Pixels", watershed.cells.to_string()),

@@ -204,7 +204,7 @@ pub use map::{
     MissingLook, MoveTo, RasterLayer, RowAt, Scales, VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};
-pub use measures::{Measures, Unit};
+pub use measures::{Measures, Unit, metres_in};
 pub use numbers::Numbers;
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};

@@ -13,8 +13,8 @@ use geotiffy_core::{
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::measuring::area_text;
 use super::overlay::{Grid, Overlay};
+use super::sizes::{self, area_text};
 use super::sources::Source;
 use super::styling::{choice, labelled};
 use super::summing::{Subject, note_feet};
@@ -525,17 +525,19 @@ pub fn heights(ui: &mut Ui, eye_height: &mut f64, target_height: &mut f64, unit:
 
 fn show_numbers(ui: &mut Ui, looked: &Looked, unit: &str) {
     let viewshed = &looked.viewshed;
+    let measures = sizes::measures(ui.ctx());
     let looked_over = viewshed.seen_area + viewshed.unseen_area;
     let share = |area: f64| match looked_over > 0.0 {
         true => format!(" ({:.0}%)", area / looked_over * 100.0),
         false => String::new(),
     };
     let area = |area: f64| {
-        let text = area_text(Some(geotiffy_core::Measure {
+        let area = geotiffy_core::Measure {
             value: area,
             in_metres: viewshed.in_metres,
-        }));
-        format!("{text}{}", share(area))
+        };
+        let text = area_text(measures, Some(area));
+        format!("{text}{}", share(area.value))
     };
     egui::Grid::new("viewshed numbers").show(ui, |ui| {
         for (label, value) in [

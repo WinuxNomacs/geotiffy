@@ -7,10 +7,9 @@ use geotiffy_core::{Between, LayerId, Measure, Range, RasterInfo};
 use super::files::LayerFile;
 use super::jobs::{Job, Progress};
 use super::layers::{note, warning};
-use super::measuring::area_text;
+use super::sizes::{self, area_text, volume_text};
 use super::sources::conversion;
 use super::status::number_text;
-use super::summing::volume_text;
 
 /// What is measured: limits as what the values stand for, in a version of the file of a layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,12 +111,16 @@ impl Limits {
         };
         let about = &info.bands[band - 1];
         let unit = (about.unit.as_deref()).map_or(String::new(), |unit| format!(" {unit}"));
+        let measures = sizes::measures(ui.ctx());
         let mut rows = vec![(
             "Area shown:".to_owned(),
-            area_text(Some(Measure {
-                value: between.area,
-                in_metres: between.in_metres,
-            })),
+            area_text(
+                measures,
+                Some(Measure {
+                    value: between.area,
+                    in_metres: between.in_metres,
+                }),
+            ),
         )];
         // Bytes without a unit are colours or classes rather than heights.
         let is_heights = about.unit.is_some() || about.data_type != "Byte";
@@ -125,11 +128,11 @@ impl Limits {
             let (low, high) = (measured.limits.low(), measured.limits.high());
             rows.push((
                 format!("Above {}{unit}:", number_text(low)),
-                volume_text(above, between.in_metres),
+                volume_text(measures, above, between.in_metres),
             ));
             rows.push((
                 format!("Below {}{unit}:", number_text(high)),
-                volume_text(below, between.in_metres),
+                volume_text(measures, below, between.in_metres),
             ));
         }
         egui::Grid::new(("between", layer, band))

@@ -2,11 +2,14 @@
 //! PDF or in the page "Layouts".
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{Area, Crs, LayerId, MapPlace, Paper, PrintLayout, ReadyPage, round_scale};
+use geotiffy_core::{
+    Area, Crs, LayerId, MapPlace, Paper, PrintLayout, ReadyPage, Units, round_scale,
+};
 
 use super::super::analysing::Analysing;
 use super::super::layers::{Action, note, warning};
 use super::super::making::field;
+use super::super::sizes;
 use super::super::styling::{choice, labelled};
 use super::{Steps, open_button};
 use crate::region::Region;
@@ -55,6 +58,7 @@ pub struct ToPrint {
     landscape: Option<bool>,
     scale: Scale,
     region: Region,
+    units: Units,
 }
 
 impl Default for ToPrint {
@@ -69,6 +73,7 @@ impl Default for ToPrint {
             landscape: None,
             scale: Scale::Round,
             region: Region::of_system(),
+            units: Units::Metric,
         }
     }
 }
@@ -92,6 +97,7 @@ impl ToPrint {
         actions: &mut Vec<Action>,
     ) {
         analysing.use_none();
+        self.units = sizes::units_of_bars(sizes::measures(ui.ctx()));
         let layer = (on_map.layers.iter()).find(|(layer, ..)| Some(*layer) == self.layer);
         let title = match (&on_map.project, layer, &on_map.layers[..]) {
             (Some(project), ..) => project.clone(),
@@ -214,7 +220,7 @@ impl ToPrint {
                 },
             );
         };
-        let round = round_scale(fitting, self.region.units());
+        let round = round_scale(fitting, self.units);
         let text = |scale: Scale| match scale {
             Scale::Round => format!("Round, 1:{round}"),
             Scale::Filling => "As large as it fits".to_owned(),
@@ -279,7 +285,7 @@ impl ToPrint {
             about: self.about.trim().to_owned(),
             crs: on_map.crs.as_ref().map(|crs| crs.name.clone()),
             is_in_3d,
-            units: self.region.units(),
+            units: self.units,
         };
         // The way round that shows more of it, or shows it larger.
         let is_wide = area.is_none_or(|area| {

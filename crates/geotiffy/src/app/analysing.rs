@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Crs, EYE_HEIGHT, Finish, Histogram, LayerId, LineOfSight, PlacedRaster, Profile, ProfileValues,
-    Ruler,
+    Crs, EYE_HEIGHT, Finish, Histogram, LayerId, LineOfSight, Measures, PlacedRaster, Profile,
+    ProfileValues, Ruler,
 };
 
 use super::areas::Areas;
@@ -18,10 +18,11 @@ use super::interpolating::Interpolating;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::Around;
-use super::measuring::{Kind, Measuring, length_text};
+use super::measuring::{Kind, Measuring};
 use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
 use super::shaping::{self, FeatureLayer, Shaping};
+use super::sizes::{self, length_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::band_name;
 use super::summing::{self, Subject, Summing};
@@ -374,11 +375,12 @@ impl Question {
 }
 
 /// What the panel says of the line of sight.
-fn sight_text(sight: &LineOfSight, in_metres: bool) -> String {
+fn sight_text(measures: Measures, sight: &LineOfSight, in_metres: bool) -> String {
     if sight.is_seen() {
         return "The eye sees the top of what it looks at.".into();
     }
-    let length = |value: f64| length_text(Some(geotiffy_core::Measure { value, in_metres }));
+    let length =
+        |value: f64| length_text(measures, Some(geotiffy_core::Measure { value, in_metres }));
     let mut stretches: Vec<String> = (sight.hidden.iter().take(4))
         .map(|&(from, to)| format!("from {} to {}", length(from), length(to)))
         .collect();
@@ -1079,7 +1081,9 @@ impl Analysing {
                 _ => true,
             };
             match self.line_of_sight() {
-                Some(Ok(sight)) => note(ui, &sight_text(sight, in_metres)),
+                Some(Ok(sight)) => {
+                    note(ui, &sight_text(sizes::measures(ui.ctx()), sight, in_metres))
+                }
                 Some(Err(problem)) => warning(ui, &format!("Line of sight: {problem}")),
                 None => {}
             }
@@ -1091,7 +1095,7 @@ impl Analysing {
             });
             let text = format!(
                 "{}, looked at in {} places",
-                length_text(length),
+                length_text(sizes::measures(ui.ctx()), length),
                 profile.points.len()
             );
             note(ui, &text);

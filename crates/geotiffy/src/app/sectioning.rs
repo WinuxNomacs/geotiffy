@@ -12,11 +12,10 @@ use super::chart::{self, Line};
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::measuring::length_text;
+use super::sizes::{self, length_text, plain_text, volume_text};
 use super::sources::{Candidate, Source};
 use super::status::number_text;
 use super::styling::{choice, labelled};
-use super::summing::volume_text;
 use super::view::Placing;
 
 /// What the sections are asked for.
@@ -431,11 +430,10 @@ impl Sectioning {
         let count = found.sections.list.len();
         let chosen = self.chosen.min(count - 1);
         let section = &found.sections.list[chosen];
+        let measures = sizes::measures(ui.ctx());
         let length = |value: f64| {
-            length_text(Some(Measure {
-                value,
-                in_metres: found.sections.in_metres,
-            }))
+            let in_metres = found.sections.in_metres;
+            length_text(measures, Some(Measure { value, in_metres }))
         };
         ui.horizontal(|ui| {
             if ui
@@ -454,10 +452,8 @@ impl Sectioning {
             ));
             if let Some((compared, _)) = &found.compared {
                 let area = &compared.areas[chosen];
-                let square = |value: f64| match compared.in_metres {
-                    true => format!("{value:.2} m²"),
-                    false => format!("{value:.2} square units"),
-                };
+                let (unit, _) = measures.of_results(compared.in_metres);
+                let square = |value: f64| format!("{:.2} {}", unit.of(value), unit.name);
                 ui.weak(format!(
                     "cut {}, fill {}",
                     square(area.cut),
@@ -502,15 +498,15 @@ fn names(surfaces: &[&Candidate]) -> Vec<String> {
 
 fn show_numbers(ui: &mut Ui, found: &Found) {
     let sections = &found.sections;
+    let measures = sizes::measures(ui.ctx());
     let length = |value: f64| {
-        length_text(Some(Measure {
-            value,
-            in_metres: sections.in_metres,
-        }))
+        let in_metres = sections.in_metres;
+        length_text(measures, Some(Measure { value, in_metres }))
     };
     // As they were typed.
+    let unit = measures.length();
     let chosen = |value: f64| match sections.in_metres {
-        true => format!("{} m", number_text(value)),
+        true => format!("{} {}", plain_text(unit.of(value)), unit.name),
         false => format!("{} units of the map", number_text(value)),
     };
     note(
@@ -541,7 +537,7 @@ fn show_numbers(ui: &mut Ui, found: &Found) {
     let Some((compared, grid)) = &found.compared else {
         return;
     };
-    let cubic = |volume: f64| volume_text(volume, compared.in_metres);
+    let cubic = |volume: f64| volume_text(measures, volume, compared.in_metres);
     egui::Grid::new("volumes of the sections")
         .num_columns(3)
         .show(ui, |ui| {

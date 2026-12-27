@@ -81,6 +81,7 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
         background: "aurora".into(),
         background_colour: "#123456".into(),
         record: true,
+        units: "furlongs".into(),
     };
     eframe::set_value(&mut storage, KEY, &nonsense);
     let mut window = restart(&storage);
@@ -95,6 +96,7 @@ fn settings_are_kept_between_runs_and_what_makes_no_sense_in_them_is_left_out() 
     assert_eq!(settings.services, nonsense.services[..1]);
     assert_eq!(settings.background, "grid");
     assert_eq!(settings.background_colour, "#123456");
+    assert_eq!(settings.units, "");
 
     // A damaged file of settings is as if there were none.
     eframe::Storage::set_string(&mut storage, KEY, "(panels: {".into());
@@ -273,4 +275,23 @@ fn about_this_file_shows_what_info_says_and_how_the_file_was_made() {
     click(&mut window, "About this file");
     window.get_by_label_contains("The file does not say.");
     click(&mut window, "Close");
+}
+
+#[test]
+fn units_follow_the_country_until_they_are_chosen_and_are_then_kept() {
+    let mut window = window();
+    assert_eq!(app(&mut window).settings().units, "");
+    app(&mut window).region = Region::of("US");
+    assert_eq!(app(&mut window).measures(), Measures::Us);
+    app(&mut window).region = Region::of("DE");
+    assert_eq!(app(&mut window).measures(), Measures::Metric);
+    from_menu(&mut window, "File", "Settings");
+    window.get_by_label_contains("cubic metres and tonnes");
+    choose(&mut window, "Units:", "United States");
+    window.get_by_label_contains("A foot is the international one, 0.3048 m");
+    let mut storage = Memory::default();
+    eframe::App::save(app(&mut window), &mut storage);
+    let mut window = restart(&storage);
+    assert_eq!(app(&mut window).settings().units, "us");
+    assert_eq!(app(&mut window).measures(), Measures::Us);
 }

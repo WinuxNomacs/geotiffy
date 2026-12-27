@@ -3,10 +3,31 @@
 
 use eframe::egui::{self, Id};
 
+use geotiffy_core::Measures;
+
 use super::App;
+use super::styling::choice;
 
 /// What the switch does, in a few words.
 pub const RECORD_HINT: &str = "The files that the tools write say how they were made: the tool, its settings, the date and the names of the files read, without their folders. \"About this file\" in the menu of a layer shows it. The names travel with the file, so it is off unless turned on.";
+
+fn units_name(measures: Measures) -> &'static str {
+    match measures {
+        Measures::Metric => "Metric",
+        Measures::Us => "United States",
+    }
+}
+
+fn units_about(measures: Measures) -> &'static str {
+    match measures {
+        Measures::Metric => {
+            "Lengths, areas, volumes and weights that Geotiffy works out are in metres, hectares, cubic metres and tonnes. The heights that a file holds stay in its own unit."
+        }
+        Measures::Us => {
+            "Lengths, areas, volumes and weights that Geotiffy works out are in feet, acres, cubic yards and tons. A foot is the international one, 0.3048 m, and a ton is 2000 pounds. The heights that a file holds stay in its own unit."
+        }
+    }
+}
 
 impl App {
     pub(super) fn show_settings_page(&mut self, context: &egui::Context) {
@@ -18,6 +39,18 @@ impl App {
             ui.set_width((room.x - 60.0).min(440.0));
             ui.heading("Settings");
             ui.label("Your own, kept on this computer.");
+            ui.add_space(8.0);
+            ui.strong("Units");
+            let mut measures = self.measures();
+            choice(ui, "Units:", units_name(measures), |ui| {
+                for one in Measures::ALL {
+                    ui.selectable_value(&mut measures, one, units_name(one));
+                }
+            });
+            if measures != self.measures() {
+                self.units = Some(measures);
+            }
+            ui.add(egui::Label::new(egui::RichText::new(units_about(measures)).small()).wrap());
             ui.add_space(8.0);
             ui.strong("Files");
             if ui

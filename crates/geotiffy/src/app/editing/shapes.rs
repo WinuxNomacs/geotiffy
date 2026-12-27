@@ -13,6 +13,7 @@ use geotiffy_core::{
 use crate::app::feature_editing::{FeatureStep, Ground, show_steps};
 use crate::app::layers::{Action, note, warning};
 use crate::app::measuring::{self, Kind, Measuring};
+use crate::app::sizes;
 use crate::app::sources::{Pick, candidates};
 use crate::app::styling::choice;
 use crate::app::table::Combine;
@@ -854,7 +855,11 @@ impl App {
             let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
             let pointer = tools.snapped.or(self.here.pointer);
             let text = ruler.map_or(String::new(), |ruler| {
-                measuring::text(adding.kind, &adding.measured(ruler, pointer))
+                measuring::text(
+                    sizes::measures(painter.ctx()),
+                    adding.kind,
+                    &adding.measured(ruler, pointer),
+                )
             });
             adding.draw(&painter, window, placing, pointer, &text);
         }

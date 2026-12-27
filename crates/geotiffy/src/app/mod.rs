@@ -51,6 +51,7 @@ mod settings_page;
 mod shaping;
 #[cfg(any(windows, target_os = "macos"))]
 mod shutdown;
+mod sizes;
 mod sources;
 mod status;
 mod styling;
@@ -80,10 +81,12 @@ use std::time::Duration;
 use eframe::egui::{self, Key, Rect, Ui};
 use geotiffy_core::{
     Area, Channel, ColourBy, Crs, Features, Key as FeatureKey, Label, Layer, LayerData, LayerId,
-    LineFile, LiveOf, Map, PROJECT_ENDING, Part, PointTable, Project, Quantity, RasterLayer,
-    Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Sighting, Style, Table, VectorStyle, Within,
-    convert_points,
+    LineFile, LiveOf, Map, Measures, PROJECT_ENDING, Part, PointTable, Project, Quantity,
+    RasterLayer, Reclassification, Row, Ruler, STYLE_SUFFIX, Shade, Sighting, Style, Table,
+    VectorStyle, Within, convert_points,
 };
+
+use crate::region::Region;
 
 use about::About;
 use analysing::Analysing;
@@ -435,6 +438,9 @@ struct App {
     about: Option<About>,
     /// Whether the files that the tools write say how they were made: a switch in the settings, off unless turned on.
     pub(super) record: bool,
+    /// What sizes are shown in, when the user chose it. Otherwise it follows the country of the system.
+    units: Option<Measures>,
+    region: Region,
     /// The page of the settings, while it is open.
     settings_page: bool,
     /// The window "About this file", while it is open.
@@ -688,6 +694,8 @@ impl App {
             messages: Vec::new(),
             about: None,
             record: false,
+            units: None,
+            region: Region::of_system(),
             settings_page: false,
             about_file: None,
             ruler: None,
@@ -710,6 +718,7 @@ impl App {
     /// `frame` is the window itself, which the tests do not have.
     fn show(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let context = ui.ctx().clone();
+        sizes::show_in(&context, self.measures());
         let dropped = context.input(|input| {
             let files = input.raw.dropped_files.iter();
             files.map(|file| file.path().to_owned()).collect::<Vec<_>>()
@@ -2517,13 +2526,14 @@ impl App {
     ) {
         let is_writing = Arc::new(AtomicBool::new(false));
         let writing = is_writing.clone();
+        let measures = sizes::measures(context);
         let job = Job::start(context, move || {
             let Some(chosen) = ask()? else {
                 return Ok(None);
             };
             writing.store(true, Ordering::Relaxed);
             let (file, overwrite) = saving::html_name(chosen);
-            match reported.write(&file, overwrite) {
+            match reported.write(&file, measures, overwrite) {
                 Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
                 Err(error) => Err(format!("The report cannot be written: {error}")),
             }
@@ -3033,6 +3043,7 @@ impl App {
         // Those of vector layers too: contours are written as such a file, and must not replace one that the map shows.
         order.layers = layers.chain(self.vector_files()).collect();
         order.record = self.record;
+        order.measures = self.measures();
         Some(order)
     }
 
