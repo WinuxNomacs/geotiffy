@@ -1391,7 +1391,7 @@ is built, the report says which systems the two files name, or that they name no
 
 ### Plan of part 2: the panel "Job", with "Measure stockpiles" (2026-12-26)
 
-**Built on 2026-12-26** (branch `surveyor-interface-2`): `app/guide.rs` (the jobs, and steps for any of them), `guide/stockpiles.rs`, and
+**Done and merged on 2026-12-26** (branch `surveyor-interface-2`; 1732 tests on Windows, 1729 on Linux): `app/guide.rs` (the jobs, and steps for any of them), `guide/stockpiles.rs`, and
 `summing/piles.rs`; tests in `app/tests/guide.rs`. **The user tries it before the other jobs are built.**
 
 - **"Jobs"** beside "File" on the toolbar, and on the empty map. Only jobs that are built are offered: so far one.
