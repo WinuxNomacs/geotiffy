@@ -1,7 +1,7 @@
 //! The country that the system is set to, which tells the usual paper and units. It is the region that dates and numbers go by, not
 //! the language: many people elsewhere use a system in American English.
 
-use geotiffy_core::{Paper, Units};
+use geotiffy_core::{Measures, Paper};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Region {
@@ -41,10 +41,10 @@ impl Region {
         }
     }
 
-    pub fn units(self) -> Units {
+    pub fn measures(self) -> Measures {
         match self.has_feet {
-            true => Units::Imperial,
-            false => Units::Metric,
+            true => Measures::Us,
+            false => Measures::Metric,
         }
     }
 }
@@ -97,11 +97,16 @@ mod tests {
 
     #[test]
     fn a_country_has_its_paper_and_its_units() {
-        let of = |country| (Region::of(country).papers()[0], Region::of(country).units());
-        assert_eq!(of("us"), (Paper::Letter, Units::Imperial));
-        assert_eq!(of("CA"), (Paper::Letter, Units::Metric));
-        assert_eq!(of("DE"), (Paper::A4, Units::Metric));
-        assert_eq!(of(""), (Paper::A4, Units::Metric));
+        let of = |country| {
+            (
+                Region::of(country).papers()[0],
+                Region::of(country).measures(),
+            )
+        };
+        assert_eq!(of("us"), (Paper::Letter, Measures::Us));
+        assert_eq!(of("CA"), (Paper::Letter, Measures::Metric));
+        assert_eq!(of("DE"), (Paper::A4, Measures::Metric));
+        assert_eq!(of(""), (Paper::A4, Measures::Metric));
     }
 
     #[test]

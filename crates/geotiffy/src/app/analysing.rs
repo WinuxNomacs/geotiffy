@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Crs, EYE_HEIGHT, Finish, Histogram, LayerId, LineOfSight, PlacedRaster, Profile, ProfileValues,
-    Ruler,
+    Crs, EYE_HEIGHT, Finish, Histogram, LayerId, LineOfSight, Measures, PlacedRaster, Profile,
+    ProfileValues, Ruler,
 };
 
 use super::areas::Areas;
@@ -18,10 +18,11 @@ use super::interpolating::Interpolating;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::Around;
-use super::measuring::{Kind, Measuring, length_text};
+use super::measuring::{Kind, Measuring};
 use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
 use super::shaping::{self, FeatureLayer, Shaping};
+use super::sizes::{self, length_text, metres_of};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::band_name;
 use super::summing::{self, Subject, Summing};
@@ -374,11 +375,12 @@ impl Question {
 }
 
 /// What the panel says of the line of sight.
-fn sight_text(sight: &LineOfSight, in_metres: bool) -> String {
+fn sight_text(measures: Measures, sight: &LineOfSight, in_metres: bool) -> String {
     if sight.is_seen() {
         return "The eye sees the top of what it looks at.".into();
     }
-    let length = |value: f64| length_text(Some(geotiffy_core::Measure { value, in_metres }));
+    let length =
+        |value: f64| length_text(measures, Some(geotiffy_core::Measure { value, in_metres }));
     let mut stretches: Vec<String> = (sight.hidden.iter().take(4))
         .map(|&(from, to)| format!("from {} to {}", length(from), length(to)))
         .collect();
@@ -1066,20 +1068,16 @@ impl Analysing {
         ui.checkbox(&mut self.sight.is_shown, "Line of sight")
             .on_hover_text(hint);
         if self.sight.is_shown {
-            let unit = match &self.answer {
-                Some((_, Ok(Answer::Profile(_, values)))) => (values.iter())
-                    .find_map(|(_, values)| values.as_ref().ok()?.height_unit.clone()),
-                _ => None,
-            };
-            let unit = unit.unwrap_or_else(|| "m".into());
             let sight = &mut self.sight;
-            viewshed::heights(ui, &mut sight.eye_height, &mut sight.target_height, &unit);
+            viewshed::heights(ui, &mut sight.eye_height, &mut sight.target_height);
             let in_metres = match &self.answer {
                 Some((_, Ok(Answer::Profile(profile, _)))) => profile.in_metres,
                 _ => true,
             };
             match self.line_of_sight() {
-                Some(Ok(sight)) => note(ui, &sight_text(sight, in_metres)),
+                Some(Ok(sight)) => {
+                    note(ui, &sight_text(sizes::measures(ui.ctx()), sight, in_metres))
+                }
                 Some(Err(problem)) => warning(ui, &format!("Line of sight: {problem}")),
                 None => {}
             }
@@ -1091,7 +1089,7 @@ impl Analysing {
             });
             let text = format!(
                 "{}, looked at in {} places",
-                length_text(length),
+                length_text(sizes::measures(ui.ctx()), length),
                 profile.points.len()
             );
             note(ui, &text);
@@ -1122,8 +1120,11 @@ impl Analysing {
         {
             let ground = values.iter().find_map(|(_, values)| values.as_ref().ok());
             let found = match ground {
-                Some(ground) => (profile.line_of_sight(ground, heights.0, heights.1))
-                    .map_err(|error| error.to_string()),
+                Some(ground) => {
+                    let metres = metres_of(ground.height_unit.as_deref());
+                    (profile.line_of_sight(ground, heights.0 / metres, heights.1 / metres))
+                        .map_err(|error| error.to_string())
+                }
                 None => Err("no layer of the profile can be read".into()),
             };
             sight.found = Some((heights, found));

@@ -21,10 +21,13 @@ use geotiffy_core::{
 
 use super::jobs::Opened;
 use super::layers::{Action, PolygonsFor, note, warning};
-use super::making::{USUAL_SMOOTHING, field, radius_of_smoothing, smoothing_of_filled};
+use super::making::{
+    USUAL_SMOOTHING, field, radius_of_smoothing, sized_field, smoothing_of_filled,
+};
 use super::measuring::{Kind, Measuring};
 use super::panels::name_field;
 use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
+use super::sizes::{self, Differences, Typed};
 use super::sources::{Candidate, Pick};
 use super::styling::{band_name, choice, steady};
 use about::About;
@@ -263,9 +266,10 @@ pub struct Editor {
     meets_edge: bool,
     /// Its file and the bands to copy, or what is missing.
     copying: Result<(PathBuf, Vec<usize>), &'static str>,
-    /// For spikes: how far around the median is taken, in metres, and how far they stand out from it.
-    within: String,
-    by: String,
+    /// For spikes: how far around the median is taken, and how far they stand out from it, in the unit of the band that is chosen.
+    within: Typed,
+    by: Typed,
+    band_unit: (Option<String>, bool),
     /// For smoothing that keeps edges: their angle in degrees, how far around in pixels, the rounds, and the most a height may
     /// change.
     edges: String,
@@ -310,8 +314,9 @@ impl Editor {
             marks: Pick::default(),
             meets_edge: false,
             copying: Err("Choose a layer to copy from."),
-            within: String::new(),
-            by: String::new(),
+            within: Typed::default(),
+            by: Typed::default(),
+            band_unit: (None, false),
             edges: "15".to_owned(),
             keeping_within: 5,
             rounds: 5,
@@ -973,12 +978,18 @@ impl Editor {
             }
             How::Copy => self.show_copying(ui, rasters, layer),
             How::Spikes => {
-                let hint = "How far around each pixel the median of the others is taken, in metres on the ground: farther than \
+                let hint = "How far around each pixel the median of the others is taken, on the ground: farther than \
                             the spikes are wide, and less far than what is to stay, since a building narrower than that stands \
                             out too";
-                field(ui, "Within:", &mut self.within, "metres", hint);
-                let hint = "Pixels more than this above or below that median are spikes, in the unit of the band";
-                field(ui, "Standing out by:", &mut self.by, "", hint);
+                let measures = sizes::measures(ui.ctx());
+                self.within.show_in(measures.length());
+                sized_field(ui, "Within:", &mut self.within, "a distance", hint);
+                self.band_unit = self.unit_of_changed(rasters, layer);
+                let (unit, in_metres) = &self.band_unit;
+                let differences = Differences::new(measures, unit.as_deref(), *in_metres);
+                self.by.show_in(differences.shown);
+                let hint = "Pixels more than this above or below that median are spikes";
+                sized_field(ui, "Standing out by:", &mut self.by, "", hint);
                 note(
                     ui,
                     "Pixels that stand out from those around them, such as birds, a crane or noise, are filled from the data \
@@ -1167,6 +1178,22 @@ impl Editor {
         }
     }
 
+    /// The unit of the first band that changes, and whether its values are heights in metres when it names none.
+    fn unit_of_changed(&self, rasters: &[Candidate], layer: LayerId) -> (Option<String>, bool) {
+        let Some(info) = (rasters.iter().find(|it| it.layer() == layer)).map(|it| it.info) else {
+            return (None, false);
+        };
+        let changed = (bands(info).into_iter().zip(&self.values)).find(|(_, (is_on, _))| *is_on);
+        let band = changed.and_then(|(band, _)| info.bands.get(band - 1));
+        // Bytes without a unit are colours or classes rather than heights.
+        let is_height = band.is_some_and(|band| band.data_type != "Byte") && info.crs.is_some();
+        let unit = band.and_then(|band| match is_height {
+            true => band.height_unit(),
+            false => band.unit.as_deref(),
+        });
+        (unit.map(str::to_owned), is_height)
+    }
+
     /// The bands that change, and how. Or what is still missing.
     fn change(&self, bands: &[usize]) -> Result<(Vec<usize>, Change), &'static str> {
         let changed: Vec<(usize, &str)> = (bands.iter().zip(&self.values))
@@ -1215,18 +1242,20 @@ impl Editor {
                 if numbers.len() != 1 {
                     return Err("Spikes are found in one band: choose one.");
                 }
-                let number = |text: &str, missing, wrong| match text.trim() {
-                    "" => Err(missing),
-                    text => text.parse::<f64>().map_err(|_| wrong),
+                let number = |typed: &Typed, number: Option<f64>, missing, wrong| {
+                    number.ok_or(if typed.is_empty() { missing } else { wrong })
                 };
+                let (unit, in_metres) = &self.band_unit;
                 Change::Spikes {
                     within: number(
                         &self.within,
-                        "Type how far around to look, in metres.",
-                        "How far around to look has to be a number of metres.",
+                        self.within.metric(),
+                        "Type how far around to look.",
+                        "How far around to look has to be a number.",
                     )?,
                     by: number(
                         &self.by,
+                        self.by.of_file(unit.as_deref(), *in_metres),
                         "Type how far spikes stand out.",
                         "How far spikes stand out has to be a number.",
                     )?,

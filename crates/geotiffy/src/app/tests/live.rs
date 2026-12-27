@@ -182,7 +182,7 @@ fn a_terrain_over_a_distance_is_the_same_in_its_file_and_as_a_live_layer() {
     choose(&mut window, "Result:", "A file");
     make(&mut window, Maker::Analysis, &near);
     write_in(&mut window, "Over a distance of:", "-3");
-    window.get_by_label("The distance has to be a number of metres above 0.");
+    window.get_by_label("The distance has to be a number above 0.");
     write_in(&mut window, "Over a distance of:", "40");
     wait(&mut window, "what will be made", is_quiet);
     let far = folder.path().join("far.tif");
@@ -214,9 +214,9 @@ fn a_statistic_around_each_pixel_is_the_same_in_its_file_and_as_a_live_layer() {
     choose(&mut window, "Tool:", "Around each pixel");
     choose(&mut window, "Find:", "Median");
     choose(&mut window, "Result:", "A file");
-    window.get_by_label("Type how many metres around each pixel count.");
+    window.get_by_label("Type how far around each pixel counts.");
     write_in(&mut window, "Within:", "0");
-    window.get_by_label("The distance has to be a number of metres above 0.");
+    window.get_by_label("The distance has to be a number above 0.");
     write_in(&mut window, "Within:", "5");
     wait(&mut window, "what will be made", is_quiet);
     window.get_by_label_contains("the distance is less than the side of a pixel, 10 m");

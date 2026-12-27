@@ -219,6 +219,9 @@ def test_cut_and_fill_between_two_surveys_is_summed_and_each_patch_numbered(surv
     assert "In each area" in report.read_text(encoding="utf-8")
     with pytest.raises(geotiffy.Error, match="exists"):
         surface.cut_and_fill(dsm, report=report)
+    assert surface.cut_and_fill(dsm, ignore_below=0.01, report=report, units="us", overwrite=True) == found
+    html = report.read_text(encoding="utf-8")
+    assert "yd³" in html and "m³" not in html
     with pytest.raises(ValueError, match="there are none"):
         surface.cut_and_fill(dsm, name="part")
 

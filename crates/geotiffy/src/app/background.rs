@@ -7,6 +7,7 @@ use eframe::egui::{
 };
 
 use super::panels::name;
+use super::styling::choice;
 
 /// The backgrounds to choose from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -113,6 +114,9 @@ fn colour_of(text: &str) -> Option<Color32> {
     Some(Color32::from_rgb(part(0)?, part(2)?, part(4)?))
 }
 
+pub const ABOUT: &str =
+    "What shows behind the layers where they have nothing to show, on the map and in 3D";
+
 /// The entry "Background" of a menu. It stays open while backgrounds are tried.
 pub fn choose(ui: &mut Ui, background: &mut Background) {
     let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);
@@ -122,9 +126,18 @@ pub fn choose(ui: &mut Ui, background: &mut Background) {
             entry.on_hover_text(kind.hint());
         }
     });
-    menu.0.on_hover_text(
-        "What shows behind the layers where they have nothing to show, on the map and in 3D",
-    );
+    menu.0.on_hover_text(ABOUT);
+}
+
+/// The same as a list, with the colour of one's own below it.
+pub fn choose_in_list(ui: &mut Ui, background: &mut Background) {
+    choice(ui, "Background:", background.kind.name(), |ui| {
+        for kind in Kind::ALL {
+            let entry = ui.selectable_value(&mut background.kind, kind, kind.name());
+            entry.on_hover_text(kind.hint());
+        }
+    });
+    choose_colour(ui, background);
 }
 
 /// The colour of one's own, while that is the background.

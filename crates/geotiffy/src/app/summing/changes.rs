@@ -5,16 +5,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{ChangeReport, Crs, CutAndFill, Shift, height_ratio};
+use geotiffy_core::{ChangeReport, Crs, CutAndFill, Measures, Shift, height_ratio};
 
 use super::super::layers::{Action, note, warning};
-use super::super::making::field;
+use super::super::making::sized_field;
 use super::super::saving::Reporting;
+use super::super::sizes::{self, volume_text};
 use super::super::sources::Candidate;
 use super::piles::Within;
 use super::{
     Found, Inside, Kind, Shapes, Subject, Summing, Surveys, called, choose_names,
-    show_change_button, unless_stopped, volume_text,
+    show_change_button, unless_stopped,
 };
 
 /// Two surveys that are compared, and the areas that get numbers of their own. The report is made from it.
@@ -30,7 +31,7 @@ impl Reporting for Compared {
         &self.name
     }
 
-    fn write(&self, file: &Path, overwrite: bool) -> Result<(), String> {
+    fn write(&self, file: &Path, measures: Measures, overwrite: bool) -> Result<(), String> {
         let Surveys {
             after,
             band,
@@ -43,6 +44,7 @@ impl Reporting for Compared {
         let (_in_use, later) = after.file.open()?;
         let (_also_in_use, earlier) = before.file.open()?;
         let asked = ChangeReport {
+            units: Some(measures),
             band: *band,
             before: &earlier,
             before_band: *before_band,
@@ -69,25 +71,23 @@ pub struct Change<'a> {
 impl Summing {
     /// "Ignore changes smaller than:"
     pub fn show_ignored(&mut self, ui: &mut Ui, after: Subject) {
-        let unit = after.unit().map(|unit| format!(", in {unit}"));
-        let hint = format!(
-            "Changes of the height by less than this, up or down, count as none{}. Empty ignores nothing",
-            unit.unwrap_or_default()
-        );
-        field(
+        let differences = after.differences(sizes::measures(ui.ctx()));
+        self.ignore_below.show_in(differences.shown);
+        let hint = "Changes of the height by less than this, up or down, count as none. Empty ignores nothing";
+        sized_field(
             ui,
             "Ignore changes smaller than:",
             &mut self.ignore_below,
             "0",
-            &hint,
+            hint,
         );
     }
 
     /// The two surveys with what is ignored, or what is missing.
     pub fn surveys(&self, after: Subject, before: Subject) -> Result<Surveys, &'static str> {
-        let ignore_below = match self.ignore_below.trim() {
-            "" => Some(0.0),
-            text => (text.parse().ok()).filter(|it: &f64| it.is_finite() && *it >= 0.0),
+        let ignore_below = match self.ignore_below.is_empty() {
+            true => Some(0.0),
+            false => after.typed(&self.ignore_below).filter(|it| *it >= 0.0),
         };
         let ignore_below = ignore_below
             .ok_or("The changes to ignore are those smaller than a number, 0 or more")?;
@@ -180,10 +180,13 @@ impl Summing {
     }
 
     /// What was ignored, in a few words.
-    pub fn change_measured_from(&self) -> String {
-        match self.ignore_below.trim() {
-            "" => "Nothing is ignored".to_owned(),
-            text => format!("Changes smaller than {text}"),
+    pub fn change_measured_from(&self, measures: Measures, after: Subject) -> String {
+        match self.ignore_below.is_empty() {
+            true => "Nothing is ignored".to_owned(),
+            false => format!(
+                "Changes smaller than {}",
+                self.ignore_below.text_in(after.differences(measures).shown)
+            ),
         }
     }
 
@@ -279,7 +282,8 @@ impl Summing {
 /// Cut, fill and net, and the files to hand over.
 pub fn show_change(ui: &mut Ui, change: &Change, table: Option<Action>, actions: &mut Vec<Action>) {
     let totals = change.totals;
-    let cubic = |volume: f64| volume_text(volume, totals.in_metres);
+    let measures = sizes::measures(ui.ctx());
+    let cubic = |volume: f64| volume_text(measures, volume, totals.in_metres);
     let text = format!(
         "Cut {}, fill {}, net {}",
         cubic(totals.cut),

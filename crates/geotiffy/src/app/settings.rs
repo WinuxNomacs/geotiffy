@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::pos2;
+use geotiffy_core::Measures;
 use serde::{Deserialize, Serialize};
 
 use super::App;
@@ -54,6 +55,8 @@ pub struct Settings {
     pub background_colour: String,
     /// Whether the files that the tools write say how they were made.
     pub record: bool,
+    /// What sizes are shown in, by its name. Empty until the user chooses, and then it follows the country of the system.
+    pub units: String,
 }
 
 /// Where a panel is.
@@ -67,6 +70,11 @@ pub enum Side {
 }
 
 impl App {
+    /// What sizes are shown in.
+    pub(super) fn measures(&self) -> Measures {
+        self.units.unwrap_or_else(|| self.region.measures())
+    }
+
     pub(super) fn settings(&self) -> Settings {
         let panels = self.panels.iter().map(|panel| {
             let side = match panel.place {
@@ -87,6 +95,7 @@ impl App {
             background,
             background_colour,
             record: self.record,
+            units: self.units.map_or("", Measures::name).to_owned(),
         }
     }
 
@@ -114,6 +123,7 @@ impl App {
         (self.basemaps).use_settings(settings.basemaps, &settings.services);
         self.background = Background::of_keys(&settings.background, &settings.background_colour);
         self.record = settings.record;
+        self.units = Measures::of_name(&settings.units);
         self.editing.record = settings.record;
     }
 

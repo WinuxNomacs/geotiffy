@@ -215,7 +215,11 @@ impl App {
         let drawing = (self.table.picking.as_ref()).and_then(|picking| picking.drawing.as_ref());
         if let (Some(drawing), Some((_, ruler)), true) = (drawing, &self.ruler, is_open) {
             let measured = drawing.measured(ruler, self.here.pointer);
-            let text = super::measuring::text(drawing.kind, &measured);
+            let text = super::measuring::text(
+                super::sizes::measures(painter.ctx()),
+                drawing.kind,
+                &measured,
+            );
             drawing.draw(painter, window, placing, self.here.pointer, &text);
         }
     }

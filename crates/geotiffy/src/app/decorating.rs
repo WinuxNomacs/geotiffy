@@ -11,6 +11,7 @@ use geotiffy_core::{
 
 use super::App;
 use super::panels::{name, name_field};
+use super::sizes;
 use super::table::sentence;
 
 /// The decorations of the map, and what the panel keeps besides them.
@@ -142,12 +143,16 @@ impl Decorating {
                 place(ui, "north arrow", &mut arrow.place);
             });
         }
+        let units = sizes::units_of_bars(sizes::measures(ui.ctx()));
         switch(
             ui,
             "Scale bar",
             "A bar of a round length on the ground, in the middle of the view",
             (&mut on.scale_bar, &mut off.scale_bar),
-            ScaleBar::default,
+            || ScaleBar {
+                units,
+                ..ScaleBar::default()
+            },
         );
         if let Some(bar) = &mut on.scale_bar {
             ui.indent("scale bar", |ui| {

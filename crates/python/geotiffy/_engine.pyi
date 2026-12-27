@@ -554,7 +554,8 @@ def sample(
     layer: str | None = None,
     places: list[tuple[float, float, float | None]] | None = None,
     crs: str | None = None,
-    report: tuple[str, bool, float | None] | None = None,
+    report: tuple[str, bool, str | None] | None = None,
+    allowed: float | None = None,
     progress: _Progress | None = None,
 ) -> dict[str, Any]: ...
 def line_of_sight(
@@ -583,7 +584,7 @@ def volumes(
     polygons: tuple[str, str | None, str | None] | None,
     outline: tuple[list[tuple[float, float]], str | None] | None,
     density: float | None,
-    report: tuple[str, bool] | None,
+    report: tuple[str, bool, str | None] | None,
     progress: _Progress | None,
 ) -> list[dict[str, Any]]: ...
 def water(
@@ -651,7 +652,7 @@ def cut_and_fill(
     before_band: int,
     ignore_below: float,
     polygons: tuple[str, str | None, str | None] | None,
-    report: tuple[str, bool] | None,
+    report: tuple[str, bool, str | None] | None,
     progress: _Progress | None,
 ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]: ...
 def validate(raster: Raster, progress: _Progress | None) -> tuple[int, int, list[dict[str, Any]]]: ...

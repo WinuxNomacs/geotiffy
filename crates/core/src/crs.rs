@@ -28,6 +28,15 @@ impl Crs {
             .map_err(|_| Error::new(format!("there is no coordinate system EPSG:{code}")))
     }
 
+    /// How many metres one of the unit is that the tools take distances in: that of its coordinates, or metres where those are
+    /// longitudes and latitudes.
+    pub fn metres_per_unit(&self) -> f64 {
+        match self.reference() {
+            Ok(reference) if !reference.is_geographic() => reference.linear_units(),
+            _ => 1.0,
+        }
+    }
+
     /// Whether its coordinates are longitudes and latitudes.
     pub fn is_geographic(&self) -> bool {
         self.reference()

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::convert::{polygons, wrong};
 use crate::lineup::describe;
-use crate::output::{self, number};
+use crate::output::{self, Units, number};
 use crate::progress::Progress;
 
 #[derive(Args)]
@@ -48,6 +48,9 @@ pub struct Comparing {
     /// Write a report into an HTML file: cut, fill and net, also inside each polygon, and a picture of the change
     #[arg(long, value_name = "FILE")]
     report: Option<PathBuf>,
+    /// What the report shows sizes in. Without it, metric, with heights in the unit of the file
+    #[arg(long, value_enum, value_name = "UNITS", requires = "report")]
+    units: Option<Units>,
     /// The band of the later survey, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
@@ -134,6 +137,7 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
     });
     if let Some(file) = &arguments.report {
         let asked = ChangeReport {
+            units: arguments.units.map(Into::into),
             band,
             before: &before,
             before_band,

@@ -6,6 +6,7 @@ use eframe::egui::{
 };
 use geotiffy_core::{Histogram, LineOfSight, Profile, Stage, Water};
 
+use super::sizes::{self, plain_text};
 use super::status::number_text;
 
 /// The most lines in one chart. More could not be told apart by their colours.
@@ -341,8 +342,10 @@ pub fn show_profile(
         return None;
     }
     let (unit, name) = match profile.in_metres {
-        true if length >= 10_000.0 => (1000.0, "km"),
-        true => (1.0, "m"),
+        true => {
+            let unit = sizes::measures(ui.ctx()).suiting_length(length);
+            (unit.size, unit.name)
+        }
         false => (1.0, "units of the map"),
     };
     // Layers with different units share the axis, and the pointer says which is which.
@@ -427,7 +430,7 @@ pub fn show_profile(
     let place = profile.points[index].place;
     plot.explain(|ui| {
         let distance = along(index);
-        let decimals = if unit > 1.0 { 3 } else { 2 };
+        let decimals = if unit >= 1000.0 { 3 } else { 2 };
         ui.strong(format!("{distance:.decimals$} {name}"));
         egui::Grid::new("values here")
             .num_columns(2)
@@ -466,10 +469,9 @@ pub fn show_water(ui: &mut Ui, water: &Water) {
         return;
     };
     let unit = water.unit.as_deref().unwrap_or_default();
-    let (square, cubic) = match water.in_metres {
-        true => ("m²", "m³"),
-        false => ("square units", "cubic units"),
-    };
+    let (square, cubic) = sizes::measures(ui.ctx()).of_results(water.in_metres);
+    let area_of = |stage: &Stage| square.of(stage.area);
+    let volume_of = |stage: &Stage| cubic.of(stage.volume);
     let bottom = water.bottom_height;
     let Some(across) = Axis::new(bottom, last.level.max(first.level)) else {
         ui.weak("The levels lie too far apart to show.");
@@ -477,12 +479,18 @@ pub fn show_water(ui: &mut Ui, water: &Water) {
     };
     let pointed = ui.columns(2, |columns| {
         let charts = [
-            ("Area under the water", square, 0),
-            ("Volume under the water", cubic, 1),
+            ("Area under the water", square.name, 0),
+            ("Volume under the water", cubic.name, 1),
         ];
         let mut pointed = None;
         for (ui, (title, up_unit, which)) in columns.iter_mut().zip(charts) {
-            let value = |stage: &Stage| if which == 0 { stage.area } else { stage.volume };
+            let value = |stage: &Stage| {
+                if which == 0 {
+                    area_of(stage)
+                } else {
+                    volume_of(stage)
+                }
+            };
             ui.strong(title);
             let highest = curve.iter().map(value).fold(0.0, f64::max);
             let Some(up) = Axis::new(0.0, highest.max(f64::MIN_POSITIVE) * 1.05) else {
@@ -520,7 +528,7 @@ pub fn show_water(ui: &mut Ui, water: &Water) {
     // The last level that the pointer has passed.
     let index = curve.partition_point(|stage| stage.level <= level);
     let (area, volume) = match index.checked_sub(1) {
-        Some(index) => (curve[index].area, curve[index].volume),
+        Some(index) => (area_of(&curve[index]), volume_of(&curve[index])),
         None => (0.0, 0.0),
     };
     let level = match index.checked_sub(1) {
@@ -529,8 +537,8 @@ pub fn show_water(ui: &mut Ui, water: &Water) {
     };
     plot.explain(|ui| {
         ui.strong(format!("{} {unit}", number_text(level)).trim_end());
-        ui.label(format!("{} {square}", number_text(area)));
-        ui.label(format!("{} {cubic}", number_text(volume)));
+        ui.label(format!("{} {}", plain_text(area), square.name));
+        ui.label(format!("{} {}", plain_text(volume), cubic.name));
     });
 }
 

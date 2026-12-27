@@ -16,7 +16,8 @@ use geotiffy_core::{
 
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::making::field;
+use super::making::{field, sized_field};
+use super::sizes::{self, Grid, Typed};
 use super::sources::{Candidate, Pick};
 use super::styling::choice;
 use super::tool_list::{Entry, ToolList};
@@ -660,7 +661,7 @@ pub struct Shaping {
     tools: ToolList,
     pub layer: Option<LayerId>,
     only_selected: bool,
-    distance: String,
+    distance: Typed,
     ends: Ends,
     corners: Corners,
     dissolve: bool,
@@ -673,8 +674,8 @@ pub struct Shaping {
     inside: bool,
     /// Of the rectangle that cuts Voronoi polygons, in percent.
     margin: String,
-    tolerance: String,
-    longest: String,
+    tolerance: Typed,
+    longest: Typed,
     enclosed: bool,
     /// The other layer, for the tools that take two, once one is chosen. Until then it follows the map.
     partner: Option<Partner>,
@@ -690,7 +691,7 @@ pub struct Shaping {
     /// The column of the other's points that weighs each, when they are counted.
     weight: Option<String>,
     count: String,
-    within: String,
+    within: Typed,
     /// The table read from a file for a join by a column, and the reading of one.
     table: Option<Arc<Features>>,
     reading_table: Option<Job<Result<Option<Features>, String>>>,
@@ -718,7 +719,7 @@ impl Shaping {
             tools: ToolList::default(),
             layer: None,
             only_selected: false,
-            distance: String::new(),
+            distance: Typed::default(),
             ends: Ends::Round,
             corners: Corners::Round,
             dissolve: false,
@@ -728,8 +729,8 @@ impl Shaping {
             concavity: "2".into(),
             inside: false,
             margin: VORONOI_MARGIN.to_string(),
-            tolerance: String::new(),
-            longest: String::new(),
+            tolerance: Typed::default(),
+            longest: Typed::default(),
             enclosed: false,
             partner: None,
             partner_selected: false,
@@ -740,7 +741,7 @@ impl Shaping {
             other_column: None,
             weight: None,
             count: "1".into(),
-            within: String::new(),
+            within: Typed::default(),
             table: None,
             reading_table: None,
             table_problem: None,
@@ -885,9 +886,10 @@ impl Shaping {
         let other =
             (partner.as_ref()).map_or_else(|| chosen.features.clone(), |(_, it)| it.clone());
         ui.separator();
+        let grid = Grid::of(chosen.system.as_ref());
         let recipe = match self.tool {
             Tool::Check => return self.show_check(ui, chosen, only_selected, actions),
-            Tool::Buffer => self.show_buffer(ui),
+            Tool::Buffer => self.show_buffer(ui, &grid),
             Tool::Dissolve => {
                 self.choose_columns(ui, chosen, "Features with the same values of:");
                 note(ui, "With none chosen, all become one.");
@@ -912,14 +914,14 @@ impl Shaping {
                 }
             }
             Tool::Simplify => {
-                let hint = "How far a line may move, in metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system";
-                field(ui, "Tolerance:", &mut self.tolerance, "", hint);
-                positive(&self.tolerance, "The tolerance").map(Recipe::Simplify)
+                let hint = "How far a line may move";
+                length_field(ui, "Tolerance:", &mut self.tolerance, &grid, ("", hint));
+                positive_length(&self.tolerance, &grid, "The tolerance").map(Recipe::Simplify)
             }
             Tool::Densify => {
-                let hint = "In metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system";
-                field(ui, "Longest edge:", &mut self.longest, "", hint);
-                positive(&self.longest, "The longest edge").map(Recipe::Densify)
+                let hint = "Longer ones get corners between their ends";
+                length_field(ui, "Longest edge:", &mut self.longest, &grid, ("", hint));
+                positive_length(&self.longest, &grid, "The longest edge").map(Recipe::Densify)
             }
             Tool::Outlines => Ok(Recipe::Outlines),
             Tool::Polygons => {
@@ -946,7 +948,7 @@ impl Shaping {
             }
             Tool::LengthsIn => with().map(Recipe::LengthsIn),
             Tool::Nearest => self
-                .show_nearest(ui)
+                .show_nearest(ui, &grid)
                 .and_then(|nearest| with().map(|with| Recipe::Nearest(nearest, with))),
             Tool::ValuesAt | Tool::StatisticsIn | Tool::Drape => {
                 raster.and_then(|raster| self.show_from_raster(ui, raster))
@@ -978,9 +980,9 @@ impl Shaping {
         }
     }
 
-    fn show_buffer(&mut self, ui: &mut Ui) -> Result<Recipe, String> {
-        let hint = "In metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system. A negative distance shrinks polygons";
-        field(ui, "Distance:", &mut self.distance, "", hint);
+    fn show_buffer(&mut self, ui: &mut Ui, grid: &Grid) -> Result<Recipe, String> {
+        let hint = "A negative distance shrinks polygons";
+        length_field(ui, "Distance:", &mut self.distance, grid, ("", hint));
         let ends = |ends| match ends {
             Ends::Round => "round",
             Ends::Square => "square",
@@ -1002,7 +1004,7 @@ impl Shaping {
             }
         });
         ui.checkbox(&mut self.dissolve, "Join the polygons that overlap");
-        let distance = number(&self.distance, "The distance")?;
+        let distance = length(&self.distance, grid, "The distance")?;
         if distance == 0.0 {
             return Err("The distance cannot be 0.".into());
         }
@@ -1344,7 +1346,7 @@ impl Shaping {
         (self.weight.as_ref()).and_then(|name| other.column_named(name))
     }
 
-    fn show_nearest(&mut self, ui: &mut Ui) -> Result<Nearest, String> {
+    fn show_nearest(&mut self, ui: &mut Ui, grid: &Grid) -> Result<Nearest, String> {
         field(
             ui,
             "How many:",
@@ -1352,16 +1354,16 @@ impl Shaping {
             "",
             "The nearest of them, each a feature of its own, the nearest first",
         );
-        let hint = "Only those within this distance: in metres for a layer in longitudes and latitudes, otherwise in the units of its coordinate system";
-        field(ui, "Within:", &mut self.within, "any distance", hint);
+        let texts = ("any distance", "Only those within this distance");
+        length_field(ui, "Within:", &mut self.within, grid, texts);
         ui.checkbox(&mut self.leave_out, "Leave out those without a match");
         let count = match self.count.trim().parse::<usize>() {
             Ok(count) if count > 0 => count,
             _ => return Err("How many has to be a whole number, 1 or more.".into()),
         };
-        let within = match self.within.trim() {
-            "" => None,
-            _ => Some(positive(&self.within, "The distance")?),
+        let within = match self.within.is_empty() {
+            true => None,
+            false => Some(positive_length(&self.within, grid, "The distance")?),
         };
         Ok(Nearest {
             count,
@@ -1533,8 +1535,30 @@ fn number(text: &str, what: &str) -> Result<f64, String> {
 }
 
 fn positive(text: &str, what: &str) -> Result<f64, String> {
-    match number(text, what)? {
-        number if number > 0.0 => Ok(number),
-        _ => Err(format!("{what} has to be more than 0.")),
+    above_none(number(text, what)?, what)
+}
+
+fn above_none(number: f64, what: &str) -> Result<f64, String> {
+    match number > 0.0 {
+        true => Ok(number),
+        false => Err(format!("{what} has to be more than 0.")),
     }
+}
+
+/// A field for a distance on the grid of a layer.
+fn length_field(ui: &mut Ui, label: &str, typed: &mut Typed, grid: &Grid, texts: (&str, &str)) {
+    typed.show_in(grid.shown(sizes::measures(ui.ctx())));
+    sized_field(ui, label, typed, texts.0, texts.1);
+}
+
+/// What is typed in it, in the unit of the grid.
+fn length(typed: &Typed, grid: &Grid, what: &str) -> Result<f64, String> {
+    match typed.of_grid(grid) {
+        Some(length) => Ok(length),
+        None => number(&typed.text, what),
+    }
+}
+
+fn positive_length(typed: &Typed, grid: &Grid, what: &str) -> Result<f64, String> {
+    above_none(length(typed, grid, what)?, what)
 }

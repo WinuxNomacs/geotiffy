@@ -13,7 +13,9 @@ use super::panels::name;
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
 use super::views::Split;
-use super::{ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, guide, labels, measuring};
+use super::{
+    ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, guide, labels, measuring, sizes,
+};
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
@@ -335,7 +337,7 @@ impl App {
         ] {
             if let (Some(drawing), Some(ruler), true) = (drawing, ruler, is_open) {
                 let measured = drawing.measured(ruler, self.here.pointer);
-                let text = measuring::text(drawing.kind, &measured);
+                let text = measuring::text(sizes::measures(painter.ctx()), drawing.kind, &measured);
                 drawing.draw(&painter, window, placing, self.here.pointer, &text);
             }
         }
@@ -392,7 +394,7 @@ impl App {
             painter.circle_stroke(at, 7.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
         }
         if let (Some(measuring), Some(measured)) = (&self.here.measuring, &self.here.measured) {
-            let text = super::measuring::label(measuring.kind, measured);
+            let text = measuring::label(sizes::measures(painter.ctx()), measuring.kind, measured);
             measuring.draw(&painter, window, placing, self.here.pointer, &text);
             if context.input(|input| input.pointer.is_moving() || input.pointer.any_released()) {
                 // The panel with the results was drawn before this.

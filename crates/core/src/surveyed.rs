@@ -194,6 +194,25 @@ pub enum Hint {
 }
 
 impl Hint {
+    /// The same with its heights in another unit, of which there are so many in the unit of the surface.
+    #[must_use]
+    pub fn times(self, factor: f64) -> Hint {
+        match self {
+            Hint::Shift { offset } => Hint::Shift {
+                offset: offset * factor,
+            },
+            Hint::Geoid { offset, geoid } => Hint::Geoid {
+                offset: offset * factor,
+                geoid: geoid * factor,
+            },
+            Hint::Tilt { change, bearing } => Hint::Tilt {
+                change: change * factor,
+                bearing,
+            },
+            Hint::Feet { .. } | Hint::Outside { .. } => self,
+        }
+    }
+
     /// In plain words, with the unit of the surface.
     pub fn text(&self, unit: Option<&str>) -> String {
         let length = |value: f64| {

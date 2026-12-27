@@ -151,10 +151,11 @@ fn only_values_between_two_limits_are_seen_with_their_area_and_volumes() {
         value: found.area,
         in_metres: found.in_metres,
     };
-    window.get_by_label(&crate::app::measuring::area_text(Some(area)));
+    window.get_by_label(&crate::app::sizes::area_text(Measures::Metric, Some(area)));
     let above = format!("Above {}:", number_text(only.low()));
     window.get_by_label(&above);
-    let volume = crate::app::summing::volume_text(found.above.unwrap(), found.in_metres);
+    let volume =
+        crate::app::sizes::volume_text(Measures::Metric, found.above.unwrap(), found.in_metres);
     window.get_by_label(&volume);
 
     // The handles of the limits are on the histogram of the range, which they leave alone.

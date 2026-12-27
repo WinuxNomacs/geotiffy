@@ -1098,7 +1098,7 @@ fn spikes_are_marked_on_the_map_until_something_else_is_asked_and_then_filled() 
     let pixel = change_pixel(&mut window, "5000");
     choose(&mut window, "Change:", "Everything");
     choose(&mut window, "They are:", "Spikes filled from around");
-    window.get_by_label("Type how far around to look, in metres.");
+    window.get_by_label("Type how far around to look.");
     write_in(&mut window, "Within:", "25");
     write_in(&mut window, "Standing out by:", "far");
     window.get_by_label("How far spikes stand out has to be a number.");

@@ -3,13 +3,13 @@
 use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{Crs, Volumes};
+use geotiffy_core::{Crs, Measures, Volumes};
 
 use super::super::layers::Action;
+use super::super::sizes::{self, volume_text, weight_text};
 use super::super::sources::Candidate;
 use super::{
-    Found, Inside, Kind, Reported, Subject, Summing, choose_names, note_unit, tonnes_text,
-    volume_text, warn_of_gaps,
+    Found, Inside, Kind, Reported, Subject, Summing, choose_names, note_unit, warn_of_gaps,
 };
 
 /// The outlines of the piles.
@@ -100,10 +100,10 @@ impl Summing {
     }
 
     /// How they are measured, in a few words.
-    pub fn piles_measured_from(&self) -> String {
+    pub fn piles_measured_from(&self, measures: Measures) -> String {
         let base = self.against.name();
         match self.density() {
-            Ok(Some(density)) => format!("{base}, {density} t/m³"),
+            Ok(Some(_)) => format!("{base}, {}", self.density.text_in(measures.density())),
             _ => base.to_owned(),
         }
     }
@@ -117,14 +117,18 @@ pub fn show_piles(
     table: Option<Action>,
     actions: &mut Vec<Action>,
 ) {
+    let measures = sizes::measures(ui.ctx());
     let above: f64 = volumes.volumes.iter().map(|it| it.above).sum();
     let count = match volumes.volumes.len() {
         1 => "1 pile".to_owned(),
         count => format!("{count} piles"),
     };
-    let mut text = format!("{count}: {}", volume_text(above, volumes.in_metres));
+    let mut text = format!(
+        "{count}: {}",
+        volume_text(measures, above, volumes.in_metres)
+    );
     if let Some(density) = report.density.filter(|_| volumes.in_metres) {
-        text = format!("{text}, {}", tonnes_text(above * density));
+        text = format!("{text}, {}", weight_text(measures, above * density));
     }
     ui.add(egui::Label::new(egui::RichText::new(text).strong()).wrap());
     super::note(

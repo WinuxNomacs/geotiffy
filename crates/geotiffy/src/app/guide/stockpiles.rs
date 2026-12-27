@@ -9,6 +9,7 @@ use super::super::layers::{Action, note};
 use super::super::making::Around;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
+use super::super::sizes;
 use super::super::sources::Candidate;
 use super::super::summing::Subject;
 use super::super::summing::piles::{Within, show_piles};
@@ -133,7 +134,7 @@ impl Stockpiles {
         let measured = (wanted.as_ref())
             .and_then(|wanted| summing.piles_measured(wanted.as_ref().ok()?))
             .is_some();
-        answers.push(measured.then(|| summing.piles_measured_from()));
+        answers.push(measured.then(|| summing.piles_measured_from(sizes::measures(ui.ctx()))));
 
         let is_drawing = piles == Some(Piles::Drawn) && analysing.summing.areas.drawing.is_some();
         if is_drawing {

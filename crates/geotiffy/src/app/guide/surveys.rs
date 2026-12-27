@@ -16,6 +16,7 @@ use super::super::making::Around;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
 use super::super::selection::is_same_file;
+use super::super::sizes;
 use super::super::sources::Source;
 use super::super::summing::Subject;
 use super::super::summing::changes::show_change;
@@ -251,7 +252,9 @@ impl TwoSurveys {
             later.map(|it| it.raster.name.to_owned()),
             earlier.map(|it| it.raster.name.to_owned()),
             pair.as_ref().and_then(|pair| self.alignment(pair)),
-            is_measured.then(|| summing.change_measured_from()),
+            later
+                .filter(|_| is_measured)
+                .map(|later| summing.change_measured_from(sizes::measures(ui.ctx()), later)),
         ];
 
         let is_drawing = parts == Some(Parts::Drawn) && summing.areas.drawing.is_some();

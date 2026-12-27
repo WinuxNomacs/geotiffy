@@ -24,7 +24,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
 5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; part 5, units and settings, is next and is planned first): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
-   Before the map tiles, by the user's choice (2026-12-26). **Next: part 5** ([plan](#plan-of-part-5-units-and-settings-2026-12-26)), whose first step was a fix, done and merged on 2026-12-26: heights without a unit on a grid in feet counted as metres.
+   Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. **Next: part 6**, the review of the whole interface, not planned in detail yet.
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
    Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
 7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
@@ -1484,6 +1484,10 @@ are drawn of the bare ground, and the page shows them.
 
 ### Plan of part 5: units and settings (2026-12-26)
 
+**Done and merged on 2026-12-27** (branch `surveyor-interface-5`; 1796 Rust tests and 262 Python tests on Windows, 1792 and 274 on Linux). Code: `measures.rs` in the core,
+`app/sizes.rs`, `app/settings_page.rs`, `Units` in `output.rs`; tests in `app/tests/units.rs`, `guide.rs` and `settings.rs`, and in `command_line.rs`. Seen in the real window over
+files in metres and in feet: five jobs in US units, and one switched to metric, whose volume was the same. `jobs.ps1 -Units` chooses the units.
+
 **First, a fix** (done and merged on 2026-12-26, branch `fix-heights-in-feet`; 1777 tests on Windows, 1772 on Linux before a last change to the panel "Results"): a surface on a grid in feet that does not name the unit of its heights had them counted as metres: a pile of
 113 m³ on a US state plane came out as 372 m³. By the user's decision such heights count in the unit of the grid, and every result says so.
 `BandInfo::height_unit` and `about_heights` in `raster.rs` decide it for all; a coordinate system with heights of its own goes before the grid.
@@ -1501,15 +1505,24 @@ whether its values are heights. The window's note says what they count as.
 - The foot is the international one (0.3048 m), which replaced the US survey foot in 2023 (NIST, <https://www.nist.gov/pml/us-surveyfoot>, read 2026-12-26). "Settings"
   and reports say so. The two are 2 parts in a million apart, less than any number shown; coordinates are never converted.
 - A US ton is 2000 pounds, 907.18474 kg.
+- "Units:" converts differences, depths and heights above the ground. Elevations stay in the file's unit, to match the value under the pointer: the level of water, a typed base,
+  the height at which water spills, the ground at the eye. The table of points in a report and in the window is converted whole, so that its columns can be subtracted.
+- "Metric" shows results in metres too for a file in feet, and "m" where heights count as metres without saying so.
+- The difference between two layers under the pointer, and what a file of results holds, stay in the file's unit.
 - Files, JSON, CSV and Python keep metres. Reports follow "Units:" in the window; `--report` on the command line and in Python stays metric unless asked (`--units us`, `units="us"`).
 - A new scale bar, and the page of the job, follow "Units:". Those in projects stay as they are.
 
 **Steps:**
-1. The engine: a type for the two systems, with the texts of lengths, areas, volumes, weights and heights in one place, and the three reports in either.
-2. "Units:" in "Settings" (kept, at first by the region), and every number in the window through that place.
-3. The fields: their units and the conversion of what is typed.
-4. "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers); command line, Python, documents.
-5. The real window in both systems, then merge.
+1. (built, 2026-12-26) The engine: a type for the two systems, with the texts of lengths, areas, volumes, weights and heights in one place, and the three reports in either. `Measures` in `measures.rs`.
+2. (built, 2026-12-27) "Units:" in "Settings" (kept, at first by the region), and every number in the window through that place: `app/sizes.rs`. The fields that are compared
+   with results came along: the RMSE allowed, the changes ignored and the density. A field keeps the number it was converted from, so that a change of units measures nothing again.
+3. (built, 2026-12-27) The fields: their units and the conversion of what is typed. Each holds its size in metres, and the engine is asked in the unit of the
+   grid or the heights. An eye over a surface in feet was 1.6 ft high before, and is 1.6 m now. Tests: `app/tests/units.rs`.
+4. (built, 2026-12-27) "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers, which stays in the menu "View" too); `--units`, `units=`, documents.
+5. (done, 2026-12-27) The real window in both systems, then merge.
+
+**For part 6:** with a job open, the toolbar takes two rows in a window of the usual size, since "View" has no room. Messages and results that name metres in the engine's own
+errors stay metric whatever "Units:" says.
 
 ### How it is judged
 

@@ -7,17 +7,18 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Stroke, Ui};
 use geotiffy_core::{
-    AccuracyReport, Area, Crs, PlacedRaster, Raster, SurveyCheck, SurveyedPoints, difference_colour,
+    AccuracyReport, Area, Crs, Measures, PlacedRaster, Raster, SurveyCheck, SurveyedPoints,
+    difference_colour,
 };
 
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::making::field;
+use super::making::sized_field;
 use super::polygon_choice::{LayerKey, PolygonLayer};
 use super::saving::Reporting;
+use super::sizes::{self, Differences, Typed, rounded};
 use super::sources::Source;
-use super::status::number_text;
 use super::styling::choice;
 use super::summing::{Subject, note_feet};
 use super::view::Placing;
@@ -40,6 +41,8 @@ pub struct Asked {
 pub struct Checked {
     pub asked: Asked,
     pub check: SurveyCheck,
+    /// Whether the surface has a coordinate system. Heights without a unit then count as metres.
+    is_placed: bool,
     /// The name of the layer of points, and its file.
     points: String,
     points_file: std::path::PathBuf,
@@ -88,6 +91,10 @@ impl Checked {
         }
     }
 
+    fn differences(&self, measures: Measures) -> Differences {
+        Differences::new(measures, self.check.unit.as_deref(), self.is_placed)
+    }
+
     /// The table of the points, to be saved.
     pub fn table(&self) -> Action {
         let mut sources = vec![self.asked.source.file.path().to_owned()];
@@ -111,6 +118,7 @@ fn check(
 ) -> Result<Option<Checked>, String> {
     let (_in_use, raster) = open()?;
     let map = asked.map.as_ref();
+    let is_placed = raster.info().crs.is_some();
     let placed = PlacedRaster::new(raster, map).map_err(|error| error.to_string())?;
     let points = SurveyedPoints::of(&layer.features, layer.crs.as_ref(), map)
         .map_err(|error| format!("The points of {} cannot be used: {error}", layer.name))?;
@@ -123,6 +131,7 @@ fn check(
     let assumed = layer.crs.filter(|crs| Some(crs) != map);
     let info = layer.features.info();
     Ok(Some(Checked {
+        is_placed,
         order: check.furthest_first(),
         strongest: check.strongest(),
         check,
@@ -146,7 +155,12 @@ impl Reporting for Reported {
         &self.name
     }
 
-    fn write(&self, file: &std::path::Path, overwrite: bool) -> Result<(), String> {
+    fn write(
+        &self,
+        file: &std::path::Path,
+        measures: Measures,
+        overwrite: bool,
+    ) -> Result<(), String> {
         let checked = &self.checked;
         let source = &checked.asked.source.file;
         let (_in_use, raster) = source.open()?;
@@ -155,6 +169,7 @@ impl Reporting for Reported {
         let points_name = checked.points_file.file_name();
         let points_name = points_name.map(|name| name.to_string_lossy());
         let report = placed.accuracy_report(&AccuracyReport {
+            units: Some(measures),
             check: &checked.check,
             band: checked.asked.band,
             points: points_name.as_deref().unwrap_or(&checked.points),
@@ -185,8 +200,8 @@ pub struct Surveying {
     failed: Option<Asked>,
     /// The point that the table went to last, by its place in the points checked.
     pub chosen: Option<usize>,
-    /// The largest RMSE that is allowed, as typed.
-    allowed: String,
+    /// The largest RMSE that is allowed.
+    allowed: Typed,
 }
 
 impl Surveying {
@@ -198,7 +213,7 @@ impl Surveying {
             problem: None,
             failed: None,
             chosen: None,
-            allowed: String::new(),
+            allowed: Typed::default(),
         }
     }
 
@@ -282,7 +297,7 @@ impl Surveying {
         let Some(layer) = chosen(self.layer) else {
             return;
         };
-        self.show_allowed(ui, subject.unit());
+        self.show_allowed(ui, subject);
         note_feet(ui, subject);
         let asked = self.check(ui.ctx(), subject, layer, map);
         self.show_outcome(ui, &asked, actions);
@@ -320,30 +335,35 @@ impl Surveying {
     }
 
     /// "Largest RMSE allowed:"
-    pub fn show_allowed(&mut self, ui: &mut Ui, unit: Option<&str>) {
-        let unit = unit.filter(|unit| !unit.is_empty());
-        let hint = format!(
-            "What the job asks for{}. The numbers and the report then say whether it is met. Empty asks for nothing",
-            unit.map_or(String::new(), |unit| format!(", in {unit}"))
-        );
-        field(
+    pub fn show_allowed(&mut self, ui: &mut Ui, subject: Subject) {
+        let differences = subject.differences(sizes::measures(ui.ctx()));
+        self.allowed.show_in(differences.shown);
+        let hint = "What the job asks for. The numbers and the report then say whether it is met. Empty asks for nothing";
+        sized_field(
             ui,
             "Largest RMSE allowed:",
             &mut self.allowed,
             "not asked for",
-            &hint,
+            hint,
         );
     }
 
     /// The largest RMSE that is allowed, when one is, or what is wrong with it.
-    pub fn allowed(&self) -> Result<Option<f64>, &'static str> {
-        match self.allowed.trim() {
-            "" => Ok(None),
-            text => (text.parse().ok())
-                .filter(|it: &f64| it.is_finite() && *it > 0.0)
-                .map(Some)
-                .ok_or("The largest RMSE allowed has to be a number more than 0, or empty."),
+    pub fn allowed(&self) -> Result<Option<&Typed>, &'static str> {
+        if self.allowed.is_empty() {
+            return Ok(None);
         }
+        let is_right = self.allowed.metric().is_some_and(|allowed| allowed > 0.0);
+        is_right
+            .then_some(Some(&self.allowed))
+            .ok_or("The largest RMSE allowed has to be a number more than 0, or empty.")
+    }
+
+    /// The same in the unit of the surface that was checked.
+    fn allowed_of(&self, checked: &Checked) -> Result<Option<f64>, &'static str> {
+        let unit = checked.check.unit.as_deref();
+        let allowed = self.allowed()?;
+        Ok(allowed.and_then(|allowed| allowed.of_file(unit, checked.is_placed)))
     }
 
     /// The report of what is shown, when there is anything to report.
@@ -353,7 +373,7 @@ impl Surveying {
         let info = checked.asked.source.file.path().file_stem();
         let name = info.unwrap_or_default().to_string_lossy();
         Some(Arc::new(Reported {
-            allowed: self.allowed().ok()?,
+            allowed: self.allowed_of(&checked).ok()?,
             name: format!("{name}-accuracy.html"),
             checked,
         }))
@@ -383,12 +403,12 @@ impl Surveying {
         let Some(checked) = self.checked.clone() else {
             return;
         };
-        let unit = checked.check.unit.as_deref();
-        show_numbers(ui, &checked, unit);
-        match (self.allowed(), &checked.check.summary) {
+        let differences = checked.differences(sizes::measures(ui.ctx()));
+        show_numbers(ui, &checked, &differences);
+        match (self.allowed_of(&checked), &checked.check.summary) {
             (Err(problem), _) => warning(ui, problem),
             (Ok(Some(allowed)), Some(summary)) => {
-                let allowed_text = with_unit(allowed, unit);
+                let allowed_text = differences.text(allowed, 3);
                 match summary.rmse <= allowed {
                     true => note(
                         ui,
@@ -420,7 +440,7 @@ impl Surveying {
                 actions.push(checked.table());
             }
         });
-        self.show_points(ui, &checked, actions);
+        self.show_points(ui, &checked, &differences, actions);
     }
 
     /// No layer of points is left: nothing is shown.
@@ -467,13 +487,19 @@ impl Surveying {
     }
 
     /// The points from the largest difference down: a click on a name goes there on the map.
-    fn show_points(&mut self, ui: &mut Ui, checked: &Checked, actions: &mut Vec<Action>) {
+    fn show_points(
+        &mut self,
+        ui: &mut Ui,
+        checked: &Checked,
+        differences: &Differences,
+        actions: &mut Vec<Action>,
+    ) {
         let check = &checked.check;
         let has_heights = check.without_height < check.points.len();
         let text = match has_heights {
             true => format!(
                 "Blue where the surface lies below a point, red where it lies above, the strongest from {} on. Click a name to go there.",
-                rounded(checked.strongest)
+                differences.text(checked.strongest, 3)
             ),
             false => "Click a name to go there.".to_owned(),
         };
@@ -482,7 +508,9 @@ impl Surveying {
             true => &["Name", "Height", "Surface", "Difference"],
             false => &["Name", "Surface"],
         };
-        let value = |value: Option<f64>| value.map_or_else(|| "-".to_owned(), rounded);
+        let value = |value: Option<f64>| {
+            value.map_or_else(|| "-".to_owned(), |value| rounded(differences.of(value), 3))
+        };
         let height = ui.spacing().interact_size.y;
         egui::ScrollArea::both()
             .id_salt("checked points")
@@ -536,20 +564,7 @@ impl Surveying {
     }
 }
 
-/// A height or a difference to three places, without the zeros at its end.
-fn rounded(value: f64) -> String {
-    let rounded = (value * 1000.0).round() / 1000.0;
-    number_text(if rounded == 0.0 { 0.0 } else { rounded })
-}
-
-fn with_unit(value: f64, unit: Option<&str>) -> String {
-    match unit.filter(|unit| !unit.is_empty()) {
-        Some(unit) => format!("{} {unit}", rounded(value)),
-        None => rounded(value),
-    }
-}
-
-fn show_numbers(ui: &mut Ui, checked: &Checked, unit: Option<&str>) {
+fn show_numbers(ui: &mut Ui, checked: &Checked, differences: &Differences) {
     let check = &checked.check;
     let count = check.points.len();
     let mut apart = Vec::new();
@@ -575,7 +590,7 @@ fn show_numbers(ui: &mut Ui, checked: &Checked, unit: Option<&str>) {
         ),
     };
     note(ui, &text);
-    let length = |value: f64| with_unit(value, unit);
+    let length = |value: f64| differences.text(value, 3);
     if let Some(summary) = &check.summary {
         note(
             ui,
@@ -606,6 +621,7 @@ fn show_numbers(ui: &mut Ui, checked: &Checked, unit: Option<&str>) {
         });
     }
     for hint in &check.hints {
-        warning(ui, &hint.text(unit));
+        let hint = hint.times(differences.of(1.0));
+        warning(ui, &hint.text(Some(&differences.shown.name)));
     }
 }

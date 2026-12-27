@@ -8,8 +8,9 @@ use geotiffy_core::{Interpolated, Interpolation, PointValues};
 
 use super::layers::{Action, note, warning};
 use super::making::{Around, Making, field};
-use super::on_pixels::{FeaturePick, Make, numbers_of, show_form};
+use super::on_pixels::{FeaturePick, Make, distance_field, numbers_of, show_form};
 use super::shaping::FeatureLayer;
+use super::sizes::{Grid, Typed};
 use super::styling::choice;
 
 /// The pixels of the suggested size across the longer side of the features.
@@ -75,7 +76,7 @@ pub struct Interpolating {
     by_distance: bool,
     power: String,
     points: String,
-    within: String,
+    within: Typed,
 }
 
 impl Interpolating {
@@ -86,7 +87,7 @@ impl Interpolating {
             by_distance: false,
             power: Interpolation::POWER.to_string(),
             points: Interpolation::POINTS.to_string(),
-            within: String::new(),
+            within: Typed::default(),
         }
     }
 
@@ -161,20 +162,23 @@ impl Interpolating {
                     ui,
                     "Each pixel has the mean of the nearest points, the nearer counting more.",
                 );
-                self.show_distance(ui)
+                self.show_distance(ui, &Grid::of(chosen.system.as_ref()))
             }
         };
         let made = by.map(|by| (rows, Make::Interpolate { by, values }));
         show_form(ui, (making, "interpolate"), chosen, made, around, actions);
     }
 
-    fn show_distance(&mut self, ui: &mut Ui) -> Result<Interpolation, String> {
+    fn show_distance(&mut self, ui: &mut Ui, grid: &Grid) -> Result<Interpolation, String> {
         let hint = "The higher, the more the nearest points count against those farther away";
         field(ui, "Power:", &mut self.power, "", hint);
         let hint = "How many of the nearest points each pixel takes its value from";
         field(ui, "Points:", &mut self.points, "", hint);
-        let hint = "Only points this near count, and a pixel without any has no value. In metres for pixels in longitudes and latitudes, otherwise in the units of their coordinate system";
-        field(ui, "Within:", &mut self.within, "any distance", hint);
+        let texts = (
+            "any distance",
+            "Only points this near count, and a pixel without any has no value",
+        );
+        let within = distance_field(ui, "Within:", &mut self.within, grid, texts);
         let power = match self.power.trim().parse::<f64>() {
             Ok(power) if power.is_finite() && power >= 0.0 => power,
             _ => return Err("The power has to be a number of 0 or more.".into()),
@@ -188,17 +192,10 @@ impl Interpolating {
                 ));
             }
         };
-        let within = match self.within.trim() {
-            "" => None,
-            text => match text.parse::<f64>() {
-                Ok(within) if within.is_finite() && within > 0.0 => Some(within),
-                _ => return Err("The distance has to be a number more than 0.".into()),
-            },
-        };
         Ok(Interpolation::Distance {
             power,
             points,
-            within,
+            within: within?,
         })
     }
 }

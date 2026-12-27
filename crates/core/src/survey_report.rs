@@ -5,6 +5,7 @@ use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
+use crate::measures::Measures;
 use crate::placed::{Area, PlacedRaster};
 use crate::ramps::Ramp;
 use crate::relief::Light;
@@ -36,6 +37,8 @@ pub struct AccuracyReport<'a> {
     pub points_crs: Option<&'a Crs>,
     /// The largest RMSE that is allowed, in the unit of the surface. The report says whether it is met.
     pub allowed: Option<f64>,
+    /// What the report shows sizes in. Without it, as the results are: metric, with heights in the unit of the file.
+    pub units: Option<Measures>,
 }
 
 /// What a report says of the coordinate system of a file and of what its heights are counted from.
@@ -68,8 +71,14 @@ impl PlacedRaster {
         let summary = (check.summary)
             .ok_or_else(|| Error::new("no point could be compared with the surface"))?;
         let unit = check.unit.as_deref().filter(|unit| !unit.is_empty());
+        let is_placed = self.raster().info().crs.is_some();
+        let (factor, unit) = match asked.units {
+            Some(units) => units.differences(unit, is_placed),
+            None => (1.0, unit.map(str::to_owned)),
+        };
+        let unit = unit.as_deref();
         let length = |value: f64| match unit {
-            Some(unit) => format!("{} {unit}", rounded(value)),
+            Some(unit) => format!("{} {unit}", rounded(value * factor)),
             None => rounded(value),
         };
         let in_unit = unit.map_or(String::new(), |unit| format!(", {unit}"));
@@ -89,6 +98,9 @@ impl PlacedRaster {
         ))];
         if let Some(about) = self.raster().number_band(asked.band)?.about_heights() {
             blocks.push(Block::Text(about));
+        }
+        if let Some(text) = asked.units.and_then(Measures::explained) {
+            blocks.push(Block::Text(text.into()));
         }
         if let Some(allowed) = asked.allowed {
             let (rmse, allowed_text) = (length(summary.rmse), length(allowed));
@@ -130,11 +142,11 @@ impl PlacedRaster {
         blocks.push(Block::Table(ReportTable {
             titles: vec!["".into(), unit.unwrap_or("Value").to_owned()],
             rows: rows
-                .map(|(title, value)| vec![title, format!("{value:.3}")])
+                .map(|(title, value)| vec![title, format!("{:.3}", value * factor)])
                 .into(),
         }));
         for hint in &check.hints {
-            blocks.push(Block::Text(hint.text(unit)));
+            blocks.push(Block::Text(hint.times(factor).text(unit)));
         }
 
         blocks.push(Block::Heading("What was compared".into()));
@@ -163,8 +175,9 @@ impl PlacedRaster {
         blocks.push(Block::Figure(self.points_figure(asked, &order, &length)?));
 
         blocks.push(Block::Heading("Points".into()));
-        let value =
-            |value: Option<f64>| value.map_or_else(|| "-".to_owned(), |it| format!("{it:.3}"));
+        let value = |value: Option<f64>| {
+            value.map_or_else(|| "-".to_owned(), |it| format!("{:.3}", it * factor))
+        };
         // To a centimetre or finer, also in degrees.
         let places = match info.crs.as_ref().is_some_and(Crs::is_geographic) {
             true => 8,

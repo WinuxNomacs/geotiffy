@@ -8,6 +8,7 @@ use super::super::layers::{Action, note, warning};
 use super::super::making::Around;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
+use super::super::sizes;
 use super::super::summing::{Subject, note_feet};
 use super::super::surveying::{Asked, Surveying};
 use super::{RASTER_HINT, Steps, choose_raster, chosen_or_only, open_button};
@@ -74,14 +75,15 @@ impl Accuracy {
             .map(|(subject, points)| surveying.check(ui.ctx(), subject, points, around.map));
         let unusable = asked.as_ref().and_then(|asked| unusable(surveying, asked));
         let allowed = surveying.allowed();
-        let unit = (subject.as_ref())
-            .and_then(Subject::unit)
-            .unwrap_or_default();
+        let measures = sizes::measures(ui.ctx());
+        let shown = subject.map(|it| it.differences(measures).shown);
         let answers = [
             surface.map(|it| it.name.to_owned()),
             points.filter(|_| unusable.is_none()).map(points_text),
             (allowed.ok().filter(|_| self.is_settled)).map(|allowed| match allowed {
-                Some(allowed) => format!("An RMSE of {allowed} {unit}").trim_end().to_owned(),
+                Some(allowed) => {
+                    format!("An RMSE of {}", allowed.text_in(shown.unwrap_or_default()))
+                }
                 None => "Nothing is asked for".to_owned(),
             }),
         ];
@@ -108,7 +110,7 @@ impl Accuracy {
             (2, Some(subject)) => {
                 analysing.pick.choose_band(ui, "Band:", subject.raster);
                 let surveying = &mut analysing.surveying;
-                surveying.show_allowed(ui, subject.unit());
+                surveying.show_allowed(ui, subject);
                 note_feet(ui, subject);
                 note(
                     ui,

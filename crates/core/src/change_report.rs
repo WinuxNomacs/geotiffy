@@ -7,6 +7,7 @@ use crate::cut::{Cut, Outlines, Polygon};
 use crate::error::{Error, Result};
 use crate::job::OnProgress;
 use crate::made_by::today;
+use crate::measures::Measures;
 use crate::picture::Picture;
 use crate::placed::{Affine, Area};
 use crate::raster::Raster;
@@ -31,6 +32,8 @@ pub struct ChangeReport<'a> {
     pub ignore_below: f64,
     /// Areas that get numbers of their own, such as the parts of a site.
     pub outlines: Option<&'a Outlines>,
+    /// What the report shows sizes in. Without it, as the results are: metric, with heights in the unit of the file.
+    pub units: Option<Measures>,
 }
 
 impl Raster {
@@ -73,14 +76,19 @@ impl Raster {
         };
 
         let (after_name, before_name) = (name_of(self), name_of(before));
-        let height = |value: f64| match unit {
-            Some(unit) => format!("{} {unit}", rounded(value)),
+        let (factor, shown_unit) = match asked.units {
+            Some(units) => units.differences(unit, totals.in_metres),
+            None => (1.0, unit.map(str::to_owned)),
+        };
+        let height = |value: f64| match &shown_unit {
+            Some(unit) => format!("{} {unit}", rounded(value * factor)),
             None => rounded(value),
         };
-        let (square, cubic) = match totals.in_metres {
-            true => ("m²", "m³"),
-            false => ("square units", "cubic units"),
-        };
+        let units = asked.units.unwrap_or_default();
+        let (square, cubic) = units.of_results(totals.in_metres);
+        let volume = |value: f64| grouped(cubic.of(value), 1);
+        let area = |value: f64| grouped(square.of(value), 1);
+        let (square, cubic) = (square.name, cubic.name);
         let mut blocks = vec![Block::Text(format!(
             "How the ground changed from {before_name} to {after_name}. Made with Geotiffy {} on {}.",
             env!("CARGO_PKG_VERSION"),
@@ -97,11 +105,18 @@ impl Raster {
                 blocks.push(Block::Text(format!("{name}: {about}")));
             }
         }
+        if let Some(text) = units.explained() {
+            blocks.push(Block::Text(text.into()));
+        }
         if let Some(shift) = &shift {
             let (east, north) = shift.distance;
             let pixels = format!("{:.1} pixels", shift.pixels.0.hypot(shift.pixels.1));
             let far = match shift.unit.as_deref() {
-                Some("metre") => format!("{:.2} m, which is {pixels}", east.hypot(north)),
+                Some("metre") => format!(
+                    "{:.2} {}, which is {pixels}",
+                    units.length().of(east.hypot(north)),
+                    units.length().name
+                ),
                 _ => pixels,
             };
             blocks.push(Block::Text(format!(
@@ -111,17 +126,9 @@ impl Raster {
 
         blocks.push(Block::Heading("Cut and fill".into()));
         let mut rows = vec![
-            vec![
-                "Cut".into(),
-                grouped(totals.cut, 1),
-                grouped(totals.cut_area, 1),
-            ],
-            vec![
-                "Fill".into(),
-                grouped(totals.fill, 1),
-                grouped(totals.fill_area, 1),
-            ],
-            vec!["Net".into(), grouped(totals.net(), 1), String::new()],
+            vec!["Cut".into(), volume(totals.cut), area(totals.cut_area)],
+            vec!["Fill".into(), volume(totals.fill), area(totals.fill_area)],
+            vec!["Net".into(), volume(totals.net()), String::new()],
         ];
         let titles = |first: &str, others: &[String]| -> Vec<String> {
             let others = others.iter().cloned();
@@ -134,18 +141,18 @@ impl Raster {
                 (
                     format!("{name}: fill"),
                     totals.ignored_fill,
-                    grouped(totals.ignored_area, 1),
+                    area(totals.ignored_area),
                 ),
             ];
-            rows.extend(ignored.map(|(name, volume, area)| vec![name, grouped(volume, 1), area]));
+            rows.extend(ignored.map(|(name, size, area)| vec![name, volume(size), area]));
         } else {
-            let area = grouped(totals.ignored_area, 1);
+            let area = area(totals.ignored_area);
             rows.push(vec!["Not changed".into(), String::new(), area]);
         }
         rows.push(vec![
             "Without data in one of them".into(),
             String::new(),
-            grouped(totals.area_without_data, 1),
+            area(totals.area_without_data),
         ]);
         let columns = [format!("Volume, {cubic}"), format!("Area, {square}")];
         blocks.push(Block::Table(ReportTable {
@@ -175,17 +182,15 @@ impl Raster {
                 format!("Without data, {square}"),
             ];
             let row = |name: &str, change: &CutAndFill| {
-                let numbers = [
-                    change.cut,
-                    change.fill,
-                    change.net(),
-                    change.cut_area,
-                    change.fill_area,
-                    change.area_without_data,
-                ];
-                let mut row = vec![name.to_owned()];
-                row.extend(numbers.map(|it| grouped(it, 1)));
-                row
+                vec![
+                    name.to_owned(),
+                    volume(change.cut),
+                    volume(change.fill),
+                    volume(change.net()),
+                    area(change.cut_area),
+                    area(change.fill_area),
+                    area(change.area_without_data),
+                ]
             };
             let named = outlines.list.iter().zip(&within);
             blocks.push(Block::Table(ReportTable {

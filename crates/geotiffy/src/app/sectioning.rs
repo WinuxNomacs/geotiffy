@@ -12,11 +12,10 @@ use super::chart::{self, Line};
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::measuring::length_text;
+use super::sizes::{self, length_text, plain_text, volume_text};
 use super::sources::{Candidate, Source};
 use super::status::number_text;
 use super::styling::{choice, labelled};
-use super::summing::volume_text;
 use super::view::Placing;
 
 /// What the sections are asked for.
@@ -29,6 +28,8 @@ pub struct Asked {
     /// On the ground. `None` while the user has not chosen it: then it comes from the length of the line.
     pub every: Option<f64>,
     pub width: Option<f64>,
+    /// How many metres one of the unit is in which a distance that is not chosen is a round number. 1 when it is chosen.
+    pub round_in: f64,
     /// The earlier surface and the later, by their place in `sources`, when two are compared.
     pub compare: Option<(usize, usize)>,
 }
@@ -140,8 +141,13 @@ pub fn work(
     // As in the window, a map with an incomplete system is flat.
     let ruler = (Ruler::new(asked.map.as_ref()).or_else(|_| Ruler::new(None)))
         .map_err(|error| error.to_string())?;
-    let length = ruler.length(&asked.line).map_or(0.0, |it| it.value);
-    let every = asked.every.unwrap_or_else(|| round_below(length / 10.0));
+    let (length, unit) = match ruler.length(&asked.line) {
+        Some(length) if length.in_metres => (length.value, asked.round_in),
+        Some(length) => (length.value, 1.0),
+        None => (0.0, 1.0),
+    };
+    let usual = || round_below(length / 10.0 / unit) * unit;
+    let every = asked.every.unwrap_or_else(usual);
     let width = asked.width.unwrap_or(every * 2.0);
     let failed = |error: geotiffy_core::Error| match error.is_cancelled() {
         true => None,
@@ -279,22 +285,28 @@ impl Sectioning {
     ) {
         self.receive();
         let in_metres = self.found.as_ref().is_none_or(|it| it.sections.in_metres);
-        let unit = if in_metres { " m" } else { "" };
+        let (unit, size) = match in_metres {
+            true => {
+                let unit = sizes::measures(ui.ctx()).length();
+                (format!(" {}", unit.name), unit.size)
+            }
+            false => (String::new(), 1.0),
+        };
         let shown = self.found.as_ref().map(|it| (it.every, it.width));
         let distance = |ui: &mut Ui, label: &str, value: &mut Option<f64>, other: f64, hint| {
             labelled(ui, label, |ui, label| {
-                let mut number = value.unwrap_or(other);
+                let mut number = value.unwrap_or(other) / size;
                 let drag = egui::DragValue::new(&mut number)
                     .range(0.001..=1e7)
                     .speed(1.0)
-                    .suffix(unit);
+                    .suffix(&*unit);
                 if ui
                     .add(drag)
                     .labelled_by(label)
                     .on_hover_text(hint)
                     .changed()
                 {
-                    *value = Some(number);
+                    *value = Some(number * size);
                 }
             });
         };
@@ -345,6 +357,10 @@ impl Sectioning {
                 .collect(),
             every: self.every,
             width: self.width,
+            round_in: match self.every {
+                Some(_) => 1.0,
+                None => sizes::measures(ui.ctx()).length().size,
+            },
             compare,
         });
         self.want(ui.ctx(), wanted, names(surfaces));
@@ -431,11 +447,10 @@ impl Sectioning {
         let count = found.sections.list.len();
         let chosen = self.chosen.min(count - 1);
         let section = &found.sections.list[chosen];
+        let measures = sizes::measures(ui.ctx());
         let length = |value: f64| {
-            length_text(Some(Measure {
-                value,
-                in_metres: found.sections.in_metres,
-            }))
+            let in_metres = found.sections.in_metres;
+            length_text(measures, Some(Measure { value, in_metres }))
         };
         ui.horizontal(|ui| {
             if ui
@@ -454,10 +469,8 @@ impl Sectioning {
             ));
             if let Some((compared, _)) = &found.compared {
                 let area = &compared.areas[chosen];
-                let square = |value: f64| match compared.in_metres {
-                    true => format!("{value:.2} m²"),
-                    false => format!("{value:.2} square units"),
-                };
+                let (unit, _) = measures.of_results(compared.in_metres);
+                let square = |value: f64| format!("{:.2} {}", unit.of(value), unit.name);
                 ui.weak(format!(
                     "cut {}, fill {}",
                     square(area.cut),
@@ -502,15 +515,15 @@ fn names(surfaces: &[&Candidate]) -> Vec<String> {
 
 fn show_numbers(ui: &mut Ui, found: &Found) {
     let sections = &found.sections;
+    let measures = sizes::measures(ui.ctx());
     let length = |value: f64| {
-        length_text(Some(Measure {
-            value,
-            in_metres: sections.in_metres,
-        }))
+        let in_metres = sections.in_metres;
+        length_text(measures, Some(Measure { value, in_metres }))
     };
     // As they were typed.
+    let unit = measures.length();
     let chosen = |value: f64| match sections.in_metres {
-        true => format!("{} m", number_text(value)),
+        true => format!("{} {}", plain_text(unit.of(value)), unit.name),
         false => format!("{} units of the map", number_text(value)),
     };
     note(
@@ -541,7 +554,7 @@ fn show_numbers(ui: &mut Ui, found: &Found) {
     let Some((compared, grid)) = &found.compared else {
         return;
     };
-    let cubic = |volume: f64| volume_text(volume, compared.in_metres);
+    let cubic = |volume: f64| volume_text(measures, volume, compared.in_metres);
     egui::Grid::new("volumes of the sections")
         .num_columns(3)
         .show(ui, |ui| {

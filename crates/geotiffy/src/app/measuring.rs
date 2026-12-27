@@ -3,8 +3,11 @@
 use eframe::egui::{
     self, Align2, Color32, FontId, Key, Painter, Rect, Response, Stroke, Ui, pos2, vec2,
 };
-use geotiffy_core::{Area, Bearing, Crs, Measure, Ruler, Shape, convert_points, crosses_itself};
+use geotiffy_core::{
+    Area, Bearing, Crs, Measure, Measures, Ruler, Shape, convert_points, crosses_itself,
+};
 
+use super::sizes::{self, area_text, length_text};
 use super::view::Placing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,29 +249,6 @@ impl Measuring {
     }
 }
 
-pub fn length_text(length: Option<Measure>) -> String {
-    let Some(Measure { value, in_metres }) = length else {
-        return "not known here".into();
-    };
-    match in_metres {
-        false => format!("{value:.2} units of the map"),
-        true if value < 10_000.0 => format!("{value:.2} m"),
-        true => format!("{:.3} km", value / 1000.0),
-    }
-}
-
-pub fn area_text(area: Option<Measure>) -> String {
-    let Some(Measure { value, in_metres }) = area else {
-        return "not known here".into();
-    };
-    match in_metres {
-        false => format!("{value:.2} square units of the map"),
-        true if value < 10_000.0 => format!("{value:.2} m²"),
-        true if value < 1e6 => format!("{:.4} ha", value / 1e4),
-        true => format!("{:.4} km²", value / 1e6),
-    }
-}
-
 /// In degrees, and the direction of the compass when it is known where north is.
 pub fn bearing_text(bearing: Bearing) -> String {
     match bearing.from_true_north {
@@ -278,18 +258,18 @@ pub fn bearing_text(bearing: Bearing) -> String {
 }
 
 /// Beside the line on the map: the length, and which way its last side goes.
-pub fn label(kind: Kind, measured: &Measured) -> String {
-    let text = text(kind, measured);
+pub fn label(measures: Measures, kind: Kind, measured: &Measured) -> String {
+    let text = text(measures, kind, measured);
     match measured.bearing {
         Some(bearing) => format!("{text}\n{:.1}°", bearing.degrees),
         None => text,
     }
 }
 
-pub fn text(kind: Kind, measured: &Measured) -> String {
+pub fn text(measures: Measures, kind: Kind, measured: &Measured) -> String {
     match kind {
-        Kind::Length => length_text(measured.whole),
-        Kind::Area | Kind::Rectangle => area_text(measured.whole),
+        Kind::Length => length_text(measures, measured.whole),
+        Kind::Area | Kind::Rectangle => area_text(measures, measured.whole),
     }
 }
 
@@ -298,12 +278,13 @@ pub fn show(ui: &mut Ui, measuring: &Measuring, measured: &Measured) {
         Kind::Length => ("Length", "Last part"),
         Kind::Area | Kind::Rectangle => ("Area", "Outline"),
     };
+    let measures = sizes::measures(ui.ctx());
     egui::Grid::new("measured").num_columns(2).show(ui, |ui| {
         ui.strong(title);
-        ui.strong(text(measuring.kind, measured));
+        ui.strong(text(measures, measuring.kind, measured));
         ui.end_row();
         ui.label(other);
-        ui.label(length_text(measured.length));
+        ui.label(length_text(measures, measured.length));
         ui.end_row();
         if let Some(bearing) = measured.bearing {
             ui.label("Bearing")
@@ -339,26 +320,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_are_shown_in_the_unit_that_suits_them() {
+    fn a_label_says_the_length_and_which_way_the_last_side_goes() {
         let metres = |value| {
             Some(Measure {
                 value,
                 in_metres: true,
             })
         };
-        assert_eq!(length_text(metres(12.345)), "12.35 m");
-        assert_eq!(length_text(metres(12_345.6)), "12.346 km");
-        assert_eq!(area_text(metres(99.0)), "99.00 m²");
-        assert_eq!(area_text(metres(25_000.0)), "2.5000 ha");
-        assert_eq!(area_text(metres(2.5e6)), "2.5000 km²");
-        assert_eq!(
-            length_text(Some(Measure {
-                value: 3.0,
-                in_metres: false
-            })),
-            "3.00 units of the map"
-        );
-        assert_eq!(area_text(None), "not known here");
         let bearing = |degrees, from_true_north| Bearing {
             degrees,
             from_true_north,
@@ -376,8 +344,11 @@ mod tests {
             bearing: Some(bearing(54.779, true)),
             angle: Some(90.0),
         };
-        assert_eq!(label(Kind::Length, &measured), "12.35 m\n54.8°");
+        assert_eq!(
+            label(Measures::Metric, Kind::Length, &measured),
+            "12.35 m\n54.8°"
+        );
         measured.bearing = None;
-        assert_eq!(label(Kind::Length, &measured), "12.35 m");
+        assert_eq!(label(Measures::Metric, Kind::Length, &measured), "12.35 m");
     }
 }

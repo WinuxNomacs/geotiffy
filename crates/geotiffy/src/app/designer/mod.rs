@@ -240,12 +240,13 @@ pub fn item_name(content: &ItemContent) -> String {
     }
 }
 
-/// A new item of this kind in `rectangle`, on `layout`, for the map item `map` where it needs one.
+/// A new item of this kind in `rectangle`, on `layout`, for the map item `map` where it needs one. A scale bar is in `units`.
 pub fn new_item(
     adding: &Adding,
     rectangle: snapping::Rectangle,
     layout: &PrintLayout,
     map: Option<&str>,
+    units: Units,
 ) -> Option<PageItem> {
     let map = || map.map(str::to_owned);
     let content = match adding.kind {
@@ -264,10 +265,7 @@ pub fn new_item(
             columns: 1,
             left_out: Vec::new(),
         }),
-        Kind::ScaleBar => ItemContent::ScaleBar(ScaleBarItem {
-            map: map()?,
-            units: Units::Metric,
-        }),
+        Kind::ScaleBar => ItemContent::ScaleBar(ScaleBarItem { map: map()?, units }),
         Kind::NorthArrow => ItemContent::NorthArrow(NorthArrowItem {
             map: map()?,
             north: geotiffy_core::North::True,

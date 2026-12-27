@@ -65,8 +65,8 @@ fn stockpiles_on_the_map_are_measured_with_a_density_alone_and_as_by_the_tool() 
     wait(&mut window, "the volumes", is_quiet);
     assert_eq!(open_step(&window), 4);
     let all = above(&path, &piles);
-    let cubic = summing::volume_text(all, true);
-    let tonnes = summing::tonnes_text(all * 1.6);
+    let cubic = crate::app::sizes::volume_text(Measures::Metric, all, true);
+    let tonnes = crate::app::sizes::weight_text(Measures::Metric, all * 1.6);
     window.get_by_label(&format!("2 piles: {cubic}, {tonnes}"));
     window.get_by_label("Plane through the outline, 1.6 t/m³");
     // Named by their column, and not numbered.
@@ -492,7 +492,7 @@ fn two_surveys_that_line_up_are_compared_in_parts_and_as_by_the_tool() {
     assert!((whole.fill / 3200.0 - 1.0).abs() < 0.01, "{whole:?}");
     assert!((within[0].fill - whole.fill).abs() < 1e-6 && within[0].cut == 0.0);
     assert!((within[1].cut - whole.cut).abs() < 1e-6 && within[1].fill == 0.0);
-    let cubic = |volume: f64| summing::volume_text(volume, true);
+    let cubic = |volume: f64| crate::app::sizes::volume_text(Measures::Metric, volume, true);
     window.get_by_label(&format!(
         "Cut {}, fill {}, net {}",
         cubic(whole.cut),
@@ -1207,4 +1207,121 @@ fn a_page_to_print_starts_on_an_empty_map_and_shows_the_file_that_is_opened_for_
     app(&mut window).waiting.push_back(path);
     wait(&mut window, "the hills", is_quiet);
     window.get_by_label("All of piles");
+}
+
+/// As the user does it, in "Settings".
+pub(super) fn choose_units(window: &mut Window, units: &str) {
+    from_menu(window, "File", "Settings");
+    choose(window, "Units:", units);
+    window.key_press(egui::Key::Escape);
+    window.run_steps(2);
+}
+
+/// Every text on the window with `part` in it.
+fn texts_with(window: &Window, part: &str) -> Vec<String> {
+    let found = window.query_all_by_label_contains(part);
+    found
+        .filter_map(|it| it.accesskit_node().label().or(it.accesskit_node().value()))
+        .collect()
+}
+
+#[test]
+fn a_job_shows_the_piles_in_the_units_chosen_and_keeps_what_was_measured() {
+    let (folder, path) = hills();
+    let piles = folder.path().join("piles.geojson");
+    write_piles(&piles);
+    let mut window = open(&[&path, &piles]);
+    measure_stockpiles(&mut window);
+    wait(&mut window, "the polygons", is_quiet);
+    write_in(&mut window, "Density:", "1.6");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volumes", is_quiet);
+    let metric = save_sums(&mut window, &folder.path().join("metric.csv"));
+
+    choose_units(&mut window, "United States");
+    // Measured already, and only shown in other units: 1.6 t/m³ are 1.3484 tons in a cubic yard.
+    assert_eq!(open_step(&window), 4);
+    let all = above(&path, &piles);
+    let (yards, tons) = (all / 0.764_554_857_984, all * 1.6 / 0.907_184_74);
+    let decimals = |size: f64| if size < 1e5 { 2 } else { 0 };
+    window.get_by_label(&format!(
+        "2 piles: {yards:.*} yd³, {tons:.*} tons",
+        decimals(yards),
+        decimals(tons)
+    ));
+    window.get_by_label("Above, tons");
+    let from = texts_with(&window, "Plane through the outline, 1.348");
+    assert!(from[0].ends_with(" tons/yd³"), "{from:?}");
+    assert_eq!(texts_with(&window, " m³"), [""; 0]);
+    let report = app(&mut window).analysing.summing.report().unwrap();
+    let html = save_report(&mut window, report, &folder.path().join("us.html"));
+    assert!(html.contains("yd³") && html.contains("Tons at 1.348"));
+    // Tables for other programs stay in metres.
+    let us = save_sums(&mut window, &folder.path().join("us.csv"));
+    assert_eq!(metric, us);
+
+    choose_units(&mut window, "Metric");
+    window.get_by_label("Plane through the outline, 1.6 t/m³");
+}
+
+#[test]
+fn a_job_checks_a_surface_in_the_units_chosen_with_what_is_allowed_converted() {
+    let (folder, path) = hills();
+    let points = folder.path().join("survey.geojson");
+    write_checkpoints(&points, &[("P1", 10, 10, 2.0), ("P2", 100, 50, 2.0)]);
+    let mut window = open(&[&path, &points]);
+    from_menu(&mut window, "Jobs", "Check accuracy");
+    wait(&mut window, "the check", is_quiet);
+    write_in(&mut window, "Largest RMSE allowed:", "2.5");
+    click(&mut window, "Check");
+    window.run_steps(2);
+    choose_units(&mut window, "United States");
+    assert_eq!(open_step(&window), 4);
+    window.get_by_label("An RMSE of 8.2021 ft");
+    window.get_by_label("The RMSE is within the 8.202 ft allowed.");
+    // 2 metres.
+    window.get_by_label_contains("6.562 ft at P");
+    let report = app(&mut window).analysing.surveying.report().unwrap();
+    let html = save_report(&mut window, report, &folder.path().join("us.html"));
+    assert!(html.contains("within the 8.202 ft"), "{html}");
+
+    // In feet now, and compared with the difference in feet.
+    click(&mut window, "Step 3: What is allowed");
+    write_in(&mut window, "Largest RMSE allowed:", "6");
+    click(&mut window, "Check");
+    window.run_steps(2);
+    window.get_by_label("The RMSE is more than the 6 ft allowed.");
+}
+
+#[test]
+fn a_job_compares_surveys_in_the_units_chosen_and_ignores_the_same() {
+    let folder = tempfile::tempdir().unwrap();
+    let (may, june) = write_surveys(folder.path(), (0.0, 0.0));
+    let mut window = open(&[&may, &june]);
+    choose_units(&mut window, "United States");
+    from_menu(&mut window, "Jobs", "Compare two surveys");
+    wait(&mut window, "the layers", is_quiet);
+    click(&mut window, "Later june");
+    wait(&mut window, "the shift", is_quiet);
+    // The pit of 1 metre is smaller than 4 feet, and the heap of 2 metres is not.
+    write_in(&mut window, "Ignore changes smaller than:", "4");
+    click(&mut window, "Measure");
+    wait(&mut window, "the change", is_quiet);
+    window.get_by_label("Changes smaller than 4 ft");
+    let found = texts_with(&window, "Cut 0.00 yd³, fill ");
+    assert_eq!(found.len(), 1, "{:?}", texts_with(&window, "Cut "));
+    window.get_by_label("Highest fill");
+    window.get_by_label("Smaller than 4 ft");
+    window.get_by_label_contains("6.56");
+    choose_units(&mut window, "Metric");
+    // The same result, and not to be measured again.
+    window.get_by_label("Changes smaller than 1.2192 m");
+    let found = texts_with(&window, "Cut 0.00 m³, fill ");
+    assert_eq!(
+        found.len(),
+        1,
+        "{:?} {:?}",
+        open_step(&window),
+        texts_with(&window, "")
+    );
 }

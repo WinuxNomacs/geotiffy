@@ -12,10 +12,10 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Area, BareGround, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertOptions,
     Crs, DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like, LineFile, LineUp,
-    LinedUp, Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster, RasterInfo,
-    Shape, Standing, Style, Task, Terrain, Under, VectorStyle, compute, convert, height_ratio,
-    join, line_up, preview, preview_computed, preview_contours, preview_joined, preview_polygons,
-    write_bare_ground, write_change_areas, write_contours, write_polygons,
+    LinedUp, Measures, Named, Numbers, Outlook, Polygonize, Polygonized, Quantity, Ramp, Raster,
+    RasterInfo, Shape, Shift, Standing, Style, Task, Terrain, Under, VectorStyle, compute, convert,
+    height_ratio, join, line_up, preview, preview_computed, preview_contours, preview_joined,
+    preview_polygons, write_bare_ground, write_change_areas, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -25,11 +25,15 @@ use super::measuring::Measuring;
 use super::on_pixels::{FromFeatures, distance_text};
 use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
+use super::sizes::{Differences, plain_text};
 use super::sources::{Candidate, Source};
 use super::status::number_text;
 use super::summing::{AreasWritten, Shapes, Surveys};
 use form::{Form, Keep};
-pub use form::{USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, smoothing_of_filled};
+pub use form::{
+    USUAL_SMOOTHING, field, length_drag, numbers_of, radius_of_smoothing, sized_field,
+    smoothing_of_filled,
+};
 
 /// The panel that a new file is described in.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -265,6 +269,8 @@ pub struct Order {
     pub layers: Vec<(String, PathBuf)>,
     /// Whether the files say how they were made.
     pub record: bool,
+    /// What the user is told sizes in.
+    pub measures: Measures,
 }
 
 impl Order {
@@ -499,7 +505,7 @@ impl Order {
                         on_progress,
                     )?;
                     let unit = source.info().bands[band - 1].unit.as_deref();
-                    let told = lined_up_text(result, &made, unit);
+                    let told = lined_up_text(self.measures, result, &made, unit);
                     return Ok(Made::Done(result.to_owned(), Some(told)));
                 }
                 Recipe::ChangeAreas {
@@ -574,7 +580,7 @@ impl Order {
                     let source = &sources[0];
                     let flow = source.flow(*band, &files, options.overwrite, on_progress)?;
                     let unit = source.info().bands[band - 1].unit.as_deref();
-                    let told = flow_text(result, &flow, *made, unit);
+                    let told = flow_text(self.measures, result, &flow, *made, unit);
                     if made.is_drawn() {
                         let crs = source.info().crs.clone();
                         let look = look_of_drawn_flow(*made, &flow);
@@ -810,6 +816,7 @@ impl Making {
             like: request.form.like.as_ref().map(|source| source.file.clone()),
             layers: Vec::new(),
             record: false,
+            measures: Measures::default(),
         })
     }
 
@@ -975,23 +982,42 @@ fn areas_text(file: &Path, made: &ChangedAreas, smallest: usize) -> String {
 }
 
 /// What the user is told about a lined up copy that has been written.
-fn lined_up_text(file: &Path, made: &LinedUp, unit: Option<&str>) -> String {
-    let mut told = format!("Wrote {}. {}", file.display(), describe(&made.shift, true));
+fn lined_up_text(measures: Measures, file: &Path, made: &LinedUp, unit: Option<&str>) -> String {
+    let shift = shift_in(measures, &made.shift);
+    let mut told = format!("Wrote {}. {}", file.display(), describe(&shift, true));
     if let Some(higher) = made.height {
+        let differences = Differences::new(measures, unit, false);
+        let unit = Some(&*differences.shown.name).filter(|unit| !unit.is_empty());
+        let higher = differences.of(higher);
         told += &format!(" {}", heights_text(higher, made.unchanged_pixels, unit));
     }
     told
 }
 
+/// A shift with its distance as it is shown. That of a map in degrees stays in them.
+pub fn shift_in(measures: Measures, shift: &Shift) -> Shift {
+    let (factor, unit) = measures.differences(shift.unit.as_deref(), false);
+    Shift {
+        distance: (shift.distance.0 * factor, shift.distance.1 * factor),
+        unit,
+        ..shift.clone()
+    }
+}
+
 /// What the user is told about a file of "Water flow" that has been written.
-fn flow_text(file: &Path, flow: &Flow, made: FlowMade, unit: Option<&str>) -> String {
+fn flow_text(
+    measures: Measures,
+    file: &Path,
+    flow: &Flow,
+    made: FlowMade,
+    unit: Option<&str>,
+) -> String {
     let wrote = format!("Wrote {}.", file.display());
     match made {
         FlowMade::Filled => {
-            let deepest = match unit.filter(|unit| !unit.is_empty()) {
-                Some(unit) => format!("{} {unit}", number_text(flow.deepest)),
-                None => number_text(flow.deepest),
-            };
+            let differences = Differences::new(measures, unit, flow.in_metres);
+            let deepest = plain_text(differences.of(flow.deepest));
+            let deepest = differences.shown.after(&deepest);
             match flow.raised {
                 0 => format!("{wrote} There were no hollows to fill."),
                 1 => format!("{wrote} 1 pixel was raised, by {deepest}."),
@@ -1025,7 +1051,7 @@ fn flow_text(file: &Path, flow: &Flow, made: FlowMade, unit: Option<&str>) -> St
             };
             format!(
                 "Wrote {lines} of streams that drain at least {}{orders} to {}.",
-                area_text(flow),
+                drained_text(measures, flow),
                 file.display()
             )
         }
@@ -1036,16 +1062,17 @@ fn flow_text(file: &Path, flow: &Flow, made: FlowMade, unit: Option<&str>) -> St
             };
             format!(
                 "{wrote} It holds {basins}, the land that drains to each outlet of a stream that drains at least {}.",
-                area_text(flow)
+                drained_text(measures, flow)
             )
         }
     }
 }
 
-/// The least area that streams drain, in hectares.
-fn area_text(flow: &Flow) -> String {
-    let hectares = flow.stream_area.unwrap_or(0.0) / 10_000.0;
-    format!("{} ha", number_text(hectares))
+/// The least area that streams drain, in hectares or acres.
+fn drained_text(measures: Measures, flow: &Flow) -> String {
+    let land = measures.land();
+    let area = land.of(flow.stream_area.unwrap_or(0.0));
+    format!("{} {}", plain_text(area), land.name)
 }
 
 /// How the lines of streams or the outlines of basins look: streams darker as their order rises, and basins outlined only.

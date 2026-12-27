@@ -10,7 +10,7 @@ geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--de
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
 geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE --width DISTANCE [--line-crs EPSG] [--band N] [--drawing sections.dxf [--overwrite]] [--json | --csv]
-geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--report check.html [--allowed RMSE] [--overwrite]] [--band N] [--json | --csv]
+geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--report check.html [--allowed RMSE] [--units metric|us] [--overwrite]] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy validate buildings.gpkg [--where EXPRESSION] [--layer NAME] [--json]
@@ -63,7 +63,7 @@ geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-dep
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
-geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT]] [--polygons FILE [--polygons-layer NAME] [--name COLUMN]] [--report change.html] [--overwrite] [--band N] [--before-band N] [--json]
+geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT]] [--polygons FILE [--polygons-layer NAME] [--name COLUMN]] [--report change.html [--units metric|us]] [--overwrite] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--scale-bar[=UNITS]] [--north-arrow[=NORTH]] [--grid[=SYSTEM] [--grid-spacing NUMBER]] [--title TEXT] [--note TEXT] [--overwrite]
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
@@ -304,6 +304,8 @@ that were surveyed on the ground.
   a picture of the surface with the points in the colours of their differences, and a table of the points, the furthest first (at most
   1000). It needs points with heights. `--allowed RMSE` is the largest RMSE allowed, in the unit of the surface, and the report then
   says whether it is met; without it the report gives no verdict. `--overwrite` replaces the file if it exists.
+- `--units metric|us`: what the report shows sizes in, heights too: metres, hectares, cubic metres and tonnes, or feet, acres, cubic yards
+  and tons of 2000 pounds. Without it, metric, with heights in the unit of the surface. What the command prints stays the same.
 
 Each point takes the value between the middles of the four pixels around it, weighed by how near they are, as GDAL's bilinear
 interpolation does, with the scale and the offset that the file names. A band of whole numbers, which may be classes, gives the value
@@ -385,6 +387,8 @@ Where to measure:
   `--outline` or `--polygons`. It gives the volume of each pile above every base side by side (the plane, lowest and mean of its rim,
   and the `--level` or `--against` asked for), with the tonnes when `--density` is given. For each of the first 50 piles, it shows a
   table, a picture of the pile with its outline, and a section along its longest axis. `--overwrite` replaces the file if it exists.
+- `--units metric|us`: what the report shows sizes in, heights too: metres, hectares, cubic metres and tonnes, or feet, acres, cubic yards
+  and tons of 2000 pounds. Without it, metric, with heights in the unit of the surface. What the command prints stays the same.
 
 In JSON, `volumes` holds for each outline: `outline` (its name), `above`, `below` (not negative), `net` (the first without the
 second), `area`, `area_without_data`, `base_lowest` and `base_highest` in the unit of the surface, and `outline_with_data`: how much of
@@ -1746,6 +1750,8 @@ Line them up first.
   cut, fill and net with their areas and what was ignored, the same for each polygon of `--polygons`, whether the surveys look shifted,
   a picture of the change with cut in red and fill in blue, and the coordinate system and the height system that each file names, or
   that it names none.
+- `--units metric|us`: what the report shows sizes in, heights too: metres, hectares, cubic metres and tonnes, or feet, acres, cubic yards
+  and tons of 2000 pounds. Without it, metric, with heights in the unit of the surface. What the command prints stays the same.
 - `--overwrite` replaces a file of areas, with all files of a Shapefile, and a report that exist.
 
 In JSON:
