@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; next is [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26)): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; next is part 4: bare ground, CAD and the page for the client): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1434,7 +1434,7 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
    everything), 5 "The report".
 4. As before, a job fills in the fields of its tool ("Check against points", "Cut and fill"), so both give the same numbers.
 
-**Where it stands** (branch `surveyor-interface-3`):
+**What was built** (branch `surveyor-interface-3`):
 - *Item 1, the reports, is built and tested* on Windows: `survey_report.rs` and `change_report.rs` in the core, with `Raster::cut_and_fill_within`
   for areas; `sample --report --allowed` and `change --polygons --report` on the command line; `sample` and `cut_and_fill` in Python. Tests in
   `core/tests/surveyed.rs`, `core/tests/change.rs`, `crates/geotiffy/tests/command_line.rs` and the Python tests.
@@ -1444,7 +1444,7 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
   and a CSV); "Measure stockpiles" 4 and one field, as in part 2.
 - Found on the way and fixed: reports bore the date in UTC, tomorrow's in an American evening. They bear that of the computer now
   (`today` in `made_by.rs`, through GDAL's `VSILocalTime`).
-- *Next:* the full suites on Windows and Linux, and the merge.
+- **Done and merged on 2026-12-26:** 1747 tests on Windows and 1744 on Linux, and 262 and 274 in Python. Not tried on macOS.
 
 ### How it is judged
 
