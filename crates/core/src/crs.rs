@@ -20,8 +20,13 @@ pub struct Crs {
     pub epsg: Option<i32>,
     /// All of it, as PROJJSON. GDAL wrote it, so it is never a path or an address for GDAL to look up. `None` when the
     /// file describes a system that cannot be written down whole.
-    definition: Option<String>,
-    /// What its heights are counted from, read from the definition once: the window asks for it whenever it draws.
+    definition: Option<Box<Definition>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Definition {
+    text: String,
+    /// What the heights are counted from, read from the text once: the window asks for it whenever it draws.
     heights: Option<String>,
 }
 
@@ -36,7 +41,7 @@ impl Crs {
         if let Some(code) = self.epsg.filter(|_| with_code) {
             text += &format!(" (EPSG:{code})");
         }
-        if self.heights.as_deref() == Some(ABOVE_THE_ELLIPSOID) {
+        if self.heights().as_deref() == Some(ABOVE_THE_ELLIPSOID) {
             text += &format!(", heights {ABOVE_THE_ELLIPSOID}");
         }
         text
@@ -98,7 +103,7 @@ impl Crs {
     /// What its heights are counted from, when it says so: the name of its vertical part, or the ellipsoid of a system of three
     /// dimensions.
     pub fn heights(&self) -> Option<String> {
-        self.heights.clone()
+        self.definition.as_ref()?.heights.clone()
     }
 
     fn heights_of(definition: &str) -> Option<String> {
@@ -143,15 +148,16 @@ impl Crs {
                 .map(|name| printable(&name))
                 .unwrap_or_else(|| "unnamed".into()),
             epsg: is_epsg.then(|| srs.auth_code().ok()).flatten(),
-            heights: definition.as_deref().and_then(Crs::heights_of),
-            definition,
+            definition: definition.map(|text| {
+                let heights = Crs::heights_of(&text);
+                Box::new(Definition { text, heights })
+            }),
         }
     }
 
     /// All of it, as PROJJSON. Fails when the file describes a system that cannot be written down whole.
     pub fn definition(&self) -> Result<&str> {
-        self.definition
-            .as_deref()
+        (self.definition.as_ref().map(|it| it.text.as_str()))
             .ok_or_else(|| Error::new(format!("the coordinate system {} is incomplete", self.name)))
     }
 

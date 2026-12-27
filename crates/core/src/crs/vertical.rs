@@ -22,7 +22,7 @@ const FEET: [(&str, f64, i32); 2] = [
 
 impl Crs {
     fn parts(&self) -> Option<Value> {
-        let mut system: Value = serde_json::from_str(self.definition.as_deref()?).ok()?;
+        let mut system: Value = serde_json::from_str(self.definition().ok()?).ok()?;
         // One with a change to another system.
         while let Some(source) = system.get_mut("source_crs") {
             system = source.take();
