@@ -711,7 +711,7 @@ impl<'a> Grid<'a> {
                         volume: 0.0,
                         deepest: 0.0,
                         in_metres: self.areas.in_metres(),
-                        unit: self.about.unit.clone(),
+                        unit: self.about.height_unit().map(str::to_owned),
                         curve: Vec::new(),
                         reduction: self.reduction,
                         metres: 1.0,
@@ -877,7 +877,7 @@ impl<'a> Grid<'a> {
     /// The area, the volume, the depths and the curve of the water at its level.
     fn measured(&self, mut water: Water, stages: &[Sums]) -> Result<Water> {
         let metres = match water.in_metres {
-            true => metres_of(self.about.unit.as_deref())?,
+            true => metres_of(self.about.height_unit())?,
             false => 1.0,
         };
         let level = water.level;

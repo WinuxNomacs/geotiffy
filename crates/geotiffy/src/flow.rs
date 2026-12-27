@@ -126,8 +126,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         }
         false => None,
     };
-    let unit = (raster.info().bands.get(arguments.band - 1)).and_then(|band| band.unit.clone());
-    let unit = unit.filter(|unit| !unit.is_empty());
+    let unit = (raster.info().bands.get(arguments.band - 1)).and_then(|band| band.height_unit());
+    let unit = unit.map(str::to_owned);
+    output::note_heights(&raster, arguments.band);
     let path = raster.info().path.clone();
     let (flow, asked) = match arguments.path_from.is_some() || arguments.drains_to.is_some() {
         true => {

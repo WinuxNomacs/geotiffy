@@ -51,7 +51,10 @@ impl Raster {
         {
             return Err(Error::new("the density must be a number more than 0"));
         }
-        let unit = self.number_band(asked.band)?.unit.clone();
+        let unit = self
+            .number_band(asked.band)?
+            .height_unit()
+            .map(str::to_owned);
         let file = name_of(self);
         let rims = [
             (Rim::Plane, "Plane of the rim"),
@@ -117,6 +120,9 @@ impl Raster {
             about += &format!(" The base chosen is \"{name}\".");
         }
         blocks.push(Block::Text(about));
+        if let Some(about) = self.number_band(asked.band)?.about_heights() {
+            blocks.push(Block::Text(about));
+        }
         for ((name, _), volumes) in bases.iter().zip(&found) {
             if let Err(problem) = volumes {
                 blocks.push(Block::Text(format!(

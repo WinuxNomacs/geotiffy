@@ -105,6 +105,8 @@ pub struct BandInfo {
     pub overviews: usize,
     /// What the values are measured in, when the file says it.
     pub unit: Option<String>,
+    /// What heights without a unit count in, when the coordinate system is in feet.
+    pub(crate) unit_of_crs: Option<&'static str>,
     /// A value stands for itself times the first number plus the second one.
     pub conversion: (f64, f64),
 }
@@ -117,6 +119,25 @@ impl BandInfo {
                 // Files write the nodata value as text, often with fewer digits than the pixels have.
                 value == nodata || self.data_type == "Float32" && value as f32 == nodata as f32
             })
+    }
+
+    /// What the values are measured in if they are heights: what the file says, or else feet where its coordinate system is in
+    /// feet. `None` counts as metres.
+    pub fn height_unit(&self) -> Option<&str> {
+        let said = self.unit.as_deref().filter(|unit| !unit.is_empty());
+        said.or(self.unit_of_crs)
+    }
+
+    /// Tells that the heights count in feet though the file does not say so. Everything worked out from them depends on it.
+    pub fn about_heights(&self) -> Option<String> {
+        let is_said = self.unit.as_ref().is_some_and(|unit| !unit.is_empty());
+        let feet = match self.unit_of_crs.filter(|_| !is_said)? {
+            US_FOOT => "US survey feet",
+            _ => "feet",
+        };
+        Some(format!(
+            "The file does not say what its heights are measured in. They count as {feet}, the unit of its coordinate system."
+        ))
     }
 
     /// Each pixel is a number with an imaginary part, as in some radar images.
@@ -624,6 +645,32 @@ fn open_tied(path: &Path, tie: &Path) -> Result<Raster> {
     })
 }
 
+const US_FOOT: &str = "US survey foot";
+
+/// The foot that a coordinate system is in, if it is in one: that of its heights where it has them, or else that of its grid.
+fn foot_of(crs: &gdal::spatial_ref::SpatialRef) -> Option<&'static str> {
+    if crs.is_geographic() && !crs.is_compound() {
+        return None;
+    }
+    let metres = match crs.is_compound() {
+        // SAFETY: the handle and the name outlive the call, which takes no name of the unit when there is no place for it.
+        true => unsafe {
+            gdal_sys::OSRGetTargetLinearUnits(
+                crs.to_c_hsrs(),
+                c"VERT_CS".as_ptr(),
+                std::ptr::null_mut(),
+            )
+        },
+        false => crs.linear_units(),
+    };
+    // The two are 2 parts in a million apart. Older feet are within 4 parts in 100,000 of the international one.
+    match metres {
+        metres if (metres * 3937.0 / 1200.0 - 1.0).abs() < 1e-7 => Some(US_FOOT),
+        metres if (metres / 0.3048 - 1.0).abs() < 1e-4 => Some("ft"),
+        _ => None,
+    }
+}
+
 fn describe(
     dataset: &Dataset,
     path: PathBuf,
@@ -631,6 +678,8 @@ fn describe(
     file_size: u64,
 ) -> Result<RasterInfo> {
     let (width, height) = dataset.raster_size();
+    let srs = dataset.spatial_ref().ok();
+    let unit_of_crs = srs.as_ref().and_then(foot_of);
     let mut bands = Vec::new();
     let mut opacity_band = None;
     for (index, band) in dataset.rasterbands().enumerate() {
@@ -648,6 +697,7 @@ fn describe(
             block_size: band.block_size(),
             overviews: band.overview_count()?.try_into().unwrap_or(0),
             unit: short(&band.unit()),
+            unit_of_crs,
             conversion: (band.scale().unwrap_or(1.0), band.offset().unwrap_or(0.0)),
         });
     }
@@ -660,7 +710,6 @@ fn describe(
         }
         Err(_) => false,
     };
-    let srs = dataset.spatial_ref().ok();
     let crs = srs.as_ref().map(Crs::of);
     let placement = dataset.geo_transform().ok().map(|transform| {
         let corner = |x: f64, y: f64| {

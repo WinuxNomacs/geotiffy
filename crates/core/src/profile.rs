@@ -43,6 +43,8 @@ pub struct ProfileValues {
     pub values: Vec<Option<f64>>,
     /// What they are measured in, when the file says it.
     pub unit: Option<String>,
+    /// The same if they are heights, see [`BandInfo::height_unit`].
+    pub height_unit: Option<String>,
 }
 
 /// The line from an eye above the first place of a profile to what stands above the last, and where the ground hides one
@@ -170,7 +172,7 @@ impl Profile {
         let length = distance(values.len() - 1);
         // How far the ground curves up between the ends, for each metre to the one times each metre to the other.
         let bend = match self.in_metres {
-            true => REFRACTION / (2.0 * EARTH_RADIUS) / metres_of(heights.unit.as_deref())?,
+            true => REFRACTION / (2.0 * EARTH_RADIUS) / metres_of(heights.height_unit.as_deref())?,
             false => 0.0,
         };
         let line: Vec<f64> = (0..values.len())
@@ -265,6 +267,7 @@ impl PlacedRaster {
         Ok(ProfileValues {
             values,
             unit: about.unit.clone(),
+            height_unit: about.height_unit().map(str::to_owned),
         })
     }
 }

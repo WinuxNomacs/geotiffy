@@ -400,7 +400,8 @@ area is then all there is.
 A table has the same names.
 
 <a id="units"></a>
-**Units of heights.** Heights count in the unit that the band names, and as metres if it names none. Known are metres, decimetres,
+**Units of heights.** Heights count in the unit that the band names. If it names none, they count in feet where the coordinate system is in
+feet, as those of US state planes are, which a note on the error output and `unit` in JSON say, and as metres everywhere else. Known are metres, decimetres,
 centimetres, millimetres and kilometres, and inches, feet, yards, fathoms and miles, also those of the US survey, in short or in
 full. Any other unit is an error, here and in `terrain`, since a guess could be wrong without anyone noticing: `edit --unit`
 changes what the file names.

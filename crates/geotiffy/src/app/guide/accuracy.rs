@@ -8,7 +8,7 @@ use super::super::layers::{Action, note, warning};
 use super::super::making::Around;
 use super::super::panels::name;
 use super::super::polygon_choice::PolygonLayer;
-use super::super::summing::Subject;
+use super::super::summing::{Subject, note_feet};
 use super::super::surveying::{Asked, Surveying};
 use super::{RASTER_HINT, Steps, choose_raster, chosen_or_only, open_button};
 
@@ -109,6 +109,7 @@ impl Accuracy {
                 analysing.pick.choose_band(ui, "Band:", subject.raster);
                 let surveying = &mut analysing.surveying;
                 surveying.show_allowed(ui, subject.unit());
+                note_feet(ui, subject);
                 note(
                     ui,
                     "The root mean square error (RMSE) of the heights that the job asks for. Leave it empty when it asks for none.",

@@ -673,3 +673,145 @@ fn a_report_of_many_piles_has_pictures_of_the_first_and_can_be_stopped() {
             .is_err()
     );
 }
+
+/// Writes the cone on a grid of which each unit is a foot: 20 feet high and 80 feet wide.
+fn write_in_feet(path: &Path, epsg: u32) {
+    write(path, |x, y| 100.0 + cone(x, y));
+    let (east, north) = match epsg {
+        2223 => (700_000.0, 900_000.0),
+        _ => (6_500_000.0, 2_000_000.0),
+    };
+    let transform = [east, PIXEL, 0.0, north, 0.0, -PIXEL];
+    test_files::lie_at(path, epsg, &transform);
+}
+
+#[test]
+fn heights_without_a_unit_count_in_feet_on_a_grid_in_feet() {
+    let (_folder, at) = folder();
+    // California in US survey feet and Arizona in international ones.
+    for (epsg, foot, unit, words) in [
+        (2229, 1200.0 / 3937.0, "US survey foot", "US survey feet"),
+        (2223, 0.3048, "ft", "feet"),
+    ] {
+        let (silent, named) = (at("silent.tif"), at("named.tif"));
+        for path in [&silent, &named] {
+            write_in_feet(path, epsg);
+        }
+        test_files::measure_in(&named, unit);
+        let (silent, named) = (
+            Raster::open(&silent).unwrap(),
+            Raster::open(&named).unwrap(),
+        );
+        let volume = |raster: &Raster| {
+            let found = (raster.volumes(1, None, &Base::Level(100.0), &mut go_on)).unwrap();
+            assert!(found.in_metres);
+            found.volumes[0].above
+        };
+        // To a part in a thousand: the projection enlarges the ground a little.
+        let expected = CONE * f64::powi(foot, 3);
+        let of_silent = volume(&silent);
+        assert!(
+            (of_silent / expected - 1.0).abs() < 1e-3,
+            "{epsg}: {of_silent} m3, not {expected}"
+        );
+        assert_eq!(of_silent, volume(&named), "{epsg}");
+
+        let band = &silent.info().bands[0];
+        assert_eq!(
+            (band.unit.as_deref(), band.height_unit()),
+            (None, Some(unit))
+        );
+        let about = band.about_heights().unwrap();
+        assert!(
+            about.contains(&format!("They count as {words}, the unit of")),
+            "{about}"
+        );
+        assert_eq!(named.info().bands[0].about_heights(), None);
+
+        // It is the same surface, also when only one of the two names its unit.
+        assert_eq!(
+            geotiffy_core::height_ratio(&silent, 1, &named, 1).unwrap(),
+            1.0
+        );
+        std::fs::remove_file(&silent.info().path).ok();
+    }
+}
+
+#[test]
+fn heights_count_in_the_unit_they_have_whatever_the_grid_is_in() {
+    let (_folder, at) = folder();
+    let metric = at("metric.tif");
+    write_in_feet(&metric, 2229);
+    test_files::measure_in(&metric, "m");
+    let on_degrees = at("degrees.tif");
+    write(&on_degrees, cone);
+    test_files::lie_at(&on_degrees, 4326, &[7.0, 1e-5, 0.0, 47.0, 0.0, -1e-5]);
+    let on_metres = at("metres.tif");
+    write(&on_metres, cone);
+    for (path, unit) in [(metric, Some("m")), (on_degrees, None), (on_metres, None)] {
+        let raster = Raster::open(&path).unwrap();
+        let band = &raster.info().bands[0];
+        assert_eq!(
+            (band.height_unit(), band.about_heights()),
+            (unit, None),
+            "{}",
+            path.display()
+        );
+    }
+}
+
+#[test]
+fn reports_say_that_heights_without_a_unit_count_in_feet() {
+    let (_folder, at) = folder();
+    let (silent, named) = (at("silent.tif"), at("named.tif"));
+    for path in [&silent, &named] {
+        write_in_feet(path, 2229);
+    }
+    test_files::measure_in(&named, "ft");
+    let (silent, named) = (
+        Raster::open(&silent).unwrap(),
+        Raster::open(&named).unwrap(),
+    );
+    let corner = |x: f64, y: f64| (6_500_000.0 + x, 2_000_000.0 - y);
+    let ring = vec![
+        corner(50.0, 50.0),
+        corner(150.0, 50.0),
+        corner(150.0, 150.0),
+    ];
+    let pile = Outline {
+        name: "pile".into(),
+        polygons: vec![vec![ring]],
+    };
+    let outlines = Outlines {
+        crs: silent.info().crs.clone(),
+        ..all(vec![pile])
+    };
+    let says = |report: Report, start: &str| {
+        let said = format!(
+            "{start}The file does not say what its heights are measured in. They count as US survey feet"
+        );
+        (report.blocks.iter()).any(|it| matches!(it, Block::Text(text) if text.starts_with(&said)))
+    };
+    let of_piles = |raster: &Raster| {
+        let asked = StockpileReport {
+            band: 1,
+            chosen: None,
+            density: None,
+        };
+        (raster.stockpile_report(&outlines, &asked, &mut go_on)).unwrap()
+    };
+    assert!(says(of_piles(&silent), "") && !says(of_piles(&named), ""));
+    let of_change = |after: &Raster, before: &Raster| {
+        let asked = geotiffy_core::ChangeReport {
+            band: 1,
+            before,
+            before_band: 1,
+            ignore_below: 0.0,
+            outlines: None,
+        };
+        after.change_report(&asked, &mut go_on).unwrap()
+    };
+    assert!(says(of_change(&named, &silent), "silent.tif: "));
+    assert!(says(of_change(&silent, &named), "silent.tif: "));
+    assert!(!says(of_change(&named, &named), "named.tif: "));
+}

@@ -536,3 +536,28 @@ fn a_coordinate_system_says_what_its_heights_are_counted_from() {
     assert_eq!(heights(UTM_31), None);
     assert_eq!(heights(4326), None);
 }
+
+#[test]
+fn a_surface_on_a_grid_in_feet_is_checked_in_feet_and_the_report_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("ground.tif");
+    let corner = (6_500_000.0, 2_000_000.0);
+    test_files::write_hills(&path, 2229, corner, (10.0, -10.0));
+    let map = Crs::from_epsg(2229).unwrap();
+    let surface = PlacedRaster::new(Raster::open(&path).unwrap(), Some(&map)).unwrap();
+    let places = [(corner.0 + 1000.0, corner.1 - 1000.0)];
+    let features = table(&folder, &places, |_| 100.0);
+    let points = SurveyedPoints::of(&features, Some(&map), Some(&map)).unwrap();
+    let check = surface.check(1, &points, &mut go_on).unwrap();
+    assert_eq!(check.unit.as_deref(), Some("US survey foot"));
+    let report = surface.accuracy_report(&AccuracyReport {
+        check: &check,
+        band: 1,
+        points: "points.csv",
+        points_crs: None,
+        allowed: Some(500.0),
+    });
+    let report = report.unwrap();
+    assert!(says(&report, "They count as US survey feet"));
+    assert!(says(&report, "500 US survey foot allowed"));
+}

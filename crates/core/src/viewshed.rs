@@ -393,7 +393,7 @@ impl Raster {
             pixels.width.div_ceil(reduction),
             pixels.height.div_ceil(reduction),
         );
-        let metres = metres_of(about.unit.as_deref())?;
+        let metres = metres_of(about.height_unit())?;
         let heights = self.heights_of(band, pixels, reduction, size, &mut |done| {
             on_progress(done * 0.3)
         })?;
@@ -472,7 +472,7 @@ impl Raster {
             seen_area,
             unseen_area,
             in_metres: areas.in_metres(),
-            unit: about.unit.clone(),
+            unit: about.height_unit().map(str::to_owned),
             reduction,
             cells: Cells {
                 width: size.0,

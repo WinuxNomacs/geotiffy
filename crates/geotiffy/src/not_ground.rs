@@ -11,7 +11,7 @@ use geotiffy_core::{
 
 use crate::compute::run;
 use crate::convert::Changes;
-use crate::output::print;
+use crate::output::{note_heights, print};
 use crate::progress::Progress;
 
 #[derive(Args)]
@@ -114,6 +114,7 @@ pub fn run_ground(arguments: &TakingOff) -> Result<(), Box<dyn Error>> {
         .as_ref()
         .map(Raster::open)
         .transpose()?;
+    note_heights(&surface, arguments.band);
     let standing = match &marks {
         Some(marks) => Standing::Marked(marks),
         None => Standing::Found(arguments.finding.filter()),

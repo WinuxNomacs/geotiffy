@@ -1024,8 +1024,8 @@ pub fn flow(
         })?;
         let bands = &open.raster.info().bands;
         let unit = (band.checked_sub(1).and_then(|index| bands.get(index)))
-            .and_then(|band| band.unit.clone())
-            .filter(|unit| !unit.is_empty());
+            .and_then(|band| band.height_unit())
+            .map(str::to_owned);
         Ok(Flowed {
             raised: flow.raised,
             deepest: flow.deepest,
@@ -1087,8 +1087,8 @@ pub fn flow_field(
         let flow = field.flow();
         let bands = &open.raster.info().bands;
         let unit = (band.checked_sub(1).and_then(|index| bands.get(index)))
-            .and_then(|band| band.unit.clone())
-            .filter(|unit| !unit.is_empty());
+            .and_then(|band| band.height_unit())
+            .map(str::to_owned);
         let flowed = Flowed {
             raised: flow.raised,
             deepest: flow.deepest,

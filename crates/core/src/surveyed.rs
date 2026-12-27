@@ -401,7 +401,7 @@ impl PlacedRaster {
         let summary = summary(&checked);
         let mut check = SurveyCheck {
             points: checked,
-            unit: found.unit,
+            unit: found.height_unit,
             outside,
             on_no_data,
             without_height,
@@ -513,6 +513,7 @@ pub(crate) fn sample_pixels(
     Ok(ProfileValues {
         values,
         unit: about.unit.clone(),
+        height_unit: about.height_unit().map(str::to_owned),
     })
 }
 

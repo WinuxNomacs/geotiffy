@@ -338,7 +338,7 @@ pub(crate) fn planned<'a>(
                 terrain,
                 ground: Ground::of(source),
                 unit: match terrain.needs_metres() {
-                    true => metres_of(Some(&unit))?,
+                    true => metres_of(about.height_unit())?,
                     // The same in every unit.
                     false => 1.0,
                 },

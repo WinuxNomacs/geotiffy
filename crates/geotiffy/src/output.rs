@@ -14,6 +14,16 @@ pub fn print(text: &str) -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// Says so when the heights count in feet though the file does not say it.
+pub fn note_heights(raster: &geotiffy_core::Raster, band: usize) {
+    let about = band
+        .checked_sub(1)
+        .and_then(|index| raster.info().bands.get(index));
+    if let Some(text) = about.and_then(geotiffy_core::BandInfo::about_heights) {
+        note(format_args!("{}: {text}", raster.info().path.display()));
+    }
+}
+
 /// Something that the user should know besides the result.
 pub fn note(text: impl Display) {
     say(format_args!("note: {text}"));

@@ -17,7 +17,7 @@ use super::measuring::area_text;
 use super::overlay::{Grid, Overlay};
 use super::sources::Source;
 use super::styling::{choice, labelled};
-use super::summing::Subject;
+use super::summing::{Subject, note_feet};
 
 /// The most cells of the picture over the map along a side, and of the surface in 3D.
 const PICTURE: usize = 1024;
@@ -373,6 +373,7 @@ impl Viewing {
             ui,
             "What an eye above the ground sees: move the pointer over the map, and click to keep the eye there. It follows the curvature of the earth.",
         );
+        note_feet(ui, subject);
         heights(ui, &mut self.eye_height, &mut self.target_height, &unit);
         let far = match self.is_near {
             true => "A distance",

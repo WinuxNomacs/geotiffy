@@ -867,6 +867,10 @@ impl Computing {
             }
         });
         note(ui, terrain_text(self.terrain).1);
+        let about = (raster.info.bands.get(band - 1)).and_then(|band| band.about_heights());
+        if let Some(text) = about.filter(|_| self.terrain.needs_metres()) {
+            note(ui, &text);
+        }
         match &mut self.terrain {
             Terrain::Slope { in_percent } => {
                 ui.checkbox(in_percent, "In percent")
@@ -1626,6 +1630,9 @@ impl Computing {
 }
 
 fn note_about_metres(ui: &mut Ui, raster: &Candidate) {
+    if let Some(text) = (raster.info.bands.iter()).find_map(|band| band.about_heights()) {
+        note(ui, &text);
+    }
     if raster.info.crs.is_none() {
         let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
         note(ui, text);

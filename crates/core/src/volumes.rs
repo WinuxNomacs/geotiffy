@@ -126,7 +126,7 @@ impl Raster {
         }
         let within = Within::new(&bands, false, outlines)?;
         let own = match within.in_metres() {
-            true => metres_of(about.unit.as_deref())?,
+            true => metres_of(about.height_unit())?,
             false => 1.0,
         };
         let mut begun = 0.0;
@@ -168,13 +168,13 @@ impl Raster {
         };
         let (other, share) = match *base {
             Base::Raster { raster, band } => {
-                let others = &raster.info().bands[band - 1].unit;
-                let ratio = match *others == about.unit {
+                let others = raster.info().bands[band - 1].height_unit();
+                let ratio = match others == about.height_unit() {
                     true => 1.0,
                     false => {
-                        let length = metres_of(others.as_deref())
+                        let length = metres_of(others)
                             .map_err(|error| error.context(raster.info().path.display()))?;
-                        length / metres_of(about.unit.as_deref())?
+                        length / metres_of(about.height_unit())?
                     }
                 };
                 (ratio, 1.0)
@@ -236,7 +236,7 @@ impl Raster {
         let about = self.number_band(band)?;
         let within = Within::new(&[(self, band)], false, None)?;
         let own = match within.in_metres() {
-            true => metres_of(about.unit.as_deref()).ok(),
+            true => metres_of(about.height_unit()).ok(),
             false => Some(1.0),
         };
         let (mut area, mut above, mut below) = (0.0, 0.0, 0.0);

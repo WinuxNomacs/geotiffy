@@ -87,6 +87,9 @@ impl PlacedRaster {
             env!("CARGO_PKG_VERSION"),
             today()
         ))];
+        if let Some(about) = self.raster().number_band(asked.band)?.about_heights() {
+            blocks.push(Block::Text(about));
+        }
         if let Some(allowed) = asked.allowed {
             let (rmse, allowed_text) = (length(summary.rmse), length(allowed));
             blocks.push(Block::Text(match summary.rmse <= allowed {

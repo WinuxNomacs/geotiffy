@@ -7914,3 +7914,65 @@ fn heights_as_srtm_and_as_text_are_made_a_geotiff() {
         assert_eq!(compared.unwrap().status.code(), Some(0), "{name}");
     }
 }
+
+#[test]
+fn a_note_says_that_heights_without_a_unit_count_in_feet() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (silent, named, slope) = (at("silent.tif"), at("named.tif"), at("slope.tif"));
+    for file in [&silent, &named] {
+        let corner = (6_500_000.0, 2_000_000.0);
+        test_files::write_hills(Path::new(file), 2229, corner, (10.0, -10.0));
+    }
+    test_files::measure_in(Path::new(&named), "US survey foot");
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}: {errors}");
+        (stdout(&output), errors.contains("silent.tif: The file does not say what its heights are measured in. They count as US survey feet"))
+    };
+    let place = ["--at", "6501000,1999000"];
+    let commands: [&[&str]; 8] = [
+        &["volume", "--level", "100"],
+        &["volume", "--between", "100,200"],
+        &["water", place[0], place[1]],
+        &["viewshed", place[0], place[1]],
+        &["flow", "--drains-to", "6501000,1999000"],
+        &[
+            "profile",
+            "--line",
+            "6501000,1999000,6502000,1999000",
+            "--line-of-sight",
+        ],
+        &["change", &named],
+        &["terrain", "slope", "--overwrite"],
+    ];
+    for command in commands {
+        let of = |file: &str| {
+            let mut all = command.to_vec();
+            all.insert(
+                if command[0] == "terrain" {
+                    2
+                } else {
+                    command.len()
+                },
+                file,
+            );
+            if command[0] == "terrain" {
+                all.insert(3, &slope);
+            }
+            run(&all)
+        };
+        let ((found, is_noted), (same, is_noted_too)) = (of(&silent), of(&named));
+        assert!(is_noted && !is_noted_too, "{command:?}");
+        // Those two show the values as the file has them.
+        if command[0] != "profile" && !command.contains(&"--between") {
+            let same = same.replace("named.tif", "silent.tif");
+            assert_eq!(found, same, "{command:?}");
+        }
+    }
+    // It matters not for the direction in which the ground falls.
+    assert!(!run(&["terrain", "aspect", &silent, &at("aspect.tif")]).1);
+    let volume = run_json(&["volume", &silent, "--level", "100", "--json"]);
+    assert_eq!(volume["unit"], "US survey foot");
+}

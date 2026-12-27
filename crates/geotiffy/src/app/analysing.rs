@@ -1067,9 +1067,8 @@ impl Analysing {
             .on_hover_text(hint);
         if self.sight.is_shown {
             let unit = match &self.answer {
-                Some((_, Ok(Answer::Profile(_, values)))) => {
-                    (values.iter()).find_map(|(_, values)| values.as_ref().ok()?.unit.clone())
-                }
+                Some((_, Ok(Answer::Profile(_, values)))) => (values.iter())
+                    .find_map(|(_, values)| values.as_ref().ok()?.height_unit.clone()),
                 _ => None,
             };
             let unit = unit.unwrap_or_else(|| "m".into());

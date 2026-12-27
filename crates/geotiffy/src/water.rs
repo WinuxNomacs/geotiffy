@@ -79,6 +79,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         None => raster.info().crs.clone(),
     };
     let path = raster.info().path.clone();
+    output::note_heights(&raster, arguments.band);
     let placed = PlacedRaster::new(raster, map.as_ref())?;
     let filling = Filling {
         level: arguments.level,

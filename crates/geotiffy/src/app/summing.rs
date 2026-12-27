@@ -464,7 +464,7 @@ impl Subject<'_, '_> {
 
     pub(super) fn unit(&self) -> Option<&str> {
         let band = self.raster.info.bands.get(self.band - 1);
-        band.and_then(|band| band.unit.as_deref())
+        band.and_then(|band| band.height_unit())
     }
 
     pub(super) fn opener(&self) -> impl FnOnce() -> Result<(InUse, Raster), String> + Send + use<> {
@@ -1084,6 +1084,7 @@ impl Summing {
             ui,
             "Click a hollow on the map. Water from there runs down to its bottom, and fills it until it would run out. It is the water the hollow holds, not a flood: no rain, no flow and no time.",
         );
+        note_feet(ui, subject);
         let unit = subject.unit().map(str::to_owned);
         let in_unit = unit.as_ref().map(|unit| format!(", in {unit}"));
         let hint = format!(
@@ -1526,8 +1527,17 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
     });
 }
 
-/// Says so when the heights count as metres though the file does not say it.
+/// Says so when the heights count in feet though the file does not say it.
+pub fn note_feet(ui: &mut Ui, subject: Subject) {
+    let band = subject.raster.info.bands.get(subject.band - 1);
+    if let Some(text) = band.and_then(|band| band.about_heights()) {
+        note(ui, &text);
+    }
+}
+
+/// The same, and when they count as metres.
 fn note_unit(ui: &mut Ui, subject: Subject) {
+    note_feet(ui, subject);
     if subject.unit().is_none() && subject.raster.info.crs.is_some() {
         note(
             ui,

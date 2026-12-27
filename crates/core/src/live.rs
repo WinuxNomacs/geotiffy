@@ -270,7 +270,7 @@ fn terrain_levels(
         return Err(Error::new("no light can come from there"));
     }
     let unit = match terrain.needs_metres() {
-        true => metres_of(about.unit.as_deref())?,
+        true => metres_of(about.height_unit())?,
         false => 1.0,
     };
     let kept = folder.join("source-0.vrt");
