@@ -403,6 +403,7 @@ fn a_change_report_gives_the_totals_each_area_and_a_picture_with_cut_in_red() {
         ],
     );
     let mut asked = ChangeReport {
+        units: None,
         band: 1,
         before: &before,
         before_band: 1,
@@ -490,6 +491,7 @@ fn a_change_report_of_surveys_that_are_the_same_says_that_nothing_changed() {
     let (_folder, before, _) = surveys();
     let survey = Raster::open(before).unwrap();
     let asked = ChangeReport {
+        units: None,
         band: 1,
         before: &survey,
         before_band: 1,
@@ -499,4 +501,69 @@ fn a_change_report_of_surveys_that_are_the_same_says_that_nothing_changed() {
     let report = survey.change_report(&asked, &mut go_on).unwrap();
     let said = "Nothing changed by as much as is not ignored.";
     assert!(report.blocks.contains(&Block::Text(said.into())));
+}
+
+#[test]
+fn a_change_report_in_units_of_the_united_states_has_the_same_change() {
+    let (_folder, before_file, after_file) = surveys();
+    let (before, after) = (
+        Raster::open(&before_file).unwrap(),
+        Raster::open(&after_file).unwrap(),
+    );
+    let heap = areas(&after, vec![rectangle("heap", (4.0, 16.0), (4.0, 11.0))]);
+    let ask = |units| {
+        let asked = ChangeReport {
+            units,
+            band: 1,
+            before: &before,
+            before_band: 1,
+            ignore_below: 0.3048,
+            outlines: Some(&heap),
+        };
+        after.change_report(&asked, &mut go_on).unwrap()
+    };
+    let (us, metric) = (ask(Some(geotiffy_core::Measures::Us)), ask(None));
+    let tables = |report: &Report| -> Vec<ReportTable> {
+        let tables = report.blocks.iter().filter_map(|block| match block {
+            Block::Table(table) => Some(table.clone()),
+            _ => None,
+        });
+        tables.collect()
+    };
+    let number = |text: &str| -> f64 { text.replace('\u{202f}', "").parse().unwrap_or(f64::NAN) };
+    let (of_us, of_metric) = (tables(&us), tables(&metric));
+    assert_eq!(of_us[0].titles, ["Everywhere", "Volume, yd³", "Area, ft²"]);
+    assert_eq!(of_us[0].rows[3][0], "Ignored, less than 1 ft: cut");
+    let totals = after
+        .cut_and_fill(1, &before, 1, 0.3048, &mut go_on)
+        .unwrap();
+    for (row, volume, area) in [
+        (0, totals.cut, totals.cut_area),
+        (1, totals.fill, totals.fill_area),
+    ] {
+        assert!(volume > 0.0);
+        assert!((number(&of_us[0].rows[row][1]) - volume / 0.9144_f64.powi(3)).abs() < 0.06);
+        assert!((number(&of_us[0].rows[row][2]) - area / 0.3048_f64.powi(2)).abs() < 0.06);
+    }
+    assert_eq!(of_us[1].titles[1..4], ["Cut, yd³", "Fill, yd³", "Net, yd³"]);
+    assert_eq!(of_us[1].titles[4], "Area of cut, ft²");
+    let (one, other) = (
+        number(&of_us[1].rows[0][2]),
+        number(&of_metric[1].rows[0][2]),
+    );
+    assert!(
+        (one * 0.764_555 - other).abs() < 0.1,
+        "{one} yd3, {other} m3"
+    );
+    // The unit of each file is still told as it is.
+    assert_eq!(of_us[2], of_metric[2]);
+    let largest = totals.largest_fill.unwrap() / 0.3048;
+    let said = format!(
+        "raised by {} ft at most",
+        (largest * 1000.0).round() / 1000.0
+    );
+    assert!(
+        (us.blocks.iter()).any(|it| matches!(it, Block::Text(text) if text.contains(&said))),
+        "{said}"
+    );
 }

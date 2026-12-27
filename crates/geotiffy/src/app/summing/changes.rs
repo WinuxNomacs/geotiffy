@@ -43,6 +43,7 @@ impl Reporting for Compared {
         let (_in_use, later) = after.file.open()?;
         let (_also_in_use, earlier) = before.file.open()?;
         let asked = ChangeReport {
+            units: None,
             band: *band,
             before: &earlier,
             before_band: *before_band,

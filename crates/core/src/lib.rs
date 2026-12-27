@@ -59,6 +59,7 @@ mod map;
 mod map_contours;
 mod map_pdf;
 mod map_picture;
+mod measures;
 mod new_file;
 mod numbers;
 mod overlay;
@@ -203,6 +204,7 @@ pub use map::{
     MissingLook, MoveTo, RasterLayer, RowAt, Scales, VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};
+pub use measures::{Measures, Unit};
 pub use numbers::Numbers;
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};

@@ -372,6 +372,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     }
     if let (Some(file), Some(outlines)) = (&arguments.report, &outlines) {
         let asked = StockpileReport {
+            units: None,
             band: arguments.band,
             chosen: Some(&base),
             density: arguments.density,

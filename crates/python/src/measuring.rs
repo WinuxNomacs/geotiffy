@@ -143,6 +143,7 @@ pub fn cut_and_fill(
             };
             if let Some((file, overwrite)) = &report {
                 let asked = ChangeReport {
+                    units: None,
                     band,
                     before: &before,
                     before_band,
@@ -421,6 +422,7 @@ pub fn sample(
                 let name = name.map(|name| name.to_string_lossy().into_owned());
                 let own = features.as_ref().and_then(|it| it.info().crs.as_ref());
                 let report = placed.accuracy_report(&AccuracyReport {
+                    units: None,
                     check: &check,
                     band,
                     points: name.as_deref().unwrap_or("points given by a script"),
@@ -729,6 +731,7 @@ pub fn volumes(
             if let (Some((file, overwrite)), Some(outlines), true) = (&report, &outlines, weighable)
             {
                 let asked = StockpileReport {
+                    units: None,
                     band,
                     chosen: Some(&base),
                     density,

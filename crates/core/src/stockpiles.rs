@@ -6,6 +6,7 @@ use crate::error::{Error, Result};
 use crate::job::OnProgress;
 use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
+use crate::measures::Measures;
 use crate::placed::{Area, PlacedRaster};
 use crate::profile::Profile;
 use crate::ramps::Ramp;
@@ -36,6 +37,8 @@ pub struct StockpileReport<'a> {
     pub chosen: Option<&'a Base<'a>>,
     /// In tonnes for each cubic metre.
     pub density: Option<f64>,
+    /// What the report shows sizes in. Without it, as the results are: metric, with heights in the unit of the file.
+    pub units: Option<Measures>,
 }
 
 impl Raster {
@@ -101,10 +104,13 @@ impl Raster {
         let in_metres = (found.iter().flatten())
             .next()
             .is_none_or(|it| it.in_metres);
-        let (square, cubic) = match in_metres {
-            true => ("m²", "m³"),
-            false => ("square units", "cubic units"),
-        };
+        let units = asked.units.unwrap_or_default();
+        let (square, cubic) = units.of_results(in_metres);
+        let volume_text = |value: f64| grouped(cubic.of(value), 1);
+        let weight = units.weight();
+        let weight_text = |tonnes: f64| grouped(weight.of(tonnes), 1);
+        let square_text = |value: f64| grouped(square.of(value), 1);
+        let (square, cubic) = (square.name, cubic.name);
 
         let mut blocks = vec![Block::Text(format!(
             "{} on {file}, band {}. Made with Geotiffy {} on {}.",
@@ -122,6 +128,9 @@ impl Raster {
         blocks.push(Block::Text(about));
         if let Some(about) = self.number_band(asked.band)?.about_heights() {
             blocks.push(Block::Text(about));
+        }
+        if let Some(text) = units.explained() {
+            blocks.push(Block::Text(text.into()));
         }
         for ((name, _), volumes) in bases.iter().zip(&found) {
             if let Err(problem) = volumes {
@@ -150,7 +159,7 @@ impl Raster {
 
         let area_of = |index: usize| {
             let area = (found.iter().flatten()).next()?.volumes[index].area;
-            Some(grouped(area, 1))
+            Some(square_text(area))
         };
         let volume_of = |base: usize, index: usize| -> Option<f64> {
             Some(found[base].as_ref().ok()?.volumes[index].above)
@@ -161,7 +170,7 @@ impl Raster {
             .map(|(index, outline)| {
                 let mut row = vec![outline.name.clone(), area_of(index).unwrap_or_default()];
                 for base in 0..bases.len() {
-                    row.push(volume_of(base, index).map_or_else(String::new, |it| grouped(it, 1)));
+                    row.push(volume_of(base, index).map_or_else(String::new, volume_text));
                 }
                 row
             })
@@ -169,20 +178,28 @@ impl Raster {
         blocks.push(Block::Heading("Volume above each base".into()));
         blocks.push(Block::Table(ReportTable { titles, rows }));
         if let Some(density) = asked.density {
-            blocks.push(Block::Heading(format!("Tonnes at {} t/m³", plain(density))));
+            blocks.push(Block::Heading(format!(
+                "{} at {} {}",
+                match units {
+                    Measures::Metric => "Tonnes",
+                    Measures::Us => "Tons",
+                },
+                units.density_text(density),
+                units.density().name
+            )));
             match in_metres {
                 false => blocks.push(Block::Text(
-                    "The surface does not say that its heights and places are in metres, so there are no tonnes.".into(),
+                    "The surface does not say that its heights and places are in metres, so there are no weights.".into(),
                 )),
                 true => {
                     let mut titles = vec!["Pile".to_owned()];
-                    titles.extend(bases.iter().map(|(name, _)| format!("{name}, t")));
+                    titles.extend(bases.iter().map(|(name, _)| format!("{name}, {}", weight.name)));
                     let rows = (outlines.list.iter().enumerate())
                         .map(|(index, outline)| {
                             let mut row = vec![outline.name.clone()];
                             for base in 0..bases.len() {
                                 let tonnes = volume_of(base, index).map(|it| it * density);
-                                row.push(tonnes.map_or_else(String::new, |it| grouped(it, 1)));
+                                row.push(tonnes.map_or_else(String::new, weight_text));
                             }
                             row
                         })
@@ -214,12 +231,12 @@ impl Raster {
                     let volume = &volumes.as_ref().ok()?.volumes[index];
                     let mut row = vec![
                         name.clone(),
-                        grouped(volume.above, 1),
-                        grouped(volume.below, 1),
-                        grouped(volume.net(), 1),
+                        volume_text(volume.above),
+                        volume_text(volume.below),
+                        volume_text(volume.net()),
                     ];
                     if let Some(density) = asked.density.filter(|_| in_metres) {
-                        row.push(grouped(volume.above * density, 1));
+                        row.push(weight_text(volume.above * density));
                     }
                     Some(row)
                 })
@@ -231,7 +248,7 @@ impl Raster {
                 format!("Net, {cubic}"),
             ];
             if asked.density.is_some() && in_metres {
-                titles.push("Above, t".into());
+                titles.push(format!("Above, {}", weight.name));
             }
             blocks.push(Block::Table(ReportTable { titles, rows }));
             let corners: Vec<(f64, f64)> = (outline.polygons.iter())
@@ -275,9 +292,9 @@ impl Raster {
                 range,
                 &outline.name,
             )?));
-            let length = match section.in_metres {
-                true => "m",
-                false => "units of the map",
+            let (length, length_unit) = match section.in_metres {
+                true => (units.length().name, units.length().size),
+                false => ("units of the map", 1.0),
             };
             blocks.push(Block::Chart(Chart {
                 caption: format!("Section of {} along its longest axis", outline.name),
@@ -287,7 +304,9 @@ impl Raster {
                     unit.as_deref()
                         .map_or(String::new(), |it| format!(", {it}"))
                 ),
-                distances: section.points.iter().map(|it| it.distance).collect(),
+                distances: (section.points.iter())
+                    .map(|it| it.distance / length_unit)
+                    .collect(),
                 lines,
             }));
             on_progress(0.8 + 0.2 * (index + 1) as f64 / pictured as f64)

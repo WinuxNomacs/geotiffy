@@ -422,6 +422,7 @@ fn an_accuracy_report_gives_the_numbers_the_points_from_the_worst_and_a_picture_
     let folder = tempfile::tempdir().unwrap();
     let (surface, check) = surveyed(&folder, &[0.1, -0.1, 0.2, -0.3, 0.0]);
     let asked = AccuracyReport {
+        units: None,
         check: &check,
         band: 1,
         points: "<b>checkpoints</b>.csv",
@@ -489,6 +490,7 @@ fn an_accuracy_report_says_when_the_rmse_is_more_than_allowed_and_gives_no_verdi
     let (surface, check) = surveyed(&folder, &[0.1, -0.1, 0.2, -0.3, 0.0]);
     let report = |allowed| {
         surface.accuracy_report(&AccuracyReport {
+            units: None,
             check: &check,
             band: 1,
             points: "points.csv",
@@ -509,6 +511,7 @@ fn a_report_of_no_comparison_is_refused_and_one_of_many_points_lists_the_worst()
     let folder = tempfile::tempdir().unwrap();
     let report = |surface: &PlacedRaster, check: &SurveyCheck| {
         surface.accuracy_report(&AccuracyReport {
+            units: None,
             check,
             band: 1,
             points: "points.csv",
@@ -551,6 +554,7 @@ fn a_surface_on_a_grid_in_feet_is_checked_in_feet_and_the_report_says_so() {
     let check = surface.check(1, &points, &mut go_on).unwrap();
     assert_eq!(check.unit.as_deref(), Some("US survey foot"));
     let report = surface.accuracy_report(&AccuracyReport {
+        units: None,
         check: &check,
         band: 1,
         points: "points.csv",
@@ -560,4 +564,45 @@ fn a_surface_on_a_grid_in_feet_is_checked_in_feet_and_the_report_says_so() {
     let report = report.unwrap();
     assert!(says(&report, "They count as US survey feet"));
     assert!(says(&report, "500 US survey foot allowed"));
+}
+
+#[test]
+fn an_accuracy_report_in_units_of_the_united_states_has_every_height_in_feet() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut differences = [0.3048; 12];
+    differences[11] = 0.6096;
+    let (surface, check) = surveyed(&folder, &differences);
+    let report = surface.accuracy_report(&AccuracyReport {
+        units: Some(geotiffy_core::Measures::Us),
+        check: &check,
+        band: 1,
+        points: "points.csv",
+        points_crs: None,
+        allowed: Some(0.3048),
+    });
+    let report = report.unwrap();
+    let [numbers, _, points] = tables(&report)[..] else {
+        panic!("{:?}", tables(&report));
+    };
+    assert_eq!(numbers.titles[1], "ft");
+    assert_eq!(
+        (&*numbers.rows[0][1], &*numbers.rows[4][1]),
+        ("1.083", "2.000")
+    );
+    // The root of 15 / 12.
+    assert_eq!(numbers.rows[2][1], "1.118");
+    assert!(says(
+        &report,
+        "The RMSE is 1.118 ft, more than the 1 ft allowed."
+    ));
+    assert_eq!(
+        points.titles[3..],
+        ["Height, ft", "Surface, ft", "Difference, ft"]
+    );
+    let row = |column: usize| points.rows[0][column].parse::<f64>().unwrap();
+    assert!((row(4) - row(3) - 2.0).abs() < 0.002);
+    let largest = check.points[11].surface.unwrap() / 0.3048;
+    assert!((row(4) - largest).abs() < 0.001);
+    // The surface lies higher nearly everywhere, by the mean of all.
+    assert!(says(&report, "The surface lies 1.083 ft above the points"));
 }

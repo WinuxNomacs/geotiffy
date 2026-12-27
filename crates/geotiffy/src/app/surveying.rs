@@ -155,6 +155,7 @@ impl Reporting for Reported {
         let points_name = checked.points_file.file_name();
         let points_name = points_name.map(|name| name.to_string_lossy());
         let report = placed.accuracy_report(&AccuracyReport {
+            units: None,
             check: &checked.check,
             band: checked.asked.band,
             points: points_name.as_deref().unwrap_or(&checked.points),

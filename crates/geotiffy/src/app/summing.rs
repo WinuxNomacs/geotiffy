@@ -336,6 +336,7 @@ impl Reporting for Reported {
         let other_raster = other.as_ref().map(|((_, raster), band)| (raster, *band));
         let base = base_of(self.against, self.level, other_raster);
         let asked = StockpileReport {
+            units: None,
             band: self.band,
             chosen: Some(&base),
             density: self.density,

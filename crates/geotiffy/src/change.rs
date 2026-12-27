@@ -134,6 +134,7 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
     });
     if let Some(file) = &arguments.report {
         let asked = ChangeReport {
+            units: None,
             band,
             before: &before,
             before_band,

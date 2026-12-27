@@ -89,6 +89,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if let Some(file) = &arguments.report {
         let name = arguments.points.file_name().unwrap_or_default();
         let report = placed.accuracy_report(&AccuracyReport {
+            units: None,
             check: &check,
             band: arguments.band,
             points: &name.to_string_lossy(),

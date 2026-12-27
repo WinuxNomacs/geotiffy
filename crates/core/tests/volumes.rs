@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Base, Block, Crs, MOST_PICTURED, Outline, Outlines, Range, Raster, Report, Rim,
+    Base, Block, Crs, MOST_PICTURED, Measures, Outline, Outlines, Range, Raster, Report, Rim,
     StockpileReport, Volume, Volumes,
 };
 use tempfile::TempDir;
@@ -522,6 +522,7 @@ fn a_stockpile_report_gives_each_pile_over_each_base_with_tonnes_a_picture_and_a
     let raster = Raster::open(&file).unwrap();
     let level = Base::Level(250.0);
     let asked = StockpileReport {
+        units: None,
         band: 1,
         chosen: Some(&level),
         density: Some(1.6),
@@ -633,6 +634,7 @@ fn a_report_of_many_piles_has_pictures_of_the_first_and_can_be_stopped() {
     let outlines = all(piles);
     let raster = Raster::open(&file).unwrap();
     let asked = StockpileReport {
+        units: None,
         band: 1,
         chosen: None,
         density: None,
@@ -664,6 +666,7 @@ fn a_report_of_many_piles_has_pictures_of_the_first_and_can_be_stopped() {
     assert!(error.is_cancelled());
     assert_eq!(asked_to_stop, 1);
     let bad = StockpileReport {
+        units: None,
         density: Some(-1.0),
         ..asked
     };
@@ -794,6 +797,7 @@ fn reports_say_that_heights_without_a_unit_count_in_feet() {
     };
     let of_piles = |raster: &Raster| {
         let asked = StockpileReport {
+            units: None,
             band: 1,
             chosen: None,
             density: None,
@@ -803,6 +807,7 @@ fn reports_say_that_heights_without_a_unit_count_in_feet() {
     assert!(says(of_piles(&silent), "") && !says(of_piles(&named), ""));
     let of_change = |after: &Raster, before: &Raster| {
         let asked = geotiffy_core::ChangeReport {
+            units: None,
             band: 1,
             before,
             before_band: 1,
@@ -814,4 +819,63 @@ fn reports_say_that_heights_without_a_unit_count_in_feet() {
     assert!(says(of_change(&named, &silent), "silent.tif: "));
     assert!(says(of_change(&silent, &named), "silent.tif: "));
     assert!(!says(of_change(&named, &named), "named.tif: "));
+}
+
+#[test]
+fn a_stockpile_report_in_units_of_the_united_states_has_the_same_piles() {
+    let (_folder, at) = folder();
+    let file = at("cone.tif");
+    write(&file, |x, y| slope(x, y) + cone(x, y));
+    let raster = Raster::open(&file).unwrap();
+    // 1.4 tons in a cubic yard, as it is typed.
+    let density = Measures::Us.density().to_metric(1.4);
+    let asked = StockpileReport {
+        units: Some(Measures::Us),
+        band: 1,
+        chosen: None,
+        density: Some(density),
+    };
+    let outlines = around_cone();
+    let report = (raster.stockpile_report(&outlines, &asked, &mut go_on)).unwrap();
+    let rim = Base::Rim(Rim::Plane);
+    let found = (raster.volumes(1, Some(&outlines), &rim, &mut go_on)).unwrap();
+    let pile = &found.volumes[0];
+    let yards = pile.above / 0.9144_f64.powi(3);
+
+    let [volumes, tons, of_pile] = tables(&report)[..] else {
+        panic!("{:?}", tables(&report));
+    };
+    assert_eq!(
+        volumes.titles[..3],
+        ["Pile", "Area, ft²", "Plane of the rim, yd³"]
+    );
+    assert!((number(&volumes.rows[0][1]) - pile.area / 0.3048_f64.powi(2)).abs() < 0.06);
+    assert!((number(&volumes.rows[0][2]) - yards).abs() < 0.06);
+    assert_eq!(tons.titles[1], "Plane of the rim, tons");
+    assert!((number(&tons.rows[0][1]) - yards * 1.4).abs() < 0.06);
+    assert_eq!(
+        of_pile.titles[1..],
+        ["Above, yd³", "Below, yd³", "Net, yd³", "Above, tons"]
+    );
+    assert_eq!(of_pile.rows[0][1], volumes.rows[0][2]);
+    assert_eq!(of_pile.rows[0][4], tons.rows[0][1]);
+    let says = |wanted: &str| {
+        (report.blocks.iter()).any(
+            |it| matches!(it, Block::Heading(text) | Block::Text(text) if text.starts_with(wanted)),
+        )
+    };
+    assert!(says("Tons at 1.4 tons/yd³") && says("A foot is the international one, 0.3048 m"));
+    let chart = report.blocks.iter().find_map(|it| match it {
+        Block::Chart(chart) => Some(chart),
+        _ => None,
+    });
+    let chart = chart.unwrap();
+    assert_eq!(chart.across, "Along the axis, ft");
+    // From corner to corner of the outline: 155 - 45 and 160 - 45 metres.
+    let across = 110.0_f64.hypot(100.0) / 0.3048;
+    assert!(
+        (chart.distances.last().unwrap() / across - 1.0).abs() < 0.05,
+        "{:?}",
+        chart.distances.last()
+    );
 }
