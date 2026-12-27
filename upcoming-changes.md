@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is built, and part 2, the panel "Job", is next): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and part 2, the panel "Job", is next): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1337,12 +1337,15 @@ aim: a drone surveyor finishes the usual jobs without a manual. Part 1 is built.
 
 ### Plan of part 1: layers, toolbar and the list of tools (2026-12-26)
 
-**Built on 2026-12-26** (branch `surveyor-interface-1`), all six items: `layers.rs`, `canvas.rs`, `background.rs`, `tool_list.rs` and `designer/mod.rs` in the app;
+**Done and merged on 2026-12-26** (branch `surveyor-interface-1`), all six items: `layers.rs`, `canvas.rs`, `background.rs`, `tool_list.rs` and `designer/mod.rs` in the app;
 tests in `app/tests/choosing.rs`, `tool_list.rs`, `map.rs` and `designer.rs`. What turned out otherwise than planned:
 - With no layer chosen, as after opening a project, the topmost one with a style is; when the chosen one is removed, the one in its place.
   A basemap that is added is not chosen, since it lies below what is worked on.
 - A search also finds tools that lack their layer, grey and last, and says what they need.
 - "Back to the map" stands first in the bar of "Layouts", where it is always in sight. While "Colour" is the background, its button is on the toolbar.
+- The scripts of `check-window`, which press as a screen reader does, found that the new menus of the toolbar stayed open then: egui closes a menu
+  by itself only at a click of the pointer. Each entry now closes its menu.
+- Checked: 1727 tests on Windows; on Linux (el9) 1723 and 274 in Python, before that last fix; every job in the real window on Windows.
 - Seen, not changed: the button that copies a colour in egui's colour picker shows a symbol that the font lacks. For part 6.
 
 Next is part 2, the panel "Job" with "Measure stockpiles".

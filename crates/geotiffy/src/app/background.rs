@@ -113,7 +113,6 @@ fn colour_of(text: &str) -> Option<Color32> {
     Some(Color32::from_rgb(part(0)?, part(2)?, part(4)?))
 }
 
-/// The list "Background:" on the toolbar of the map, with a button for the colour of one's own when it is chosen.
 /// The entry "Background" of a menu. It stays open while backgrounds are tried.
 pub fn choose(ui: &mut Ui, background: &mut Background) {
     let stays = MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside);

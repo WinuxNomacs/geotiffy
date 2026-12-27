@@ -779,6 +779,32 @@ fn the_window_rests_while_a_tool_waits_for_a_click() {
     assert!(delay > Duration::from_millis(50), "{delay:?}");
 }
 
+/// Screen readers and the keyboard press without a pointer, whose click is what closes a menu by itself.
+#[test]
+fn a_menu_of_the_toolbar_closes_when_an_entry_is_pressed_without_the_pointer() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    let entries = |window: &Window, entry: &str| {
+        let entries = window.query_all_by_role_and_label(egui::Role::Button, entry);
+        entries.count()
+    };
+    for (menu, entry, beside) in [
+        ("View", "Actual size", "Background"),
+        ("View", "Decorations", "Actual size"),
+        ("Measure on the map", "Measure area", "Measure length"),
+        ("Split", "Below", "Beside"),
+    ] {
+        click(&mut window, menu);
+        assert_eq!(entries(&window, beside), 1, "{menu} does not open");
+        let entry = window.query_all_by_role_and_label(egui::Role::Button, entry);
+        entry.last().unwrap().click_accesskit();
+        window.run_steps(4);
+        assert_eq!(entries(&window, beside), 0, "{menu} stays open");
+    }
+    let app = app(&mut window);
+    assert!(app.here.measuring.is_some() && app.second.is_some());
+}
+
 #[test]
 fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold_the_rest() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));

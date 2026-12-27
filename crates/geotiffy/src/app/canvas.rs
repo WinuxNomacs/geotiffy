@@ -864,6 +864,7 @@ impl App {
             let button = egui::Button::new(text).selected(is_chosen);
             if ui.add(button).on_hover_text(hint).clicked() {
                 self.split(split);
+                ui.close();
             }
         }
     }
@@ -879,6 +880,7 @@ impl App {
             if button.on_hover_text(hint).clicked() {
                 self.here.measuring = (!is_chosen).then(|| Measuring::new(kind));
                 self.stop_drawing_but(None);
+                ui.close();
             }
         }
     }
@@ -895,11 +897,13 @@ impl App {
         {
             let context = ui.ctx().clone();
             self.show_actual_size(top, &context);
+            ui.close();
         }
         for (text, panel, hint) in VIEW_PANELS {
             let button = egui::Button::new(text).selected(self.panels_open[panel]);
             if ui.add(button).on_hover_text(hint).clicked() {
                 self.toggling = Some(panel);
+                ui.close();
             }
         }
         ui.add_enabled_ui(!self.designer.is_open, |ui| {
