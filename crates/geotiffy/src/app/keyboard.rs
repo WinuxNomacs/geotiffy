@@ -67,7 +67,7 @@ pub struct Focus {
     before: Option<Id>,
     menu: Over,
     page: Over,
-    /// It came there by a key, and no click followed.
+    /// It came there by a key.
     is_ringed: bool,
     /// A button may have been pressed by a key, or by a screen reader, in the last frame.
     is_by_key: bool,
@@ -125,8 +125,6 @@ impl Focus {
         if focused != self.before {
             let is_given = context.data(|data| data.get_temp::<Followed>(followed()).is_some());
             self.is_ringed = is_given || via.is_some_and(|via| via != FocusDirection::None);
-        } else if context.input(|input| input.pointer.any_pressed()) {
-            self.is_ringed = false;
         }
         if let Some(id) = focused.filter(|_| self.is_ringed) {
             ring(context, id);

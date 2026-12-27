@@ -73,25 +73,32 @@ fn go_around(window: &mut Window) -> Vec<String> {
 }
 
 #[test]
-fn what_a_click_gives_the_focus_has_no_ring_and_what_a_key_does_has_one() {
+fn a_field_has_a_ring_when_a_key_gives_it_the_focus_and_none_when_a_click_does() {
     let (_folder, mut window) = small_window();
-    let ring = |window: &Window| {
-        let place = window.get_by_label("Map").rect();
+    from_menu(&mut window, "Jobs", "Make a page to print");
+    wait(&mut window, "the job", is_quiet);
+    let has_ring = |window: &Window| {
+        let field = stop(window).expect("what has the focus");
+        assert_eq!(field.name, "Title:");
         let colour = window.ctx.global_style().visuals.selection.stroke.color;
-        let is_ring = |shape: &ClippedShape| matches!(&shape.shape, egui::Shape::Rect(it) if it.stroke.color == colour && it.rect == place);
-        drawn_at(window, place).iter().any(is_ring)
+        // egui draws a thinner line in this colour around a field that is typed in.
+        field.drawn.iter().any(|shape| match &shape.shape {
+            egui::Shape::Rect(it) => {
+                it.stroke.width > 1.5 && it.stroke.color == colour && it.rect == field.place
+            }
+            _ => false,
+        })
     };
-    let mut passed = 0;
-    while stop(&window).is_none_or(|stop| stop.name != "Map") {
-        assert!(passed < 200, "Tab does not reach the map");
-        passed += 1;
-        window.key_press(Key::Tab);
-        window.run_steps(6);
-    }
-    assert!(ring(&window));
-    click_map(&mut window, 0.0, 0.0);
+    window
+        .get_by_role_and_label(egui::Role::TextInput, "Title:")
+        .click();
     window.run_steps(6);
-    assert!(!ring(&window));
+    assert!(!has_ring(&window));
+    window.key_press(Key::Tab);
+    window.run_steps(6);
+    window.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    window.run_steps(6);
+    assert!(has_ring(&window));
 }
 
 /// A raster "map" with outlines "areas" over it.
