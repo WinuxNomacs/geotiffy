@@ -3138,7 +3138,7 @@ impl App {
                 && let Some(made) = &made
             {
                 is_for_job = self.guide.made(match made {
-                    Some(Made::Done(file, _)) => Some(file.as_path()),
+                    Some(Made::Done(file, _) | Made::Drawn(file, ..)) => Some(file.as_path()),
                     _ => None,
                 });
             }

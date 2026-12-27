@@ -496,6 +496,14 @@ impl Analysing {
         self.take(Tool::NotGround);
     }
 
+    pub fn draw_contours(&mut self) {
+        self.take(Tool::Contours);
+    }
+
+    pub fn draw_sections(&mut self) {
+        self.take(Tool::Sections);
+    }
+
     /// Opens the shape tools on a layer of points, lines or polygons.
     pub fn choose_features(&mut self, layer: LayerId) {
         self.shaping.layer = Some(layer);
@@ -1013,6 +1021,20 @@ impl Analysing {
         }
         let line = self.drawing.as_ref().and_then(Measuring::line);
         (self.sectioning).show(ui, line, &surfaces, map, actions);
+    }
+
+    /// The sections of one layer, for a job.
+    pub fn show_sections_of(
+        &mut self,
+        ui: &mut Ui,
+        surface: &Candidate,
+        map: Option<&Crs>,
+        actions: &mut Vec<Action>,
+    ) {
+        self.draw_button(ui, actions);
+        self.drawing_note(ui);
+        let line = self.drawing.as_ref().and_then(Measuring::line);
+        (self.sectioning).show(ui, line, &[surface], map, actions);
     }
 
     fn show_profile(&mut self, ui: &mut Ui, rasters: &[Candidate], actions: &mut Vec<Action>) {

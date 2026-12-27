@@ -141,15 +141,7 @@ pub struct Computing {
     above: String,
     cell: String,
     slope_adds: String,
-    /// Whether contours are at equal distances, and not at the heights that are typed.
-    has_equal_steps: bool,
-    interval: String,
-    base: String,
-    heights: String,
-    /// Whether every fifth contour is marked as an index line, and the length in metres, as typed, of the shortest ring kept.
-    marks_index: bool,
-    shortest_ring: String,
-    lines: LineFile,
+    contours: ContourForm,
     /// The size in pixels below which polygons are left out. Empty keeps all.
     leave_out: String,
     areas: LineFile,
@@ -173,6 +165,159 @@ pub struct Chosen<'a, 'b> {
     pub band: usize,
 }
 
+/// What the user has typed and chosen about contours.
+pub struct ContourForm {
+    /// Whether they are at equal distances, and not at the heights that are typed.
+    has_equal_steps: bool,
+    interval: String,
+    base: String,
+    heights: String,
+    /// Whether every fifth is marked as an index line, and the length in metres, as typed, of the shortest ring kept.
+    marks_index: bool,
+    shortest_ring: String,
+    lines: LineFile,
+}
+
+impl ContourForm {
+    pub fn new(lines: LineFile) -> Self {
+        ContourForm {
+            has_equal_steps: true,
+            interval: String::new(),
+            base: String::new(),
+            heights: String::new(),
+            marks_index: false,
+            shortest_ring: String::new(),
+            lines,
+        }
+    }
+
+    fn show_heights(&mut self, ui: &mut Ui, usual: Option<f64>) {
+        let name = |has_equal_steps: bool| match has_equal_steps {
+            true => "At equal distances",
+            false => "At typed heights",
+        };
+        choice(ui, "Lines:", name(self.has_equal_steps), |ui| {
+            for has_equal_steps in [true, false] {
+                let text = name(has_equal_steps);
+                ui.selectable_value(&mut self.has_equal_steps, has_equal_steps, text);
+            }
+        });
+        if self.has_equal_steps {
+            self.show_interval(ui, usual);
+            let hint = "A height that has a line. The others are counted from it";
+            field(ui, "From:", &mut self.base, "0", hint);
+        } else {
+            let hint = "In the units of the values, with spaces or semicolons between them";
+            field(ui, "Heights:", &mut self.heights, "100 250 500", hint);
+        }
+    }
+
+    fn show_interval(&mut self, ui: &mut Ui, usual: Option<f64>) {
+        let empty = usual.map_or_else(String::new, |usual| usual.to_string());
+        let hint = "The height from one line to the next, in the units of the values";
+        field(ui, "Every:", &mut self.interval, &empty, hint);
+    }
+
+    fn show_marking(&mut self, ui: &mut Ui) {
+        ui.checkbox(&mut self.marks_index, "Mark every fifth line")
+            .on_hover_text(
+                "As an index line, counted from the height that has a line or from the lowest typed: on the layer INDEX of \
+                 a drawing, and with 1 in the column \"index\" of the other files",
+            );
+        let hint = "Lines that end where they begin and are shorter than this, in metres on the ground, are left out: specks";
+        field(
+            ui,
+            "Leave out rings shorter than:",
+            &mut self.shortest_ring,
+            "keep all",
+            hint,
+        );
+    }
+
+    fn show_kind(&mut self, ui: &mut Ui) {
+        choice(ui, "File:", lines_text(self.lines), |ui| {
+            for kind in LineFile::ALL {
+                ui.selectable_value(&mut self.lines, kind, lines_text(kind));
+            }
+        });
+        note(
+            ui,
+            match self.lines {
+                LineFile::GeoJson => "In longitudes and latitudes, as every GeoJSON file.",
+                LineFile::Shapefile => {
+                    "Several files that belong together. The height is in the column ELEV."
+                }
+                LineFile::GeoPackage => {
+                    "One file, with the lines as its layer \"contours\". The height is in the column ELEV."
+                }
+                LineFile::Dxf => {
+                    "Lines at their heights. DXF has no place for the coordinate system, so note which one it is."
+                }
+            },
+        );
+    }
+
+    /// `usual` is the height from one line to the next when none is typed.
+    fn recipe(&self, band: usize, usual: Option<f64>) -> Result<Recipe, String> {
+        Ok(Recipe::Contours {
+            band,
+            levels: self.levels(usual)?,
+            marking: self.marking()?,
+            kind: self.lines,
+        })
+    }
+
+    /// The heights of the lines, or why what is typed names none.
+    fn levels(&self, usual: Option<f64>) -> Result<Levels, String> {
+        let number = |text: &str| {
+            let read = text.parse().ok().filter(|it: &f64| it.is_finite());
+            read.ok_or_else(|| format!("\"{text}\" is not a number."))
+        };
+        if !self.has_equal_steps {
+            let texts = (self.heights).split(|it: char| it.is_whitespace() || it == ';');
+            let heights: Result<Vec<f64>, String> =
+                texts.filter(|text| !text.is_empty()).map(number).collect();
+            return match heights? {
+                heights if heights.is_empty() => Err("Type the heights of the lines.".into()),
+                heights => Ok(Levels::At(heights)),
+            };
+        }
+        let interval = match self.interval.trim() {
+            "" => usual.ok_or("Type the height from one line to the next.")?,
+            text => number(text)?,
+        };
+        if interval <= 0.0 {
+            return Err("The height from one line to the next has to be more than 0.".into());
+        }
+        let base = match self.base.trim() {
+            "" => 0.0,
+            text => number(text)?,
+        };
+        Ok(Levels::Every { interval, base })
+    }
+
+    /// Which contours are marked and left out, or why what is typed says none.
+    fn marking(&self) -> Result<ContourOptions, String> {
+        let shortest_ring = match self.shortest_ring.trim() {
+            "" => None,
+            text => match text.parse::<f64>() {
+                Ok(length) if length.is_finite() && length > 0.0 => Some(length),
+                _ => {
+                    return Err(
+                        "The length of the shortest ring has to be a number of metres above 0."
+                            .into(),
+                    );
+                }
+            },
+        };
+        Ok(ContourOptions {
+            // The lines that the style "Contour lines" draws heavier.
+            index_every: self.marks_index.then_some(ContourLines::HEAVIER as usize),
+            shortest_ring,
+        })
+    }
+}
+
 impl Computing {
     pub fn new() -> Self {
         Computing {
@@ -194,13 +339,7 @@ impl Computing {
             above: String::new(),
             cell: String::new(),
             slope_adds: String::new(),
-            has_equal_steps: true,
-            interval: String::new(),
-            base: String::new(),
-            heights: String::new(),
-            marks_index: false,
-            shortest_ring: String::new(),
-            lines: LineFile::GeoJson,
+            contours: ContourForm::new(LineFile::GeoJson),
             leave_out: String::new(),
             areas: LineFile::GeoPackage,
             farthest: String::new(),
@@ -1044,92 +1183,75 @@ impl Computing {
         around: Around,
         actions: &mut Vec<Action>,
     ) {
-        let Chosen { raster, band } = chosen;
-        let name = |has_equal_steps: bool| match has_equal_steps {
-            true => "At equal distances",
-            false => "At typed heights",
-        };
-        choice(ui, "Lines:", name(self.has_equal_steps), |ui| {
-            for has_equal_steps in [true, false] {
-                let text = name(has_equal_steps);
-                ui.selectable_value(&mut self.has_equal_steps, has_equal_steps, text);
-            }
-        });
         let usual = usual_interval(chosen);
-        if self.has_equal_steps {
-            let empty = usual.map_or_else(String::new, |usual| usual.to_string());
-            let hint = "The height from one line to the next, in the units of the values";
-            field(ui, "Every:", &mut self.interval, &empty, hint);
-            let hint = "A height that has a line. The others are counted from it";
-            field(ui, "From:", &mut self.base, "0", hint);
-        } else {
-            let hint = "In the units of the values, with spaces or semicolons between them";
-            field(ui, "Heights:", &mut self.heights, "100 250 500", hint);
-        }
-        ui.checkbox(&mut self.marks_index, "Mark every fifth line")
-            .on_hover_text(
-                "As an index line, counted from the height that has a line or from the lowest typed: on the layer INDEX of \
-                 a drawing, and with 1 in the column \"index\" of the other files",
-            );
-        let hint = "Lines that end where they begin and are shorter than this, in metres on the ground, are left out: specks";
-        field(
-            ui,
-            "Leave out rings shorter than:",
-            &mut self.shortest_ring,
-            "keep all",
-            hint,
-        );
-        choice(ui, "File:", lines_text(self.lines), |ui| {
-            for kind in LineFile::ALL {
-                ui.selectable_value(&mut self.lines, kind, lines_text(kind));
-            }
-        });
-        note(
-            ui,
-            match self.lines {
-                LineFile::GeoJson => "In longitudes and latitudes, as every GeoJSON file.",
-                LineFile::Shapefile => {
-                    "Several files that belong together. The height is in the column ELEV."
-                }
-                LineFile::GeoPackage => {
-                    "One file, with the lines as its layer \"contours\". The height is in the column ELEV."
-                }
-                LineFile::Dxf => {
-                    "Lines at their heights. DXF has no place for the coordinate system, so note which one it is."
-                }
-            },
-        );
-        self.making.begin(("contours", Some(raster.layer())), 0);
+        self.contours.show_heights(ui, usual);
+        self.contours.show_marking(ui);
+        self.contours.show_kind(ui);
+        (self.making).begin(("contours", Some(chosen.raster.layer())), 0);
         ui.separator();
         egui::CollapsingHeader::new("Area and pixels")
             .id_salt("the new file")
             .show(ui, |ui| {
-                // Lines are drawn on the pixels of their raster.
-                self.show_place(ui, raster, around, actions, false);
-                note(ui, "Larger pixels give smoother and fewer lines.");
-                self.show_start_over(ui);
+                self.show_place_of_lines(ui, chosen, around, actions)
             });
         ui.separator();
-        match self
-            .levels(usual)
-            .and_then(|levels| Ok((levels, self.marking()?)))
-        {
-            Ok((levels, marking)) => {
-                let recipe = Recipe::Contours {
-                    band,
-                    levels,
-                    marking,
-                    kind: self.lines,
-                };
-                (self.making).ask(recipe, vec![raster.source.clone()], around);
-            }
+        let recipe = self.contours.recipe(chosen.band, usual);
+        self.ask_for_contours(ui, chosen, recipe, around);
+        let hint = "Writes the lines to a file, which becomes a layer";
+        (self.making).show_end(ui, "Write to a file", hint, actions);
+    }
+
+    /// The same for a job, whose lines are always at equal distances from 0. The form is its own.
+    pub fn show_contours_of_job(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        form: &mut ContourForm,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        let usual = usual_interval(chosen);
+        form.show_interval(ui, usual);
+        form.show_kind(ui);
+        (self.making).begin(("job-contours", Some(chosen.raster.layer())), 0);
+        egui::CollapsingHeader::new("More")
+            .id_salt("more about the lines")
+            .show(ui, |ui| {
+                form.show_marking(ui);
+                self.show_place_of_lines(ui, chosen, around, actions);
+            });
+        self.ask_for_contours(ui, chosen, form.recipe(chosen.band, usual), around);
+        let hint = "Writes the lines to a file and adds them to the map";
+        (self.making).show_end(ui, "Write the contours", hint, actions);
+    }
+
+    /// Lines are drawn on the pixels of their raster.
+    fn show_place_of_lines(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        around: Around,
+        actions: &mut Vec<Action>,
+    ) {
+        self.show_place(ui, chosen.raster, around, actions, false);
+        note(ui, "Larger pixels give smoother and fewer lines.");
+        self.show_start_over(ui);
+    }
+
+    fn ask_for_contours(
+        &mut self,
+        ui: &mut Ui,
+        chosen: Chosen,
+        recipe: Result<Recipe, String>,
+        around: Around,
+    ) {
+        match recipe {
+            Ok(recipe) => (self.making).ask(recipe, vec![chosen.raster.source.clone()], around),
             Err(problem) => {
                 self.making.rest();
                 warning(ui, &problem);
             }
         }
-        let hint = "Writes the lines to a file, which becomes a layer";
-        (self.making).show_end(ui, "Write to a file", hint, actions);
     }
 
     pub fn show_polygons(
@@ -1391,56 +1513,6 @@ impl Computing {
             }
         }
         self.show_end(ui, actions);
-    }
-
-    /// The heights of the lines, or why what is typed names none.
-    fn levels(&self, usual: Option<f64>) -> Result<Levels, String> {
-        let number = |text: &str| {
-            let read = text.parse().ok().filter(|it: &f64| it.is_finite());
-            read.ok_or_else(|| format!("\"{text}\" is not a number."))
-        };
-        if !self.has_equal_steps {
-            let texts = (self.heights).split(|it: char| it.is_whitespace() || it == ';');
-            let heights: Result<Vec<f64>, String> =
-                texts.filter(|text| !text.is_empty()).map(number).collect();
-            return match heights? {
-                heights if heights.is_empty() => Err("Type the heights of the lines.".into()),
-                heights => Ok(Levels::At(heights)),
-            };
-        }
-        let interval = match self.interval.trim() {
-            "" => usual.ok_or("Type the height from one line to the next.")?,
-            text => number(text)?,
-        };
-        if interval <= 0.0 {
-            return Err("The height from one line to the next has to be more than 0.".into());
-        }
-        let base = match self.base.trim() {
-            "" => 0.0,
-            text => number(text)?,
-        };
-        Ok(Levels::Every { interval, base })
-    }
-
-    /// Which contours are marked and left out, or why what is typed says none.
-    fn marking(&self) -> Result<ContourOptions, String> {
-        let shortest_ring = match self.shortest_ring.trim() {
-            "" => None,
-            text => match text.parse::<f64>() {
-                Ok(length) if length.is_finite() && length > 0.0 => Some(length),
-                _ => {
-                    return Err(
-                        "The length of the shortest ring has to be a number of metres above 0."
-                            .into(),
-                    );
-                }
-            },
-        };
-        Ok(ContourOptions {
-            // The lines that the style "Contour lines" draws heavier.
-            index_every: self.marks_index.then_some(ContourLines::HEAVIER as usize),
-            shortest_ring,
-        })
     }
 
     /// Asks for what comes of one layer, or says why that cannot be done.

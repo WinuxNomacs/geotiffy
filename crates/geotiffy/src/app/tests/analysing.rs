@@ -2405,7 +2405,7 @@ fn a_surface_is_checked_against_surveyed_points_which_are_drawn_on_the_map_and_l
 }
 
 /// Clicks on the map at a place on it.
-fn click_place(window: &mut Window, place: (f64, f64)) {
+pub(super) fn click_place(window: &mut Window, place: (f64, f64)) {
     window.run_steps(30);
     let app = app(window);
     let at = app.here.view.unwrap().to_window(app.here.canvas, place);
