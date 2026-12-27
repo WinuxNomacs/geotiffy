@@ -1,3 +1,4 @@
+use crate::app::keyboard::{self, Following};
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Id, Layout, Pos2, Rect, RichText, Sense, Ui, Vec2, vec2,
 };
@@ -49,6 +50,12 @@ pub struct Panel {
     is_drawn: bool,
     /// From the corner of the panel to the pointer that moves it.
     held: Option<Vec2>,
+    /// Where the focus was when a key opened it.
+    opener: Option<Id>,
+    /// Its title gets the focus as soon as it is drawn.
+    takes_focus: bool,
+    /// Something in it has the focus.
+    holds_focus: bool,
 }
 
 impl Panel {
@@ -69,6 +76,24 @@ impl Panel {
             fills: false,
             is_drawn: false,
             held: None,
+            opener: None,
+            takes_focus: false,
+            holds_focus: false,
+        }
+    }
+
+    /// It has just been opened, by a key when there is an `opener`: then the focus goes to its title, and Tab from there into it.
+    pub fn opened(&mut self, opener: Option<Id>) {
+        self.opener = opener;
+        self.takes_focus = opener.is_some();
+    }
+
+    /// It has just been closed: the focus goes back when it was in here.
+    pub fn closed_again(&mut self, context: &egui::Context) {
+        let opener = self.opener.take().filter(|_| self.holds_focus);
+        self.holds_focus = false;
+        if let Some(opener) = opener.filter(|it| context.read_response(*it).is_some()) {
+            keyboard::give_focus(context, opener);
         }
     }
 
@@ -122,6 +147,12 @@ impl Panel {
         show: &mut dyn FnMut(&mut Ui),
     ) {
         let top = ui.cursor().top();
+        let context = ui.ctx().clone();
+        let in_here = |context: &egui::Context| {
+            let focused = context.memory(|memory| memory.focused());
+            focused.is_some_and(|id| keyboard::is_drawn(context, id))
+        };
+        let is_before = in_here(&context);
         self.header(ui, window);
         let height = height - (ui.cursor().top() - top);
         // A scope of its own: panels side by side share their parent's, so the same label in two of them, such as
@@ -141,8 +172,9 @@ impl Panel {
                 .id_salt(self.name)
                 .max_height(height)
                 .auto_shrink([false, shrinks])
-                .show(ui, show);
+                .show_following(ui, show);
         }
+        self.holds_focus = !is_before && in_here(&context);
     }
 
     /// The title, which the panel is moved by.
@@ -152,9 +184,25 @@ impl Panel {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
         // Without the buttons at its end. A click alone does not move the panel: only Sense::drag would start at once.
         let title = bar.with_max_x(bar.right() - BUTTONS_WIDTH);
+        if std::mem::take(&mut self.takes_focus) {
+            keyboard::give_focus(ui.ctx(), id);
+        }
+        // Nothing can be done with it by keys, so it is no stop of Tab, but where Tab starts in a panel that a key has opened.
+        let has_focus = ui.memory(|memory| memory.has_focus(id));
+        let sense = match has_focus {
+            true => Sense::click_and_drag(),
+            false => Sense::click_and_drag() - Sense::FOCUSABLE,
+        };
         let moved = ui
-            .interact(title, id, Sense::click_and_drag())
+            .interact(title, id, sense)
             .on_hover_cursor(CursorIcon::Grab);
+        if has_focus {
+            let text = format!("The panel {}", self.name);
+            moved.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+            let line = ui.visuals().selection.stroke;
+            let inside = egui::StrokeKind::Inside;
+            ui.painter().rect_stroke(title, 2.0, line, inside);
+        }
         let mut content = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(bar)
@@ -288,6 +336,11 @@ impl LeftSide {
         self.is_opened &= self.is_tight;
     }
 
+    /// A panel has been opened among them.
+    pub fn open(&mut self) {
+        self.is_opened = true;
+    }
+
     /// The panel that is shown on the right for now.
     fn moved(&self, panels: &[Panel]) -> Option<usize> {
         let is_folded = self.is_tight && !self.is_opened;
@@ -405,7 +458,7 @@ pub fn show_docked(
                 let least = LOWEST * here.len() as f32;
                 let whole = ui.available_height().max(least);
                 let column = egui::ScrollArea::vertical().id_salt("column");
-                column.auto_shrink([false, false]).show(ui, |ui| {
+                column.auto_shrink([false, false]).show_following(ui, |ui| {
                     let bottom = ui.cursor().top() + whole;
                     for (position, index) in here.into_iter().enumerate() {
                         let left = bottom - ui.cursor().top();

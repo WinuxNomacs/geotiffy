@@ -1,5 +1,6 @@
 //! The map itself, with what lies on top of it.
 
+use crate::app::keyboard::{self, Following};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -622,7 +623,7 @@ impl App {
         if self.drawing_other || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
-        let pressed = |key: Key| ui.input(|input| input.key_pressed(key));
+        let pressed = |key: Key| keyboard::is_pressed_alone(ui, key);
         let step = window.width().min(window.height()) / 4.0;
         for (key, by) in [
             (Key::ArrowLeft, vec2(step, 0.0)),
@@ -724,18 +725,23 @@ impl App {
     fn show_file_menu(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let context = ui.ctx().clone();
         let has_layers = !self.map.layers().is_empty();
-        let item = |ui: &mut Ui, text: &str, is_possible: bool, hint: &str| {
-            let clicked = (ui.add_enabled(is_possible, egui::Button::new(text)))
-                .on_hover_text(hint)
-                .clicked();
+        let item_with = |ui: &mut Ui, text: &str, keys: &str, is_possible: bool, hint: &str| {
+            let button = egui::Button::new(text).shortcut_text(keys);
+            let button = ui.add_enabled(is_possible, button);
+            // Without the keys.
+            name(&button, text);
+            let clicked = button.on_hover_text(hint).clicked();
             if clicked {
                 ui.close();
             }
             clicked
         };
+        let item = |ui: &mut Ui, text: &str, is_possible: bool, hint: &str| {
+            item_with(ui, text, "", is_possible, hint)
+        };
         let keys = shortcut(&context, Modifiers::COMMAND, Key::O);
-        let hint = format!("Add files as layers, or open a project in place of the map ({keys})");
-        if item(ui, "Open", self.asking.is_none(), &hint) {
+        let hint = "Add files as layers, or open a project in place of the map";
+        if item_with(ui, "Open", &keys, self.asking.is_none(), hint) {
             self.ask_for_files(&context, frame);
         }
         let recent = self.recent.clone();
@@ -747,7 +753,7 @@ impl App {
                 }
             });
         });
-        let can_save = has_layers && self.saving_project.is_none() && !self.is_opening_project();
+        let can_save = self.can_save_project();
         let hint = match &self.project {
             Some(current) => format!("Save the map as {}", current.file.display()),
             None => {
@@ -755,15 +761,13 @@ impl App {
                     .into()
             }
         };
-        if item(ui, "Save project", can_save, &hint) {
+        let keys = shortcut(&context, Modifiers::COMMAND, Key::S);
+        if item_with(ui, "Save project", &keys, can_save, &hint) {
             self.save_project(false, None, &context, frame);
         }
-        if item(
-            ui,
-            "Save project as",
-            can_save,
-            "Save the map as a new project",
-        ) {
+        let keys = shortcut(&context, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+        let hint = "Save the map as a new project";
+        if item_with(ui, "Save project as", &keys, can_save, hint) {
             self.save_project(true, None, &context, frame);
         }
         let can_empty = has_layers || self.project.is_some();
@@ -956,7 +960,7 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height((window.height() * 0.4).max(60.0))
                     .stick_to_bottom(true)
-                    .show(ui, |ui| {
+                    .show_following(ui, |ui| {
                         for (index, message) in self.messages.iter().enumerate() {
                             egui::Frame::popup(ui.style()).show(ui, |ui| {
                                 ui.horizontal_top(|ui| {
@@ -998,7 +1002,7 @@ fn show_hint(context: &egui::Context, window: Rect, recent: &[PathBuf]) -> Optio
                     ui.set_max_width(room.x);
                     let whole = egui::ScrollArea::vertical().max_height(room.y);
                     whole
-                        .show(ui, |ui| {
+                        .show_following(ui, |ui| {
                             ui.add(egui::Label::new(text).wrap());
                             ui.add_space(12.0);
                             ui.weak("Or start with a job:");

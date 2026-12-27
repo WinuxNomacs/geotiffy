@@ -278,7 +278,7 @@ impl Scene {
         if !has_keys || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
-        let pressed = |key: egui::Key| ui.input(|input| input.key_pressed(key));
+        let pressed = |key: egui::Key| crate::app::keyboard::is_pressed_alone(ui, key);
         // A quarter of the way to the place looked at, along the ground, ahead or to the side.
         let step = self.camera.distance * self.camera.tilt.sin().max(0.3) / 4.0;
         let (sin, cos) = self.camera.heading.sin_cos();

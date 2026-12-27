@@ -3,6 +3,7 @@
 //! the points that goes to each, and each point is drawn in the colour of its difference over the map, and over the ground
 //! in 3D.
 
+use crate::app::keyboard::Following;
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Stroke, Ui};
@@ -516,7 +517,7 @@ impl Surveying {
             .id_salt("checked points")
             .max_height(height * 16.0)
             .auto_shrink([false, true])
-            .show_rows(ui, height, checked.order.len() + 1, |ui, rows| {
+            .show_rows_following(ui, height, checked.order.len() + 1, |ui, rows| {
                 let grid = egui::Grid::new("points").num_columns(titles.len());
                 grid.striped(true)
                     .min_row_height(height)

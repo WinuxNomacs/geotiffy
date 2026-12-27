@@ -1,6 +1,7 @@
 //! The dialog "Layers of a GeoPackage" (or of a KML, KMZ or GPX file): which layers of a file that holds several become layers
 //! of the map, or whose polygons a tool takes.
 
+use crate::app::keyboard::Following;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Id, RichText, Ui};
@@ -133,7 +134,7 @@ impl LayersDialog {
         egui::ScrollArea::vertical()
             .max_height(LIST_HEIGHT)
             .auto_shrink([false, true])
-            .show_rows(ui, row, self.layers.len(), |ui, rows| {
+            .show_rows_following(ui, row, self.layers.len(), |ui, rows| {
                 for index in rows {
                     let layer = &self.layers[index];
                     ui.horizontal(|ui| {
@@ -249,7 +250,7 @@ impl PolygonLayersDialog {
         egui::ScrollArea::vertical()
             .max_height(LIST_HEIGHT)
             .auto_shrink([false, true])
-            .show_rows(ui, row, self.layers.len(), |ui, rows| {
+            .show_rows_following(ui, row, self.layers.len(), |ui, rows| {
                 for index in rows {
                     let layer = &self.layers[index];
                     ui.horizontal(|ui| {

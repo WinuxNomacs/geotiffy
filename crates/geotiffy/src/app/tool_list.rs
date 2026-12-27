@@ -1,5 +1,6 @@
 //! A list of tools to choose from, under headings, with a field that finds them by their names and by the words people use for them.
 
+use crate::app::keyboard::Following;
 use eframe::egui::{
     self, Align, ComboBox, Key, Layout, Modifiers, PopupCloseBehavior, RichText, ScrollArea, Ui,
 };
@@ -111,45 +112,49 @@ impl ToolList {
         }
 
         let is_searching = !self.text.trim().is_empty();
-        ScrollArea::vertical().max_height(height).show(ui, |ui| {
-            ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                if found.is_empty() {
-                    ui.weak("No tool is found by that. Try another word, such as height or area.");
-                }
-                let mut heading = "";
-                for (place, entry) in found.iter().enumerate() {
-                    if !is_searching && entry.heading != heading {
-                        heading = entry.heading;
-                        ui.add_space(if place > 0 { 6.0 } else { 0.0 });
-                        ui.label(RichText::new(heading).weak().small());
+        ScrollArea::vertical()
+            .max_height(height)
+            .show_following(ui, |ui| {
+                ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+                    if found.is_empty() {
+                        ui.weak(
+                            "No tool is found by that. Try another word, such as height or area.",
+                        );
                     }
-                    // Said once, above those that need it.
-                    if let Some(needs) = entry.needs
-                        && (place == 0 || found[place - 1].needs != entry.needs)
-                    {
-                        ui.add_space(if place > 0 { 6.0 } else { 0.0 });
-                        ui.label(RichText::new(needs).weak().small());
+                    let mut heading = "";
+                    for (place, entry) in found.iter().enumerate() {
+                        if !is_searching && entry.heading != heading {
+                            heading = entry.heading;
+                            ui.add_space(if place > 0 { 6.0 } else { 0.0 });
+                            ui.label(RichText::new(heading).weak().small());
+                        }
+                        // Said once, above those that need it.
+                        if let Some(needs) = entry.needs
+                            && (place == 0 || found[place - 1].needs != entry.needs)
+                        {
+                            ui.add_space(if place > 0 { 6.0 } else { 0.0 });
+                            ui.label(RichText::new(needs).weak().small());
+                        }
+                        let is_marked = place == self.marked && entry.needs.is_none();
+                        let mut button = egui::Button::selectable(is_marked, entry.name);
+                        if let Some(list) = entry.inside {
+                            button = button.right_text(RichText::new(list).weak().small());
+                        }
+                        let button = ui.add_enabled(entry.needs.is_none(), button);
+                        button.widget_info(|| {
+                            let is_enabled = entry.needs.is_none();
+                            let role = egui::Role::Button;
+                            egui::WidgetInfo::selected(role, is_enabled, is_marked, entry.name)
+                        });
+                        if is_marked && has_moved {
+                            button.scroll_to_me(None);
+                        }
+                        if button.clicked() {
+                            picked = Some(entry.tool);
+                        }
                     }
-                    let is_marked = place == self.marked && entry.needs.is_none();
-                    let mut button = egui::Button::selectable(is_marked, entry.name);
-                    if let Some(list) = entry.inside {
-                        button = button.right_text(RichText::new(list).weak().small());
-                    }
-                    let button = ui.add_enabled(entry.needs.is_none(), button);
-                    button.widget_info(|| {
-                        let is_enabled = entry.needs.is_none();
-                        let role = egui::Role::Button;
-                        egui::WidgetInfo::selected(role, is_enabled, is_marked, entry.name)
-                    });
-                    if is_marked && has_moved {
-                        button.scroll_to_me(None);
-                    }
-                    if button.clicked() {
-                        picked = Some(entry.tool);
-                    }
-                }
+                });
             });
-        });
         if picked.is_some() {
             ui.close();
         }

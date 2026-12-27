@@ -9,6 +9,7 @@ mod previews;
 mod settings;
 mod snapping;
 
+use crate::app::keyboard::Following;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -364,7 +365,7 @@ impl App {
             let mut child = ui.new_child(UiBuilder::new().max_rect(settings.shrink(8.0)));
             egui::ScrollArea::vertical()
                 .id_salt("layout settings")
-                .show(&mut child, |ui| self.show_layout_settings(ui, frame));
+                .show_following(&mut child, |ui| self.show_layout_settings(ui, frame));
         } else {
             let text = "No layouts yet: \"Add\" makes one, with a map of view 1 on a page of A4.";
             // There are no settings yet, so it has their room too.
@@ -578,7 +579,7 @@ impl App {
         egui::ScrollArea::vertical()
             .id_salt("layouts")
             .max_height(ui.available_height() * 0.4)
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 for place in 0..self.layouts.len() {
                     if let Some((renamed, typed)) = &mut designer.renaming
                         && *renamed == place
@@ -670,7 +671,7 @@ impl App {
         ui.weak("The topmost first.");
         egui::ScrollArea::vertical()
             .id_salt("items")
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 for place in (0..layout.items.len()).rev() {
                     let text = item_name(&layout.items[place].content);
                     let entry = ui.selectable_label(designer.item == Some(place), text);

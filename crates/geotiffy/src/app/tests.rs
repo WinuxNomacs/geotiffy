@@ -30,6 +30,7 @@ mod groups;
 mod guide;
 mod indices;
 mod interpolating;
+mod keyboard;
 mod layouts;
 mod live;
 mod map;

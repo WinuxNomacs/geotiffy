@@ -1,5 +1,6 @@
 //! The panel to choose the style of a layer in.
 
+use crate::app::keyboard::Following;
 use std::collections::HashMap;
 
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
@@ -704,7 +705,7 @@ impl Styling {
             egui::ScrollArea::vertical()
                 .id_salt(("values", layer))
                 .max_height(320.0)
-                .show_rows(ui, height, count, |ui, rows| {
+                .show_rows_following(ui, height, count, |ui, rows| {
                     for index in rows {
                         let value = &mut values.values_mut()[index];
                         let text = value_name(info, band, value.value());

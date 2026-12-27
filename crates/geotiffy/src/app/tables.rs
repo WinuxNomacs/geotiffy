@@ -1,5 +1,6 @@
 //! The dialog "Points from a table": how a CSV or TXT file is read as points, before it becomes a layer.
 
+use crate::app::keyboard::Following;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Id, RichText, Ui};
@@ -316,7 +317,7 @@ impl TableDialog {
         }
 
         ui.add_space(4.0);
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        egui::ScrollArea::horizontal().show_following(ui, |ui| {
             egui::Grid::new("rows of the table")
                 .striped(true)
                 .show(ui, |ui| {

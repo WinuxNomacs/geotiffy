@@ -2,6 +2,7 @@
 //! and the rest, or gives them the values of a raster, and saves them as a new file, which becomes a layer (through
 //! `selection.rs`). And the check of its shapes, whose problems lead to their features.
 
+use crate::app::keyboard::Following;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -1430,7 +1431,7 @@ impl Shaping {
                 );
                 egui::ScrollArea::vertical()
                     .max_height(240.0)
-                    .show(ui, |ui| {
+                    .show_following(ui, |ui| {
                         for problem in found.iter().take(MOST_LISTED) {
                             let text = format!("Feature {}: {}", problem.feature, problem.problem);
                             if ui.link(text).clicked() {

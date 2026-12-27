@@ -1,6 +1,7 @@
 //! The tools that sum up the values of a layer: counted values, zones, volumes and comparisons. They read every pixel, so they work on
 //! their own until they are done or stopped. Their numbers are in the panel with the results.
 
+use crate::app::keyboard::Following;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1506,7 +1507,7 @@ fn show_rows(ui: &mut Ui, titles: &[&str], count: usize, row_of: impl Fn(usize) 
         .id_salt("summed up")
         .max_height(height * 16.0)
         .auto_shrink([false, true])
-        .show_rows(ui, height, count + 1, |ui, rows| {
+        .show_rows_following(ui, height, count + 1, |ui, rows| {
             let grid = egui::Grid::new("sums").num_columns(titles.len());
             grid.striped(true)
                 .min_row_height(height)
@@ -2045,7 +2046,7 @@ fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
         .id_salt("changed areas")
         .max_height(height * 16.0)
         .auto_shrink([false, true])
-        .show_rows(ui, height, found.areas.len() + 1, |ui, rows| {
+        .show_rows_following(ui, height, found.areas.len() + 1, |ui, rows| {
             let grid = egui::Grid::new("areas").num_columns(titles.len());
             grid.striped(true)
                 .min_row_height(height)

@@ -1,6 +1,7 @@
 //! The panel "Table": the features of a vector layer as rows, sorted by a column and filtered by an expression, and which of
 //! them are selected. Only the rows in sight are drawn, so a layer of a million features scrolls as one of ten does.
 
+use crate::app::keyboard::Following;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -394,7 +395,7 @@ impl Table {
         let height = ui.available_height();
         // In a low or narrow window what is above the rows leaves no room for them.
         let whole = egui::ScrollArea::vertical().id_salt("table whole");
-        whole.auto_shrink([false, false]).show(ui, |ui| {
+        whole.auto_shrink([false, false]).show_following(ui, |ui| {
             self.show_whole(ui, height, map, vectors, actions);
         });
     }
@@ -841,7 +842,7 @@ impl Table {
         egui::ScrollArea::horizontal()
             .id_salt("table across")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (titles, _) = ui.allocate_exact_size(vec2(whole, ROW + 2.0), Sense::hover());
                 let painter = ui.painter();
@@ -920,7 +921,7 @@ impl Table {
                 egui::ScrollArea::vertical()
                     .id_salt("table down")
                     .auto_shrink([false, false])
-                    .show_rows(ui, ROW, rows.len(), |ui, range| {
+                    .show_rows_following(ui, ROW, rows.len(), |ui, range| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for index in range {
                             let row = rows[index];

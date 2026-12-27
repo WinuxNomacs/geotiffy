@@ -1556,9 +1556,11 @@ All else is in reach by Tab, and Esc closes menus and "Settings".
    toolbar keeps its height. What selects features in "Table" is behind a button "Select features", which starts closed in a narrow window and while features are edited.
 2. (built, 2026-12-27) Contrast: faint text, warnings, errors and links have at least 4.5, and checkboxes, choices and fields an edge with at least 3, in both themes, in one
    place (`app/look.rs`). Buttons have no edge: their text says what they are. egui is now also a direct dependency, for its feature `experimental`, which lets a widget be drawn so.
-3. (next) Keyboard: the focus goes to a panel that is opened and back to its button when it is closed, and back to the button of a menu after Esc; what gets the focus is scrolled to;
+3. (built, 2026-12-27) Keyboard: the focus goes to a panel that is opened and back to its button when it is closed, and back to the button of a menu after Esc; what gets the focus is scrolled to;
    titles of panels are no stop; Ctrl and Plus no longer moves the map; Ctrl+S saves the project when nothing is being edited; menus show their keys.
-4. "Settings", as decided above. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
+   In `app/keyboard.rs`. The focus moves only for what a key opened, so a click still leaves the keys to the map, and a chart that is ready later takes nothing from where
+   the user types. Ctrl+Shift+S saves the project under another name. While a page waits for an answer, the keys do nothing. A panel that opens on the left while that side is folded opens it.
+4. (next) "Settings", as decided above. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
 5. The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
 6. Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
 7. The README by job. The real window on Windows and Linux, then merge.

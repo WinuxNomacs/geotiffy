@@ -2,6 +2,7 @@
 //! shape of the ground, statistics around each pixel, what is not ground, colours, contours, polygons, lining up, and where
 //! water runs.
 
+use crate::app::keyboard::Following;
 use eframe::egui::text::{CCursor, CCursorRange, LayoutJob};
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
@@ -600,10 +601,10 @@ impl Computing {
         egui::ScrollArea::vertical()
             .id_salt("bands for the formula")
             .max_height(height * 5.0)
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.menu_button("Functions", |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| {
+                        egui::ScrollArea::vertical().show_following(ui, |ui| {
                             for (shown, text, hint) in FUNCTIONS {
                                 if ui.button(shown).on_hover_text(hint).clicked() {
                                     put = Some(text.to_owned());
@@ -624,7 +625,7 @@ impl Computing {
                             continue;
                         }
                         let menu = ui.menu_button(*name, |ui| {
-                            egui::ScrollArea::vertical().show(ui, |ui| {
+                            egui::ScrollArea::vertical().show_following(ui, |ui| {
                                 for band in 1..=count {
                                     let text = format!("Band {}", band_name(raster.info, band));
                                     if ui.button(text).clicked() {
@@ -738,7 +739,7 @@ impl Computing {
         egui::ScrollArea::vertical()
             .id_salt("rows of the table")
             .max_height(height * 10.0)
-            .show_rows(ui, height, self.rows.len(), |ui, places| {
+            .show_rows_following(ui, height, self.rows.len(), |ui, places| {
                 for place in places {
                     ui.horizontal(|ui| {
                         let empty = ["lowest", "highest", "no data"];
