@@ -429,6 +429,41 @@ Read in the code on 2026-12-17. Two pieces carry the rest, and the order builds 
 
 So comparing surveys is in two phases. Swipe and `compare` need neither piece, and come first. The change map comes after both.
 
+## Planning: height systems
+
+**Drafted on 2026-12-27** (branch `height-systems`); nothing is built yet, and the user's decisions are open.
+
+**What was found (2026-12-27)**
+
+- **Published models:** PROJ's server (`cdn.proj.org`, its list `files.geojson`) has 191 height grids, 597 MB together. The newest of each country with one
+  come to about 94 MB, of which the United States 29, Australia 19, Canada 14; most countries of Europe are under 1 MB each. The list gives a SHA-256 of
+  each. Licences read: public domain (NGA, NOAA), CC BY 4.0 (Australia, Germany, Japan, Argentina, New Zealand), the open licences of Canada and
+  France, BSD (Great Britain). The others are to be read when the list is made.
+- **PROJ's server** is run for PROJ and hosted by the public dataset programme of AWS; its page invites other software to use it.
+- **The world's EGM2008** (2.5', public domain) is 80.6 MB because it is stored as 32-bit numbers. Measured, rounded to steps of 5 mm (at most
+  2.5 mm off) it is **19.2 MB** as a TIFF of 16-bit numbers, and 8.6 MB with a prediction and LZMA, which we would have to unpack ourselves. At 1 cm:
+  14.9 and 7.1 MB. Thinned to 5' it would be off by up to 31 cm, so it is not thinned.
+- **EGM96, which is inside today,** differs from EGM2008 by 0.54 m (root mean square, by area) and by up to 12 m; 29% of the world is within 0.1 m. It is good enough for
+  a hint, not for converting a survey.
+- **In the program:** `Crs::heights` names the height system of a file, and `geoid_height` reads EGM96. A file can be given another system only by one EPSG
+  code, so not by one for the map and one for the heights. `web.rs` downloads tiles only, of at most 2 MB.
+
+**Draft of the design**
+
+- Pixels stay where they are: only heights change, by the model's height at each pixel, block by block, into a new file that names its height system.
+- "From" is what the file names, and is asked for when it names none; "to" lists the systems that cover the area, the country's first.
+- A model is never left out in silence, as PROJ does by itself: without it there is an error that names it.
+- A national model is counted from its own datum (NAD83(2011) in the United States, over a metre from WGS 84 in places): the tool says so when the file's
+  system is another one.
+- A list built into the program holds each model's address, size, SHA-256 and credit. A download that does not match is refused.
+- To check in part 1: that PROJ reads the 16-bit file with its scale, and a downloaded model from the program's own folder, on all systems.
+
+**Parts:** 1. the engine: models, height systems, converting a surface; tests against PROJ. 2. `geotiffy` and Python. 3. The window, and the jobs that
+compare heights.
+
+**Open decisions (the user's):** which models are inside the program; what a comparison does when two files name different height systems; whether layers of points
+are converted too.
+
 ## Planning: more formats
 
 Drafted 2026-12-26, on branch `more-formats`. The feature list gives it: JPEG 2000, WebP and JPEG XL, saving as other formats, map tiles
