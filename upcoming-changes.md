@@ -1526,6 +1526,9 @@ errors stay metric whatever "Units:" says.
 
 ### Plan of part 6: the review of the whole (drafted 2026-12-27)
 
+**Decided by the user, 2026-12-27:** the toolbar is a bar across the top of the window; when the map would get too narrow, "Layers" and "Results" fold to a
+strip at the left edge by themselves; "Settings" gets a section "Look" with "Theme:" (as the system, light, dark) and "Size:" (80% to 200%).
+
 On branch `surveyor-interface-6`. Looked at first: 26 places of the window (the map, menus, jobs, panels, "Layouts", "Settings"), each at 1200 x 800 in
 dark and light, at 800 x 600, and at 200% on a screen of 1366 x 768, drawn by a test without a real window, and walked through with Tab. Three of them also at the
 smallest size, 480 x 320. Tools other than "Histogram", the steps of jobs after the one they open at, and 3D were not looked at yet.
