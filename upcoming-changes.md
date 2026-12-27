@@ -35,9 +35,10 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
-- `cargo deny check` fails since 2026-12-27 on RUSTSEC-2026-0724 in `zbus` 5.19.0, on `main` too: on Linux, a message from another program of the same user can cut the
-  window off from D-Bus, and so from screen readers. Corrected only in zbus 6.0, while `accesskit_unix` 0.24.2 (through eframe 0.38) requires 5. To do: update when
-  AccessKit and eframe allow it. The check is not told to ignore it: that is the user's to decide.
+- RUSTSEC-2026-0724 in `zbus` 5.19.0: on Linux, a message from another program of the same user can cut the window off from D-Bus, and so from screen readers. No version that
+  AccessKit accepts corrects it yet, so `deny.toml` ignores it (the user's decision, 2026-12-27). Look again before 0.2.0, and take the exception out once there is a zbus 5.19.1
+  ([asked for](https://github.com/z-galaxy/zbus/issues/2264)), or `atspi` ([open](https://github.com/odilia-app/atspi/pull/391)) and then AccessKit
+  ([asked for](https://github.com/AccessKit/accesskit/issues/881)) have moved to zbus 6.9. Updating `Cargo.lock` may then be enough, without a new eframe.
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
   not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
