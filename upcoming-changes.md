@@ -1560,8 +1560,10 @@ All else is in reach by Tab, and Esc closes menus and "Settings".
    titles of panels are no stop; Ctrl and Plus no longer moves the map; Ctrl+S saves the project when nothing is being edited; menus show their keys.
    In `app/keyboard.rs`. The focus moves only for what a key opened, so a click still leaves the keys to the map, and a chart that is ready later takes nothing from where
    the user types. Ctrl+Shift+S saves the project under another name. While a page waits for an answer, the keys do nothing. A panel that opens on the left while that side is folded opens it.
-4. (next) "Settings", as decided above. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
-5. The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
+4. (built, 2026-12-27) "Settings", as decided above; egui keeps the theme and the size, and the page scrolls in a small window. The engine's errors name lengths in metres and feet,
+   since they do not know what their reader measures in, and how accurate a conversion is follows "Units:". The symbol in the colour picker is only missing in the tests: the
+   program takes it from the fonts of the system (to be seen in step 7).
+5. (next) The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
 6. Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
 7. The README by job. The real window on Windows and Linux, then merge.
 

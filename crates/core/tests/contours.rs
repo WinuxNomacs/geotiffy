@@ -881,7 +881,7 @@ fn rings_and_index_lines_that_cannot_be_are_refused() {
     for shortest in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let error = refusal(&file, ring(shortest));
         assert!(
-            error.contains("a number of metres above 0"),
+            error.contains("has to be a number above 0"),
             "{shortest}: {error}"
         );
     }
@@ -889,7 +889,7 @@ fn rings_and_index_lines_that_cannot_be_are_refused() {
     assert!(lines.len() == 1 && is_ring(&lines[0]));
     let error = refusal(&bump, ring(2.9));
     assert!(
-        error.contains("every line is a ring shorter than 2.9 m"),
+        error.contains("every line is a ring shorter than 2.9 m (9.51 ft)"),
         "{error}"
     );
     let (_, lines) = marked(&bump, &every(5.0, 0.0), index(1), "every.shp");

@@ -608,7 +608,7 @@ def test_contours_can_mark_index_lines_and_leave_out_small_rings(tmp_path):
         raster.contours(tmp_path / "no.geojson", 10, index_every=0)
     with pytest.raises(TypeError, match="shortest_ring is a number"):
         raster.contours(tmp_path / "no.geojson", 10, shortest_ring="far")
-    with pytest.raises(geotiffy.Error, match="metres above 0"):
+    with pytest.raises(geotiffy.Error, match="has to be a number above 0"):
         raster.contours(tmp_path / "no.geojson", 10, shortest_ring=0)
     assert not (tmp_path / "no.geojson").exists()
 

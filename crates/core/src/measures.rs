@@ -47,6 +47,16 @@ impl Unit {
     }
 }
 
+/// A length for a message that does not know what its reader measures in, such as `5 m (16.41 ft)`. `round` is for the hundredths of a
+/// foot: up for the least that will do and down for the most, so that what the message names is taken when it is typed.
+pub(crate) fn length_in_both(metres: f64, round: fn(f64) -> f64) -> String {
+    let feet = Measures::Us.length().of(metres);
+    // What dividing adds in the last digits is no hundredth more.
+    let feet = round((feet * 1e8).round() / 1e6) / 100.0;
+    let text = crate::identify::number_text;
+    format!("{} m ({} ft)", text(metres), text(feet))
+}
+
 /// How many metres one of a unit is that a file names, such as `ft` or `US survey foot`. `None` for what is no unit of length.
 pub fn metres_in(unit: &str) -> Option<f64> {
     metres(unit).filter(|_| !unit.trim().is_empty())
@@ -207,6 +217,14 @@ mod tests {
             assert!(is_near(unit.size, size), "{unit:?}, not {size}");
             assert!(is_near(unit.to_metric(unit.of(7.0)), 7.0));
         }
+    }
+
+    #[test]
+    fn a_length_in_a_message_is_one_that_will_do_in_both_units() {
+        assert_eq!(length_in_both(5.0, f64::ceil), "5 m (16.41 ft)");
+        assert_eq!(length_in_both(5.0, f64::floor), "5 m (16.4 ft)");
+        assert_eq!(length_in_both(0.3048, f64::ceil), "0.3048 m (1 ft)");
+        assert_eq!(length_in_both(3.048, f64::floor), "3.048 m (10 ft)");
     }
 
     #[test]

@@ -776,9 +776,7 @@ fn what_is_not_ground_is_marked_in_a_new_layer_of_one_colour() {
     assert!(!can_write(&window));
     write_in(&mut window, "Widest building or tree:", "0");
     wait(&mut window, "what will be made", is_quiet);
-    window.get_by_label_contains(
-        "the widest thing on the ground has to be a number of metres above 0",
-    );
+    window.get_by_label_contains("the widest thing on the ground has to be a number above 0");
     assert!(!can_write(&window));
     write_in(&mut window, "Widest building or tree:", "36");
     wait(&mut window, "what will be made", is_quiet);

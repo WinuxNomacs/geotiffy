@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::fitted::{FARTHEST_FIT, Fit, Reach, fit_rows, fit_square};
+use crate::measures::length_in_both;
 use crate::numbers::Numbers;
 use crate::raster::Window;
 use crate::relief::{Ground, Heights, Light, Steps};
@@ -151,18 +152,18 @@ impl Survey {
         let side = across.min(down);
         if over < side * (1.0 - 1e-9) {
             return Err(Error::new(format!(
-                "the distance is less than the side of a pixel, {} m",
-                crate::identify::number_text((side * 100.0).round() / 100.0)
+                "the distance is less than the side of a pixel, {}",
+                length_in_both((side * 100.0).round() / 100.0, f64::ceil)
             )));
         }
         let farthest = self.reach_in_rows();
         if farthest > FARTHEST_FIT {
             let most = over * FARTHEST_FIT as f64 / farthest as f64;
             return Err(Error::new(format!(
-                "over {} m the fit would reach {farthest} pixels on each side, and it reaches at most {FARTHEST_FIT}: \
-                 choose at most {} m, or make the pixels larger first",
-                crate::identify::number_text(over),
-                crate::identify::number_text(most.floor())
+                "over {} the fit would reach {farthest} pixels on each side, and it reaches at most {FARTHEST_FIT}: \
+                 choose at most {}, or make the pixels larger first",
+                length_in_both(over, f64::round),
+                length_in_both(most.floor(), f64::floor)
             )));
         }
         Ok(())

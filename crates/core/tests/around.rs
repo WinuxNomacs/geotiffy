@@ -175,7 +175,7 @@ fn a_distance_that_cannot_be_used_is_refused() {
     for (within, message) in [
         (0.0, "a number above 0"),
         (f64::NAN, "a number above 0"),
-        (1.5, "less than the side of a pixel, 2 m"),
+        (1.5, "less than the side of a pixel, 2 m (6.57 ft)"),
         (500.0, "it reaches at most 100: choose at most 200 m"),
     ] {
         let refused = attempt(Statistic::Mean, within, &file).err().unwrap();

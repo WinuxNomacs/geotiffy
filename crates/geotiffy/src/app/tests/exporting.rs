@@ -34,6 +34,8 @@ fn the_export_panel_says_how_accurate_another_coordinate_system_is() {
     assert!(window.query_by_label_contains("can be off").is_none());
     choose(&mut window, "System:", "WGS 84");
     window.get_by_label("Places can be off by about 1.9 m.");
+    super::guide::choose_units(&mut window, "United States");
+    window.get_by_label("Places can be off by about 6.2 ft.");
 }
 
 #[test]

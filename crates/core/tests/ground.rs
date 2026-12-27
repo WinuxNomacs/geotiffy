@@ -456,7 +456,7 @@ fn what_cannot_be_worked_out_is_refused() {
     for (filter, problem) in [
         (
             GroundFilter { cell: 0.0, ..usual },
-            "cells have to be a number of metres above 0",
+            "size of the cells has to be a number above 0",
         ),
         (
             GroundFilter {
@@ -523,7 +523,7 @@ fn what_cannot_be_worked_out_is_refused() {
     let error = refused(&large, usual, &plain);
     assert!(
         error.contains(
-            "cells of 1 m are too many for a file this large: choose cells of 2 m or more"
+            "cells of 1 m (3.28 ft) are too many for a file this large: choose cells of 2 m (6.57 ft) or more"
         ),
         "{error}"
     );

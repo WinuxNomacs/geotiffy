@@ -17,6 +17,7 @@ use crate::gaps::{FARTHEST, Gaps, USUAL_REACH};
 use crate::identify::shortest;
 use crate::job::{OnProgress, report};
 use crate::made_by::name_of;
+use crate::measures::length_in_both;
 use crate::new_file::{COMPANIONS, with_suffix};
 use crate::numbers::Numbers;
 use crate::overlay::{EditedView, Shown};
@@ -483,9 +484,9 @@ impl Editing {
                 let width = self.pieces.levels[0].0;
                 window = crate::spikes::window_of(&found, width).ok_or_else(|| {
                     Error::new(format!(
-                        "no pixel stands out by more than {} from the median within {} m",
+                        "no pixel stands out by more than {} from the median within {}",
                         crate::identify::number_text(by),
-                        crate::identify::number_text(within)
+                        length_in_both(within, f64::round)
                     ))
                 })?;
                 chosen = Some(Chosen::Places {
