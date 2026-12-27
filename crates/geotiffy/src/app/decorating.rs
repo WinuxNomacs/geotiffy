@@ -476,14 +476,11 @@ impl App {
             return;
         }
         let crs = self.shown_crs().cloned();
-        // Below the toolbar of the map, where it lies over this view.
+        // Below the bar over the map, where it lies over this view.
         let mut room = [0.0, 0.0, window.width(), window.height()];
-        let toolbar = self.toolbar;
-        if toolbar.is_positive()
-            && toolbar.intersects(window)
-            && toolbar.center().y < window.center().y
-        {
-            room[1] = (toolbar.bottom() - window.top()).clamp(0.0, window.height());
+        let bar = self.map_bar;
+        if bar.is_positive() && bar.intersects(window) && bar.center().y < window.center().y {
+            room[1] = (bar.bottom() - window.top()).clamp(0.0, window.height());
         }
         let sketch = (self.decorating).sketch(
             crs.as_ref(),

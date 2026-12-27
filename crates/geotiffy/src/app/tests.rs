@@ -60,7 +60,7 @@ fn stop_at_id_clashes(context: &egui::Context) {
 
 fn window() -> Window {
     let mut window = Harness::builder()
-        .with_size([1000.0, 700.0])
+        .with_size([1000.0, 733.0])
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(
             |ui, app: &mut Option<App>| {

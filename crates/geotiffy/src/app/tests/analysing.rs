@@ -14,7 +14,7 @@ fn a_histogram_shows_below_the_map_and_follows_what_is_chosen() {
     let chart = window.get_by_label("Histogram of map, band 3: Red").rect();
     let after = app(&mut window).here.canvas;
     assert!(after.height() < before.height() && chart.top() >= after.bottom());
-    assert!(chart.height() > 100.0 && chart.bottom() < 700.0, "{chart}");
+    assert!(chart.height() > 100.0 && chart.bottom() < 733.0, "{chart}");
 
     choose(&mut window, "Band:", "4: NIR");
     let csv = save_chart(&mut window, &folder.path().join("counts.csv"));

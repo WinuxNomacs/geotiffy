@@ -1551,11 +1551,13 @@ smallest size, 480 x 320. Tools other than "Histogram", the steps of jobs after 
 All else is in reach by Tab, and Esc closes menus and "Settings".
 
 **Steps:**
-1. The toolbar and narrow windows, as decided below; the empty map stays beside the panels; "Layouts" and "Table" give their room to the page and the features.
-2. Contrast: faint text, warnings, links, and an edge around checkboxes and fields, in both themes, in one place (`app/look.rs`).
+1. (built, 2026-12-27) The toolbar and narrow windows, as decided above; the empty map stays beside the panels; "Layouts" and "Table" give their room to the page and the features.
+   While the left side is folded, "Results" is shown at the bottom of the right side when it has something to say. The settings of the 3D view are in a bar over the map, so that the
+   toolbar keeps its height. What selects features in "Table" is behind a button "Select features", which starts closed in a narrow window and while features are edited.
+2. (next) Contrast: faint text, warnings, links, and an edge around checkboxes and fields, in both themes, in one place (`app/look.rs`).
 3. Keyboard: the focus goes to a panel that is opened and back to its button when it is closed, and back to the button of a menu after Esc; what gets the focus is scrolled to;
    titles of panels are no stop; Ctrl and Plus no longer moves the map; Ctrl+S saves the project when nothing is being edited; menus show their keys.
-4. "Settings", as decided below. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
+4. "Settings", as decided above. The engine's errors that name metres; the symbol in the colour picker that the font lacks.
 5. The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
 6. Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
 7. The README by job. The real window on Windows and Linux, then merge.

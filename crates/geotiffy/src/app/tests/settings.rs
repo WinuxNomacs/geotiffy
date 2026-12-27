@@ -160,7 +160,7 @@ fn recent_files_come_first_and_one_that_cannot_be_opened_is_forgotten() {
     assert_eq!(app(&mut window).recent[0], project);
     app(&mut window).recent = vec![at("one.tif"), project.clone(), at("two.tif")];
     window.run_steps(2);
-    window.get_by_label("both.geotiffy").click();
+    click(&mut window, "both.geotiffy");
     wait(&mut window, "the project", |app| {
         !app.map.layers().is_empty() && is_quiet(app)
     });

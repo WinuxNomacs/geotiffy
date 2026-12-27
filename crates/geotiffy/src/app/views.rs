@@ -458,15 +458,15 @@ impl App {
         }
     }
 
-    /// The bar in the top right corner of a view, below the toolbar where it would cover it: following the other view, and
+    /// The bar in the top right corner of a view, below the bar over the map where that would cover it: following the other view, and
     /// closing this one. Returns its width.
     fn show_view_bar(&mut self, context: &egui::Context, number: usize, place: Rect) -> f32 {
         let mut close = false;
         let width = self.second.as_ref().map_or(0.0, |second| second.bar_width);
         let mut top = place.top() + 8.0;
-        let toolbar = self.toolbar;
-        if toolbar.right() + 8.0 > place.right() - 8.0 - width && toolbar.top() <= top {
-            top = top.max(toolbar.bottom() + 8.0);
+        let bar = self.map_bar;
+        if bar.right() + 8.0 > place.right() - 8.0 - width && bar.top() <= top {
+            top = top.max(bar.bottom() + 8.0);
         }
         let area = egui::Area::new(Id::unique(("bar of the view", number)))
             .fixed_pos(egui::pos2(place.right() - 8.0, top))

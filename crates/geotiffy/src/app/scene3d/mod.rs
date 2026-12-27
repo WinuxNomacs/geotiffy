@@ -610,7 +610,7 @@ impl App {
         Some(scene)
     }
 
-    /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
+    /// The button "3D" on the toolbar.
     pub(in crate::app) fn show_3d_button(&mut self, ui: &mut Ui, has_map: bool) {
         let is_on = self.here.scene.is_some();
         let first = self.first_heights();
@@ -637,7 +637,7 @@ impl App {
         }
     }
 
-    /// What the 3D view is set to, while it is on.
+    /// What the 3D view is set to, over the map while it is on.
     pub(in crate::app) fn show_3d_settings(&mut self, ui: &mut Ui) {
         let Some(scene) = &self.here.scene else {
             return;

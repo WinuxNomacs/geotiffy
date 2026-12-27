@@ -809,8 +809,11 @@ fn a_menu_of_the_toolbar_closes_when_an_entry_is_pressed_without_the_pointer() {
 fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold_the_rest() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
-    window.set_size(vec2(800.0, 600.0));
-    window.run_steps(4);
+    // A screen of 1366 pixels at 200 %, with a panel on each side of the map.
+    window.set_size(vec2(683.0, 384.0));
+    open_panel(&mut window, "map", "Style");
+    wait(&mut window, "the panel", is_quiet);
+    let all = window.ctx.content_rect();
     let canvas = app(&mut window).here.canvas;
     let mut last: Option<egui::Rect> = None;
     for button in [
@@ -828,10 +831,12 @@ fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold
         let place = window
             .get_by_role_and_label(egui::Role::Button, button)
             .rect();
-        assert!(canvas.contains_rect(place), "{button}: {place} {canvas}");
+        // One row, which covers nothing of the map.
+        assert!(all.contains_rect(place), "{button}: {place} {all}");
+        assert!(place.bottom() <= canvas.top(), "{button}: {place} {canvas}");
         if let Some(last) = last {
-            let is_after = place.left() > last.right() || place.top() > last.bottom();
-            assert!(is_after, "{button}: {place} {last}");
+            assert!(place.left() > last.right(), "{button}: {place} {last}");
+            assert_eq!(place.center().y, last.center().y, "{button}");
         }
         last = Some(place);
     }
@@ -853,6 +858,77 @@ fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold
 }
 
 #[test]
+fn the_panels_on_the_left_fold_when_the_map_has_no_room_beside_another() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    let width = |window: &mut Window| app(window).here.canvas.width();
+    let has_layers = |window: &Window| window.query_by_label("Show map").is_some();
+    window.set_size(vec2(800.0, 600.0));
+    window.run_steps(4);
+    // Without a panel on the right there is room for both.
+    assert!(has_layers(&window) && width(&mut window) > 400.0);
+    open_panel(&mut window, "map", "Style");
+    wait(&mut window, "the panel", is_quiet);
+    assert!(!has_layers(&window) && width(&mut window) > 400.0);
+
+    // What a click on the map finds is not folded away with them: it is below the panel on the right.
+    assert!(window.query_by_label("Move the panel Results").is_none());
+    click_map(&mut window, 0.0, 0.0);
+    wait(&mut window, "the values", is_quiet);
+    let results = window.get_by_label("Move the panel Results").rect();
+    let style = window.get_by_label("Close the panel Style").rect();
+    assert!(results.left() > app(&mut window).here.canvas.right() && results.top() > style.top());
+
+    // They open all the same, and fold again.
+    click(&mut window, "Open the panels on the left");
+    assert!(has_layers(&window) && width(&mut window) < 280.0);
+    let results = window.get_by_label("Move the panel Results").rect();
+    assert!(results.right() < app(&mut window).here.canvas.left());
+    click(&mut window, "Fold the panels on the left");
+    assert!(!has_layers(&window));
+
+    // They are back as soon as there is room, without the strip.
+    click(&mut window, "Close the panel Style");
+    assert!(has_layers(&window) && width(&mut window) > 400.0);
+    assert!(
+        window
+            .query_by_label("Open the panels on the left")
+            .is_none()
+    );
+    open_panel(&mut window, "map", "Style");
+    wait(&mut window, "the panel", is_quiet);
+    assert!(!has_layers(&window));
+    window.set_size(vec2(1000.0, 600.0));
+    window.run_steps(4);
+    assert!(
+        has_layers(&window)
+            && window
+                .query_by_label("Fold the panels on the left")
+                .is_none()
+    );
+}
+
+#[test]
+fn what_an_empty_map_offers_stays_between_the_panels_of_a_small_window() {
+    let mut window = window();
+    for size in [vec2(683.0, 384.0), vec2(480.0, 320.0)] {
+        window.set_size(size);
+        window.run_steps(8);
+        let canvas = app(&mut window).here.canvas;
+        let text = "Drop rasters, vector files or a project here, or choose File, Open";
+        for label in [text, "Check accuracy", "Contours and sections for CAD"] {
+            let place = window.get_by_label(label).rect();
+            let is_inside = canvas.left() <= place.left() && place.right() <= canvas.right();
+            assert!(is_inside, "{label}: {place} {canvas}");
+        }
+        // The last one is reached by scrolling.
+        click(&mut window, "Make a page to print");
+        assert!(app(&mut window).panels[JOB].is_open);
+        app(&mut window).panels[JOB].is_open = false;
+    }
+}
+
+#[test]
 fn every_panel_at_a_side_can_be_seen() {
     let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
     let mut window = open(&[&path]);
@@ -864,7 +940,7 @@ fn every_panel_at_a_side_can_be_seen() {
         let title = window
             .get_by_label(&format!("Close the panel {panel}"))
             .rect();
-        assert!(title.bottom() + 60.0 < 700.0, "{panel}: {title}");
+        assert!(title.bottom() + 60.0 < 733.0, "{panel}: {title}");
     }
     // They take the room that there is.
     let last = window.get_by_label("Close the panel Edit").rect();

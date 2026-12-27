@@ -29,6 +29,9 @@ pub use previews::Printer;
 const LIST_WIDTH: f32 = 190.0;
 const SETTINGS_WIDTH: f32 = 260.0;
 
+/// With some room for the page between its lists and settings.
+pub(super) const LEAST_WIDTH: f32 = LIST_WIDTH + SETTINGS_WIDTH + 300.0;
+
 /// What "Add:" adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -309,7 +312,6 @@ impl App {
     pub(super) fn show_designer(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let window = ui.max_rect();
         let context = ui.ctx().clone();
-        self.show_tools(&context, window, frame);
         self.receive_picked_picture();
         let designer = &mut self.designer;
         if designer.histories.len() != self.layouts.len() {
@@ -325,8 +327,7 @@ impl App {
         let before = self.layouts.get(chosen).cloned();
         let count = self.layouts.len();
 
-        let top = (self.toolbar.bottom() + 6.0).max(window.top());
-        let room = Rect::from_min_max(egui::pos2(window.left(), top), window.max);
+        let room = window;
         ui.painter().rect_filled(room, 0.0, ui.visuals().panel_fill);
         let mut bar = ui.new_child(UiBuilder::new().max_rect(room.shrink2(vec2(8.0, 2.0))));
         self.show_designer_bar(&mut bar, frame);
@@ -366,8 +367,9 @@ impl App {
                 .show(&mut child, |ui| self.show_layout_settings(ui, frame));
         } else {
             let text = "No layouts yet: \"Add\" makes one, with a map of view 1 on a page of A4.";
+            // There are no settings yet, so it has their room too.
             ui.put(
-                page_room.shrink(40.0),
+                page_room.union(settings).shrink(24.0),
                 egui::Label::new(RichText::new(text).weak()).wrap(),
             );
         }
