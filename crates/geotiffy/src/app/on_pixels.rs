@@ -14,8 +14,9 @@ use geotiffy_core::{
 
 use super::interpolating::{interpolated_text, suggested_size};
 use super::layers::{Action, note, warning};
-use super::making::{Around, Making, Model, Recipe, field};
+use super::making::{Around, Making, Model, Recipe, field, sized_field};
 use super::shaping::{FeatureLayer, assuming};
+use super::sizes::{self, Grid, Typed};
 use super::sources::Candidate;
 use super::styling::{band_name, choice};
 
@@ -27,6 +28,7 @@ pub enum Make {
         values: PointValues,
     },
     Heatmap {
+        /// In metres, as every distance here, where the features have a coordinate system.
         radius: f64,
         weight: Option<usize>,
     },
@@ -75,9 +77,30 @@ impl PartialEq for FromFeatures {
 }
 
 impl FromFeatures {
-    fn density(radius: f64, weight: Option<usize>, options: &ConvertOptions) -> Density {
+    /// A distance in the unit of the pixels.
+    fn on_pixels(&self, metres: f64, options: &ConvertOptions) -> f64 {
+        metres / options.metres_per_unit(self.crs.as_ref())
+    }
+
+    /// The same for what a pixel takes its value from.
+    fn taken_from(&self, by: Interpolation, options: &ConvertOptions) -> Interpolation {
+        match by {
+            Interpolation::Distance {
+                power,
+                points,
+                within,
+            } => Interpolation::Distance {
+                power,
+                points,
+                within: within.map(|within| self.on_pixels(within, options)),
+            },
+            by => by,
+        }
+    }
+
+    fn density(&self, radius: f64, weight: Option<usize>, options: &ConvertOptions) -> Density {
         Density {
-            radius,
+            radius: self.on_pixels(radius, options),
             weight,
             options: options.clone(),
         }
@@ -89,17 +112,17 @@ impl FromFeatures {
         match &self.make {
             Make::Interpolate { by, values } => {
                 let how = Interpolating {
-                    by: *by,
+                    by: self.taken_from(*by, options),
                     values: values.clone(),
                     options: options.clone(),
                 };
                 features.interpolation_outlook(&how, among)
             }
             Make::Heatmap { radius, weight } => {
-                features.heatmap_outlook(&Self::density(*radius, *weight, options), among)
+                features.heatmap_outlook(&self.density(*radius, *weight, options), among)
             }
             Make::LineDensity { radius, weight } => {
-                features.line_density_outlook(&Self::density(*radius, *weight, options), among)
+                features.line_density_outlook(&self.density(*radius, *weight, options), among)
             }
             Make::Rasterize {
                 values,
@@ -118,7 +141,7 @@ impl FromFeatures {
             }
             Make::Distance { within } => {
                 let how = DistanceToFeatures {
-                    within: *within,
+                    within: within.map(|within| self.on_pixels(within, options)),
                     options: options.clone(),
                 };
                 features.distance_outlook(&how, among)
@@ -138,7 +161,7 @@ impl FromFeatures {
         match &self.make {
             Make::Interpolate { by, values } => {
                 let how = Interpolating {
-                    by: *by,
+                    by: self.taken_from(*by, options),
                     values: values.clone(),
                     options: options.clone(),
                 };
@@ -146,12 +169,12 @@ impl FromFeatures {
                 Ok(interpolated_text(result, &made))
             }
             Make::Heatmap { radius, weight } => {
-                let how = Self::density(*radius, *weight, options);
+                let how = self.density(*radius, *weight, options);
                 let made = features.heatmap(&how, among, result, on_progress)?;
                 Ok(density_text(result, &made, false))
             }
             Make::LineDensity { radius, weight } => {
-                let how = Self::density(*radius, *weight, options);
+                let how = self.density(*radius, *weight, options);
                 let made = features.line_density(&how, among, result, on_progress)?;
                 Ok(density_text(result, &made, true))
             }
@@ -173,7 +196,7 @@ impl FromFeatures {
             }
             Make::Distance { within } => {
                 let how = DistanceToFeatures {
-                    within: *within,
+                    within: within.map(|within| self.on_pixels(within, options)),
                     options: options.clone(),
                 };
                 let made = features.distance(&how, among, result, on_progress)?;
@@ -302,15 +325,17 @@ pub(super) fn rounded(value: f64) -> String {
     }
 }
 
-/// A distance typed in a field, which can be left empty.
-fn distance_of(text: &str) -> Result<Option<f64>, String> {
-    match text.trim() {
-        "" => Ok(None),
-        text => match text.parse::<f64>() {
-            Ok(distance) if distance.is_finite() && distance > 0.0 => Ok(Some(distance)),
-            _ => Err("The distance has to be a number more than 0.".into()),
-        },
-    }
+/// A field for a distance, which can be left empty. In metres where the layer has a coordinate system.
+pub fn distance_field(
+    ui: &mut Ui,
+    label: &str,
+    typed: &mut Typed,
+    grid: &Grid,
+    (empty, hint): (&str, &str),
+) -> Result<Option<f64>, String> {
+    typed.show_in(grid.shown(sizes::measures(ui.ctx())));
+    sized_field(ui, label, typed, empty, hint);
+    (typed.positive()).map_err(|_| "The distance has to be a number more than 0.".into())
 }
 
 /// The features of a layer to use, or all.
@@ -466,8 +491,8 @@ pub struct Pixeling {
     pub pick: FeaturePick,
     /// The column of numbers that each point or line counts as many times as, by its name. `None` for once.
     weight: Option<String>,
-    radius: String,
-    line_radius: String,
+    radius: Typed,
+    line_radius: Typed,
     /// The radius suggested for a heatmap of the features, the weight and the selection that it was found for.
     suggested: Option<(Suggested, Option<f64>)>,
     values: Values,
@@ -479,7 +504,7 @@ pub struct Pixeling {
     band: usize,
     to_any_value: bool,
     to_values: String,
-    within: String,
+    within: Typed,
 }
 
 impl Pixeling {
@@ -487,8 +512,8 @@ impl Pixeling {
         Pixeling {
             pick: FeaturePick::new(),
             weight: None,
-            radius: String::new(),
-            line_radius: String::new(),
+            radius: Typed::default(),
+            line_radius: Typed::default(),
             suggested: None,
             values: Values::One,
             overlap: Overlap::Last,
@@ -498,7 +523,7 @@ impl Pixeling {
             band: 1,
             to_any_value: true,
             to_values: String::new(),
-            within: String::new(),
+            within: Typed::default(),
         }
     }
 
@@ -565,15 +590,24 @@ impl Pixeling {
         let rows = self.pick.selected(ui, chosen);
         let weight = self.choose_weight(ui, &chosen.features, "None, each point counts once");
         let suggested = self.suggested_radius(chosen, weight, rows.as_ref());
-        let empty = suggested.map_or_else(|| "type a distance".to_owned(), rounded);
-        let hint = "How far from a pixel a point still counts. In metres for pixels in longitudes and latitudes, otherwise in the units of their coordinate system. Left empty, one suggested by how the points are spread";
-        field(ui, "Radius:", &mut self.radius, &empty, hint);
-        let radius = match self.radius.trim() {
-            "" => suggested
-                .map(|radius| rounded(radius).parse().unwrap_or(radius))
-                .ok_or_else(|| "Type the radius.".to_owned()),
-            text => distance_of(text).map(|it| it.unwrap_or(0.0)),
+        // It is in the unit of the layer, and is rounded as it is shown.
+        let grid = Grid::of(chosen.system.as_ref());
+        let (size, unit) = match &chosen.system {
+            Some(crs) => (
+                crs.metres_per_unit(),
+                sizes::measures(ui.ctx()).length().size,
+            ),
+            None => (1.0, 1.0),
         };
+        let suggested = suggested.map(|radius| rounded(radius * size / unit));
+        let empty = (suggested.clone()).unwrap_or_else(|| "type a distance".to_owned());
+        let hint = "How far from a pixel a point still counts. Left empty, one suggested by how the points are spread";
+        let typed = distance_field(ui, "Radius:", &mut self.radius, &grid, (&empty, hint));
+        let radius = typed.and_then(|typed| {
+            let suggested = suggested.and_then(|text| text.parse::<f64>().ok());
+            (typed.or(suggested.map(|radius| radius * unit)))
+                .ok_or_else(|| "Type the radius.".to_owned())
+        });
         let made = radius.map(|radius| (rows, Make::Heatmap { radius, weight }));
         show_form(ui, (making, "heatmap"), chosen, made, around, actions);
     }
@@ -597,19 +631,13 @@ impl Pixeling {
         );
         let rows = self.pick.selected(ui, chosen);
         let weight = self.choose_weight(ui, &chosen.features, "None, each line counts once");
-        let hint = "How far around each pixel the lines are measured. In metres for pixels in longitudes and latitudes, otherwise in the units of their coordinate system";
-        field(
-            ui,
-            "Radius:",
-            &mut self.line_radius,
+        let texts = (
             "type a distance",
-            hint,
+            "How far around each pixel the lines are measured",
         );
-        let radius = match distance_of(&self.line_radius) {
-            Ok(None) => Err("Type the radius.".to_owned()),
-            Ok(Some(radius)) => Ok(radius),
-            Err(problem) => Err(problem),
-        };
+        let grid = Grid::of(chosen.system.as_ref());
+        let radius = distance_field(ui, "Radius:", &mut self.line_radius, &grid, texts)
+            .and_then(|radius| radius.ok_or_else(|| "Type the radius.".to_owned()));
         let made = radius.map(|radius| (rows, Make::LineDensity { radius, weight }));
         show_form(ui, (making, "line density"), chosen, made, around, actions);
     }
@@ -755,17 +783,19 @@ impl Pixeling {
                 );
                 self.pick.layer = Some(chosen.layer);
                 let rows = self.pick.selected(ui, chosen);
-                let within = self.show_within(ui);
+                let within = self.show_within(ui, &Grid::of(chosen.system.as_ref()));
                 let made = within.map(|within| (rows, Make::Distance { within }));
                 show_form(ui, (making, "distance"), chosen, made, around, actions);
             }
         }
     }
 
-    fn show_within(&mut self, ui: &mut Ui) -> Result<Option<f64>, String> {
-        let hint = "Pixels farther than this have no value, and are found sooner. In metres for pixels in longitudes and latitudes, otherwise in the units of their coordinate system";
-        field(ui, "Within:", &mut self.within, "any distance", hint);
-        distance_of(&self.within)
+    fn show_within(&mut self, ui: &mut Ui, grid: &Grid) -> Result<Option<f64>, String> {
+        let texts = (
+            "any distance",
+            "Pixels farther than this have no value, and are found sooner",
+        );
+        distance_field(ui, "Within:", &mut self.within, grid, texts)
     }
 
     fn show_to_cells(
@@ -808,7 +838,8 @@ impl Pixeling {
             ui,
             "A raster of how far the middle of each pixel lies from that of the nearest such cell, on the pixels of the layer: in metres for pixels in longitudes and latitudes, otherwise in the units of their coordinate system.",
         );
-        let within = self.show_within(ui);
+        let grid = Grid::of(raster.info.crs.as_ref());
+        let within = (self.show_within(ui, &grid)).map(|_| self.within.of_grid(&grid));
         ui.separator();
         making.begin(("distance", Some(raster.layer())), 0);
         making.show_storage(ui);

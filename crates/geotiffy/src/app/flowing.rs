@@ -14,9 +14,9 @@ use geotiffy_core::{
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
-use super::making::field;
+use super::making::sized_field;
 use super::overlay::{Grid, Overlay};
-use super::sizes::{self, Differences, area_text, length_text};
+use super::sizes::{self, Differences, Typed, area_text, length_text, rounded};
 use super::sources::Source;
 use super::styling::choice;
 use super::summing::{Subject, note_feet};
@@ -365,7 +365,7 @@ struct Running {
 /// The tool, and what it has found.
 pub struct Flowing {
     pub ask: Ask,
-    least_depth: String,
+    least_depth: Typed,
     /// Where the pointer is over the map, with how much of the map a point of the window shows: set by the map each frame.
     pub pointer: Option<((f64, f64), f64)>,
     /// A place clicked on the map, until the panel has seen it.
@@ -385,7 +385,7 @@ impl Flowing {
     pub fn new() -> Self {
         Flowing {
             ask: Ask::default(),
-            least_depth: String::new(),
+            least_depth: Typed::default(),
             pointer: None,
             clicked: None,
             fixed: None,
@@ -556,30 +556,7 @@ impl Flowing {
             },
         );
         let least_depth = match self.ask {
-            Ask::Downhill => {
-                let in_unit = unit.as_ref().map(|unit| format!(", in {unit}"));
-                let hint = format!(
-                    "Water fills smaller hollows and runs on over them, as on the ground of a survey with many small ones{}",
-                    in_unit.unwrap_or_default()
-                );
-                let usual = LEAST_DEPTH.to_string();
-                field(
-                    ui,
-                    "Pass over hollows less deep than:",
-                    &mut self.least_depth,
-                    &usual,
-                    &hint,
-                );
-                let typed = match self.least_depth.trim() {
-                    "" => Some(LEAST_DEPTH),
-                    typed => (typed.parse().ok())
-                        .filter(|depth: &f64| depth.is_finite() && *depth >= 0.0),
-                };
-                if typed.is_none() {
-                    warning(ui, "Type a depth of 0 or more.");
-                }
-                typed
-            }
+            Ask::Downhill => least_depth(ui, &mut self.least_depth, &subject),
             _ => None,
         };
         if let Some(place) = self.clicked.take() {
@@ -735,6 +712,27 @@ impl Flowing {
             }),
         });
     }
+}
+
+/// "Pass over hollows less deep than:", in the unit of the heights, of this tool and of "Fill with water".
+pub fn least_depth(ui: &mut Ui, typed: &mut Typed, subject: &Subject) -> Option<f64> {
+    let differences = subject.differences(sizes::measures(ui.ctx()));
+    typed.show_in(differences.shown.clone());
+    sized_field(
+        ui,
+        "Pass over hollows less deep than:",
+        typed,
+        &rounded(differences.of(LEAST_DEPTH), 2),
+        "Water fills smaller hollows and runs on over them, as on the ground of a survey with many small ones",
+    );
+    let depth = match typed.is_empty() {
+        true => Some(LEAST_DEPTH),
+        false => subject.typed(typed).filter(|depth| *depth >= 0.0),
+    };
+    if depth.is_none() {
+        warning(ui, "Type a depth of 0 or more.");
+    }
+    depth
 }
 
 fn show_numbers(ui: &mut Ui, found: &Found) {

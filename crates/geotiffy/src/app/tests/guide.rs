@@ -1210,7 +1210,7 @@ fn a_page_to_print_starts_on_an_empty_map_and_shows_the_file_that_is_opened_for_
 }
 
 /// As the user does it, in "Settings".
-fn choose_units(window: &mut Window, units: &str) {
+pub(super) fn choose_units(window: &mut Window, units: &str) {
     from_menu(window, "File", "Settings");
     choose(window, "Units:", units);
     window.key_press(egui::Key::Escape);

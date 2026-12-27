@@ -22,7 +22,7 @@ use super::measuring::{Kind, Measuring};
 use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
 use super::shaping::{self, FeatureLayer, Shaping};
-use super::sizes::{self, length_text};
+use super::sizes::{self, length_text, metres_of};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::styling::band_name;
 use super::summing::{self, Subject, Summing};
@@ -1068,14 +1068,8 @@ impl Analysing {
         ui.checkbox(&mut self.sight.is_shown, "Line of sight")
             .on_hover_text(hint);
         if self.sight.is_shown {
-            let unit = match &self.answer {
-                Some((_, Ok(Answer::Profile(_, values)))) => (values.iter())
-                    .find_map(|(_, values)| values.as_ref().ok()?.height_unit.clone()),
-                _ => None,
-            };
-            let unit = unit.unwrap_or_else(|| "m".into());
             let sight = &mut self.sight;
-            viewshed::heights(ui, &mut sight.eye_height, &mut sight.target_height, &unit);
+            viewshed::heights(ui, &mut sight.eye_height, &mut sight.target_height);
             let in_metres = match &self.answer {
                 Some((_, Ok(Answer::Profile(profile, _)))) => profile.in_metres,
                 _ => true,
@@ -1126,8 +1120,11 @@ impl Analysing {
         {
             let ground = values.iter().find_map(|(_, values)| values.as_ref().ok());
             let found = match ground {
-                Some(ground) => (profile.line_of_sight(ground, heights.0, heights.1))
-                    .map_err(|error| error.to_string()),
+                Some(ground) => {
+                    let metres = metres_of(ground.height_unit.as_deref());
+                    (profile.line_of_sight(ground, heights.0 / metres, heights.1 / metres))
+                        .map_err(|error| error.to_string())
+                }
                 None => Err("no layer of the profile can be read".into()),
             };
             sight.found = Some((heights, found));

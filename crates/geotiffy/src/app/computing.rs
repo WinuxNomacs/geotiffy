@@ -12,9 +12,10 @@ use geotiffy_core::{
 
 use super::layers::{Action, note, warning};
 use super::making::{
-    Around, FlowMade, Maker, Making, Model, Recipe, field, lines_text, numbers_of,
+    Around, FlowMade, Maker, Making, Model, Recipe, field, lines_text, numbers_of, sized_field,
 };
 use super::panels;
+use super::sizes::{self, Grid, Typed};
 use super::sources::Candidate;
 use super::styling::{band_name, choice, show_light};
 use super::summing::{Shapes, Surveys};
@@ -127,32 +128,32 @@ pub struct Computing {
     with_corners: bool,
     terrain: Terrain,
     /// In metres, as typed. Empty takes the eight pixels around.
-    over: String,
+    over: Typed,
     /// Kept while something else than the hillshade is chosen.
     light: Light,
     /// What "Around each pixel" works out.
     statistic: Statistic,
     /// In metres, as typed.
-    within: String,
+    within: Typed,
     /// What "What is not ground" is told, as typed: the widest building or tree and the height above the ground in metres, the
     /// steepest ground in percent, the cells in metres and what the slope adds. Empty takes the usual one.
-    widest: String,
+    widest: Typed,
     steepest: String,
-    above: String,
-    cell: String,
+    above: Typed,
+    cell: Typed,
     slope_adds: String,
     contours: ContourForm,
     /// The size in pixels below which polygons are left out. Empty keeps all.
     leave_out: String,
     areas: LineFile,
     /// The farthest shift to look for when lining up. Empty leaves it to the engine.
-    farthest: String,
+    farthest: Typed,
     /// The size in pixels below which areas of cut and fill are not numbered. Empty numbers all.
     smallest_area: String,
     /// What "Water flow" writes.
     flow_made: FlowMade,
-    /// The least area that streams drain, in hectares, as typed.
-    stream_area: String,
+    /// The least area that streams drain.
+    stream_area: Typed,
     /// Whether a formula or the terrain becomes a live layer, and not a file.
     is_live: bool,
     pub making: Making,
@@ -174,7 +175,7 @@ pub struct ContourForm {
     heights: String,
     /// Whether every fifth is marked as an index line, and the length in metres, as typed, of the shortest ring kept.
     marks_index: bool,
-    shortest_ring: String,
+    shortest_ring: Typed,
     lines: LineFile,
 }
 
@@ -186,7 +187,7 @@ impl ContourForm {
             base: String::new(),
             heights: String::new(),
             marks_index: false,
-            shortest_ring: String::new(),
+            shortest_ring: Typed::default(),
             lines,
         }
     }
@@ -224,8 +225,9 @@ impl ContourForm {
                 "As an index line, counted from the height that has a line or from the lowest typed: on the layer INDEX of \
                  a drawing, and with 1 in the column \"index\" of the other files",
             );
-        let hint = "Lines that end where they begin and are shorter than this, in metres on the ground, are left out: specks";
-        field(
+        let hint = "Lines that end where they begin and are shorter than this on the ground are left out: specks";
+        self.shortest_ring.show_in(length_unit(ui));
+        sized_field(
             ui,
             "Leave out rings shorter than:",
             &mut self.shortest_ring,
@@ -298,18 +300,8 @@ impl ContourForm {
 
     /// Which contours are marked and left out, or why what is typed says none.
     fn marking(&self) -> Result<ContourOptions, String> {
-        let shortest_ring = match self.shortest_ring.trim() {
-            "" => None,
-            text => match text.parse::<f64>() {
-                Ok(length) if length.is_finite() && length > 0.0 => Some(length),
-                _ => {
-                    return Err(
-                        "The length of the shortest ring has to be a number of metres above 0."
-                            .into(),
-                    );
-                }
-            },
-        };
+        let shortest_ring = (self.shortest_ring.positive())
+            .map_err(|_| "The length of the shortest ring has to be a number above 0.")?;
         Ok(ContourOptions {
             // The lines that the style "Contour lines" draws heavier.
             index_every: self.marks_index.then_some(ContourLines::HEAVIER as usize),
@@ -330,22 +322,22 @@ impl Computing {
             smallest: "10".into(),
             with_corners: false,
             terrain: Terrain::Slope { in_percent: false },
-            over: String::new(),
+            over: Typed::default(),
             light: Light::USUAL,
             statistic: Statistic::Median,
-            within: String::new(),
-            widest: String::new(),
+            within: Typed::default(),
+            widest: Typed::default(),
             steepest: String::new(),
-            above: String::new(),
-            cell: String::new(),
+            above: Typed::default(),
+            cell: Typed::default(),
             slope_adds: String::new(),
             contours: ContourForm::new(LineFile::GeoJson),
             leave_out: String::new(),
             areas: LineFile::GeoPackage,
-            farthest: String::new(),
+            farthest: Typed::default(),
             smallest_area: String::new(),
             flow_made: FlowMade::default(),
-            stream_area: String::new(),
+            stream_area: Typed::default(),
             is_live: false,
             making: Making::new(Maker::Analysis),
         }
@@ -884,9 +876,10 @@ impl Computing {
         }
         let can_be_over = self.terrain.can_be_over_a_distance();
         if can_be_over {
-            let hint = "In metres on each side of a pixel: a surface is fitted to the heights within it, so that bumps \
+            let hint = "On each side of a pixel: a surface is fitted to the heights within it, so that bumps \
                         smaller than that count for little. Empty takes a pixel and the eight around it";
-            field(
+            self.over.show_in(length_unit(ui));
+            sized_field(
                 ui,
                 "Over a distance of:",
                 &mut self.over,
@@ -894,13 +887,10 @@ impl Computing {
                 hint,
             );
         }
-        let over = match self.over.trim() {
-            _ if !can_be_over => Ok(None),
-            "" => Ok(None),
-            text => (text.parse::<f64>().ok())
-                .filter(|over| over.is_finite() && *over > 0.0)
-                .map(Some)
-                .ok_or_else(|| "The distance has to be a number of metres above 0.".to_owned()),
+        let over = match can_be_over {
+            false => Ok(None),
+            true => (self.over.positive())
+                .map_err(|_| "The distance has to be a number above 0.".to_owned()),
         };
         let needs_distances = matches!(
             self.terrain,
@@ -967,14 +957,14 @@ impl Computing {
             }
         });
         note(ui, statistic_text(self.statistic).1);
-        let hint = "The pixels whose middles lie this many metres or less from that of a pixel, on the ground, count \
+        let hint = "The pixels whose middles lie this far or less from that of a pixel, on the ground, count \
                     for it. Those without data are left out, and a pixel without data stays without";
-        field(ui, "Within:", &mut self.within, "metres", hint);
-        let within = match self.within.trim() {
-            "" => Err("Type how many metres around each pixel count.".to_owned()),
-            text => (text.parse::<f64>().ok())
-                .filter(|within| within.is_finite() && *within > 0.0)
-                .ok_or_else(|| "The distance has to be a number of metres above 0.".to_owned()),
+        self.within.show_in(length_unit(ui));
+        sized_field(ui, "Within:", &mut self.within, "a distance", hint);
+        let within = match self.within.positive() {
+            Ok(Some(within)) => Ok(within),
+            Ok(None) => Err("Type how far around each pixel counts.".to_owned()),
+            Err(_) => Err("The distance has to be a number above 0.".to_owned()),
         };
         if raster.info.crs.is_none() {
             let text = "The file has no coordinate system, so the width of its pixels is taken to be in metres.";
@@ -1090,9 +1080,11 @@ impl Computing {
     }
 
     fn ask_widest(&mut self, ui: &mut Ui) {
-        let hint = "In metres across. Anything wider, such as a large hall, is taken for ground";
-        let empty = format!("{} m", 2.0 * GroundFilter::default().window);
-        field(
+        let hint = "Across. Anything wider, such as a large hall, is taken for ground";
+        let measures = sizes::measures(ui.ctx());
+        let empty = sizes::usual_text(measures, 2.0 * GroundFilter::default().window);
+        self.widest.show_in(measures.length());
+        sized_field(
             ui,
             "Widest building or tree:",
             &mut self.widest,
@@ -1109,9 +1101,12 @@ impl Computing {
     }
 
     fn ask_above(&mut self, ui: &mut Ui) {
-        let hint = "In metres. What lies this much or less above or below the ground is ground, and more on slopes";
-        let empty = format!("{} m", GroundFilter::default().threshold);
-        field(
+        let hint =
+            "What lies this much or less above or below the ground is ground, and more on slopes";
+        let measures = sizes::measures(ui.ctx());
+        let empty = sizes::usual_text(measures, GroundFilter::default().threshold);
+        self.above.show_in(measures.length());
+        sized_field(
             ui,
             "Higher than the ground by:",
             &mut self.above,
@@ -1122,10 +1117,11 @@ impl Computing {
 
     fn ask_cells(&mut self, ui: &mut Ui) {
         let usual = GroundFilter::default();
-        let hint =
-            "The ground is worked out on cells of this many metres, from the lowest pixel in each";
-        let empty = format!("{} m", usual.cell);
-        field(ui, "Cells of:", &mut self.cell, &empty, hint);
+        let hint = "The ground is worked out on cells this wide, from the lowest pixel in each";
+        let measures = sizes::measures(ui.ctx());
+        let empty = sizes::usual_text(measures, usual.cell);
+        self.cell.show_in(measures.length());
+        sized_field(ui, "Cells of:", &mut self.cell, &empty, hint);
         let hint = "So many times the slope of the ground is added to the height above it, since a small shift \
                     gives a large difference on a slope";
         let empty = usual.scalar.to_string();
@@ -1142,15 +1138,22 @@ impl Computing {
                 .map(Some)
                 .ok_or_else(|| format!("{what} has to be a number.")),
         };
+        let length = |typed: &Typed, what: &str| match typed.is_empty() {
+            true => Ok(None),
+            false => {
+                (typed.metric().map(Some)).ok_or_else(|| format!("{what} has to be a number."))
+            }
+        };
         let percent = read(&self.steepest, "The slope of the ground")?;
         Ok(GroundFilter {
             // The engine takes half the width.
-            window: read(&self.widest, "The widest building or tree")?
+            window: length(&self.widest, "The widest building or tree")?
                 .map_or(usual.window, |widest| widest / 2.0),
             slope: percent.map_or(usual.slope, |percent| percent / 100.0),
-            threshold: read(&self.above, "The height above the ground")?.unwrap_or(usual.threshold),
+            threshold: length(&self.above, "The height above the ground")?
+                .unwrap_or(usual.threshold),
             scalar: read(&self.slope_adds, "What the slope adds")?.unwrap_or(usual.scalar),
-            cell: read(&self.cell, "The size of the cells")?.unwrap_or(usual.cell),
+            cell: length(&self.cell, "The size of the cells")?.unwrap_or(usual.cell),
         })
     }
 
@@ -1403,9 +1406,11 @@ impl Computing {
         around: Around,
         actions: &mut Vec<Action>,
     ) {
-        let hint = "In the unit of its coordinate system. Empty looks a 32nd of the overlap far, and 64 pixels at most";
+        let hint = "Empty looks a 32nd of the overlap far, and 64 pixels at most";
         let usual = "a 32nd of the overlap";
-        field(ui, "Farthest shift:", &mut self.farthest, usual, hint);
+        let grid = Grid::of(chosen.raster.info.crs.as_ref());
+        self.farthest.show_in(grid.shown(sizes::measures(ui.ctx())));
+        sized_field(ui, "Farthest shift:", &mut self.farthest, usual, hint);
         note(
             ui,
             "Finds how far the layer lies from the other, from the slopes of the ground that both show, and writes a copy moved onto it. Its pixels stay as they are.",
@@ -1420,13 +1425,9 @@ impl Computing {
                 self.show_start_over(ui);
             });
         ui.separator();
-        let farthest = match self.farthest.trim() {
-            "" => Ok(None),
-            text => (text.parse().ok())
-                .filter(|it: &f64| it.is_finite() && *it > 0.0)
-                .map(Some)
-                .ok_or("The farthest shift has to be a number more than 0."),
-        };
+        let farthest = (self.farthest.positive())
+            .map(|_| self.farthest.of_grid(&grid))
+            .map_err(|_| "The farthest shift has to be a number more than 0.");
         match (onto, farthest) {
             (Ok((other, unchanged)), Ok(farthest)) => {
                 let recipe = Recipe::LineUp {
@@ -1481,16 +1482,18 @@ impl Computing {
         note(ui, flow_made_text(self.flow_made).1);
         let stream_area = match self.flow_made.follows_streams() {
             true => {
-                let hint = "In hectares. Left empty, the area of about 1000 pixels, rounded";
+                let hint = "Left empty, the area of about 1000 pixels, rounded";
                 let empty = "about 1000 pixels";
-                field(
+                (self.stream_area).show_in(sizes::measures(ui.ctx()).land());
+                sized_field(
                     ui,
                     "Streams drain at least:",
                     &mut self.stream_area,
                     empty,
                     hint,
                 );
-                stream_area_of(&self.stream_area)
+                (self.stream_area.positive())
+                    .map_err(|_| "The area that streams drain has to be a number more than 0.")
             }
             false => Ok(None),
         };
@@ -1737,15 +1740,9 @@ fn look_of(index: Index) -> Style {
 }
 
 /// What a file of "Water flow" is called, and what it holds.
-/// The least area that streams drain, in square metres, from the hectares typed: none when nothing is.
-fn stream_area_of(text: &str) -> Result<Option<f64>, &'static str> {
-    match text.trim() {
-        "" => Ok(None),
-        text => match text.parse::<f64>() {
-            Ok(hectares) if hectares.is_finite() && hectares > 0.0 => Ok(Some(hectares * 10_000.0)),
-            _ => Err("The area that streams drain has to be a number of hectares more than 0."),
-        },
-    }
+/// What lengths on the ground are typed in.
+fn length_unit(ui: &Ui) -> geotiffy_core::Unit {
+    sizes::measures(ui.ctx()).length()
 }
 
 fn flow_made_text(made: FlowMade) -> (&'static str, &'static str) {

@@ -85,10 +85,9 @@ impl Summing {
 
     /// The two surveys with what is ignored, or what is missing.
     pub fn surveys(&self, after: Subject, before: Subject) -> Result<Surveys, &'static str> {
-        let in_metres = after.raster.info.crs.is_some();
         let ignore_below = match self.ignore_below.is_empty() {
             true => Some(0.0),
-            false => (self.ignore_below.of_file(after.unit(), in_metres)).filter(|it| *it >= 0.0),
+            false => after.typed(&self.ignore_below).filter(|it| *it >= 0.0),
         };
         let ignore_below = ignore_below
             .ok_or("The changes to ignore are those smaller than a number, 0 or more")?;

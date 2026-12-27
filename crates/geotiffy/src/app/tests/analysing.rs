@@ -693,8 +693,7 @@ fn contours_can_mark_every_fifth_line_and_leave_out_small_rings() {
     tick(&mut window, "Mark every fifth line");
     for wrong in ["x", "0"] {
         write_in(&mut window, "Leave out rings shorter than:", wrong);
-        window
-            .get_by_label("The length of the shortest ring has to be a number of metres above 0.");
+        window.get_by_label("The length of the shortest ring has to be a number above 0.");
         assert!(!can_write(&window), "{wrong}");
     }
     write_in(&mut window, "Leave out rings shorter than:", "400");
@@ -1644,7 +1643,9 @@ fn wall() -> (TempDir, PathBuf) {
     })
 }
 
-fn looked(window: &mut Window) -> Option<std::sync::Arc<super::super::viewshed::Looked>> {
+pub(super) fn looked(
+    window: &mut Window,
+) -> Option<std::sync::Arc<super::super::viewshed::Looked>> {
     app(window).analysing.viewing.looked().cloned()
 }
 
@@ -1923,7 +1924,7 @@ fn a_line_of_sight_along_a_profile_says_where_the_ground_hides_what_is_looked_at
 }
 
 /// A pool of 20 x 20 pixels of 1 m, 0 deep, in a wall 5 high with a notch 3 high on the right, in ground 1 high.
-fn pool() -> (TempDir, PathBuf) {
+pub(super) fn pool() -> (TempDir, PathBuf) {
     file(|path| {
         test_files::write_surface(path, (40, 40), 1.0, |column, row| {
             let inside =
@@ -2096,7 +2097,7 @@ fn water_flow_draws_streams_darker_as_their_order_rises_and_the_basins_they_drai
     assert_eq!(order.suggested_name(), "map-streams.gpkg");
     // What drains through no more than the pass of the hollow, of a little more than 400 pixels.
     write_in(&mut window, "Streams drain at least:", "x");
-    window.get_by_label_contains("has to be a number of hectares more than 0");
+    window.get_by_label_contains("has to be a number more than 0");
     write_in(&mut window, "Streams drain at least:", "0.03");
     let streams = folder.path().join("streams.gpkg");
     make(&mut window, Maker::Analysis, &streams);

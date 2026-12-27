@@ -1512,7 +1512,8 @@ whether its values are heights. The window's note says what they count as.
 1. (built, 2026-12-26) The engine: a type for the two systems, with the texts of lengths, areas, volumes, weights and heights in one place, and the three reports in either. `Measures` in `measures.rs`.
 2. (built, 2026-12-27) "Units:" in "Settings" (kept, at first by the region), and every number in the window through that place: `app/sizes.rs`. The fields that are compared
    with results came along: the RMSE allowed, the changes ignored and the density. A field keeps the number it was converted from, so that a change of units measures nothing again.
-3. The fields: their units and the conversion of what is typed.
+3. (built, 2026-12-27) The fields: their units and the conversion of what is typed. Each holds its size in metres, and the engine is asked in the unit of the
+   grid or the heights. An eye over a surface in feet was 1.6 ft high before, and is 1.6 m now. Tests: `app/tests/units.rs`.
 4. "Settings" in the sections "Units", "Files" and "Map" (what shows behind the layers); command line, Python, documents.
 5. The real window in both systems, then merge.
 

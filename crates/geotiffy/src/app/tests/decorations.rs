@@ -13,7 +13,7 @@ fn toggle_panel(window: &mut Window) {
     from_menu(window, "View", "Decorations");
 }
 
-fn decorations(window: &mut Window) -> Decorations {
+pub(super) fn decorations(window: &mut Window) -> Decorations {
     app(window).decorating.decorations.clone()
 }
 

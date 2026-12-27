@@ -2,7 +2,7 @@
 //! in them, and so are the fields beside it. What a file holds stays in the unit of the file.
 
 use eframe::egui::{self, Id};
-use geotiffy_core::{Measure, Measures, Unit, Units, metres_in};
+use geotiffy_core::{Crs, Measure, Measures, Unit, Units, metres_in};
 
 use super::status::number_text;
 
@@ -72,6 +72,12 @@ pub fn plain_text(value: f64) -> String {
     number_text(format!("{value:.6e}").parse().unwrap_or(value))
 }
 
+/// A length in metres as an example or a usual value, without decimals that nobody would type.
+pub fn usual_text(measures: Measures, metres: f64) -> String {
+    let unit = measures.length();
+    format!("{} {}", rounded(unit.of(metres), 2), unit.name)
+}
+
 /// The unit that a number is shown or typed in.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
@@ -94,6 +100,33 @@ impl Shown {
     /// `text` with the unit behind it.
     pub fn after(&self, text: &str) -> String {
         format!("{text} {}", self.name).trim_end().to_owned()
+    }
+}
+
+/// How many metres one of the unit of the heights of a file is, which are in metres when it names none.
+pub fn metres_of(unit: Option<&str>) -> f64 {
+    size_in(unit, true).unwrap_or(1.0)
+}
+
+/// The unit of the distances of a grid, which tools take them in.
+pub struct Grid {
+    size: Option<f64>,
+}
+
+impl Grid {
+    /// Without a coordinate system nothing says how large a unit is.
+    pub fn of(crs: Option<&Crs>) -> Self {
+        Grid {
+            size: crs.map(Crs::metres_per_unit),
+        }
+    }
+
+    /// What its distances are typed in.
+    pub fn shown(&self, measures: Measures) -> Shown {
+        match self.size {
+            Some(_) => measures.length().into(),
+            None => Shown::default(),
+        }
     }
 }
 
@@ -143,6 +176,10 @@ pub fn rounded(value: f64, decimals: usize) -> String {
     // Not -0.
     number_text(if rounded == 0.0 { 0.0 } else { rounded })
 }
+
+/// What is typed is no number, or not more than 0.
+#[derive(Debug, PartialEq)]
+pub struct NotPositive;
 
 /// A size that the user types. It remembers the unit it was typed in, so that it can be converted when another is shown.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -196,11 +233,30 @@ impl Typed {
 
     /// What is typed as a difference of heights in the unit of a file, as `Differences::new` takes it.
     pub fn of_file(&self, unit: Option<&str>, in_metres: bool) -> Option<f64> {
-        let (number, size) = self.number()?;
-        Some(match (size, size_in(unit, in_metres)) {
+        self.of_size(size_in(unit, in_metres))
+    }
+
+    /// What is typed as a distance in the unit of a grid.
+    pub fn of_grid(&self, grid: &Grid) -> Option<f64> {
+        self.of_size(grid.size)
+    }
+
+    fn of_size(&self, size: Option<f64>) -> Option<f64> {
+        let (number, from) = self.number()?;
+        Some(match (from, size) {
             (Some(from), Some(to)) if from != to => number * from / to,
             _ => number,
         })
+    }
+
+    /// The same as `metric`, for what has to be more than 0. Nothing when nothing is typed.
+    pub fn positive(&self) -> Result<Option<f64>, NotPositive> {
+        match self.is_empty() {
+            true => Ok(None),
+            false => (self.metric().filter(|it| *it > 0.0))
+                .map(Some)
+                .ok_or(NotPositive),
+        }
     }
 
     /// What is typed as text in `shown`, with the unit.

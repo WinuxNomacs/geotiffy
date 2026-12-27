@@ -44,6 +44,7 @@ mod table;
 mod tables;
 mod themes;
 mod tool_list;
+mod units;
 mod vectors;
 mod views;
 mod whole_map;

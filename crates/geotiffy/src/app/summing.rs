@@ -7,10 +7,9 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula,
-    LEAST_DEPTH, LayerId, LiveOf, Measure, Measures, Outlet, Outlines, Ramp, Range, Raster, Rim,
-    Rule, Shift, StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned,
-    Zones,
+    Base, ChangedAreas, Channel, Colours, Comparison, Counted, Crs, CutAndFill, Formula, LayerId,
+    LiveOf, Measure, Measures, Outlet, Outlines, Ramp, Range, Raster, Rim, Rule, Shift,
+    StockpileReport, Style, ValueArea, Values, Volume, Volumes, ZoneName, Zoned, Zones,
 };
 
 pub mod changes;
@@ -20,6 +19,7 @@ use crate::lineup::describe;
 
 use super::areas::Areas;
 use super::files::InUse;
+use super::flowing::least_depth;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
 use super::making::{Around, field, shift_in, sized_field};
@@ -436,7 +436,7 @@ pub struct Summing {
     found: Option<(About, Found)>,
     problem: Option<(Kind, String)>,
     /// Hollows less deep than this are passed over, as typed.
-    least_depth: String,
+    least_depth: Typed,
     /// Where on the map the water is to come from: a place clicked, until the panel has seen it.
     pub water_place: Option<(f64, f64)>,
     /// As chosen.
@@ -482,6 +482,11 @@ impl Subject<'_, '_> {
         band.and_then(|band| band.height_unit())
     }
 
+    /// What is typed as a difference of its heights, in their unit.
+    pub(super) fn typed(&self, typed: &Typed) -> Option<f64> {
+        typed.of_file(self.unit(), self.raster.info.crs.is_some())
+    }
+
     /// How differences of its heights are shown.
     pub(super) fn differences(&self, measures: Measures) -> Differences {
         Differences::new(measures, self.unit(), self.raster.info.crs.is_some())
@@ -521,7 +526,7 @@ impl Summing {
             running: None,
             found: None,
             problem: None,
-            least_depth: String::new(),
+            least_depth: Typed::default(),
             water_place: None,
             water_level: 0.0,
         }
@@ -1112,26 +1117,7 @@ impl Summing {
         );
         note_feet(ui, subject);
         let unit = subject.unit().map(str::to_owned);
-        let in_unit = unit.as_ref().map(|unit| format!(", in {unit}"));
-        let hint = format!(
-            "Water fills smaller hollows and runs on over them, as on the ground of a survey with many small ones{}",
-            in_unit.unwrap_or_default()
-        );
-        let usual = LEAST_DEPTH.to_string();
-        field(
-            ui,
-            "Pass over hollows less deep than:",
-            &mut self.least_depth,
-            &usual,
-            &hint,
-        );
-        let least_depth = match self.least_depth.trim() {
-            "" => Some(LEAST_DEPTH),
-            typed => (typed.parse().ok()).filter(|depth: &f64| depth.is_finite() && *depth >= 0.0),
-        };
-        if least_depth.is_none() {
-            warning(ui, "Type a depth of 0 or more.");
-        }
+        let least_depth = least_depth(ui, &mut self.least_depth, &subject);
         let filled = self.water().cloned();
         let is_of_subject = |filled: &&Arc<Filled>| {
             filled.asked.source == subject.raster.source && filled.asked.band == subject.band

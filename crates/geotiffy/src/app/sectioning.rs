@@ -278,22 +278,28 @@ impl Sectioning {
     ) {
         self.receive();
         let in_metres = self.found.as_ref().is_none_or(|it| it.sections.in_metres);
-        let unit = if in_metres { " m" } else { "" };
+        let (unit, size) = match in_metres {
+            true => {
+                let unit = sizes::measures(ui.ctx()).length();
+                (format!(" {}", unit.name), unit.size)
+            }
+            false => (String::new(), 1.0),
+        };
         let shown = self.found.as_ref().map(|it| (it.every, it.width));
         let distance = |ui: &mut Ui, label: &str, value: &mut Option<f64>, other: f64, hint| {
             labelled(ui, label, |ui, label| {
-                let mut number = value.unwrap_or(other);
+                let mut number = value.unwrap_or(other) / size;
                 let drag = egui::DragValue::new(&mut number)
                     .range(0.001..=1e7)
                     .speed(1.0)
-                    .suffix(unit);
+                    .suffix(&*unit);
                 if ui
                     .add(drag)
                     .labelled_by(label)
                     .on_hover_text(hint)
                     .changed()
                 {
-                    *value = Some(number);
+                    *value = Some(number * size);
                 }
             });
         };

@@ -249,6 +249,12 @@ impl Like {
 }
 
 impl ConvertOptions {
+    /// How many metres one of the unit is that distances on the pixels of the result are in, when it is made from what is in
+    /// `source`. 1 where that is not known.
+    pub fn metres_per_unit(&self, source: Option<&Crs>) -> f64 {
+        (self.wanted_crs().or(source)).map_or(1.0, Crs::metres_per_unit)
+    }
+
     /// The coordinate system that the result is to have, if another than that of the files.
     pub(crate) fn wanted_crs(&self) -> Option<&Crs> {
         match &self.like {

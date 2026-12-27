@@ -13,10 +13,11 @@ use geotiffy_core::{
 use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
+use super::making::length_drag;
 use super::overlay::{Grid, Overlay};
-use super::sizes::{self, area_text};
+use super::sizes::{self, area_text, metres_of};
 use super::sources::Source;
-use super::styling::{choice, labelled};
+use super::styling::choice;
 use super::summing::{Subject, note_feet};
 
 /// The most cells of the picture over the map along a side, and of the surface in 3D.
@@ -368,13 +369,12 @@ impl Viewing {
         actions: &mut Vec<Action>,
     ) {
         self.receive();
-        let unit = subject.unit().unwrap_or("m").to_owned();
         note(
             ui,
             "What an eye above the ground sees: move the pointer over the map, and click to keep the eye there. It follows the curvature of the earth.",
         );
         note_feet(ui, subject);
-        heights(ui, &mut self.eye_height, &mut self.target_height, &unit);
+        heights(ui, &mut self.eye_height, &mut self.target_height);
         let far = match self.is_near {
             true => "A distance",
             false => "The whole layer",
@@ -384,15 +384,8 @@ impl Viewing {
             ui.selectable_value(&mut self.is_near, true, "A distance");
         });
         if self.is_near {
-            labelled(ui, "Distance:", |ui, label| {
-                let drag = egui::DragValue::new(&mut self.as_far_as)
-                    .range(1.0..=1e7)
-                    .speed(10.0)
-                    .suffix(" m");
-                ui.add(drag)
-                    .labelled_by(label)
-                    .on_hover_text("How far the eye looks, on the ground");
-            });
+            let hint = "How far the eye looks, on the ground";
+            length_drag(ui, "Distance:", &mut self.as_far_as, 1.0..=1e7, 10.0, hint);
         }
         choice(ui, "Show:", self.show.name(), |ui| {
             for show in Show::ALL {
@@ -402,9 +395,11 @@ impl Viewing {
         if let Some(place) = self.clicked.take() {
             self.fixed = Some(place);
         }
+        // The engine takes them in the unit of the heights.
+        let metres = metres_of(subject.unit());
         let seeing = Seeing {
-            eye_height: self.eye_height,
-            target_height: self.target_height,
+            eye_height: self.eye_height / metres,
+            target_height: self.target_height / metres,
             as_far_as: self.is_near.then_some(self.as_far_as),
             pixels_per_cell: 1,
         };
@@ -456,7 +451,7 @@ impl Viewing {
             warning(ui, problem);
         }
         if let Some(looked) = &self.looked {
-            show_numbers(ui, looked, &unit);
+            show_numbers(ui, looked, subject.unit().unwrap_or("m"));
         }
     }
 
@@ -499,28 +494,12 @@ impl Viewing {
 }
 
 /// The fields "Eye height:" and "Target height:", of this tool and of the line of sight along a profile.
-pub fn heights(ui: &mut Ui, eye_height: &mut f64, target_height: &mut f64, unit: &str) {
-    let height = |ui: &mut Ui, label: &str, value: &mut f64, hint: &str| {
-        labelled(ui, label, |ui, label| {
-            let drag = egui::DragValue::new(value)
-                .range(0.0..=1e5)
-                .speed(0.1)
-                .suffix(format!(" {unit}"));
-            ui.add(drag).labelled_by(label).on_hover_text(hint);
-        });
-    };
-    height(
-        ui,
-        "Eye height:",
-        eye_height,
-        "How high the eye is above the ground",
-    );
-    height(
-        ui,
-        "Target height:",
-        target_height,
-        "How high what is looked at stands above the ground: the ground counts as seen where a thing that high is seen",
-    );
+/// Both are in metres.
+pub fn heights(ui: &mut Ui, eye_height: &mut f64, target_height: &mut f64) {
+    let hint = "How high the eye is above the ground";
+    length_drag(ui, "Eye height:", eye_height, 0.0..=1e5, 0.1, hint);
+    let hint = "How high what is looked at stands above the ground: the ground counts as seen where a thing that high is seen";
+    length_drag(ui, "Target height:", target_height, 0.0..=1e5, 0.1, hint);
 }
 
 fn show_numbers(ui: &mut Ui, looked: &Looked, unit: &str) {

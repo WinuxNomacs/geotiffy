@@ -10,7 +10,7 @@ use super::{Around, Making, Model, Recipe, Request};
 use crate::app::layers::{Action, PolygonsFor, note, warning};
 use crate::app::measuring::{Kind, Measuring};
 use crate::app::polygon_choice::PolygonChoice;
-use crate::app::sizes::Typed;
+use crate::app::sizes::{self, Typed};
 use crate::app::sources::{Candidate, Source};
 use crate::app::styling::{choice, labelled, steady};
 use crate::app::tables::separator_name;
@@ -750,6 +750,31 @@ pub fn sized_field(ui: &mut Ui, label: &str, typed: &mut Typed, empty: &str, hin
             ui.label(unit);
         }
     });
+}
+
+/// A field for a length, which is in metres whatever it is typed in. `range` is in metres too. Returns whether it was changed.
+pub fn length_drag(
+    ui: &mut Ui,
+    label: &str,
+    metres: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    speed: f64,
+    hint: &str,
+) -> bool {
+    let unit = sizes::measures(ui.ctx()).length();
+    let mut is_changed = false;
+    labelled(ui, label, |ui, label| {
+        let mut count = unit.of(*metres);
+        let drag = egui::DragValue::new(&mut count)
+            .range(unit.of(*range.start())..=unit.of(*range.end()))
+            .speed(speed)
+            .suffix(format!(" {}", unit.name));
+        is_changed = (ui.add(drag).labelled_by(label).on_hover_text(hint)).changed();
+        if is_changed {
+            *metres = unit.to_metric(count);
+        }
+    });
+    is_changed
 }
 
 fn resampling_name(resampling: Resampling) -> &'static str {

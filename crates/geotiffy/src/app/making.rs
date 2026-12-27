@@ -31,7 +31,8 @@ use super::status::number_text;
 use super::summing::{AreasWritten, Shapes, Surveys};
 use form::{Form, Keep};
 pub use form::{
-    USUAL_SMOOTHING, field, numbers_of, radius_of_smoothing, sized_field, smoothing_of_filled,
+    USUAL_SMOOTHING, field, length_drag, numbers_of, radius_of_smoothing, sized_field,
+    smoothing_of_filled,
 };
 
 /// The panel that a new file is described in.
