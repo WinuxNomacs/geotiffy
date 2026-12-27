@@ -948,9 +948,11 @@ impl App {
                 };
                 let marks = self.guide.correcting();
                 let blocked = marks.and_then(|marks| self.why_not_to_edit(marks));
+                let on_map = self.guide.is_page().then(|| self.on_map());
                 let had_brush = self.editing.has_lent();
                 let tools = (&mut self.analysing, &mut self.editing);
-                (self.guide).show(ui, tools, blocked.as_deref(), around, actions);
+                let job = (blocked.as_deref(), on_map.as_ref());
+                (self.guide).show(ui, tools, job, around, actions);
                 if !had_brush && self.editing.has_lent() {
                     self.stop_drawing_but(Some(JOB));
                 }
@@ -1971,6 +1973,20 @@ impl App {
                 });
             }
             Action::SaveOutlines => self.ask_where_to_save_outlines(context, frame),
+            Action::SavePage(layout) => {
+                let name = format!("{}.pdf", guide::file_name(&layout));
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&name))
+                    .add_filter("PDF files", &["pdf"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.export_page(*layout, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save as PDF", &folders)
+                });
+            }
+            Action::OpenPage(layout) => self.open_page(*layout),
             Action::SaveReport(reported) => {
                 let mut dialog = rfd::FileDialog::new()
                     .set_file_name(saving::possible_name(reported.name()))
@@ -2612,6 +2628,30 @@ impl App {
     }
 
     /// Where a raster layer lies on the map, and how large its pixels are there.
+    /// What the job "Make a page to print" knows of the map. The marks of another job are on no page.
+    fn on_map(&self) -> guide::OnMap {
+        let marks = self.guide.marks();
+        let layers = self.map.layers().iter();
+        let layers = layers.filter(|layer| layer.is_visible && Some(layer.id()) != marks);
+        let placed = layers.filter_map(|layer| {
+            let id = layer.id();
+            let raster = self.position(id).map(|position| position.extent);
+            let area = raster.or_else(|| self.vector_extent(id))?;
+            Some((id, layer.name.clone(), area))
+        });
+        let project = self.project.as_ref().and_then(|it| it.file.file_stem());
+        guide::OnMap {
+            is_empty: self.map.layers().is_empty(),
+            layers: placed.collect(),
+            view: self.here.view.map(|view| view.area(self.here.canvas)),
+            is_in_3d: self.here.scene.is_some(),
+            crs: self.map.crs().cloned(),
+            project: project.map(|stem| stem.to_string_lossy().into_owned()),
+            lacking: self.lacking_edits(),
+            is_saving: self.saving.is_some(),
+        }
+    }
+
     fn position(&self, layer: LayerId) -> Option<Position> {
         self.shown.get(&layer)?.position.as_ref().ok().copied()
     }

@@ -67,6 +67,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.
   A panic "No glyph for" U+1F525 in one is egui's warning that two widgets share an ID, and so their state: give one of them a scope with `ui.push_id`.
+- `crates/geotiffy/src/region.rs`: the country of the system, for the usual paper and units. Its part for macOS is only tried on a Mac.
 - `crates/core/tests`: one program for all files (`main.rs` names them), since each program has GDAL in it and takes seconds to link and start.
   Its name is `engine`: run it alone with `--test engine`.
 - `docs/command-line.md`: the commands. Scripts depend on its JSON names and exit codes, so change them with care.

@@ -504,6 +504,12 @@ impl Analysing {
         self.take(Tool::Sections);
     }
 
+    /// For a job that needs no tool: one that draws nothing on the map.
+    pub fn use_none(&mut self) {
+        self.take(Tool::Contours);
+        self.computing.making.rest();
+    }
+
     /// Opens the shape tools on a layer of points, lines or polygons.
     pub fn choose_features(&mut self, layer: LayerId) {
         self.shaping.layer = Some(layer);

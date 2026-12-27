@@ -80,6 +80,7 @@ mod project;
 mod ramps;
 mod ranges;
 mod raster;
+mod ready_page;
 mod reclassify;
 mod relief;
 mod repaint;
@@ -222,6 +223,7 @@ pub use project::{
 };
 pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
+pub use ready_page::{ReadyPage, round_scale};
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
 pub use report::{Block, Chart, ChartLine, Dot, Figure, Report, ReportTable};

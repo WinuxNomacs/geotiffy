@@ -22,6 +22,7 @@ mod picture;
 mod print;
 mod profile;
 mod progress;
+mod region;
 mod sample;
 mod sections;
 mod select;

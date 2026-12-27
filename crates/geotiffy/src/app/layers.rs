@@ -151,6 +151,10 @@ pub enum Action {
     /// Asks where to write a drawing of the sections.
     SaveSections(std::sync::Arc<super::sectioning::Found>),
     /// Asks where to write the report of the piles whose volumes were measured.
+    /// Writes a page to a PDF file.
+    SavePage(Box<geotiffy_core::PrintLayout>),
+    /// Keeps a page as a layout, and shows it in the page "Layouts".
+    OpenPage(Box<geotiffy_core::PrintLayout>),
     SaveReport(std::sync::Arc<dyn super::saving::Reporting>),
     /// Saves the outlines drawn on the map as a layer.
     SaveOutlines,

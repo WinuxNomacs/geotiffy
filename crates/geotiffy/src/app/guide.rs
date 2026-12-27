@@ -4,6 +4,7 @@
 mod accuracy;
 mod cad;
 mod ground;
+mod page;
 mod stockpiles;
 mod surveys;
 
@@ -23,6 +24,8 @@ use super::summing::Summing;
 use accuracy::Accuracy;
 use cad::ForCad;
 use ground::CleanGround;
+use page::ToPrint;
+pub use page::{OnMap, file_name};
 use stockpiles::Stockpiles;
 use surveys::TwoSurveys;
 
@@ -33,15 +36,17 @@ pub enum SurveyJob {
     Surveys,
     Ground,
     Cad,
+    Page,
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 5] = [
+    pub const ALL: [SurveyJob; 6] = [
         SurveyJob::Accuracy,
         SurveyJob::Stockpiles,
         SurveyJob::Surveys,
         SurveyJob::Ground,
         SurveyJob::Cad,
+        SurveyJob::Page,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,6 +56,7 @@ impl SurveyJob {
             SurveyJob::Surveys => "Compare two surveys",
             SurveyJob::Ground => "Clean to bare ground",
             SurveyJob::Cad => "Contours and sections for CAD",
+            SurveyJob::Page => "Make a page to print",
         }
     }
 
@@ -70,6 +76,9 @@ impl SurveyJob {
             }
             SurveyJob::Cad => {
                 "Contour lines of the ground, and sections across a line, as DXF drawings or other files"
+            }
+            SurveyJob::Page => {
+                "The map for a client, with a title, a legend and a scale, on paper or as a PDF"
             }
         }
     }
@@ -95,6 +104,7 @@ pub struct Guide {
     surveys: TwoSurveys,
     ground: CleanGround,
     cad: ForCad,
+    page: ToPrint,
 }
 
 impl Guide {
@@ -107,6 +117,7 @@ impl Guide {
             surveys: TwoSurveys::default(),
             ground: CleanGround::default(),
             cad: ForCad::default(),
+            page: ToPrint::default(),
         }
     }
 
@@ -133,6 +144,7 @@ impl Guide {
             Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
             Some(SurveyJob::Ground) => self.ground.opened(layer, is_raster),
             Some(SurveyJob::Cad) => self.cad.opened(layer, is_raster),
+            Some(SurveyJob::Page) => self.page.opened(layer),
             None => false,
         };
         if is_answer {
@@ -208,6 +220,11 @@ impl Guide {
         self.surveys.stop();
     }
 
+    /// Whether the job at hand is a page, which has to know the whole map.
+    pub fn is_page(&self) -> bool {
+        self.job == Some(SurveyJob::Page)
+    }
+
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.surveys.is_idle()
@@ -222,16 +239,17 @@ impl Guide {
             Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
             Some(SurveyJob::Ground) => self.ground.asks_for_file = true,
             Some(SurveyJob::Cad) => self.cad.asks_for_file = true,
+            Some(SurveyJob::Page) => self.page.asks_for_file = true,
             None => {}
         }
     }
 
-    /// `blocked` says why the marks that the user corrects cannot be edited now.
+    /// `blocked` says why the marks that the user corrects cannot be edited now, and `on_map` is there for a page.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         (analysing, editing): (&mut Analysing, &mut Editor),
-        blocked: Option<&str>,
+        (blocked, on_map): (Option<&str>, Option<&OnMap>),
         around: Around,
         actions: &mut Vec<Action>,
     ) {
@@ -261,6 +279,11 @@ impl Guide {
                 brush = (self.ground).show(ui, steps, tools, blocked, around, actions);
             }
             Some(SurveyJob::Cad) => self.cad.show(ui, steps, analysing, around, actions),
+            Some(SurveyJob::Page) => {
+                if let Some(on_map) = on_map {
+                    self.page.show(ui, steps, analysing, on_map, actions);
+                }
+            }
             None => {
                 ui.weak("Choose a job:");
                 if let Some(job) = choose(ui) {

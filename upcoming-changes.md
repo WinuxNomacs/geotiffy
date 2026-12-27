@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; of [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground" and "Contours and sections for CAD" are built, and the page for the client is next): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; of [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), its three jobs, "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", are built): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1474,7 +1474,11 @@ are drawn of the bare ground, and the page shows them.
 - *Item 2, "Contours and sections for CAD":* built, in `app/guide/cad.rs`, with tests in `app/tests/guide.rs`. 8 clicks instead of 12 (`jobs.ps1 -Job cad`), and no
   field. The settings of contours are a form of their own (`ContourForm` in `computing.rs`), so that what is typed in the tool does not reach the job.
   Contours can be left out, and the size of the pixels, for smoother lines, is under "More". The chart of the sections opens and goes with its step.
-- Next: item 3, a page to print.
+- *Item 3, "Make a page to print":* built. The page itself is made in the engine (`ready_page.rs`: where everything goes on any paper, and round scales), the job in
+  `app/guide/page.rs`, with tests in both and in `app/tests/guide.rs` and `scene3d.rs`. 4 clicks instead of 12 (`jobs.ps1 -Job page`), and no field that has to be filled in.
+  Paper and units go by the region of the system (`region.rs`, for part 5 too): for feet, round scales are 1 inch to 10, 20 or 50 feet.
+  The region on macOS (`NSLocale`) is written and not tried: it needs a run of the tests on the Mac.
+  An idea, not planned: remembering the logo of the company, so that each page has it.
 
 ### How it is judged
 
