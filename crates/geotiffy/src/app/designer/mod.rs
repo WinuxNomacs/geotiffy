@@ -337,7 +337,7 @@ impl App {
             room.min,
             egui::pos2(room.right(), bar.min_rect().bottom() + 4.0),
         );
-        let lacking = self.lacking_edits();
+        let lacking = self.lacking_edits("Pages");
         let notice = Rect::from_min_size(
             bar.left_bottom(),
             vec2(room.width(), if lacking.is_some() { 22.0 } else { 0.0 }),
@@ -888,7 +888,7 @@ impl App {
         let modal = egui::Modal::new(Id::unique("export layout")).show(context, |ui| {
             ui.set_max_width(380.0);
             ui.heading("Export");
-            if let Some(lacking) = self.lacking_edits() {
+            if let Some(lacking) = self.lacking_edits("Pages") {
                 super::layers::warning(ui, &lacking);
             }
             ui.label(

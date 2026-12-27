@@ -551,7 +551,9 @@ By the user, 2026-12-26:
   - 36 million pixels take 2 s as JPEG or Imagine, 4 s as a GeoPackage of heights, 17 s as PNG, 27 s as WebP, 16 s as an ASCII grid and 27 s
     as XYZ text (1.1 GB), each read back.
   - On Windows 1709 tests pass, and 262 of Python; on Linux 1706 and 274. The program is 99.0 MB, 0.4 MB more.
-- Next: part 4, map tiles, and opening MBTiles ([its plan](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Nothing of it is built.
+- Next: part 4, map tiles, and opening MBTiles ([its plan](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). On branch `map-tiles`: opening MBTiles, the
+  maker, the command `tiles` and the window's panel are built and tested on Windows ([progress](#progress-of-part-4)). Python is written and not tried yet.
+  Left: documents, measurements, the full checks on Windows and Linux, and the real window.
 
 ### Plan of part 4: map tiles, and opening MBTiles (2026-12-26)
 
@@ -608,6 +610,21 @@ program grows by, and the time and size for 36 million pixels in each format.
 - A folder with a file of the user's is left as it was.
 - A damaged `.mbtiles`: tiles of another size than the first, levels above 22, no tiles, a tile that claims to be huge. A message, no crash and no large allocation.
 - A basemap in the map: no tile of it in the result, and nothing is downloaded.
+
+### Progress of part 4
+
+Code: `crates/core/src/map_tiles.rs` (the maker), `mbtiles.rs`, `database.rs` (SQLite), `labels.rs`, `new_file.rs` (`NewFolder`); `crates/geotiffy/src/tiles.rs`,
+`drawn.rs` (the file a command draws, shared with `picture`) and `app/map_tiles.rs`. Tests: `crates/core/tests/map_tiles.rs`, `app/tests/map_tiles.rs`, `command_line.rs`.
+
+Built differently from the plan:
+
+- **Labels** are placed once for a whole level, not in regions: what is taken is kept in blocks that exist only where a label is. At most 2,000 labels for each 4
+  million pixels, and 200,000 in all. A label that reaches past the map adds a tile there, so the count that is foretold is "about".
+- **The file is written with SQLite directly** (`libsqlite3-sys`, which GDAL and PROJ already link to), not through GDAL's driver.
+- **Drawing goes in pieces** of at most 4 million pixels of a row of tiles.
+- **The panel is a job beside the map,** opened by "Save map tiles", as the interface has had them since its review.
+- **Found on the way:** GDAL took a damaged tile of an MBTiles or GeoPackage raster for an empty one when another was read after it. `repair_readers` in
+  `build.rs` changes that: check after an update of GDAL whether it is still needed.
 
 ## Planning: maps for print
 

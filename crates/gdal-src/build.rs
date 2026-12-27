@@ -98,6 +98,9 @@ fn main() {
         ("GDAL_USE_SQLITE3", "ON"),
         ("OGR_ENABLE_DRIVER_SQLITE", "ON"),
         ("OGR_ENABLE_DRIVER_GPKG", "ON"),
+        // Map tiles in one file. It needs the reader of vector tiles built, which is never offered a file.
+        ("GDAL_ENABLE_DRIVER_MBTILES", "ON"),
+        ("OGR_ENABLE_DRIVER_MVT", "ON"),
         // Never load code from a folder on the user's machine.
         ("GDAL_AUTOLOAD_PLUGINS", "OFF"),
         ("GDAL_USE_WEBP", "ON"),
@@ -250,6 +253,57 @@ CPLErr HFABand::ReadBlockInfo()
             return CE_Failure;
         }
 ",
+            ),
+        ],
+    );
+    // A tile that cannot be read, of these and of GeoPackages, was taken for an empty one when another was read after it.
+    change(
+        &gdal.join("ogr/ogrsf_frmts/gpkg/gdalgeopackagerasterband.cpp"),
+        &[(
+            "        ReadTile(osMemFileName, pabyData, dfTileOffset, dfTileScale,
+                 pbIsLossyFormat);
+        VSIUnlink(osMemFileName);
+        sqlite3_finalize(hStmt);
+",
+            "        const CPLErr eRead = ReadTile(osMemFileName, pabyData, dfTileOffset,
+                                      dfTileScale, pbIsLossyFormat);
+        VSIUnlink(osMemFileName);
+        sqlite3_finalize(hStmt);
+        if (eRead != CE_None)
+            return nullptr;
+",
+        )],
+    );
+    // A database of map tiles is opened so that SQLite writes nothing beside it, as `package.rs` opens GeoPackages. And GDAL
+    // takes room for 16 bytes a pixel at each level, as large as one of the tiles says that it is.
+    change(
+        &gdal.join("frmts/mbtiles/mbtilesdataset.cpp"),
+        &[
+            (
+                "        bool bFoundRasterTile = nBands > 0;
+",
+                "        bool bFoundRasterTile = nBands > 0;
+        if (nTileSize > 2048)
+        {
+            CPLError(CE_Failure, CPLE_NotSupported,
+                     \"its tiles are larger than 2048 x 2048 pixels\");
+            goto end;
+        }
+",
+            ),
+            (
+                "    const char *l_apszAllowedDrivers[] = {\"SQLITE\", nullptr};
+    return GDALOpenEx((CPLString(\"SQLITE:\") + pszFilename).c_str(),
+                      GDAL_OF_VECTOR | GDAL_OF_INTERNAL |
+                          ((eAccess == GA_Update) ? GDAL_OF_UPDATE : 0),
+                      l_apszAllowedDrivers, nullptr, nullptr);",
+                "    const char *l_apszAllowedDrivers[] = {\"SQLITE\", nullptr};
+    const char *const apszUnchanged[] = {\"IMMUTABLE=YES\", nullptr};
+    return GDALOpenEx((CPLString(\"SQLITE:\") + pszFilename).c_str(),
+                      GDAL_OF_VECTOR | GDAL_OF_INTERNAL |
+                          ((eAccess == GA_Update) ? GDAL_OF_UPDATE : 0),
+                      l_apszAllowedDrivers,
+                      eAccess == GA_Update ? nullptr : apszUnchanged, nullptr);",
             ),
         ],
     );

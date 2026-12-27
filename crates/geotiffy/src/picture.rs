@@ -4,23 +4,19 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use geotiffy_core::{
-    Caption, Contents, Crs, DEGREES, Decorations, Features, Grid, LayerContent, MapPicture, North,
-    NorthArrow, Place, PlacedRaster, PointTable, Project, ProjectLayer, Raster, ScaleBar, Service,
-    Units, VectorStyle, Web,
+    Caption, DEGREES, Decorations, Grid, LayerContent, MapPicture, North, NorthArrow, Place,
+    PlacedRaster, ProjectLayer, ScaleBar, Service, Units, Web,
 };
 
+use crate::drawn::{DrawnFile, Opened};
 use crate::output;
-use crate::table::HowToRead;
 
 #[derive(Args)]
 pub struct Arguments {
-    /// The file or the project to draw. It is only read
-    file: PathBuf,
+    #[command(flatten)]
+    drawn: DrawnFile,
     /// The PNG file to write
     result: PathBuf,
-    /// A style saved by the window. Without it, the one kept beside the file is used, or else the first look
-    #[arg(long)]
-    style: Option<PathBuf>,
     /// The longer side of the picture in pixels. It is never finer than the file itself
     #[arg(long, default_value_t = 2000, value_parser = clap::value_parser!(u32).range(1..=10_000))]
     size: u32,
@@ -28,25 +24,9 @@ pub struct Arguments {
     /// of another service with {z}, {x} and {y} where the level, column and row of a tile go
     #[arg(long, value_name = "SERVICE")]
     basemap: Option<String>,
-    /// Open the files of a project that lie on other computers, which Windows offers your login. Only for a project
-    /// you trust
-    #[arg(long)]
-    other_computers: bool,
     /// Replace the result if it exists
     #[arg(long)]
     overwrite: bool,
-    /// The coordinate system of a table, or of a file of points, lines and polygons that names none, as an EPSG code. A
-    /// basemap needs it
-    #[arg(long, value_name = "EPSG")]
-    crs: Option<u32>,
-    #[command(flatten)]
-    table: HowToRead,
-    /// The layer or the raster to draw of a GeoPackage, KML, KMZ or GPX file that holds several, by its name
-    #[arg(long, value_name = "NAME")]
-    layer: Option<String>,
-    /// The map theme of a project to draw, by its name: which layers and groups it shows, with their opacities and styles
-    #[arg(long, value_name = "NAME")]
-    theme: Option<String>,
     /// A bookmark of a project, by its name: the place to draw, seen from above, or with its camera when it was kept in 3D
     #[arg(long, value_name = "NAME")]
     bookmark: Option<String>,
@@ -147,157 +127,67 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         opacity: 1.0,
         content: LayerContent::Basemap(service),
     };
-    let is_table = PointTable::is_named_so(&arguments.file);
-    if !is_table {
-        arguments.table.refuse_for(&arguments.file)?;
-    }
-    if arguments.crs.is_some() && !Features::is_vector_file(&arguments.file) {
-        return Err(
-            "--crs is for a table, or a file of points, lines and polygons that names no coordinate system".into(),
-        );
-    }
-    if arguments.layer.is_some() && !Features::is_named_so(&arguments.file) {
-        return Err(format!(
-            "--layer is for files that hold layers, as a GeoPackage, KML or GPX file does, and {} is none",
-            arguments.file.display()
-        )
-        .into());
-    }
-    let named = arguments.layer.as_deref();
-    let is_project = Project::is_project(&arguments.file);
-    if arguments.theme.is_some() && !is_project {
-        return Err("--theme is for a project only".into());
-    }
-    if arguments.bookmark.is_some() && !is_project {
+    let drawn = &arguments.drawn;
+    if arguments.bookmark.is_some() && !drawn.is_project() {
         return Err("--bookmark is for a project only".into());
     }
-    if arguments.view.is_some() && !is_project {
+    if arguments.view.is_some() && !drawn.is_project() {
         return Err("--view is for a project only".into());
     }
-    let is_raster = !is_project && Contents::names_raster(&arguments.file, named)?;
-    let (picture, layers) = if Project::is_project(&arguments.file) {
-        if arguments.style.is_some() {
-            return Err(
-                "a project has the styles of its layers, so --style is for a file only".into(),
-            );
-        }
-        let project = Project::load(&arguments.file)?;
-        let computers = project.other_computers(&std::path::absolute(&arguments.file)?);
-        if !computers.is_empty() && !arguments.other_computers {
-            return Err(format!(
-                "the project {} names files on other computers: {}. If you trust it, give --other-computers",
-                arguments.file.display(),
-                computers.join(", ")
-            )
-            .into());
-        }
-        let view = arguments.view.map(usize::from);
-        let (theme, bookmark) = (arguments.theme.as_deref(), arguments.bookmark.as_deref());
-        let (mut project, scene) = project.as_drawn(view, theme, bookmark)?;
-        project.arranged.decorations = arguments.decorations(&project.arranged.decorations)?;
-        if let Some(basemap) = basemap {
-            project.add_below(below(basemap));
-        }
-        let go_on = &mut |_| ControlFlow::Continue(());
-        let picture = match scene {
-            None => project.draw(size, &web(), &own, go_on)?,
-            Some(scene) => {
-                // Three wide for two high.
-                let size = (size, (size * 2 / 3).max(1));
-                let card = geotiffy_scene::card(false)?;
-                geotiffy_scene::picture_on(&card, &project, &scene, size, &web(), &own, go_on)?
+    let go_on = &mut |_| ControlFlow::Continue(());
+    let (picture, layers) = match drawn.open()? {
+        Opened::Project(project) => {
+            let view = arguments.view.map(usize::from);
+            let (theme, bookmark) = (drawn.theme.as_deref(), arguments.bookmark.as_deref());
+            let (mut project, scene) = project.as_drawn(view, theme, bookmark)?;
+            project.arranged.decorations = arguments.decorations(&project.arranged.decorations)?;
+            if let Some(basemap) = basemap {
+                project.add_below(below(basemap));
             }
-        };
-        let files = project.layers.iter().filter_map(ProjectLayer::file);
-        (picture, files.map(Path::to_path_buf).collect())
-    } else if Features::is_vector_file(&arguments.file) && !is_raster {
-        // A map of this one layer, which sets its coordinate system. The engine reads the file whole, within its limits.
-        // The style of a layer is kept under its name, also when the file has only that one.
-        let layer = match &arguments.layer {
-            Some(layer) => Some(layer.clone()),
-            None => Features::only_layer(&arguments.file)?,
-        };
-        let style = arguments.style.as_deref();
-        let file = ProjectLayer {
-            scales: Default::default(),
-            shade: None,
-            name: String::new(),
-            is_visible: true,
-            opacity: 1.0,
-            content: LayerContent::Vector {
-                file: std::path::absolute(&arguments.file)?,
-                style: VectorStyle::of_layer(&arguments.file, layer.as_deref(), style)?,
-                assumed: arguments.crs.map(Crs::from_epsg).transpose()?,
-                table: match is_table {
-                    true => Some(arguments.table.reading(&arguments.file)?),
-                    false => None,
-                },
-                layer,
-            },
-        };
-        let mut project = Project {
-            arranged: Default::default(),
-            views: Default::default(),
-            scene: None,
-            crs: None,
-            view: None,
-            layers: [file].into_iter().chain(basemap.map(below)).collect(),
-        };
-        project.arranged.decorations = arguments.decorations(&Decorations::default())?;
-        let go_on = &mut |_| ControlFlow::Continue(());
-        (project.draw(size, &web(), &own, go_on)?, Vec::new())
-    } else {
-        let raster = Raster::open_layer(&arguments.file, named)?;
-        let layer = raster.info().layer.clone();
-        let style = raster.style(arguments.style.as_deref())?;
-        let decorations = arguments.decorations(&Decorations::default())?;
-        match basemap {
-            None if decorations.is_empty() => {
-                let raster = PlacedRaster::new(raster, None)?;
+            let picture = match scene {
+                None => project.draw(size, &web(), &own, go_on)?,
+                Some(scene) => {
+                    // Three wide for two high.
+                    let size = (size, (size * 2 / 3).max(1));
+                    let card = geotiffy_scene::card(false)?;
+                    geotiffy_scene::picture_on(&card, &project, &scene, size, &web(), &own, go_on)?
+                }
+            };
+            let files = project.layers.iter().filter_map(ProjectLayer::file);
+            (picture, files.map(Path::to_path_buf).collect())
+        }
+        Opened::Vector(mut project) => {
+            project.layers.extend(basemap.map(below));
+            project.arranged.decorations = arguments.decorations(&Decorations::default())?;
+            (project.draw(size, &web(), &own, go_on)?, Vec::new())
+        }
+        Opened::Raster(raster, style) => {
+            let decorations = arguments.decorations(&Decorations::default())?;
+            if basemap.is_none() && decorations.is_empty() {
+                let raster = PlacedRaster::new(*raster, None)?;
                 let picture = MapPicture {
                     drawing: raster.draw_whole(&style, size)?,
                     credits: Vec::new(),
                     notes: Vec::new(),
                 };
                 (picture, Vec::new())
-            }
-            basemap => {
-                let crs = raster.info().crs.clone();
-                if crs.is_none() && basemap.is_some() {
+            } else {
+                if raster.info().crs.is_none() && basemap.is_some() {
                     return Err(format!(
                         "cannot draw a basemap under {}: it has no coordinate system",
-                        arguments.file.display()
+                        drawn.file.display()
                     )
                     .into());
                 }
-                let file = ProjectLayer {
-                    scales: Default::default(),
-                    shade: None,
-                    name: String::new(),
-                    is_visible: true,
-                    opacity: 1.0,
-                    content: LayerContent::File {
-                        file: std::path::absolute(&arguments.file)?,
-                        style,
-                        layer,
-                    },
-                };
+                let mut project = drawn.map_of_raster(&raster, *style)?;
                 drop(raster);
-                let mut project = Project {
-                    arranged: Default::default(),
-                    views: Default::default(),
-                    scene: None,
-                    crs,
-                    view: None,
-                    layers: [file].into_iter().chain(basemap.map(below)).collect(),
-                };
+                project.layers.extend(basemap.map(below));
                 project.arranged.decorations = decorations;
-                let go_on = &mut |_| ControlFlow::Continue(());
                 (project.draw(size, &web(), &own, go_on)?, Vec::new())
             }
         }
     };
-    let sources: Vec<_> = [Some(&arguments.file), arguments.style.as_ref()]
+    let sources: Vec<_> = [Some(&drawn.file), drawn.style.as_ref()]
         .into_iter()
         .flatten()
         .chain(&layers)

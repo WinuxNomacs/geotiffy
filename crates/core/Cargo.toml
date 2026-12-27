@@ -26,6 +26,7 @@ gdal-src.workspace = true
 gdal-sys.workspace = true
 hayro-jpeg2000.workspace = true
 jxl.workspace = true
+libsqlite3-sys.workspace = true
 png.workspace = true
 pdf-writer.workspace = true
 quick-xml.workspace = true

@@ -10,18 +10,19 @@ import pathlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
 
 from . import _engine
-from ._basics import Bounds, Path, to_bounds, to_path
+from ._basics import Bounds, Path, Progress, to_bounds, to_path
 from ._crs import AnyCrs, Crs, definition, to_crs
 from ._decorations import Decorations
 from ._layouts import Layout, to_layouts
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
 from ._raster import Raster, Statistic, Terrain, to_over, to_pixels, to_sides, to_within
+from ._results import MapTiles
 
 
 class Layer:
@@ -617,6 +618,42 @@ class Project:
         given = self._given()
         warn_of(*_engine.save_project_picture(given, to_path(path), to_sides(size), overwrite, theme, bookmark, view))
 
+    def save_tiles(
+        self,
+        path: Path,
+        *,
+        levels: int | tuple[int, int] | None = None,
+        format: Literal["png", "jpeg", "webp"] = "png",
+        quality: int | None = None,
+        tile_size: Literal[256, 512] = 256,
+        theme: str | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> MapTiles:
+        """Makes map tiles of the shown layers, for web maps and phones, over all that they cover.
+
+        path: one MBTiles file when it ends in `.mbtiles`. Any other is a new folder with a picture for each tile, named by its
+            level, its column and its row from the north ("14/8190/5449.png"), and with `tiles.json`, which describes them.
+        levels: the coarsest and the finest, or a single one. Without it, from the level at which the map fits in a tile to the
+            one that shows its finest raster as it is.
+        format: "png" loses no detail. "jpeg" and "webp" are smaller; "jpeg" is white where the map shows nothing.
+        quality: of "jpeg" and "webp", from 1 to 100. Without it, 85.
+        tile_size: the side of a tile in pixels. 512 is for screens with small ones, with lines and letters twice as large.
+        theme: the name of a map theme in `themes` to draw the map as, without changing the project.
+        overwrite: replaces an MBTiles file. A folder that holds anything is never replaced.
+
+        Basemaps, whose tiles belong to their services, and `decorations` are left out, with a warning.
+        """
+        given = self._given()
+        between = None if levels is None else to_levels(levels)
+        if tile_size not in (256, 512):
+            raise ValueError(f"a tile is 256 or 512 pixels wide, and not {tile_size}")
+        made, size, bounds, is_rough, notes = _engine.save_project_tiles(
+            given, to_path(path), between, format, quality, tile_size == 512, theme, overwrite, progress
+        )
+        warn_of(is_rough, notes)
+        return MapTiles(dict(made), Bounds(*bounds), size)
+
     def save(self, path: Path, *, overwrite: bool = False) -> None:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""
         _engine.save_project(self._given(), to_path(path), overwrite)
@@ -981,6 +1018,17 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
         layer.separator, layer.decimal, layer.header, columns = about["table"]
         layer.columns = tuple(number if name is None else name for name, number in columns)
     return layer
+
+
+def to_levels(levels: int | tuple[int, int]) -> tuple[int, int]:
+    if isinstance(levels, Sequence):
+        coarsest, finest = levels
+    else:
+        coarsest = finest = levels
+    between = operator.index(coarsest), operator.index(finest)
+    if not all(0 <= level <= 255 for level in between):
+        raise ValueError(f"levels go from 0 to 22, and not from {between[0]} to {between[1]}")
+    return between
 
 
 def to_file(file: Path | Raster) -> str:

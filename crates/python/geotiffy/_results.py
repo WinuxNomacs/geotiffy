@@ -57,6 +57,22 @@ class MadeBy:
 
 
 @dataclass(frozen=True)
+class MapTiles:
+    """The map tiles that `save_tiles` made."""
+
+    levels: dict[int, int]
+    """How many tiles each level has. Those without any are left out."""
+    bounds: Bounds
+    """Where they lie, in degrees of WGS 84."""
+    size: int
+    """The bytes of all of them together."""
+
+    @property
+    def count(self) -> int:
+        return sum(self.levels.values())
+
+
+@dataclass(frozen=True)
 class Stats:
     """What the values of a band amount to. The last four are `None` without any data."""
 

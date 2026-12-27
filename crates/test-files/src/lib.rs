@@ -1056,6 +1056,35 @@ pub fn write_database(path: &Path, driver: &str, layers: &[PackageLayer]) {
     add_layers(driver.create_vector_only(path).unwrap(), layers);
 }
 
+/// Writes an MBTiles file of any tiles, also of those that no program would write: the level, the column, the row from the south and
+/// the picture of each.
+pub fn write_mbtiles(path: &Path, about: &[(&str, &str)], tiles: &[(i64, i64, i64, Vec<u8>)]) {
+    let database = path.with_extension("db");
+    let driver = DriverManager::get_driver_by_name("SQLite").unwrap();
+    driver
+        .create_vector_only(&database)
+        .unwrap()
+        .close()
+        .unwrap();
+    let mut statements = vec![
+        "CREATE TABLE metadata (name TEXT, value TEXT)".to_owned(),
+        "CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB)"
+            .to_owned(),
+    ];
+    for (name, value) in about {
+        statements.push(format!("INSERT INTO metadata VALUES ('{name}', '{value}')"));
+    }
+    for (level, column, row, picture) in tiles {
+        let picture: String = picture.iter().map(|byte| format!("{byte:02x}")).collect();
+        statements.push(format!(
+            "INSERT INTO tiles VALUES ({level}, {column}, {row}, X'{picture}')"
+        ));
+    }
+    let statements: Vec<&str> = statements.iter().map(String::as_str).collect();
+    change_database(&database, &statements, false);
+    std::fs::rename(database, path).unwrap();
+}
+
 /// Adds layers to a GeoPackage that is there.
 pub fn add_to_layers(path: &Path, layers: &[PackageLayer]) {
     let options = DatasetOptions {

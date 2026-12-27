@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
@@ -17,9 +16,7 @@ use skrifa::{FontRef, MetadataProvider};
 use crate::canvas::Canvas;
 use crate::crs::OnEarth;
 use crate::decorations::Mark;
-use crate::engine;
-use crate::error::{Error, Result};
-use crate::picture::Picture;
+use crate::picture::{Picture, lossy};
 use crate::text::{FONT, Writer, Written};
 
 /// The file, with where each of its objects begins.
@@ -240,33 +237,6 @@ fn viewport_object(viewport: &Viewport) -> String {
         degrees.join(" "),
         hex(on_earth.wkt.as_bytes()),
     )
-}
-
-/// Colours of `width` by `height` pixels, three bytes each, as a JPEG of a quality from 1 to 100, written by GDAL in memory.
-fn jpeg(colours: &[u8], width: usize, height: usize, quality: u8) -> Result<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    engine::start();
-    engine::forget_error();
-    let memory = gdal::DriverManager::get_driver_by_name("MEM")?;
-    let dataset = memory.create_with_band_type::<u8, _>("", width, height, 3)?;
-    for band in 0..3 {
-        let values: Vec<u8> = colours.iter().skip(band).step_by(3).copied().collect();
-        let mut buffer = gdal::raster::Buffer::new((width, height), values);
-        (dataset.rasterband(band + 1)?).write((0, 0), (width, height), &mut buffer)?;
-    }
-    let name = format!(
-        "/vsimem/geotiffy-pdf-{}.jpg",
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let driver = gdal::DriverManager::get_driver_by_name("JPEG")?;
-    let options = gdal::raster::RasterCreationOptions::from_iter([format!("QUALITY={quality}")]);
-    let written = dataset.create_copy(&driver, &name, &options);
-    // Closed, so that all of it is in the file.
-    drop(written?);
-    let bytes = gdal::vsi::get_vsi_mem_file_bytes_owned(&name).map_err(Error::from);
-    // GDAL may keep what it knows of a file beside it.
-    let _ = gdal::vsi::unlink_mem_file(format!("{name}.aux.xml"));
-    bytes
 }
 
 /// The text of a PDF as it is written in a content stream: UTF-16, in hexadecimal.
@@ -553,8 +523,14 @@ impl<W: Write> Pdf<W> {
         let id = self.out.reserve();
         let (data, filter) = match quality {
             Some(quality) => {
-                let data = jpeg(&colours, picture.width, picture.height, quality)
-                    .map_err(|error| io::Error::other(error.to_string()))?;
+                let data = lossy(
+                    "JPEG",
+                    &colours,
+                    3,
+                    (picture.width, picture.height),
+                    quality,
+                )
+                .map_err(|error| io::Error::other(error.to_string()))?;
                 (data, Filter::DctDecode)
             }
             None => (compressed(&colours), Filter::FlateDecode),

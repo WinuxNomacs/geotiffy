@@ -43,7 +43,7 @@ pub enum Drawn<'a> {
 }
 
 /// The most pixels drawn at once.
-const STRIP: usize = 4 * 1024 * 1024;
+pub(crate) const STRIP: usize = 4 * 1024 * 1024;
 
 /// The most pixels in the whole picture: 400 MB of memory.
 pub(crate) const MOST_PIXELS: usize = 100 * 1000 * 1000;
@@ -58,9 +58,7 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
             "cannot make a picture of {width} x {height} pixels"
         )));
     }
-    // Labels are given their places in the whole picture, so that none is cut where two strips meet.
-    let labels = layers.iter().map(|layer| layer.labels(area, width, height));
-    let labels = labels.collect::<Result<Vec<_>>>()?;
+    let labels = labels_of(layers, area, width, height)?;
     let mut rgba = vec![0; width * height * 4];
     let mut is_rough = false;
     let rows = (STRIP / width).max(1);
@@ -74,7 +72,7 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
             ..area
         };
         for (layer, labels) in layers.iter().zip(&labels) {
-            let labels = labels.as_ref().map(|labels| (labels, top));
+            let labels = labels.as_ref().map(|labels| (labels, (0, top as i64)));
             is_rough |= layer.draw(strip, part, width, bottom - top, labels)?;
         }
     }
@@ -86,6 +84,42 @@ pub fn draw_map(layers: &[Drawn], area: Area, width: usize, height: usize) -> Re
         },
         is_rough,
     })
+}
+
+/// The labels of each layer in a whole picture, which can then be drawn in parts: none is cut where two parts meet.
+pub(crate) fn labels_of(
+    layers: &[Drawn],
+    area: Area,
+    width: usize,
+    height: usize,
+) -> Result<Vec<Option<Labels>>> {
+    let labels = layers.iter().map(|layer| layer.labels(area, width, height));
+    labels.collect()
+}
+
+/// Draws a part of a map in at most [`STRIP`] pixels. `labels` are those of a larger picture, as [`labels_of`] gives them, in
+/// which the part begins at the column and row `corner`.
+pub(crate) fn draw_part(
+    layers: &[Drawn],
+    labels: &[Option<Labels>],
+    corner: (i64, i64),
+    part: Area,
+    width: usize,
+    height: usize,
+) -> Result<Drawing> {
+    assert!(width * height <= STRIP);
+    let mut rgba = vec![0; width * height * 4];
+    let mut is_rough = false;
+    for (layer, labels) in layers.iter().zip(labels) {
+        let labels = labels.as_ref().map(|labels| (labels, corner));
+        is_rough |= layer.draw(&mut rgba, part, width, height, labels)?;
+    }
+    let picture = Picture {
+        width,
+        height,
+        rgba,
+    };
+    Ok(Drawing { picture, is_rough })
 }
 
 impl Drawn<'_> {
@@ -121,15 +155,15 @@ impl Drawn<'_> {
         }
     }
 
-    /// Draws the layer over a picture of `area`, which begins at a row of the whole picture that its labels were
-    /// placed in, and says whether it is rough.
+    /// Draws the layer over a picture of `area`, which begins at a column and a row of the whole picture that its labels
+    /// were placed in, and says whether it is rough.
     fn draw(
         &self,
         below: &mut [u8],
         area: Area,
         width: usize,
         height: usize,
-        labels: Option<(&Labels, usize)>,
+        labels: Option<(&Labels, (i64, i64))>,
     ) -> Result<bool> {
         match *self {
             Drawn::Raster {
@@ -151,8 +185,8 @@ impl Drawn<'_> {
                 }
                 (raster.draw_contours(&mut drawing.picture, style, area))
                     .map_err(|error| cannot(raster, error))?;
-                if let Some((labels, top)) = labels {
-                    labels.print(&mut drawing.picture.rgba, top, height);
+                if let Some((labels, corner)) = labels {
+                    labels.print_part(&mut drawing.picture.rgba, corner, width, height);
                 }
                 lay_over(below, &drawing.picture.rgba, opacity);
                 Ok(is_rough)
@@ -182,8 +216,8 @@ impl Drawn<'_> {
                     let file = &features.features().info().path;
                     error.context(format_args!("cannot draw {}", file.display()))
                 })?;
-                if let Some((labels, top)) = labels {
-                    labels.print(&mut picture.rgba, top, height);
+                if let Some((labels, corner)) = labels {
+                    labels.print_part(&mut picture.rgba, corner, width, height);
                 }
                 lay_over(below, &picture.rgba, opacity);
                 Ok(false)
@@ -269,6 +303,23 @@ impl Picture {
         };
         save()
             .map_err(|error: Error| error.context(format_args!("cannot write {}", file.display())))
+    }
+
+    /// A PNG file without a band of opacity where nothing is see-through.
+    pub(crate) fn write_small_png(&self, file: impl Write) -> io::Result<()> {
+        let pixels = self.rgba.as_chunks::<4>().0;
+        if pixels.iter().any(|pixel| pixel[3] != 255) {
+            return self.write_png(file, &[]);
+        }
+        let colours: Vec<u8> = (pixels.iter())
+            .flat_map(|&[red, green, blue, _]| [red, green, blue])
+            .collect();
+        let mut encoder = png::Encoder::new(file, self.width as u32, self.height as u32);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(system_error)?;
+        writer.write_image_data(&colours).map_err(system_error)?;
+        writer.finish().map_err(system_error)
     }
 
     pub(crate) fn write_png(&self, file: impl Write, credits: &[String]) -> io::Result<()> {

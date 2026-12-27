@@ -1,6 +1,8 @@
 use std::iter;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::error::Result;
+use crate::engine;
+use crate::error::{Error, Result};
 use crate::raster::{BandInfo, Raster, Window};
 use crate::relief::{Ground, Heights, Light, height_unit};
 use crate::style::{Colours, MIDDLE, Style};
@@ -29,6 +31,40 @@ const MAX_DECODED_FOR_GOOD: usize = 8 * MAX_DECODED;
 
 /// The side of the square read for each sample.
 const PATCH_SIDE: usize = 32;
+
+/// Colours of `width` by `height` pixels, `channels` bytes each, as a JPEG or WebP file of a quality from 1 to 100, written by the
+/// `driver` of GDAL in memory.
+pub(crate) fn lossy(
+    driver: &str,
+    colours: &[u8],
+    channels: usize,
+    (width, height): (usize, usize),
+    quality: u8,
+) -> Result<Vec<u8>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    engine::start();
+    engine::forget_error();
+    let memory = gdal::DriverManager::get_driver_by_name("MEM")?;
+    let dataset = memory.create_with_band_type::<u8, _>("", width, height, channels)?;
+    for band in 0..channels {
+        let values: Vec<u8> = (colours.iter().skip(band).step_by(channels))
+            .copied()
+            .collect();
+        let mut buffer = gdal::raster::Buffer::new((width, height), values);
+        (dataset.rasterband(band + 1)?).write((0, 0), (width, height), &mut buffer)?;
+    }
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("/vsimem/geotiffy-lossy-{number}");
+    let driver = gdal::DriverManager::get_driver_by_name(driver)?;
+    let options = gdal::raster::RasterCreationOptions::from_iter([format!("QUALITY={quality}")]);
+    let written = dataset.create_copy(&driver, &name, &options);
+    // Closed, so that all of it is in the file.
+    drop(written?);
+    let bytes = gdal::vsi::get_vsi_mem_file_bytes_owned(&name).map_err(Error::from);
+    // GDAL may keep what it knows of a file beside it.
+    let _ = gdal::vsi::unlink_mem_file(format!("{name}.aux.xml"));
+    bytes
+}
 
 impl Raster {
     /// Draws the whole raster in its first style, so that its longer side is at most `longest_side` pixels.

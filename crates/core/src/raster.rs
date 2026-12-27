@@ -13,9 +13,10 @@ use crate::crs::{self, Crs};
 use crate::decoded;
 use crate::engine;
 use crate::error::{Error, Result, printable};
-use crate::features::{Markup, is_database};
+use crate::features::{Markup, is_database, is_tiled};
 use crate::ground_pictures;
 use crate::identify::short;
+use crate::mbtiles;
 use crate::overlay::EditedView;
 use crate::overviews::TemporaryOverviews;
 use crate::package::{self, FileRaster};
@@ -47,6 +48,8 @@ const DECODED: [(&str, &[&str]); 4] = [
     ("SRTM heights", &["hgt"]),
     ("XYZ text", &["xyz"]),
 ];
+
+const MBTILES: (&str, &[&str]) = ("MBTiles", &["mbtiles"]);
 
 /// An open raster file, for reading.
 pub struct Raster {
@@ -232,11 +235,12 @@ impl Raster {
         let decoded = DECODED.iter().flat_map(|format| format.1);
         (FORMATS.iter().flat_map(|format| format.2))
             .chain(decoded)
+            .chain(MBTILES.1)
             .copied()
     }
 
     /// Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is,
-    /// SRTM heights (`.hgt`), XYZ text whose points lie on a grid (`.xyz`), or the only raster of a GeoPackage. Reads its
+    /// SRTM heights (`.hgt`), XYZ text whose points lie on a grid (`.xyz`), map tiles in an MBTiles file (`.mbtiles`), or the only raster of a GeoPackage. Reads its
     /// description, not its pixels, but for the text, which is read through to find its grid.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Raster::open_layer(path, None)
@@ -530,6 +534,12 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
     // GDAL does not say when the system refuses, such as without permission or with too many files open.
     fs::File::open(path).map_err(|error| Error::new(error.to_string()))?;
     let path = absolute(path)?;
+    if is_tiled(&path) && layer.is_none() {
+        let (dataset, compression) = mbtiles::open(&path)?;
+        let mut info = describe(&dataset, path, MBTILES.0, metadata.len())?;
+        info.compression = compression.map(str::to_owned);
+        return Ok(Raster::new(dataset, info));
+    }
     if is_database(&path) {
         let (dataset, name) = package::open(&path, layer)?;
         let mut info = describe(&dataset, path, "GeoPackage", metadata.len())?;
@@ -574,6 +584,7 @@ fn open(path: &Path, layer: Option<&str>) -> Result<Raster> {
             let decoded = DECODED.iter().map(|format| format.0);
             let names: Vec<&str> = (FORMATS.iter().map(|format| format.1))
                 .chain(decoded)
+                .chain([MBTILES.0])
                 .collect();
             let names = names.join(", ");
             Error::new(format!("not one of the kinds that can be opened: {names}"))

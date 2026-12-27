@@ -1157,19 +1157,8 @@ fn outlook_text(outlook: &Outlook, recipe: &Recipe) -> String {
     };
     format!(
         "{width} x {height} pixels of {size}, {bands}. {} before compression.",
-        bytes_text(outlook.bytes)
+        crate::output::bytes_text(outlook.bytes)
     )
-}
-
-fn bytes_text(bytes: u64) -> String {
-    let units = ["KB", "MB", "GB", "TB"];
-    let mut size = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while size >= 1000.0 && unit + 1 < units.len() {
-        size /= 1000.0;
-        unit += 1;
-    }
-    format!("{size:.1} {}", units[unit])
 }
 
 #[cfg(test)]

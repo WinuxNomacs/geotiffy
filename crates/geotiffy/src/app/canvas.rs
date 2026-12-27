@@ -15,7 +15,8 @@ use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
 use super::views::Split;
 use super::{
-    ANALYSE, App, EDIT, EXPORT, Leaving, TABLE, background, guide, labels, measuring, sizes,
+    ANALYSE, App, EDIT, EXPORT, Leaving, MAP_TILES, TABLE, background, guide, labels, measuring,
+    sizes,
 };
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
@@ -784,6 +785,11 @@ impl App {
             "Save what the map shows as a PNG file",
         ) {
             self.save_picture(&context, frame);
+        }
+        let hint = "Make tiles of the map for a web site or an app on a phone";
+        if item(ui, "Save map tiles", has_layers, hint) {
+            self.panels[MAP_TILES].is_open = true;
+            self.designer.is_open = false;
         }
         ui.separator();
         if item(

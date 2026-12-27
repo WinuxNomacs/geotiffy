@@ -35,6 +35,7 @@ mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 mod making;
+mod map_tiles;
 mod measuring;
 mod new_layer;
 mod on_pixels;
@@ -392,6 +393,7 @@ struct App {
     toggling: Option<usize>,
     styling: Styling,
     exporting: Exporting,
+    map_tiles: map_tiles::MapTiles,
     analysing: Analysing,
     /// The jobs of the panel "Job".
     guide: guide::Guide,
@@ -507,7 +509,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 12;
+const PANELS: usize = 13;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -522,6 +524,7 @@ const BOOKMARKS: usize = 8;
 const WHOLE_MAP: usize = 9;
 const DECORATIONS: usize = 10;
 const JOB: usize = 11;
+const MAP_TILES: usize = 12;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -665,12 +668,14 @@ impl App {
                 Panel::closed("Whole map"),
                 Panel::closed("Decorations"),
                 Panel::closed("Job"),
+                Panel::closed("Map tiles"),
             ],
             panels_open: [false; PANELS],
             focus: keyboard::Focus::default(),
             toggling: None,
             styling: Styling::default(),
             exporting: Exporting::new(),
+            map_tiles: map_tiles::MapTiles::default(),
             analysing: Analysing::new(),
             guide: guide::Guide::new(),
             starting: None,
@@ -772,6 +777,9 @@ impl App {
         if !self.panels_open[TABLE] {
             self.table.picking = None;
         }
+        if !self.panels_open[MAP_TILES] {
+            self.map_tiles.rest();
+        }
         if !self.panels_open[WHOLE_MAP] {
             self.whole_map.forget();
         }
@@ -851,6 +859,7 @@ impl App {
         for action in actions {
             self.act(action, &context, frame);
         }
+        self.ask_for_map_tiles(&context, frame);
         if context.input(|input| input.modifiers.command && input.key_pressed(Key::O)) {
             self.ask_for_files(&context, frame);
         }
@@ -1015,6 +1024,7 @@ impl App {
             BOOKMARKS => return self.show_bookmarks(ui),
             WHOLE_MAP => return self.show_whole_map(ui),
             DECORATIONS => return self.show_decorations(ui),
+            MAP_TILES => return self.show_map_tiles(ui),
             TABLE => {
                 let was_picking = self.table.is_picking();
                 (self.table).show(ui, &self.map, &mut self.vectors, actions);
@@ -1219,6 +1229,7 @@ impl App {
             context.request_repaint();
         }
         self.basemaps.receive(context);
+        self.receive_map_tiles();
         self.receive_moved(context);
         self.receive_reloaded(context);
         self.receive_live(context);
@@ -2708,7 +2719,7 @@ impl App {
             is_in_3d: self.here.scene.is_some(),
             crs: self.map.crs().cloned(),
             project: project.map(|stem| stem.to_string_lossy().into_owned()),
-            lacking: self.lacking_edits(),
+            lacking: self.lacking_edits("Pages"),
             is_saving: self.saving.is_some(),
         }
     }
@@ -3317,6 +3328,7 @@ impl App {
         self.exporting.making.stop();
         self.analysing.stop();
         self.guide.stop();
+        self.map_tiles.stop();
         self.editing.close();
         self.reader.stop(Duration::from_secs(3));
         for saving in self
@@ -3345,6 +3357,7 @@ impl App {
         if let Some(build) = self.building.take() {
             build.job.wait(Duration::from_secs(5));
         }
+        self.map_tiles.close();
         // One that still asks where to write has nothing to delete.
         for maker in Maker::ALL {
             if let Some(writing) = self.making(maker).writing.take()

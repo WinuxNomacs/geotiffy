@@ -67,6 +67,7 @@ __all__ = [
     "sample",
     "save_project",
     "save_project_picture",
+    "save_project_tiles",
     "save_vector_style",
     "sections",
     "select_by_location",
@@ -375,6 +376,17 @@ def save_project_picture(
     bookmark: str | None = None,
     view: int | None = None,
 ) -> tuple[bool, list[str]]: ...
+def save_project_tiles(
+    project: _Project,
+    result: str,
+    levels: tuple[int, int] | None,
+    format: str,
+    quality: int | None,
+    is_double: bool,
+    theme: str | None,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> tuple[list[tuple[int, int]], int, tuple[float, float, float, float], bool, list[str]]: ...
 def print_project(
     project: _Project,
     layout: str,

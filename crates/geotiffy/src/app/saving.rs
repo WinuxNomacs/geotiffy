@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use geotiffy_core::{
-    Area, Basemap, Crs, Decorations, Drawn, LineFile, Measures, PROJECT_ENDING, Picture,
-    PlacedFeatures, PlacedRaster, RasterFormat, STYLE_SUFFIX, Service, Shade, Style, Tiles,
-    VectorStyle, draw_map,
+    Area, Basemap, Crs, Decorations, Drawn, LineFile, MBTILES_ENDING, Measures, PROJECT_ENDING,
+    Picture, PlacedFeatures, PlacedRaster, RasterFormat, STYLE_SUFFIX, Service, Shade, Style,
+    Tiles, VectorStyle, draw_map,
 };
 
 use super::downloads::SharedWeb;
@@ -112,6 +112,19 @@ pub fn lines_name(chosen: PathBuf, kind: LineFile) -> (PathBuf, bool) {
         .copied()
         .collect();
     with_ending(chosen, &known, &format!(".{}", kind.endings()[0]))
+}
+
+/// The same for map tiles in one file.
+pub fn mbtiles_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &[MBTILES_ENDING], &format!(".{MBTILES_ENDING}"))
+}
+
+/// The name for a folder of map tiles. The ending of the one file would make that of it.
+pub fn folder_name(chosen: PathBuf) -> PathBuf {
+    match geotiffy_core::is_one_file(&chosen) {
+        true => chosen.with_extension(""),
+        false => chosen,
+    }
 }
 
 /// The same for a drawing.

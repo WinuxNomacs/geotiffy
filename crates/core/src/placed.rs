@@ -129,7 +129,16 @@ impl PlacedRaster {
     /// Places a raster on a map. One without a coordinate system, or on a map without one, lies at its own coordinates,
     /// and one that has no position at all has its top left corner at 0, 0 and pixels of size 1.
     pub fn new(raster: Raster, map: Option<&Crs>) -> Result<Self> {
-        let (to_map, to_raster) = match (&raster.info().crs, map) {
+        PlacedRaster::assuming(raster, None, map)
+    }
+
+    /// The same, where a raster without a coordinate system is taken to be in the `assumed` one.
+    pub(crate) fn assuming(
+        raster: Raster,
+        assumed: Option<&Crs>,
+        map: Option<&Crs>,
+    ) -> Result<Self> {
+        let (to_map, to_raster) = match (raster.info().crs.as_ref().or(assumed), map) {
             (Some(own), Some(map)) => (
                 Conversion::between(own, map)?,
                 Conversion::between(map, own)?,

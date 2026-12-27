@@ -922,3 +922,64 @@ def test_mistakes_in_shading_are_refused(hills, tmp_path):
         with pytest.raises(geotiffy.Error, match=message):
             geotiffy.Project(project).save(path)
     assert not path.exists()
+
+
+def test_map_tiles_are_a_folder_or_one_file_that_lies_where_the_map_is(tiles, hills, tmp_path):
+    raster = geotiffy.open(hills)
+    told = []
+    made = raster.save_tiles(tmp_path / "web", levels=(12, 14), progress=told.append)
+    assert set(made.levels) <= {12, 13, 14} and 14 in made.levels
+    files = list((tmp_path / "web").glob("*/*/*.png"))
+    assert made.count == len(files) == sum(made.levels.values())
+    assert made.size == sum(file.stat().st_size for file in files)
+    assert told == sorted(told) and told[-1] > 0.9
+    about = json.loads((tmp_path / "web" / "tiles.json").read_text())
+    assert about["bounds"] == list(made.bounds)
+    with geotiffy.open(files[0]) as tile:
+        assert (tile.width, tile.height) == (256, 256)
+
+    # The same place in one file, of which the basemap is left out.
+    project = geotiffy.Project([geotiffy.Layer(hills), geotiffy.Layer(basemap=service(tiles))])
+    path = tmp_path / "web.mbtiles"
+    with pytest.warns(geotiffy.IncompletePicture, match="the basemap Mine is left out"):
+        made = project.save_tiles(path, levels=14, format="webp", quality=70, tile_size=512)
+    assert not tiles.asked
+    with geotiffy.open(path) as one:
+        assert (one.format, one.bands[0].block_size) == ("MBTiles", (512, 512))
+        place = [one.bounds.west, one.bounds.south, one.bounds.east, one.bounds.north]
+        area = raster.crs and geotiffy.open(hills).picture(200, area=tuple(place), crs=3857)
+        same = one.picture(200, area=tuple(place), crs=3857)
+        assert np.mean(np.abs(area.astype(int) - same.astype(int))) < 6
+
+    with pytest.raises(geotiffy.Error, match="holds files already"):
+        raster.save_tiles(tmp_path / "web", levels=12, overwrite=True)
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.save_tiles(path)
+    with pytest.raises(geotiffy.Error, match="png, jpeg or webp"):
+        raster.save_tiles(tmp_path / "no", format="gif")
+    with pytest.raises(ValueError, match="256 or 512"):
+        raster.save_tiles(tmp_path / "no", tile_size=300)
+    with pytest.raises(ValueError, match="levels go from 0 to 22"):
+        raster.save_tiles(tmp_path / "no", levels=300)
+
+    def stop(done):
+        raise KeyError("enough")
+
+    with pytest.raises(KeyError):
+        raster.save_tiles(tmp_path / "no", progress=stop)
+    assert not (tmp_path / "no").exists()
+    assert names(tmp_path) == sorted([hills.name, "web", "web.mbtiles"])
+
+
+def test_the_tiles_of_points_and_of_a_theme_show_what_those_do(hills, tmp_path):
+    (tmp_path / "points.csv").write_text("x,y\n9.0,52.0\n9.001,52.001\n")
+    points = geotiffy.open_points(tmp_path / "points.csv", crs=4326)
+    made = points.save_tiles(tmp_path / "points", levels=15, style=geotiffy.VectorStyle("#ff0000"))
+    assert made.count >= 1 and 8.99 < made.bounds.west < 9 and 52.001 < made.bounds.north < 52.01
+
+    layer = geotiffy.Layer(hills, visible=False)
+    shown = geotiffy.Theme({layer: geotiffy.ThemeLayer()})
+    project = geotiffy.Project([layer], themes={"Shown": shown})
+    with pytest.raises(geotiffy.Error, match="no layer that tiles can be made of"):
+        project.save_tiles(tmp_path / "no", levels=12)
+    assert project.save_tiles(tmp_path / "yes", levels=12, theme="Shown").count >= 1
