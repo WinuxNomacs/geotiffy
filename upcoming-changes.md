@@ -27,8 +27,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. [Part 6](#plan-of-part-6-the-review-of-the-whole-drafted-2026-12-27), the review of the whole interface, is done and merged the same day, which ends this phase. Code: `app/look.rs`, `app/keyboard.rs`, `app/settings_page.rs`; tests: `app/tests/every_stop.rs`, `keyboard.rs`, `settings.rs`.
 6. ~~More formats~~ ([plan](#planning-more-formats), agreed on 2026-12-26): done on 2026-12-27. Parts 1 to 3 are WebP, JPEG 2000 and JPEG XL, saving as other formats and XYZ
    text; part 4 is map tiles and opening MBTiles ([results](#results-of-part-4-map-tiles-and-mbtiles)). Part 5, the conversions, is moved to after the release.
-7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
-   only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
+7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
+   sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
+   and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
 8. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
 9. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
 10. The review before the release, and 0.2.0.
@@ -431,7 +432,7 @@ So comparing surveys is in two phases. Swipe and `compare` need neither piece, a
 
 ## Planning: height systems
 
-**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. All three parts are built; the last checks before the merge are running.
+**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. All three parts are done and merged.
 
 **What was found (2026-12-27)**
 
