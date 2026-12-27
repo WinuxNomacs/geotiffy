@@ -7,10 +7,10 @@ try {
   Start-Sleep -Seconds 3
   $name=[IO.Path]::GetFileNameWithoutExtension($File)
   $null=Press 'File'; $null=Press 'Settings'; Start-Sleep 1
-  Choose 'Theme:' 'Light'; Start-Sleep 1; Choose 'Size:' '125%'; Start-Sleep 1; [Shot]::Save($h,"$Out\look-settings.png"); $null=Press 'Close'; Start-Sleep 1
+  Choose 'Theme:' 'Light'; Start-Sleep 1; Choose 'Size:' '125 %'; Start-Sleep 1; [Shot]::Save($h,"$Out\look-settings.png"); $null=Press 'Close'; Start-Sleep 1
   $null=Press "Style of $name"; Start-Sleep 2
   ClickOn (Find 'Colour of the layer'); Start-Sleep 1; [Shot]::Save($h,"$Out\look-picker.png"); [Shot]::Key($h,0x1B); Start-Sleep 1
-  $passed=@(); for($i=0;$i -lt 60;$i++){ [Shot]::Key($h,0x09); Start-Sleep -Milliseconds 80; $now=Focused; $passed+=$now; if($now -eq 'Map'){break} }
+  $passed=@(); for($i=0;$i -lt 60;$i++){ [Shot]::Key($h,0x09); Start-Sleep -Milliseconds 500; $now=Focused; $passed+=$now; if($now -eq 'Map'){break} }
   "tab: $($passed -join ' | ')"; [Shot]::Save($h,"$Out\look-ring.png")
   [Shot]::Size($h,900,700); Start-Sleep 2; [Shot]::Save($h,"$Out\look-narrow.png")
   $p.CloseMainWindow()|Out-Null; if(-not $p.WaitForExit(6000)){ throw 'it did not close' }; 'first exit code 0x{0:X}' -f $p.ExitCode
