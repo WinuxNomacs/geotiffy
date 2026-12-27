@@ -431,7 +431,7 @@ So comparing surveys is in two phases. Swipe and `compare` need neither piece, a
 
 ## Planning: height systems
 
-**Drafted on 2026-12-27** (branch `height-systems`); nothing is built yet, and the user's decisions are open.
+**Drafted on 2026-12-27** (branch `height-systems`); with the user's three decisions of the same day. Part 1 is being built.
 
 **What was found (2026-12-27)**
 
@@ -461,8 +461,12 @@ So comparing surveys is in two phases. Swipe and `compare` need neither piece, a
 **Parts:** 1. the engine: models, height systems, converting a surface; tests against PROJ. 2. `geotiffy` and Python. 3. The window, and the jobs that
 compare heights.
 
-**Open decisions (the user's):** which models are inside the program; what a comparison does when two files name different height systems; whether layers of points
-are converted too.
+**Decided by the user (2026-12-27)**
+
+- **Models:** the world's EGM2008 is inside, packed. A country's model is downloaded once from PROJ's server when the user agrees to it, checked, and kept.
+- **Two files that name different height systems:** "Check accuracy", "Compare two surveys" and "Check against points" warn, name both systems, and offer
+  "Convert the heights". Nothing is converted before that is pressed, and the report says what was.
+- **"Convert heights"** works on surfaces, and on layers of points with their height in the shape or in a column.
 
 ## Planning: more formats
 
