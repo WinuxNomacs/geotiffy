@@ -33,6 +33,9 @@ pub enum PolygonsFor {
 
 /// What the user asked for. Done once the panels are drawn.
 pub enum Action {
+    /// Asks for files to put on the map.
+    OpenFiles,
+    StartJob(super::guide::SurveyJob),
     ZoomTo(LayerId),
     ActualSize(LayerId),
     AboutFile(LayerId),

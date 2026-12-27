@@ -24,7 +24,7 @@ try {
   Start-Sleep -Seconds 3
   switch($Job){
     'accuracy' { Tool 'may' 'Check against points'; P 'Save as CSV'; Name-It 'Save as CSV' 'result' }
-    'stockpiles' { Tool 'site' 'Volume'; C 'Within:' 'The polygons of a layer'; C 'Names:' 'name'; F 'Density:' '1.6'; P 'Measure' 3; P 'Save report'; Name-It 'Save report' 'result' }
+    'stockpiles' { P 'Jobs'; [Shot]::Save($h,"$Out\jobs.png"); P 'Measure stockpiles' 2; [Shot]::Save($h,"$Out\asked.png"); F 'Density:' '1.6'; P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }
     'change' {
       Tool 'june' 'Cut and fill'; P 'Measure' 3; [Shot]::Save($h,"$Out\shifted.png")
       C 'Tool:' 'Line up'; Start-Sleep 3; P 'Write to a file'; Name-It 'Write to a file' 'lined-up' 5

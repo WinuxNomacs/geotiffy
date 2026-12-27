@@ -815,6 +815,7 @@ fn in_a_narrow_window_every_button_of_the_toolbar_can_be_seen_and_its_menus_hold
     let mut last: Option<egui::Rect> = None;
     for button in [
         "File",
+        "Jobs",
         "Zoom to all",
         "Back",
         "Forward",

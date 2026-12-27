@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and part 2, the panel "Job", is next): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is built, for the user to try before the other jobs): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1263,7 +1263,7 @@ in this part.
 ## Planning: the interface, built around surveyors' jobs
 
 Drafted 2026-12-26, on branch `surveyor-plan`. It takes the place of "A review of the whole interface" (the user, 2026-12-22), and gives it an
-aim: a drone surveyor finishes the usual jobs without a manual. Part 1 is built.
+aim: a drone surveyor finishes the usual jobs without a manual. Parts 1 and 2 are built.
 
 ### The six jobs
 
@@ -1348,8 +1348,6 @@ tests in `app/tests/choosing.rs`, `tool_list.rs`, `map.rs` and `designer.rs`. Wh
 - Checked: 1727 tests on Windows; on Linux (el9) 1723 and 274 in Python, before that last fix; every job in the real window on Windows.
 - Seen, not changed: the button that copies a colour in egui's colour picker shows a symbol that the font lacks. For part 6.
 
-Next is part 2, the panel "Job" with "Measure stockpiles".
-
 The draft above was checked against the code on 2026-12-26: its counts hold (28 tools, all under a heading; 16 entries in the menu of a raster).
 No decision is open for this part.
 
@@ -1390,6 +1388,26 @@ tool under exactly one heading; the whole by keyboard; a window 800 wide, where 
 
 **To mind for part 3:** a report on accuracy would state height differences between a surface and points that may not have the same zero. Until "Height systems"
 is built, the report says which systems the two files name, or that they name none.
+
+### Plan of part 2: the panel "Job", with "Measure stockpiles" (2026-12-26)
+
+**Built on 2026-12-26** (branch `surveyor-interface-2`): `app/guide.rs` (the jobs, and steps for any of them), `guide/stockpiles.rs`, and
+`summing/piles.rs`; tests in `app/tests/guide.rs`. **The user tries it before the other jobs are built.**
+
+- **"Jobs"** beside "File" on the toolbar, and on the empty map. Only jobs that are built are offered: so far one.
+- **Steps:** 1 "The surface", 2 "The piles", 3 "How to measure them", 4 "The report". The first without an answer is open, the ones before it are
+  folded with their answers and can be opened again. A step that is changed asks those after it again: numbers show only while they are
+  those of the answers above them.
+- **What is not asked:** the surface when one layer shows heights (photos and classes do not count), and the piles when one layer has polygons. With several
+  the step asks. A file opened from a step is its answer.
+- **What is asked:** the density, which may stay empty. The base (the plane through each outline) and the column of the names (the one called "name")
+  are under "More".
+- **One state with the tool "Volume":** the job fills in the same fields, so it cannot give other numbers. So "Job" and "Analyse" are never open
+  together: opening one closes the other, and each finds what the other left.
+- In the real window, from the layers on the map to the report: **4 clicks and 1 field, from 10 and 1.**
+
+To ask the user after the trial: whether the steps read well, whether "Results" on the left and the total in the job are one too many, and
+whether several piles should be drawn on the map in the job (today one, as in the tool; more come from a layer of polygons).
 
 ### How it is judged
 

@@ -404,7 +404,7 @@ pub struct Analysing {
     tool: Tool,
     tools: ToolList,
     /// For the tools that look at one layer.
-    pick: Pick,
+    pub pick: Pick,
     /// Whether a layer has a place in the profile. Those that the map shows in colours for heights do until the user says
     /// otherwise.
     wanted: HashMap<LayerId, bool>,
@@ -465,6 +465,17 @@ impl Analysing {
         self.pixeling.distance_layer = Some(layer);
         if !self.tool.takes_rasters() {
             self.tool = Tool::default();
+        }
+    }
+
+    /// Takes the tool "Volume", for the job that is made of it.
+    pub fn measure_volumes(&mut self) {
+        if self.tool != Tool::Volume {
+            self.stop_drawing();
+            self.computing.making.rest();
+            self.viewing.rest();
+            self.flowing.rest();
+            self.tool = Tool::Volume;
         }
     }
 

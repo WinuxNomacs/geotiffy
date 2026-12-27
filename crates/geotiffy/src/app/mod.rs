@@ -18,6 +18,7 @@ mod feature_editing;
 mod file_layers;
 mod files;
 mod flowing;
+mod guide;
 mod handles;
 #[cfg(windows)]
 mod helper_window;
@@ -383,6 +384,10 @@ struct App {
     styling: Styling,
     exporting: Exporting,
     analysing: Analysing,
+    /// The jobs of the panel "Job".
+    guide: guide::Guide,
+    /// The job that the user has just chosen on the toolbar or the empty map, which are drawn without the panels at hand.
+    starting: Option<guide::SurveyJob>,
     editing: Editor,
     /// What the user is asked about, since it would lose edits that are not saved.
     question: Option<Leaving>,
@@ -487,7 +492,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 11;
+const PANELS: usize = 12;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -500,6 +505,7 @@ const TABLE: usize = 7;
 const BOOKMARKS: usize = 8;
 const WHOLE_MAP: usize = 9;
 const DECORATIONS: usize = 10;
+const JOB: usize = 11;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -640,12 +646,15 @@ impl App {
                 Panel::closed("Bookmarks"),
                 Panel::closed("Whole map"),
                 Panel::closed("Decorations"),
+                Panel::closed("Job"),
             ],
             panels_open: [false; PANELS],
             toggling: None,
             styling: Styling::default(),
             exporting: Exporting::new(),
             analysing: Analysing::new(),
+            guide: guide::Guide::new(),
+            starting: None,
             editing: Editor::new(),
             question: None,
             after_saving: None,
@@ -750,6 +759,10 @@ impl App {
         if let Some(index) = self.toggling.take() {
             self.panels[index].is_open = !self.panels[index].is_open;
         }
+        if let Some(job) = self.starting.take() {
+            self.start_job(job);
+            context.request_repaint();
+        }
         match self.panels[LAYERS].chosen.take() {
             Some((0, chosen)) => {
                 self.choose_basemap(chosen);
@@ -808,10 +821,30 @@ impl App {
         !self.drawing_other && !self.had_keys && context.memory(|memory| memory.focused().is_none())
     }
 
+    /// The panels "Analyse" and "Job" use the same tools, so only one of them is open.
+    fn open_analysis(&mut self) {
+        self.panels[ANALYSE].is_open = true;
+        self.panels[JOB].is_open = false;
+    }
+
+    fn start_job(&mut self, job: guide::SurveyJob) {
+        self.guide.start(job);
+        self.panels[JOB].is_open = true;
+        for panel in [ANALYSE, CHART] {
+            self.panels[panel].is_open = false;
+        }
+        // Jobs work on the map.
+        self.designer.is_open = false;
+    }
+
     /// Chooses a layer that the user opened. Those of a project come one by one, and none of them is meant.
     fn choose_opened(&mut self, layer: LayerId) {
         if self.opening_layer.is_none() {
             self.chosen = Some(layer);
+            let mut layers = self.map.layers().iter();
+            let is_raster =
+                layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
+            self.guide.opened(layer, is_raster);
         }
     }
 
@@ -884,6 +917,18 @@ impl App {
                 }
                 return;
             }
+            JOB => {
+                let rasters = candidates(&self.map, &self.shown);
+                let polygons = polygon_layers(&self.map, &self.vectors);
+                let around = Around {
+                    map: self.map.crs(),
+                    view: self.here.view.map(|view| view.area(self.here.canvas)),
+                    polygons: &polygons,
+                    points: &[],
+                    rasters: &rasters,
+                };
+                return (self.guide).show(ui, &mut self.analysing, around, actions);
+            }
             EDIT => return self.show_editor(ui, actions),
             BOOKMARKS => return self.show_bookmarks(ui),
             WHOLE_MAP => return self.show_whole_map(ui),
@@ -941,7 +986,7 @@ impl App {
 
     /// Whether a panel is open that shows what the analysis finds.
     fn is_analysing(&self) -> bool {
-        self.panels_open[ANALYSE] || self.panels_open[CHART]
+        self.panels_open[ANALYSE] || self.panels_open[JOB] || self.panels_open[CHART]
     }
 
     fn show_results(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -1830,7 +1875,7 @@ impl App {
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),
             Action::ShowAnalysis(layer) if self.vectors.contains_key(&layer) => {
                 self.analysing.choose_features(layer);
-                self.panels[ANALYSE].is_open = true;
+                self.open_analysis();
                 self.panels[CHART].is_open = false;
             }
             Action::MakeShapes(layer, recipe, only_selected) => {
@@ -1853,9 +1898,11 @@ impl App {
             }
             Action::ShowAnalysis(layer) => {
                 self.analysing.choose(layer);
-                self.panels[ANALYSE].is_open = true;
+                self.open_analysis();
                 self.panels[CHART].is_open |= self.analysing.has_chart();
             }
+            Action::OpenFiles => self.ask_for_files(context, frame),
+            Action::StartJob(job) => self.start_job(job),
             Action::Compare(left, right) => self.compare(left, right),
             Action::ShowChart(is_open) => self.panels[CHART].is_open = is_open,
             Action::Draw => {

@@ -177,6 +177,28 @@ pub struct PolygonChoice {
     reading: Option<LayerKey>,
 }
 
+/// Why the polygons of a layer are not there.
+pub enum Unread {
+    Reading,
+    Unusable(String),
+}
+
+impl Unread {
+    /// Says so, and returns what is missing.
+    pub fn show(self, ui: &mut Ui) -> &'static str {
+        match self {
+            Unread::Reading => {
+                ui.spinner();
+                "Its polygons are being read"
+            }
+            Unread::Unusable(problem) => {
+                warning(ui, &format!("Its polygons cannot be used: {problem}"));
+                "Choose another layer"
+            }
+        }
+    }
+}
+
 impl PolygonChoice {
     /// The polygons of the layer that is chosen, once they are read.
     pub fn of_layer(&self) -> Option<&Polygons> {
@@ -247,23 +269,33 @@ impl PolygonChoice {
         let Some(layer) = chosen(self.layer) else {
             return Err("There is no layer with polygons on the map");
         };
-        let key = layer.key();
-        match &self.read {
-            Some((read, Ok(polygons))) if *read == key => {
+        match self.read_layer(purpose, layer, actions) {
+            Ok(polygons) => {
                 left_out(ui, polygons.left_out);
                 Ok(polygons)
             }
-            Some((read, Err(problem))) if *read == key => {
-                warning(ui, &format!("Its polygons cannot be used: {problem}"));
-                Err("Choose another layer")
-            }
+            Err(unread) => Err(unread.show(ui)),
+        }
+    }
+
+    /// Chooses a layer and has its polygons read, unless they are.
+    pub fn read_layer(
+        &mut self,
+        purpose: PolygonsFor,
+        layer: &PolygonLayer,
+        actions: &mut Vec<Action>,
+    ) -> Result<&Polygons, Unread> {
+        self.layer = Some(layer.layer);
+        let key = layer.key();
+        match &self.read {
+            Some((read, Ok(polygons))) if *read == key => Ok(polygons),
+            Some((read, Err(problem))) if *read == key => Err(Unread::Unusable(problem.clone())),
             _ => {
                 if self.reading.as_ref() != Some(&key) {
                     self.reading = Some(key);
                     actions.push(Action::ReadPolygons(purpose, layer.clone()));
                 }
-                ui.spinner();
-                Err("Its polygons are being read")
+                Err(Unread::Reading)
             }
         }
     }

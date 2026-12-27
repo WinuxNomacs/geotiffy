@@ -143,6 +143,10 @@ renamed and made see-through. Layers in other coordinate systems are placed wher
 A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
+"Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map. The first is
+"Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or one drawn on the map), and a density where tonnes are
+wanted, which end in a report to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
+
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
 the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
