@@ -22,7 +22,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is built, for the user to try before the other jobs): the review of the whole interface
+5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; next is [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26)): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). **Next.**
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
@@ -1406,8 +1406,33 @@ is built, the report says which systems the two files name, or that they name no
   together: opening one closes the other, and each finds what the other left.
 - In the real window, from the layers on the map to the report: **4 clicks and 1 field, from 10 and 1.**
 
-To ask the user after the trial: whether the steps read well, whether "Results" on the left and the total in the job are one too many, and
-whether several piles should be drawn on the map in the job (today one, as in the tool; more come from a layer of polygons).
+**The user's answers after the trial (2026-12-26):** the steps read well; "Results" beside the total stays as it is; and "a job should allow you to
+draw several different areas/piles that are related to the job, as one job may have 12 piles of material".
+
+**Several piles drawn** (branch `stockpiles-several-piles`, 2026-12-26): `app/areas.rs`, `Outlines::save` in the core; tests in `app/tests/guide.rs`,
+`analysing.rs` and `core/tests/zones.rs`.
+- "Draw on the map" goes on with the next outline after each, until "Done", Escape or another step. Each has a name that can be changed ("Pile 1"),
+  shown on the map, and "Remove". One that crosses itself is not kept, and the others stay.
+- One list for the job and for the tools "Volume", "Zones" and "Line up", which took one outline before.
+- "Save as a layer" writes them with their names; the layer then takes their place, and its corners can be changed with "Edit". Until then
+  they are lost when Geotiffy closes, which the panel says. They are not kept in projects.
+
+### Plan of part 3: "Check accuracy" and "Compare two surveys" (2026-12-26)
+
+Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and `find_shift` (`change.rs`, `lineup.rs`), and `report.rs`.
+
+1. **Reports in the engine**, one HTML file each, as that of the stockpiles, also for the command line and Python:
+   - *Accuracy:* what was checked against what; the numbers (mean, standard deviation, RMSE, mean absolute, largest); what may explain them (the
+     hints); a picture of the surface with the points in the colours of their differences; a table of the points, the furthest first.
+   - *Change:* the two surveys; cut, fill and net, with their areas, and what was ignored; whether they look shifted; a picture of the change with
+     what its colours mean. With outlines, the same for each area, such as each part of a site.
+   - Both say which coordinate and height systems the files name, or that they name none. No verdict is given that was not asked for.
+2. **"Check accuracy":** 1 "The surface", 2 "The surveyed points", 3 "What is allowed" (a largest RMSE, may stay empty; with one the report says whether it is met),
+   4 "The report".
+3. **"Compare two surveys":** 1 "The later survey", 2 "The earlier survey", 3 "Do they line up?" (only when they look shifted: "Line them up" writes a
+   moved copy, used from there on, or "Leave them as they are"), 4 "What to ignore" (changes smaller than so much; areas, drawn or of a layer, or
+   everything), 5 "The report".
+4. As before, a job fills in the fields of its tool ("Check against points", "Cut and fill"), so both give the same numbers.
 
 ### How it is judged
 

@@ -149,6 +149,8 @@ pub enum Action {
     SaveSections(std::sync::Arc<super::sectioning::Found>),
     /// Asks where to write the report of the piles whose volumes were measured.
     SaveReport(std::sync::Arc<super::summing::Reported>),
+    /// Saves the outlines drawn on the map as a layer.
+    SaveOutlines,
 }
 
 /// The layer or group whose name is being changed, and the new name.

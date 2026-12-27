@@ -193,45 +193,118 @@ fn a_job_starts_on_an_empty_map_and_takes_the_files_opened_for_its_steps() {
     assert_eq!(names.unwrap().name(), "third");
 }
 
+fn draw(window: &mut Window, corners: &[(f32, f32)]) {
+    for &(x, y) in corners {
+        click_map(window, x, y);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(4);
+}
+
+const UPPER: [(f32, f32); 4] = [(-60.0, -70.0), (60.0, -70.0), (60.0, -30.0), (-60.0, -30.0)];
+const LOWER: [(f32, f32); 4] = [(-60.0, 10.0), (60.0, 10.0), (60.0, 50.0), (-60.0, 50.0)];
+
+/// The names of the piles that were measured.
+fn measured(window: &mut Window) -> Vec<String> {
+    let report = app(window).analysing.summing.report().unwrap();
+    let outlines = report.shapes.clone().outlines().unwrap();
+    outlines.list.into_iter().map(|it| it.name).collect()
+}
+
 #[test]
-fn a_job_measures_a_pile_drawn_on_the_map() {
+fn a_job_measures_several_piles_drawn_one_after_another() {
     let (_folder, path) = hills();
     let mut window = open(&[&path]);
     measure_stockpiles(&mut window);
     assert_eq!(open_step(&window), 2);
-    click(&mut window, "Draw one");
+    click(&mut window, "Draw on the map");
     assert!(app(&mut window).analysing.is_drawing());
-    assert!(!is_enabled(&window, "Draw one"));
-    for (x, y) in [(-60.0, -30.0), (60.0, -30.0), (60.0, 30.0), (-60.0, 30.0)] {
-        click_map(&mut window, x, y);
-    }
+    assert!(!is_enabled(&window, "Done"));
+    draw(&mut window, &UPPER);
+    // The next one can be drawn at once.
     assert_eq!(open_step(&window), 2);
-    window.key_press(Key::Enter);
-    window.run_steps(4);
-    assert_eq!(open_step(&window), 3);
-    click(&mut window, "Measure");
-    wait(&mut window, "the volume", is_quiet);
-    window.get_by_label_contains("1 pile: ");
-
-    // Drawn anew, the next step is at hand again.
-    click(&mut window, &step(2));
-    click(&mut window, "Draw again");
-    assert_eq!(open_step(&window), 2);
-    for (x, y) in [(-40.0, -30.0), (40.0, -30.0), (40.0, 30.0)] {
-        click_map(&mut window, x, y);
-    }
-    window.key_press(Key::Enter);
-    window.run_steps(4);
-    assert_eq!(open_step(&window), 3);
-
-    // An outline that crosses itself is none.
-    click(&mut window, &step(2));
-    click(&mut window, "Draw again");
-    for (x, y) in [(-60.0, -30.0), (60.0, 30.0), (60.0, -30.0), (-60.0, 30.0)] {
-        click_map(&mut window, x, y);
-    }
-    window.key_press(Key::Enter);
-    window.run_steps(4);
-    assert_eq!(open_step(&window), 2);
+    assert!(app(&mut window).analysing.is_drawing());
+    // An outline that crosses itself is none, and takes nothing from the others.
+    draw(
+        &mut window,
+        &[(-60.0, 10.0), (60.0, 50.0), (60.0, 10.0), (-60.0, 50.0)],
+    );
     window.get_by_label("The outline crosses itself. Draw it again.");
+    draw(&mut window, &[(-60.0, 10.0), (60.0, 50.0)]);
+    window.get_by_label("An outline takes three corners or more. Draw it again.");
+    draw(&mut window, &LOWER);
+    write_in(&mut window, "Name of Pile 2", "Gravel");
+    click(&mut window, "Done");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("2, drawn on the map");
+    assert!(!app(&mut window).analysing.is_drawing());
+    click(&mut window, "Measure");
+    wait(&mut window, "the volumes", is_quiet);
+    window.get_by_label_contains("2 piles: ");
+    assert_eq!(measured(&mut window), ["Pile 1", "Gravel"]);
+
+    // One more, and one less.
+    click(&mut window, &step(2));
+    click(&mut window, "Draw more");
+    assert_eq!(open_step(&window), 2);
+    click(&mut window, "Remove Pile 1");
+    draw(&mut window, &[(-60.0, 60.0), (60.0, 60.0), (0.0, 90.0)]);
+    assert!(!is_enabled(&window, &step(4)));
+    // Going on is as good as "Done".
+    click(&mut window, &step(3));
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 3);
+    assert!(!app(&mut window).analysing.is_drawing());
+    click(&mut window, "Measure");
+    wait(&mut window, "the volumes", is_quiet);
+    // The number of one that is gone is not given again.
+    assert_eq!(measured(&mut window), ["Gravel", "Pile 3"]);
+    // Going back while drawing is no "Done".
+    click(&mut window, &step(2));
+    click(&mut window, "Draw more");
+    click(&mut window, &step(1));
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 1);
+}
+
+#[test]
+fn piles_drawn_in_a_job_are_saved_as_a_layer_that_takes_their_place() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    measure_stockpiles(&mut window);
+    click(&mut window, "Draw on the map");
+    draw(&mut window, &UPPER);
+    draw(&mut window, &LOWER);
+    write_in(&mut window, "Name of Pile 2", "Gravel");
+    click(&mut window, "Done");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volumes", is_quiet);
+    let drawn = save_sums(&mut window, &folder.path().join("drawn.csv"));
+    window.get_by_label("Save the outlines as a layer");
+    let context = window.ctx.clone();
+    let save = |window: &mut Window, file: &Path| {
+        let chosen = file.to_owned();
+        app(window).save_outlines(&context, move || Ok(Some(chosen)));
+        wait(window, "the layer", is_quiet);
+    };
+    let file = folder.path().join("piles.gpkg");
+    save(&mut window, &file);
+    wait(&mut window, "the polygons", is_quiet);
+    assert!(app(&mut window).analysing.summing.areas.is_empty());
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("piles, 2 polygons");
+    click(&mut window, "Measure");
+    wait(&mut window, "the volumes", is_quiet);
+    assert_eq!(measured(&mut window), ["Pile 1", "Gravel"]);
+    let saved = save_sums(&mut window, &folder.path().join("saved.csv"));
+    assert_eq!(drawn, saved);
+
+    // Others are not written over a file of the map, and stay.
+    click(&mut window, &step(2));
+    click(&mut window, "Draw on the map");
+    draw(&mut window, &UPPER);
+    save(&mut window, &file);
+    window.get_by_label_contains("the map shows this file. Choose another name.");
+    assert_eq!(app(&mut window).analysing.summing.areas.len(), 1);
 }

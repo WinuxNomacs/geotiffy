@@ -200,6 +200,11 @@ impl Unread {
 }
 
 impl PolygonChoice {
+    /// Chooses a layer, whose polygons are read when they are shown.
+    pub fn choose(&mut self, layer: LayerId) {
+        self.layer = Some(layer);
+    }
+
     /// The polygons of the layer that is chosen, once they are read.
     pub fn of_layer(&self) -> Option<&Polygons> {
         match (&self.read, &self.reading) {

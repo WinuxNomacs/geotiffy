@@ -67,10 +67,7 @@ impl App {
         }
         let crs = self.map.crs().cloned();
         // No file that the map shows is replaced.
-        let rasters = (self.shown.values()).map(|shown| shown.file.path().to_owned());
-        let in_use: Vec<PathBuf> = rasters
-            .chain(self.vector_files().map(|(_, file)| file))
-            .collect();
+        let in_use = self.files_shown();
         self.making_layer = Some(Job::start(context, move || {
             let Some(chosen) = ask()? else {
                 return Ok(None);
@@ -86,6 +83,14 @@ impl App {
                 .map_err(|error| format!("{}.", sentence(&error.to_string())))?;
             Ok(Some(file))
         }));
+    }
+
+    /// The files of all layers.
+    pub(super) fn files_shown(&self) -> Vec<PathBuf> {
+        let rasters = (self.shown.values()).map(|shown| shown.file.path().to_owned());
+        rasters
+            .chain(self.vector_files().map(|(_, file)| file))
+            .collect()
     }
 
     /// Opens the new layer once it is made, to be edited.

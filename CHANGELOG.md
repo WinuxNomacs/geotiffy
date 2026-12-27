@@ -7,6 +7,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through "Measure stockpiles", from the surface and the outlines of the
   piles to a report with cubic metres and tonnes. It measures as the tool "Volume" does. More jobs are to follow.
+- **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
+  "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under
   its name instead of entries of its "..." menu. The panel "Style" follows the chosen layer. The toolbar is shorter: "Measure" is a menu with
   length and area, and "View" one with "Actual size", bookmarks, the small map of everything, decorations and the background. The list

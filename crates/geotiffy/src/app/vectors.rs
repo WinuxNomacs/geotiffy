@@ -268,6 +268,7 @@ impl App {
         };
         self.vectors.insert(layer, shown);
         self.refresh_vector(layer, opened, true, context);
+        self.follow_saved_outlines(layer, &path);
         let is_new = |file: &PathBuf| super::selection::is_same_file(file, &path);
         if let Some(at) = self.edit_when_opened.iter().position(is_new) {
             self.edit_when_opened.remove(at);

@@ -304,6 +304,9 @@ impl App {
         } else {
             self.use_escape(context, has_keys);
         }
+        if self.analysing.summing.settle_areas() {
+            context.request_repaint();
+        }
         if let Some(identified) = &self.identified {
             let scale = self.scale_now();
             let is_shown = |layer: LayerId| {
@@ -316,6 +319,11 @@ impl App {
         let ruler = self.ruler.as_ref().map(|(_, ruler)| ruler);
         self.here.measured = (self.here.measuring.as_ref().zip(ruler))
             .map(|(measuring, ruler)| measuring.measured(ruler, self.here.pointer));
+        if self.is_analysing()
+            && let Some(areas) = self.analysing.areas()
+        {
+            areas.draw(&painter, window, placing);
+        }
         for (drawing, is_open) in [
             (
                 self.exporting.making.drawing.as_ref(),

@@ -1,8 +1,8 @@
 # How many clicks and fields each of a surveyor's six jobs takes, from its layers on the map to the file handed over, as the window is.
-# Run from the repository root with -Job accuracy, stockpiles, change, ground, cad or page, and -Files the folder of make_jobs.py. Each
+# Run from the repository root with -Job accuracy, stockpiles, change, ground, cad or page (or drawn: stockpiles whose outlines are drawn), and -Files the folder of make_jobs.py. Each
 # job has a folder of its own as -Out, so that several can run at once. A choice from a list is two clicks. Naming the file is counted apart.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Files, [Parameter(Mandatory)][string]$Job)
-$File=(Resolve-Path "$Files\$Job.geotiffy").Path; $Out=(Resolve-Path $Out).Path
+$project=$Job; if($Job -eq 'drawn'){ $project='stockpiles' }; $File=(Resolve-Path "$Files\$project.geotiffy").Path; $Out=(Resolve-Path $Out).Path
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 $script:clicks=0; $script:fields=0; $script:named=0
 function P($n,$wait=1){ $null=Press $n; $script:clicks++; Start-Sleep -Milliseconds (700*$wait) }
@@ -25,6 +25,11 @@ try {
   switch($Job){
     'accuracy' { Tool 'may' 'Check against points'; P 'Save as CSV'; Name-It 'Save as CSV' 'result' }
     'stockpiles' { P 'Jobs'; [Shot]::Save($h,"$Out\jobs.png"); P 'Measure stockpiles' 2; [Shot]::Save($h,"$Out\asked.png"); F 'Density:' '1.6'; P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }
+    # Two piles, one after the other, then "Done".
+    'drawn' { P 'Jobs'; P 'Measure stockpiles' 2; P 'Step 2: The piles'; P 'Draw on the map'
+      foreach($left in 0.2,0.55){ foreach($at in @(@(0,0.3),@(0.2,0.3),@(0.2,0.6),@(0,0.6))){ $to=At ($left+$at[0]) $at[1]; M $to.X $to.Y; Start-Sleep -Milliseconds 700 }; [Shot]::Key($h,0x0D); $script:clicks++; Start-Sleep 1 }
+      [Shot]::Save($h,"$Out\drawn.png"); P 'Done'; F 'Density:' '1.6'; P 'Measure' 3; [Shot]::Save($h,"$Out\measured.png")
+      P 'Save the outlines as a layer'; Name-It 'Save the outlines' 'outlines'; [Shot]::Save($h,"$Out\saved.png"); P 'Measure' 3; P 'Save the report'; Name-It 'Save report' 'result' }
     'change' {
       Tool 'june' 'Cut and fill'; P 'Measure' 3; [Shot]::Save($h,"$Out\shifted.png")
       C 'Tool:' 'Line up'; Start-Sleep 3; P 'Write to a file'; Name-It 'Write to a file' 'lined-up' 5

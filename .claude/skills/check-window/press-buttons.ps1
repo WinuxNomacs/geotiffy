@@ -50,7 +50,7 @@ try {
   # The tool begins with drawing. Enter ends the outline: the two clicks of a double-click were sometimes lost.
   Choose 'Tool:' 'Volume'; Click 900 250; Click 1300 250; Click 1300 500; Click 900 500; [Shot]::Key($h,0x0D); Start-Sleep 1
   Press 'Measure'; Start-Sleep 1; [Shot]::Save($h,"$Out\volume.png")
-  Choose 'Tool:' 'Zones'; Choose 'Zones:' 'A drawn outline'; Press 'Sum up'; Start-Sleep 1; [Shot]::Save($h,"$Out\zones.png")
+  Choose 'Tool:' 'Zones'; Choose 'Zones:' 'Drawn outlines'; Press 'Sum up'; Start-Sleep 1; [Shot]::Save($h,"$Out\zones.png")
   Choose 'Tool:' 'Fill with water'; Click 1100 600; Start-Sleep 2; [Shot]::Save($h,"$Out\water.png")
   # A click keeps the eye there. It cannot follow the pointer from here: Windows says at once that the mouse has left the window.
   Choose 'Tool:' 'Viewshed'; Click 1100 600; Start-Sleep 3; [Shot]::Save($h,"$Out\viewshed.png")
