@@ -1,7 +1,7 @@
 //! The tools that sum up the values of a layer: counted values, zones, volumes and comparisons. They read every pixel, so they work on
 //! their own until they are done or stopped. Their numbers are in the panel with the results.
 
-use crate::app::keyboard::Following;
+use crate::app::keyboard::{Following, in_row};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +32,9 @@ use super::status::number_text;
 use super::styling::{band_name, choice, labelled};
 use super::water::{self, Asked, Filled};
 use changes::Compared;
+
+/// What two layers are needed for says so.
+const NO_OTHER: &str = "There is no other layer: open the other file too";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -822,7 +825,7 @@ impl Summing {
                 }
             },
         );
-        let other = other.ok_or("There is no other layer")?;
+        let other = other.ok_or(NO_OTHER)?;
         if let Some(missing) = missing {
             return Err(missing);
         }
@@ -893,7 +896,7 @@ impl Summing {
                     ui,
                     "The pixels with the same value are one zone. For classes and other whole numbers.",
                 ),
-                None => missing = Some("There is no other layer"),
+                None => missing = Some(NO_OTHER),
             }
         }
         if self.start_button(ui, Kind::Zones, missing) {
@@ -965,7 +968,7 @@ impl Summing {
             Against::Layer => {
                 let own = Some(subject.raster.layer());
                 let raster = self.other.chosen(rasters, own);
-                let raster = raster.ok_or("There is no other layer")?;
+                let raster = raster.ok_or(NO_OTHER)?;
                 let band = self.other.band(raster);
                 Ok((0.0, Some(Subject { raster, band })))
             }
@@ -1213,7 +1216,7 @@ impl Summing {
             text => (text.parse().ok()).filter(|it: &f64| it.is_finite() && *it >= 0.0),
         };
         let missing = match (second, tolerance) {
-            (None, _) => Some("There is no other layer"),
+            (None, _) => Some(NO_OTHER),
             (_, None) => Some("The tolerance is a number, 0 or more"),
             _ => None,
         };
@@ -1269,7 +1272,7 @@ impl Summing {
         let without = self.show_inside(ui, Outlined::Change, &ALL, around.polygons, actions);
         note_unit(ui, after);
         let surveys = before
-            .ok_or("There is no other layer")
+            .ok_or(NO_OTHER)
             .and_then(|before| Ok((self.surveys(after, before)?, before)));
         let missing = surveys.as_ref().err().copied().or(without);
         if self.start_button(ui, Kind::CutAndFill, missing)
@@ -2042,6 +2045,7 @@ fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
     }
     let titles = ["Number", "Change", "Area", "Volume", "Largest"];
     let height = ui.spacing().interact_size.y;
+    let list = ui.scope_id().with("rows of areas");
     egui::ScrollArea::both()
         .id_salt("changed areas")
         .max_height(height * 16.0)
@@ -2061,7 +2065,8 @@ fn show_areas(ui: &mut Ui, written: &AreasWritten, actions: &mut Vec<Action>) {
                             ui.end_row();
                             continue;
                         };
-                        let number = ui.link(changed.number.to_string());
+                        let number =
+                            in_row(ui, list, row, |ui| ui.link(changed.number.to_string()));
                         if number.on_hover_text("Shows this area on the map").clicked() {
                             actions.push(Action::ShowPlace(changed.bounds, written.crs.clone()));
                         }

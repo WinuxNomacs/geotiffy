@@ -190,3 +190,32 @@ fn a_panel_that_opens_among_those_folded_on_the_left_is_seen() {
     window.run_steps(4);
     assert!(window.query_by_label("Close the panel Export").is_some());
 }
+
+#[test]
+fn tab_goes_through_a_long_list_of_points_to_what_is_after_it() {
+    let (folder, path) = file(|path| {
+        test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0));
+    });
+    let points = folder.path().join("survey.geojson");
+    let names: Vec<String> = (1..=30).map(|number| format!("P{number}")).collect();
+    let survey: Vec<_> = (names.iter().enumerate())
+        .map(|(index, name)| {
+            let x = 500_105.0 + 10.0 * index as f64;
+            (&name[..], x, 4_982_795.0, 100.0)
+        })
+        .collect();
+    super::analysing::write_surveyed(&points, &survey);
+    let mut window = open(&[&path, &points]);
+    super::analysing::use_tool(&mut window, "map", "Check against points");
+    wait(&mut window, "the check", is_quiet);
+    window.set_size(vec2(1000.0, 500.0));
+    tab_to(&mut window, "Close the panel Analyse");
+    let mut passed = Vec::new();
+    while focused(&window) != "File" {
+        press(&mut window, Key::Tab);
+        assert_ne!(focused(&window), "", "after {passed:?}");
+        passed.push(focused(&window));
+    }
+    let count = passed.iter().filter(|name| names.contains(name)).count();
+    assert_eq!(count, 30, "{passed:?}");
+}

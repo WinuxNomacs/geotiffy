@@ -432,7 +432,8 @@ fn the_features_are_edited_in_the_table_and_saved_into_their_file() {
     window.run_steps(4);
     write_in(&mut window, "New name of the column", "remark");
     assert_eq!(column_names(&mut window), ["field", "remark", "letters"]);
-    window.get_by_label("Sort by letters").click_secondary();
+    // The button beside the title has the same menu.
+    window.get_by_label("Change the column letters").click();
     window.run_steps(4);
     click(&mut window, "Remove");
     wait(&mut window, "the column gone", is_quiet);
@@ -504,4 +505,15 @@ fn removing_a_layer_with_edits_of_its_features_asks_to_save_them_first() {
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(saved["features"][1]["properties"]["field"], "NORTH");
+}
+
+#[test]
+fn the_button_of_a_column_stays_beside_its_title() {
+    let (_folder, _path, mut window) = open_fields();
+    click(&mut window, "Edit");
+    let title = window.get_by_label("Sort by field").rect();
+    let button = window.get_by_label("Change the column field").rect();
+    assert!(title.contains_rect(button), "{button} in {title}");
+    let row = window.get_by_label("Feature 1").rect();
+    assert!(button.bottom() <= row.top(), "{button} over {row}");
 }

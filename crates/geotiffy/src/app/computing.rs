@@ -754,7 +754,7 @@ impl Computing {
                             let context = ui.ctx();
                             context.accesskit_node_builder(edit.id, |node| node.set_label(name));
                         }
-                        let button = ui.small_button("x").on_hover_text("Remove this row");
+                        let button = ui.small_button("×").on_hover_text("Remove this row");
                         panels::name(&button, &format!("Remove row {}", place + 1));
                         if button.clicked() {
                             removed = Some(place);

@@ -28,6 +28,9 @@ const ROW: f32 = 18.0;
 /// So many rows are seen at least. When there is no room for them, the panel scrolls.
 const LEAST_ROWS: f32 = 4.0;
 
+/// Of the button beside the title of a column while the features are edited.
+const MORE_WIDTH: f32 = 20.0;
+
 /// The width of the column with the numbers of the features.
 const NUMBERS: f32 = 56.0;
 
@@ -872,20 +875,38 @@ impl Table {
                         });
                         self.summarised = Some(column);
                     }
+                    let mut room = cell.shrink2(vec2(2.0, 0.0));
                     if let Some((layer, is_working)) = editing {
-                        if response.secondary_clicked() {
+                        // The same menu at a right click on the title, and behind a button that keys reach.
+                        let place = room.with_min_x(room.right() - MORE_WIDTH);
+                        room.max.x = place.left();
+                        // A child of its own takes no room from the rows below.
+                        let place = place.shrink2(vec2(0.0, 2.0));
+                        let mut beside = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt(("more", column))
+                                .max_rect(place),
+                        );
+                        beside.spacing_mut().button_padding.x = 2.0;
+                        let more = beside.put(place, egui::Button::new("...").small());
+                        name(&more, &format!("Change the column {title}"));
+                        if response.secondary_clicked() || more.clicked() {
                             self.typing.renaming = described.name.clone();
                         }
                         let typing = &mut self.typing;
-                        response.context_menu(|ui| {
+                        let mut show = |ui: &mut Ui| {
                             let step = column_menu(ui, column, &mut typing.renaming, is_working);
                             if let Some(step) = step {
                                 actions.push(Action::EditFeatures(layer, step));
                                 ui.close();
                             }
-                        });
+                        };
+                        response.context_menu(&mut show);
+                        egui::Popup::menu(&more)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .show(&mut show);
                     }
-                    let painter = ui.painter().with_clip_rect(cell.shrink2(vec2(2.0, 0.0)));
+                    let painter = ui.painter().with_clip_rect(room);
                     if response.hovered() {
                         painter.rect_filled(cell, 0.0, ui.visuals().widgets.hovered.weak_bg_fill);
                     }
@@ -1030,8 +1051,8 @@ impl Table {
         let columns = &features.info().columns;
         let widths: Vec<f32> = (0..columns.len())
             .map(|column| {
-                // With room for the mark of the column sorted by.
-                let title = measure(shown_name(&columns[column].name)) + 14.0;
+                // With room for the mark of the column sorted by, and for the button of its menu.
+                let title = measure(shown_name(&columns[column].name)) + 14.0 + MORE_WIDTH;
                 let entries = (rows.iter().take(MEASURED_ROWS))
                     .filter_map(|&row| entry_text(features, row, column))
                     .map(|(text, _)| measure(text));
@@ -1133,7 +1154,7 @@ impl Table {
             Some(Err(problem)) => warning(ui, problem),
             None if features.is_empty() => {}
             None => {
-                ui.weak("Double-click a cell to change it, or right-click the name of a column.");
+                ui.weak("Double-click a cell to change it, or press \"...\" beside the name of a column.");
             }
         }
     }

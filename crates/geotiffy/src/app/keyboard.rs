@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Context, Event, FocusDirection, Id, Key, Popup, ScrollArea, Ui, accesskit, scroll_area,
+    Context, Event, FocusDirection, Id, Key, Popup, ScrollArea, Ui, UiBuilder, accesskit,
+    scroll_area,
 };
 
 /// Frames until an area in another that both had to move has settled.
@@ -162,6 +163,13 @@ impl Following for ScrollArea {
             following(ui, |ui| add(ui, rows))
         })
     }
+}
+
+/// Shows what can get the focus in a row of a grid that has only the rows in sight. egui tells widgets apart by their place among those that
+/// are drawn, so it would lose the focus as soon as the list scrolls. `list` is an ID from outside the list.
+pub fn in_row<R>(ui: &mut Ui, list: Id, row: usize, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let own = UiBuilder::new().scope_id(list.with(row));
+    ui.scope_builder(own, add).inner
 }
 
 fn following<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {

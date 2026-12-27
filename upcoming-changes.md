@@ -1563,8 +1563,13 @@ All else is in reach by Tab, and Esc closes menus and "Settings".
 4. (built, 2026-12-27) "Settings", as decided above; egui keeps the theme and the size, and the page scrolls in a small window. The engine's errors name lengths in metres and feet,
    since they do not know what their reader measures in, and how accurate a conversion is follows "Units:". The symbol in the colour picker is only missing in the tests: the
    program takes it from the fonts of the system (to be seen in step 7).
-5. (next) The same look at the other tools, the later steps of the jobs, and 3D, and what it finds.
-6. Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
+5. (built, 2026-12-27) The same look at the 27 other tools, four more menus, the later steps of three jobs, the split map and 3D. It found, and what was done:
+   - Explanations in small letters were 9 points: 10.5 now. "Opacity" had no name beside its slider, and some questions were cut or read badly ("Where does it flow?").
+   - The focus was lost in a long list of checked points and of areas of change, since egui numbers rows by their place: each row has an ID of its own (`keyboard::in_row`).
+   - The bar below a narrow map drew its texts over each other: what has no room is left out, and the coordinate system takes at most half.
+   - Renaming and removing a column of "Table" needed a right click: "..." beside the title has the same menu. Changing one cell still takes a double-click; "Calculate" for
+     the selected features does it by keyboard.
+6. (next) Tests that stay: each place at 200% has a name for every stop of Tab, and shows what has the focus; contrasts in both themes.
 7. The README by job. The real window on Windows and Linux, then merge.
 
 ### How it is judged

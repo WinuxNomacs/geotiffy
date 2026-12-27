@@ -47,7 +47,7 @@ impl Ask {
 
     fn name(self) -> &'static str {
         match self {
-            Ask::Downhill => "Where does water from here go?",
+            Ask::Downhill => "Where does it flow?",
             Ask::DrainsTo => "What drains to here?",
             Ask::Files => "Make files",
         }

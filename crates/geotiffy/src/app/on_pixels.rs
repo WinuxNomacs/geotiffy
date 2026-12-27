@@ -588,7 +588,7 @@ impl Pixeling {
             "A raster of how many of the points of the layer lie around each pixel, per km², each counting less the farther it is.",
         );
         let rows = self.pick.selected(ui, chosen);
-        let weight = self.choose_weight(ui, &chosen.features, "None, each point counts once");
+        let weight = self.choose_weight(ui, &chosen.features, "None, each counts once");
         let suggested = self.suggested_radius(chosen, weight, rows.as_ref());
         // It is in the unit of the layer, and is rounded as it is shown.
         let grid = Grid::of(chosen.system.as_ref());
@@ -630,7 +630,7 @@ impl Pixeling {
             "A raster of the length of the lines of the layer within a radius of each pixel, in kilometres per km².",
         );
         let rows = self.pick.selected(ui, chosen);
-        let weight = self.choose_weight(ui, &chosen.features, "None, each line counts once");
+        let weight = self.choose_weight(ui, &chosen.features, "None, each counts once");
         let texts = (
             "type a distance",
             "How far around each pixel the lines are measured",

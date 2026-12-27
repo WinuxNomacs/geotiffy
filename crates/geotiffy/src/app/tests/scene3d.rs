@@ -1331,7 +1331,7 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     assert!(app(&mut window).here.scene.is_some());
 
     // The way of the water starts under the pointer on the ground.
-    choose(&mut window, "Ask:", "Where does water from here go?");
+    choose(&mut window, "Ask:", "Where does it flow?");
     window.hover_at(at);
     window.run_steps(3);
     wait(&mut window, "the way of the water", is_quiet);

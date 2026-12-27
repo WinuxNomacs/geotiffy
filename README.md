@@ -244,8 +244,8 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   that becomes a layer, as "Save as" in the menu of the layer does with all its features. What the format does not keep is said first:
   a GeoJSON holds longitudes and latitudes, a Shapefile one kind of shape, names of columns of 10 letters and texts of 254 bytes.
 - "Edit" under a vector layer edits its features: their shapes in the panel "Edit", their values in the panel "Table", which
-  share one undo. In the table, a double-click on a cell changes it, a right click on
-  the title of a column renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
+  share one undo. In the table, a double-click on a cell changes it, "..." beside
+  the title of a column (or a right click on it) renames or removes it, "Add column" adds one of texts, whole numbers or numbers, and "Calculate" puts in a column
   what an expression gives, for all features or the selected ones; a number into a column of whole numbers is rounded, and said so. "Undo",
   "Redo" (Ctrl+Z, Ctrl+Y) and "Save" (Ctrl+S) work as for rasters, and so do the questions before edits are lost. Saving writes into the
   file itself, in its own format: a GeoPackage, GeoJSON or Shapefile through GDAL, and a KML, KMZ, GPX, CSV or TXT file with all of its
@@ -351,7 +351,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
 - "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
   through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
   over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
-  drain, as a raster or as outlines. It also asks "Where does water from here go?": the way follows the pointer to where the water leaves
+  drain, as a raster or as outlines. It also asks "Where does it flow?": the way follows the pointer to where the water leaves
   the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
   here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
   file" writes either as a layer.

@@ -946,3 +946,36 @@ fn every_panel_at_a_side_can_be_seen() {
     let last = window.get_by_label("Close the panel Edit").rect();
     assert!(last.top() > 350.0, "{last}");
 }
+
+#[test]
+fn nothing_lies_over_anything_else_in_the_bar_below_a_narrow_map() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    let mut shown = Vec::new();
+    for width in [480.0, 683.0, 1000.0] {
+        window.set_size(vec2(width, 400.0));
+        window.run_steps(5);
+        let canvas = app(&mut window).here.canvas;
+        window.hover_at(canvas.center());
+        window.run_steps(3);
+        let mut places: Vec<egui::Rect> = window
+            .query_all(
+                egui_kittest::kittest::By::new().predicate(|node| node.bounding_box().is_some()),
+            )
+            .filter(|node| node.accesskit_node().children().next().is_none())
+            .map(|node| node.rect())
+            .filter(|place| place.top() > canvas.bottom() && place.width() > 12.0)
+            .filter(|place| place.width() < width - 40.0)
+            .collect();
+        places.sort_by(|one, other| one.left().total_cmp(&other.left()));
+        for pair in places.windows(2) {
+            assert!(
+                pair[0].right() <= pair[1].left() + 0.5,
+                "{width}: {places:?}"
+            );
+        }
+        shown.push(places.len());
+    }
+    // The scale and the coordinate system are always there, and the place in both systems when there is room.
+    assert!(shown[0] >= 2 && shown[2] == 4, "{shown:?}");
+}

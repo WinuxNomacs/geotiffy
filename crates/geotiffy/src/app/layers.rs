@@ -580,8 +580,9 @@ impl Panel<'_> {
         let mut percent = layer.opacity * 100.0;
         let slider = egui::Slider::new(&mut percent, 0.0..=100.0)
             .suffix(" %")
-            .fixed_decimals(0);
-        if ui.add(slider).on_hover_text("Opacity").changed() {
+            .fixed_decimals(0)
+            .text("Opacity");
+        if ui.add(slider).changed() {
             layer.opacity = percent / 100.0;
         }
         match &layer.data {

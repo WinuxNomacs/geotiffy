@@ -1161,7 +1161,7 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
     click(&mut window, "Remove from the map");
     window.run_steps(2);
     assert!(window.query_by_label("30199").is_none());
-    window.get_by_label("There is no other layer");
+    window.get_by_label("There is no other layer: open the other file too");
     assert!(!is_enabled(&window, "Sum up"));
 }
 
@@ -1475,7 +1475,7 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
     choose(&mut window, "Base:", "Lowest of the outline");
     assert_eq!(areas(&mut window), Some(1));
     choose(&mut window, "Base:", "Another layer");
-    window.get_by_label("There is no other layer");
+    window.get_by_label("There is no other layer: open the other file too");
     // The outline goes with the tool.
     choose(&mut window, "Tool:", "Histogram");
     assert_eq!(areas(&mut window), None);

@@ -2,13 +2,21 @@
 //! least 4.5 with what is behind it, and the edge of what can be pressed or typed in one of 3 (WCAG 2.2, 1.4.3 and 1.4.11).
 
 use eframe::egui::style::Visuals;
-use eframe::egui::{Color32, Context, Response, Stroke, Theme, Ui, WidgetText};
+use eframe::egui::{Color32, Context, Response, Stroke, TextStyle, Theme, Ui, WidgetText};
 use egui::theme::{DefaultStyle, StyleProvider};
 use egui::widget_style::{CheckboxStyle, StyleArgs, TextEditStyle};
 
+/// Of what explains, in points. That of egui is 9, beside 13 for the rest.
+const SMALL: f32 = 10.5;
+
 pub fn set(context: &Context) {
     for theme in [Theme::Dark, Theme::Light] {
-        context.style_mut_of(theme, |style| set_colours(&mut style.visuals));
+        context.style_mut_of(theme, |style| {
+            set_colours(&mut style.visuals);
+            if let Some(small) = style.text_styles.get_mut(&TextStyle::Small) {
+                small.size = SMALL;
+            }
+        });
     }
     context.replace_widget_theme::<CheckboxStyle>(Edged);
     context.replace_widget_theme::<TextEditStyle>(Edged);
