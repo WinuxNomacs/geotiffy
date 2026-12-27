@@ -90,6 +90,9 @@ pub enum Action {
     ChooseTable,
     /// Writes the file that a panel describes.
     Write(Maker),
+    /// Writes the marks that the job "Clean to bare ground" describes, to a file that is only kept until the window closes.
+    FindNotGround,
+    SetVisible(LayerId, bool),
     /// Adds a layer to the map that is worked out from others while it is drawn, with its name and the style that suits it.
     AddLive(Box<LiveOf>, String, Option<Box<Style>>),
     /// Keeps in the style of a layer that one of its bands plays a part of the light, which no other band plays then.

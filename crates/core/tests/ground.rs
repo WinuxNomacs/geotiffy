@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    ConvertOptions, Crs, GroundFilter, Named, Numbers, Raster, Task, Window, compute,
-    preview_computed,
+    BareGround, Change, ConvertOptions, Crs, Edit, Editing, GroundFilter, Named, Numbers, Raster,
+    Spot, Standing, TakenOff, Task, Under, Window, compute, preview_computed, write_bare_ground,
 };
 use tempfile::TempDir;
 
@@ -176,6 +176,188 @@ fn near_a_wall(x: usize, y: usize) -> bool {
             && within(top, bottom, y)
             && !(inside(left, right, x) && inside(top, bottom, y))
     })
+}
+
+const FILLED: BareGround = BareGround {
+    band: 1,
+    under: Under::Filled { smoothing: None },
+    overwrite: false,
+    record: false,
+};
+
+/// All heights of a file, from the top row down, and not a number where it has no data.
+fn heights(file: &Path) -> Vec<f64> {
+    let raster = Raster::open(file).unwrap();
+    let info = raster.info();
+    let (width, height) = (info.width, info.height);
+    let everything = Window {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    let nodata = info.bands[0].nodata;
+    let values = raster.read(1, everything, width, height).unwrap();
+    let is_empty = |value: f64| nodata.is_some_and(|nodata| value == nodata);
+    (values.into_iter())
+        .map(|value| if is_empty(value) { f64::NAN } else { value })
+        .collect()
+}
+
+#[test]
+fn bare_ground_is_the_surface_with_the_ground_around_where_a_corrected_mask_marks() {
+    let (_folder, at) = folder();
+    let (file, result) = (at("site.tif"), at("ground.tif"));
+    write_site(&file, SIZE, None, standing);
+    let (_made, mask) =
+        attempt(&file, GroundFilter::default(), &ConvertOptions::default()).unwrap();
+    // Corrected, and not saved: the first building is marked with its walls, and the tree is not to go.
+    let mut editing = Editing::new(&mask).unwrap();
+    let mut paint = |(left, top, right, bottom): (usize, usize, usize, usize), change| {
+        for (row, column) in (top..bottom).flat_map(|row| (left..right).map(move |it| (row, it))) {
+            let spot = Spot::Pixel { column, row };
+            let edit = Edit {
+                spot,
+                bands: Vec::new(),
+                change: Change::clone(&change),
+            };
+            editing.edit(&edit, &mut go_on).unwrap();
+        }
+    };
+    let around = (38, 28, 66, 32);
+    paint(around, Change::Values(vec![1.0]));
+    let tree = (100, 70, 120, 90);
+    paint(tree, Change::NoData);
+    let corrected = Raster::open_edited(&editing.view().unwrap()).unwrap();
+    let marked = marked(&corrected);
+
+    let surface = Raster::open(&file).unwrap();
+    let how = BareGround {
+        record: true,
+        ..FILLED
+    };
+    let taken_off = write_bare_ground(
+        &surface,
+        Standing::Marked(&corrected),
+        &how,
+        &result,
+        &mut go_on,
+    )
+    .unwrap();
+    let count = marked.iter().filter(|is| **is).count() as u64;
+    assert_eq!(
+        taken_off,
+        TakenOff {
+            pixels: count,
+            empty: 0
+        }
+    );
+    let (before, after) = (heights(&file), heights(&result));
+    for (index, is_marked) in marked.iter().enumerate() {
+        let (x, y) = (index % SIZE.0, index / SIZE.0);
+        let (before, after) = (before[index], after[index]);
+        match is_marked {
+            true => assert!((after - ground(x, y)).abs() < 1.0, "{x}, {y}: {after}"),
+            false => assert!(before == after || before.is_nan() && after.is_nan()),
+        }
+    }
+    assert!(marked[30 * SIZE.0 + 39] && !marked[80 * SIZE.0 + 110]);
+    let made = Raster::open(&result).unwrap().made_by().unwrap();
+    let said = format!("{:?}", made.settings);
+    assert!(said.contains("filled from the data around: the pixels that mask.tif marks, band 1"));
+}
+
+#[test]
+fn bare_ground_without_a_mask_is_that_of_what_is_found() {
+    let (_folder, at) = folder();
+    let file = at("site.tif");
+    write_site(&file, SIZE, None, standing);
+    let (_made, mask) =
+        attempt(&file, GroundFilter::default(), &ConvertOptions::default()).unwrap();
+    let surface = Raster::open(&file).unwrap();
+    let write = |standing, name: &str| {
+        let result = at(name);
+        let taken_off = write_bare_ground(&surface, standing, &FILLED, &result, &mut go_on);
+        taken_off.map(|it| (it, fs::read(&result).unwrap()))
+    };
+    let marked = write(Standing::Marked(&mask), "marked.tif").unwrap();
+    let found = write(Standing::Found(GroundFilter::default()), "found.tif").unwrap();
+    assert!(marked == found);
+    let steep = GroundFilter {
+        slope: 0.0,
+        ..Default::default()
+    };
+    let error = write(Standing::Found(steep), "no.tif")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("the slope of the ground"), "{error}");
+    assert!(!at("no.tif").exists());
+}
+
+/// What stands on the ground can be left without data, and is so where the ground is too far away to fill it from.
+#[test]
+fn ground_that_nobody_saw_has_no_data_and_not_the_height_of_what_stood_there() {
+    let (_folder, at) = folder();
+    let (file, mask) = (at("wood.tif"), at("mask.tif"));
+    // A wood across a strip of land. In its middle the ground is more than 1000 pixels away on both sides.
+    let size = (2200, 24);
+    let is_wood = |x: usize, _: usize| (50..2150).contains(&x);
+    let all = 2100 * 24;
+    let height = |x, y| if is_wood(x, y) { 25.0 } else { 5.0 };
+    test_files::write_heights(&file, size, CORNER, PIXEL, height);
+    test_files::write_heights(&mask, size, CORNER, PIXEL, |x, y| match is_wood(x, y) {
+        true => 1.0,
+        false => f32::NAN,
+    });
+    let open = |file: &Path| Raster::open(file).unwrap();
+    let (surface, marks) = (open(&file), open(&mask));
+    let write = |under, name: &str| {
+        let how = BareGround { under, ..FILLED };
+        let result = at(name);
+        let taken_off = write_bare_ground(
+            &surface,
+            Standing::Marked(&marks),
+            &how,
+            &result,
+            &mut go_on,
+        )
+        .unwrap();
+        (taken_off, heights(&result))
+    };
+    let (filled, heights) = write(Under::Filled { smoothing: None }, "filled.tif");
+    let empty = |heights: &[f64]| heights.iter().filter(|it| it.is_nan()).count() as u64;
+    assert_eq!(filled.pixels, all);
+    // Those 1001 pixels and more from both ends.
+    assert_eq!((filled.empty, empty(&heights)), (100 * 24, 100 * 24));
+    assert!((heights.iter()).all(|height| height.is_nan() || (height - 5.0).abs() < 1e-3));
+
+    let (left, heights) = write(Under::NoData, "empty.tif");
+    assert_eq!((left.pixels, left.empty), (all, all));
+    assert_eq!(empty(&heights), all);
+}
+
+#[test]
+fn bare_ground_never_replaces_the_surface_or_the_mask() {
+    let (_folder, at) = folder();
+    let (file, mask) = (at("site.tif"), at("mask.tif"));
+    write_site(&file, SIZE, None, standing);
+    let (made, marks) =
+        attempt(&file, GroundFilter::default(), &ConvertOptions::default()).unwrap();
+    fs::copy(&marks.info().path, &mask).unwrap();
+    drop((marks, made));
+    let (surface, marks) = (Raster::open(&file).unwrap(), Raster::open(&mask).unwrap());
+    let how = BareGround {
+        overwrite: true,
+        ..FILLED
+    };
+    for result in [&file, &mask, &at("./mask.tif")] {
+        let before = fs::read(result).unwrap();
+        let outcome =
+            write_bare_ground(&surface, Standing::Marked(&marks), &how, result, &mut go_on);
+        let error = outcome.unwrap_err().to_string();
+        assert!(error.contains("it is the file being read"), "{error}");
+        assert_eq!(fs::read(result).unwrap(), before);
+    }
 }
 
 #[test]

@@ -1136,7 +1136,7 @@ fn spikes_are_found_in_one_band() {
 }
 
 /// Drags on the map with a button, from one place to another, in steps.
-fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
+pub(super) fn drag_on_map(window: &mut Window, button: egui::PointerButton, from: Vec2, to: Vec2) {
     window.run_steps(30);
     let centre = app(window).here.canvas.center();
     let (from, to) = (centre + from, centre + to);

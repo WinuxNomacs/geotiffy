@@ -29,6 +29,7 @@ geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the opt
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
 geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
 geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--threshold METRES] [--scalar TIMES] [--cell METRES] [--band N] [--area ...] [--compression ...] [--overwrite] [--record]
+geotiffy ground surface.tif ground.tif [--not-ground mask.tif | --window METRES --slope PERCENT --threshold METRES --scalar TIMES --cell METRES] [--no-data | --smooth PIXELS] [--band N] [--overwrite] [--record]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -1048,15 +1049,36 @@ Pingel's own code and PDAL's `filters.smrf` do it:
   `--area` and `--polygons` keep a part, as in `convert`.
 - When nothing stands out, the command says so and writes nothing.
 - It is a suggestion. Something wider than twice the window is ground; a roof on ground near the slope allowed can keep a corner; the
-  low edge of a tree's crown can stay ground. Correct the mask with `edit` (or the brush of the window), then fill the pixels that it
-  marks to get the bare ground:
-
-```
-geotiffy not-ground dsm.tif mask.tif
-geotiffy edit dsm.tif ground.tif --marked-by mask.tif --fill
-```
+  low edge of a tree's crown can stay ground. Correct the mask with `edit` (or the brush of the window), then take off what it marks
+  with [`ground`](#ground).
 
 `--band`: counted from 1, which is the default.
+
+## ground
+
+Writes a surface to a new file without what stands on it, such as buildings and trees: the bare ground.
+
+```
+geotiffy ground dsm.tif ground.tif                          # takes off what not-ground marks
+
+geotiffy not-ground dsm.tif mask.tif                        # or with a mask that is corrected first
+geotiffy ground dsm.tif ground.tif --not-ground mask.tif
+```
+
+| Option | Meaning |
+|---|---|
+| `--not-ground FILE` | What stands on the ground: the pixels where the first band of this file has data other than 0, brought onto those of the surface |
+| `--window`, `--slope`, `--threshold`, `--scalar`, `--cell` | Without such a file, how it is found, as for [`not-ground`](#not-ground) |
+| `--no-data` | Leaves no data where something stood |
+| `--smooth PIXELS` | Smooths what is filled within so many pixels, and nothing else |
+| `--band N` | The band with the heights, counted from 1, which is the default |
+| `--record` | As for [`convert`](#convert) |
+
+- What is taken off gets the heights of the ground around, the nearer counting more, as `edit --fill` gives them. That is a guess at ground
+  that nobody saw, and no measurement.
+- Where the ground is more than 1000 pixels away, as in the middle of a large wood, there is no data, and the command says on how many
+  pixels.
+- The other pixels, the other bands, and how the file is stored stay as they are. The surface is only read.
 
 ## colours
 

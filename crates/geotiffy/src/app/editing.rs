@@ -162,6 +162,16 @@ pub struct Brush {
 }
 
 impl Brush {
+    /// `width` is in pixels of the layer's file.
+    pub fn new(layer: LayerId, width: f64, bands: Vec<usize>, change: Change) -> Brush {
+        Brush {
+            layer,
+            radius: width / 2.0,
+            bands,
+            change,
+        }
+    }
+
     /// The edit of a stroke along `line`, in the coordinates of the map.
     pub fn edit(&self, line: Vec<(f64, f64)>, map: Option<Crs>) -> Edit {
         Edit {
@@ -265,6 +275,8 @@ pub struct Editor {
     /// The width of the brush, in pixels of the file.
     size: f64,
     brush: Option<Brush>,
+    /// The brush of a job in the panel "Job", which paints although this panel is closed.
+    lent: Option<Brush>,
     /// What the brush is painting, in the coordinates of the map.
     pub stroke: Vec<(f64, f64)>,
     /// Strokes whose edits are not shown yet.
@@ -306,6 +318,7 @@ impl Editor {
             at_most: String::new(),
             size: 10.0,
             brush: None,
+            lent: None,
             stroke: Vec::new(),
             painted: Vec::new(),
             queued: Vec::new(),
@@ -371,9 +384,36 @@ impl Editor {
         }
     }
 
-    /// What a stroke on the map would change, if the brush is chosen in the panel and can paint.
+    /// What a stroke on the map would change, if the brush is chosen in the panel or a job and can paint.
     pub fn brush(&self) -> Option<&Brush> {
-        self.brush.as_ref().filter(|_| self.place == Where::Brush)
+        let own = self.brush.as_ref().filter(|_| self.place == Where::Brush);
+        self.lent.as_ref().or(own)
+    }
+
+    pub fn has_lent(&self) -> bool {
+        self.lent.is_some()
+    }
+
+    /// Lends the brush to a job, or takes it back.
+    pub fn lend(&mut self, brush: Option<Brush>) {
+        if brush.is_none() && self.lent.is_some() {
+            self.stroke.clear();
+            self.painted.clear();
+        }
+        self.lent = brush;
+    }
+
+    /// Whether it is known how the layer can be edited, so that steps can be taken.
+    pub fn has_begun(&self, layer: LayerId) -> bool {
+        self.edits.get(&layer).is_some_and(|it| it.known.is_some())
+    }
+
+    /// Whether something is being done with a layer, or waits.
+    pub fn is_working(&self, layer: LayerId) -> bool {
+        self.edits
+            .get(&layer)
+            .is_some_and(|it| it.working.is_some())
+            || self.queued.iter().any(|(other, ..)| *other == layer)
     }
 
     /// Nothing is known about the layer yet, not even that it cannot be edited.
@@ -646,37 +686,24 @@ impl Editor {
 
     /// The buttons for what has been done, and how far the current step is.
     fn show_saving(&mut self, ui: &mut Ui, layer: LayerId, actions: &mut Vec<Action>) {
-        let (can_undo, can_redo) = (self.can_undo(layer), self.can_redo(layer));
         let can_save = self.can_save(layer);
         let edits = &self.edits[&layer];
         let is_free = edits.editing.is_some();
         let context = ui.ctx().clone();
-        let keys = |modifiers, key| shortcut(&context, modifiers, key);
-        let undo = keys(Modifiers::COMMAND, Key::Z);
-        // On macOS, as other programs there; Ctrl+Y works too.
-        let redo = match context.os() {
-            egui::os::OperatingSystem::Mac => keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
-            _ => keys(Modifiers::COMMAND, Key::Y),
-        };
         let save_hint = format!(
             "Replaces the file, once the new one is complete and checked ({})",
-            keys(Modifiers::COMMAND, Key::S)
+            shortcut(&context, Modifiers::COMMAND, Key::S)
         );
         ui.horizontal_wrapped(|ui| {
+            self.show_undo(ui, layer, actions);
             let mut button = |text: &str, is_possible: bool, hint: &str, action: Action| {
                 let button = ui.add_enabled(is_possible, egui::Button::new(text));
                 if button.on_hover_text(hint).clicked() {
                     actions.push(action);
                 }
             };
-            let edit = |step| Action::Edit(layer, step);
-            button("Undo", can_undo, &undo, edit(Step::Undo));
-            button("Redo", can_redo, &redo, edit(Step::Redo));
-            let save = Step::Save {
-                keep_old: self.keep_old,
-                record: self.record,
-            };
-            button("Save", can_save, &save_hint, edit(save));
+            let save = Action::Edit(layer, self.saving_step());
+            button("Save", can_save, &save_hint, save);
             let hint = "Writes a new GeoTIFF file with the edits";
             button("Save as", is_free, hint, Action::SaveEditsAs(layer));
         });
@@ -704,6 +731,39 @@ impl Editor {
                 );
             }
         }
+        self.show_working(ui, layer);
+        if let Some(Ok(text)) = &self.edits[&layer].said {
+            note(ui, text);
+        }
+    }
+
+    /// The buttons "Undo" and "Redo".
+    pub fn show_undo(&self, ui: &mut Ui, layer: LayerId, actions: &mut Vec<Action>) {
+        let context = ui.ctx().clone();
+        let keys = |modifiers, key| shortcut(&context, modifiers, key);
+        // On macOS, as other programs there; Ctrl+Y works too.
+        let redo = match context.os() {
+            egui::os::OperatingSystem::Mac => keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
+            _ => keys(Modifiers::COMMAND, Key::Y),
+        };
+        let undo = keys(Modifiers::COMMAND, Key::Z);
+        let buttons = [
+            ("Undo", self.can_undo(layer), undo, Step::Undo),
+            ("Redo", self.can_redo(layer), redo, Step::Redo),
+        ];
+        for (text, is_possible, keys, step) in buttons {
+            let button = ui.add_enabled(is_possible, egui::Button::new(text));
+            if button.on_hover_text(keys).clicked() {
+                actions.push(Action::Edit(layer, step));
+            }
+        }
+    }
+
+    /// How far the current step of a layer is, or why the last one failed.
+    pub fn show_working(&self, ui: &mut Ui, layer: LayerId) {
+        let Some(edits) = self.edits.get(&layer) else {
+            return;
+        };
         if let Some(working) = &edits.working {
             let is_waiting = working.is_waiting.load(Ordering::Relaxed);
             note(
@@ -722,10 +782,8 @@ impl Editor {
                 ui.add(egui::ProgressBar::new(working.progress.done()).show_percentage());
             });
         }
-        match &edits.said {
-            Some(Ok(text)) => note(ui, text),
-            Some(Err(problem)) => warning(ui, problem),
-            None => {}
+        if let Some(Err(problem)) = &edits.said {
+            warning(ui, problem);
         }
     }
 

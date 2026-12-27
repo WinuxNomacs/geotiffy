@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    ConvertOptions, FillGaps, Formula, GroundFilter, Index, Joining, Levels, Light, Live, Named,
-    Outlook, Part, Patches, Recipe, Reclassification, Row, Statistic, Task, Terrain,
-    index_formula as formula_of_index,
+    BareGround, ConvertOptions, FillGaps, Formula, GroundFilter, Index, Joining, Levels, Light,
+    Live, Named, Outlook, Part, Patches, Recipe, Reclassification, Row, Standing, Statistic, Task,
+    Terrain, Under, index_formula as formula_of_index, write_bare_ground,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -361,6 +361,58 @@ pub fn not_ground(
     };
     let task = |_: &Opened| Ok(Task::NotGround { band, filter });
     compute_one(py, raster, task, &result, options, progress)
+}
+
+/// What was taken off a surface: the pixels, and those of them without data now.
+type TakenOff = (u64, u64);
+
+/// `marks` says what stands on the ground. Without it, that is found with `filter`: the window, the slope in percent, the threshold,
+/// the scalar and the cell. `smoothing` is that of what is filled, and nothing is filled without `fills`.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn bare_ground(
+    py: Python,
+    raster: &Raster,
+    result: PathBuf,
+    marks: Option<Given>,
+    filter: (f64, f64, f64, f64, f64),
+    fills: bool,
+    smoothing: Option<usize>,
+    band: usize,
+    overwrite: bool,
+    record: bool,
+    progress: Progress,
+) -> PyResult<TakenOff> {
+    let marks = marks.map(|marks| marks.source(py)).transpose()?;
+    let (window, slope, threshold, scalar, cell) = filter;
+    raster.open.with(py, |open| {
+        let marks = (marks.as_ref())
+            .map(|marks| marks.open().map_err(failed))
+            .transpose()?;
+        let standing = match &marks {
+            Some(marks) => Standing::Marked(marks),
+            None => Standing::Found(GroundFilter {
+                window,
+                slope: slope / 100.0,
+                threshold,
+                scalar,
+                cell,
+            }),
+        };
+        let how = BareGround {
+            band,
+            under: match fills {
+                true => Under::Filled { smoothing },
+                false => Under::NoData,
+            },
+            overwrite,
+            record,
+        };
+        let taken_off = job::run(progress, |on_progress| {
+            write_bare_ground(&open.raster, standing, &how, &result, on_progress)
+        })?;
+        Ok((taken_off.pixels, taken_off.empty))
+    })?
 }
 
 /// As Python names it.

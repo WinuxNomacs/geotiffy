@@ -67,6 +67,7 @@ from ._results import (
     SampleSummary,
     Shift,
     Stats,
+    TakenOff,
     ValueCounts,
     Viewshed,
     Volume,
@@ -578,7 +579,7 @@ class Raster:
     ) -> None:
         """Makes a new file that marks with 1 what stands above the ground, such as buildings and trees, and what lies below it,
         on the pixels of the band, after Pingel's simple morphological filter (SMRF). Other pixels have no data. Correct the mask
-        where it is wrong, then `Editing.fill` with `marked_by` gives the bare ground.
+        where it is wrong, then `bare_ground` takes off what it marks.
 
         window: half the width of the widest building or tree, in metres, as PDAL's `filters.smrf` takes it. What is wider, such
             as a large hall, is taken for ground.
@@ -597,6 +598,57 @@ class Raster:
             to_amount(cell, "cell"),
         )
         tell(_engine.not_ground(self._engine, to_path(path), *settings, self._one(band), request, progress))
+
+    def bare_ground(
+        self,
+        path: Path,
+        *,
+        not_ground: Raster | Path | None = None,
+        window: float = 18.0,
+        slope: float = 15.0,
+        threshold: float = 0.5,
+        scalar: float = 1.25,
+        cell: float = 1.0,
+        fill: bool = True,
+        smoothing: int | None = None,
+        band: int = 1,
+        overwrite: bool = False,
+        record: bool = False,
+        progress: Progress | None = None,
+    ) -> TakenOff:
+        """Writes the surface to a new file without what stands on it, such as buildings and trees.
+
+            surface = geotiffy.open("dsm.tif")
+            surface.bare_ground("ground.tif")
+
+        not_ground: a raster that marks what stands on the ground, such as a corrected one of `Raster.not_ground`: the pixels
+            where its first band has data other than 0. Without it, that is found, and `window`, `slope`, `threshold`,
+            `scalar` and `cell` are those of `Raster.not_ground`.
+        fill: gives the pixels the heights of the ground around, `smoothing` them within so many pixels if it is given. What is
+            farther than 1000 pixels from the ground has no data then. Without `fill`, all of them have none.
+        """
+        if smoothing is not None and not fill:
+            raise ValueError("smoothing is for what is filled, and nothing is")
+        settings = (
+            to_amount(window, "window"),
+            to_amount(slope, "slope"),
+            to_amount(threshold, "threshold"),
+            to_amount(scalar, "scalar"),
+            to_amount(cell, "cell"),
+        )
+        pixels, empty = _engine.bare_ground(
+            self._engine,
+            to_path(path),
+            None if not_ground is None else to_source(not_ground),
+            settings,
+            bool(fill),
+            None if smoothing is None else to_count(smoothing),
+            self._one(band),
+            bool(overwrite),
+            bool(record),
+            progress,
+        )
+        return TakenOff(pixels, empty)
 
     def colours(self, path: Path, style: Style | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file that holds it as it looks on the map, in red, green and blue, with every pixel that it has.

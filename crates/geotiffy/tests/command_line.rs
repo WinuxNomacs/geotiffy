@@ -5992,6 +5992,38 @@ fn what_is_not_ground_is_marked_and_filled_from_the_command_line() {
     let highest = stats(&bare)["highest"].as_f64().unwrap();
     assert!(highest < 2.1, "the highest is {highest} m");
 
+    // The same in one step, with a mask or without.
+    for (name, given) in [
+        ("marked.tif", &["--not-ground", &mask][..]),
+        ("found.tif", &[]),
+    ] {
+        let ground = at(name);
+        let arguments = [&["ground", &site, &ground], given].concat();
+        assert_eq!(run(&arguments), done);
+        let same = run(&["compare", &bare, &ground]);
+        assert_eq!(same, done, "{name}");
+    }
+    let empty = at("empty.tif");
+    let output = geotiffy()
+        .args(["ground", &site, &empty, "--no-data", "--record"])
+        .output()
+        .unwrap();
+    let said = format!("Took off what stands on {pixels} pixels, which have no data now.\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), said);
+    let left = stats(&empty)["pixels_with_data"].as_u64().unwrap();
+    assert_eq!(left, 100 * 80 - pixels);
+    let (code, errors) = run(&[
+        "ground",
+        &site,
+        &at("no.tif"),
+        "--not-ground",
+        &mask,
+        "--slope",
+        "9",
+    ]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--not-ground"), "{errors}");
+
     let (code, errors) = run(&["not-ground", &site, &at("no.tif"), "--slope", "0"]);
     assert_eq!(code, Some(1));
     assert!(errors.contains("the slope of the ground"), "{errors}");

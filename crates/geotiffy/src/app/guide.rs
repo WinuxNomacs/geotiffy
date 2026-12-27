@@ -2,15 +2,17 @@
 //! folded with their answers. A job is made of the tools of the panel "Analyse", and holds no raster logic.
 
 mod accuracy;
+mod ground;
 mod stockpiles;
 mod surveys;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText, Ui};
 use geotiffy_core::LayerId;
 
 use super::analysing::Analysing;
+use super::editing::Editor;
 use super::layers::{Action, PolygonsFor, warning};
 use super::making::Around;
 use super::panels::name;
@@ -18,6 +20,7 @@ use super::polygon_choice::{PolygonLayer, Unread};
 use super::sources::Candidate;
 use super::summing::Summing;
 use accuracy::Accuracy;
+use ground::CleanGround;
 use stockpiles::Stockpiles;
 use surveys::TwoSurveys;
 
@@ -26,13 +29,15 @@ pub enum SurveyJob {
     Accuracy,
     Stockpiles,
     Surveys,
+    Ground,
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 3] = [
+    pub const ALL: [SurveyJob; 4] = [
         SurveyJob::Accuracy,
         SurveyJob::Stockpiles,
         SurveyJob::Surveys,
+        SurveyJob::Ground,
     ];
 
     pub fn name(self) -> &'static str {
@@ -40,6 +45,7 @@ impl SurveyJob {
             SurveyJob::Accuracy => "Check accuracy",
             SurveyJob::Stockpiles => "Measure stockpiles",
             SurveyJob::Surveys => "Compare two surveys",
+            SurveyJob::Ground => "Clean to bare ground",
         }
     }
 
@@ -53,6 +59,9 @@ impl SurveyJob {
             }
             SurveyJob::Stockpiles => {
                 "How much is in each pile, in cubic metres and tonnes, with a report to hand over"
+            }
+            SurveyJob::Ground => {
+                "The ground without the buildings, trees and machines on it, from the surface of a flight"
             }
         }
     }
@@ -76,6 +85,7 @@ pub struct Guide {
     accuracy: Accuracy,
     stockpiles: Stockpiles,
     surveys: TwoSurveys,
+    ground: CleanGround,
 }
 
 impl Guide {
@@ -86,6 +96,7 @@ impl Guide {
             accuracy: Accuracy::default(),
             stockpiles: Stockpiles::default(),
             surveys: TwoSurveys::default(),
+            ground: CleanGround::default(),
         }
     }
 
@@ -97,10 +108,18 @@ impl Guide {
 
     /// The user opened a file, perhaps since a step asked for one.
     pub fn opened(&mut self, layer: LayerId, is_raster: bool, file: &Path) {
+        if self.ground.marks_opened(layer, file) {
+            // The user can have gone to another job meanwhile.
+            if self.job == Some(SurveyJob::Ground) {
+                self.steps.go_on();
+            }
+            return;
+        }
         let is_answer = match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.opened(layer, is_raster),
             Some(SurveyJob::Stockpiles) => self.stockpiles.opened(layer, is_raster),
             Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
+            Some(SurveyJob::Ground) => self.ground.opened(layer, is_raster),
             None => false,
         };
         if is_answer {
@@ -114,14 +133,57 @@ impl Guide {
         self.surveys.saved(layer);
     }
 
-    /// A tool has written a file, or could not. A step may have asked for it.
-    pub fn made(&mut self, file: Option<&Path>) {
+    /// A tool has written a file, or could not. A step may have asked for it. Returns whether the file is only for the job, so
+    /// that the user is not told where it is.
+    pub fn made(&mut self, file: Option<&Path>) -> bool {
         self.surveys.made(file);
+        self.ground.made(file)
+    }
+
+    /// The layer with the marks of the job "Clean to bare ground". Its file goes when the window closes, so it belongs to no
+    /// project.
+    pub fn marks(&self) -> Option<LayerId> {
+        self.ground.marks()
+    }
+
+    /// Those marks, while the user corrects them.
+    pub fn correcting(&self) -> Option<LayerId> {
+        self.ground.correcting()
+    }
+
+    /// Marks that others have taken the place of, whose layer goes.
+    pub fn take_replaced(&mut self) -> Option<LayerId> {
+        self.ground.take_replaced()
+    }
+
+    pub fn place_for_marks(&mut self, name: &str) -> Result<PathBuf, String> {
+        self.ground.place_for_marks(name)
+    }
+
+    /// Whether a job wrote it for itself.
+    pub fn is_own_file(&self, file: &Path) -> bool {
+        self.ground.is_own_file(file)
+    }
+
+    /// Deletes the files that jobs wrote for themselves, which nothing has open any more.
+    pub fn delete_files(&mut self) {
+        self.ground.delete_files();
+    }
+
+    /// Another tool takes the clicks on the map.
+    pub fn put_brush_down(&mut self) {
+        self.ground.put_brush_down();
+    }
+
+    /// The panel is closed.
+    pub fn stop_correcting(&mut self) {
+        self.ground.stop_correcting();
     }
 
     /// The panel is closed and nothing is being written, so no file is expected any more.
     pub fn rest(&mut self) {
         self.surveys.rest();
+        self.ground.rest();
     }
 
     /// Geotiffy closes, or a project is opened.
@@ -141,27 +203,41 @@ impl Guide {
             Some(SurveyJob::Accuracy) => self.accuracy.asks_for_file = true,
             Some(SurveyJob::Stockpiles) => self.stockpiles.asks_for_file = true,
             Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
+            Some(SurveyJob::Ground) => self.ground.asks_for_file = true,
             None => {}
         }
     }
 
+    /// `blocked` says why the marks that the user corrects cannot be edited now.
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        analysing: &mut Analysing,
+        (analysing, editing): (&mut Analysing, &mut Editor),
+        blocked: Option<&str>,
         around: Around,
         actions: &mut Vec<Action>,
     ) {
         if let Some(job) = self.job {
             ui.strong(job.name());
         }
+        if self.job != Some(SurveyJob::Ground) {
+            self.ground.stop_correcting();
+            if analysing.computing.making.writing.is_none() {
+                self.ground.rest();
+            }
+        }
         let steps = &mut self.steps;
+        let mut brush = None;
         match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Stockpiles) => {
                 (self.stockpiles).show(ui, steps, analysing, around, actions);
             }
             Some(SurveyJob::Surveys) => self.surveys.show(ui, steps, analysing, around, actions),
+            Some(SurveyJob::Ground) => {
+                let tools = (analysing, &*editing);
+                brush = (self.ground).show(ui, steps, tools, blocked, around, actions);
+            }
             None => {
                 ui.weak("Choose a job:");
                 if let Some(job) = choose(ui) {
@@ -169,6 +245,7 @@ impl Guide {
                 }
             }
         }
+        editing.lend(brush);
     }
 }
 

@@ -105,7 +105,8 @@ geotiffy reclassify height.tif classes.tif --row 0,2,1 --row 2,10,2 --others nod
 geotiffy sieve classes.tif clean.tif --smallest 10   # removes small patches
 geotiffy terrain slope ground.tif slope.tif           # or aspect, hillshade, ruggedness, roughness, position, *-curvature
 geotiffy around median ground.tif smooth.tif --within 5   # or mean, lowest, highest, range, spread, most-common
-geotiffy not-ground dsm.tif mask.tif                   # marks buildings and trees with 1; then: edit dsm.tif ground.tif --marked-by mask.tif --fill
+geotiffy ground dsm.tif ground.tif                      # the bare ground: the surface without buildings and trees
+geotiffy not-ground dsm.tif mask.tif                   # marks them with 1, to correct first; then: ground dsm.tif ground.tif --not-ground mask.tif
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
@@ -146,7 +147,7 @@ A click on the name of a layer chooses it, and the buttons for its style, its an
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
 "Jobs" on the toolbar, and on the empty map, leads through a surveyor's work step by step, in a panel beside the map, and ends
-in a report to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
+in a report or a file to hand over. What the map leaves no doubt about is not asked, and each step can be gone back to.
 
 - "Check accuracy": the surface, the surveyed points, and the largest RMSE that is allowed, when the job asks for one. The report then says
   whether it is met.
@@ -154,6 +155,8 @@ in a report to hand over. What the map leaves no doubt about is not asked, and e
   map, each with a name), and a density where tonnes are wanted.
 - "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
   count. Areas, such as the parts of a site, get numbers of their own.
+- "Clean to bare ground": the surface without the buildings, trees and machines on it. What is found is red on the map, to correct with a
+  brush, and the ground there is filled from around or left without data.
 
 "Save project" in the same menu keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
@@ -367,7 +370,7 @@ If the window draws badly with a graphics card, the variable `WGPU_ADAPTER_NAME`
   plan and mean curvature), from the eight pixels around each or over a distance, so that small bumps count for little. "Around each
   pixel" finds the mean, median, lowest, highest, range, spread or most common value of the pixels within a distance on the ground.
   "What is not ground" suggests what stands on a surface, such as buildings and trees, as a mask in one colour (after Pingel's SMRF), to
-  correct with "Edit" and then to fill in the surface for the bare ground.
+  correct with "Edit" and then to fill in the surface for the bare ground. The job "Clean to bare ground" does all of it step by step.
   "Contours" draws lines of equal height into a GeoJSON file, a Shapefile, a GeoPackage, or a DXF drawing for CAD, can mark every fifth
   as an index line, and can leave out the tiny rings that noise makes. "Polygons" draws a
   polygon around each patch of pixels of one value, such as the classes of a land cover map, with its value, and can leave out the small

@@ -613,3 +613,239 @@ fn a_comparison_asks_for_the_earlier_survey_and_again_for_one_that_is_gone() {
     window.run_steps(4);
     assert_eq!(open_step(&window), 2);
 }
+
+/// What stands on the level ground of a site, in pixels of a metre: left, top, right, bottom and height. The last one is too low
+/// to be found.
+const HOUSE: (usize, usize, usize, usize, f32) = (20, 20, 36, 36, 6.0);
+const BANK: (usize, usize, usize, usize, f32) = (80, 60, 92, 72, 4.0);
+const SLAB: (usize, usize, usize, usize, f32) = (90, 16, 98, 24, 0.3);
+
+fn write_site(path: &Path) {
+    test_files::write_surface(path, (120, 100), 1.0, |x, y| {
+        let is_in = |(left, top, right, bottom, _): &(usize, usize, usize, usize, f32)| {
+            (*left..*right).contains(&x) && (*top..*bottom).contains(&y)
+        };
+        let standing = [HOUSE, BANK, SLAB].into_iter().find(is_in);
+        10.0 + standing.map_or(0.0, |it| it.4)
+    });
+}
+
+/// The middle of something, in pixels of the site.
+fn middle((left, top, right, bottom, _): (usize, usize, usize, usize, f32)) -> (usize, usize) {
+    ((left + right) / 2, (top + bottom) / 2)
+}
+
+/// Where a pixel of the site is seen, from the middle of the map.
+fn on_map(window: &mut Window, (x, y): (usize, usize)) -> egui::Vec2 {
+    window.run_steps(30);
+    let app = app(window);
+    let (west, north) = test_files::GROUND_CORNER;
+    let place = (west + x as f64 + 0.5, north - y as f64 - 0.5);
+    let canvas = app.here.canvas;
+    app.here.view.unwrap().to_window(canvas, place) - canvas.center()
+}
+
+/// Clicks on a pixel of the site.
+fn click_site(window: &mut Window, pixel: (usize, usize)) {
+    let place = on_map(window, pixel);
+    click_map(window, place.x, place.y);
+    wait(window, "the stroke", is_quiet);
+}
+
+/// Drags from one pixel of the site to another.
+fn drag_site(window: &mut Window, from: (usize, usize), to: (usize, usize)) {
+    let [from, to] = [from, to].map(|pixel| on_map(window, pixel));
+    super::editing::drag_on_map(window, egui::PointerButton::Primary, from, to);
+    wait(window, "the stroke", is_quiet);
+}
+
+const CORRECT: &str = "Step 3: Correct it";
+
+/// Opens a site, and has the job find what stands on it.
+fn find_what_stands(path: &Path) -> Window {
+    let mut window = open(&[path]);
+    from_menu(&mut window, "Jobs", "Clean to bare ground");
+    wait(&mut window, "what the marks will be like", is_quiet);
+    assert_eq!(open_step(&window), 2);
+    find_it(&mut window);
+    window
+}
+
+fn find_it(window: &mut Window) {
+    click(window, "Find it");
+    wait(window, "the marks", is_quiet);
+    wait(window, "the marks to be looked at", is_quiet);
+    assert_eq!(open_step(window), 3);
+}
+
+/// Presses "Write the ground", with the file that the user would choose in the dialog.
+fn write_the_ground(window: &mut Window, result: &Path) {
+    wait(window, "what the ground will be like", is_quiet);
+    assert!(is_enabled(window, "Write the ground"));
+    let context = window.ctx.clone();
+    let order = app(window).order_for(Maker::Analysis).unwrap();
+    assert_eq!(order.suggested_name(), "site-ground.tif");
+    let chosen = result.to_owned();
+    app(window).write(Maker::Analysis, order, &context, move || Ok(Some(chosen)));
+    wait(window, "the ground", is_quiet);
+}
+
+fn is_visible(window: &mut Window, layer: &str) -> bool {
+    let mut layers = app(window).map.layers().iter();
+    layers.find(|it| it.name == layer).unwrap().is_visible
+}
+
+#[test]
+fn a_surface_is_cleaned_to_bare_ground_with_marks_that_are_corrected_by_hand() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.tif");
+    write_site(&path);
+    let mut window = find_what_stands(&path);
+    // The marks are a layer, and a file that the user hears nothing of.
+    assert_eq!(layers(&mut window), ["site-not-ground", "site"]);
+    assert_eq!(names(&folder), ["site.tif"]);
+    let recent = app(&mut window).recent.clone();
+    assert_eq!(recent.len(), 1);
+    assert!(app(&mut window).messages.is_empty());
+    let marks = app(&mut window).map.layers()[0].id();
+    let file = app(&mut window).shown[&marks].file.path().to_owned();
+    assert!(file.exists());
+    let Colours::Values(values) = &style(&mut window, 0).colours else {
+        panic!("the marks have a colour of their own");
+    };
+    let colours: Vec<_> = values.values().iter().map(|it| it.colour).collect();
+    assert_eq!(colours, [[230, 30, 30, 150]]);
+
+    // The bank is ground, and the slab is not.
+    click(&mut window, "Unmark");
+    type_number(&mut window, "Width of the brush:", "24");
+    click_site(&mut window, middle(BANK));
+    click(&mut window, "Mark more");
+    type_number(&mut window, "Width of the brush:", "10");
+    drag_site(&mut window, (90, 20), (98, 20));
+    // The keys take back what was painted, and make it again.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    wait(&mut window, "the undo", is_quiet);
+    assert!(is_enabled(&window, "Redo"));
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Y);
+    wait(&mut window, "the redo", is_quiet);
+    assert!(!is_enabled(&window, "Redo"));
+    assert!(app(&mut window).brush().is_some());
+
+    click(&mut window, "Go on");
+    assert_eq!(open_step(&window), 4);
+    assert!(app(&mut window).brush().is_none());
+    window.get_by_label("Corrected by hand");
+    let ground = folder.path().join("ground.tif");
+    write_the_ground(&mut window, &ground);
+    assert_eq!(layers(&mut window)[0], "ground");
+    assert!(!is_visible(&mut window, "site-not-ground") && is_visible(&mut window, "ground"));
+    window.get_by_label_contains("The ground is on the map now");
+    assert_eq!(app(&mut window).recent.len(), 2);
+    let held = |place| super::editing::held(&ground, middle(place));
+    assert!((held(HOUSE) - 10.0).abs() < 0.01, "{}", held(HOUSE));
+    assert!((held(SLAB) - 10.0).abs() < 0.01, "{}", held(SLAB));
+    assert_eq!(held(BANK), 14.0);
+
+    // What is left can be corrected, and the marks are seen again for that. Then nothing is filled.
+    click(&mut window, CORRECT);
+    window.run_steps(2);
+    assert!(is_visible(&mut window, "site-not-ground"));
+    click(&mut window, "Go on");
+    click(&mut window, "Left without data");
+    let empty = folder.path().join("empty.tif");
+    write_the_ground(&mut window, &empty);
+    let nodata = test_files::NODATA;
+    assert_eq!(super::editing::held(&empty, middle(HOUSE)), nodata);
+    assert_eq!(super::editing::held(&empty, middle(BANK)), 14.0);
+
+    // The program ends without dropping anything.
+    app(&mut window).close();
+    assert!(!file.parent().unwrap().exists());
+}
+
+#[test]
+fn what_stands_on_the_ground_is_found_again_only_when_something_else_is_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.tif");
+    write_site(&path);
+    let mut window = find_what_stands(&path);
+    let marks = |window: &mut Window| app(window).map.layers()[0].id();
+    let first = marks(&mut window);
+    click(&mut window, "Mark more");
+    click_site(&mut window, middle(SLAB));
+
+    click(&mut window, "Step 2: What stands on it");
+    assert!(window.query_by_label("Find it").is_none());
+    click(&mut window, "Go on");
+    assert_eq!(open_step(&window), 3);
+    click(&mut window, "Step 2: What stands on it");
+    // A narrower one than the house, which is taken for ground then.
+    write_in(&mut window, "Widest building or tree:", "8");
+    wait(&mut window, "what the marks will be like", is_quiet);
+    assert!(!is_enabled(&window, CORRECT));
+    window.get_by_label("What is found takes the place of the marks that you corrected.");
+    find_it(&mut window);
+    assert_eq!(layers(&mut window), ["site-not-ground", "site"]);
+    assert!(marks(&mut window) != first);
+    assert!(!is_enabled(&window, "Undo"));
+
+    // Without the layer there are no marks.
+    let layer = marks(&mut window);
+    app(&mut window).remove(layer);
+    window.run_steps(4);
+    assert_eq!(open_step(&window), 2);
+    write_in(&mut window, "Higher than the ground by:", "high");
+    window.get_by_label("The height above the ground has to be a number.");
+    assert!(window.query_by_label("Find it").is_none());
+}
+
+#[test]
+fn a_surface_whose_file_lacks_what_is_seen_is_not_cleaned() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.tif");
+    write_site(&path);
+    let mut window = open(&[&path]);
+    super::editing::edit(&mut window, "site");
+    super::editing::change_pixel(&mut window, "11");
+    from_menu(&mut window, "Jobs", "Clean to bare ground");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 1);
+    window.get_by_label_contains("This layer has edits that are not saved.");
+    assert!(!is_enabled(&window, "Step 2: What stands on it"));
+    super::editing::press(&mut window, "Undo");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 2);
+}
+
+#[test]
+fn the_marks_of_a_job_belong_to_no_project_and_their_brush_to_no_other_tool() {
+    use egui::ViewportCommand::CancelClose;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("site.tif");
+    write_site(&path);
+    let mut window = find_what_stands(&path);
+    click(&mut window, "Mark more");
+    click_site(&mut window, middle(SLAB));
+    let marks = app(&mut window).map.layers()[0].id();
+    assert!(app(&mut window).editing.is_at_risk(marks));
+    assert_eq!(app(&mut window).current_project().layers.len(), 1);
+    assert!(!super::editing::ask_to_close(&mut window).contains(&CancelClose));
+
+    // Measuring, another job and closing the panel put the brush down.
+    from_menu(&mut window, "Measure on the map", "Measure length");
+    assert!(app(&mut window).brush().is_none());
+    click(&mut window, "Mark more");
+    assert!(app(&mut window).brush().is_some() && app(&mut window).here.measuring.is_none());
+    from_menu(&mut window, "Jobs", "Measure stockpiles");
+    assert!(app(&mut window).brush().is_none());
+    from_menu(&mut window, "Jobs", "Clean to bare ground");
+    assert_eq!(open_step(&window), 3);
+    click(&mut window, "Mark more");
+    click(&mut window, "Close the panel Job");
+    assert!(app(&mut window).brush().is_none());
+    // Nor do the keys change marks that are not at hand.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    wait(&mut window, "nothing", is_quiet);
+    assert!(app(&mut window).editing.can_undo(marks));
+}

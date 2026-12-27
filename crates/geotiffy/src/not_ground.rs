@@ -1,14 +1,18 @@
-//! The command that marks what stands above the ground, such as buildings and trees.
+//! The commands that mark what stands above the ground, such as buildings and trees, and that take it off.
 
 use std::error::Error;
 use std::path::PathBuf;
 use std::slice;
 
 use clap::Args;
-use geotiffy_core::{GroundFilter, Task};
+use geotiffy_core::{
+    BareGround, GroundFilter, Raster, Standing, TakenOff, Task, Under, write_bare_ground,
+};
 
 use crate::compute::run;
 use crate::convert::Changes;
+use crate::output::print;
+use crate::progress::Progress;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -16,6 +20,49 @@ pub struct Arguments {
     source: PathBuf,
     /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes: 1 where it is not ground, and no data where it is
     result: PathBuf,
+    #[command(flatten)]
+    finding: Finding,
+    /// The band to take, counted from 1
+    #[arg(long, default_value_t = 1)]
+    band: usize,
+    #[command(flatten)]
+    changes: Changes,
+}
+
+#[derive(Args)]
+pub struct TakingOff {
+    /// The surface to read, such as that of a drone survey. It is only read
+    source: PathBuf,
+    /// The file to write, ending in .tif or .tiff, or as another kind of file that convert writes: the surface without what
+    /// stands on it
+    result: PathBuf,
+    /// A file that marks what stands on the ground, such as a corrected one of not-ground: the pixels where its first band has
+    /// data other than 0. Without it, what not-ground marks is taken off
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["window", "slope", "threshold", "scalar", "cell"])]
+    not_ground: Option<PathBuf>,
+    #[command(flatten)]
+    finding: Finding,
+    /// Leave no data where something stood, in place of the heights of the ground around
+    #[arg(long, conflicts_with = "smooth")]
+    no_data: bool,
+    /// Smooth what is filled within so many pixels, and nothing else
+    #[arg(long, value_name = "PIXELS")]
+    smooth: Option<usize>,
+    /// The band with the heights, counted from 1
+    #[arg(long, default_value_t = 1)]
+    band: usize,
+    /// Replace the result if it exists
+    #[arg(long)]
+    overwrite: bool,
+    /// Record in the file how it was made: the tool, its settings, the date and the names of the files read, without their
+    /// folders. `info` shows it
+    #[arg(long)]
+    record: bool,
+}
+
+/// How to tell the ground from what stands on it.
+#[derive(Args)]
+struct Finding {
     /// Half the width of the widest building or tree, in metres, as PDAL's filters.smrf takes it. What is wider is taken for
     /// ground
     #[arg(long, value_name = "METRES", default_value_t = GroundFilter::default().window)]
@@ -32,30 +79,77 @@ pub struct Arguments {
     /// The width of the cells that the ground is worked out on, in metres: a whole number of pixels, at least one
     #[arg(long, value_name = "METRES", default_value_t = GroundFilter::default().cell)]
     cell: f64,
-    /// The band to take, counted from 1
-    #[arg(long, default_value_t = 1)]
-    band: usize,
-    #[command(flatten)]
-    changes: Changes,
+}
+
+impl Finding {
+    fn filter(&self) -> GroundFilter {
+        GroundFilter {
+            window: self.window,
+            slope: self.slope / 100.0,
+            threshold: self.threshold,
+            scalar: self.scalar,
+            cell: self.cell,
+        }
+    }
 }
 
 pub fn run_not_ground(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let filter = GroundFilter {
-        window: arguments.window,
-        slope: arguments.slope / 100.0,
-        threshold: arguments.threshold,
-        scalar: arguments.scalar,
-        cell: arguments.cell,
-    };
     let sources = slice::from_ref(&arguments.source);
     run(
         &Task::NotGround {
             band: arguments.band,
-            filter,
+            filter: arguments.finding.filter(),
         },
         sources,
         &arguments.result,
         &arguments.changes,
         "Finding the ground",
     )
+}
+
+pub fn run_ground(arguments: &TakingOff) -> Result<(), Box<dyn Error>> {
+    let surface = Raster::open(&arguments.source)?;
+    let marks = arguments
+        .not_ground
+        .as_ref()
+        .map(Raster::open)
+        .transpose()?;
+    let standing = match &marks {
+        Some(marks) => Standing::Marked(marks),
+        None => Standing::Found(arguments.finding.filter()),
+    };
+    let how = BareGround {
+        band: arguments.band,
+        under: match arguments.no_data {
+            true => Under::NoData,
+            false => Under::Filled {
+                smoothing: arguments.smooth,
+            },
+        },
+        overwrite: arguments.overwrite,
+        record: arguments.record,
+    };
+    let mut progress = Progress::new("Taking off what stands on the ground");
+    let taken_off = write_bare_ground(&surface, standing, &how, &arguments.result, &mut |done| {
+        progress.update(done)
+    })?;
+    drop(progress);
+    print(&(taken_off_text(&taken_off) + "\n"))
+}
+
+/// What the user is told about bare ground.
+pub fn taken_off_text(taken_off: &TakenOff) -> String {
+    let pixels = |count: u64| match count {
+        1 => "1 pixel".to_owned(),
+        count => format!("{count} pixels"),
+    };
+    let taken = format!("Took off what stands on {}", pixels(taken_off.pixels));
+    match taken_off.empty {
+        0 => format!("{taken}, and filled them from the ground around."),
+        empty if empty == taken_off.pixels => format!("{taken}, which have no data now."),
+        empty => format!(
+            "{taken}, and filled them from the ground around. {} of them have no data, since the ground is too far away.",
+            pixels(empty)
+        ),
+    }
 }
