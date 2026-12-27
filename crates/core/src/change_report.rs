@@ -5,6 +5,7 @@ use crate::change::{CutAndFill, Pixel, Summing, height_ratio};
 use crate::crs::Crs;
 use crate::cut::{Cut, Outlines, Polygon};
 use crate::error::{Error, Result};
+use crate::heights::HeightMismatch;
 use crate::job::OnProgress;
 use crate::made_by::today;
 use crate::measures::Measures;
@@ -269,6 +270,18 @@ impl Raster {
                 "The heights of the earlier survey were converted to the unit of the later one."
                     .into(),
             ));
+        }
+        for (raster, name) in [(before, &before_name), (self, &after_name)] {
+            if let Some((from, to)) = raster.converted_heights() {
+                blocks.push(Block::Text(format!(
+                    "The heights of {name} were converted: from {from} to {to}."
+                )));
+            }
+        }
+        if let Some((before, after)) = crs[0].zip(crs[1])
+            && let Some(mismatch) = HeightMismatch::between(before, after, self.info().middle())
+        {
+            blocks.push(Block::Text(mismatch.text(&before_name, &after_name)));
         }
         if crs.iter().any(|crs| crs.and_then(Crs::heights).is_none()) {
             blocks.push(Block::Text(UNNAMED_HEIGHTS.into()));

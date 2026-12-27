@@ -54,6 +54,8 @@ pub struct SurveyedPoints {
     pub points: Vec<SurveyedPoint>,
     /// The coordinate system of the map, `None` when it has none.
     pub map: Option<Crs>,
+    /// What the heights counted from in the file and what they count from now, once they were converted.
+    pub converted: Option<(HeightsFrom, HeightsFrom)>,
 }
 
 /// A point that was surveyed, and the surface there once it has been checked.
@@ -97,6 +99,8 @@ pub struct SurveyCheck {
     /// `None` when no point could be compared.
     pub summary: Option<Summary>,
     pub hints: Vec<Hint>,
+    /// As [`SurveyedPoints::converted`].
+    pub converted: Option<(HeightsFrom, HeightsFrom)>,
 }
 
 impl SurveyCheck {
@@ -357,6 +361,7 @@ impl SurveyedPoints {
             let height = point.height.map(|height| height + change / metres);
             point.height = height.filter(|it| it.is_finite());
         }
+        new.converted = Some((from, to));
         Ok(new)
     }
 
@@ -375,6 +380,7 @@ impl SurveyedPoints {
         Ok(SurveyedPoints {
             points,
             map: map.cloned(),
+            converted: None,
         })
     }
 }
@@ -448,6 +454,7 @@ impl PlacedRaster {
             without_height,
             summary,
             hints: Vec::new(),
+            converted: points.converted,
         };
         check.hints = hints(&check, points.map.as_ref());
         Ok(check)

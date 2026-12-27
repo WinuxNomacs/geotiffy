@@ -116,6 +116,17 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
     drop(progress);
     output::note_heights(&before, before_band);
     output::note_heights(&after, band);
+    output::note_height_systems(
+        (
+            &arguments.before.display().to_string(),
+            before.info().crs.as_ref(),
+        ),
+        (
+            &arguments.after.display().to_string(),
+            after.info().crs.as_ref(),
+        ),
+        after.info().middle(),
+    );
     let within = match &outlines {
         Some(outlines) => {
             let mut progress = Progress::new("Reading");

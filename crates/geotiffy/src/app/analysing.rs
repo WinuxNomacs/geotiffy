@@ -2,6 +2,7 @@
 //! in `computing.rs`, and those that sum up values in `summing.rs`.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
@@ -14,6 +15,7 @@ use super::chart::{self, Line, MOST_LINES};
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
 use super::flowing::Flowing;
+use super::heights::{Counting, LEAVE, Matching};
 use super::interpolating::Interpolating;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
@@ -21,6 +23,7 @@ use super::making::Around;
 use super::measuring::{Kind, Measuring};
 use super::on_pixels::Pixeling;
 use super::sectioning::Sectioning;
+use super::selection::is_same_file;
 use super::shaping::{self, FeatureLayer, Shaping};
 use super::sizes::{self, length_text, metres_of};
 use super::sources::{Candidate, Pick, Source, conversion};
@@ -55,7 +58,9 @@ enum Tool {
     Polygons,
     LineUp,
     CutAndFill,
-    /// For layers of points, lines and polygons, as those below. "Distance" is for rasters too.
+    /// For rasters, and for layers of points, lines and polygons, as "Distance".
+    Heights,
+    /// For layers of points, lines and polygons, as those below.
     Interpolate,
     Heatmap,
     LineDensity,
@@ -66,7 +71,7 @@ enum Tool {
 
 impl Tool {
     /// As the list shows them.
-    const ALL: [Tool; 28] = [
+    const ALL: [Tool; 29] = [
         Tool::Volume,
         Tool::CutAndFill,
         Tool::Survey,
@@ -74,6 +79,7 @@ impl Tool {
         Tool::Sections,
         Tool::Compare,
         Tool::LineUp,
+        Tool::Heights,
         Tool::Contours,
         Tool::Terrain,
         Tool::NotGround,
@@ -106,7 +112,8 @@ impl Tool {
             | Tool::Profile
             | Tool::Sections
             | Tool::Compare
-            | Tool::LineUp => "Measure and check",
+            | Tool::LineUp
+            | Tool::Heights => "Measure and check",
             Tool::Contours | Tool::Terrain | Tool::NotGround | Tool::Around => "Ground",
             Tool::Water | Tool::Flow | Tool::Viewshed => "Water and sight",
             Tool::Histogram
@@ -138,6 +145,9 @@ impl Tool {
             Tool::Sections => "cross corridor road alignment cad dxf",
             Tool::Compare => "same different difference changed two files",
             Tool::LineUp => "align register coregister shift move match offset two surveys",
+            Tool::Heights => {
+                "geoid ellipsoid ellipsoidal orthometric vertical datum sea level msl undulation egm2008 navd88"
+            }
             Tool::Contours => "isolines lines heights levels elevation cad dxf",
             Tool::Terrain => {
                 "slope steep aspect hillshade shade relief roughness ruggedness curvature"
@@ -177,13 +187,14 @@ impl Tool {
                 | Tool::LineDensity
                 | Tool::Rasterize
                 | Tool::Distance
+                | Tool::Heights
                 | Tool::Shapes
         )
     }
 
     /// Whether it is for rasters.
     fn takes_rasters(self) -> bool {
-        !self.takes_features() || self == Tool::Distance
+        !self.takes_features() || matches!(self, Tool::Distance | Tool::Heights)
     }
 
     fn makes_file(self) -> bool {
@@ -210,6 +221,7 @@ impl Tool {
             | Tool::Contours
             | Tool::Polygons
             | Tool::LineUp
+            | Tool::Heights
             | Tool::Interpolate
             | Tool::Heatmap
             | Tool::LineDensity
@@ -255,6 +267,7 @@ impl Tool {
             Tool::Contours => "Contours",
             Tool::Polygons => "Polygons",
             Tool::LineUp => "Line up",
+            Tool::Heights => "Convert heights",
             Tool::CutAndFill => "Cut and fill",
             Tool::Interpolate => "Interpolate",
             Tool::Heatmap => "Heatmap",
@@ -280,6 +293,7 @@ fn offered(has_rasters: bool, has_features: bool) -> Vec<Entry<Offered>> {
         let is_here =
             (tool.takes_features() && has_features) || (tool.takes_rasters() && has_rasters);
         let needs = match tool.takes_features() {
+            _ if tool == Tool::Heights => "Needs a layer with heights on the map.",
             true => "Needs a layer of points, lines or polygons on the map.",
             false => "Needs a raster on the map.",
         };
@@ -428,6 +442,13 @@ pub struct Analysing {
     pub interpolating: Interpolating,
     pub pixeling: Pixeling,
     pub shaping: Shaping,
+    pub counting: Counting,
+    /// Whether the two surveys of "Cut and fill" count heights from the same.
+    matching: Matching,
+    /// Those that the user goes on with though they do not.
+    left_as_they_are: Option<(Source, Source)>,
+    /// A copy of the later one that counts as the earlier one does, until it is a layer.
+    converted: Option<PathBuf>,
     /// The place on the map that the pointer is at in the chart.
     pub marked: Option<(f64, f64)>,
 }
@@ -459,6 +480,10 @@ impl Analysing {
             interpolating: Interpolating::new(),
             pixeling: Pixeling::new(),
             shaping: Shaping::new(),
+            counting: Counting::default(),
+            matching: Matching::default(),
+            left_as_they_are: None,
+            converted: None,
             marked: None,
         }
     }
@@ -466,8 +491,20 @@ impl Analysing {
     pub fn choose(&mut self, layer: LayerId) {
         self.pick.layer = Some(layer);
         self.pixeling.distance_layer = Some(layer);
+        self.counting.layer = Some(layer);
         if !self.tool.takes_rasters() {
             self.tool = Tool::default();
+        }
+    }
+
+    /// A copy of a layer with other heights has been written. For "Cut and fill" it takes the place of the later survey.
+    pub fn converted(&mut self, file: &Path) {
+        self.converted = (self.tool == Tool::CutAndFill).then(|| file.to_owned());
+    }
+
+    pub fn opened(&mut self, layer: LayerId, file: &Path) {
+        if (self.converted.take_if(|it| is_same_file(it, file))).is_some() {
+            self.pick.layer = Some(layer);
         }
     }
 
@@ -518,6 +555,7 @@ impl Analysing {
         self.interpolating.pick.layer = Some(layer);
         self.pixeling.pick.layer = Some(layer);
         self.pixeling.distance_layer = Some(layer);
+        self.counting.layer = Some(layer);
         if !self.tool.takes_features() {
             self.computing.making.rest();
             self.viewing.rest();
@@ -933,7 +971,24 @@ impl Analysing {
                 };
                 match (self.summing).show_cut_and_fill(ui, after, rasters, around, actions) {
                     Some((surveys, before)) => {
-                        let (after, before) = (after.raster, before.raster);
+                        let (band, after, before) = (after.band, after.raster, before.raster);
+                        let pair = (after.source.clone(), before.source.clone());
+                        let mismatched = (self.matching.of(after, before))
+                            .filter(|_| self.left_as_they_are.as_ref() != Some(&pair));
+                        if let Some(mismatched) = mismatched {
+                            ui.separator();
+                            mismatched.show(ui, after.name, before.name);
+                            let after = Chosen {
+                                raster: after,
+                                band,
+                            };
+                            (self.computing)
+                                .show_conversion(ui, after, mismatched, around, actions);
+                            if ui.button(LEAVE).clicked() {
+                                self.left_as_they_are = Some(pair);
+                            }
+                            return;
+                        }
                         (self.computing)
                             .show_change_areas(ui, surveys, after, before, around, actions);
                     }
@@ -960,6 +1015,11 @@ impl Analysing {
                 let making = &mut self.computing.making;
                 let layers = (rasters, features);
                 (self.pixeling).show_distance(ui, layers, making, around, actions);
+            }
+            Tool::Heights => {
+                let making = &mut self.computing.making;
+                let layers = (rasters, features);
+                (self.counting).show(ui, layers, making, around, actions);
             }
             Tool::Shapes => self.shaping.show(ui, (features, rasters), making, actions),
         }
@@ -1294,11 +1354,10 @@ mod tests {
 
     #[test]
     fn each_heading_holds_its_tools_together_and_every_tool_is_listed_once() {
-        for headings in [
-            Tool::ALL.map(Tool::heading),
-            shaping::Tool::ALL.map(shaping::Tool::heading),
+        for mut headings in [
+            Tool::ALL.map(Tool::heading).to_vec(),
+            shaping::Tool::ALL.map(shaping::Tool::heading).to_vec(),
         ] {
-            let mut headings = headings.to_vec();
             headings.dedup();
             let mut once = headings.clone();
             once.sort_unstable();
@@ -1339,6 +1398,8 @@ mod tests {
             ("NDVI", Tool::Calculate),
             ("isolines", Tool::Contours),
             ("align", Tool::LineUp),
+            ("geoid", Tool::Heights),
+            ("vertical datum", Tool::Heights),
         ] {
             let found = find(&offered, text);
             let is_it = |entry: &&Entry<Offered>| entry.tool == Offered::Tool(tool);
@@ -1354,7 +1415,7 @@ mod tests {
         let offered = offered(true, false);
         let all = find(&offered, " ");
         assert!(all.iter().all(|entry| entry.needs.is_none()));
-        assert_eq!(all.len(), 23);
+        assert_eq!(all.len(), 24);
         let found = find(&offered, "polygons");
         assert_eq!(found[0].tool, Offered::Tool(Tool::Polygons));
         let needs: Vec<bool> = found.iter().map(|entry| entry.needs.is_some()).collect();

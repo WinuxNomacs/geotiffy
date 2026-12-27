@@ -21,6 +21,7 @@ mod files;
 mod flowing;
 mod guide;
 mod handles;
+mod heights;
 #[cfg(windows)]
 mod helper_window;
 mod identify;
@@ -919,6 +920,7 @@ impl App {
             let mut layers = self.map.layers().iter();
             let is_raster =
                 layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
+            self.analysing.opened(layer, file);
             self.guide.opened(layer, is_raster, file);
             if let Some(replaced) = self.guide.take_replaced()
                 && self.map.layer(replaced).is_some()
@@ -3246,6 +3248,9 @@ impl App {
                 Maker::Analysis => ("Wrote", "Writing the file"),
             };
             let made = writing.job.result();
+            if let (true, Some(Some(Made::Done(file, _)))) = (writing.is_conversion, &made) {
+                self.analysing.converted(file);
+            }
             let mut is_for_job = false;
             if maker == Maker::Analysis
                 && let Some(made) = &made

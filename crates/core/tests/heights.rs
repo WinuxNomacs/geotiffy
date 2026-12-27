@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use geotiffy_core::{
-    ConvertHeights, ConvertOptions, ConvertedHeights, Crs, Entry, Features, HeightModel,
-    HeightsFrom, HeightsIn, LineFile, ModelFolder, PlacedRaster, Raster, Result, SurveyedPoints,
-    Window,
+    AccuracyReport, Block, ChangeReport, ConvertHeights, ConvertOptions, ConvertedHeights, Crs,
+    Entry, Features, HeightMismatch, HeightModel, HeightsFrom, HeightsIn, LineFile, LineUp,
+    ModelFolder, PlacedRaster, Raster, Report, Result, SurveyedPoints, Window,
 };
 use tempfile::TempDir;
 use test_files::NODATA;
@@ -434,4 +434,142 @@ fn files_of_points_keep_what_their_heights_count_from_or_say_that_they_cannot() 
             "{name}: {heights:?}, {not_kept:?}"
         );
     }
+}
+
+#[test]
+fn files_whose_heights_count_from_different_things_do_not_match_and_the_way_between_them_is_known()
+{
+    let crs = |code| Crs::from_epsg(code).unwrap();
+    // WGS 84 with heights above its ellipsoid, and with those of EGM2008 and of EGM96.
+    let (ellipsoid, sea, old) = (crs(4979), crs(9518), crs(9707));
+    let place = Some((3.0, 48.0));
+    let found = HeightMismatch::between(&ellipsoid, &sea, place).unwrap();
+    let models = ModelFolder::default();
+    assert_eq!(found.way, Ok((HeightsFrom::Ellipsoid, model("EGM2008"))));
+    assert!(found.missing(&models).is_empty());
+    let text = found.text("june", "may");
+    let expected = "those of june are named above the ellipsoid, and those of may EGM2008 height.";
+    assert!(text.contains(expected), "{text}");
+    let found = HeightMismatch::between(&sea, &old, place).unwrap();
+    assert_eq!(found.way, Ok((model("EGM2008"), model("EGM96"))));
+
+    // The same, or not said: NAVD88 in metres and in US survey feet, in two systems.
+    let same = [(&sea, &sea), (&crs(5498), &crs(6360)), (&sea, &crs(4326))];
+    for (one, other) in same {
+        assert_eq!(HeightMismatch::between(one, other, place), None);
+    }
+
+    // A country's model has to be downloaded, and leads nowhere outside it.
+    let navd88 = crs(5498);
+    let there = HeightMismatch::between(&navd88, &sea, Some((-100.0, 40.0))).unwrap();
+    assert_eq!(there.missing(&models).len(), 1);
+    let elsewhere = HeightMismatch::between(&navd88, &sea, place).unwrap();
+    let why = elsewhere.way.unwrap_err();
+    assert!(
+        why.contains("no model is known that leads to its heights, NAVD88"),
+        "{why}"
+    );
+}
+
+fn says(report: &Report, text: &str) -> bool {
+    let texts = report.blocks.iter().filter_map(|block| match block {
+        Block::Text(text) => Some(text),
+        _ => None,
+    });
+    texts.into_iter().any(|it| it.contains(text))
+}
+
+const NOT_THE_SAME: &str = "The heights do not count from the same";
+
+#[test]
+fn a_change_report_says_when_heights_do_not_match_and_when_they_were_converted() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = surface(&folder);
+    let at = |name: &str| folder.path().join(name);
+    let (sea, ellipsoid, back) = (at("sea.tif"), at("ellipsoid.tif"), at("back.tif"));
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    convert(&first, way, &sea).unwrap();
+    convert(&sea, (way.1, way.0), &ellipsoid).unwrap();
+    convert(&ellipsoid, way, &back).unwrap();
+    let report = |before: &Path, after: &Path| {
+        let before = Raster::open(before).unwrap();
+        let asked = ChangeReport {
+            units: None,
+            band: 1,
+            before: &before,
+            before_band: 1,
+            ignore_below: 0.0,
+            outlines: None,
+        };
+        let after = Raster::open(after).unwrap();
+        let go_on = &mut |_| ControlFlow::Continue(());
+        after.change_report(&asked, go_on).unwrap()
+    };
+    let mixed = report(&sea, &ellipsoid);
+    assert!(says(&mixed, NOT_THE_SAME));
+    assert!(says(&mixed, "those of sea.tif are named EGM2008 height"));
+    let right = report(&sea, &back);
+    assert!(!says(&right, NOT_THE_SAME));
+    let converted =
+        "of back.tif were converted: from above the ellipsoid to EGM2008 height (EGM2008).";
+    assert!(says(&right, converted));
+    // One says nothing, so nobody knows.
+    assert!(!says(&report(&first, &back), NOT_THE_SAME));
+
+    // Still so once it is lined up.
+    let moved = at("moved.tif");
+    let options = ConvertOptions {
+        record: true,
+        ..ConvertOptions::default()
+    };
+    let (one, other) = (Raster::open(&back).unwrap(), Raster::open(&sea).unwrap());
+    let go_on = &mut |_| ControlFlow::Continue(());
+    geotiffy_core::line_up(
+        &one,
+        1,
+        &other,
+        1,
+        &LineUp::default(),
+        &moved,
+        &options,
+        go_on,
+    )
+    .unwrap();
+    assert!(says(&report(&sea, &moved), "of moved.tif were converted"));
+}
+
+#[test]
+fn an_accuracy_report_says_when_heights_do_not_match_and_when_they_were_converted() {
+    let folder = tempfile::tempdir().unwrap();
+    let sea = folder.path().join("sea.tif");
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    convert(&surface(&folder), way, &sea).unwrap();
+    let raster = Raster::open(&sea).unwrap();
+    let map = raster.info().crs.clone().unwrap();
+    let place = (500_050.0, 3_999_950.0, Some(100.0));
+    let points = SurveyedPoints::of_places(&[place], Some(&map), Some(&map)).unwrap();
+    let placed = PlacedRaster::new(raster, Some(&map)).unwrap();
+    let ellipsoid = Crs::from_epsg(4979).unwrap();
+    let report = |points: &SurveyedPoints| {
+        let go_on = &mut |_| ControlFlow::Continue(());
+        let check = placed.check(1, points, go_on).unwrap();
+        let asked = AccuracyReport {
+            units: None,
+            check: &check,
+            band: 1,
+            points: "points.csv",
+            points_crs: Some(&ellipsoid),
+            allowed: None,
+        };
+        placed.accuracy_report(&asked).unwrap()
+    };
+    let mixed = report(&points);
+    assert!(says(&mixed, NOT_THE_SAME));
+    assert!(says(&mixed, "the points above the ellipsoid"));
+    let right = report(&points.recounted(way, 1.0, &ModelFolder::default()).unwrap());
+    assert!(!says(&right, NOT_THE_SAME));
+    assert!(says(
+        &right,
+        "converted before the check: from above the ellipsoid to EGM2008"
+    ));
 }

@@ -23,7 +23,7 @@ use crate::crs::{Crs, ToEllipsoid};
 use crate::description::{BandDescription, Description};
 use crate::error::{Error, Result, printable};
 use crate::job::OnProgress;
-use crate::made_by::Recording;
+use crate::made_by::{MadeBy, Recording};
 use crate::numbers::Numbers;
 use crate::pixels::{Blank, NewRaster};
 use crate::raster::{Raster, Window};
@@ -444,6 +444,54 @@ impl fmt::Display for HeightsFrom {
     }
 }
 
+/// Two files whose heights count from different things, so that they cannot be compared as they are.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeightMismatch {
+    /// What the heights of the one and of the other are called.
+    pub names: (String, String),
+    /// From the heights of the one to those of the other, or why these cannot be converted.
+    pub way: std::result::Result<(HeightsFrom, HeightsFrom), String>,
+}
+
+impl HeightMismatch {
+    /// `None` when they count from the same, and when one of them does not say. `place` is where they lie, in degrees.
+    pub fn between(one: &Crs, other: &Crs, place: Option<(f64, f64)>) -> Option<HeightMismatch> {
+        let names = (one.heights()?, other.heights()?);
+        if one.vertical_datum() == other.vertical_datum() {
+            return None;
+        }
+        let way = (|| {
+            let place = place.ok_or_else(|| Error::new("nobody can tell where they lie"))?;
+            let from = |crs| HeightsFrom::named(crs, place).expect("it names its heights");
+            Ok::<_, Error>((from(one)?, from(other)?))
+        })();
+        Some(HeightMismatch {
+            names,
+            way: way.map_err(|error| error.to_string()),
+        })
+    }
+
+    /// The models that the conversion needs and that are not on this computer yet.
+    pub fn missing(&self, models: &ModelFolder) -> Vec<&'static HeightModel> {
+        let way = self
+            .way
+            .as_ref()
+            .map_or(vec![], |&(from, to)| vec![from, to]);
+        way.into_iter()
+            .filter_map(|it| it.missing(models))
+            .collect()
+    }
+
+    /// In plain words, for what the two are called.
+    pub fn text(&self, one: &str, other: &str) -> String {
+        format!(
+            "The heights do not count from the same: those of {one} are named {}, and those of {other} {}. Differences between \
+             them hold that of the two height systems too.",
+            self.names.0, self.names.1
+        )
+    }
+}
+
 /// What is said of a file or layer that names no coordinate system.
 pub(crate) fn no_crs() -> Error {
     Error::new("it names no coordinate system, so nobody can tell where it is: give it one first")
@@ -711,6 +759,23 @@ impl Raster {
         crate::convert_points(info.crs.as_ref()?, &degrees, &[middle])
             .ok()?
             .pop()?
+    }
+
+    /// What its heights counted from before and what they were converted to, in words, by the record of how it was made. A copy
+    /// that was lined up after that still has them.
+    pub(crate) fn converted_heights(&self) -> Option<(String, String)> {
+        let mut step = MadeBy::of(self.dataset())?;
+        while step.tool == "lineup" {
+            step = *step.read.into_iter().next()?.made_by?;
+        }
+        if step.tool != "heights" {
+            return None;
+        }
+        let setting = |name: &str| {
+            let found = step.settings.iter().find(|it| it.name == name)?;
+            Some(found.value.clone())
+        };
+        Some((setting("From")?, setting("To")?))
     }
 
     /// A raster of one band with the heights of this one counted from something else. The pixels stay where they are, and the

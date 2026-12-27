@@ -10,11 +10,13 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
-    Buffering, ColumnJoin, Corners, Crs, Draping, Ends, Features, Grouping, Holds, Hull, LayerData,
-    LayerId, LocationJoin, Map, Matches, Nearest, Numbers, OnProgress, Overlay, PolygonStatistic,
-    Raster, Relation, ShapeProblem, ShapesMade, StatisticsIn, VORONOI_MARGIN, ValuesAt,
+    Buffering, ColumnJoin, Corners, Crs, Draping, Ends, Features, Grouping, HeightsIn, Holds, Hull,
+    LayerData, LayerId, LocationJoin, Map, Matches, Nearest, Numbers, OnProgress, Overlay,
+    PolygonStatistic, Raster, Relation, ShapeProblem, ShapesMade, StatisticsIn, VORONOI_MARGIN,
+    ValuesAt,
 };
 
+use super::heights;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::{field, sized_field};
@@ -399,6 +401,15 @@ pub enum Recipe {
     ValuesAt(ValuesAt, LayerId),
     StatisticsIn(StatisticsIn, LayerId),
     Drape(Draping, LayerId),
+    /// Of the tool "Convert heights", which is not in the list of these.
+    Heights {
+        held: HeightsIn,
+        way: heights::Way,
+        /// What the heights are measured in.
+        unit: &'static str,
+        /// The user was told that models are downloaded for it.
+        downloads: bool,
+    },
 }
 
 impl Recipe {
@@ -457,6 +468,7 @@ impl Recipe {
             Recipe::ValuesAt(..) => "values",
             Recipe::StatisticsIn(..) => "statistics",
             Recipe::Drape(..) => "draped",
+            Recipe::Heights { .. } => "heights",
         }
     }
 
@@ -561,6 +573,28 @@ impl Recipe {
                     ),
                 ];
                 return Ok(valued(made.features, told));
+            }
+            Recipe::Heights {
+                held,
+                way,
+                unit,
+                downloads,
+            } => {
+                let models = heights::models();
+                models.complete(
+                    *way,
+                    *downloads,
+                    "The tool \"Convert heights\"",
+                    on_progress,
+                )?;
+                let (features, made) =
+                    features.convert_heights(*held, *way, Some(unit), &models)?;
+                let place = match held {
+                    HeightsIn::Shapes => "corner",
+                    HeightsIn::Column(_) => "feature",
+                };
+                let told = heights::converted_text(*way, &made, place);
+                return Ok(valued(features, [Some(format!(" {told}")), None]));
             }
             Recipe::Buffer(how) => features.buffer(how, among, on_progress),
             Recipe::Dissolve(by) => features.dissolve(by, among, on_progress),

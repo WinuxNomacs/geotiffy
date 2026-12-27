@@ -181,7 +181,8 @@ pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
 pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};
 pub use heights::{
-    ConvertHeights, ConvertedHeights, HeightModel, HeightsFrom, ModelFolder, geoid_height,
+    ConvertHeights, ConvertedHeights, HeightMismatch, HeightModel, HeightsFrom, ModelFolder,
+    geoid_height,
 };
 pub use identify::{BandValue, Number, Pixel, number_text};
 pub use indices::{

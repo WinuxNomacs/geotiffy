@@ -73,13 +73,22 @@ impl Accuracy {
         // The check takes a moment, so it does not wait for the last step.
         let asked = (subject.zip(points))
             .map(|(subject, points)| surveying.check(ui.ctx(), subject, points, around.map));
+        let (is_unsettled, is_left) = asked.as_ref().map_or((false, false), |asked| {
+            (
+                surveying.is_unsettled(asked),
+                surveying.is_left_as_is(asked),
+            )
+        });
         let unusable = asked.as_ref().and_then(|asked| unusable(surveying, asked));
         let allowed = surveying.allowed();
         let measures = sizes::measures(ui.ctx());
         let shown = subject.map(|it| it.differences(measures).shown);
         let answers = [
             surface.map(|it| it.name.to_owned()),
-            points.filter(|_| unusable.is_none()).map(points_text),
+            (points.filter(|_| unusable.is_none() && !is_unsettled)).map(|points| match is_left {
+                true => format!("{}, with their heights as they are", points_text(points)),
+                false => points_text(points),
+            }),
             (allowed.ok().filter(|_| self.is_settled)).map(|allowed| match allowed {
                 Some(allowed) => {
                     format!("An RMSE of {}", allowed.text_in(shown.unwrap_or_default()))
@@ -105,6 +114,9 @@ impl Accuracy {
                 goes_on = self.show_points(ui, points, around.points, actions);
                 if let Some(problem) = &unusable {
                     warning(ui, problem);
+                }
+                if let Some(asked) = &asked {
+                    goes_on |= analysing.surveying.show_heights(ui, asked, true);
                 }
             }
             (2, Some(subject)) => {

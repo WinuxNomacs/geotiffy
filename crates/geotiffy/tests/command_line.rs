@@ -8193,6 +8193,28 @@ fn heights_shows_what_a_surface_counts_from_and_counts_it_from_the_sea() {
     let shown = stdout(&heights(here, &["sea.tif"]));
     assert!(shown.contains("EGM2008 height (by EGM2008)"), "{shown}");
     let back = heights(here, &["sea.tif", "back.tif", "--to", "ellipsoid"]);
+    // Two that do not match are told apart by what compares them.
+    std::fs::write(here.join("points.csv"), "name,x,y,h\na,500050,3999950,1\n").unwrap();
+    for (arguments, is_told) in [
+        (&["change", "sea.tif", "back.tif"][..], true),
+        (&["change", "sea.tif", "sea.tif"], false),
+        (&["change", "sea.tif", "dsm.tif"], false),
+        (&["sample", "sea.tif", "points.csv", "--crs", "4979"], true),
+        (&["sample", "sea.tif", "points.csv"], false),
+    ] {
+        let output = geotiffy()
+            .current_dir(here)
+            .args(arguments)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+        assert_eq!(
+            errors.contains("with geotiffy heights"),
+            is_told,
+            "{errors}"
+        );
+    }
     let text = stdout(&back);
     assert!(
         text.starts_with("From EGM2008 height (EGM2008) to above the ellipsoid: +47."),

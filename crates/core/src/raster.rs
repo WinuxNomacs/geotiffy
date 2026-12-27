@@ -150,6 +150,11 @@ impl BandInfo {
 }
 
 impl RasterInfo {
+    /// Longitude and latitude of its centre, in degrees. `None` when the file does not say where it lies.
+    pub fn middle(&self) -> Option<(f64, f64)> {
+        self.placement?.centre
+    }
+
     /// How accurate the longitude and latitude of its centre are. `None` when it has none.
     pub fn accuracy_of_centre(&self) -> Option<Accuracy> {
         let place = self.placement?;
